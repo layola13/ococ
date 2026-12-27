@@ -187,6 +187,55 @@ class H(http.server.BaseHTTPRequestHandler):
             ev2=json.dumps({'type':'content_block_delta','index':1,'delta':{'type':'input_json_delta','partial_json':'{"path":'}})
             body=('event: content_block_start\ndata: '+ev1+'\n\nevent: content_block_delta\ndata: '+ev2+'\n\n').encode()
             self.send_response(200); self.send_header('Content-Type','text/event-stream'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
+
+        elif self.path.startswith('/xpresp'):
+            req=json.loads(raw or b'{}')
+            open(%S,'w').write(json.dumps({'path':self.path,'req':req,'xkey':self.headers.get('x-api-key')}))
+            if self.path.endswith('/messages'):
+                self.reply(200,json.dumps({'id':'msg_c','type':'message','role':'assistant','model':req.get('model'),'content':[{'type':'text','text':'native claude'}],'stop_reason':'end_turn','usage':{'input_tokens':3,'output_tokens':2}}).encode())
+            elif req.get('stream'):
+                evs=[
+                 {'type':'response.created','response':{'id':'r1','model':'resp-model','status':'in_progress','output':[]}},
+                 {'type':'response.reasoning_summary_text.delta','delta':'think '},
+                 {'type':'response.output_text.delta','delta':'Hel'},
+                 {'type':'response.output_text.delta','delta':'lo'},
+                 {'type':'response.output_item.added','output_index':1,'item':{'type':'function_call','call_id':'call_r','name':'read','arguments':''}},
+                 {'type':'response.function_call_arguments.delta','output_index':1,'item_id':'fc1','delta':'{"path":'},
+                 {'type':'response.function_call_arguments.delta','output_index':1,'item_id':'fc1','delta':'"z.txt"}'},
+                 {'type':'response.completed','response':{'id':'r1','model':'resp-model','status':'completed','output':[{'type':'function_call','call_id':'call_r','name':'read','arguments':'{"path":"z.txt"}'}],'usage':{'input_tokens':40,'output_tokens':9,'input_tokens_details':{'cached_tokens':10,'cache_write_tokens':2}}}}]
+                body=(''.join('data: '+json.dumps(e)+'\n\n' for e in evs)+'data: [DONE]\n\n').encode()
+                self.send_response(200); self.send_header('Content-Type','text/event-stream'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
+            else:
+                body=json.dumps({'id':'r1','model':'resp-model','status':'completed','output':[{'type':'reasoning','summary':[{'type':'summary_text','text':'resp think'}]},{'type':'message','content':[{'type':'output_text','text':'resp hello'}]},{'type':'function_call','call_id':'call_r','name':'read','arguments':'{"path":"z.txt"}'}],'usage':{'input_tokens':40,'output_tokens':9,'input_tokens_details':{'cached_tokens':10,'cache_write_tokens':2}}}).encode()
+                self.reply(200,body)
+        elif self.path.startswith('/xpant'):
+            req=json.loads(raw or b'{}')
+            open(%S,'w').write(json.dumps({'path':self.path,'req':req}))
+            if req.get('stream'):
+                evs=[('message_start',{'type':'message_start','message':{'id':'msg_a','model':'ant-model','usage':{'input_tokens':30,'output_tokens':0}}}),
+                 ('content_block_delta',{'type':'content_block_delta','index':0,'delta':{'type':'thinking_delta','thinking':'ant think'}}),
+                 ('content_block_delta',{'type':'content_block_delta','index':1,'delta':{'type':'text_delta','text':'ant hello'}}),
+                 ('content_block_start',{'type':'content_block_start','index':2,'content_block':{'type':'tool_use','id':'toolu_a','name':'read','input':{}}}),
+                 ('content_block_delta',{'type':'content_block_delta','index':2,'delta':{'type':'input_json_delta','partial_json':'{"path":"a.txt"}'}}),
+                 ('message_delta',{'type':'message_delta','delta':{'stop_reason':'tool_use'},'usage':{'input_tokens':30,'output_tokens':8,'cache_read_input_tokens':5}}),
+                 ('message_stop',{'type':'message_stop'})]
+                body=(''.join('event: '+k+'\ndata: '+json.dumps(e)+'\n\n' for k,e in evs)).encode()
+                self.send_response(200); self.send_header('Content-Type','text/event-stream'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
+            else:
+                body=json.dumps({'id':'msg_a','type':'message','role':'assistant','model':'ant-model','content':[{'type':'thinking','thinking':'ant think','signature':'s'},{'type':'text','text':'ant hello'},{'type':'tool_use','id':'toolu_a','name':'read','input':{'path':'a.txt'}}],'stop_reason':'tool_use','usage':{'input_tokens':30,'output_tokens':8,'cache_read_input_tokens':5,'cache_creation_input_tokens':1}}).encode()
+                self.reply(200,body)
+        elif self.path.startswith('/xpgem'):
+            req=json.loads(raw or b'{}')
+            open(%S,'w').write(json.dumps({'path':self.path,'req':req}))
+            if 'streamGenerateContent' in self.path:
+                chunks=[{'modelVersion':'gem-model','candidates':[{'content':{'parts':[{'text':'gem think','thought':True},{'text':'gem hello'}]}}]},
+                 {'modelVersion':'gem-model','candidates':[{'content':{'parts':[{'functionCall':{'id':'call_g','name':'read','args':{'path':'g.txt'}}}]},'finishReason':'STOP'}],'usageMetadata':{'promptTokenCount':20,'candidatesTokenCount':6,'cachedContentTokenCount':4}}]
+                body=(''.join('data: '+json.dumps(c)+'\n\n' for c in chunks)).encode()
+                self.send_response(200); self.send_header('Content-Type','text/event-stream'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
+            else:
+                body=json.dumps({'modelVersion':'gem-model','candidates':[{'content':{'parts':[{'text':'gem think','thought':True},{'text':'gem hello'},{'functionCall':{'id':'call_g','name':'read','args':{'path':'g.txt'}}}]},'finishReason':'STOP'}],'usageMetadata':{'promptTokenCount':20,'candidatesTokenCount':6,'cachedContentTokenCount':4}}).encode()
+                self.reply(200,body)
+
         elif self.path.startswith('/a2cchat'):
             req=json.loads(raw or b'{}')
             open(%S,'w').write(json.dumps({'path':self.path,'req':req}))
@@ -270,7 +319,8 @@ class H(http.server.BaseHTTPRequestHandler):
             self.reply(200,usage)
 http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
 |}
-       counter counter (counter ^ "-a2c") (counter ^ "-async")
+       counter counter (counter ^ "-xp") (counter ^ "-xp")
+       (counter ^ "-xp") (counter ^ "-a2c") (counter ^ "-async")
        (counter ^ "-poll") (counter ^ "-poll")
        (counter ^ "-async") upstream_port);
   let group id base extra =
@@ -280,7 +330,7 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
   in
   let store =
     Printf.sprintf
-      {|{"providers":[{"id":"relay","name":"relay","baseUrl":"http://127.0.0.1:%d/good","apiKey":"sk-test","quotaUsd":null,"usedQuotaUsd":0,"modelRates":[{"model":"m1","inputUsdPerMillion":2,"cachedInputUsdPerMillion":0,"cacheWriteUsdPerMillion":0,"outputUsdPerMillion":2}],"capabilityCatalog":{"data":[{"model_name":"catm","supported_endpoint_types":["openai"]},{"model_name":"catbad","supported_endpoint_types":["anthropic"]}]},"groups":[%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s]},{"id":"gemprov","name":"gemprov","baseUrl":"http://127.0.0.1:%d/gemnative/v1","apiKey":"sk-native","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":false,"defaultModel":"gemini-3-pro-image-preview","protocols":["geminiGenerateContent"],"defaultProtocol":"geminiGenerateContent"},"groups":[{"id":"gemnative","name":"gemnative","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["gemini-3-pro-image-preview"],"responseProtocol":"gemini","authType":"inherit","credentialMode":"group","keys":["sk-native"]}]},{"id":"oaiprov","name":"oaiprov","baseUrl":"http://127.0.0.1:%d/echo","apiKey":"sk-oai","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":true,"defaultModel":"gemini-3-pro-image-preview","protocols":["openaiImages","openaiImageEdits"],"defaultProtocol":"openaiImages"},"groups":[{"id":"oaiimg","name":"oaiimg","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["gemini-3-pro-image-preview"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-oai"]}]},{"id":"asyncprov","name":"asyncprov","baseUrl":"http://127.0.0.1:%d/echo","apiKey":"sk-oai","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":true,"defaultModel":"nano_banana_2","protocols":["openaiImages"],"defaultProtocol":"openaiImages"},"groups":[{"id":"oainano","name":"oainano","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["nano_banana_2"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-oai"]}]},{"id":"deepprov","name":"deepprov","baseUrl":"http://127.0.0.1:%d/asyncvid","apiKey":"sk-async","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":false,"defaultModel":"img-async-x","protocols":["deepkeyAsyncVideos"],"defaultProtocol":"deepkeyAsyncVideos"},"groups":[{"id":"deepimg","name":"deepimg","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["img-async-x"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-async"]}]}]}|}
+      {|{"providers":[{"id":"relay","name":"relay","baseUrl":"http://127.0.0.1:%d/good","apiKey":"sk-test","quotaUsd":null,"usedQuotaUsd":0,"modelRates":[{"model":"m1","inputUsdPerMillion":2,"cachedInputUsdPerMillion":0,"cacheWriteUsdPerMillion":0,"outputUsdPerMillion":2}],"capabilityCatalog":{"data":[{"model_name":"catm","supported_endpoint_types":["openai"]},{"model_name":"catbad","supported_endpoint_types":["anthropic"]}]},"groups":[%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s]},{"id":"gemprov","name":"gemprov","baseUrl":"http://127.0.0.1:%d/gemnative/v1","apiKey":"sk-native","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":false,"defaultModel":"gemini-3-pro-image-preview","protocols":["geminiGenerateContent"],"defaultProtocol":"geminiGenerateContent"},"groups":[{"id":"gemnative","name":"gemnative","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["gemini-3-pro-image-preview"],"responseProtocol":"gemini","authType":"inherit","credentialMode":"group","keys":["sk-native"]}]},{"id":"oaiprov","name":"oaiprov","baseUrl":"http://127.0.0.1:%d/echo","apiKey":"sk-oai","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":true,"defaultModel":"gemini-3-pro-image-preview","protocols":["openaiImages","openaiImageEdits"],"defaultProtocol":"openaiImages"},"groups":[{"id":"oaiimg","name":"oaiimg","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["gemini-3-pro-image-preview"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-oai"]}]},{"id":"asyncprov","name":"asyncprov","baseUrl":"http://127.0.0.1:%d/echo","apiKey":"sk-oai","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":true,"defaultModel":"nano_banana_2","protocols":["openaiImages"],"defaultProtocol":"openaiImages"},"groups":[{"id":"oainano","name":"oainano","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["nano_banana_2"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-oai"]}]},{"id":"deepprov","name":"deepprov","baseUrl":"http://127.0.0.1:%d/asyncvid","apiKey":"sk-async","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":false,"defaultModel":"img-async-x","protocols":["deepkeyAsyncVideos"],"defaultProtocol":"deepkeyAsyncVideos"},"groups":[{"id":"deepimg","name":"deepimg","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["img-async-x"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-async"]}]}]}|}
       upstream_port
       (group "main" "/bad"
          {|,"enableFallback":true,"fallbackGroupName":"good"|})
@@ -299,22 +349,22 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
       (group "redir1" "/redir" "")
       (group "nocontent1" "/nocontent" "")
       (group "echo1" "/echo" "")
-      (group "pair1" "/pairing" "")
-      (group "customjson1" "/customjson" "")
-      (group "customsse1" "/customsse" "")
-      (group "nsfwd1" "/nsfwd" "")
-      (group "nsraw1" "/nsraw" "")
-      (group "nsjson1" "/nsjson" "")
-      (group "nssse1" "/nssse" "")
-      (group "nserr1" "/nserr" "")
+      (group "pair1" "/pairing" {|,"responseProtocol":"openai-response"|})
+      (group "customjson1" "/customjson" {|,"responseProtocol":"openai-response"|})
+      (group "customsse1" "/customsse" {|,"responseProtocol":"openai-response"|})
+      (group "nsfwd1" "/nsfwd" {|,"responseProtocol":"openai-response"|})
+      (group "nsraw1" "/nsraw" {|,"responseProtocol":"openai-response"|})
+      (group "nsjson1" "/nsjson" {|,"responseProtocol":"openai-response"|})
+      (group "nssse1" "/nssse" {|,"responseProtocol":"openai-response"|})
+      (group "nserr1" "/nserr" {|,"responseProtocol":"openai-response"|})
       (group "erru" "/errusage" "")
       (group "bl1" "/good"
          {|,"networkAllowlist":["*.example.com","example.com/api/"]|})
       (group "bl2" "/good" {|,"networkAllowlist":[" * "]|})
       (group "bl3" "/good"
          {|,"networkAllowlist":["example.com/api/"]|})
-      (group "trunc1" "/truncsse" "")
-      (group "fin1" "/finsse" "")
+      (group "trunc1" "/truncsse" {|,"responseProtocol":"openai-response"|})
+      (group "fin1" "/finsse" {|,"responseProtocol":"openai-response"|})
       (group "truncchat1" "/truncchat" "")
       (group "truncant1" "/truncant" "")
       (Printf.sprintf
@@ -340,6 +390,12 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
          {|,"models":["m1","catm","catbad"]|})
       (group "a2covr" "/echo"
          {|,"endpointPathOverride":"/custom/messages"|})
+      (group "xpresp1" "/xpresp"
+         {|,"responseProtocol":"openai-response","models":["m1","claude-x"]|})
+      (group "xpant1" "/xpant" {|,"responseProtocol":"anthropic"|})
+      (group "xpgem1" "/xpgem" {|,"responseProtocol":"gemini"|})
+      (group "xpchatresp" "/xpresp"
+         {|,"responseProtocol":"openai-response"|})
       upstream_port upstream_port upstream_port upstream_port
   in
   let store_path = Filename.concat config "cxu.json" in
@@ -996,14 +1052,14 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
        post_chat_ns "nsfwd1"
          {|{"model":"m1","messages":[],"tools":[{"type":"namespace","name":"alpha","tools":[{"type":"function","name":"read"}]}]}|}
      in
-     check "non-responses forward not flattened"
-       (contains reply "\"tools\": \"alpha\"");
+     check "chat to responses translated"
+       (contains reply "chat.completion");
      let reply =
        post_chat_ns "nsjson1"
          {|{"model":"m1","messages":[],"tools":[{"type":"namespace","name":"alpha","tools":[{"type":"function","name":"read"}]},{"type":"namespace","name":"beta","tools":[{"type":"function","name":"read"}]}]}|}
      in
-     check "non-responses reply not restored"
-       (contains reply "\"name\":\"alpha__read\"");
+     check "chat to responses translated 2"
+       (contains reply "chat.completion");
      (* /responses/compact raw passthrough: no namespace
         flattening or tool pairing on forward, no custom
         unwrap or namespace restore on reply *)
@@ -1303,6 +1359,138 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
      check "a2c endpoint override passthrough"
        (contains reply "/echo/custom/messages"
         && not (contains reply "chat/completions"));
+     (* generic canonical matrix: anthropic -> responses
+        (the Claude Code screenshot pair), responses/chat
+        inbound, gemini outbound, chat downgrade, Claude
+        model native *)
+     let xp_capture () = read_file (counter ^ "-xp") in
+     let post_path group_name path body =
+       curl
+         (Printf.sprintf
+            "-X POST -H 'Content-Type: application/json' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/relay/%s%s"
+            (Filename.quote body) gateway_port group_name path)
+     in
+     let reply =
+       post_messages "xpresp1"
+         {|{"model":"m1","max_tokens":99,"system":"sys","thinking":{"type":"enabled","budget_tokens":4096},"messages":[{"role":"user","content":"hi"},{"role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"read","input":{"path":"a.txt"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"body"}]}],"tools":[{"name":"read","description":"Read","input_schema":{"type":"object"}}]}|}
+     in
+     let captured = xp_capture () in
+     check "xp anthropic->responses endpoint+shape"
+       (contains captured {|"path": "/xpresp/v1/responses"|}
+        && contains captured {|"instructions": "sys"|}
+        && contains captured {|"type": "function_call"|}
+        && contains captured {|"type": "function_call_output"|}
+        && contains captured {|"effort": "high"|}
+        && contains captured {|"max_output_tokens": 99|});
+     check "xp anthropic->responses reply anthropic shape"
+       (contains reply "resp hello"
+        && contains reply "resp think"
+        && contains reply {|"type":"tool_use"|}
+        && contains reply {|"id":"call_r"|}
+        && contains reply {|"input_tokens":40|}
+        && contains reply {|"cache_read_input_tokens":10|}
+        && contains reply {|"stop_reason":"tool_use"|});
+     let reply =
+       post_messages "xpresp1"
+         {|{"model":"m1","max_tokens":99,"stream":true,"messages":[{"role":"user","content":"hi"}],"tools":[{"name":"read","description":"Read","input_schema":{"type":"object"}}]}|}
+     in
+     check "xp anthropic->responses stream"
+       (contains reply "event: message_start"
+        && contains reply {|"thinking":"think "|}
+        && contains reply {|"text":"Hel"|}
+        && contains reply {|"id":"call_r"|}
+        && contains reply
+             {|"partial_json":"{\"path\":\"z.txt\"}"|}
+        && contains reply {|"input_tokens":40|}
+        && contains reply "event: message_stop"
+        && not (contains reply "response.output_text"));
+     (* claude-named model stays native anthropic on a
+        responses group *)
+     let reply =
+       post_messages "xpresp1"
+         {|{"model":"claude-x","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}|}
+     in
+     check "xp claude model native anthropic"
+       (contains reply "native claude"
+        && contains (xp_capture ()) {|"path": "/xpresp/v1/messages"|}
+        && contains (xp_capture ()) {|"xkey": "sk-test"|});
+     (* anthropic -> gemini *)
+     let reply =
+       post_messages "xpgem1"
+         {|{"model":"m1","max_tokens":50,"system":"sys","messages":[{"role":"user","content":"hi"}],"tools":[{"name":"read","description":"Read","input_schema":{"type":"object"}}]}|}
+     in
+     check "xp anthropic->gemini"
+       (contains (xp_capture ())
+          "/xpgem/v1beta/models/m1:generateContent"
+        && contains (xp_capture ()) "systemInstruction"
+        && contains (xp_capture ()) "functionDeclarations"
+        && contains reply "gem hello"
+        && contains reply {|"id":"call_g"|}
+        && contains reply {|"input_tokens":20|});
+     let reply =
+       post_messages "xpgem1"
+         {|{"model":"m1","max_tokens":50,"stream":true,"messages":[{"role":"user","content":"hi"}]}|}
+     in
+     check "xp anthropic->gemini stream"
+       (contains (xp_capture ()) "streamGenerateContent"
+        && contains reply {|"text":"gem hello"|}
+        && contains reply "event: message_stop");
+     (* responses inbound -> chat / anthropic / gemini *)
+     let reply =
+       post_path "a2c1" "/v1/responses"
+         {|{"model":"m1","instructions":"sys","input":[{"role":"user","content":[{"type":"input_text","text":"hi"}]}],"tools":[{"type":"function","name":"read","description":"Read","parameters":{"type":"object"}}]}|}
+     in
+     check "xp responses->chat"
+       (contains reply {|"object":"response"|}
+        && contains reply "hello text"
+        && contains reply {|"type":"function_call"|}
+        && contains reply {|"input_tokens":100|});
+     let reply =
+       post_path "xpant1" "/v1/responses"
+         {|{"model":"m1","stream":true,"input":"hi","tools":[{"type":"function","name":"read","parameters":{"type":"object"}}]}|}
+     in
+     check "xp responses->anthropic stream"
+       (contains (xp_capture ()) {|"path": "/xpant/v1/messages"|}
+        && contains reply "response.output_text.delta"
+        && contains reply "ant hello"
+        && contains reply "response.completed"
+        && contains reply "toolu_a");
+     let reply =
+       post_path "xpgem1" "/v1/responses"
+         {|{"model":"m1","input":"hi"}|}
+     in
+     check "xp responses->gemini"
+       (contains reply "gem hello"
+        && contains reply {|"type":"function_call"|});
+     (* chat inbound -> anthropic / gemini, and responses
+        group downgrades to chat upstream *)
+     let reply =
+       post_path "xpant1" "/v1/chat/completions"
+         {|{"model":"m1","messages":[{"role":"system","content":"sys"},{"role":"user","content":"hi"}],"tools":[{"type":"function","function":{"name":"read","description":"Read","parameters":{"type":"object"}}}]}|}
+     in
+     check "xp chat->anthropic"
+       (contains (xp_capture ()) {|"system": "sys"|}
+        && contains reply {|"object":"chat.completion"|}
+        && contains reply "ant hello"
+        && contains reply {|"finish_reason":"tool_calls"|});
+     let reply =
+       post_path "xpgem1" "/v1/chat/completions"
+         {|{"model":"m1","stream":true,"messages":[{"role":"user","content":"hi"}]}|}
+     in
+     check "xp chat->gemini stream"
+       (contains reply "chat.completion.chunk"
+        && contains reply "gem hello"
+        && contains reply "[DONE]");
+     let reply =
+       post_path "xpchatresp" "/v1/chat/completions"
+         {|{"model":"m1","messages":[{"role":"user","content":"hi"}]}|}
+     in
+     check "xp chat->responses translated"
+       (contains (xp_capture ())
+          {|"path": "/xpresp/v1/responses"|}
+        && contains reply "resp hello");
      (* keys add trim/dedup/empty, list effective, remove sync *)
      let reply = cli "keys relay good add ' sk-a ' sk-a '' sk-b" in
      check "keys add dedup trim" (contains reply "key pool now 3");

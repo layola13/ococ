@@ -8820,6 +8820,2299 @@ let a2c_stream_finish state =
     Buffer.contents out
   end
 
+(* ---- generic canonical cross-protocol translation
+   (reference relayProtocolGateway.ts canonical layer):
+   inbound Anthropic / Responses / Chat, outbound
+   Anthropic / Responses / Chat / Gemini. Gemini is
+   outbound-only. Chat inbound to a Responses group
+   downgrades to the Chat wire upstream, as in the
+   reference. The Anthropic->Chat pair above keeps its
+   dedicated path; every other mismatched pair goes
+   through here instead of the old mismatch 400. ---- *)
+
+type xp_request = {
+  xp_model : string;
+  xp_instructions : string option;
+  xp_messages : a2c_message list;
+  xp_tools : (string * string * Json.t) list;
+  xp_tool_choice : Json.t option;
+  xp_stream : bool;
+  xp_max_tokens : Json.t option;
+  xp_temperature : Json.t option;
+  xp_top_p : Json.t option;
+  xp_effort : string option;
+}
+
+type xp_result = {
+  xp_r_model : string;
+  xp_r_text : string;
+  xp_r_reasoning : string option;
+  xp_r_tool_calls : a2c_tool_call list;
+  xp_r_input_tokens : Json.t;
+  xp_r_output_tokens : Json.t;
+  xp_r_cached : Json.t option;
+  xp_r_cache_write : Json.t option;
+  xp_r_finish : string option;
+}
+
+let xp_number_field names json =
+  List.find_map
+    (fun name ->
+      match get name json with
+      | Some (Json.Number _ as value)
+        when a2c_number (Some value) <> None ->
+          Some value
+      | _ -> None)
+    names
+
+let xp_parts_of_content value = a2c_parse_content value
+
+let xp_tool_of_json tool =
+  let fn =
+    match get "function" tool with
+    | Some (Json.Object _ as fn) -> fn
+    | _ -> tool
+  in
+  match get_string "name" fn with
+  | Some name when name <> "" ->
+      let schema =
+        match get "parameters" fn with
+        | Some (Json.Object _ as schema) -> schema
+        | _ -> (
+            match get "input_schema" fn with
+            | Some (Json.Object _ as schema) -> schema
+            | _ -> Json.Object [])
+      in
+      Some
+        ( name,
+          Option.value (get_string "description" fn) ~default:"",
+          schema )
+  | _ -> None
+
+let xp_tools_of record =
+  match get "tools" record with
+  | Some (Json.Array items) -> List.filter_map xp_tool_of_json items
+  | _ -> []
+
+let xp_parse_anthropic record model =
+  (* reuse the a2c request parse by translating to chat is
+     lossy for instructions; parse directly, mirroring
+     anthropicRequestToCanonical *)
+  let instructions =
+    match get "system" record with
+    | Some (Json.String text) when text <> "" -> Some text
+    | Some (Json.Array blocks) ->
+        let text =
+          blocks
+          |> List.filter_map (fun block ->
+                 match get_string "text" block with
+                 | Some text when text <> "" -> Some text
+                 | _ -> None)
+          |> String.concat "\n\n"
+        in
+        if text = "" then None else Some text
+    | _ -> None
+  in
+  let messages = ref [] in
+  let raw =
+    match get "messages" record with
+    | Some (Json.Array items) -> items
+    | _ -> []
+  in
+  List.iter
+    (fun message ->
+      let role =
+        match get_string "role" message with
+        | Some "assistant" -> "assistant"
+        | Some ("system" | "developer") -> "system"
+        | _ -> "user"
+      in
+      let content =
+        match get "content" message with
+        | Some (Json.Array items) -> items
+        | Some (Json.String text) ->
+            [ Json.Object
+                [ ("type", Json.String "text");
+                  ("text", Json.String text) ] ]
+        | _ -> []
+      in
+      let parts = ref [] in
+      let tool_calls = ref [] in
+      List.iter
+        (fun part ->
+          match get_string "type" part with
+          | Some ("text" | "thinking") ->
+              let text =
+                match get_string "text" part with
+                | Some _ as v -> v
+                | None -> get_string "thinking" part
+              in
+              (match text with
+               | Some text when text <> "" ->
+                   parts := A2c_text (text, None) :: !parts
+               | _ -> ())
+          | Some ("image" | "image_url") ->
+              let parsed =
+                a2c_parse_content (Some (Json.Array [ part ]))
+              in
+              parts := List.rev parsed @ !parts
+          | Some "tool_use" ->
+              tool_calls :=
+                { a2c_id =
+                    Option.value (get_string "id" part)
+                      ~default:(a2c_uuid ());
+                  a2c_name =
+                    Option.value (get_string "name" part)
+                      ~default:"tool";
+                  a2c_arguments =
+                    Json.to_string
+                      (match get "input" part with
+                       | Some Json.Null | None -> Json.Object []
+                       | Some input -> input) }
+                :: !tool_calls
+          | Some "tool_result" ->
+              messages :=
+                { a2c_role = "tool";
+                  a2c_parts =
+                    a2c_parse_content (get "content" part);
+                  a2c_tool_call_id =
+                    Some
+                      (Option.value
+                         (get_string "tool_use_id" part)
+                         ~default:"");
+                  a2c_tool_calls = [] }
+                :: !messages
+          | _ -> ())
+        content;
+      let parts = List.rev !parts in
+      let tool_calls = List.rev !tool_calls in
+      if parts <> [] || tool_calls <> [] then
+        messages :=
+          { a2c_role = role; a2c_parts = parts;
+            a2c_tool_call_id = None; a2c_tool_calls = tool_calls }
+          :: !messages)
+    raw;
+  let thinking =
+    Option.value (get "thinking" record) ~default:Json.Null
+  in
+  let output_config =
+    Option.value (get "output_config" record) ~default:Json.Null
+  in
+  let effort =
+    match get_string "effort" output_config with
+    | Some _ as v -> v
+    | None ->
+        if get_string "type" thinking = Some "adaptive" then
+          Some "medium"
+        else a2c_budget_effort thinking
+  in
+  { xp_model = model; xp_instructions = instructions;
+    xp_messages = a2c_repair_tool_pairs (List.rev !messages);
+    xp_tools = xp_tools_of record;
+    xp_tool_choice = get "tool_choice" record;
+    xp_stream = get_bool "stream" record = Some true;
+    xp_max_tokens = xp_number_field [ "max_tokens" ] record;
+    xp_temperature = xp_number_field [ "temperature" ] record;
+    xp_top_p = xp_number_field [ "top_p" ] record;
+    xp_effort = effort }
+
+let xp_parse_chat record model =
+  let messages = ref [] in
+  let instructions = ref None in
+  let raw =
+    match get "messages" record with
+    | Some (Json.Array items) -> items
+    | _ -> []
+  in
+  List.iter
+    (fun message ->
+      let role =
+        Option.value (get_string "role" message) ~default:"user"
+      in
+      if role = "system" || role = "developer" then begin
+        let text =
+          a2c_content_text (xp_parts_of_content (get "content" message))
+        in
+        if text <> "" then
+          instructions :=
+            Some
+              (match !instructions with
+               | Some prev -> prev ^ "\n\n" ^ text
+               | None -> text)
+      end
+      else if role = "tool" || role = "function" then
+        messages :=
+          { a2c_role = "tool";
+            a2c_parts = xp_parts_of_content (get "content" message);
+            a2c_tool_call_id =
+              (match get_string "tool_call_id" message with
+               | Some _ as v -> v
+               | None -> get_string "name" message);
+            a2c_tool_calls = [] }
+          :: !messages
+      else begin
+        let tool_calls =
+          match get "tool_calls" message with
+          | Some (Json.Array calls) ->
+              List.map
+                (fun call ->
+                  let fn =
+                    Option.value (get "function" call)
+                      ~default:Json.Null
+                  in
+                  { a2c_id =
+                      Option.value (get_string "id" call)
+                        ~default:(a2c_uuid ());
+                    a2c_name =
+                      Option.value (get_string "name" fn)
+                        ~default:"tool";
+                    a2c_arguments =
+                      a2c_normalized_arguments
+                        (Option.value
+                           (get_string "arguments" fn)
+                           ~default:"") })
+                calls
+          | _ -> []
+        in
+        let parts = xp_parts_of_content (get "content" message) in
+        if parts <> [] || tool_calls <> [] then
+          messages :=
+            { a2c_role =
+                (if role = "assistant" then "assistant" else "user");
+              a2c_parts = parts; a2c_tool_call_id = None;
+              a2c_tool_calls = tool_calls }
+            :: !messages
+      end)
+    raw;
+  { xp_model = model; xp_instructions = !instructions;
+    xp_messages = a2c_repair_tool_pairs (List.rev !messages);
+    xp_tools = xp_tools_of record;
+    xp_tool_choice = get "tool_choice" record;
+    xp_stream = get_bool "stream" record = Some true;
+    xp_max_tokens =
+      xp_number_field [ "max_tokens"; "max_completion_tokens" ]
+        record;
+    xp_temperature = xp_number_field [ "temperature" ] record;
+    xp_top_p = xp_number_field [ "top_p" ] record;
+    xp_effort = get_string "reasoning_effort" record }
+
+let xp_parse_responses record model =
+  let instructions = get_string "instructions" record in
+  let messages = ref [] in
+  let push role parts tool_calls =
+    if parts <> [] || tool_calls <> [] then
+      messages :=
+        { a2c_role = role; a2c_parts = parts;
+          a2c_tool_call_id = None; a2c_tool_calls = tool_calls }
+        :: !messages
+  in
+  (match get "input" record with
+   | Some (Json.String text) ->
+       push "user" [ A2c_text (text, None) ] []
+   | Some (Json.Array items) ->
+       List.iter
+         (fun item ->
+           match get_string "type" item with
+           | Some ("function_call" | "custom_tool_call") ->
+               let arguments =
+                 match get_string "arguments" item with
+                 | Some args -> a2c_normalized_arguments args
+                 | None ->
+                     Json.to_string
+                       (Json.Object
+                          [ ( "input",
+                              Json.String
+                                (Option.value
+                                   (get_string "input" item)
+                                   ~default:"") ) ])
+               in
+               push "assistant" []
+                 [ { a2c_id =
+                       (match get_string "call_id" item with
+                        | Some _ as v -> Option.get v
+                        | None ->
+                            Option.value (get_string "id" item)
+                              ~default:(a2c_uuid ()));
+                     a2c_name =
+                       Option.value (get_string "name" item)
+                         ~default:"tool";
+                     a2c_arguments = arguments } ]
+           | Some
+               ("function_call_output" | "custom_tool_call_output") ->
+               messages :=
+                 { a2c_role = "tool";
+                   a2c_parts =
+                     xp_parts_of_content (get "output" item);
+                   a2c_tool_call_id = get_string "call_id" item;
+                   a2c_tool_calls = [] }
+                 :: !messages
+           | Some "reasoning" -> ()
+           | _ ->
+               let role =
+                 match get_string "role" item with
+                 | Some "assistant" -> "assistant"
+                 | Some ("system" | "developer") -> "system"
+                 | _ -> "user"
+               in
+               let parts =
+                 xp_parts_of_content (get "content" item)
+               in
+               if role = "system" then
+                 push "system" parts []
+               else push role parts [])
+         items
+   | _ -> ());
+  let reasoning =
+    Option.value (get "reasoning" record) ~default:Json.Null
+  in
+  { xp_model = model; xp_instructions = instructions;
+    xp_messages = a2c_repair_tool_pairs (List.rev !messages);
+    xp_tools = xp_tools_of record;
+    xp_tool_choice = get "tool_choice" record;
+    xp_stream = get_bool "stream" record = Some true;
+    xp_max_tokens =
+      xp_number_field [ "max_output_tokens"; "max_tokens" ] record;
+    xp_temperature = xp_number_field [ "temperature" ] record;
+    xp_top_p = xp_number_field [ "top_p" ] record;
+    xp_effort = get_string "effort" reasoning }
+
+let xp_parse_request inbound body model =
+  match Json.parse body with
+  | Ok (Json.Object _ as record) ->
+      Some
+        (match inbound with
+         | "anthropic" -> xp_parse_anthropic record model
+         | "openai-response" -> xp_parse_responses record model
+         | _ -> xp_parse_chat record model)
+  | _ -> None
+
+let xp_unique_tools tools =
+  let seen = ref [] in
+  List.filter
+    (fun (name, _, _) ->
+      if List.mem name !seen then false
+      else begin
+        seen := name :: !seen;
+        true
+      end)
+    tools
+
+let xp_emit_chat req =
+  let messages = ref [] in
+  (match req.xp_instructions with
+   | Some text when text <> "" ->
+       messages :=
+         Json.Object
+           [ ("role", Json.String "system");
+             ("content", Json.String text) ]
+         :: !messages
+   | _ -> ());
+  List.iter
+    (fun message ->
+      if message.a2c_role = "tool" then
+        messages :=
+          Json.Object
+            [ ("role", Json.String "tool");
+              ( "tool_call_id",
+                Json.String
+                  (Option.value message.a2c_tool_call_id
+                     ~default:"") );
+              ( "content",
+                Json.String (a2c_content_text message.a2c_parts) ) ]
+          :: !messages
+      else begin
+        let has_image =
+          List.exists
+            (function A2c_image _ -> true | _ -> false)
+            message.a2c_parts
+        in
+        let content =
+          if has_image then
+            Json.Array
+              (List.map
+                 (function
+                   | A2c_text (text, _) ->
+                       Json.Object
+                         [ ("type", Json.String "text");
+                           ("text", Json.String text) ]
+                   | A2c_image (url, _) ->
+                       Json.Object
+                         [ ("type", Json.String "image_url");
+                           ( "image_url",
+                             Json.Object
+                               [ ("url", Json.String url) ] ) ])
+                 message.a2c_parts)
+          else
+            Json.String (a2c_content_text message.a2c_parts)
+        in
+        let entry =
+          [ ("role", Json.String message.a2c_role);
+            ("content", content) ]
+          @
+          if message.a2c_tool_calls = [] then []
+          else
+            [ ( "tool_calls",
+                Json.Array
+                  (List.map
+                     (fun call ->
+                       Json.Object
+                         [ ("id", Json.String call.a2c_id);
+                           ("type", Json.String "function");
+                           ( "function",
+                             Json.Object
+                               [ ("name", Json.String call.a2c_name);
+                                 ( "arguments",
+                                   Json.String
+                                     (a2c_normalized_arguments
+                                        call.a2c_arguments) ) ] )
+                         ])
+                     message.a2c_tool_calls) ) ]
+        in
+        messages := Json.Object entry :: !messages
+      end)
+    req.xp_messages;
+  let fields =
+    [ ("model", Json.String req.xp_model);
+      ("messages", Json.Array (List.rev !messages));
+      ("stream", Json.Bool req.xp_stream) ]
+  in
+  let fields =
+    if req.xp_stream then
+      fields
+      @ [ ( "stream_options",
+            Json.Object [ ("include_usage", Json.Bool true) ] ) ]
+    else fields
+  in
+  let fields =
+    match a2c_sanitize_effort req.xp_model req.xp_effort with
+    | Some effort ->
+        fields @ [ ("reasoning_effort", Json.String effort) ]
+    | None -> fields
+  in
+  let fields =
+    match req.xp_max_tokens with
+    | Some value -> fields @ [ ("max_tokens", value) ]
+    | None -> fields
+  in
+  let fields =
+    match req.xp_temperature with
+    | Some value -> fields @ [ ("temperature", value) ]
+    | None -> fields
+  in
+  let fields =
+    match req.xp_top_p with
+    | Some value -> fields @ [ ("top_p", value) ]
+    | None -> fields
+  in
+  let tools = xp_unique_tools req.xp_tools in
+  let fields =
+    if tools = [] then fields
+    else
+      fields
+      @ [ ( "tools",
+            Json.Array
+              (List.map
+                 (fun (name, description, schema) ->
+                   Json.Object
+                     [ ("type", Json.String "function");
+                       ( "function",
+                         Json.Object
+                           [ ("name", Json.String name);
+                             ( "description",
+                               Json.String description );
+                             ("parameters", schema) ] ) ])
+                 tools) ) ]
+  in
+  let fields =
+    match a2c_chat_tool_choice req.xp_tool_choice with
+    | Some choice when tools <> [] ->
+        fields @ [ ("tool_choice", choice) ]
+    | _ -> fields
+  in
+  Json.Object fields
+
+let xp_emit_responses req =
+  let input = ref [] in
+  List.iter
+    (fun message ->
+      if message.a2c_role = "tool" then begin
+        let images =
+          List.filter_map
+            (function A2c_image (url, _) -> Some url | _ -> None)
+            message.a2c_parts
+        in
+        let output =
+          if images = [] then
+            Json.String (a2c_content_text message.a2c_parts)
+          else
+            Json.Array
+              (Json.Object
+                 [ ("type", Json.String "input_text");
+                   ( "text",
+                     Json.String
+                       (let text =
+                          String.trim
+                            (a2c_content_text message.a2c_parts)
+                        in
+                        if text = "" then "[Image attached]"
+                        else text) ) ]
+               :: List.map
+                    (fun url ->
+                      Json.Object
+                        [ ("type", Json.String "input_image");
+                          ("image_url", Json.String url);
+                          ("detail", Json.String "high") ])
+                    images)
+        in
+        input :=
+          Json.Object
+            [ ("type", Json.String "function_call_output");
+              ( "call_id",
+                Json.String
+                  (Option.value message.a2c_tool_call_id
+                     ~default:"") );
+              ("output", output) ]
+          :: !input
+      end
+      else begin
+        if message.a2c_parts <> [] then begin
+          let text_type =
+            if message.a2c_role = "assistant" then "output_text"
+            else "input_text"
+          in
+          input :=
+            Json.Object
+              [ ("role", Json.String message.a2c_role);
+                ( "content",
+                  Json.Array
+                    (List.map
+                       (function
+                         | A2c_text (text, _) ->
+                             Json.Object
+                               [ ("type", Json.String text_type);
+                                 ("text", Json.String text) ]
+                         | A2c_image (url, _) ->
+                             Json.Object
+                               [ ( "type",
+                                   Json.String "input_image" );
+                                 ("image_url", Json.String url) ])
+                       message.a2c_parts) ) ]
+            :: !input
+        end;
+        List.iter
+          (fun call ->
+            input :=
+              Json.Object
+                [ ("type", Json.String "function_call");
+                  ("call_id", Json.String call.a2c_id);
+                  ("name", Json.String call.a2c_name);
+                  ("arguments", Json.String call.a2c_arguments) ]
+              :: !input)
+          message.a2c_tool_calls
+      end)
+    req.xp_messages;
+  let fields =
+    [ ("model", Json.String req.xp_model);
+      ("input", Json.Array (List.rev !input));
+      ("stream", Json.Bool req.xp_stream) ]
+  in
+  let fields =
+    match req.xp_instructions with
+    | Some text when text <> "" ->
+        fields @ [ ("instructions", Json.String text) ]
+    | _ -> fields
+  in
+  let fields =
+    match a2c_sanitize_effort req.xp_model req.xp_effort with
+    | Some effort ->
+        fields
+        @ [ ( "reasoning",
+              Json.Object [ ("effort", Json.String effort) ] ) ]
+    | None -> fields
+  in
+  let fields =
+    match req.xp_max_tokens with
+    | Some value -> fields @ [ ("max_output_tokens", value) ]
+    | None -> fields
+  in
+  let fields =
+    match req.xp_temperature with
+    | Some value -> fields @ [ ("temperature", value) ]
+    | None -> fields
+  in
+  let fields =
+    match req.xp_top_p with
+    | Some value -> fields @ [ ("top_p", value) ]
+    | None -> fields
+  in
+  let tools = xp_unique_tools req.xp_tools in
+  let fields =
+    if tools = [] then fields
+    else
+      fields
+      @ [ ( "tools",
+            Json.Array
+              (List.map
+                 (fun (name, description, schema) ->
+                   Json.Object
+                     [ ("type", Json.String "function");
+                       ("name", Json.String name);
+                       ("description", Json.String description);
+                       ("parameters", schema) ])
+                 tools) ) ]
+  in
+  Json.Object fields
+
+let xp_emit_anthropic req =
+  let messages = ref [] in
+  List.iter
+    (fun message ->
+      if message.a2c_role = "tool" then
+        messages :=
+          Json.Object
+            [ ("role", Json.String "user");
+              ( "content",
+                Json.Array
+                  [ Json.Object
+                      [ ("type", Json.String "tool_result");
+                        ( "tool_use_id",
+                          Json.String
+                            (Option.value message.a2c_tool_call_id
+                               ~default:"") );
+                        ( "content",
+                          Json.String
+                            (a2c_content_text message.a2c_parts) )
+                      ] ] ) ]
+          :: !messages
+      else if message.a2c_role <> "system" then begin
+        let blocks =
+          List.map
+            (function
+              | A2c_text (text, _) ->
+                  Json.Object
+                    [ ("type", Json.String "text");
+                      ("text", Json.String text) ]
+              | A2c_image (url, _) ->
+                  if
+                    String.length url > 5
+                    && String.sub url 0 5 = "data:"
+                  then
+                    match String.index_opt url ',' with
+                    | Some comma ->
+                        let meta =
+                          String.sub url 5 (comma - 5)
+                        in
+                        let media =
+                          match String.index_opt meta ';' with
+                          | Some semi -> String.sub meta 0 semi
+                          | None -> meta
+                        in
+                        Json.Object
+                          [ ("type", Json.String "image");
+                            ( "source",
+                              Json.Object
+                                [ ("type", Json.String "base64");
+                                  ( "media_type",
+                                    Json.String media );
+                                  ( "data",
+                                    Json.String
+                                      (String.sub url (comma + 1)
+                                         (String.length url
+                                          - comma - 1)) ) ] ) ]
+                    | None ->
+                        Json.Object
+                          [ ("type", Json.String "text");
+                            ("text", Json.String "[Image attached]")
+                          ]
+                  else
+                    Json.Object
+                      [ ("type", Json.String "image");
+                        ( "source",
+                          Json.Object
+                            [ ("type", Json.String "url");
+                              ("url", Json.String url) ] ) ])
+            message.a2c_parts
+          @ List.map
+              (fun call ->
+                Json.Object
+                  [ ("type", Json.String "tool_use");
+                    ("id", Json.String call.a2c_id);
+                    ("name", Json.String call.a2c_name);
+                    ( "input",
+                      a2c_parse_arguments call.a2c_arguments ) ])
+              message.a2c_tool_calls
+        in
+        if blocks <> [] then
+          messages :=
+            Json.Object
+              [ ("role", Json.String message.a2c_role);
+                ("content", Json.Array blocks) ]
+            :: !messages
+      end)
+    req.xp_messages;
+  let system_text =
+    let from_messages =
+      req.xp_messages
+      |> List.filter (fun m -> m.a2c_role = "system")
+      |> List.map (fun m -> a2c_content_text m.a2c_parts)
+      |> List.filter (fun t -> t <> "")
+    in
+    match req.xp_instructions with
+    | Some text when text <> "" -> text :: from_messages
+    | _ -> from_messages
+  in
+  let fields =
+    [ ("model", Json.String req.xp_model);
+      ("messages", Json.Array (List.rev !messages));
+      ( "max_tokens",
+        Option.value req.xp_max_tokens ~default:(num_int 4096) );
+      ("stream", Json.Bool req.xp_stream) ]
+  in
+  let fields =
+    if system_text = [] then fields
+    else
+      fields
+      @ [ ( "system",
+            Json.String (String.concat "\n\n" system_text) ) ]
+  in
+  let fields =
+    match a2c_sanitize_effort req.xp_model req.xp_effort with
+    | Some effort ->
+        let budget =
+          match effort with
+          | "minimal" | "low" -> 1024
+          | "medium" -> 2048
+          | "high" -> 4096
+          | _ -> 8192
+        in
+        fields
+        @ [ ( "thinking",
+              Json.Object
+                [ ("type", Json.String "enabled");
+                  ("budget_tokens", num_int budget) ] ) ]
+    | None -> fields
+  in
+  let fields =
+    match req.xp_temperature with
+    | Some value -> fields @ [ ("temperature", value) ]
+    | None -> fields
+  in
+  let fields =
+    match req.xp_top_p with
+    | Some value -> fields @ [ ("top_p", value) ]
+    | None -> fields
+  in
+  let tools = xp_unique_tools req.xp_tools in
+  let fields =
+    if tools = [] then fields
+    else
+      fields
+      @ [ ( "tools",
+            Json.Array
+              (List.map
+                 (fun (name, description, schema) ->
+                   Json.Object
+                     [ ("name", Json.String name);
+                       ("description", Json.String description);
+                       ("input_schema", schema) ])
+                 tools) ) ]
+  in
+  Json.Object fields
+
+let xp_gemini_image_part url =
+  if String.length url > 5 && String.sub url 0 5 = "data:" then
+    match String.index_opt url ',' with
+    | Some comma ->
+        let meta = String.sub url 5 (comma - 5) in
+        let media =
+          match String.index_opt meta ';' with
+          | Some semi -> String.sub meta 0 semi
+          | None -> meta
+        in
+        Json.Object
+          [ ( "inlineData",
+              Json.Object
+                [ ("mimeType", Json.String media);
+                  ( "data",
+                    Json.String
+                      (String.sub url (comma + 1)
+                         (String.length url - comma - 1)) ) ] ) ]
+    | None ->
+        Json.Object [ ("text", Json.String "[Image attached]") ]
+  else
+    Json.Object
+      [ ( "fileData",
+          Json.Object
+            [ ("mimeType", Json.String "image/*");
+              ("fileUri", Json.String url) ] ) ]
+
+let xp_emit_gemini req =
+  let call_names = Hashtbl.create 16 in
+  List.iter
+    (fun message ->
+      List.iter
+        (fun call -> Hashtbl.replace call_names call.a2c_id call.a2c_name)
+        message.a2c_tool_calls)
+    req.xp_messages;
+  let contents = ref [] in
+  let add role parts =
+    if parts <> [] then
+      match !contents with
+      | (prev_role, prev_parts) :: rest when prev_role = role ->
+          contents := (role, prev_parts @ parts) :: rest
+      | _ -> contents := (role, parts) :: !contents
+  in
+  let system_text = ref [] in
+  (match req.xp_instructions with
+   | Some text when text <> "" -> system_text := [ text ]
+   | _ -> ());
+  List.iter
+    (fun message ->
+      if message.a2c_role = "system" then begin
+        let text = a2c_content_text message.a2c_parts in
+        if text <> "" then system_text := !system_text @ [ text ]
+      end
+      else if message.a2c_role = "tool" then begin
+        let id =
+          Option.value message.a2c_tool_call_id ~default:""
+        in
+        let parts =
+          match Hashtbl.find_opt call_names id with
+          | Some name ->
+              [ Json.Object
+                  [ ( "functionResponse",
+                      Json.Object
+                        [ ("name", Json.String name);
+                          ( "response",
+                            Json.Object
+                              [ ( "output",
+                                  Json.String
+                                    (a2c_content_text
+                                       message.a2c_parts) ) ] )
+                        ] ) ] ]
+          | None ->
+              let text =
+                String.trim (a2c_content_text message.a2c_parts)
+              in
+              if text = "" then []
+              else [ Json.Object [ ("text", Json.String text) ] ]
+        in
+        let images =
+          List.filter_map
+            (function
+              | A2c_image (url, _) -> Some (xp_gemini_image_part url)
+              | _ -> None)
+            message.a2c_parts
+        in
+        add "user" (parts @ images)
+      end
+      else begin
+        let role =
+          if message.a2c_role = "assistant" then "model" else "user"
+        in
+        let parts =
+          List.filter_map
+            (function
+              | A2c_text (text, _) ->
+                  if text = "" then None
+                  else
+                    Some
+                      (Json.Object [ ("text", Json.String text) ])
+              | A2c_image (url, _) ->
+                  Some (xp_gemini_image_part url))
+            message.a2c_parts
+          @ List.map
+              (fun call ->
+                Json.Object
+                  [ ( "functionCall",
+                      Json.Object
+                        [ ("name", Json.String call.a2c_name);
+                          ( "args",
+                            a2c_parse_arguments
+                              call.a2c_arguments );
+                          ("id", Json.String call.a2c_id) ] ) ])
+              message.a2c_tool_calls
+        in
+        add role parts
+      end)
+    req.xp_messages;
+  let fields =
+    [ ( "contents",
+        Json.Array
+          (List.rev_map
+             (fun (role, parts) ->
+               Json.Object
+                 [ ("role", Json.String role);
+                   ("parts", Json.Array parts) ])
+             !contents) ) ]
+  in
+  let fields =
+    if !system_text = [] then fields
+    else
+      fields
+      @ [ ( "systemInstruction",
+            Json.Object
+              [ ( "parts",
+                  Json.Array
+                    [ Json.Object
+                        [ ( "text",
+                            Json.String
+                              (String.concat "\n\n" !system_text) )
+                        ] ] ) ] ) ]
+  in
+  let gen = ref [] in
+  (match req.xp_max_tokens with
+   | Some value -> gen := ("maxOutputTokens", value) :: !gen
+   | None -> ());
+  (match req.xp_temperature with
+   | Some value -> gen := ("temperature", value) :: !gen
+   | None -> ());
+  (match req.xp_top_p with
+   | Some value -> gen := ("topP", value) :: !gen
+   | None -> ());
+  (match a2c_sanitize_effort req.xp_model req.xp_effort with
+   | Some effort ->
+       let lower = String.lowercase_ascii req.xp_model in
+       if contains_sub lower "gemini-3" then
+         gen :=
+           ( "thinkingConfig",
+             Json.Object
+               [ ( "thinkingLevel",
+                   Json.String
+                     (if effort = "minimal" || effort = "low"
+                      then "LOW"
+                      else "HIGH") ) ] )
+           :: !gen
+       else if contains_sub lower "gemini-2.5" then
+         gen :=
+           ( "thinkingConfig",
+             Json.Object
+               [ ( "thinkingBudget",
+                   num_int
+                     (match effort with
+                      | "minimal" | "low" -> 1024
+                      | "medium" -> 2048
+                      | "high" -> 8192
+                      | _ -> -1) ) ] )
+           :: !gen
+   | None -> ());
+  let fields =
+    if !gen = [] then fields
+    else fields @ [ ("generationConfig", Json.Object (List.rev !gen)) ]
+  in
+  let fields =
+    if req.xp_tools = [] then fields
+    else
+      fields
+      @ [ ( "tools",
+            Json.Array
+              [ Json.Object
+                  [ ( "functionDeclarations",
+                      Json.Array
+                        (List.map
+                           (fun (name, description, schema) ->
+                             Json.Object
+                               [ ("name", Json.String name);
+                                 ( "description",
+                                   Json.String description );
+                                 ("parameters", schema) ])
+                           req.xp_tools) ) ] ] );
+          ( "toolConfig",
+            Json.Object
+              [ ( "functionCallingConfig",
+                  Json.Object [ ("mode", Json.String "AUTO") ] )
+              ] ) ]
+  in
+  Json.Object fields
+
+let xp_translate_request inbound target body model =
+  match xp_parse_request inbound body model with
+  | None -> None
+  | Some req ->
+      let emitted =
+        match target with
+        | "openai-response" -> xp_emit_responses req
+        | "anthropic" -> xp_emit_anthropic req
+        | "gemini" -> xp_emit_gemini req
+        | _ -> xp_emit_chat req
+      in
+      Some
+        ( Json.to_string emitted,
+          List.map (fun (name, _, _) -> name) req.xp_tools,
+          req.xp_stream )
+
+(* ---- canonical result parse / emit ---- *)
+
+let xp_result_of_chat record fallback tool_names =
+  let choice =
+    match get "choices" record with
+    | Some (Json.Array (first :: _)) -> first
+    | _ -> Json.Null
+  in
+  let message =
+    Option.value (get "message" choice) ~default:Json.Null
+  in
+  let tool_calls =
+    match get "tool_calls" message with
+    | Some (Json.Array items) ->
+        List.map
+          (fun call ->
+            let fn =
+              Option.value (get "function" call) ~default:Json.Null
+            in
+            let raw_name =
+              match get_string "name" fn with
+              | Some name when String.trim name <> "" ->
+                  Some (String.trim name)
+              | _ -> (
+                  match tool_names with
+                  | [ only ] -> Some only
+                  | _ -> Some "tool")
+            in
+            { a2c_id =
+                (match get_string "id" call with
+                 | Some id when String.trim id <> "" ->
+                     String.trim id
+                 | _ -> a2c_uuid ());
+              a2c_name =
+                Option.value
+                  (a2c_resolve_tool_name tool_names raw_name)
+                  ~default:"tool";
+              a2c_arguments =
+                a2c_normalized_arguments
+                  (Option.value (get_string "arguments" fn)
+                     ~default:"") })
+          items
+    | _ -> []
+  in
+  let usage =
+    Option.value (get "usage" record) ~default:Json.Null
+  in
+  let details =
+    Option.value (get "prompt_tokens_details" usage)
+      ~default:Json.Null
+  in
+  { xp_r_model =
+      Option.value (get_string "model" record) ~default:fallback;
+    xp_r_text = a2c_content_value_text (get "content" message);
+    xp_r_reasoning =
+      (match get_string "reasoning_content" message with
+       | Some _ as v -> v
+       | None -> get_string "reasoning" message);
+    xp_r_tool_calls = tool_calls;
+    xp_r_input_tokens =
+      Option.value
+        (xp_number_field [ "prompt_tokens"; "input_tokens" ] usage)
+        ~default:(num_int 0);
+    xp_r_output_tokens =
+      Option.value
+        (xp_number_field
+           [ "completion_tokens"; "output_tokens" ] usage)
+        ~default:(num_int 0);
+    xp_r_cached = xp_number_field [ "cached_tokens" ] details;
+    xp_r_cache_write =
+      xp_number_field [ "cache_write_tokens" ] details;
+    xp_r_finish = get_string "finish_reason" choice }
+
+let xp_result_of_responses record fallback tool_names =
+  let text = Buffer.create 256 in
+  let reasoning = Buffer.create 256 in
+  let tool_calls = ref [] in
+  (match get "output" record with
+   | Some (Json.Array items) ->
+       List.iter
+         (fun item ->
+           match get_string "type" item with
+           | Some "message" ->
+               (match get "content" item with
+                | Some (Json.Array parts) ->
+                    List.iter
+                      (fun part ->
+                        match get_string "text" part with
+                        | Some t -> Buffer.add_string text t
+                        | None -> ())
+                      parts
+                | _ -> ())
+           | Some "reasoning" ->
+               (match get "summary" item with
+                | Some (Json.Array parts) ->
+                    List.iter
+                      (fun part ->
+                        match get_string "text" part with
+                        | Some t -> Buffer.add_string reasoning t
+                        | None -> ())
+                      parts
+                | _ -> ())
+           | Some ("function_call" | "custom_tool_call") ->
+               let raw_name =
+                 match get_string "name" item with
+                 | Some name when String.trim name <> "" ->
+                     Some (String.trim name)
+                 | _ -> (
+                     match tool_names with
+                     | [ only ] -> Some only
+                     | _ -> Some "tool")
+               in
+               tool_calls :=
+                 { a2c_id =
+                     (match get_string "call_id" item with
+                      | Some id when id <> "" -> id
+                      | _ ->
+                          Option.value (get_string "id" item)
+                            ~default:(a2c_uuid ()));
+                   a2c_name =
+                     Option.value
+                       (a2c_resolve_tool_name tool_names raw_name)
+                       ~default:"tool";
+                   a2c_arguments =
+                     (match get_string "arguments" item with
+                      | Some args ->
+                          a2c_normalized_arguments args
+                      | None ->
+                          Json.to_string
+                            (Json.Object
+                               [ ( "input",
+                                   Json.String
+                                     (Option.value
+                                        (get_string "input" item)
+                                        ~default:"") ) ])) }
+                 :: !tool_calls
+           | _ -> ())
+         items
+   | _ -> ());
+  let usage =
+    Option.value (get "usage" record) ~default:Json.Null
+  in
+  let details =
+    Option.value (get "input_tokens_details" usage)
+      ~default:Json.Null
+  in
+  let reasoning = Buffer.contents reasoning in
+  { xp_r_model =
+      Option.value (get_string "model" record) ~default:fallback;
+    xp_r_text = Buffer.contents text;
+    xp_r_reasoning =
+      (if reasoning = "" then None else Some reasoning);
+    xp_r_tool_calls = List.rev !tool_calls;
+    xp_r_input_tokens =
+      Option.value
+        (xp_number_field [ "input_tokens" ] usage)
+        ~default:(num_int 0);
+    xp_r_output_tokens =
+      Option.value
+        (xp_number_field [ "output_tokens" ] usage)
+        ~default:(num_int 0);
+    xp_r_cached = xp_number_field [ "cached_tokens" ] details;
+    xp_r_cache_write =
+      xp_number_field [ "cache_write_tokens" ] details;
+    xp_r_finish = get_string "status" record }
+
+let xp_result_of_anthropic record fallback tool_names =
+  let text = Buffer.create 256 in
+  let reasoning = Buffer.create 256 in
+  let tool_calls = ref [] in
+  (match get "content" record with
+   | Some (Json.Array blocks) ->
+       List.iter
+         (fun block ->
+           match get_string "type" block with
+           | Some "text" ->
+               (match get_string "text" block with
+                | Some t -> Buffer.add_string text t
+                | None -> ())
+           | Some "thinking" ->
+               (match get_string "thinking" block with
+                | Some t -> Buffer.add_string reasoning t
+                | None -> ())
+           | Some "tool_use" ->
+               let raw_name = get_string "name" block in
+               tool_calls :=
+                 { a2c_id =
+                     Option.value (get_string "id" block)
+                       ~default:(a2c_uuid ());
+                   a2c_name =
+                     Option.value
+                       (a2c_resolve_tool_name tool_names raw_name)
+                       ~default:"tool";
+                   a2c_arguments =
+                     Json.to_string
+                       (match get "input" block with
+                        | Some Json.Null | None -> Json.Object []
+                        | Some input -> input) }
+                 :: !tool_calls
+           | _ -> ())
+         blocks
+   | _ -> ());
+  let usage =
+    Option.value (get "usage" record) ~default:Json.Null
+  in
+  let reasoning = Buffer.contents reasoning in
+  { xp_r_model =
+      Option.value (get_string "model" record) ~default:fallback;
+    xp_r_text = Buffer.contents text;
+    xp_r_reasoning =
+      (if reasoning = "" then None else Some reasoning);
+    xp_r_tool_calls = List.rev !tool_calls;
+    xp_r_input_tokens =
+      Option.value
+        (xp_number_field [ "input_tokens" ] usage)
+        ~default:(num_int 0);
+    xp_r_output_tokens =
+      Option.value
+        (xp_number_field [ "output_tokens" ] usage)
+        ~default:(num_int 0);
+    xp_r_cached =
+      xp_number_field [ "cache_read_input_tokens" ] usage;
+    xp_r_cache_write =
+      xp_number_field [ "cache_creation_input_tokens" ] usage;
+    xp_r_finish = get_string "stop_reason" record }
+
+let xp_result_of_gemini record fallback _tool_names =
+  let candidate =
+    match get "candidates" record with
+    | Some (Json.Array (first :: _)) -> first
+    | _ -> Json.Null
+  in
+  let text = Buffer.create 256 in
+  let reasoning = Buffer.create 256 in
+  let tool_calls = ref [] in
+  (match get "content" candidate with
+   | Some content -> (
+       match get "parts" content with
+       | Some (Json.Array parts) ->
+           List.iter
+             (fun part ->
+               (match get_string "text" part with
+                | Some t ->
+                    if get_bool "thought" part = Some true then
+                      Buffer.add_string reasoning t
+                    else Buffer.add_string text t
+                | None -> ());
+               match get "functionCall" part with
+               | Some call ->
+                   tool_calls :=
+                     { a2c_id =
+                         Option.value (get_string "id" call)
+                           ~default:
+                             ("call_" ^ secure_random_hex 16);
+                       a2c_name =
+                         Option.value (get_string "name" call)
+                           ~default:"tool";
+                       a2c_arguments =
+                         Json.to_string
+                           (match get "args" call with
+                            | Some (Json.Object _ as args) -> args
+                            | _ -> Json.Object []) }
+                     :: !tool_calls
+               | None -> ())
+             parts
+       | _ -> ())
+   | None -> ());
+  let usage =
+    Option.value (get "usageMetadata" record) ~default:Json.Null
+  in
+  let reasoning = Buffer.contents reasoning in
+  { xp_r_model =
+      Option.value (get_string "modelVersion" record)
+        ~default:fallback;
+    xp_r_text = Buffer.contents text;
+    xp_r_reasoning =
+      (if reasoning = "" then None else Some reasoning);
+    xp_r_tool_calls = List.rev !tool_calls;
+    xp_r_input_tokens =
+      Option.value
+        (xp_number_field [ "promptTokenCount" ] usage)
+        ~default:(num_int 0);
+    xp_r_output_tokens =
+      Option.value
+        (xp_number_field
+           [ "candidatesTokenCount"; "totalTokenCount" ] usage)
+        ~default:(num_int 0);
+    xp_r_cached =
+      xp_number_field [ "cachedContentTokenCount" ] usage;
+    xp_r_cache_write = None;
+    xp_r_finish = get_string "finishReason" candidate }
+
+let xp_parse_result target raw fallback tool_names =
+  match Json.parse raw with
+  | Ok (Json.Object _ as record) ->
+      let record =
+        if
+          get_bool "success" record = Some true
+          &&
+          match get "data" record with
+          | Some (Json.Object _) -> true
+          | _ -> false
+        then Option.get (get "data" record)
+        else record
+      in
+      Some
+        (match target with
+         | "openai-response" ->
+             xp_result_of_responses record fallback tool_names
+         | "anthropic" ->
+             xp_result_of_anthropic record fallback tool_names
+         | "gemini" ->
+             xp_result_of_gemini record fallback tool_names
+         | _ -> xp_result_of_chat record fallback tool_names)
+  | _ -> None
+
+let xp_stop_reason result =
+  if result.xp_r_tool_calls <> [] then "tool_use"
+  else if
+    List.mem result.xp_r_finish
+      [ Some "length"; Some "max_tokens"; Some "incomplete";
+        Some "MAX_TOKENS" ]
+  then "max_tokens"
+  else "end_turn"
+
+let xp_emit_result_anthropic result =
+  let content =
+    (match result.xp_r_reasoning with
+     | Some reasoning when reasoning <> "" ->
+         [ Json.Object
+             [ ("type", Json.String "thinking");
+               ("thinking", Json.String reasoning);
+               ("signature", Json.String "relay") ] ]
+     | _ -> [])
+    @ (if result.xp_r_text <> "" then
+         [ Json.Object
+             [ ("type", Json.String "text");
+               ("text", Json.String result.xp_r_text) ] ]
+       else [])
+    @ List.map
+        (fun call ->
+          Json.Object
+            [ ("type", Json.String "tool_use");
+              ("id", Json.String call.a2c_id);
+              ("name", Json.String call.a2c_name);
+              ( "input",
+                a2c_parse_arguments call.a2c_arguments ) ])
+        result.xp_r_tool_calls
+  in
+  Json.Object
+    [ ("id", Json.String ("msg_" ^ secure_random_hex 16));
+      ("type", Json.String "message");
+      ("role", Json.String "assistant");
+      ("model", Json.String result.xp_r_model);
+      ("content", Json.Array content);
+      ("stop_reason", Json.String (xp_stop_reason result));
+      ("stop_sequence", Json.Null);
+      ( "usage",
+        Json.Object
+          ([ ("input_tokens", result.xp_r_input_tokens);
+             ("output_tokens", result.xp_r_output_tokens) ]
+           @ (match result.xp_r_cached with
+              | Some v -> [ ("cache_read_input_tokens", v) ]
+              | None -> [])
+           @
+           match result.xp_r_cache_write with
+           | Some v -> [ ("cache_creation_input_tokens", v) ]
+           | None -> []) ) ]
+
+let xp_emit_result_chat result =
+  let finish =
+    if result.xp_r_tool_calls <> [] then "tool_calls"
+    else if xp_stop_reason result = "max_tokens" then "length"
+    else "stop"
+  in
+  let message =
+    [ ("role", Json.String "assistant");
+      ( "content",
+        if result.xp_r_text = "" && result.xp_r_tool_calls <> []
+        then Json.Null
+        else Json.String result.xp_r_text ) ]
+    @ (match result.xp_r_reasoning with
+       | Some reasoning when reasoning <> "" ->
+           [ ("reasoning_content", Json.String reasoning) ]
+       | _ -> [])
+    @
+    if result.xp_r_tool_calls = [] then []
+    else
+      [ ( "tool_calls",
+          Json.Array
+            (List.map
+               (fun call ->
+                 Json.Object
+                   [ ("id", Json.String call.a2c_id);
+                     ("type", Json.String "function");
+                     ( "function",
+                       Json.Object
+                         [ ("name", Json.String call.a2c_name);
+                           ( "arguments",
+                             Json.String
+                               (a2c_normalized_arguments
+                                  call.a2c_arguments) ) ] ) ])
+               result.xp_r_tool_calls) ) ]
+  in
+  Json.Object
+    [ ("id", Json.String ("chatcmpl-" ^ secure_random_hex 12));
+      ("object", Json.String "chat.completion");
+      ("model", Json.String result.xp_r_model);
+      ( "choices",
+        Json.Array
+          [ Json.Object
+              [ ("index", num_int 0);
+                ("message", Json.Object message);
+                ("finish_reason", Json.String finish) ] ] );
+      ( "usage",
+        Json.Object
+          [ ("prompt_tokens", result.xp_r_input_tokens);
+            ("completion_tokens", result.xp_r_output_tokens);
+            ( "prompt_tokens_details",
+              Json.Object
+                ((match result.xp_r_cached with
+                  | Some v -> [ ("cached_tokens", v) ]
+                  | None -> [])
+                 @
+                 match result.xp_r_cache_write with
+                 | Some v -> [ ("cache_write_tokens", v) ]
+                 | None -> []) ) ] ) ]
+
+let xp_emit_result_responses result =
+  let output =
+    (match result.xp_r_reasoning with
+     | Some reasoning when reasoning <> "" ->
+         [ Json.Object
+             [ ("type", Json.String "reasoning");
+               ("id", Json.String ("rs_" ^ secure_random_hex 12));
+               ( "summary",
+                 Json.Array
+                   [ Json.Object
+                       [ ("type", Json.String "summary_text");
+                         ("text", Json.String reasoning) ] ] ) ]
+         ]
+     | _ -> [])
+    @ (if result.xp_r_text <> "" || result.xp_r_tool_calls = []
+       then
+         [ Json.Object
+             [ ("type", Json.String "message");
+               ("id", Json.String ("msg_" ^ secure_random_hex 12));
+               ("role", Json.String "assistant");
+               ("status", Json.String "completed");
+               ( "content",
+                 Json.Array
+                   [ Json.Object
+                       [ ("type", Json.String "output_text");
+                         ("text", Json.String result.xp_r_text);
+                         ("annotations", Json.Array []) ] ] ) ]
+         ]
+       else [])
+    @ List.map
+        (fun call ->
+          Json.Object
+            [ ("type", Json.String "function_call");
+              ("id", Json.String ("fc_" ^ secure_random_hex 12));
+              ("call_id", Json.String call.a2c_id);
+              ("name", Json.String call.a2c_name);
+              ( "arguments",
+                Json.String
+                  (a2c_normalized_arguments call.a2c_arguments) );
+              ("status", Json.String "completed") ])
+        result.xp_r_tool_calls
+  in
+  Json.Object
+    [ ("id", Json.String ("resp_" ^ secure_random_hex 12));
+      ("object", Json.String "response");
+      ("model", Json.String result.xp_r_model);
+      ( "status",
+        Json.String
+          (if xp_stop_reason result = "max_tokens" then
+             "incomplete"
+           else "completed") );
+      ("output", Json.Array output);
+      ( "usage",
+        Json.Object
+          [ ("input_tokens", result.xp_r_input_tokens);
+            ("output_tokens", result.xp_r_output_tokens);
+            ( "input_tokens_details",
+              Json.Object
+                ((match result.xp_r_cached with
+                  | Some v -> [ ("cached_tokens", v) ]
+                  | None -> [])
+                 @
+                 match result.xp_r_cache_write with
+                 | Some v -> [ ("cache_write_tokens", v) ]
+                 | None -> []) ) ] ) ]
+
+let xp_translate_response target inbound raw fallback tool_names =
+  match xp_parse_result target raw fallback tool_names with
+  | None -> None
+  | Some result ->
+      Some
+        (Json.to_string
+           (match inbound with
+            | "anthropic" -> xp_emit_result_anthropic result
+            | "openai-response" -> xp_emit_result_responses result
+            | _ -> xp_emit_result_chat result))
+
+(* ---- streaming: upstream chunk -> canonical events ->
+   inbound SSE. Anthropic inbound reuses the a2c stream
+   state by feeding it synthetic chat chunks. ---- *)
+
+type xp_event =
+  | Xp_text of string
+  | Xp_reasoning of string
+  | Xp_tool of int * string option * string option * string
+  | Xp_meta of xp_result
+  | Xp_error of string
+
+let xp_events_of_chunk target record tool_names next_tool =
+  if a2c_truthy (get "error" record) then
+    [ Xp_error (a2c_upstream_error_message record) ]
+  else
+    match target with
+    | "openai-response" -> (
+        match get_string "type" record with
+        | Some "response.output_text.delta" ->
+            [ Xp_text
+                (Option.value (get_string "delta" record)
+                   ~default:"") ]
+        | Some "response.reasoning_summary_text.delta" ->
+            [ Xp_reasoning
+                (Option.value (get_string "delta" record)
+                   ~default:"") ]
+        | Some "response.function_call_arguments.delta" ->
+            let index =
+              int_of_float
+                (Option.value
+                   (a2c_field_number "output_index" record)
+                   ~default:0.0)
+            in
+            [ Xp_tool
+                ( index,
+                  (* item_id is not the call_id; keep the
+                     id from output_item.added *)
+                  None,
+                  None,
+                  Option.value (get_string "delta" record)
+                    ~default:"" ) ]
+        | Some
+            ("response.output_item.added"
+            | "response.output_item.done") -> (
+            let item =
+              Option.value (get "item" record) ~default:Json.Null
+            in
+            match get_string "type" item with
+            | Some ("function_call" | "custom_tool_call") ->
+                let index =
+                  int_of_float
+                    (Option.value
+                       (a2c_field_number "output_index" record)
+                       ~default:0.0)
+                in
+                let raw_name = get_string "name" item in
+                [ Xp_tool
+                    ( index,
+                      (match get_string "call_id" item with
+                       | Some _ as v -> v
+                       | None -> get_string "id" item),
+                      a2c_resolve_tool_name tool_names raw_name,
+                      "" ) ]
+            | _ -> [])
+        | Some ("response.completed" | "response.incomplete") ->
+            let response =
+              Option.value (get "response" record)
+                ~default:Json.Null
+            in
+            [ Xp_meta
+                (xp_result_of_responses response "" tool_names) ]
+        | Some "response.failed" ->
+            let response =
+              Option.value (get "response" record)
+                ~default:Json.Null
+            in
+            [ Xp_error (a2c_upstream_error_message response) ]
+        | _ -> [])
+    | "anthropic" -> (
+        match get_string "type" record with
+        | Some "content_block_start" -> (
+            let block =
+              Option.value (get "content_block" record)
+                ~default:Json.Null
+            in
+            match get_string "type" block with
+            | Some "tool_use" ->
+                let index =
+                  int_of_float
+                    (Option.value
+                       (a2c_field_number "index" record)
+                       ~default:0.0)
+                in
+                [ Xp_tool
+                    ( index,
+                      get_string "id" block,
+                      a2c_resolve_tool_name tool_names
+                        (get_string "name" block),
+                      "" ) ]
+            | _ -> [])
+        | Some "content_block_delta" -> (
+            let delta =
+              Option.value (get "delta" record) ~default:Json.Null
+            in
+            match get_string "type" delta with
+            | Some "text_delta" ->
+                [ Xp_text
+                    (Option.value (get_string "text" delta)
+                       ~default:"") ]
+            | Some "thinking_delta" ->
+                [ Xp_reasoning
+                    (Option.value (get_string "thinking" delta)
+                       ~default:"") ]
+            | Some "input_json_delta" ->
+                let index =
+                  int_of_float
+                    (Option.value
+                       (a2c_field_number "index" record)
+                       ~default:0.0)
+                in
+                [ Xp_tool
+                    ( index, None, None,
+                      Option.value
+                        (get_string "partial_json" delta)
+                        ~default:"" ) ]
+            | _ -> [])
+        | Some "message_delta" ->
+            let delta =
+              Option.value (get "delta" record) ~default:Json.Null
+            in
+            let usage =
+              Option.value (get "usage" record) ~default:Json.Null
+            in
+            [ Xp_meta
+                { xp_r_model = ""; xp_r_text = "";
+                  xp_r_reasoning = None; xp_r_tool_calls = [];
+                  xp_r_input_tokens =
+                    Option.value
+                      (xp_number_field [ "input_tokens" ] usage)
+                      ~default:(num_int 0);
+                  xp_r_output_tokens =
+                    Option.value
+                      (xp_number_field [ "output_tokens" ] usage)
+                      ~default:(num_int 0);
+                  xp_r_cached =
+                    xp_number_field
+                      [ "cache_read_input_tokens" ] usage;
+                  xp_r_cache_write =
+                    xp_number_field
+                      [ "cache_creation_input_tokens" ] usage;
+                  xp_r_finish = get_string "stop_reason" delta } ]
+        | Some "error" ->
+            [ Xp_error (a2c_upstream_error_message record) ]
+        | _ -> [])
+    | "gemini" ->
+        let candidate =
+          match get "candidates" record with
+          | Some (Json.Array (first :: _)) -> first
+          | _ -> Json.Null
+        in
+        let events = ref [] in
+        (match get "content" candidate with
+         | Some content -> (
+             match get "parts" content with
+             | Some (Json.Array parts) ->
+                 List.iter
+                   (fun part ->
+                     (match get_string "text" part with
+                      | Some text when text <> "" ->
+                          events :=
+                            (if get_bool "thought" part = Some true
+                             then Xp_reasoning text
+                             else Xp_text text)
+                            :: !events
+                      | _ -> ());
+                     match get "functionCall" part with
+                     | Some call ->
+                         let index = !next_tool in
+                         incr next_tool;
+                         events :=
+                           Xp_tool
+                             ( index,
+                               (match get_string "id" call with
+                                | Some _ as v -> v
+                                | None ->
+                                    Some
+                                      ("call_"
+                                      ^ secure_random_hex 16)),
+                               a2c_resolve_tool_name tool_names
+                                 (get_string "name" call),
+                               Json.to_string
+                                 (match get "args" call with
+                                  | Some (Json.Object _ as args) ->
+                                      args
+                                  | _ -> Json.Object []) )
+                           :: !events
+                     | None -> ())
+                   parts
+             | _ -> ())
+         | None -> ());
+        let usage =
+          Option.value (get "usageMetadata" record)
+            ~default:Json.Null
+        in
+        if
+          get_string "modelVersion" record <> None
+          || fields_of usage <> []
+          || get_string "finishReason" candidate <> None
+        then
+          events :=
+            Xp_meta
+              { xp_r_model =
+                  Option.value
+                    (get_string "modelVersion" record)
+                    ~default:"";
+                xp_r_text = ""; xp_r_reasoning = None;
+                xp_r_tool_calls = [];
+                xp_r_input_tokens =
+                  Option.value
+                    (xp_number_field [ "promptTokenCount" ] usage)
+                    ~default:(num_int 0);
+                xp_r_output_tokens =
+                  Option.value
+                    (xp_number_field [ "candidatesTokenCount" ]
+                       usage)
+                    ~default:(num_int 0);
+                xp_r_cached =
+                  xp_number_field [ "cachedContentTokenCount" ]
+                    usage;
+                xp_r_cache_write = None;
+                xp_r_finish =
+                  get_string "finishReason" candidate }
+            :: !events;
+        List.rev !events
+    | _ ->
+        (* chat chunk *)
+        let choice =
+          match get "choices" record with
+          | Some (Json.Array (first :: _)) -> first
+          | _ -> Json.Null
+        in
+        let delta =
+          Option.value (get "delta" choice) ~default:Json.Null
+        in
+        let events = ref [] in
+        let reasoning =
+          match get_string "reasoning_content" delta with
+          | Some _ as v -> v
+          | None -> get_string "reasoning" delta
+        in
+        (match reasoning with
+         | Some text when text <> "" ->
+             events := Xp_reasoning text :: !events
+         | _ -> ());
+        let text = a2c_content_value_text (get "content" delta) in
+        if text <> "" then events := Xp_text text :: !events;
+        (match get "tool_calls" delta with
+         | Some (Json.Array calls) ->
+             List.iter
+               (fun call ->
+                 let fn =
+                   Option.value (get "function" call)
+                     ~default:Json.Null
+                 in
+                 let index =
+                   int_of_float
+                     (Option.value
+                        (a2c_field_number "index" call)
+                        ~default:0.0)
+                 in
+                 events :=
+                   Xp_tool
+                     ( index, get_string "id" call,
+                       a2c_resolve_tool_name tool_names
+                         (get_string "name" fn),
+                       Option.value
+                         (get_string "arguments" fn)
+                         ~default:"" )
+                   :: !events)
+               calls
+         | _ -> ());
+        let usage =
+          Option.value (get "usage" record) ~default:Json.Null
+        in
+        if
+          fields_of usage <> []
+          || get_string "finish_reason" choice <> None
+        then begin
+          let result =
+            xp_result_of_chat record "" tool_names
+          in
+          events :=
+            Xp_meta
+              { result with
+                xp_r_finish = get_string "finish_reason" choice }
+            :: !events
+        end;
+        List.rev !events
+
+type xp_stream = {
+  xp_inbound : string;
+  xp_target : string;
+  xp_model : string;
+  xp_tool_names : string list;
+  xp_a2c : a2c_stream option;
+  mutable xp_frame : string list;
+  mutable xp_next_tool : int;
+  mutable xp_failed : bool;
+  mutable xp_text_acc : string;
+  mutable xp_reasoning_acc : string;
+  mutable xp_tools_acc :
+    (int * string option * string option * string) list;
+  mutable xp_meta : xp_result option;
+  mutable xp_resp_started : bool;
+}
+
+let xp_sse data = "data: " ^ data ^ "\n\n"
+
+let xp_stream_create inbound target model tool_names =
+  let a2c, start =
+    if inbound = "anthropic" then
+      let state, start = a2c_stream_create model tool_names in
+      (Some state, start)
+    else (None, "")
+  in
+  let state =
+    { xp_inbound = inbound; xp_target = target;
+      xp_model = model; xp_tool_names = tool_names;
+      xp_a2c = a2c; xp_frame = []; xp_next_tool = 0;
+      xp_failed = false; xp_text_acc = "";
+      xp_reasoning_acc = ""; xp_tools_acc = [];
+      xp_meta = None; xp_resp_started = false }
+  in
+  let start =
+    if inbound = "openai-response" then begin
+      state.xp_resp_started <- true;
+      xp_sse
+        (Json.to_string
+           (Json.Object
+              [ ("type", Json.String "response.created");
+                ( "response",
+                  Json.Object
+                    [ ( "id",
+                        Json.String
+                          ("resp_" ^ secure_random_hex 12) );
+                      ("object", Json.String "response");
+                      ("model", Json.String model);
+                      ("status", Json.String "in_progress");
+                      ("output", Json.Array []) ] ) ]))
+    end
+    else start
+  in
+  (state, start)
+
+let xp_tool_acc_update state index id name arguments =
+  let existing =
+    List.find_opt (fun (i, _, _, _) -> i = index) state.xp_tools_acc
+  in
+  let _, old_id, old_name, old_args =
+    Option.value existing ~default:(index, None, None, "")
+  in
+  let entry =
+    ( index,
+      (match id with Some _ as v -> v | None -> old_id),
+      (match name with Some _ as v -> v | None -> old_name),
+      old_args ^ arguments )
+  in
+  state.xp_tools_acc <-
+    (match existing with
+     | Some _ ->
+         List.map
+           (fun ((i, _, _, _) as item) ->
+             if i = index then entry else item)
+           state.xp_tools_acc
+     | None -> state.xp_tools_acc @ [ entry ])
+
+let xp_emit_event state event =
+  match state.xp_inbound with
+  | "anthropic" -> (
+      (* feed synthetic chat chunk into the a2c translator *)
+      match state.xp_a2c with
+      | None -> ""
+      | Some a2c -> (
+          match event with
+          | Xp_text text ->
+              a2c_stream_dispatch a2c
+                (Json.to_string
+                   (Json.Object
+                      [ ( "choices",
+                          Json.Array
+                            [ Json.Object
+                                [ ( "delta",
+                                    Json.Object
+                                      [ ( "content",
+                                          Json.String text ) ] );
+                                  ("finish_reason", Json.Null) ]
+                            ] ) ]))
+          | Xp_reasoning text ->
+              a2c_stream_dispatch a2c
+                (Json.to_string
+                   (Json.Object
+                      [ ( "choices",
+                          Json.Array
+                            [ Json.Object
+                                [ ( "delta",
+                                    Json.Object
+                                      [ ( "reasoning_content",
+                                          Json.String text ) ] );
+                                  ("finish_reason", Json.Null) ]
+                            ] ) ]))
+          | Xp_tool (index, id, name, arguments) ->
+              a2c_stream_dispatch a2c
+                (Json.to_string
+                   (Json.Object
+                      [ ( "choices",
+                          Json.Array
+                            [ Json.Object
+                                [ ( "delta",
+                                    Json.Object
+                                      [ ( "tool_calls",
+                                          Json.Array
+                                            [ Json.Object
+                                                ([ ( "index",
+                                                     num_int index )
+                                                 ]
+                                                 @ (match id with
+                                                    | Some id ->
+                                                        [ ( "id",
+                                                            Json.String
+                                                              id ) ]
+                                                    | None -> [])
+                                                 @ [ ( "function",
+                                                       Json.Object
+                                                         ((match name
+                                                           with
+                                                           | Some
+                                                               name ->
+                                                               [ ( "name",
+                                                                   Json
+                                                                   .String
+                                                                     name
+                                                                 ) ]
+                                                           | None ->
+                                                               [])
+                                                          @ [ ( "arguments",
+                                                                Json
+                                                                .String
+                                                                  arguments
+                                                              ) ]) )
+                                                   ]) ] ) ] );
+                                  ("finish_reason", Json.Null) ]
+                            ] ) ]))
+          | Xp_meta meta ->
+              a2c_stream_dispatch a2c
+                (Json.to_string
+                   (Json.Object
+                      [ ("choices", Json.Array []);
+                        ( "usage",
+                          Json.Object
+                            [ ( "prompt_tokens",
+                                meta.xp_r_input_tokens );
+                              ( "completion_tokens",
+                                meta.xp_r_output_tokens );
+                              ( "prompt_tokens_details",
+                                Json.Object
+                                  ((match meta.xp_r_cached with
+                                    | Some v ->
+                                        [ ("cached_tokens", v) ]
+                                    | None -> [])
+                                   @
+                                   match meta.xp_r_cache_write with
+                                   | Some v ->
+                                       [ ("cache_write_tokens", v) ]
+                                   | None -> []) ) ] ) ]))
+          | Xp_error message ->
+              state.xp_failed <- true;
+              a2c_stream_dispatch a2c
+                (Json.to_string
+                   (Json.Object
+                      [ ( "error",
+                          Json.Object
+                            [ ("message", Json.String message) ]
+                        ) ]))))
+  | "openai-response" -> (
+      match event with
+      | Xp_text text ->
+          state.xp_text_acc <- state.xp_text_acc ^ text;
+          xp_sse
+            (Json.to_string
+               (Json.Object
+                  [ ( "type",
+                      Json.String "response.output_text.delta" );
+                    ("delta", Json.String text) ]))
+      | Xp_reasoning text ->
+          state.xp_reasoning_acc <-
+            state.xp_reasoning_acc ^ text;
+          xp_sse
+            (Json.to_string
+               (Json.Object
+                  [ ( "type",
+                      Json.String
+                        "response.reasoning_summary_text.delta" );
+                    ("delta", Json.String text) ]))
+      | Xp_tool (index, id, name, arguments) ->
+          xp_tool_acc_update state index id name arguments;
+          if arguments = "" then ""
+          else
+            xp_sse
+              (Json.to_string
+                 (Json.Object
+                    [ ( "type",
+                        Json.String
+                          "response.function_call_arguments.delta" );
+                      ("output_index", num_int index);
+                      ("delta", Json.String arguments) ]))
+      | Xp_meta meta ->
+          state.xp_meta <- Some meta;
+          ""
+      | Xp_error message ->
+          state.xp_failed <- true;
+          xp_sse
+            (Json.to_string
+               (Json.Object
+                  [ ("type", Json.String "response.failed");
+                    ( "response",
+                      Json.Object
+                        [ ("status", Json.String "failed");
+                          ( "error",
+                            Json.Object
+                              [ ( "message",
+                                  Json.String message ) ] ) ] )
+                  ])))
+  | _ -> (
+      (* chat inbound *)
+      let chunk delta finish usage =
+        xp_sse
+          (Json.to_string
+             (Json.Object
+                ([ ("id",
+                    Json.String
+                      ("chatcmpl-" ^ secure_random_hex 12));
+                   ("object", Json.String "chat.completion.chunk");
+                   ("model", Json.String state.xp_model);
+                   ( "choices",
+                     Json.Array
+                       [ Json.Object
+                           [ ("index", num_int 0);
+                             ("delta", delta);
+                             ( "finish_reason",
+                               match finish with
+                               | Some reason -> Json.String reason
+                               | None -> Json.Null ) ] ] ) ]
+                 @
+                 match usage with
+                 | Some usage -> [ ("usage", usage) ]
+                 | None -> [])))
+      in
+      match event with
+      | Xp_text text ->
+          chunk
+            (Json.Object [ ("content", Json.String text) ])
+            None None
+      | Xp_reasoning text ->
+          chunk
+            (Json.Object
+               [ ("reasoning_content", Json.String text) ])
+            None None
+      | Xp_tool (index, id, name, arguments) ->
+          xp_tool_acc_update state index id name arguments;
+          chunk
+            (Json.Object
+               [ ( "tool_calls",
+                   Json.Array
+                     [ Json.Object
+                         ([ ("index", num_int index) ]
+                          @ (match id with
+                             | Some id ->
+                                 [ ("id", Json.String id) ]
+                             | None -> [])
+                          @ [ ("type", Json.String "function");
+                              ( "function",
+                                Json.Object
+                                  ((match name with
+                                    | Some name ->
+                                        [ ("name", Json.String name) ]
+                                    | None -> [])
+                                   @ [ ( "arguments",
+                                         Json.String arguments ) ])
+                              ) ]) ] ) ])
+            None None
+      | Xp_meta meta ->
+          state.xp_meta <- Some meta;
+          ""
+      | Xp_error message ->
+          state.xp_failed <- true;
+          xp_sse
+            (Json.to_string
+               (Json.Object
+                  [ ( "error",
+                      Json.Object
+                        [ ("message", Json.String message) ] ) ])))
+
+let xp_stream_dispatch state data =
+  if state.xp_failed || data = "[DONE]" then ""
+  else
+    match Json.parse data with
+    | Ok (Json.Object _ as record) ->
+        let record =
+          if
+            get_bool "success" record = Some true
+            &&
+            match get "data" record with
+            | Some (Json.Object _) -> true
+            | _ -> false
+          then Option.get (get "data" record)
+          else record
+        in
+        let next_tool = ref state.xp_next_tool in
+        let events =
+          xp_events_of_chunk state.xp_target record
+            state.xp_tool_names next_tool
+        in
+        state.xp_next_tool <- !next_tool;
+        String.concat ""
+          (List.map (xp_emit_event state) events)
+    | _ -> ""
+
+let xp_stream_feed_line state line =
+  let line =
+    let len = String.length line in
+    if len > 0 && line.[len - 1] = '\r' then
+      String.sub line 0 (len - 1)
+    else line
+  in
+  if line = "" then begin
+    match state.xp_frame with
+    | [] -> ""
+    | data ->
+        state.xp_frame <- [];
+        xp_stream_dispatch state
+          (String.concat "\n" (List.rev data))
+  end
+  else if
+    String.length line >= 5 && String.sub line 0 5 = "data:"
+  then begin
+    state.xp_frame <-
+      String.trim (String.sub line 5 (String.length line - 5))
+      :: state.xp_frame;
+    ""
+  end
+  else ""
+
+let xp_stream_flush_frame state =
+  match state.xp_frame with
+  | [] -> ""
+  | data ->
+      state.xp_frame <- [];
+      xp_stream_dispatch state (String.concat "\n" (List.rev data))
+
+let xp_stream_failed state = state.xp_failed
+
+let xp_stream_finish state =
+  let flushed = xp_stream_flush_frame state in
+  if state.xp_failed then flushed
+  else
+    match state.xp_inbound with
+    | "anthropic" -> (
+        match state.xp_a2c with
+        | Some a2c -> flushed ^ a2c_stream_finish a2c
+        | None -> flushed)
+    | "openai-response" ->
+        let meta =
+          Option.value state.xp_meta
+            ~default:
+              { xp_r_model = state.xp_model; xp_r_text = "";
+                xp_r_reasoning = None; xp_r_tool_calls = [];
+                xp_r_input_tokens = num_int 0;
+                xp_r_output_tokens = num_int 0;
+                xp_r_cached = None; xp_r_cache_write = None;
+                xp_r_finish = None }
+        in
+        let result =
+          { meta with
+            xp_r_model =
+              (if meta.xp_r_model = "" then state.xp_model
+               else meta.xp_r_model);
+            xp_r_text = state.xp_text_acc;
+            xp_r_reasoning =
+              (if state.xp_reasoning_acc = "" then None
+               else Some state.xp_reasoning_acc);
+            xp_r_tool_calls =
+              List.map
+                (fun (_, id, name, arguments) ->
+                  { a2c_id =
+                      Option.value id
+                        ~default:("call_" ^ secure_random_hex 12);
+                    a2c_name =
+                      Option.value name ~default:"tool";
+                    a2c_arguments =
+                      a2c_normalized_arguments arguments })
+                state.xp_tools_acc }
+        in
+        flushed
+        ^ xp_sse
+            (Json.to_string
+               (Json.Object
+                  [ ("type", Json.String "response.completed");
+                    ( "response",
+                      xp_emit_result_responses result ) ]))
+        ^ xp_sse "[DONE]"
+    | _ ->
+        let meta =
+          Option.value state.xp_meta
+            ~default:
+              { xp_r_model = state.xp_model; xp_r_text = "";
+                xp_r_reasoning = None; xp_r_tool_calls = [];
+                xp_r_input_tokens = num_int 0;
+                xp_r_output_tokens = num_int 0;
+                xp_r_cached = None; xp_r_cache_write = None;
+                xp_r_finish = None }
+        in
+        let finish =
+          if state.xp_tools_acc <> [] then "tool_calls"
+          else if
+            List.mem meta.xp_r_finish
+              [ Some "length"; Some "max_tokens";
+                Some "incomplete"; Some "MAX_TOKENS" ]
+          then "length"
+          else "stop"
+        in
+        flushed
+        ^ xp_sse
+            (Json.to_string
+               (Json.Object
+                  [ ( "id",
+                      Json.String
+                        ("chatcmpl-" ^ secure_random_hex 12) );
+                    ( "object",
+                      Json.String "chat.completion.chunk" );
+                    ("model", Json.String state.xp_model);
+                    ( "choices",
+                      Json.Array
+                        [ Json.Object
+                            [ ("index", num_int 0);
+                              ("delta", Json.Object []);
+                              ( "finish_reason",
+                                Json.String finish ) ] ] );
+                    ( "usage",
+                      Json.Object
+                        [ ( "prompt_tokens",
+                            meta.xp_r_input_tokens );
+                          ( "completion_tokens",
+                            meta.xp_r_output_tokens );
+                          ( "prompt_tokens_details",
+                            Json.Object
+                              ((match meta.xp_r_cached with
+                                | Some v ->
+                                    [ ("cached_tokens", v) ]
+                                | None -> [])
+                               @
+                               match meta.xp_r_cache_write with
+                               | Some v ->
+                                   [ ("cache_write_tokens", v) ]
+                               | None -> []) ) ] ) ]))
+        ^ xp_sse "[DONE]"
+
+
 (* Gemini native carries the model in the path
    (/models/<model>:streamGenerateContent), not the body:
    without extracting it, mapping/catalog/blacklist/usage
@@ -11865,22 +14158,39 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                           | Some override -> override = ""
                           | None -> true
                         in
-                        (* buffered cross-protocol translation
-                           for every other fixed-wire pair
-                           (chat/anthropic/responses inbound to
-                           chat/anthropic/responses/gemini
-                           target); anthropic->chat keeps the
-                           streaming translator above *)
+                        (* canonical cross-protocol matrix
+                           (reference relayProtocolGateway):
+                           inbound Anthropic/Responses/Chat,
+                           outbound Anthropic/Responses/Chat/
+                           Gemini; Chat inbound to a Responses
+                           group translates to Responses
+                           upstream (agy/muse chat-wire
+                           clients on a responses group);
+                           Claude-named models stay native
+                           Anthropic regardless of group *)
+                        let claude_model =
+                          contains_sub
+                            (String.lowercase_ascii upstream_model)
+                            "claude"
+                        in
+                        let wire_target =
+                          if claude_model && inbound = "anthropic"
+                          then "anthropic"
+                          else if target_protocol = "mistral" then
+                            "openai"
+                          else target_protocol
+                        in
                         let xproto =
-                          external_route
-                          && (not anthropic_to_chat)
+                          (not anthropic_to_chat)
                           && (not is_image_route)
                           && (not is_compact_route)
-                          && target_protocol <> inbound
-                          && not
-                               (inbound = "openai"
-                               && target_protocol = "mistral")
-                          && xp_supported inbound target_protocol
+                          && List.mem inbound
+                               [ "anthropic"; "openai-response";
+                                 "openai" ]
+                          && List.mem wire_target
+                               [ "anthropic"; "openai-response";
+                                 "openai"; "gemini" ]
+                          && wire_target <> inbound
                           &&
                           match
                             get_string "endpointPathOverride"
@@ -11888,6 +14198,9 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                           with
                           | Some override -> override = ""
                           | None -> true
+                        in
+                        let translating =
+                          anthropic_to_chat || xproto
                         in
                         (* advanced mapping target re-checked
                            against every gate the source passed *)
@@ -11936,8 +14249,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                         | None ->
                         if
                           advanced_used && not is_image_route
-                          && not anthropic_to_chat
-                          && not xproto
+                          && not translating
                           && target_protocol <> inbound
                         then
                           reply 400
@@ -11953,8 +14265,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                   (group_id group)))
                         else if
                           (not is_image_route)
-                          && not anthropic_to_chat
-                          && not xproto
+                          && not translating
                           && get_string_default
                                "responseProtocolMode" "fixed" group
                              = "model_auto"
@@ -11970,11 +14281,13 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                   inbound))
                         else if
                           (not is_image_route)
-                          && not anthropic_to_chat
-                          && not xproto
-                          && target_protocol <> inbound
-                          (* mistral speaks the chat-completions
+                          && not translating
+                          && wire_target <> inbound
+                          (* cohere native /chat route forwards
+                             as-is (opencode cohere provider);
+                             mistral speaks the chat-completions
                              wire format; same for its SDK *)
+                          && inbound <> "cohere"
                           && not
                                (inbound = "openai"
                                && target_protocol = "mistral")
@@ -12027,14 +14340,17 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                            "deepkeyAsyncVideos"
                                            supported
                                       || List.mem inbound supported)
-                               else if anthropic_to_chat || xproto then
+                               else if translating then
                                  (* translating: the catalog
                                     must support the target
                                     protocol, not the inbound
-                                    one (modelSupportsProtocol) *)
+                                    one (modelSupportsProtocol);
+                                    no catalog entry at all
+                                    passes, as in the
+                                    reference *)
                                  supported <> []
                                  && not
-                                      (List.mem target_protocol
+                                      (List.mem wire_target
                                          supported)
                                else
                                  not (List.mem inbound supported)
@@ -12046,8 +14362,8 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                   "cxu: model %s does not support \
                                    group protocol %s"
                                   upstream_model
-                                  (if anthropic_to_chat || xproto
-                                   then target_protocol
+                                  (if translating then
+                                     wire_target
                                    else inbound)))
                         else begin
                           let body =
@@ -12060,6 +14376,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                             if
                               inbound = "openai-response"
                               && not is_compact_route
+                              && not xproto
                             then normalize_responses_body body
                             else
                               ( body,
@@ -12230,79 +14547,77 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                 | None -> body )
                             else (url, body)
                           in
-                          (* buffered cross-protocol: inbound
-                             -> chat canonical -> target wire,
-                             stream forced off upstream; the
-                             reply is translated back (and a
-                             requested stream synthesized) in
-                             try_keys below. Unparseable bodies
-                             keep the original url/body and the
-                             upstream error surfaces verbatim. *)
-                          let xp_chat =
+                          (* generic canonical translation for
+                             every other mismatched pair *)
+                          let xp_translation =
                             if xproto then
-                              xp_inbound_to_chat ~inbound ~body
-                                ~model:upstream_model
+                              xp_translate_request inbound
+                                wire_target body upstream_model
                             else None
                           in
-                          let xp_stream_requested =
-                            match Json.parse body with
-                            | Ok record ->
-                                get_bool "stream" record
-                                = Some true
-                            | Error _ -> false
+                          let a2c_stream_requested =
+                            a2c_stream_requested
+                            ||
+                            match xp_translation with
+                            | Some (_, _, stream) -> stream
+                            | None -> false
                           in
-                          let xp_tool_names =
-                            match xp_chat with
-                            | Some chat ->
-                                xp_tool_names_of_chat chat
-                            | None -> []
+                          let a2c_tool_names =
+                            match xp_translation with
+                            | Some (_, tool_names, _) -> tool_names
+                            | None -> a2c_tool_names
                           in
                           let url, body =
-                            match xp_chat with
-                            | Some chat ->
-                                let target_path =
-                                  match target_protocol with
-                                  | "anthropic" -> "/messages"
-                                  | "openai-response" ->
-                                      "/responses"
-                                  | _ -> "/chat/completions"
-                                in
-                                let url =
-                                  if target_protocol = "gemini"
-                                  then
+                            if xproto then
+                              let path =
+                                match wire_target with
+                                | "anthropic" -> "/messages"
+                                | "openai-response" ->
+                                    "/responses"
+                                | "gemini" -> ""
+                                | _ -> "/chat/completions"
+                              in
+                              let url =
+                                if wire_target = "gemini" then
+                                  let action =
+                                    if a2c_stream_requested then
+                                      "streamGenerateContent?alt=sse"
+                                    else "generateContent"
+                                  in
+                                  let base =
                                     let base =
-                                      let base =
-                                        strip_trailing_slash
-                                          (String.trim base)
-                                      in
-                                      if
-                                        Filename.check_suffix
-                                          base "/openai"
-                                      then
-                                        String.sub base 0
-                                          (String.length base - 7)
-                                      else base
+                                      strip_trailing_slash
+                                        (String.trim base)
                                     in
-                                    join_relay_endpoint base
-                                      ("/v1beta/models/"
-                                      ^ uri_encode_component
-                                          upstream_model
-                                      ^ ":generateContent")
-                                  else
-                                    base
-                                    ^ (if
-                                         Filename.check_suffix
-                                           base "/v1"
-                                       then target_path
-                                       else "/v1" ^ target_path)
-                                in
-                                ( url,
-                                  Json.to_string
-                                    (xp_chat_to_target
-                                       ~target:target_protocol
-                                       ~chat
-                                       ~model:upstream_model) )
-                            | None -> (url, body)
+                                    if
+                                      Filename.check_suffix base
+                                        "/openai"
+                                    then
+                                      String.sub base 0
+                                        (String.length base - 7)
+                                    else base
+                                  in
+                                  join_relay_endpoint base
+                                    ("/v1beta/models/"
+                                    ^ uri_encode_component
+                                        upstream_model
+                                    ^ ":" ^ action)
+                                else
+                                  base
+                                  ^ (if
+                                       Filename.check_suffix base
+                                         "/v1"
+                                     then path
+                                     else "/v1" ^ path)
+                                  ^ (if query = "" then ""
+                                     else "?" ^ query)
+                              in
+                              ( url,
+                                match xp_translation with
+                                | Some (translated_body, _, _) ->
+                                    translated_body
+                                | None -> body )
+                            else (url, body)
                           in
                           let pass_headers =
                             inbound_pass_headers headers
@@ -12411,6 +14726,19 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                     log_key := key;
                                     let auth, query_key =
                                       auth_headers provider group key
+                                    in
+                                    let auth =
+                                      if
+                                        wire_target = "anthropic"
+                                        && group_protocol group
+                                           <> "anthropic"
+                                        && key <> ""
+                                      then
+                                        auth
+                                        @ [ ("x-api-key", key);
+                                            ( "anthropic-version",
+                                              "2023-06-01" ) ]
+                                      else auth
                                     in
                                     (* translated image
                                        calls always carry Bearer
@@ -12713,103 +15041,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                              | None -> ())
                                           end
                                           else if
-                                            xproto
-                                            && xp_chat <> None
-                                            && status >= 200
-                                            && status < 300
-                                          then begin
-                                            (* cross-protocol
-                                               success: buffer the
-                                               target reply,
-                                               translate back to
-                                               the inbound wire;
-                                               a requested stream
-                                               is synthesized SSE.
-                                               Errors fall through
-                                               untouched below. *)
-                                            let raw =
-                                              buffer_upstream_body up
-                                            in
-                                            close_upstream up;
-                                            let translated =
-                                              match
-                                                xp_target_to_chat
-                                                  ~target:
-                                                    target_protocol
-                                                  ~raw
-                                                  ~model:
-                                                    upstream_model
-                                              with
-                                              | Some chat ->
-                                                  xp_chat_to_inbound
-                                                    ~inbound ~chat
-                                                    ~model:
-                                                      upstream_model
-                                                    ~tool_names:
-                                                      xp_tool_names
-                                              | None -> None
-                                            in
-                                            let out_body, content_type =
-                                              match translated with
-                                              | Some body
-                                                when
-                                                  xp_stream_requested
-                                                ->
-                                                  ( xp_synthesize_sse
-                                                      ~inbound ~body
-                                                      ~model:
-                                                        upstream_model,
-                                                    "text/event-stream; charset=utf-8" )
-                                              | Some body ->
-                                                  ( body,
-                                                    "application/json" )
-                                              | None ->
-                                                  ( raw,
-                                                    "application/json" )
-                                            in
-                                            let out_headers =
-                                              List.filter
-                                                (fun (name, _) ->
-                                                  String.lowercase_ascii
-                                                    name
-                                                  <> "content-type")
-                                                out_headers
-                                            in
-                                            let header_text =
-                                              String.concat ""
-                                                (List.map
-                                                   (fun (name, value) ->
-                                                     name ^ ": " ^ value
-                                                     ^ "\r\n")
-                                                   out_headers)
-                                            in
-                                            send_all sock
-                                              (Printf.sprintf
-                                                 "HTTP/1.1 %d \
-                                                  Status\r\n%sContent-Type: \
-                                                  %s\r\nContent-Length: \
-                                                  %d\r\nConnection: \
-                                                  close\r\n\r\n%s"
-                                                 mapped_status
-                                                 header_text
-                                                 content_type
-                                                 (String.length
-                                                    out_body)
-                                                 out_body);
-                                            log_status := Some status;
-                                            (match usage_of_body raw with
-                                             | Some usage ->
-                                                 log_usage :=
-                                                   Some usage;
-                                                 log_cost :=
-                                                   record_usage
-                                                     provider group
-                                                     upstream_model
-                                                     usage
-                                             | None -> ())
-                                          end
-                                          else if
-                                            anthropic_to_chat
+                                            translating
                                             && not a2c_stream_requested
                                             && status >= 200
                                             && status < 300
@@ -12832,10 +15064,18 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                             close_upstream up;
                                             let out_body =
                                               Option.value
-                                                (a2c_translate_response
-                                                   raw
-                                                   upstream_model
-                                                   a2c_tool_names)
+                                                (if anthropic_to_chat
+                                                 then
+                                                   a2c_translate_response
+                                                     raw
+                                                     upstream_model
+                                                     a2c_tool_names
+                                                 else
+                                                   xp_translate_response
+                                                     wire_target inbound
+                                                     raw
+                                                     upstream_model
+                                                     a2c_tool_names)
                                                 ~default:raw
                                             in
                                             let out_headers =
@@ -12946,7 +15186,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                                error statuses pass
                                                through untouched *)
                                             let a2c_stream_mode =
-                                              anthropic_to_chat
+                                              translating
                                               && a2c_stream_requested
                                               && status >= 200
                                               && status < 300
@@ -13006,6 +15246,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                             let sse_unwrap =
                                               inbound
                                               = "openai-response"
+                                              && not xproto
                                               && not is_compact_route
                                               && status >= 200
                                               && status < 300
@@ -13045,9 +15286,24 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                                        "text/event-stream")
                                             in
                                             let a2c_state =
-                                              if a2c_stream_mode then
+                                              if
+                                                a2c_stream_mode
+                                                && anthropic_to_chat
+                                              then
                                                 Some
                                                   (a2c_stream_create
+                                                     upstream_model
+                                                     a2c_tool_names)
+                                              else None
+                                            in
+                                            let xp_state =
+                                              if
+                                                a2c_stream_mode
+                                                && xproto
+                                              then
+                                                Some
+                                                  (xp_stream_create
+                                                     inbound wire_target
                                                      upstream_model
                                                      a2c_tool_names)
                                               else None
@@ -13074,6 +15330,10 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                               end
                                             in
                                             (match a2c_state with
+                                             | Some (_, start) ->
+                                                 emit_text start
+                                             | None -> ());
+                                            (match xp_state with
                                              | Some (_, start) ->
                                                  emit_text start
                                              | None -> ());
@@ -13134,15 +15394,25 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                                            stream_terminal
                                                            line;
                                                          (match
-                                                            a2c_state
+                                                            (a2c_state,
+                                                             xp_state)
                                                           with
                                                           | Some
-                                                              (state, _) ->
+                                                              (state, _),
+                                                            _ ->
                                                               emit_text
                                                                 (a2c_stream_feed_line
                                                                    state
                                                                    line)
-                                                          | None ->
+                                                          | None,
+                                                            Some
+                                                              (state, _)
+                                                            ->
+                                                              emit_text
+                                                                (xp_stream_feed_line
+                                                                   state
+                                                                   line)
+                                                          | None, None ->
                                                               emit_text
                                                                 ((if
                                                                     sse_unwrap
@@ -13196,12 +15466,18 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                                 open_tool_items
                                                 stream_terminal
                                                 !pending;
-                                              match a2c_state with
-                                              | Some (state, _) ->
+                                              match
+                                                (a2c_state, xp_state)
+                                              with
+                                              | Some (state, _), _ ->
                                                   emit_text
                                                     (a2c_stream_feed_line
                                                        state !pending)
-                                              | None ->
+                                              | None, Some (state, _) ->
+                                                  emit_text
+                                                    (xp_stream_feed_line
+                                                       state !pending)
+                                              | None, None ->
                                                   emit_text
                                                     (if sse_unwrap then
                                                        normalize_custom_tool_sse_line
@@ -13209,8 +15485,33 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                                          !pending
                                                      else !pending)
                                             end;
-                                            (match a2c_state with
-                                             | Some (state, _) ->
+                                            (match
+                                               (a2c_state, xp_state)
+                                             with
+                                             | None, Some (state, _) ->
+                                                 if
+                                                   !open_tool_items
+                                                   <> []
+                                                   && not
+                                                        !stream_terminal
+                                                 then begin
+                                                   emit_text
+                                                     (xp_stream_flush_frame
+                                                        state);
+                                                   if
+                                                     not
+                                                       (xp_stream_failed
+                                                          state)
+                                                   then
+                                                     emit_text
+                                                       (incomplete_tool_arguments_event
+                                                          inbound)
+                                                 end
+                                                 else
+                                                   emit_text
+                                                     (xp_stream_finish
+                                                        state)
+                                             | Some (state, _), _ ->
                                                  (* incomplete
                                                     tool arguments:
                                                     surface the
@@ -13240,7 +15541,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                                    emit_text
                                                      (a2c_stream_finish
                                                         state)
-                                             | None ->
+                                             | None, None ->
                                                  if
                                                    track_sse
                                                    && !open_tool_items
