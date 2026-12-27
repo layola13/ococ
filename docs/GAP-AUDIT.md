@@ -632,8 +632,11 @@ validation, free dialog/upsell/autocomplete). What remains:
    loaded history, permission diff lacks syntax
    highlight/long-line wrap, permission expanded only
    widens body cap; console log lines fed explicitly
-   (no stderr capture); test_perm.ml/test_proto.ml not
-   yet registered in test/dune.
+   (no stderr capture). Test registration completed
+   2026-12-27: the last four unregistered test files
+   (test_cxu_gitplugin/test_ocamlfetch/test_sqhttp/
+   test_sqprobe) are in test/dune, gated by
+   test_test_registration.
 6. CLI/config depth: domain reload does not re-run plugin
    transforms; config watcher is 500ms polling;
    UnsupportedContentType judged by non-JSON body (no
