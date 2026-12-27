@@ -209169,5 +209169,839 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r568 native=google={\"thoughtSignature\":\"rs568\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs568\"} | Tool_call c568 f {} native=google={\"thoughtSignature\":\"cs568\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D569 Ai_core twentieth deep boundary remainder
+     (self-select): rotation D566 Ai_core nineteenth/
+     D567 Provider_openai eighteenth/D568 Provider_
+     gemini nineteenth, next Ai_core twentieth; explore
+     measured Ai_core 3060 lines with D484+D519+D520+
+     D522+D525+D528+D531+D534+D537+D540+D543+D545+D548+
+     D551+D554+D557+D560+D563+D566 nineteen faces still
+     has a full remainder (171/256 values differ from
+     D566 after rotation numeric normalization, generic-
+     numeric 150/256), so no fallback. Pins new
+     spellings/shapes with 569/1138 values none asserted:
+     token neg-pos/inf-inf/pos-nan/rev-frac/frac-cancel/
+     pos-neg-big/none-mid/neg-cancel-half, visible
+     triple-over/zero-neg-reasoning/none-reasoning/neg-
+     neg, tool-result json-arr/obj-bool/content-string/
+     caps-Error and is-value error-num/json-null/content-
+     string/file-id/text-num/type-num/arr/string/no-type,
+     sanitize f5/ed-a0/c0-af/e1/f4-90-over/pair-max/low-
+     high/tab-nul/del-bs/snow and json high-head/low-key/
+     nested-high, Allow all-not-atom/atom-collection/
+     special-bool/plain-num/neginf-inf/obj-arr/str-bool/
+     num-obj, repair arr-trailing/single-quote/pair/
+     short-unicode/ff/null-trailing, parse-partial bin/
+     brace-close/bracket-close/trail-letter/semicolon/
+     nul-tru-fals-prefix/trail-dot/neg-dot/exp-minus/dot/
+     unterminated/trailing-comma/bare-key/neg-big-exp/
+     nl-pad and allow cross gates, merge scalar-over-obj/
+     arr-over-arr/add-key/arr-base/deep-sibling/when-
+     patch/num-base, cost-matches all-empty/all-true/
+     any-first/not-missing/not-num/gt-neginf/equals-str-
+     vs-num/in-strings/lt-string-bound/gte-exact/lte-
+     under/between, override string/num-item/no-when-
+     first/when-hit, factor bool-leaf/deep-miss/arr-mid/
+     numeric-string/empty-path-obj/arr-leaf, estimate
+     cache-read-zero/neg-output/reasoning-under/websearch-
+     zero/multiplier-miss/audio-second-unit/characters-
+     1138k/nan-usage, facts priority-slow/ttl-569h/ctx-
+     cache-under, trim no-slash/empty, encode slash-query-
+     hash/tilde-dot-dash/space-pct, valid-url port443/ws/
+     bad-pct/lead-dash/query/ipv6-port/port-alpha/double-
+     dot, query frag-append/empty-val/dup-replace/multi-
+     vals, endpoint api-noslash/query-list/no-path,
+     normalize user-first/pe-result/two-calls/developer-
+     only/pdf-file/ns-mismatch/user-orphan, fold text-
+     reasoning-text/two-deltas/partial-text/same-call-id/
+     ghost-end/delta-after-fin/reasoning-end, secret
+     changeme/short/sk-real, auth get-exact/set-new/
+     remove-first/bearer-space/header-empty-name/env-
+     first/explicit-none-over-env/empty-explicit/custom-
+     error/and-then-two/or-else-first/named-empty/config-
+     env-none, media kind gif-mpeg-mp4-pdf-plain/trail-
+     space, detect gif89/webp/pdf/jpeg-png/mp3, extension
+     jpeg-mpeg-mp4-pdf-svg, filetype upper-jpg/dotfile,
+     data-url jpeg/mp3/short-png/plain, parse-data-url
+     png, is-base64 padded/nl/plus-slash, decode-head
+     short forms, base64 encode x-xy-xyz/ff-fe/569, make
+     url/png-bytes, image gif-url, inline jpeg-bytes/url,
+     is-image gif-png-mp4-plain, source bytes/url-none/
+     ref, asset url, local https, expires url, tool-file
+     png, gateway claude/gpt/gemini/mistral/groq, resolve
+     tail0-1h/user-5m/all-none, select explicit-all/
+     targets-tools-cap2, cache namespace/two-system/
+     assistant-first/manual-first/oob-swapped/cap1/hint-
+     none/drain-cap1/places-auto/openai-ttl-1h/manual-
+     applied, partial hi/empty-extra/null/set-new/keep-
+     old, extraction endpoint-relpath/body-fields/validate-
+     text/answer-types/decode-good-shapes/response-usage/
+     extra-answer/empty-result, compaction with-id/no-type/
+     null/replacement-usage/empty-obj/can-trigger-auto-
+     none/unsupported-trigger/auto, encoding lower-names/
+     threshold-mod/gzip-headers/zstd-small/none-empty/
+     bad-zstd, route path-slashes/base-root/terminal-two-
+     deltas/stream-finish/generate-one-line. codemode
+     skipped. Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals pinned
+     as-is for muse ruling: see report.md. *)
+  (let module A569 = Ai_core in
+   let module M569 = Ai_core.Media in
+   let module C569 = Ai_core.Cache_policy in
+   let js569 = Json.to_string in
+   let parse569 s569 =
+     match Json.parse s569 with Ok j569 -> j569 | Error _ -> failwith s569
+   in
+   let b569 = string_of_bool in
+   let mjs569 =
+     let rec go569 = function
+       | Message.Null -> "null"
+       | Message.Bool x569 -> string_of_bool x569
+       | Message.Int i569 -> string_of_int i569
+       | Message.Float f569 -> string_of_float f569
+       | Message.String s569 -> "\"" ^ s569 ^ "\""
+       | Message.Array xs569 ->
+           "[" ^ String.concat "," (List.map go569 xs569) ^ "]"
+       | Message.Object fs569 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k569, v569) -> "\"" ^ k569 ^ "\":" ^ go569 v569) fs569)
+           ^ "}"
+     in
+     go569
+   in
+   let fo569 = function None -> "None" | Some f569 -> string_of_float f569 in
+   let hex569 s569 =
+     String.concat ""
+       (List.init (String.length s569)
+          (fun i569 -> Printf.sprintf "%02x" (Char.code s569.[i569])))
+   in
+   let collected569 = ref [] in
+   let p569 _label569 v569 = collected569 := v569 :: !collected569 in
+  (
+  (* token *)
+  p569 "sub zero neg" (fo569 (A569.subtract_tokens (Some (-569.)) (Some 569.)));
+  p569 "sub inf neginf" (fo569 (A569.subtract_tokens (Some infinity) (Some infinity)));
+  p569 "sub nan" (fo569 (A569.subtract_tokens (Some 569.) (Some nan)));
+  p569 "sub tiny" (fo569 (A569.subtract_tokens (Some 569.5) (Some 1138.)));
+  p569 "sum frac pair" (fo569 (A569.sum_tokens [Some 0.569; Some 0.431; Some (-1.)]));
+  p569 "sum big" (fo569 (A569.sum_tokens [Some 1e308; Some (-1e308)]));
+  p569 "sum two none" (fo569 (A569.sum_tokens [None; Some 569.; None]));
+  p569 "sum cancel" (fo569 (A569.sum_tokens [Some (-569.); Some 569.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p569 "visible neg o" (string_of_float (A569.visible_output_tokens (usage (Some 1707.) (Some 569.))));
+  p569 "visible r half" (string_of_float (A569.visible_output_tokens (usage (Some 0.) (Some (-569.)))));
+  p569 "visible neg pos r" (string_of_float (A569.visible_output_tokens (usage None (Some 569.))));
+  p569 "visible none r" (string_of_float (A569.visible_output_tokens (usage (Some (-1138.)) (Some (-569.)))));
+  (* tool result *)
+  p569 "trv text type" (js569 (A569.tool_result_value ~result_type:"json" (Json.Array [])));
+  p569 "trv default type" (js569 (A569.tool_result_value (Json.Object [("a569", Json.Bool true)])));
+  p569 "trv empty type" (js569 (A569.tool_result_value ~result_type:"content" (Json.String "x569")));
+  p569 "trv caps error" (js569 (A569.tool_result_value ~result_type:"Error" (Json.Number "569")));
+  List.iter (fun s -> p569 ("is_trv2 "^s) (b569 (A569.is_tool_result_value (parse569 s))))
+    [{|{"type":"error","value":569}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"569"}|}; {|{"type":"content","value":[{"type":"file","id":"f569"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":569}]}|};
+     {|{"type":569,"value":"x"}|};
+     {|[]|}; {|"x569"|}; {|{"value":569}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p569 ("san2 "^l) (hex569 (A569.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y569\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p569 "sanjson str top" (js569 (A569.sanitize_json (Json.String "\xed\xa0\x80b569")));
+  p569 "sanjson key surrogate" (js569 (A569.sanitize_json (Json.Object [("\xed\xb0\x80k569",Json.Number "1138")])));
+  p569 "sanjson nested arr" (js569 (A569.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b569",Json.Array [Json.Object [("c569",Json.String "569\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p569 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A569.Allow.all land lnot A569.Allow.atom) (A569.Allow.atom land A569.Allow.collection) (A569.Allow.special lor A569.Allow.bool) 569 (A569.Allow.neg_infinity lor A569.Allow.infinity) (A569.Allow.obj land A569.Allow.arr) (A569.Allow.str land A569.Allow.bool) (A569.Allow.num lor A569.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p569 ("repair2 "^String.escaped s) (String.escaped (A569.repair_json s)))
+    [{|{"j":[569,],}|}; "{'k':1138}"; {|"\ud800\udc00"|}; {|"\u569x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js569 (match allow with None -> A569.parse_partial s | Some a -> A569.parse_partial ~allow:a s)
+    with A569.Partial_json m -> "Partial:"^m | A569.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p569 ("pp2 "^String.escaped s) (pp s))
+    ["0b569"; "[569,1138}"; {|{"a":569]|}; "\"x569\"y"; "[569;1138]"; "nul569"; "tru569"; "fals569";
+     "[569.]"; "-.569"; "569e-"; "569."; "\"s569"; "[569,1138,]"; {|{a:569}|};
+     "[569e-999]"; "\n [ 569 ] \n"];
+  p569 "pp allow num str2" (pp ~allow:A569.Allow.num "\"s569\"");
+  p569 "pp allow str num2" (pp ~allow:A569.Allow.str "569");
+  p569 "pp allow arr obj2" (pp ~allow:A569.Allow.arr "true");
+  p569 "pp allow obj arr2" (pp ~allow:A569.Allow.obj "[569]");
+  p569 "pp allow inf neg2" (pp ~allow:A569.Allow.infinity "Infinity");
+  p569 "pp allow neginf pos2" (pp ~allow:A569.Allow.neg_infinity "-Infinity");
+  p569 "pp allow zero arr2" (pp ~allow:0 "569");
+  p569 "pp allow atom arr2" (pp ~allow:A569.Allow.atom "[569]");
+  (* merge *)
+  p569 "merge patch scalar over obj" (js569 (A569.merge_json (parse569 {|{"a":{"b":569,"c":1138}}|}) (parse569 {|{"a":1138}|})));
+  p569 "merge arr over arr" (js569 (A569.merge_json (parse569 {|{"a":[569,1138]}|}) (parse569 {|{"a":[1138]}|})));
+  p569 "merge empty obj patch" (js569 (A569.merge_json (parse569 {|{"a":569,"b":1138}|}) (parse569 {|{"c":1707}|})));
+  p569 "merge null base" (js569 (A569.merge_json (Json.Array [Json.Number "569"]) (parse569 {|{"a":569}|})));
+  p569 "merge deep keep sibling" (js569 (A569.merge_json (parse569 {|{"a":{"b":{"d":569},"c":1138}}|}) (parse569 {|{"a":{"b":{"d":1138}}}|})));
+  p569 "merge when in patch only" (js569 (A569.merge_json (parse569 {|{"a":569}|}) (parse569 {|{"when":{"x":569},"a":1138}|})));
+  p569 "merge num base obj patch" (js569 (A569.merge_json (Json.Number "569") (parse569 {|{"a":569}|})));
+  (* cost_matches *)
+  let cm w facts = match A569.cost_matches (parse569 w) facts with None -> "None" | Some v -> b569 v in
+  p569 "cm any empty2" (cm {|{"all":[]}|} []);
+  p569 "cm all both true" (cm {|{"all":[{"x":{"equals":569}},{"y":{"equals":1138}}]}|} [("x",A569.Fact_number 569.);("y",A569.Fact_number 1138.)]);
+  p569 "cm any missing fact" (cm {|{"any":[{"x":{"equals":569}},{"y":{"equals":1138}}]}|} [("x",A569.Fact_number 569.)]);
+  p569 "cm not missing" (cm {|{"not":{"x":{"equals":569}}}|} []);
+  p569 "cm not scalar" (cm {|{"not":569}|} []);
+  p569 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A569.Fact_number 569.)]);
+  p569 "cm equals num vs str" (cm {|{"x":{"equals":"s569"}}|} [("x",A569.Fact_number 569.)]);
+  p569 "cm in nums" (cm {|{"x":{"in":["a569","b569"]}}|} [("x",A569.Fact_string "c569")]);
+  p569 "cm lt str bound" (cm {|{"x":{"lt":"1138"}}|} [("x",A569.Fact_number 569.)]);
+  p569 "cm gte eq bound" (cm {|{"x":{"gte":1138}}|} [("x",A569.Fact_number 1138.)]);
+  p569 "cm lte over" (cm {|{"x":{"lte":569}}|} [("x",A569.Fact_number 1138.)]);
+  p569 "cm unknown key cond" (cm {|{"x":{"between":569}}|} [("x",A569.Fact_number 1138.)]);
+  (* override/factor *)
+  p569 "override overrides null" (js569 (A569.cost_override (parse569 {|{"price":569,"overrides":"x569"}|}) []));
+  p569 "override string item" (js569 (A569.cost_override (parse569 {|{"price":569,"overrides":[569]}|}) []));
+  p569 "override no when match" (js569 (A569.cost_override (parse569 {|{"price":569,"overrides":[{"price":1138},{"when":{},"price":1707}]}|}) []));
+  p569 "override when missing fact" (js569 (A569.cost_override (parse569 {|{"price":569,"overrides":[{"when":{"x":{"equals":569}},"price":1138},{"price":1707}]}|}) [("x",A569.Fact_number 569.)]));
+  let cf f path = string_of_float (A569.cost_factor_at (parse569 f) path) in
+  p569 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p569 "cf deep num" (cf {|{"a":{"b":1138}}|} ["a";"b";"c"]);
+  p569 "cf scalar mid path" (cf {|{"a":[569]}|} ["a";"b"]);
+  p569 "cf numeric string" (cf {|{"a":"569.5x"}|} ["a"]);
+  p569 "cf empty path obj" (cf {|{"a":569}|} []);
+  p569 "cf arr leaf" (cf {|{"a":[569,1138]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A569.estimate_cost (parse569 cost) u facts) in
+  let u = A569.empty_cost_usage in
+  p569 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1138.; cache_read_input_tokens=Some 569.} []);
+  p569 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-569.)} []);
+  p569 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1138.; reasoning_tokens=Some 569.} []);
+  p569 "est websearch zero" (est {|{"webSearch":{"price":569}}|} {u with web_searches=Some 0.} []);
+  p569 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":569}]}|}
+    {u with input_tokens=Some 569.} [("x",A569.Fact_number 2.)]);
+  p569 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":569}}}|} {u with media=[("audio","input",[("minutes",1138.)])]} []);
+  p569 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1138000.; input_tokens=Some 1138.} []);
+  p569 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A569.Fact_string s->s|A569.Fact_number n->string_of_float n|A569.Fact_bool x->b569 x))
+    (A569.cost_facts ~usage:usg ~body:(parse569 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p569 "facts tier string" (facts {|{"service_tier":"priority569","speed":"slow569"}|} Turn.empty_usage None);
+  p569 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "569h"));
+  p569 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1138.; cacheReadInputTokens=Some 569.} None);
+  p569 "trim no slash" (String.escaped (A569.trim_base_url "http://h569/api"));
+  p569 "trim empty" (String.escaped (A569.trim_base_url ""));
+  p569 "encode reserved" (A569.encode_uri_component "a/b?c#d");
+  p569 "encode tilde bang" (A569.encode_uri_component "~569._-");
+  p569 "encode space pct" (A569.encode_uri_component "x y%z569");
+  List.iter (fun s -> p569 ("valid2 "^s) (b569 (A569.valid_url s)))
+    ["https://h569:443/x"; "ws://h/x569"; "http://h/%zz"; "http://-h569";
+     "https://h/p?569"; "http://[::1]:569"; "http://h:569x"; "http://h..569"];
+  p569 "query append second" (A569.apply_query "http://h/p?x=569#frag" [("z",[""])]);
+  p569 "query empty val" (A569.apply_query "http://h/p" [("b",["v569"])]);
+  p569 "query dup keys list" (A569.apply_query "http://h/p?a=0&a=1" [("a",["569"]);("b",["1138"])]);
+  p569 "query multi vals2" (A569.apply_query "http://h/p" [("a",["569";"1138"]);("b",[])]);
+  p569 "render slash path" (match A569.endpoint_render ~base_url:"http://h/api" ~path:"/v569" () with Ok s->s|Error e->e);
+  p569 "render query list" (match A569.endpoint_render ~base_url:"http://h" ~path:"/v569/" ~query:[("a",["569";"1138"])] () with Ok s->s|Error e->e);
+  p569 "render no base path" (match A569.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A569.history_message = { role; content } in
+  let call id name ns pe = A569.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A569.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A569.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A569.History_text t -> "text:"^t | A569.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A569.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js569 r.result | A569.History_file j -> "file:"^js569 j) m.content)^"]") msgs) in
+  let txt v = parse569 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p569 "norm call result same msg" (show (A569.normalize_tool_history [msg "user" [A569.History_text "first569"]; msg "assistant" [call "c569" "f569" None false];
+    msg "tool" [res "c569" "f569" None false (txt "ok569")]]));
+  p569 "norm pe call only" (show (A569.normalize_tool_history [msg "assistant" [call "569" "h569" None true]; msg "tool" [res "569" "h569" None true (txt "ok569")]]));
+  p569 "norm dup result" (show (A569.normalize_tool_history [msg "assistant" [call "569" "f" None false; call "1138" "g" None false];
+    msg "tool" [res "569" "f" None false (txt "a569"); res "1138" "g" None false (txt "dup569")]]));
+  p569 "norm system only" (show (A569.normalize_tool_history [msg "developer" [A569.History_text "dev569"]]));
+  p569 "norm file part" (show (A569.normalize_tool_history [msg "user" [A569.History_file (parse569 {|{"uri":"u569.pdf","mime":"application/pdf"}|})]]));
+  p569 "norm ns mismatch" (show (A569.normalize_tool_history [msg "assistant" [call "569" "f" (Some "a569") false];
+    msg "tool" [res "569" "f" (Some "b569") false (txt "x569")]]));
+  p569 "norm assistant mid" (show (A569.normalize_tool_history [msg "user" [A569.History_text "mid569"]; msg "tool" [res "569" "f" None false (txt "x569")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A569.Fold_text t -> "T:"^t.text | A569.Fold_reasoning r -> "R:"^r.text
+    | A569.Fold_tool_call c -> "C:"^c.id^":"^c.name | A569.Fold_tool_result r -> "Res:"^r.id
+    | A569.Fold_compaction c -> "Comp:"^c.provider) (A569.fold_content st)) in
+  let fold evs = let st = A569.fold_empty () in List.iter (fun e -> ignore (A569.fold_reduce st e)) evs; st in
+  p569 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="569";text="a569";native=None};
+    Turn.Reasoning_delta{id="569";text="r569";native=None}; Turn.Text_delta{id="569";text="b569";native=None}]));
+  p569 "fold complete stop" (match A569.fold_complete (fold [Turn.Text_delta{id="1";text="yo569";native=None};
+    Turn.Text_delta{id="2";text="more569";native=None}]) with Some _ -> "some" | None -> "none");
+  p569 "fold partial reasoning" (match A569.partial_of_fold (fold [Turn.Text_delta{id="569";text="part569";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p569 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t569a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t569a";name="g569";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A569.fold_tool_call) -> c.id) (A569.fold_tool_calls st)));
+  p569 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost569";native=None}]));
+  p569 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin569";native=None}; Turn.Text_delta{id="1";text="b569";native=None}]));
+  p569 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r569";native=None}]));
+  (* secret/auth *)
+  let module Au569 = A569.Auth in
+  p569 "secret placeholder2" (b569 (A569.Secret.is_placeholder (A569.Secret.make "changeme569")) ^ b569 (A569.Secret.is_placeholder (A569.Secret.make "569"))
+    ^ A569.Secret.to_string (A569.Secret.make "sk-real") ^ js569 (A569.Secret.to_json (A569.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au569.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p569 "auth get header exact" (match Au569.get_header [("X-A","569");("x-a","1138")] "X-A" with Some v -> v | None -> "none");
+  p569 "auth set replace dup" (hdrs (Au569.set_header [("X-A","569");("x-a","1138")] "X-C" "1707"));
+  p569 "auth remove exact" (hdrs (Au569.remove_header [("X-A","569");("X-B","1138")] "X-A"));
+  p569 "auth bearer value" (apply (Au569.bearer " ") []);
+  p569 "auth header empty name" (apply (Au569.header "" "v569") []);
+  p569 "auth api_key env first" (apply (Au569.from_authentication ~env:(fun n -> if n="K1" then Some "v569" else None) (Au569.api_key ["K1";"K2"]) None) []);
+  p569 "auth api_key env none" (apply (Au569.from_authentication ~env:(fun _ -> Some "env569") (Au569.api_key ["K569"]) (Some None)) []);
+  p569 "auth api_key explicit none" (apply (Au569.from_authentication ~env:(fun _ -> Some "env569") (Au569.api_key ["K"]) (Some (Some ""))) []);
+  p569 "auth custom error" (apply (Au569.custom (fun _ -> Error (Au569.missing ""))) [("a569","b569")]);
+  p569 "auth and_then both ok" (apply (Au569.and_then (Au569.header "a" "569") (Au569.header "b" "1138")) []);
+  p569 "auth or_else second" (apply (Au569.or_else (Au569.header "b" "569") (Au569.header "c" "1138")) []);
+  p569 "auth to_ai_error named" (let (t,m) = Au569.to_ai_error (Au569.missing "") in t^":"^m);
+  p569 "auth config env set" (apply (Au569.credential_bearer (Au569.config ~env:(fun _ -> None) "K569")) []);
+  (* media *)
+  p569 "kind forms4" (String.concat "," (List.map M569.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p569 ("detect2 "^l) (match M569.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf569","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p569 ("ext2 "^s) (match M569.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p569 "filetype upper ext" (match M569.file_media_type "junk569" "photo569.JPG" with Some t -> t | None -> "none");
+  p569 "filetype dotfile" (match M569.file_media_type "junk569" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M569.media_type ^ "|" ^ (match a.M569.source with M569.Bytes r -> "bytes:"^hex569 r.data | M569.Base64 r -> "b64:"^r.data | M569.Url r -> "url:"^r.url | M569.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M569.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p569 ("dataurl4 "^s) (tryasset (fun () -> M569.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/569"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi569"];
+  p569 "parse data url b64" (match M569.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p569 ("isb64d "^String.escaped s) (b569 (M569.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p569 ("decodeheadd "^String.escaped s) (hex569 (M569.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p569 "b64 encode3" (String.concat "," (List.map M569.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "569"]));
+  p569 "make string url" (tryasset (fun () -> M569.make (M569.String_input "https://h/x569.png")));
+  p569 "make bytes png" (tryasset (fun () -> M569.make (M569.Bytes_input "\x89PNG569")));
+  p569 "image data url" (tryasset (fun () -> M569.image (M569.String_input "https://h/x569.gif")));
+  p569 "inline bytes2" (match M569.inline (M569.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p569 "inline url" (match M569.inline (M569.url ~media_type:"image/png" "https://h/i569.png") with Some _ -> "some" | None -> "none");
+  p569 "is_image forms2" (String.concat "," (List.map (fun mt -> b569 (M569.is_image_asset (M569.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p569 "source b64 json" (js569 (M569.source_to_json (M569.Bytes {data="";media_type="image/png"})));
+  p569 "source ref json" (js569 (M569.source_to_json (M569.Url {url="https://h/y569.png";media_type=None;expires_at=None})));
+  p569 "source of json ref" (match M569.source_of_json (parse569 {|{"type":"ref","provider":"google","id":"f569"}|}) with Some s -> js569 (M569.source_to_json s) | None -> "none");
+  p569 "asset json plain" (js569 (M569.asset_to_json (M569.url ~media_type:"image/png" "https://h/a569.png")));
+  p569 "local https ok" (match M569.local_file_rejection (M569.url "https://h/x569.png") with Some m -> m | None -> "none");
+  p569 "expires set" (fo569 (M569.expires_at (M569.url "https://h/x")));
+  p569 "from tool file https" (asset (M569.from_tool_file ~uri:"https://h/t569.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C569.No_explicit -> "none" | C569.Explicit_all -> "all" | C569.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p569 ("gateway4 "^s) (expl (C569.gateway_cache s)))
+    ["anthropic/claude-569"; "openai/gpt-569"; "google/gemini-569"; "mistral/x569"; "groq/x569"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C569.r_tools r.C569.r_system
+    (match r.C569.r_messages with None -> "none" | Some C569.Latest_user_message -> "user" | Some C569.Latest_assistant -> "asst" | Some (C569.Tail n) -> "tail"^string_of_int n) in
+  p569 "resolve object tail" (resolved (C569.resolve (Some (C569.Object {tools=Some true;system=Some true;messages=Some (Some (C569.Tail 0));ttl=Some "1h"}))));
+  p569 "resolve object none-msg" (resolved (C569.resolve (Some (C569.Object {tools=Some true;system=Some true;messages=Some (Some C569.Latest_user_message);ttl=Some "1h"}))));
+  p569 "resolve absent" (resolved (C569.resolve (Some (C569.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p569 "select no-explicit auto" (resolved (C569.select_policy C569.Explicit_all None));
+  p569 "select targets auto2" (resolved (C569.select_policy (C569.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C569.part = { kind; cache } in
+  let hint ttl : C569.hint = { ttl } in
+  let req tools system messages cache explicit : C569.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p569:C569.part) = p569.kind^(match p569.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C569.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C569.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C569.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C569.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C569.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C569.messages)^"]" in
+  let msgc role kinds : C569.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p569 "cache auto tools sys" (showreq (C569.apply (req [C569.Namespace{name="ns569";tools=[C569.Tool{name="a569";cache=None}]};C569.Tool{name="b569";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C569.Auto) C569.Explicit_all)));
+  p569 "cache manual tool hint2" (showreq (C569.with_manual (req [C569.Tool{name="t569";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C569.Explicit_all)
+    {C569.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p569 "cache manual mixed oob" (showreq (C569.with_manual (req [] [] [] None C569.Explicit_all)
+    {C569.tool_hints=[(569,hint None)];system_hints=[(-1,hint None)];message_hints=[((569,0),hint None)]}));
+  p569 "breakpoints cap0" (let bp = C569.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C569.max_breakpoints);
+  p569 "cache control hint5m" (let bp = C569.new_breakpoints () in
+    match C569.cache_control bp (Some (hint None)) with Some j -> mjs569 j | None -> "none");
+  p569 "cache control drain" (let bp = C569.new_breakpoints ~cap:1 () in
+    let first = C569.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C569.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p569 "places none policy" (b569 (C569.places_markers (req [] [] [] (Some C569.Auto) C569.Explicit_all)));
+  p569 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs569 v) (C569.openai_ttl_fields C569.Explicit_all (Some (C569.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p569 "manual of applied2" (let r = C569.apply (req [C569.Tool{name="t569";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C569.Auto) C569.Explicit_all) in
+    let m = C569.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p569 "partial to json2" (js569 (A569.partial_to_json {A569.text="hi569"}));
+  p569 "partial of json text" (match A569.partial_of_json (parse569 {|{"text":"","extra":569}|}) with Some x -> x.text | None -> "none");
+  p569 "partial of json scalar" (match A569.partial_of_json (parse569 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p569 "with partial set" (let e = {A569.reason_tag="Y569";message="m569";partial=None} in
+    match (A569.with_partial e (Some {A569.text="new569"})).partial with Some x -> x.text | None -> "none");
+  p569 "with partial keep" (let e = {A569.reason_tag="Y569";message="m569";partial=Some {A569.text="old569"}} in
+    match (A569.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E569 = A569.Extraction in
+  p569 "ext consts2" (E569.provider ^ "|" ^ E569.route_name ^ "|" ^ string_of_int (List.length E569.answer_types));
+  p569 "ext endpoint plain" (E569.endpoint_path "a/b/c569" ^ "|" ^ E569.endpoint_path "/");
+  p569 "ext body plain" (js569 (E569.body ~model_id:"m569" ~input:"input569" ~fields:[("h569", parse569 {|{"type":"text"}|});("i569", parse569 {|{"type":"list"}|})] ()));
+  p569 "ext validate bogus" (match E569.validate_fields [("f569", parse569 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p569 "ext is answer3" (String.concat "," (List.map (fun t -> b569 (E569.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E569.decode_answer t (parse569 s) with Ok j -> js569 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p569 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x569"}|}); ("number",{|{"value":569.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[569]}|});
+     ("estimate",{|{"value":569}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E569.decode_response ~fields (parse569 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js569 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo569 u.inputTokens^"/"^fo569 u.outputTokens^"/"^fo569 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p569 "ext resp two fields" (resp [("f",parse569 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b569"}},"usage":{"inputTokens":569,"outputTokens":1138,"totalTokens":1707}}}|});
+  p569 "ext resp extra answer" (resp [("f",parse569 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x569"}}}}|});
+  p569 "ext resp empty env" (resp [("f",parse569 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp569 = A569.Compaction in
+  p569 "comp part full" (match Cp569.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q569");("id",Message.String "i569");("encrypted",Message.String "enc569")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p569 "comp part summary only2" (match Cp569.part_of_json (Message.Object [("provider",Message.String "p569")]) with
+    Some c -> c.provider | None -> "none");
+  p569 "comp part null" (match Cp569.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p569 "comp resp with usage" (match Cp569.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 1138)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b569 (u <> None) | None -> "none");
+  p569 "comp resp scalar" (match Cp569.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p569 "comp can forms2" (String.concat "," (List.map (fun m -> b569 (Cp569.can_compact ?mechanism:m Cp569.no_compact_api))
+    [Some "trigger"; Some "auto569"; None]));
+  p569 "comp unsupported trigger2" (match Cp569.unsupported_compaction ~provider:"p569" ~route:"r569" ~mechanism:"trigger569" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p569 "comp unsupported endpoint2" (match Cp569.unsupported_compaction ~provider:"p569" ~route:"r569" ~mechanism:"auto569" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re569 = A569.Request_encoding in
+  p569 "enc of valid2" (String.concat "," (List.map (fun s -> match Re569.of_string s with Some e -> Re569.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none569"]));
+  p569 "enc threshold2" (string_of_int (Re569.fast_gzip_threshold mod 569));
+  p569 "enc headers gzip" (let (hs, body) = Re569.headers ~encoding:Re569.Gzip "hi569" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p569 "enc compress small" (match Re569.compress "x569" (Some Re569.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p569 "enc compress none enc" (match Re569.compress "" (Some Re569.None_encoding) with Some _ -> "some" | None -> "none");
+  p569 "enc decompress plain" (match Re569.decompress Re569.Zstd "not-zstd569" with Some s -> s | None -> "none");
+  (* route *)
+  let module R569 = A569.Route_adapter in
+  let proto : (Json.t, string, int) R569.protocol = { id="p1138";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R569.http ~name:"n569" ~kind:"k569" ~protocol:proto ~path:"/v569/" in
+  let model = { R569.id="m569"; provider="prov569"; api } in
+  let reqh = R569.request ~model:{model with api=R569.with_base_url api "http://h"} ~prompt:"yo569" in
+  p569 "route compile slash" (match R569.compile reqh with Ok pr -> pr.url ^ " " ^ js569 pr.body | Error e -> e.message);
+  p569 "route terminal ok" (match R569.require_terminal ~route:"r569"
+      [Turn.Text_delta{id="1";text="hi569";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p569 "route terminal no finish" (match R569.require_terminal ~route:"r569"
+      [Turn.Text_delta{id="1";text="only569";native=None}; Turn.Text_delta{id="2";text="more569";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p569 "route stream empty" (match R569.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p569 "route generate finish2" (match R569.generate ~send:(fun ~url:_ ~body:_ -> "x569\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all569 = List.rev !collected569 in
+   let slice569 a569 b569 =
+     List.filteri (fun i569 _ -> i569 >= a569 && i569 < b569) all569
+   in
+   check "D569 1 token sub sum"
+     (slice569 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.";
+        "0.";
+        "569.";
+        "0.5" ])
+   ;
+   check "D569 2 visible tool-result"
+     (slice569 8 16 =
+      [
+        "1138.";
+        "569.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a569\":true}}";
+        "{\"type\":\"content\",\"value\":\"x569\"}";
+        "{\"type\":\"Error\",\"value\":569}" ])
+   ;
+   check "D569 3 is-value sanitize"
+     (slice569 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D569 4 sanitize json allow repair"
+     (slice569 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D569 5 repair parse-partial"
+     (slice569 32 40 =
+      [
+        "79353639090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b569\"";
+        "{\"\239\191\189k569\":1138}";
+        "{\"a\":[{\"b569\":[{\"c569\":\"569\239\191\189\"}]}]}";
+        "12 0 496 569 384 0 0 10";
+        "{\\\"j\\\":[569,],}" ])
+   ;
+   check "D569 6 parse-partial shapes"
+     (slice569 40 48 =
+      [
+        "{'k':1138}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u569x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[569,1138]";
+        "{\"a\":569}" ])
+   ;
+   check "D569 7 parse-partial allow merge"
+     (slice569 48 56 =
+      [
+        "\"x569\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "569" ])
+   ;
+   check "D569 8 merge cost-matches"
+     (slice569 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s569\"";
+        "[569,1138]";
+        "{}";
+        "[569e-999]";
+        "[569]";
+        "\"s569\"";
+        "569" ])
+   ;
+   check "D569 9 cost-matches ops"
+     (slice569 64 72 =
+      [
+        "true";
+        "[569]";
+        "Infinity";
+        "-Infinity";
+        "569";
+        "[569]";
+        "{\"a\":1138}";
+        "{\"a\":[1138]}" ])
+   ;
+   check "D569 10 override factor"
+     (slice569 72 80 =
+      [
+        "{\"a\":569,\"b\":1138,\"c\":1707}";
+        "{\"a\":569}";
+        "{\"a\":{\"b\":{\"d\":1138},\"c\":1138}}";
+        "{\"a\":1138,\"when\":{\"x\":569}}";
+        "{\"a\":569}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D569 11 factor estimate"
+     (slice569 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D569 12 estimate facts trim encode"
+     (slice569 88 96 =
+      [
+        "false";
+        "{\"price\":569,\"overrides\":\"x569\"}";
+        "{\"price\":569,\"overrides\":[569]}";
+        "{\"price\":1707,\"overrides\":[{\"price\":1138},{\"when\":{},\"price\":1707}],\"when\":{}}";
+        "{\"price\":1138,\"overrides\":[{\"when\":{\"x\":{\"equals\":569}},\"price\":1138},{\"price\":1707}],\"when\":{\"x\":{\"equals\":569}}}";
+        "1.";
+        "1138.";
+        "1." ])
+   ;
+   check "D569 13 encode valid-url"
+     (slice569 96 104 =
+      [
+        "1.";
+        "569.";
+        "1.";
+        "569.";
+        "0.";
+        "1138.";
+        "0.";
+        "569." ])
+   ;
+   check "D569 14 valid-url query endpoint"
+     (slice569 104 112 =
+      [
+        "0.";
+        "1138.";
+        "nan";
+        "serviceTier=priority569,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=569h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1138.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h569/api";
+        "" ])
+   ;
+   check "D569 15 endpoint normalize"
+     (slice569 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~569._-";
+        "x%20y%25z569";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D569 16 normalize fold"
+     (slice569 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=569#frag&z=";
+        "http://h/p?b=v569";
+        "http://h/p?a=569&b=1138";
+        "http://h/p?a=569&a=1138";
+        "http://h/api/v569" ])
+   ;
+   check "D569 17 fold secret auth"
+     (slice569 128 136 =
+      [
+        "http://h/v569/?a=569&a=1138";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first569] | assistant:[call:c569/f569] | tool:[res:c569/f569={\"type\":\"text\",\"value\":\"ok569\"}]";
+        "assistant:[call:569/h569] | tool:[res:569/h569={\"type\":\"text\",\"value\":\"ok569\"}]";
+        "assistant:[call:569/f,call:1138/g] | tool:[res:569/f={\"type\":\"text\",\"value\":\"a569\"},res:1138/g={\"type\":\"text\",\"value\":\"dup569\"}]";
+        "developer:[text:dev569]";
+        "user:[file:{\"uri\":\"u569.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:569/f] | tool:[res:569/f={\"type\":\"text\",\"value\":\"x569\"}]" ])
+   ;
+   check "D569 18 auth headers api-key"
+     (slice569 136 144 =
+      [
+        "user:[text:mid569] | tool:[res:569/f={\"type\":\"text\",\"value\":\"x569\"}]";
+        "T:a569b569,R:r569";
+        "none";
+        "Some:part569";
+        "t569a,t569a";
+        "T:ghost569";
+        "T:fin569b569";
+        "R:r569" ])
+   ;
+   check "D569 19 auth custom media kind"
+     (slice569 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "569";
+        "X-A=569,x-a=1138,x-c=1707";
+        "X-B=1138";
+        "Ok authorization=Bearer  ";
+        "Ok =v569";
+        "Ok authorization=Bearer v569";
+        "Ok " ])
+   ;
+   check "D569 20 media detect extension"
+     (slice569 152 160 =
+      [
+        "Ok authorization=Bearer env569";
+        "Err :Missing auth credential: ";
+        "Ok a=569,b=1138";
+        "Ok b=569";
+        "Authentication:Missing auth credential: ";
+        "Err K569:K569 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D569 21 media data-url base64"
+     (slice569 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D569 22 base64 make inline"
+     (slice569 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/569";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D569 23 inline source asset"
+     (slice569 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D569 24 asset gateway resolve"
+     (slice569 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,NTY5";
+        "application/octet-stream|url:https://h/x569.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x569.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D569 25 resolve select cache"
+     (slice569 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y569.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f569\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a569.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t569.png";
+        "all" ])
+   ;
+   check "D569 26 cache manual breakpoints"
+     (slice569 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D569 27 breakpoints places partial"
+     (slice569 208 216 =
+      [
+        "true false none";
+        "tools[ns569(1),b569*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t569*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D569 28 partial extraction"
+     (slice569 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi569\"}";
+        "";
+        "none";
+        "new569";
+        "old569";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D569 29 extraction decode response"
+     (slice569 224 232 =
+      [
+        "/a/b/c569|//";
+        "{\"model\":\"m569\",\"state\":\"input569\",\"fields\":{\"h569\":{\"type\":\"text\"},\"i569\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x569\"}";
+        "{\"value\":569.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[569]}" ])
+   ;
+   check "D569 30 compaction encoding"
+     (slice569 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b569\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q569/i569";
+        "none";
+        "none" ])
+   ;
+   check "D569 31 encoding route"
+     (slice569 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger569";
+        "Unknown compaction mechanism: auto569";
+        "gzip,zstd,none,none";
+        "387";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D569 32 route terminal stream"
+     (slice569 248 256 =
+      [
+        "17";
+        "none";
+        "none";
+        "http://h/v569/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
