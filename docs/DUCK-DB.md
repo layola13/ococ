@@ -26163,3 +26163,157 @@ PIE 钉死）。语义变更同步旧断言：phase181
 237 个可执行文件亲跑（OPENCODE_DUCK_
 DAEMON=off 口径）13638 ok/0 fail，全绿
 （13587 + 51）。TMPDIR 钉 .tmp254 并清理。
+
+## 第二百五十五阶段（2026-12-27，攻 phase254 落后项：FTS 懒 docs/行与排序目录、daemon 快照读池、journal 窗口重放、lane64 进 C、后台 checkpoint，保持 PIE）
+
+用户定调：继续完成 Linux 版本，全面超越
+sqlite。本阶段攻 phase254 后仍落后项中可安全
+落地的五件，逐项同口径亲测（合成 20000 行
+phase251-254 形、id 索引、body FTS；sqlite 同机
+python sqlite3 3.45.1、WAL、synchronous=FULL
+口径与 duck 同为 ack 前落盘），耐久语义不降
+（ack 前 fsync 不变，kill-9 存活测试钉死），
+落后如实列，不冒充全面超越。
+
+定层读数（改前本机亲测）：embedded FTS 首次
+约 67-71ms（load 仅 0.25ms；sidecar 读+MD5
+约 8-10ms、docs 解码建 hash 约 9ms、目录建
+hash 约 9ms、trust 全表 fold 填行约 10ms、
+postings 解码+evaluate 约 11-15ms、winner 行
+已在 doc 内；sqlite 冷连接首查 26.6ms）；
+混合读者 4 读无写者 p50 0.22-0.31ms（单读者
+0.053ms，串行化在单代次锁）、混合 p95
+0.83-3.94ms（sqlite 进程内 p50 0.015、p95
+0.030ms，非 IPC 口径）；churn reload 约
+67-71ms（insert 半程约 30ms、delete 约
+46ms、update 约 54ms，逐子 op lseek+read+
+alloc 为主因）；daemon FTS 后 VmHWM 约
+75MB（先写后 FTS 形）；checkpoint snapshot
+在 16x 界仍持写锁 156-291ms（phase253 口径）。
+
+本阶段修复：
+- FTS 懒 docs/行与排序目录（lib/duck_fts.ml）：
+  sidecar 解码不再建 docs hash（docs_by_id 为
+  准，key map 首个 mutation sync 才建，dup key
+  以开放寻址 hash 集拒绝）、doc 行保持占位
+  （trust 只校验 ord 置换，winner 行按 ord 跳扫
+  取回并缓存于 doc，snippet/highlight 同路）；
+  编码器 token 排序输出，解码目录为切片数组
+  二分查找（不分配 token 串、不建 hash），
+  预-255 未排序目录回退 hash 形、布局与 magic
+  不变；sidecar 校验改 lane64 字段（旧 MD5
+  字段仍验，两者皆无钥一致性校验、非信任根）；
+  非 trust 形改单趟流式 sync（fold 一次算 key/
+  指纹/diff，只保留新增行，旧形全量 keyed 行
+  驻留为 daemon 先写后 FTS 的 RSS 峰）。
+  新增 Duck_db.rows_at_ordinals_classified
+  （段整读+lane64 校验+行框跳扫，overlay
+  replacement 形走原流式扫描全格校验）。
+- daemon 快照读池（lib/duck_serve.ml）：代次
+  池上限 4（OPENCODE_DUCK_SNAP_POOL 可调），
+  读者 try-lock 选空闲代次、全忙才扩池，单
+  读者只驻留一代；FTS op 前修剪空闲代次防
+  FTS 峰叠加；refresh 收预读 stat，单读两次
+  stat。语义逐代次同 phase254（读己之写、
+  rename 丢弃重试、事务隔离）。
+- journal 窗口重放（lib/duck_db.ml）：batch 帧
+  子 op 经 64KiB 窗口原地解码（cursor limit
+  界），不再逐子 op lseek+read+String.sub；
+  超窗子 op 走原整读。帧校验和仍先于任何子
+  op 应用，结构检查与错误消息不变。
+- lane64 进 C（lib/duck_stubs.c）：帧校验和与
+  流式 feed 的整字循环走 C stub，逐字节等价
+  （测试以 OCaml 参考实现逐长钉死）；段校验、
+  journal 校验、sidecar 校验同受益。
+- 后台 checkpoint（lib/duck_serve.ml）：16x 界
+  snapshot 不再持写锁——干净代次捕获已 ack
+  文件前缀 (inode, base_len)，锁外序列化到
+  temp（写者继续 append），锁内只做尾帧拷贝
+  + temp fsync + rename + 目录 fsync + reload。
+  已 ack 帧或在捕获前缀内、或在锁内拷贝的尾
+  中，崩溃在 rename 前保旧文件、后保
+  snapshot+尾。sealed/attached/dirty/任一失败
+  回退原锁内 snapshot（OPENCODE_DUCK_BG_
+  CHECKPOINT=off 可关）。batch/import 的 ack
+  内 checkpoint 节奏不变。
+
+逐项对比读数（中位数，合成数据，同机；
+fsync 当日抖动大，报多轮范围）：
+- embedded FTS 首次（sidecar 在场、新
+  manager）：约 67 -> 约 35-42ms；sqlite 冷
+  连接首查短语 26.6ms，本项仍落后约 1.4 倍
+  （原约 2.6 倍）。repeat 短语约 4.0-4.2ms，
+  sqlite 热查 25.6ms，继续反超。daemon
+  fts_search x20 约 88-97ms（约 4.4-4.9ms/次）；
+  daemon FTS 后 VmHWM（先写后 FTS 形）约
+  75 -> 约 65-67MB，仍高于 sqlite 进程。
+- 混合 4 读 x200 + 2 写 x50：读者 p50
+  0.19-0.25 -> 0.14-0.21ms，p95 0.83-3.94 ->
+  0.69-2.47ms，max 偶有 GC/fsync 尖峰至
+  约 50ms；sqlite WAL FULL 进程内读者 p50
+  0.015、p95 0.030、max 0.17-3.0ms——duck 经
+  daemon socket IPC、sqlite 为进程内调用，
+  口径不同，本项仍落后。写者分布随 fsync
+  抖动，sqlite 写者 max 745-1555ms（饿死一
+  写者）duck 仍反超。
+- churn reload（8000 子 op、约 1.05MB
+  journal 尾）：约 68-71 -> 约 26ms；insert
+  4000 reload 约 30 -> 约 8.6ms，delete 4000
+  约 46 -> 约 27ms，update 4000 约 54 ->
+  约 31ms。sqlite reopen+count 0.33-0.88ms
+  不同口径（WAL 已 checkpoint 形）不声称
+  超越，大 journal reload 仍远高于 sqlite。
+- checkpoint：16x 界 snapshot 序列化移出写
+  锁，锁内只剩尾拷贝+fsync+rename+reload。
+  并发压测（threshold 16KiB、4 写者 x200、
+  1KB body 反复跨 16x 界）：后台形 wall 约
+  7.5s、写者 p95 约 84ms、max 约 122ms、
+  checkpoint 锁内累计约 264ms；同形关后台
+  （锁内 snapshot）wall 约 25.2s、p95 约
+  599ms、max 约 3556ms、锁内累计约 2663ms。
+  sqlite wal_checkpoint(TRUNCATE) 空尾约
+  0.02ms 且真压实，不声称本项超越。
+- materialized update_by_key x100 约
+  0.70ms，与 sqlite 同形单事务 0.58ms 同级
+  （phase254 口径不变）。
+
+仍落后项（不掩盖）：混合读 p50/p95 仍落后
+sqlite WAL 进程内口径（IPC + OCaml 运行时
+串行化，list 流/FTS/qualified 读仍排写锁）；
+embedded FTS 首次约 35-42ms 仍高于 sqlite
+冷查 26.6ms；daemon FTS 后 RSS 约 65-67MB
+仍高于 sqlite 进程；大 journal reload 约
+26ms 仍远高于 sqlite reopen；checkpoint
+尾界仍为 16x（后台化只移锁、不收尾界），
+swap 锁内 fsync 仍挡写数毫秒级；单写 fsync
+界与 sqlite FULL 同级、弱耐久 NORMAL 口径
+远快于 duck。
+
+未验证/诚实界：真实 opencode.db 本体差分
+未满足（合成数据，未跑模型，未碰真实库/
+真实密钥）；FTS 真实语料同序未验、CJK 为
+超集偏离；Windows/macOS 真机未验（CI 草案
+未实跑，本阶段只验 Linux，lane64 C stub 为
+可移植 C99 形但未在 Win/mac 编译验证）；
+真断电耐久未验（kill-9 存活本阶段测试钉死，
+ack 前 fsync 语义未改）；sealed main 快照读
+与后台 checkpoint 未做（保持加锁/锁内路径，
+现有 sealed 测试覆盖）；geopoly 实验性无
+oracle；全量 runtest 未跑（本地只跑
+test_duck_*）；多机共享同一库文件不支持；
+不声称 lion 合并门槛满足，不声称全面超越
+sqlite——embedded 首次、churn reload、混合
+读长尾、daemon RSS 本阶段大幅缩小，
+embedded 首次、混合读常数、reload、
+checkpoint 尾界仍落后，如上逐项。
+
+验证：新增 test_duck_phase255 53/53 ok（lane64
+等价、rows_at_ordinals 三形、懒行 winner/
+snippet/highlight、预-255 未排序目录+MD5
+header sidecar、损坏 sidecar 重建、流式 sync
+增删、窗口重放含超窗子 op、读池混合与读己
+之写、后台 checkpoint 并发压测与 kill-9）。
+全量 test_duck_* 238 个可执行文件亲跑
+（OPENCODE_DUCK_DAEMON=off 口径）13691 ok/
+0 fail，全绿（13638 + 53）。TMPDIR 钉
+.tmp255 并清理。

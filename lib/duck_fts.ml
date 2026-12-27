@@ -1613,14 +1613,133 @@ type saved_blob = { sb_raw : string; sb_off : int; sb_len : int }
    [lz_dir] maps token -> entries offset in the
    blob; decoded tokens move into [postings] and
    leave the directory. *)
+(* Phase 255: the lazy directory is a sorted array
+   of (token offset/length, entries offset/length)
+   slices into the blob when the encoder wrote
+   tokens in sorted order (it now does): decoding
+   allocates no token strings and no hashtable --
+   20k tokens of hashtable inserts cost ~9ms of the
+   embedded-first search -- and lookup is a binary
+   search comparing blob slices in place.  A
+   pre-255 sidecar (unsorted directory) decodes to
+   the hashtable form exactly as before; the layout
+   and magic are unchanged.  Consumed entries
+   (decoded into [postings]) are marked with a
+   negative entries length and counted out of
+   [d_remaining]. *)
+type lazy_sorted = {
+  d_tok_off : int array;
+  d_tok_len : int array;
+  d_ent_off : int array;
+  d_ent_len : int array;
+  mutable d_remaining : int;
+}
+
+type lazy_dir =
+  | Dir_hash of (string, int * int) Hashtbl.t
+  | Dir_sorted of lazy_sorted
+
 type lazy_state = {
   lz_blob : saved_blob;
-  lz_dir : (string, int * int) Hashtbl.t;
+  lz_dir : lazy_dir;
   lz_stamp : int array;
   mutable lz_epoch : int;
   lz_slots : int;
   lz_ncols : int;
 }
+
+let lazy_dir_count lz =
+  match lz.lz_dir with
+  | Dir_hash h -> Hashtbl.length h
+  | Dir_sorted d -> d.d_remaining
+
+(* Compare [token] with the blob slice at
+   [off, off+len): negative/zero/positive as
+   [String.compare token slice]. *)
+let compare_token_slice raw off len token =
+  let n = String.length token in
+  let m = min len n in
+  let rec go i =
+    if i >= m then compare n len
+    else
+      let a = Char.code token.[i] in
+      let b = Char.code raw.[off + i] in
+      if a <> b then compare a b else go (i + 1)
+  in
+  go 0
+
+(* Compare two blob slices as strings. *)
+let compare_slices raw off1 len1 off2 len2 =
+  let m = min len1 len2 in
+  let rec go i =
+    if i >= m then compare len1 len2
+    else
+      let a = Char.code raw.[off1 + i] in
+      let b = Char.code raw.[off2 + i] in
+      if a <> b then compare a b else go (i + 1)
+  in
+  go 0
+
+(* Index of [token] in a sorted directory, or
+   [None].  Consumed entries still occupy their
+   slot (the search must not skip them), so this
+   finds the slot regardless of consumption. *)
+let lazy_dir_index lz (d : lazy_sorted) token =
+  let raw = lz.lz_blob.sb_raw in
+  let lo = ref 0 in
+  let hi = ref (Array.length d.d_tok_off - 1) in
+  let found = ref None in
+  while !found = None && !lo <= !hi do
+    let mid = (!lo + !hi) / 2 in
+    let c =
+      compare_token_slice raw d.d_tok_off.(mid)
+        d.d_tok_len.(mid) token
+    in
+    if c = 0 then found := Some mid
+    else if c < 0 then hi := mid - 1
+    else lo := mid + 1
+  done;
+  !found
+
+let lazy_dir_find lz token =
+  match lz.lz_dir with
+  | Dir_hash h -> Hashtbl.find_opt h token
+  | Dir_sorted d -> (
+      match lazy_dir_index lz d token with
+      | Some i when d.d_ent_len.(i) >= 0 ->
+          Some (d.d_ent_off.(i), d.d_ent_len.(i))
+      | _ -> None)
+
+let lazy_dir_consume lz token =
+  match lz.lz_dir with
+  | Dir_hash h -> Hashtbl.remove h token
+  | Dir_sorted d -> (
+      match lazy_dir_index lz d token with
+      | Some i when d.d_ent_len.(i) >= 0 ->
+          d.d_ent_len.(i) <- -1;
+          d.d_remaining <- d.d_remaining - 1
+      | _ -> ())
+
+(* Every unconsumed (token, entries offset, length);
+   token strings materialize here, at
+   materialize/persist time, not at decode. *)
+let lazy_dir_entries lz =
+  match lz.lz_dir with
+  | Dir_hash h ->
+      Hashtbl.fold
+        (fun token (off, len) acc -> (token, off, len) :: acc)
+        h []
+  | Dir_sorted d ->
+      let raw = lz.lz_blob.sb_raw in
+      let acc = ref [] in
+      for i = Array.length d.d_tok_off - 1 downto 0 do
+        if d.d_ent_len.(i) >= 0 then
+          acc :=
+            ( String.sub raw d.d_tok_off.(i) d.d_tok_len.(i),
+              d.d_ent_off.(i), d.d_ent_len.(i) )
+            :: !acc
+      done;
+      !acc
 
 type index = {
   name : string;
@@ -1670,6 +1789,23 @@ type index = {
      [None] whenever that proof is unavailable. *)
   mutable trust_stat : (int * int * float * float) option;
   mutable lazy_postings : lazy_state option;
+  (* Phase 255: live doc count without forcing the
+     docs hashtable; [docs_lazy] means [docs] is
+     empty and [docs_by_id] is authoritative until
+     [ensure_docs_hash] builds the key map (first
+     mutation sync).  Decoding 20k docs into a
+     hashtable cost ~9ms of embedded-first search;
+     queries never need the map. *)
+  mutable n_docs : int;
+  mutable docs_lazy : bool;
+  (* Phase 255: doc rows are placeholders ([[]])
+     and [ord] is authoritative; winner rows fetch
+     by ordinal at result time instead of filling
+     every doc row at sync/trust time (20k rows
+     resident + a full fold).  Docs added by a
+     sync keep their row; the fetch condition is
+     [rows_lazy && row = []]. *)
+  mutable rows_lazy : bool;
 }
 
 (* Installed where the lazy decoder lives; the
@@ -1772,7 +1908,7 @@ let keyed_rows rows =
       (base ^ "#" ^ string_of_int occ, ord, row))
     rows
 
-let fingerprint_of table columns tokenizer keyed =
+let fingerprint_header table columns tokenizer =
   let buf = Buffer.create 256 in
   (* tokenizer version in the fingerprint: a sidecar
      built by another tokenizer never matches, even
@@ -1787,6 +1923,10 @@ let fingerprint_of table columns tokenizer keyed =
       Buffer.add_char buf '\x00';
       Buffer.add_string buf column)
     columns;
+  buf
+
+let fingerprint_of table columns tokenizer keyed =
+  let buf = fingerprint_header table columns tokenizer in
   List.iter
     (fun (key, _, _) ->
       Buffer.add_char buf '\x00';
@@ -1821,7 +1961,7 @@ let alloc_did idx =
    live doc count.  Orphan posting ids (damaged
    sidecar) keep distinct ids, preserving df. *)
 let compact_dids idx =
-  let n_docs = Hashtbl.length idx.docs in
+  let n_docs = idx.n_docs in
   if idx.next_did > 1024 && idx.next_did > 4 * (n_docs + 16)
   then begin
     let remap = Array.make idx.next_did (-1) in
@@ -1871,7 +2011,20 @@ let compact_dids idx =
     idx.next_did <- !next
   end
 
+(* Phase 255: build the key -> doc map from
+   [docs_by_id] on first mutation-sync need. *)
+let ensure_docs_hash idx =
+  if idx.docs_lazy then begin
+    Array.iter
+      (function
+        | Some doc -> Hashtbl.replace idx.docs doc.key doc
+        | None -> ())
+      idx.docs_by_id;
+    idx.docs_lazy <- false
+  end
+
 let add_doc idx key ord row col_idxs =
+  ensure_docs_hash idx;
   (* positions per (token, column) *)
   let positions = Hashtbl.create 16 in
   let total = ref 0 in
@@ -1924,9 +2077,11 @@ let add_doc idx key ord row col_idxs =
   let doc = { key; did; row; ord; len = !total; terms } in
   idx.docs_by_id.(did) <- Some doc;
   Hashtbl.replace idx.docs key doc;
+  idx.n_docs <- idx.n_docs + 1;
   idx.total_len <- idx.total_len + doc.len
 
 let remove_doc idx doc =
+  ensure_docs_hash idx;
   List.iter
     (fun token ->
       match Hashtbl.find_opt idx.postings token with
@@ -1939,6 +2094,7 @@ let remove_doc idx doc =
   if doc.did < Array.length idx.docs_by_id then
     idx.docs_by_id.(doc.did) <- None;
   Hashtbl.remove idx.docs doc.key;
+  idx.n_docs <- idx.n_docs - 1;
   idx.total_len <- idx.total_len - doc.len
 
 (* Diff live rows against indexed docs; apply only
@@ -1954,6 +2110,7 @@ let materialize_postings_hook : (index -> unit) ref =
    digested the rows (fingerprint check) do not pay
    the per-row digest twice on first load. *)
 let sync_index_keyed idx keyed col_idxs =
+  ensure_docs_hash idx;
   let live = Hashtbl.create (max 16 (List.length keyed)) in
   List.iter (fun (key, _, _) -> Hashtbl.replace live key ()) keyed;
   let removed =
@@ -1974,7 +2131,7 @@ let sync_index_keyed idx keyed col_idxs =
     (fun (key, ord, row) ->
       match Hashtbl.find_opt idx.docs key with
       | Some doc ->
-          doc.row <- row;
+          if not idx.rows_lazy then doc.row <- row;
           doc.ord <- ord
       | None ->
           incr added;
@@ -1991,7 +2148,7 @@ let sync_index_keyed idx keyed col_idxs =
     fingerprint_of idx.table idx.columns idx.tokenizer keyed;
   if
     idx.next_did > 1024
-    && idx.next_did > 4 * (Hashtbl.length idx.docs + 16)
+    && idx.next_did > 4 * (idx.n_docs + 16)
   then !materialize_postings_hook idx;
   compact_dids idx;
   !added > 0 || removed <> []
@@ -2006,17 +2163,98 @@ let sync_index idx rows col_idxs =
    row has no doc or counts disagree -- a damaged
    sidecar must never be trusted past this check. *)
 let refresh_docs idx keyed =
-  if Hashtbl.length idx.docs <> List.length keyed then false
+  ensure_docs_hash idx;
+  if idx.n_docs <> List.length keyed then false
   else
     List.for_all
       (fun (key, ord, row) ->
         match Hashtbl.find_opt idx.docs key with
         | Some doc ->
-            doc.row <- row;
+            if not idx.rows_lazy then doc.row <- row;
             doc.ord <- ord;
             true
         | None -> false)
       keyed
+
+(* Phase 255 streaming sync: one fold over the
+   source table computing doc keys, the ordered
+   fingerprint and the diff in a single pass,
+   retaining only added rows.  The phase-254 shape
+   materialized every keyed row (20k rows resident
+   in a list, then again in doc rows) before
+   diffing -- the daemon write-first FTS RSS peak
+   and a large slice of embedded-first time when
+   the trust path missed.  Existing docs keep lazy
+   rows ([rows_lazy]); ordinals refresh in place.
+   A fingerprint match with no added/removed docs
+   is exactly the old refresh path (ord updates are
+   then the identity, or repair a crafted sidecar's
+   ordinals); a crafted sidecar whose fingerprint
+   matches but whose docs are missing self-heals
+   through the added set.  Returns
+   [(changed, row_count)]. *)
+let sync_index_streaming idx db table col_idxs =
+  ensure_docs_hash idx;
+  let seen_base = Hashtbl.create 64 in
+  let seen_did =
+    Bytes.make (max 1 (Array.length idx.docs_by_id)) '\000'
+  in
+  let fp_buf =
+    fingerprint_header table idx.columns idx.tokenizer
+  in
+  let added_rows = ref [] in
+  let count = ref 0 in
+  match
+    D.fold_rows_classified db table () (fun () row ->
+        let base = row_key_base row in
+        let occ =
+          match Hashtbl.find_opt seen_base base with
+          | Some n -> n
+          | None -> 0
+        in
+        Hashtbl.replace seen_base base (occ + 1);
+        let key = base ^ "#" ^ string_of_int occ in
+        Buffer.add_char fp_buf '\x00';
+        Buffer.add_string fp_buf key;
+        (match Hashtbl.find_opt idx.docs key with
+         | Some doc ->
+             if doc.did < Bytes.length seen_did then
+               Bytes.set seen_did doc.did '\001';
+             if not idx.rows_lazy then doc.row <- row;
+             doc.ord <- !count
+         | None -> added_rows := (key, !count, row) :: !added_rows);
+        incr count)
+  with
+  | Error _ as e -> e
+  | Ok () ->
+      let removed =
+        Array.fold_left
+          (fun acc -> function
+            | Some doc
+              when doc.did >= Bytes.length seen_did
+                   || Bytes.get seen_did doc.did = '\000' ->
+                doc :: acc
+            | _ -> acc)
+          [] idx.docs_by_id
+      in
+      if removed <> [] then !materialize_postings_hook idx;
+      List.iter (remove_doc idx) removed;
+      let added = List.rev !added_rows in
+      List.iter
+        (fun (key, ord, row) -> add_doc idx key ord row col_idxs)
+        added;
+      if added <> [] || removed <> [] then begin
+        idx.last_added <- List.length added;
+        idx.last_removed <- List.length removed
+      end;
+      idx.fingerprint <-
+        Digest.to_hex (Digest.string (Buffer.contents fp_buf));
+      if
+        idx.next_did > 1024
+        && idx.next_did > 4 * (idx.n_docs + 16)
+      then !materialize_postings_hook idx;
+      compact_dids idx;
+      Ok (added <> [] || removed <> [], !count)
 
 let empty_index ?(docs_hint = 64) ?(postings_hint = 64) name
     table columns tokenizer =
@@ -2029,7 +2267,8 @@ let empty_index ?(docs_hint = 64) ?(postings_hint = 64) name
     source = "build"; synced_db = None; synced_stamp = [];
     synced_rows = -1; scratch_pool = []; scratch_busy = false;
     cand_seen = Bytes.empty; cand_ids = [||];
-    trust_stat = None; lazy_postings = None }
+    trust_stat = None; lazy_postings = None;
+    n_docs = 0; docs_lazy = false; rows_lazy = false }
 
 (* ---- phase 254 compact sidecar encoding ----
 
@@ -2146,14 +2385,42 @@ let encode_index_blob idx =
         put_varint buf doc.len;
         put_varint buf doc.ord
   done;
-  put_varint buf
-    (Hashtbl.length idx.postings
-     + (match idx.lazy_postings with
-        | Some lz -> Hashtbl.length lz.lz_dir
-        | None -> 0));
-  Hashtbl.iter
-    (fun token cell ->
+  (* Phase 255: tokens are written in sorted order
+     so the decoder can keep the lazy directory as
+     sorted slices and binary-search it instead of
+     building a 20k-entry hashtable of token
+     strings.  Layout and magic unchanged; a
+     pre-255 unsorted directory still decodes (to
+     the hashtable form). *)
+  let lazy_entries =
+    match idx.lazy_postings with
+    | Some lz -> lazy_dir_entries lz
+    | None -> []
+  in
+  let tokens =
+    Hashtbl.fold
+      (fun token cell acc -> (token, `Cell cell) :: acc)
+      idx.postings
+      (List.map
+         (fun (token, off, len) -> (token, `Lazy (off, len)))
+         lazy_entries)
+    |> List.sort (fun (a, _) (b, _) -> String.compare a b)
+  in
+  put_varint buf (List.length tokens);
+  List.iter
+    (fun (token, kind) ->
       put_str buf token;
+      match kind with
+      | `Lazy (offset, len) ->
+          (* Phase 254: still-lazy tokens copy their
+             entry bytes verbatim -- persisting after
+             an insert-only sync must not materialize
+             every posting just to re-encode it. *)
+          put_varint buf len;
+          Buffer.add_substring buf
+            (Option.get idx.lazy_postings).lz_blob.sb_raw
+            offset len
+      | `Cell cell ->
       (* entries byte length first, so the lazy
          directory can skip a token's entries
          without decoding them *)
@@ -2178,23 +2445,9 @@ let encode_index_blob idx =
                 positions)
             per_col)
         (List.rev !cell);
-      put_varint buf (Buffer.length ebuf);
-      Buffer.add_buffer buf ebuf)
-    idx.postings;
-  (* Phase 254: still-lazy tokens copy their entry
-     bytes verbatim -- persisting after an
-     insert-only sync must not materialize every
-     posting just to re-encode it. *)
-  (match idx.lazy_postings with
-   | Some lz ->
-       Hashtbl.iter
-         (fun token (offset, len) ->
-           put_str buf token;
-           put_varint buf len;
-           Buffer.add_substring buf lz.lz_blob.sb_raw offset
-             len)
-         lz.lz_dir
-   | None -> ());
+          put_varint buf (Buffer.length ebuf);
+          Buffer.add_buffer buf ebuf)
+    tokens;
   Buffer.contents buf
 
 type blob_cursor = {
@@ -2307,6 +2560,14 @@ let decode_index_blob name blob =
         table columns tokenizer
     in
     idx.docs_by_id <- Array.make (max 64 n_slots) None;
+    (* Phase 255: docs stay lazy -- no key hashtable
+       at decode ([ensure_docs_hash] builds it at
+       first mutation sync); duplicate keys are
+       still refused, by sorting the decoded keys.
+       Rows are placeholders ([rows_lazy]). *)
+    let keys = Array.make n_slots "" in
+    let key_hashes = Array.make n_slots 0 in
+    let n_keys = ref 0 in
     for did = 0 to n_slots - 1 do
       match bc_byte cur with
       | 0 -> ()
@@ -2314,35 +2575,108 @@ let decode_index_blob name blob =
           let key = bc_key cur in
           let len = bc_varint cur in
           let ord = bc_varint cur in
-          if Hashtbl.mem idx.docs key then raise Sidecar_bad;
+          keys.(!n_keys) <- key;
+          key_hashes.(!n_keys) <- Hashtbl.hash key;
+          incr n_keys;
           let doc =
             { key; did; row = []; ord; len; terms = [] }
           in
           idx.docs_by_id.(did) <- Some doc;
-          Hashtbl.replace idx.docs key doc;
+          idx.n_docs <- idx.n_docs + 1;
           idx.total_len <- idx.total_len + len
       | _ -> raise Sidecar_bad
     done;
+    (* Duplicate-key refusal without a hashtable or
+       a 20k sort (8-12ms measured): open-addressing
+       over key hashes in a flat int array, full
+       keys verified only on a hash collision. *)
+    let cap =
+      let rec go c = if c >= 2 * !n_keys + 16 then c else go (2 * c) in
+      go 64
+    in
+    let dup_table = Array.make cap (-1) in
+    let mask = cap - 1 in
+    for j = 0 to !n_keys - 1 do
+      let h = key_hashes.(j) in
+      let slot = ref (h land mask) in
+      let rec probe () =
+        let cur = dup_table.(!slot) in
+        if cur = -1 then dup_table.(!slot) <- j
+        else if key_hashes.(cur) = h then begin
+          if keys.(cur) = keys.(j) then raise Sidecar_bad;
+          slot := (!slot + 1) land mask;
+          probe ()
+        end
+        else begin
+          slot := (!slot + 1) land mask;
+          probe ()
+        end
+      in
+      probe ()
+    done;
+    idx.docs_lazy <- true;
+    idx.rows_lazy <- true;
     idx.next_did <- n_slots;
     let n_tokens = bounded (bc_varint cur) in
     (* Phase 254: directory only -- token -> entries
        offset.  Entries decode lazily per token
        ([postings_of]) or all at once before a
        mutation sync / persist
-       ([materialize_postings]). *)
-    let dir = Hashtbl.create (max 16 n_tokens) in
-    for _ = 1 to n_tokens do
-      let token = bc_str cur in
-      if Hashtbl.mem dir token then raise Sidecar_bad;
+       ([materialize_postings]).  Phase 255: the
+       directory scans into slice arrays without
+       allocating token strings; sorted order (the
+       current encoder) keeps the array form for
+       binary search, an unsorted pre-255 directory
+       falls back to the hashtable form.  Duplicate
+       tokens are refused either way. *)
+    let tok_off = Array.make n_tokens 0 in
+    let tok_len = Array.make n_tokens 0 in
+    let ent_off = Array.make n_tokens 0 in
+    let ent_len = Array.make n_tokens 0 in
+    let sorted = ref true in
+    for i = 0 to n_tokens - 1 do
+      let len = bc_varint cur in
+      if len < 0 || cur.bc_pos + len > cur.bc_end then
+        raise Sidecar_bad;
+      tok_off.(i) <- cur.bc_pos;
+      tok_len.(i) <- len;
+      cur.bc_pos <- cur.bc_pos + len;
       let entries_len = bc_varint cur in
       if
         entries_len < 0
         || cur.bc_pos + entries_len > cur.bc_end
       then raise Sidecar_bad;
-      Hashtbl.replace dir token (cur.bc_pos, entries_len);
-      cur.bc_pos <- cur.bc_pos + entries_len
+      ent_off.(i) <- cur.bc_pos;
+      ent_len.(i) <- entries_len;
+      cur.bc_pos <- cur.bc_pos + entries_len;
+      if i > 0 then begin
+        let c =
+          compare_slices cur.bc_raw tok_off.(i) tok_len.(i)
+            tok_off.(i - 1) tok_len.(i - 1)
+        in
+        if c = 0 then raise Sidecar_bad;
+        if c < 0 then sorted := false
+      end
     done;
     if cur.bc_pos <> cur.bc_end then raise Sidecar_bad;
+    let dir =
+      if !sorted then
+        Dir_sorted
+          { d_tok_off = tok_off; d_tok_len = tok_len;
+            d_ent_off = ent_off; d_ent_len = ent_len;
+            d_remaining = n_tokens }
+      else begin
+        let h = Hashtbl.create (max 16 n_tokens) in
+        for i = 0 to n_tokens - 1 do
+          let token =
+            String.sub cur.bc_raw tok_off.(i) tok_len.(i)
+          in
+          if Hashtbl.mem h token then raise Sidecar_bad;
+          Hashtbl.replace h token (ent_off.(i), ent_len.(i))
+        done;
+        Dir_hash h
+      end
+    in
     idx.fingerprint <- fingerprint;
     idx.source <- "sidecar";
     idx.trust_stat <- trust_stat;
@@ -2369,9 +2703,34 @@ let decode_index_blob name blob =
    is a crafted-cache bound, not a data path. *)
 let decode_lazy_entries idx lz token offset =
   let blob = lz.lz_blob in
-  let cur =
-    { bc_raw = blob.sb_raw; bc_pos = offset;
-      bc_end = blob.sb_off + blob.sb_len }
+  let raw = blob.sb_raw in
+  let end_ = blob.sb_off + blob.sb_len in
+  let pos = ref offset in
+  (* Phase 255: local-cursor varint decode.  The
+     bc_* cursor form paid a record-field load and
+     a closure call per varint; a phrase query on
+     the 20k shape decodes ~36k entries / ~250k
+     varints on first use.  Bounds and messages
+     (Sidecar_bad) mirror the bc form exactly. *)
+  let varint () =
+    if !pos >= end_ then raise Sidecar_bad;
+    let b = Char.code raw.[!pos] in
+    if b < 128 then begin
+      incr pos;
+      b
+    end
+    else begin
+      let rec go shift acc =
+        if shift >= 63 then raise Sidecar_bad;
+        if !pos >= end_ then raise Sidecar_bad;
+        let b = Char.code raw.[!pos] in
+        incr pos;
+        let acc = acc lor ((b land 127) lsl shift) in
+        if acc < 0 then raise Sidecar_bad;
+        if b land 128 = 0 then acc else go (shift + 7) acc
+      in
+      go 0 0
+    end
   in
   let bounded n =
     if n < 0 || n > blob.sb_len then raise Sidecar_bad;
@@ -2379,19 +2738,21 @@ let decode_lazy_entries idx lz token offset =
   in
   lz.lz_epoch <- lz.lz_epoch + 1;
   let epoch = lz.lz_epoch in
-  let n_entries = bounded (bc_varint cur) in
+  let stamp = lz.lz_stamp in
+  let docs_by_id = idx.docs_by_id in
+  let n_entries = bounded (varint ()) in
   let entries = ref [] in
   for _ = 1 to n_entries do
-    let did = bc_varint cur in
+    let did = varint () in
     if did >= lz.lz_slots then raise Sidecar_bad;
-    if lz.lz_stamp.(did) = epoch then raise Sidecar_bad;
-    lz.lz_stamp.(did) <- epoch;
-    let n_per_col = bounded (bc_varint cur) in
+    if stamp.(did) = epoch then raise Sidecar_bad;
+    stamp.(did) <- epoch;
+    let n_per_col = bounded (varint ()) in
     if n_per_col > 64 then raise Sidecar_bad;
     let rec read_positions n pos acc =
       if n = 0 then List.rev acc
       else begin
-        let delta = bc_varint cur in
+        let delta = varint () in
         let pos =
           if acc = [] then delta
           else begin
@@ -2405,16 +2766,16 @@ let decode_lazy_entries idx lz token offset =
     let rec read_per_col n acc =
       if n = 0 then List.rev acc
       else begin
-        let col = bc_varint cur in
+        let col = varint () in
         if col >= max 1 lz.lz_ncols then raise Sidecar_bad;
-        let n_pos = bounded (bc_varint cur) in
+        let n_pos = bounded (varint ()) in
         let positions = read_positions n_pos 0 [] in
         read_per_col (n - 1) ((col, positions) :: acc)
       end
     in
     let per_col = read_per_col n_per_col [] in
     let key =
-      match idx.docs_by_id.(did) with
+      match docs_by_id.(did) with
       | Some doc ->
           doc.terms <- token :: doc.terms;
           doc.key
@@ -2435,14 +2796,14 @@ let postings_of idx token =
       match idx.lazy_postings with
       | None -> None
       | Some lz -> (
-          match Hashtbl.find_opt lz.lz_dir token with
+          match lazy_dir_find lz token with
           | None -> None
           | Some (offset, _len) -> (
               try
                 let entries =
                   decode_lazy_entries idx lz token offset
                 in
-                Hashtbl.remove lz.lz_dir token;
+                lazy_dir_consume lz token;
                 let cell = ref entries in
                 Hashtbl.replace idx.postings token cell;
                 Some cell
@@ -2455,8 +2816,8 @@ let materialize_postings idx =
   | None -> ()
   | Some lz ->
       let tokens =
-        Hashtbl.fold (fun token _ acc -> token :: acc)
-          lz.lz_dir []
+        List.map (fun (token, _, _) -> token)
+          (lazy_dir_entries lz)
       in
       List.iter (fun token -> ignore (postings_of idx token))
         tokens;
@@ -2483,15 +2844,27 @@ let tokens_with_prefix idx prefix plen =
     idx.postings;
   (match idx.lazy_postings with
    | Some lz ->
-       Hashtbl.iter
-         (fun token _ ->
+       List.iter
+         (fun (token, _, _) ->
            if has_prefix token then acc := token :: !acc)
-         lz.lz_dir
+         (lazy_dir_entries lz)
    | None -> ());
   !acc
 
 
 (* ---- sidecar persistence (best-effort cache) ---- *)
+
+let sidecar_checksum payload =
+  let lane = D.lane64_sub payload 0 (String.length payload) in
+  Printf.sprintf "%016Lx%016Lx" lane
+    (Int64.logxor lane 0x9e3779b97f4a7c15L)
+
+let sidecar_checksum_ok raw off len field =
+  let lane = D.lane64_sub raw off len in
+  Printf.sprintf "%016Lx%016Lx" lane
+    (Int64.logxor lane 0x9e3779b97f4a7c15L)
+  = field
+  || Digest.to_hex (Digest.substring raw off len) = field
 
 let load_sidecar mgr =
   if
@@ -2519,11 +2892,16 @@ let load_sidecar mgr =
                let digest =
                  String.sub raw (String.length sidecar_magic) 32
                in
-               let payload =
-                 String.sub raw header_len
-                   (String.length raw - header_len)
-               in
-               if Digest.to_hex (Digest.string payload) = digest
+               (* Phase 255: checksum in place, no
+                  payload copy.  Current sidecars carry
+                  a lane64 field (C checksum, ~1ms on
+                  2.3MB against MD5's ~6ms; both are
+                  unkeyed consistency checks over a
+                  cache, never a trust root); pre-255
+                  MD5 fields still verify. *)
+               if
+                 sidecar_checksum_ok raw header_len
+                   (String.length raw - header_len) digest
                then begin
                  (* Phase 254: parse only the directory
                     (name -> blob slice); each index
@@ -2623,7 +3001,7 @@ let persist mgr =
              go 0
            in
            write_all sidecar_magic;
-           write_all (Digest.to_hex (Digest.string payload));
+           write_all (sidecar_checksum payload);
            write_all "\n";
            write_all payload;
            (try Unix.fchmod fd 0o600
@@ -2684,65 +3062,34 @@ let trust_stat_for mgr db stamp =
     D.db_file_stat db mgr.db_path
   else None
 
-(* Phase 254 trust path row fill: stream the table
-   once (fold, no materialization, no per-row
-   digest) and attach each row to its doc by
-   ordinal.  [false] on any count/ordinal
-   inconsistency -- the caller falls back to the
-   fingerprint path, never serving a half-filled
-   index. *)
-let fill_rows_by_ord idx db table row_count =
-  if Hashtbl.length idx.docs <> row_count then false
-  else
-    let rows = Array.make row_count [] in
-    match
-      D.fold_rows_classified db table 0 (fun ord row ->
-          if ord < row_count then rows.(ord) <- row;
-          ord + 1)
-    with
-    | Error _ -> false
-    | Ok count ->
-        if count <> row_count then false
-        else begin
-          let seen = Bytes.make row_count '\000' in
-          let ok = ref true in
-          Array.iter
-            (function
-              | None -> ()
-              | Some doc ->
-                  if
-                    doc.ord < 0 || doc.ord >= row_count
-                    || Bytes.get seen doc.ord <> '\000'
-                  then ok := false
-                  else begin
-                    Bytes.set seen doc.ord '\001';
-                    doc.row <- rows.(doc.ord)
-                  end)
-            idx.docs_by_id;
-          !ok
-        end
-
-(* Phase 254: keyed rows by streamed fold instead
-   of [select_all] + [keyed_rows]: the fingerprint
-   path no longer materializes the source table
-   (daemon RSS peak on first FTS search after
-   writes), rows land only in the docs. *)
-let keyed_rows_fold db table =
-  let seen = Hashtbl.create 64 in
-  match
-    D.fold_rows_classified db table (0, [])
-      (fun (ord, acc) row ->
-        let base = row_key_base row in
-        let occ =
-          match Hashtbl.find_opt seen base with
-          | Some n -> n
-          | None -> 0
-        in
-        Hashtbl.replace seen base (occ + 1);
-        (ord + 1, (base ^ "#" ^ string_of_int occ, ord, row) :: acc))
-  with
-  | Error _ as e -> e
-  | Ok (_count, rev_keyed) -> Ok (List.rev rev_keyed)
+(* Phase 255 trust path: doc rows stay lazy
+   ([rows_lazy], set at decode); the trust check
+   only validates that doc ordinals are a
+   permutation of the table's row count, so winner
+   rows can fetch by ordinal at result time.  The
+   phase-254 shape folded the whole table to fill
+   every doc row (~10ms + 20k rows resident on the
+   20k shape) although only the top-k rows are
+   ever read.  [false] on any inconsistency -- the
+   caller falls back to the streaming sync, never
+   serving a half-validated index. *)
+let validate_ords idx row_count =
+  if idx.n_docs <> row_count then false
+  else begin
+    let seen = Bytes.make row_count '\000' in
+    let ok = ref true in
+    Array.iter
+      (function
+        | None -> ()
+        | Some doc ->
+            if
+              doc.ord < 0 || doc.ord >= row_count
+              || Bytes.get seen doc.ord <> '\000'
+            then ok := false
+            else Bytes.set seen doc.ord '\001')
+      idx.docs_by_id;
+    !ok
+  end
 
 (* Caller holds mgr.mutex. *)
 let ensure_index mgr db name =
@@ -2856,8 +3203,8 @@ let ensure_index mgr db name =
                           match (decoded, trust) with
                           | Some (meta, idx), Some stat
                             when meta.s_trust_stat = Some stat
-                                 && fill_rows_by_ord idx db
-                                      table row_count ->
+                                 && validate_ords idx
+                                      row_count ->
                               Some idx
                           | _ -> None
                         in
@@ -2871,100 +3218,92 @@ let ensure_index mgr db name =
                             note_synced idx db stamp row_count;
                             mgr.persisted <- true;
                             Ok (idx, table_columns)
-                        | None -> (
-                    match keyed_rows_fold db table with
-                    | Error _ as e -> e
-                    | Ok keyed ->
-                        (match Hashtbl.find_opt mgr.indexes name with
-                         | Some idx
-                           when idx.table = table
-                                && idx.columns = columns
-                                && idx.tokenizer = tokenizer ->
-                             let fp =
-                               fingerprint_of table columns
-                                 tokenizer keyed
-                             in
-                             let changed =
-                               if
-                                 fp = idx.fingerprint
-                                 && refresh_docs idx keyed
-                               then false
-                               else
-                                 sync_index_keyed idx keyed
-                                   col_idxs
-                             in
-                             let trust_upgraded =
-                               trust <> None
-                               && idx.trust_stat <> trust
-                             in
-                             idx.trust_stat <- trust;
-                             if changed || trust_upgraded then begin
-                               if changed then
-                                 idx.source <- "sync";
-                               persist mgr
-                             end
-                             else begin
-                               if
-                                 idx.source = "sync"
-                                 || idx.source = "build"
-                               then idx.source <- "cache";
-                               if
-                                 not
-                                   (Sys.file_exists
-                                      (sidecar_path
-                                         mgr.db_path))
-                               then persist mgr
-                             end;
-                             note_synced idx db stamp
-                               (List.length keyed);
-                             Ok (idx, table_columns)
-                         | _ ->
-                             let fp =
-                               fingerprint_of table columns
-                                 tokenizer keyed
-                             in
-                             let idx, from_sidecar =
-                               match decoded with
-                               | Some (meta, idx) ->
-                                   Hashtbl.remove mgr.saved
-                                     name;
-                                   if
-                                     meta.s_fingerprint = fp
-                                     && refresh_docs idx keyed
-                                   then begin
-                                     idx.last_added <- 0;
-                                     idx.last_removed <- 0
-                                   end
-                                   else
-                                     ignore
-                                       (sync_index_keyed idx
-                                          keyed col_idxs);
-                                   (idx, true)
-                               | None ->
-                                   let idx =
-                                     empty_index name table
-                                       columns tokenizer
-                                   in
-                                   ignore
-                                     (sync_index_keyed idx
-                                        keyed col_idxs);
-                                   (idx, false)
-                             in
-                             let trust_upgraded =
-                               trust <> None
-                               && idx.trust_stat <> trust
-                             in
-                             idx.trust_stat <- trust;
-                             Hashtbl.replace mgr.indexes name
-                               idx;
-                             note_synced idx db stamp
-                               (List.length keyed);
-                             if
-                               (not from_sidecar)
-                               || trust_upgraded
-                             then persist mgr
-                             else mgr.persisted <- true;
-                             Ok (idx, table_columns)))))))))
+                        | None ->
+                            (* Phase 255: one streaming
+                               sync pass for every
+                               non-trust shape (existing
+                               index, decoded sidecar,
+                               fresh build): fold once,
+                               diff in place, retain
+                               only added rows.  Source /
+                               persist discipline mirrors
+                               the phase-254 branches. *)
+                            let existing =
+                              match
+                                Hashtbl.find_opt
+                                  mgr.indexes name
+                              with
+                              | Some idx
+                                when idx.table = table
+                                     && idx.columns
+                                        = columns
+                                     && idx.tokenizer
+                                        = tokenizer ->
+                                  Some idx
+                              | _ -> None
+                            in
+                            let idx, from_sidecar =
+                              match (existing, decoded) with
+                              | Some idx, _ -> (idx, true)
+                              | None, Some (_meta, idx) ->
+                                  Hashtbl.remove mgr.saved
+                                    name;
+                                  (idx, true)
+                              | None, None ->
+                                  ( empty_index name table
+                                      columns tokenizer,
+                                    false )
+                            in
+                            (match
+                               sync_index_streaming idx db
+                                 table col_idxs
+                             with
+                             | Error _ as e -> e
+                             | Ok (changed, count) ->
+                                 let trust_upgraded =
+                                   trust <> None
+                                   && idx.trust_stat <> trust
+                                 in
+                                 idx.trust_stat <- trust;
+                                 Hashtbl.replace mgr.indexes
+                                   name idx;
+                                 (match existing with
+                                  | Some _ ->
+                                      if
+                                        changed
+                                        || trust_upgraded
+                                      then begin
+                                        if changed then
+                                          idx.source <-
+                                            "sync";
+                                        persist mgr
+                                      end
+                                      else begin
+                                        if
+                                          idx.source = "sync"
+                                          || idx.source
+                                             = "build"
+                                        then
+                                          idx.source <-
+                                            "cache";
+                                        if
+                                          not
+                                            (Sys.file_exists
+                                               (sidecar_path
+                                                  mgr.db_path))
+                                        then persist mgr
+                                      end
+                                  | None ->
+                                      if
+                                        (not from_sidecar)
+                                        || trust_upgraded
+                                      then persist mgr
+                                      else
+                                        mgr.persisted <-
+                                          true);
+                                 note_synced idx db stamp
+                                   count;
+                                 Ok (idx, table_columns))))))))
 (* ---- leaf evaluation ---- *)
 
 (* Phase 250: leaf evaluation over integer doc
@@ -3469,7 +3808,7 @@ let evaluate_index_gen need_marks idx table_columns query limit weights =
         match validate parsed with
         | Error _ as e -> e
         | Ok () ->
-        let n_docs = Hashtbl.length idx.docs in
+        let n_docs = idx.n_docs in
         if n_docs = 0 then Ok []
         else begin
           let avg_len =
@@ -3721,7 +4060,7 @@ let evaluate_index_gen need_marks idx table_columns query limit weights =
              arrays, not tuples, and the candidate
              loop is inlined -- no per-candidate
              closure call, option or tuple. *)
-          let compare_hit (a, ord_a, _, _) (b, ord_b, _, _) =
+          let compare_hit (a, ord_a, _, _, _) (b, ord_b, _, _, _) =
             match compare a b with
             | 0 -> compare ord_a ord_b
             | order -> order
@@ -3735,6 +4074,9 @@ let evaluate_index_gen need_marks idx table_columns query limit weights =
           in
           let heap_row =
             if use_heap then Array.make limit [] else [||]
+          in
+          let heap_did =
+            if use_heap then Array.make limit 0 else [||]
           in
           let heap_marks =
             if use_heap then Array.make limit [] else [||]
@@ -3750,6 +4092,9 @@ let evaluate_index_gen need_marks idx table_columns query limit weights =
             let r = heap_row.(i) in
             heap_row.(i) <- heap_row.(j);
             heap_row.(j) <- r;
+            let d = heap_did.(i) in
+            heap_did.(i) <- heap_did.(j);
+            heap_did.(j) <- d;
             let m = heap_marks.(i) in
             heap_marks.(i) <- heap_marks.(j);
             heap_marks.(j) <- m
@@ -3838,6 +4183,7 @@ let evaluate_index_gen need_marks idx table_columns query limit weights =
                           if !heap_size < limit then begin
                             heap_score.(!heap_size) <- score;
                             heap_ord.(!heap_size) <- doc.ord;
+                            heap_did.(!heap_size) <- did;
                             heap_row.(!heap_size) <- doc.row;
                             heap_marks.(!heap_size) <- marks;
                             incr heap_size;
@@ -3850,6 +4196,7 @@ let evaluate_index_gen need_marks idx table_columns query limit weights =
                           then begin
                             heap_score.(0) <- score;
                             heap_ord.(0) <- doc.ord;
+                            heap_did.(0) <- did;
                             heap_row.(0) <- doc.row;
                             heap_marks.(0) <- marks;
                             sift_down 0
@@ -3857,14 +4204,16 @@ let evaluate_index_gen need_marks idx table_columns query limit weights =
                         end
                         else
                           hits_list :=
-                            (score, doc.ord, doc.row, marks)
+                            (score, doc.ord, did, doc.row,
+                             marks)
                             :: !hits_list
                       end
                 done;
                 if use_heap then
                   List.init !heap_size (fun i ->
                       ( heap_score.(i), heap_ord.(i),
-                        heap_row.(i), heap_marks.(i) ))
+                        heap_did.(i), heap_row.(i),
+                        heap_marks.(i) ))
                   |> List.sort compare_hit
                 else begin
                   let hits = List.sort compare_hit !hits_list in
@@ -3876,19 +4225,86 @@ let evaluate_index_gen need_marks idx table_columns query limit weights =
                   take limit [] hits
                 end)
           in
-          Ok
-            (List.map
-               (fun (score, _, row, marks) -> (score, row, marks))
-               hits)
+          (* Phase 255: hits carry (ord, did) so the
+             caller can fetch lazy doc rows by ordinal
+             for exactly the winners. *)
+          Ok hits
           end
         end)
 let evaluate_index idx table_columns query limit weights =
   evaluate_index_gen true idx table_columns query limit weights
 
-let search_index idx table_columns query limit weights =
-  Result.map
-    (List.map (fun (score, row, _) -> (score, row)))
-    (evaluate_index_gen false idx table_columns query limit weights)
+(* Phase 255: fill lazy winner rows by ordinal
+   (skip-scanned in Duck_db) and cache them on
+   their docs, so repeat queries over the same
+   winners fetch nothing.  A missing ordinal means
+   the index and table disagree past the sync
+   stamp -- an explicit error, never a placeholder
+   row served as a hit. *)
+let fill_hit_rows db idx hits =
+  if not idx.rows_lazy then
+    Ok
+      (List.map
+         (fun (score, _ord, _did, row, marks) ->
+           (score, row, marks))
+         hits)
+  else
+    let wanted =
+      List.filter_map
+        (fun (_score, ord, _did, row, _marks) ->
+          if row = [] then Some ord else None)
+        hits
+    in
+    if wanted = [] then
+      Ok
+        (List.map
+           (fun (score, _ord, _did, row, marks) ->
+             (score, row, marks))
+           hits)
+    else
+      match
+        D.rows_at_ordinals_classified db idx.table wanted
+      with
+      | Error _ as e -> e
+      | Ok fetched ->
+          let by_ord = Hashtbl.create 64 in
+          List.iter
+            (fun (ord, row) -> Hashtbl.replace by_ord ord row)
+            fetched;
+          let missing = ref false in
+          let filled =
+            List.map
+              (fun (score, ord, did, row, marks) ->
+                if row <> [] then (score, row, marks)
+                else
+                  match Hashtbl.find_opt by_ord ord with
+                  | Some fetched_row ->
+                      (match
+                         if did < Array.length idx.docs_by_id
+                         then idx.docs_by_id.(did)
+                         else None
+                       with
+                       | Some doc -> doc.row <- fetched_row
+                       | None -> ());
+                      (score, fetched_row, marks)
+                  | None ->
+                      missing := true;
+                      (score, row, marks))
+              hits
+          in
+          if !missing then
+            other
+              "fts index ordinal out of range for source table"
+          else Ok filled
+
+let search_index db idx table_columns query limit weights =
+  Result.bind
+    (evaluate_index_gen false idx table_columns query limit
+       weights)
+    (fun hits ->
+      Result.map
+        (List.map (fun (score, row, _) -> (score, row)))
+        (fill_hit_rows db idx hits))
 
 let with_manager mgr f =
   Mutex.lock mgr.mutex;
@@ -3901,7 +4317,7 @@ let search_weighted mgr db name query limit weights =
       | Ok (idx, table_columns) ->
           Result.map
             (fun hits -> (List.length table_columns, hits))
-            (search_index idx table_columns query limit weights))
+            (search_index db idx table_columns query limit weights))
 
 let search mgr db name query limit =
   search_weighted mgr db name query limit []
@@ -4164,7 +4580,10 @@ let snippet mgr db name query limit col open_mark close_mark
                       in
                       (score, row, text))
                     hits ))
-              (evaluate_index idx table_columns query limit []))
+              (Result.bind
+                 (evaluate_index idx table_columns query limit
+                    [])
+                 (fill_hit_rows db idx)))
 
 let highlight mgr db name query limit col open_mark close_mark =
   with_manager mgr (fun () ->
@@ -4188,7 +4607,10 @@ let highlight mgr db name query limit col open_mark close_mark =
                     in
                     (score, row, text))
                   hits ))
-            (evaluate_index idx table_columns query limit []))
+            (Result.bind
+                 (evaluate_index idx table_columns query limit
+                    [])
+                 (fill_hit_rows db idx)))
 
 type stats = {
   tokenizer : tokenizer;
@@ -4207,11 +4629,11 @@ let stats mgr db name =
       | Ok (idx, _) ->
           Ok
             { tokenizer = idx.tokenizer;
-              docs = Hashtbl.length idx.docs;
+              docs = idx.n_docs;
               terms =
                 Hashtbl.length idx.postings
                 + (match idx.lazy_postings with
-                   | Some lz -> Hashtbl.length lz.lz_dir
+                   | Some lz -> lazy_dir_count lz
                    | None -> 0);
               last_added = idx.last_added;
               last_removed = idx.last_removed;

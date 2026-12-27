@@ -402,6 +402,13 @@ type gc_request = {
     (string list, D.classified_error) result option;
 }
 
+(* Phase 255: one snapshot generation in the read
+   pool (see [snapshot_read]). *)
+type snap_generation = {
+  mutable gen_db : D.db option;
+  gen_m : Mutex.t;
+}
+
 type server = {
   db_path : string;
   socket_path : string;
@@ -482,13 +489,21 @@ type server = {
      eviction on every commit.  Only the
      single-flight checkpoint thread writes it. *)
   mutable gc_evict_mark : int;
-  (* Phase 254: snapshot-generation read cache --
-     one lazy load of the acked file state,
-     advanced incrementally by journal refresh and
-     guarded by [snap_m].  See [snapshot_read] at
-     dispatch. *)
+  (* Phase 254/255: snapshot-generation read pool
+     -- lazy loads of the acked file state, advanced
+     incrementally by journal refresh.  Phase 254
+     kept one generation, so concurrent readers
+     serialized on its per-db lock (4 readers, no
+     writers: p50 0.22-0.31ms against 0.053ms
+     single-reader); the pool grows to
+     [snap_pool_cap] generations only under
+     contention (a reader that finds every
+     generation busy), each with its own lock, and
+     trims back before FTS ops so the FTS peak does
+     not carry idle generations.  [snap_m] guards
+     the pool list only, never a read. *)
   snap_m : Mutex.t;
-  mutable snap_cache : D.db option;
+  mutable snap_pool : snap_generation list;
 }
 
 let daemon_idle_timeout_s () =
@@ -3107,7 +3122,260 @@ let group_write srv op args =
                 the snapshot path unchanged.  A failed
                 reload keeps the old db value and
                 falls back to the snapshot. *)
+             (* Phase 255 background snapshot: at the
+                16x bound the snapshot rewrite no
+                longer runs under the write lock
+                (156-291ms on the 20k shape, every
+                queued writer paying it).  A clean
+                generation load captures the acked
+                file prefix [0, base_len) of one
+                inode; the snapshot serializes from
+                that generation to a temp file
+                outside the lock while writers keep
+                appending journal frames past
+                [base_len] (segment bytes and overlay
+                refs inside the prefix are immutable
+                under append); then, under the write
+                lock, the frames appended since the
+                capture are copied onto the temp
+                snapshot, it is fsynced, renamed over
+                the db file, the directory fsynced,
+                and [srv.db] reloads -- writers block
+                only for that tail copy + fsyncs +
+                reload.  Durability: every acked
+                frame is either inside the captured
+                prefix or in the copied tail (the
+                copy runs under the write lock, so no
+                ack is in flight past the copied
+                size); a crash before the rename
+                keeps the old file, after it the new
+                file carries snapshot + tail exactly
+                as a load would replay.  Any doubt
+                (sealed, attachments, dirty memory,
+                inode moved, serialize/swap failure)
+                unlinks the temp and falls back to
+                the locked snapshot below.  Plain
+                main only. *)
+             let ckpt_counter = ref 0 in
+             let background_snapshot threshold =
+               ignore threshold;
+               if
+                 Sys.getenv_opt
+                   "OPENCODE_DUCK_BG_CHECKPOINT"
+                 = Some "off"
+                 || srv.sealed <> None
+                 || D.attached_databases srv.db <> []
+               then false
+               else
+                 match D.load_classified srv.db_path with
+                 | Error _ -> false
+                 | Ok gen -> (
+                     match
+                       D.snapshot_capture_info gen
+                         srv.db_path
+                     with
+                     | None -> false
+                     | Some (ino, base_len) ->
+                         incr ckpt_counter;
+                         let tmp =
+                           Printf.sprintf "%s.ckpt.%d.%d"
+                             srv.db_path (Unix.getpid ())
+                             !ckpt_counter
+                         in
+                         let cleanup () =
+                           try Unix.unlink tmp
+                           with Unix.Unix_error _ -> ()
+                         in
+                         (match
+                            D.save_snapshot gen tmp
+                          with
+                          | Error _ ->
+                              cleanup ();
+                              false
+                          | Ok () ->
+                              rw_lock_write srv.rw;
+                              let swap_t0 =
+                                Unix.gettimeofday ()
+                              in
+                              let swapped =
+                                Fun.protect
+                                  ~finally:(fun () ->
+                                    srv.stat_checkpoint_ms <-
+                                      srv.stat_checkpoint_ms
+                                      + int_of_float
+                                          ((Unix.gettimeofday
+                                              ()
+                                            -. swap_t0)
+                                           *. 1000.0);
+                                    rw_unlock_write srv.rw)
+                                  (fun () ->
+                                    try
+                                      if
+                                        srv.dirty
+                                        || srv.sealed <> None
+                                        || D.attached_databases
+                                             srv.db
+                                           <> []
+                                      then false
+                                      else
+                                        match
+                                          Unix.stat
+                                            srv.db_path
+                                        with
+                                        | st
+                                          when st.Unix.st_ino
+                                               = ino
+                                               && st.Unix
+                                                    .st_size
+                                                  >= base_len
+                                          ->
+                                            (* copy tail
+                                               [base_len, size)
+                                               onto temp *)
+                                            let src =
+                                              Unix.openfile
+                                                srv.db_path
+                                                [ Unix.O_RDONLY ]
+                                                0
+                                            in
+                                            Fun.protect
+                                              ~finally:(fun () ->
+                                                Unix.close
+                                                  src)
+                                              (fun () ->
+                                                let dst =
+                                                  Unix.openfile
+                                                    tmp
+                                                    [ Unix
+                                                      .O_WRONLY;
+                                                      Unix
+                                                      .O_APPEND ]
+                                                    0o600
+                                                in
+                                                Fun.protect
+                                                  ~finally:
+                                                    (fun () ->
+                                                      Unix.close
+                                                        dst)
+                                                  (fun () ->
+                                                    ignore
+                                                      (Unix.lseek
+                                                         src
+                                                         base_len
+                                                         Unix
+                                                         .SEEK_SET);
+                                                    let buf =
+                                                      Bytes.create
+                                                        65536
+                                                    in
+                                                    let remaining =
+                                                      ref
+                                                        (st.Unix
+                                                           .st_size
+                                                         - base_len)
+                                                    in
+                                                    while
+                                                      !remaining
+                                                      > 0
+                                                    do
+                                                      let want =
+                                                        min
+                                                          (Bytes
+                                                             .length
+                                                             buf)
+                                                          !remaining
+                                                      in
+                                                      let r =
+                                                        Unix.read
+                                                          src buf
+                                                          0 want
+                                                      in
+                                                      if r = 0
+                                                      then
+                                                        raise
+                                                          Exit;
+                                                      let rec
+                                                        write_all
+                                                          off =
+                                                        if off < r
+                                                        then
+                                                          write_all
+                                                            (off
+                                                             + Unix
+                                                                 .write
+                                                                 dst
+                                                                 buf
+                                                                 off
+                                                                 (r
+                                                                  - off))
+                                                      in
+                                                      write_all
+                                                        0;
+                                                      remaining :=
+                                                        !remaining
+                                                        - r
+                                                    done;
+                                                    Unix.fsync
+                                                      dst));
+                                            Unix.rename tmp
+                                              srv.db_path;
+                                            (try
+                                               let dir =
+                                                 Filename
+                                                   .dirname
+                                                   srv.db_path
+                                               in
+                                               let fd =
+                                                 Unix.openfile
+                                                   dir
+                                                   [ Unix
+                                                     .O_RDONLY ]
+                                                   0
+                                               in
+                                               Fun.protect
+                                                 ~finally:
+                                                   (fun () ->
+                                                     Unix.close
+                                                       fd)
+                                                 (fun () ->
+                                                   Unix.fsync
+                                                     fd)
+                                             with _ -> ());
+                                            (match
+                                               D.load_classified
+                                                 srv.db_path
+                                             with
+                                             | Ok db ->
+                                                 srv.db <- db;
+                                                 srv.dirty <-
+                                                   false;
+                                                 srv
+                                                   .stat_checkpoints <-
+                                                   srv
+                                                     .stat_checkpoints
+                                                   + 1;
+                                                 srv
+                                                   .compact_pending <-
+                                                   true;
+                                                 srv.gc_evict_mark <-
+                                                   snd
+                                                     (D.journal_stats
+                                                        srv.db);
+                                                 true
+                                             | Error _ -> true)
+                                        | _ -> false
+                                        | exception
+                                            Unix.Unix_error _ ->
+                                            false
+                                    with _ -> false)
+                              in
+                              if not swapped then cleanup ();
+                              swapped))
+             in
              let act ~snapshot threshold =
+               if snapshot && background_snapshot threshold
+               then ()
+               else begin
                rw_lock_write srv.rw;
                let ckpt_t0 = Unix.gettimeofday () in
                Fun.protect
@@ -3149,6 +3417,7 @@ let group_write srv op args =
                            snd (D.journal_stats srv.db)
                      | Error _ -> snapshot_checkpoint ()
                    else snapshot_checkpoint ())
+               end
              in
              let rec poll idle_polls =
                let threshold =
@@ -3461,79 +3730,155 @@ let is_snapshot_read_op = function
       true
   | _ -> false
 
-let snapshot_stat_key path =
-  match Unix.stat path with
-  | st ->
-      Some
-        ( st.Unix.st_ino, st.Unix.st_size, st.Unix.st_mtime,
-          st.Unix.st_ctime )
-  | exception Unix.Unix_error _ -> None
+let snap_pool_cap () =
+  match Sys.getenv_opt "OPENCODE_DUCK_SNAP_POOL" with
+  | Some raw -> (
+      match int_of_string_opt (String.trim raw) with
+      | Some n when n >= 1 && n <= 16 -> n
+      | _ -> 4)
+  | None -> 4
+
+(* Drop idle generations past the first (FTS peak
+   hygiene); busy ones stay until their read ends
+   and a later trim collects them. *)
+let trim_snap_pool srv =
+  Mutex.lock srv.snap_m;
+  (match srv.snap_pool with
+   | [] | [ _ ] -> ()
+   | first :: rest ->
+       srv.snap_pool <-
+         first
+         :: List.filter
+              (fun gen ->
+                if Mutex.try_lock gen.gen_m then begin
+                  Mutex.unlock gen.gen_m;
+                  false
+                end
+                else true)
+              rest);
+  Mutex.unlock srv.snap_m
 
 (* [Some result] when the snapshot path served the
    read, [None] to fall back to the locked path.
-   The cached generation advances incrementally
+   Each pool generation advances incrementally
    ([D.refresh_snapshot_classified] replays only the
    journal frames appended since it was loaded), so
    a read after an acked write pays the new frame,
    not a fresh directory parse and whole-tail
-   replay per generation.  The op itself runs under
-   the generation's per-db lock, so a concurrent
-   refresh cannot advance it mid-op. *)
+   replay per generation.  Phase 255: readers pick
+   a free generation by try-lock and the pool grows
+   (to [snap_pool_cap]) only when every generation
+   is busy, so concurrent point reads run in
+   parallel instead of serializing on one
+   generation's lock; a lone reader keeps exactly
+   one generation resident.  The op runs under the
+   generation's own mutex (refresh cannot advance
+   it mid-op), and the pre-read stat is handed to
+   refresh so a read stats twice, not three times.
+   Semantics per generation are the phase-254 ones:
+   read-your-writes by refresh, rename under the
+   read discards and retries bounded, then the
+   locked path. *)
 let snapshot_read srv op args =
   if srv.sealed <> None then None
   else
     let rec attempt retries =
-      match snapshot_stat_key srv.db_path with
-      | None -> None
-      | Some (ino, size, _, _) ->
+      match Unix.stat srv.db_path with
+      | exception Unix.Unix_error _ -> None
+      | st ->
+          let ino = st.Unix.st_ino in
+          let size = st.Unix.st_size in
+          (* pick or grow a generation, locked *)
           Mutex.lock srv.snap_m;
-          let generation =
-            Fun.protect
-              ~finally:(fun () -> Mutex.unlock srv.snap_m)
-              (fun () ->
-                let fresh () =
-                  match D.load_classified srv.db_path with
-                  | Ok db ->
-                      srv.snap_cache <- Some db;
-                      Some db
-                  | Error _ ->
-                      srv.snap_cache <- None;
-                      None
-                in
-                match srv.snap_cache with
-                | Some db -> (
-                    match
-                      D.refresh_snapshot_classified db
-                        srv.db_path
-                    with
-                    | Ok true -> Some db
-                    | Ok false | Error _ -> fresh ())
-                | None -> fresh ())
+          let gen =
+            let rec pick = function
+              | [] -> None
+              | gen :: rest ->
+                  if Mutex.try_lock gen.gen_m then Some gen
+                  else pick rest
+            in
+            match pick srv.snap_pool with
+            | Some gen -> Some (gen, true)
+            | None ->
+                if List.length srv.snap_pool < snap_pool_cap ()
+                then begin
+                  let gen =
+                    { gen_db = None; gen_m = Mutex.create () }
+                  in
+                  Mutex.lock gen.gen_m;
+                  srv.snap_pool <- srv.snap_pool @ [ gen ];
+                  Some (gen, true)
+                end
+                else
+                  (* pool full and all busy: queue on
+                     the first generation *)
+                  match srv.snap_pool with
+                  | first :: _ -> Some (first, false)
+                  | [] -> None
           in
-          (match generation with
+          Mutex.unlock srv.snap_m;
+          (match gen with
            | None -> None
-           | Some db ->
-               let result =
-                 try
-                   Some
-                     (D.with_db_lock db (fun () ->
-                          apply_op_db srv db op args))
-                 with _ -> None
-               in
-               (match snapshot_stat_key srv.db_path with
-                | Some (ino', size', _, _)
-                  when ino' = ino && size' >= size ->
-                    result
-                | _ ->
-                    (* renamed/truncated under the read:
-                       discard and retry on the new
-                       generation *)
-                    if retries > 0 then attempt (retries - 1)
-                    else None))
+           | Some (gen, locked) ->
+               if not locked then Mutex.lock gen.gen_m;
+               Fun.protect
+                 ~finally:(fun () -> Mutex.unlock gen.gen_m)
+                 (fun () ->
+                   let db =
+                     let fresh () =
+                       match D.load_classified srv.db_path with
+                       | Ok db ->
+                           gen.gen_db <- Some db;
+                           Some db
+                       | Error _ ->
+                           gen.gen_db <- None;
+                           None
+                     in
+                     match gen.gen_db with
+                     | Some db -> (
+                         match
+                           D.refresh_snapshot_classified
+                             ~stat:st db srv.db_path
+                         with
+                         | Ok true -> Some db
+                         | Ok false | Error _ -> fresh ())
+                     | None -> fresh ()
+                   in
+                   match db with
+                   | None -> None
+                   | Some db ->
+                       let result =
+                         try
+                           Some
+                             (D.with_db_lock db (fun () ->
+                                  apply_op_db srv db op args))
+                         with _ -> None
+                       in
+                       (match Unix.stat srv.db_path with
+                        | st'
+                          when st'.Unix.st_ino = ino
+                               && st'.Unix.st_size >= size ->
+                            result
+                        | _ ->
+                            if retries > 0 then
+                              attempt (retries - 1)
+                            else None
+                        | exception Unix.Unix_error _ ->
+                            if retries > 0 then
+                              attempt (retries - 1)
+                            else None)))
     in
     attempt 3
 
 let dispatch srv session op args =
+  (* Phase 255: FTS ops carry the daemon's memory
+     peak; idle snapshot generations past the first
+     are dropped before one runs. *)
+  (match op with
+   | "fts_search" | "fts_bm25" | "fts_snippet"
+   | "fts_highlight" | "fts_stats" ->
+       trim_snap_pool srv
+   | _ -> ());
   match (op, args) with
   | "begin", mode -> txn_begin srv session mode
   | "commit", [] -> txn_commit srv session
@@ -4385,7 +4730,7 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
               gc_last_batch = 0;
               gc_checkpoint_running = false;
               stat_checkpoint_ms = 0; gc_evict_mark = 0;
-              snap_m = Mutex.create (); snap_cache = None }
+              snap_m = Mutex.create (); snap_pool = [] }
           in
           match reload srv with
           | Error _ as e -> e

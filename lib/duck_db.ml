@@ -5583,48 +5583,18 @@ let fnv1a64_bytes s =
    throughput, because the four multiply chains are
    independent.  Like FNV it is a corruption check, not
    a MAC. *)
+(* Phase 255: the checksum runs in C
+   (duck_stubs.c), byte-identical to the OCaml
+   four-lane form it replaces. *)
+external lane64_stub : string -> int -> int -> int64
+  = "ocaml_duck_lane64"
+
+external lane64_feed_stub :
+  string -> int -> int -> Bytes.t -> unit
+  = "ocaml_duck_lane64_feed"
+
 let lane64_sub (s : string) (pos : int) (len : int) : int64 =
-  let prime = 0x100000001b3L in
-  let stop = pos + len in
-  let h0 = ref 0xcbf29ce484222325L in
-  let h1 = ref 0x9e3779b97f4a7c15L in
-  let h2 = ref 0xc2b2ae3d27d4eb4fL in
-  let h3 = ref 0x165667b19e3779f9L in
-  let i = ref pos in
-  while !i + 32 <= stop do
-    let j = !i in
-    h0 :=
-      Int64.mul (Int64.logxor !h0 (String.get_int64_le s j)) prime;
-    h1 :=
-      Int64.mul
-        (Int64.logxor !h1 (String.get_int64_le s (j + 8)))
-        prime;
-    h2 :=
-      Int64.mul
-        (Int64.logxor !h2 (String.get_int64_le s (j + 16)))
-        prime;
-    h3 :=
-      Int64.mul
-        (Int64.logxor !h3 (String.get_int64_le s (j + 24)))
-        prime;
-    i := j + 32
-  done;
-  while !i + 8 <= stop do
-    h0 :=
-      Int64.mul (Int64.logxor !h0 (String.get_int64_le s !i)) prime;
-    i := !i + 8
-  done;
-  while !i < stop do
-    h0 :=
-      Int64.mul
-        (Int64.logxor !h0 (Int64.of_int (Char.code s.[!i])))
-        prime;
-    incr i
-  done;
-  let h = Int64.mul (Int64.logxor !h0 !h1) prime in
-  let h = Int64.mul (Int64.logxor h !h2) prime in
-  let h = Int64.mul (Int64.logxor h !h3) prime in
-  Int64.logxor h (Int64.of_int len)
+  lane64_stub s pos len
 
 let lane64_bytes s =
   let v = lane64_sub s 0 (String.length s) in
@@ -5703,18 +5673,27 @@ let lane64_stream_feed st s off len =
       st.ls_pending_len <- 0
     end
   end;
-  while stop - !i >= 8 do
-    let w = String.get_int64_le s !i in
-    if st.ls_pos < full_end then
-      match (st.ls_pos / 8) mod 4 with
-      | 0 -> h0 := Int64.mul (Int64.logxor !h0 w) prime
-      | 1 -> h1 := Int64.mul (Int64.logxor !h1 w) prime
-      | 2 -> h2 := Int64.mul (Int64.logxor !h2 w) prime
-      | _ -> h3 := Int64.mul (Int64.logxor !h3 w) prime
-    else h0 := Int64.mul (Int64.logxor !h0 w) prime;
-    st.ls_pos <- st.ls_pos + 8;
-    i := !i + 8
-  done;
+  (* Phase 255: the whole-word loop runs in C
+     (duck_stubs.c) over a 48-byte state block;
+     pending partial words above/below stay here.
+     Byte-identical lane assignment. *)
+  let words_bytes = (stop - !i) land lnot 7 in
+  if words_bytes > 0 then begin
+    let state = Bytes.create 48 in
+    Bytes.set_int64_ne state 0 !h0;
+    Bytes.set_int64_ne state 8 !h1;
+    Bytes.set_int64_ne state 16 !h2;
+    Bytes.set_int64_ne state 24 !h3;
+    Bytes.set_int64_ne state 32 (Int64.of_int st.ls_pos);
+    Bytes.set_int64_ne state 40 (Int64.of_int full_end);
+    lane64_feed_stub s !i words_bytes state;
+    h0 := Bytes.get_int64_ne state 0;
+    h1 := Bytes.get_int64_ne state 8;
+    h2 := Bytes.get_int64_ne state 16;
+    h3 := Bytes.get_int64_ne state 24;
+    st.ls_pos <- Int64.to_int (Bytes.get_int64_ne state 32);
+    i := !i + words_bytes
+  end;
   if !i < stop then begin
     Bytes.blit_string s !i st.ls_pending 0 (stop - !i);
     st.ls_pending_len <- stop - !i;
@@ -7939,10 +7918,18 @@ let with_query_classified f =
       Error (classified Io_error ("load: " ^ Unix.error_message e))
 
 (* Cursor over one payload / v1 body. *)
-type cursor = { data : string; mutable pos : int }
+(* Phase 255: [limit] bounds the cursor inside a
+   larger payload (batch sub-records decode in
+   place instead of a String.sub copy per sub-op);
+   whole-payload cursors set it to the length. *)
+type cursor = {
+  data : string;
+  mutable pos : int;
+  limit : int;
+}
 
 let need cur n =
-  if n < 0 || cur.pos + n > String.length cur.data then
+  if n < 0 || cur.pos + n > cur.limit then
     raise (Corrupt "truncated")
 
 let get_u32 cur =
@@ -8240,7 +8227,7 @@ let deserialize_v1 data =
   let checksum = String.sub data (len - 16) 16 in
   if Digest.string body <> checksum then
     raise (Corrupt "checksum mismatch");
-  let cur = { data = body; pos = String.length magic_v1 } in
+  let cur = { data = body; pos = String.length magic_v1; limit = String.length body } in
   let tables = parse_tables cur ~v1:true in
   if cur.pos <> String.length body then raise (Corrupt "trailing bytes");
   let db = open_db () in
@@ -8315,11 +8302,15 @@ let replay_coalesce_flush db rc =
 (* Decode a 'B'/'E' sub-record to its entries, or
    [None] for any other op.  Raises exactly as the
    sequential arms do. *)
-let decode_keyed_sub db payload =
-  if payload = "" || (payload.[0] <> 'B' && payload.[0] <> 'E')
+let decode_keyed_sub db payload base len =
+  if
+    len = 0
+    || (payload.[base] <> 'B' && payload.[base] <> 'E')
   then None
   else begin
-    let cur = { data = payload; pos = 1 } in
+    let cur =
+      { data = payload; pos = base + 1; limit = base + len }
+    in
     let name = get_str cur in
     let key_column = get_str cur in
     let t =
@@ -8332,7 +8323,7 @@ let decode_keyed_sub db payload =
     if n > max_rows then
       raise (Corrupt "keyed batch over row bound");
     let entries =
-      if payload.[0] = 'B' then
+      if payload.[base] = 'B' then
         List.init n (fun _ ->
             let key = get_cell cur in
             let n_cols = get_u32 cur in
@@ -8341,17 +8332,18 @@ let decode_keyed_sub db payload =
             (key, Some (get_row cur n_cols)))
       else List.init n (fun _ -> (get_cell cur, None))
     in
-    if cur.pos <> String.length payload then
+    if cur.pos <> base + len then
       raise (Corrupt "trailing bytes in log record");
-    Some (payload.[0], name, key_column, entries)
+    Some (payload.[base], name, key_column, entries)
   end
 
 (* Feed one batch sub-record: keyed sub-ops join the
    pending run, anything else flushes it and applies
    through [apply_single].  Returns 1 (sub-op units). *)
-let replay_coalesce_feed db rc ~apply_single ~ref_offset payload =
+let replay_coalesce_feed db rc ~apply_single ~ref_offset
+    payload base len =
   let decoded =
-    try decode_keyed_sub db payload
+    try decode_keyed_sub db payload base len
     with exn ->
       replay_coalesce_flush db rc;
       raise exn
@@ -8359,7 +8351,7 @@ let replay_coalesce_feed db rc ~apply_single ~ref_offset payload =
   (match decoded with
    | None ->
        replay_coalesce_flush db rc;
-       ignore (apply_single db ~ref_offset payload)
+       ignore (apply_single db ~ref_offset payload base len)
    | Some (kind, name, key_column, entries) ->
        let joinable =
          match rc.rc_run with
@@ -8405,7 +8397,7 @@ let replay_coalesce_feed db rc ~apply_single ~ref_offset payload =
 let rec apply_op_at db ~ref_offset payload =
   if payload = "" then raise (Corrupt "empty log record");
   if payload.[0] = 'A' then begin
-    let cur = { data = payload; pos = 1 } in
+    let cur = { data = payload; pos = 1; limit = String.length payload } in
     let n = get_u32 cur in
     if n < 2 || n > String.length payload then
       raise (Corrupt "batch frame op count out of range");
@@ -8415,9 +8407,8 @@ let rec apply_op_at db ~ref_offset payload =
       let len = get_u32 cur in
       need cur len;
       let sub_offset = cur.pos in
-      let sub = String.sub payload cur.pos len in
       cur.pos <- cur.pos + len;
-      if sub = "" || sub.[0] = 'A' then begin
+      if len = 0 || payload.[sub_offset] = 'A' then begin
         replay_coalesce_flush db rc;
         raise (Corrupt "nested or empty batch sub-record")
       end;
@@ -8428,17 +8419,21 @@ let rec apply_op_at db ~ref_offset payload =
             ~ref_offset:
               (Option.map (fun base -> base + sub_offset)
                  ref_offset)
-            sub
+            payload sub_offset len
     done;
     replay_coalesce_flush db rc;
     if cur.pos <> String.length payload then
       raise (Corrupt "trailing bytes in batch frame");
     !applied
   end
-  else apply_single_op_at db ~ref_offset payload
+  else
+    apply_single_op_at db ~ref_offset payload 0
+      (String.length payload)
 
-and apply_single_op_at db ~ref_offset payload =
-  let cur = { data = payload; pos = 1 } in
+and apply_single_op_at db ~ref_offset payload base len =
+  let cur =
+    { data = payload; pos = base + 1; limit = base + len }
+  in
   let table name =
     match find_table db name with
     | Some t -> t
@@ -8450,7 +8445,7 @@ and apply_single_op_at db ~ref_offset payload =
       raise (Corrupt "log row column count mismatch");
     get_row cur n
   in
-  (match payload.[0] with
+  (match payload.[base] with
    | 'C' ->
        let name = get_str cur in
        let n_cols = get_u32 cur in
@@ -8496,8 +8491,11 @@ and apply_single_op_at db ~ref_offset payload =
        (match (t.snap, ref_offset) with
         | Some _, Some offset ->
             ov_push_ref t.ov_inserted ~offset
-              ~len:(String.length payload)
-              ~checksum:(ov_checksum payload)
+              ~len
+              ~checksum:
+                (ov_checksum_bytes
+                   (Bytes.unsafe_of_string payload) base len
+                   ov_checksum_init)
         | Some _, None -> ignore (ov_push_cells t.ov_inserted row)
         | None, _ ->
             invalidate_indexes db t.name;
@@ -8585,14 +8583,15 @@ and apply_single_op_at db ~ref_offset payload =
         | Ok () -> ()
         | Error e -> raise (Classified_error e))
    | _ -> raise (Corrupt "bad log record type"));
-  if cur.pos <> String.length payload then
+  if cur.pos <> base + len then
     raise (Corrupt "trailing bytes in log record");
   1
 
 let apply_op db payload = apply_op_at db ~ref_offset:None payload
 
 let apply_single_op db payload =
-  apply_single_op_at db ~ref_offset:None payload
+  apply_single_op_at db ~ref_offset:None payload 0
+    (String.length payload)
 
 let deserialize_v2 data path =
   let len = String.length data in
@@ -8652,7 +8651,7 @@ let deserialize_v2 data path =
         else if !first then begin
           if payload.[0] <> 'S' then
             raise (Corrupt "first log record is not a snapshot");
-          let cur = { data = payload; pos = 1 } in
+          let cur = { data = payload; pos = 1; limit = String.length payload } in
           db.tables <- parse_tables cur ~v1:false;
           if cur.pos <> String.length payload then
             raise (Corrupt "trailing bytes in snapshot");
@@ -9015,7 +9014,7 @@ let parse_segment payload n_cols expected_rows =
   if payload = "" || (payload.[0] <> 'T' && payload.[0] <> 'S')
   then raise (Corrupt "bad segment record type");
   let compact = payload.[0] = 'S' in
-  let cur = { data = payload; pos = 1 } in
+  let cur = { data = payload; pos = 1; limit = String.length payload } in
   let n = get_u32 cur in
   if n <> expected_rows then raise (Corrupt "segment row count mismatch");
   let rows = ref [] in
@@ -9402,13 +9401,46 @@ let replay_batch_frame_streamed db fd offset payload_len
   let pos = ref 5 in
   let applied = ref 0 in
   let rc = replay_coalesce_create () in
+  (* Phase 255: sub-records decode in place from a
+     64 KiB window over the payload instead of one
+     lseek+read+alloc per sub-op (8000 sub-ops on
+     the churn shape); a sub-record larger than the
+     window takes the old whole-sub read.  The frame
+     checksum already verified above, and structure
+     checks / flush order mirror the old loop. *)
+  let window = Bytes.create (64 * 1024) in
+  let win_start = ref 0 in
+  let win_len = ref 0 in
+  let ensure from len =
+    if
+      from < !win_start
+      || from + len > !win_start + !win_len
+    then begin
+      let want =
+        min (Bytes.length window) (payload_len - from)
+      in
+      ignore (Unix.lseek fd (offset + 4 + from) Unix.SEEK_SET);
+      let rec go got =
+        if got < want then begin
+          let r = Unix.read fd window got (want - got) in
+          if r = 0 then raise (Corrupt "truncated");
+          go (got + r)
+        end
+      in
+      go 0;
+      win_start := from;
+      win_len := want
+    end
+  in
   for _ = 1 to n do
     if !pos + 4 > payload_len then begin
       replay_coalesce_flush db rc;
       raise (Corrupt "truncated")
     end;
+    ensure !pos 4;
     let len =
-      u32_of_string (read_exact_at fd (offset + 4 + !pos) 4) 0
+      u32_of_string (Bytes.unsafe_to_string window)
+        (!pos - !win_start)
     in
     if len < 0 then begin
       replay_coalesce_flush db rc;
@@ -9420,9 +9452,15 @@ let replay_batch_frame_streamed db fd offset payload_len
       raise (Corrupt "truncated")
     end;
     let sub_offset = offset + 4 + !pos in
-    let sub = read_exact_at fd sub_offset len in
+    let payload, base =
+      if len <= Bytes.length window then begin
+        ensure !pos len;
+        (Bytes.unsafe_to_string window, !pos - !win_start)
+      end
+      else (read_exact_at fd sub_offset len, 0)
+    in
     pos := !pos + len;
-    if sub = "" || sub.[0] = 'A' then begin
+    if len = 0 || payload.[base] = 'A' then begin
       replay_coalesce_flush db rc;
       raise (Corrupt "nested or empty batch sub-record")
     end;
@@ -9430,7 +9468,7 @@ let replay_batch_frame_streamed db fd offset payload_len
       !applied
       + replay_coalesce_feed db rc
           ~apply_single:apply_single_op_at
-          ~ref_offset:(Some sub_offset) sub
+          ~ref_offset:(Some sub_offset) payload base len
   done;
   replay_coalesce_flush db rc;
   if !pos <> payload_len then
@@ -9698,7 +9736,7 @@ let parse_directory_whole ?(tolerate_truncation = false) db
   let trailer = frame_trailer_len format in
   if directory = "" || directory.[0] <> 'G' then
     raise (Corrupt "missing directory record");
-  let cur = { data = directory; pos = 1 } in
+  let cur = { data = directory; pos = 1; limit = String.length directory } in
   (* Phase 226: absolute offset of the directory
      payload, so chunk tables can stay in the file *)
   let payload_start =
@@ -10272,11 +10310,21 @@ let deserialize_v34 format fd path file_size =
    The caller must hold the db lock (the rebound
    entry below does), so concurrent readers of the
    generation see whole frames only. *)
-let refresh_snapshot_classified db path =
+(* Phase 255: [?stat] lets a caller that just
+   statted the path (the daemon snapshot reader)
+   skip the duplicate stat per read. *)
+let refresh_snapshot_classified ?stat db path =
   let trailer = frame_trailer_len db.base_format in
-  match Unix.stat path with
-  | exception Unix.Unix_error _ -> Ok false
-  | st ->
+  match
+    match stat with
+    | Some st -> Some st
+    | None -> (
+        match Unix.stat path with
+        | st -> Some st
+        | exception Unix.Unix_error _ -> None)
+  with
+  | None -> Ok false
+  | Some st ->
       if
         db.base_format < 4 || db.base_path <> Some path
         || db.journal <> [] || db.base_ino <> Some st.Unix.st_ino
@@ -10396,6 +10444,20 @@ let db_file_stat db path =
           st.Unix.st_ctime )
   | _ -> None
   | exception Unix.Unix_error _ -> None
+
+(* Phase 255: capture descriptor for a background
+   checkpoint: [(ino, base_len)] when this db value
+   is a clean load of [path] (no pending journal),
+   so a snapshot serialized from it describes
+   exactly the file prefix [0, base_len) of that
+   inode, and journal frames appended afterwards
+   can be copied onto the snapshot before the
+   rename swap.  [None] on any doubt. *)
+let snapshot_capture_info db path =
+  match (db.base_path, db.base_ino) with
+  | Some p, Some ino when p = path && db.journal = [] ->
+      Some (ino, db.base_len)
+  | _ -> None
 
 (* ---- declared key indexes: create / lookup (phase 25) ---- *)
 
@@ -10674,7 +10736,7 @@ let parse_sorted_header data ki total_len =
   let slim = data.[0] = 'V' || data.[0] = 'U' in
   let compact = data.[0] = 'U' || data.[0] = 'P' in
   let packed = data.[0] = 'P' in
-  let cur = { data; pos = 1 } in
+  let cur = { data; pos = 1; limit = String.length data } in
   if get_str cur <> ki.ki_table || get_str cur <> ki.ki_column then
     raise (Corrupt "index segment mismatch");
   let n = get_u32 cur in
@@ -10774,7 +10836,7 @@ let sorted_descriptor db ki path offset len =
       then None
       else begin
         (* measure header+directory, then read exactly that *)
-        let cur = { data = chunk; pos = 1 } in
+        let cur = { data = chunk; pos = 1; limit = String.length chunk } in
         ignore (get_str cur);
         ignore (get_str cur);
         ignore (get_u32 cur);
@@ -11392,7 +11454,7 @@ let packed_key_at data limit entry_pos base i =
              (zigzag_int64_at data (pos + 1) limit))
     | _ -> raise (Corrupt "packed key delta without base")
   else begin
-    let cur = { data; pos } in
+    let cur = { data; pos; limit = String.length data } in
     let k = get_cell_compact cur in
     if cur.pos > limit then
       raise (Corrupt "index entry out of range");
@@ -11418,7 +11480,7 @@ let rec skip_meta_cells_packed data pos limit n =
    the previous entry's column was not Int).  Returns
    the metadata list and the position just past it. *)
 let packed_meta_at data pos limit n prev =
-  let cur = { data; pos } in
+  let cur = { data; pos; limit = String.length data } in
   let meta =
     List.init n (fun m ->
         if cur.pos >= limit then raise (Corrupt "truncated");
@@ -11803,7 +11865,7 @@ let rec probe_collect ~want_meta si blk key view packed_offsets
         end
       end
       else if si.si_covering && want_meta then begin
-        let cur = { data = bytes; pos = p } in
+        let cur = { data = bytes; pos = p; limit = String.length bytes } in
         let meta =
           List.init si.si_meta_cols (fun _ ->
               if si.si_compact then get_cell_meta_compact cur
@@ -12304,7 +12366,7 @@ let index_cache_classified db ki t col =
                Array.iter
                  (fun blk ->
                    let cur =
-                     { data = payload; pos = blk.blk_offset }
+                     { data = payload; pos = blk.blk_offset; limit = String.length payload }
                    in
                    let count = get_u32 cur in
                    let table_entry =
@@ -12539,7 +12601,7 @@ let index_cache_classified db ki t col =
                  raise (Corrupt "index entry count mismatch")
              end
              else if payload.[0] = 'X' then begin
-               let cur = { data = payload; pos = 1 } in
+               let cur = { data = payload; pos = 1; limit = String.length payload } in
                if get_str cur <> ki.ki_table
                   || get_str cur <> ki.ki_column
                then raise (Corrupt "index segment mismatch");
@@ -12597,7 +12659,7 @@ let index_cache_classified db ki t col =
                      then
                        raise (Corrupt "bad segment record type");
                      let compact = payload.[0] = 'S' in
-                     let cur = { data = payload; pos = 1 } in
+                     let cur = { data = payload; pos = 1; limit = String.length payload } in
                      let n = get_u32 cur in
                      if n <> seg.seg_rows then
                        raise (Corrupt "segment row count mismatch");
@@ -14527,7 +14589,7 @@ let fold_matching_rows t col matcher init f =
                                 read_exact_at fd offset len
                               in
                               let row_cur =
-                                { data = row_bytes; pos = 0 }
+                                { data = row_bytes; pos = 0; limit = String.length row_bytes }
                               in
                               let row =
                                 List.init
@@ -14553,7 +14615,7 @@ let fold_matching_rows t col matcher init f =
                     || (payload.[0] <> 'T' && payload.[0] <> 'S')
                   then raise (Corrupt "bad segment record type");
                   let compact = payload.[0] = 'S' in
-                  let cur = { data = payload; pos = 1 } in
+                  let cur = { data = payload; pos = 1; limit = String.length payload } in
                   let n = get_u32 cur in
                   if n <> seg.seg_rows then
                     raise (Corrupt "segment row count mismatch");
@@ -14596,7 +14658,7 @@ let fold_matching_rows t col matcher init f =
                         match !key_cell with
                         | Some cell when wanted cell ->
                             let row_cur =
-                              { data = payload; pos = start }
+                              { data = payload; pos = start; limit = String.length payload }
                             in
                             let row =
                               List.init (List.length t.columns)
@@ -14621,6 +14683,270 @@ let fold_rows_classified db table init f =
   | None ->
       Error (classified Other_error ("no such table: " ^ table))
   | Some t -> with_query_classified (fun () -> fold_table_rows t init f)
+
+(* Phase 255: rows at given insertion-order ordinals
+   (the [fold_table_rows] order), without retaining
+   or decoding the rest.  On a lane64 snapshot the
+   segments are skip-scanned ([scan_segment_streamed_key]
+   with no key column: row-length prefixes advance the
+   cursor, non-wanted cell text is never allocated)
+   and only wanted spans decode; overlay
+   replacement/deletion/insertion semantics mirror
+   the fold exactly, including the row-count check.
+   Other shapes retain wanted rows from the fold.
+   Out-of-range ordinals are simply absent from the
+   result; the caller decides whether that is an
+   error.  Result is sorted by ordinal. *)
+let rows_at_ordinals_classified db table ords =
+  match find_table db table with
+  | None ->
+      Error (classified Other_error ("no such table: " ^ table))
+  | Some t ->
+      with_query_classified (fun () ->
+          let wanted = Hashtbl.create 64 in
+          List.iter (fun o -> Hashtbl.replace wanted o ()) ords;
+          let found = ref [] in
+          let ord = ref 0 in
+          let consider row =
+            if Hashtbl.mem wanted !ord then
+              found := (!ord, row) :: !found;
+            incr ord
+          in
+          (match t.snap with
+           | Some st
+             when st.st_format >= 4 && not (snap_is_fresh st) ->
+               let fd =
+                 Unix.openfile st.st_path [ Unix.O_RDONLY ] 0
+               in
+               (match st.st_ino with
+                | Some ino ->
+                    let got = (Unix.fstat fd).Unix.st_ino in
+                    if got <> ino then begin
+                      Unix.close fd;
+                      raise
+                        (Classified_error
+                           (classified Other_error
+                              (Printf.sprintf
+                                 "base file replaced under us \
+                                  (expected inode %d, found %d); \
+                                  reload and retry"
+                                 ino got)))
+                    end
+                | None -> ());
+               Fun.protect
+                 ~finally:(fun () -> Unix.close fd)
+                 (fun () ->
+                   (* Phase 255 fast ordinal scan: with
+                      no overlay replacements, a segment
+                      is read whole, lane64-verified in
+                      C, and row-length prefixes advance
+                      the cursor -- non-winner cells are
+                      not inspected (frame checksum +
+                      row framing + winner cell decode
+                      are the checks, as with an index
+                      fetch by offset).  A cached
+                      segment picks decoded rows
+                      directly.  Overlay replacements
+                      keep the streamed key scan below,
+                      which validates every cell. *)
+                   if Hashtbl.length t.ov_replaced = 0 then
+                     Array.iteri
+                       (fun si seg ->
+                         match st.st_cache.(si) with
+                         | Some (rows, _spans) ->
+                             let base = !ord in
+                             let any = ref false in
+                             Hashtbl.iter
+                               (fun o () ->
+                                 if
+                                   o >= base
+                                   && o < base + seg.seg_rows
+                                 then any := true)
+                               wanted;
+                             if !any then begin
+                               let arr = Array.of_list rows in
+                               for j = 0 to seg.seg_rows - 1 do
+                                 if Hashtbl.mem wanted (base + j)
+                                 then
+                                   found :=
+                                     (base + j, arr.(j))
+                                     :: !found
+                               done
+                             end;
+                             ord := base + seg.seg_rows
+                         | None ->
+                             let payload =
+                               read_exact_at fd
+                                 (seg.seg_offset + 4)
+                                 seg.seg_len
+                             in
+                             let trailer =
+                               read_exact_at fd
+                                 (seg.seg_offset + 4
+                                  + seg.seg_len)
+                                 8
+                             in
+                             if
+                               lane64_sub payload 0 seg.seg_len
+                               <> String.get_int64_be trailer 0
+                             then
+                               raise
+                                 (Corrupt
+                                    "frame checksum mismatch");
+                             if
+                               seg.seg_len < 5
+                               || (payload.[0] <> 'T'
+                                   && payload.[0] <> 'S')
+                             then
+                               raise
+                                 (Corrupt
+                                    "bad segment record type");
+                             let compact = payload.[0] = 'S' in
+                             let n = u32_of_string payload 1 in
+                             if n <> seg.seg_rows then
+                               raise
+                                 (Corrupt
+                                    "segment row count mismatch");
+                             let pos = ref 5 in
+                             for _j = 1 to n do
+                               let len =
+                                 if compact then begin
+                                   let acc = ref 0 in
+                                   let shift = ref 0 in
+                                   let done_ = ref false in
+                                   while not !done_ do
+                                     if !pos >= seg.seg_len
+                                     then
+                                       raise
+                                         (Corrupt "truncated");
+                                     let b =
+                                       Char.code
+                                         payload.[!pos]
+                                     in
+                                     incr pos;
+                                     if !shift > 63 then
+                                       raise
+                                         (Corrupt
+                                            "varint overflow");
+                                     if !shift < 31 then
+                                       acc :=
+                                         !acc
+                                         lor ((b land 0x7f)
+                                              lsl !shift);
+                                     shift := !shift + 7;
+                                     if b land 0x80 = 0 then
+                                       done_ := true
+                                   done;
+                                   if !acc > max_record_bytes
+                                   then
+                                     raise
+                                       (Corrupt
+                                          "segment row length                                            out of range");
+                                   !acc
+                                 end
+                                 else begin
+                                   if !pos + 4 > seg.seg_len
+                                   then
+                                     raise
+                                       (Corrupt "truncated");
+                                   let v =
+                                     u32_of_string payload !pos
+                                   in
+                                   pos := !pos + 4;
+                                   v
+                                 end
+                               in
+                               if
+                                 len < 0
+                                 || !pos + len > seg.seg_len
+                               then
+                                 raise (Corrupt "truncated");
+                               if Hashtbl.mem wanted !ord then begin
+                                 let cur =
+                                   { data = payload;
+                                     pos = !pos;
+                                     limit =
+                                       String.length payload }
+                                 in
+                                 let row =
+                                   List.init t.n_columns
+                                     (fun _ ->
+                                       if compact then
+                                         get_cell_compact cur
+                                       else get_cell cur)
+                                 in
+                                 if cur.pos <> !pos + len then
+                                   raise
+                                     (Corrupt
+                                        "segment row length                                          mismatch");
+                                 found :=
+                                   (!ord, row) :: !found
+                               end;
+                               pos := !pos + len;
+                               incr ord
+                             done;
+                             if !pos <> seg.seg_len then
+                               raise
+                                 (Corrupt
+                                    "trailing bytes in segment"))
+                       st.st_segments
+                   else begin
+                     let scan_buf =
+                       Bytes.create dir_stream_chunk
+                     in
+                     Array.iter
+                       (fun seg ->
+                         scan_segment_streamed_key scan_buf fd
+                         seg t.n_columns (-1)
+                         (Key_pred (fun _ -> false))
+                         (fun compact start len _matched ->
+                           let offset =
+                             seg.seg_offset + 4 + start
+                           in
+                           match
+                             if
+                               Hashtbl.length t.ov_replaced > 0
+                             then
+                               Hashtbl.find_opt t.ov_replaced
+                                 offset
+                             else None
+                           with
+                           | Some None -> ()
+                           | Some (Some replacement) ->
+                               consider replacement
+                           | None ->
+                               if Hashtbl.mem wanted !ord then begin
+                                 let data =
+                                   read_exact_at fd offset len
+                                 in
+                                 let cur =
+                                   { data; pos = 0; limit = String.length data }
+                                 in
+                                 let row =
+                                   List.init t.n_columns
+                                     (fun _ ->
+                                       if compact then
+                                         get_cell_compact cur
+                                       else get_cell cur)
+                                 in
+                                 if cur.pos <> len then
+                                   raise
+                                     (Corrupt
+                                        "segment row length \
+                                         mismatch");
+                                 consider row
+                               end
+                               else incr ord))
+                       st.st_segments
+                   end;
+                   ov_iter t consider)
+           | _ ->
+               ignore
+                 (fold_table_rows t () (fun () row ->
+                      consider row)));
+          if !ord <> t.row_count then
+            raise (Corrupt "table row count mismatch");
+          List.sort (fun (a, _) (b, _) -> compare a b) !found)
 
 (* Rows of [table] whose [column] equals [key], insertion
    order.  With a declared index this fetches exactly the
@@ -16433,7 +16759,7 @@ let decode_block_entries_iter si blk view f =
       let pos = base + rel in
       if pos < base || pos >= limit then
         raise (Corrupt "index entry out of range");
-      let cur = { data = bytes; pos } in
+      let cur = { data = bytes; pos; limit = String.length bytes } in
       let key =
         if si.si_packed && Char.code bytes.[pos] = 10 then begin
           cur.pos <- pos + 1;
@@ -17531,7 +17857,7 @@ let existing_key_hash_arrays db ki t col =
                         if row_end > seg.seg_len then
                           raise (Corrupt "segment row out of range");
                         let cur =
-                          { data = payload; pos = row_start }
+                          { data = payload; pos = row_start; limit = String.length payload }
                         in
                         let key = ref Null in
                         for j = 0 to t.n_columns - 1 do
@@ -18206,7 +18532,7 @@ let prepare_merged_index ki col n_cols tp old_fd old_offset
            exact-size as in [sorted_descriptor] *)
         let chunk_len = min old_len 8192 in
         let chunk = read_exact_at old_fd payload_start chunk_len in
-        let cur = { data = chunk; pos = 1 } in
+        let cur = { data = chunk; pos = 1; limit = String.length chunk } in
         ignore (get_str cur);
         ignore (get_str cur);
         ignore (get_u32 cur);
@@ -18353,7 +18679,7 @@ let prepare_merged_index ki col n_cols tp old_fd old_offset
         let pos = base + rel in
         if pos < base || pos >= entry_end || entry_end > limit then
           raise Merge_fallback;
-        let cur = { data = block_data; pos } in
+        let cur = { data = block_data; pos; limit = String.length block_data } in
         let key =
           try
             if mode = 'P' && block_data.[pos] = '\010' then begin
@@ -26243,12 +26569,17 @@ let mutation_stamp db a1 =
   with_db_lock db (fun () -> mutation_stamp db a1)
 
 
-let refresh_snapshot_classified db a1 =
-  with_db_lock db (fun () -> refresh_snapshot_classified db a1)
+let refresh_snapshot_classified ?stat db a1 =
+  with_db_lock db (fun () ->
+      refresh_snapshot_classified ?stat db a1)
 
 
 let db_file_stat db a1 =
   with_db_lock db (fun () -> db_file_stat db a1)
+
+
+let snapshot_capture_info db a1 =
+  with_db_lock db (fun () -> snapshot_capture_info db a1)
 
 
 let find_table db a1 =
@@ -26383,6 +26714,12 @@ let select_all_classified db a1 =
 (* Phase 218: streaming fold (see [fold_table_rows]). *)
 let fold_rows_classified db a1 a2 a3 =
   with_db_lock db (fun () -> fold_rows_classified db a1 a2 a3)
+
+
+(* Phase 255: ordinal row fetch (see above). *)
+let rows_at_ordinals_classified db a1 a2 =
+  with_db_lock db (fun () ->
+      rows_at_ordinals_classified db a1 a2)
 
 
 let fold_rows_qualified_classified db a1 a2 a3 =

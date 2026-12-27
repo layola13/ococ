@@ -18,6 +18,7 @@
    no error is ever masked: reused frames are re-read
    and checksum-verified either way. */
 #include <caml/memory.h>
+#include <caml/alloc.h>
 #include <caml/mlvalues.h>
 #include <caml/signals.h>
 #if defined(__linux__)
@@ -356,6 +357,89 @@ CAMLprim value ocaml_duck_ov_checksum(value buf, value pos,
   int64_t signed_h =
       h >= (1ULL << 62) ? (int64_t)(h - (1ULL << 63)) : (int64_t)h;
   CAMLreturn(Val_long((long)signed_h));
+}
+
+/* Phase 255: lane64 frame checksum in C, byte-
+   identical to the OCaml [lane64_sub] it replaces:
+   four FNV-1a lanes over strided 8-byte little-
+   endian words inside the leading whole 32-byte
+   blocks, remaining words/bytes into lane 0, then
+   the same combine.  The OCaml form boxed an int64
+   per word step; segment verification on the 20k
+   shape (4.6MB) and journal replay checksums paid
+   it on every load. */
+static uint64_t duck_load_le64(const unsigned char *p) {
+  uint64_t w;
+  __builtin_memcpy(&w, p, 8);
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+  w = __builtin_bswap64(w);
+#endif
+  return w;
+}
+
+CAMLprim value ocaml_duck_lane64(value buf, value pos,
+                                 value len) {
+  CAMLparam3(buf, pos, len);
+  const unsigned char *p =
+      (const unsigned char *)Bytes_val(buf) + Long_val(pos);
+  long n = Long_val(len);
+  const uint64_t prime = 0x100000001b3ULL;
+  uint64_t h0 = 0xcbf29ce484222325ULL;
+  uint64_t h1 = 0x9e3779b97f4a7c15ULL;
+  uint64_t h2 = 0xc2b2ae3d27d4eb4fULL;
+  uint64_t h3 = 0x165667b19e3779f9ULL;
+  long i = 0;
+  while (i + 32 <= n) {
+    h0 = (h0 ^ duck_load_le64(p + i)) * prime;
+    h1 = (h1 ^ duck_load_le64(p + i + 8)) * prime;
+    h2 = (h2 ^ duck_load_le64(p + i + 16)) * prime;
+    h3 = (h3 ^ duck_load_le64(p + i + 24)) * prime;
+    i += 32;
+  }
+  while (i + 8 <= n) {
+    h0 = (h0 ^ duck_load_le64(p + i)) * prime;
+    i += 8;
+  }
+  while (i < n) {
+    h0 = (h0 ^ p[i]) * prime;
+    i++;
+  }
+  uint64_t h = (h0 ^ h1) * prime;
+  h = (h ^ h2) * prime;
+  h = (h ^ h3) * prime;
+  h = h ^ (uint64_t)n;
+  CAMLreturn(caml_copy_int64((int64_t)h));
+}
+
+/* Phase 255: incremental lane64 word feed in C.
+   [state] is a 48-byte in-memory block (native
+   endian uint64s): h0 h1 h2 h3 pos full_end.
+   Feeds whole 8-byte words from [buf+off] for
+   [len] bytes (a multiple of 8); lane assignment
+   mirrors [lane64_stream_feed]: words starting
+   before [full_end] go to lane (pos/8)%4, later
+   words to lane 0.  Pending partial words stay
+   on the OCaml side. */
+CAMLprim value ocaml_duck_lane64_feed(value buf, value off,
+                                      value len, value state) {
+  CAMLparam4(buf, off, len, state);
+  const unsigned char *p =
+      (const unsigned char *)Bytes_val(buf) + Long_val(off);
+  long n = Long_val(len);
+  uint64_t *st = (uint64_t *)Bytes_val(state);
+  const uint64_t prime = 0x100000001b3ULL;
+  uint64_t h[4] = {st[0], st[1], st[2], st[3]};
+  uint64_t pos = st[4];
+  uint64_t full_end = st[5];
+  for (long i = 0; i < n; i += 8) {
+    uint64_t w = duck_load_le64(p + i);
+    int lane = pos < full_end ? (int)((pos / 8) & 3) : 0;
+    h[lane] = (h[lane] ^ w) * prime;
+    pos += 8;
+  }
+  st[0] = h[0]; st[1] = h[1]; st[2] = h[2]; st[3] = h[3];
+  st[4] = pos;
+  CAMLreturn(Val_unit);
 }
 
 /* Phase 197: sealed-envelope crypto for Duck_sealed.
