@@ -260264,5 +260264,789 @@ finish") reqh with
         "Ok[1] Tool_call c632 f {} native=google={\"thoughtSignature\":\"cs632\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r632 native=google={\"thoughtSignature\":\"rs632\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs632\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D633 Ai_core forty-first deep boundary
+     remainder (self-select): rotation D630 Ai_core fortieth/D631
+     Provider_openai fortieth/D632 Provider_gemini
+     fortieth, next Ai_core forty-first; explore
+     measured Ai_core 3060 lines with forty prior
+     faces still has
+     a full remainder (167/256 values differ from D630
+     after rotation numeric normalization, generic-
+     numeric 149/256), so no fallback. Pins flipped
+     spellings/shapes vs D630 with 633/1266 values
+     (gen633 flips 190/190 gen572 pairs forward a->b,
+     opposite D630 direction; pair142 reverse per
+     D630 state, see gen633.py): token/visible
+     arithmetic edges, tool-result/is-value shapes,
+     sanitize surrogate/overlong, Allow combos,
+     repair, parse-partial and allow cross gates,
+     merge, cost-matches ops, override/factor,
+     estimate, facts/trim/encode/valid-url/query/
+     endpoint, normalize, fold, secret/auth headers,
+     media kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A633 = Ai_core in
+   let module M633 = Ai_core.Media in
+   let module C633 = Ai_core.Cache_policy in
+   let js633 = Json.to_string in
+   let parse633 s633 =
+     match Json.parse s633 with Ok j633 -> j633 | Error _ -> failwith s633
+   in
+   let b633 = string_of_bool in
+   let mjs633 =
+     let rec go633 = function
+       | Message.Null -> "null"
+       | Message.Bool x633 -> string_of_bool x633
+       | Message.Int i633 -> string_of_int i633
+       | Message.Float f633 -> string_of_float f633
+       | Message.String s633 -> "\"" ^ s633 ^ "\""
+       | Message.Array xs633 ->
+           "[" ^ String.concat "," (List.map go633 xs633) ^ "]"
+       | Message.Object fs633 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k633, v633) -> "\"" ^ k633 ^ "\":" ^ go633 v633) fs633)
+           ^ "}"
+     in
+     go633
+   in
+   let fo633 = function None -> "None" | Some f633 -> string_of_float f633 in
+   let hex633 s633 =
+     String.concat ""
+       (List.init (String.length s633)
+          (fun i633 -> Printf.sprintf "%02x" (Char.code s633.[i633])))
+   in
+   let collected633 = ref [] in
+   let p633 _label633 v633 = collected633 := v633 :: !collected633 in
+  (
+  (* token *)
+  p633 "sub zero neg" (fo633 (A633.subtract_tokens (Some 0.) (Some (-633.))));
+  p633 "sub inf neginf" (fo633 (A633.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p633 "sub nan" (fo633 (A633.subtract_tokens (Some nan) (Some nan)));
+  p633 "sub tiny" (fo633 (A633.subtract_tokens (Some 1266.) (Some 633.5)));
+  p633 "sum frac pair" (fo633 (A633.sum_tokens [Some 633.5; Some (-633.5); None]));
+  p633 "sum big" (fo633 (A633.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p633 "sum two none" (fo633 (A633.sum_tokens [None; None]));
+  p633 "sum cancel" (fo633 (A633.sum_tokens [Some 1.633; Some (-0.633); Some 1266.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p633 "visible neg o" (string_of_float (A633.visible_output_tokens (usage (Some 1266.) (Some 1266.))));
+  p633 "visible r half" (string_of_float (A633.visible_output_tokens (usage (Some (-633.)) (Some 0.))));
+  p633 "visible neg pos r" (string_of_float (A633.visible_output_tokens (usage None None)));
+  p633 "visible none r" (string_of_float (A633.visible_output_tokens (usage (Some 633.) (Some (-1266.)))));
+  (* tool result *)
+  p633 "trv text type" (js633 (A633.tool_result_value ~result_type:"error" (Json.String "e633")));
+  p633 "trv default type" (js633 (A633.tool_result_value (Json.Array [Json.Number "633"])));
+  p633 "trv empty type" (js633 (A633.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p633 "trv caps error" (js633 (A633.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p633 ("is_trv2 "^s) (b633 (A633.is_tool_result_value (parse633 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"633"}|};
+     {|{"type":"content","value":633}|}; {|{"type":"content","value":[{"type":"file","uri":"u633"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|633|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p633 ("san2 "^l) (hex633 (A633.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny633");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p633 "sanjson str top" (js633 (A633.sanitize_json (Json.String "a633\xed\xb0\x80")));
+  p633 "sanjson key surrogate" (js633 (A633.sanitize_json (Json.Object [("k633\xed\xa0\x80",Json.String "v633")])));
+  p633 "sanjson nested arr" (js633 (A633.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b633",Json.Array [Json.Object [("c633",Json.String "\xed\xb0\x80633")]])]])])));
+  (* allow *)
+  p633 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A633.Allow.atom lor A633.Allow.collection) (A633.Allow.all land A633.Allow.special) (A633.Allow.bool land A633.Allow.str) (lnot 633) (A633.Allow.infinity land A633.Allow.neg_infinity) (A633.Allow.arr lor A633.Allow.obj) (A633.Allow.num land A633.Allow.bool) (A633.Allow.str lor A633.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p633 ("repair2 "^String.escaped s) (String.escaped (A633.repair_json s)))
+    [{|{"i":633,}|}; "{'j':1266}"; {|"\udc00\ud800"|}; {|"\u633"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js633 (match allow with None -> A633.parse_partial s | Some a -> A633.parse_partial ~allow:a s)
+    with A633.Partial_json m -> "Partial:"^m | A633.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p633 ("pp2 "^String.escaped s) (pp s))
+    ["0x633"; "[633,1266)"; {|{"a":633)}|}; "\"x633\"z"; "[633:1266]"; "null633"; "true633"; "false633";
+     "[.633]"; "+633"; "633e+"; ".633"; "\"t633"; "[633,1266;]"; {|{'a':633}|};
+     "[633e999]"; "\t[633]\r"];
+  p633 "pp allow num str2" (pp ~allow:A633.Allow.num "true");
+  p633 "pp allow str num2" (pp ~allow:A633.Allow.str "null");
+  p633 "pp allow arr obj2" (pp ~allow:A633.Allow.arr "{\"a\":633}");
+  p633 "pp allow obj arr2" (pp ~allow:A633.Allow.obj "\"s633\"");
+  p633 "pp allow inf neg2" (pp ~allow:A633.Allow.infinity "-Infinity");
+  p633 "pp allow neginf pos2" (pp ~allow:A633.Allow.neg_infinity "Infinity");
+  p633 "pp allow zero arr2" (pp ~allow:0 "true");
+  p633 "pp allow atom arr2" (pp ~allow:A633.Allow.atom "{\"a\":633}");
+  (* merge *)
+  p633 "merge patch scalar over obj" (js633 (A633.merge_json (parse633 {|{"a":633}|}) (parse633 {|{"a":{"b":1266}}|})));
+  p633 "merge arr over arr" (js633 (A633.merge_json (parse633 {|{"a":[633]}|}) (parse633 {|{"a":633}|})));
+  p633 "merge empty obj patch" (js633 (A633.merge_json (parse633 {|{"a":633}|}) (parse633 {|{}|})));
+  p633 "merge null base" (js633 (A633.merge_json Json.Null (parse633 {|{"a":633}|})));
+  p633 "merge deep keep sibling" (js633 (A633.merge_json (parse633 {|{"a":{"b":633,"c":1266}}|}) (parse633 {|{"a":{"c":1899}}|})));
+  p633 "merge when in patch only" (js633 (A633.merge_json (parse633 {|{"when":{"x":633},"a":633}|}) (parse633 {|{"a":1266}|})));
+  p633 "merge num base obj patch" (js633 (A633.merge_json (Json.String "s633") (parse633 {|{"a":633}|})));
+  (* cost_matches *)
+  let cm w facts = match A633.cost_matches (parse633 w) facts with None -> "None" | Some v -> b633 v in
+  p633 "cm any empty2" (cm {|{"any":[]}|} []);
+  p633 "cm all both true" (cm {|{"all":[{"x":{"equals":633}},{"y":{"equals":1266}}]}|} [("x",A633.Fact_number 633.);("y",A633.Fact_number 633.)]);
+  p633 "cm any missing fact" (cm {|{"any":[{"x":{"equals":633}},{"y":{"equals":1266}}]}|} [("y",A633.Fact_number 1266.)]);
+  p633 "cm not missing" (cm {|{"not":{"x":{"equals":633}}}|} [("x",A633.Fact_number 633.)]);
+  p633 "cm not scalar" (cm {|{"not":"x633"}|} []);
+  p633 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A633.Fact_number 633.)]);
+  p633 "cm equals num vs str" (cm {|{"x":{"equals":633}}|} [("x",A633.Fact_string "633")]);
+  p633 "cm in nums" (cm {|{"x":{"in":[633,1266]}}|} [("x",A633.Fact_number 1266.)]);
+  p633 "cm lt str bound" (cm {|{"x":{"lt":633}}|} [("x",A633.Fact_number 633.)]);
+  p633 "cm gte eq bound" (cm {|{"x":{"gte":1266}}|} [("x",A633.Fact_number 633.)]);
+  p633 "cm lte over" (cm {|{"x":{"lte":1266}}|} [("x",A633.Fact_number 1266.)]);
+  p633 "cm unknown key cond" (cm {|{"x":{"neq":633}}|} [("x",A633.Fact_number 1266.)]);
+  (* override/factor *)
+  p633 "override overrides null" (js633 (A633.cost_override (parse633 {|{"price":633,"overrides":null}|}) []));
+  p633 "override string item" (js633 (A633.cost_override (parse633 {|{"price":633,"overrides":["x633"]}|}) []));
+  p633 "override no when match" (js633 (A633.cost_override (parse633 {|{"price":633,"overrides":[{"when":{"x":{"equals":1}},"price":1266},{"price":1899}]}|}) []));
+  p633 "override when missing fact" (js633 (A633.cost_override (parse633 {|{"price":633,"overrides":[{"when":{"x":{"equals":633}},"price":1266},{"price":1899}]}|}) []));
+  let cf f path = string_of_float (A633.cost_factor_at (parse633 f) path) in
+  p633 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p633 "cf deep num" (cf {|{"a":{"b":1266}}|} ["a";"b"]);
+  p633 "cf scalar mid path" (cf {|{"a":633}|} ["a";"b"]);
+  p633 "cf numeric string" (cf {|{"a":"x633"}|} ["a"]);
+  p633 "cf empty path obj" (cf {|633|} []);
+  p633 "cf arr leaf" (cf {|{"a":[633,1266]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A633.estimate_cost (parse633 cost) u facts) in
+  let u = A633.empty_cost_usage in
+  p633 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1266.; cache_read_input_tokens=Some 1266.} []);
+  p633 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p633 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 633.; reasoning_tokens=Some 1266.} []);
+  p633 "est websearch zero" (est {|{"webSearch":{"price":633}}|} {u with web_searches=Some 2.} []);
+  p633 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":633}]}|}
+    {u with input_tokens=Some 633.} [("x",A633.Fact_number 1.)]);
+  p633 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":633}}}|} {u with media=[("audio","input",[("seconds",1266.)])]} []);
+  p633 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 633000.; input_tokens=Some 1266.} []);
+  p633 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A633.Fact_string s->s|A633.Fact_number n->string_of_float n|A633.Fact_bool x->b633 x))
+    (A633.cost_facts ~usage:usg ~body:(parse633 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p633 "facts tier string" (facts {|{"service_tier":"flex633","speed":"fast633"}|} Turn.empty_usage None);
+  p633 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p633 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1266.; cacheReadInputTokens=Some 1266.} None);
+  p633 "trim no slash" (String.escaped (A633.trim_base_url "http://h633/api/"));
+  p633 "trim empty" (String.escaped (A633.trim_base_url "/"));
+  p633 "encode reserved" (A633.encode_uri_component "a+b=c&d");
+  p633 "encode tilde bang" (A633.encode_uri_component "!633*()");
+  p633 "encode space pct" (A633.encode_uri_component "x@y:z633");
+  List.iter (fun s -> p633 ("valid2 "^s) (b633 (A633.valid_url s)))
+    ["http://h633:80/x"; "wss://h/x633"; "https://h/%2"; "http://h633-";
+     "https://h/p#633"; "http://[::1]"; "http://h:0"; "http://.h633"];
+  p633 "query append second" (A633.apply_query "http://h/p#frag" [("z",["633"])]);
+  p633 "query empty val" (A633.apply_query "http://h/p?b=0" [("b",[""])]);
+  p633 "query dup keys list" (A633.apply_query "http://h/p?a=0" [("a",["633";"1266"])]);
+  p633 "query multi vals2" (A633.apply_query "http://h/p" [("a",[]);("b",["633"])]);
+  p633 "render slash path" (match A633.endpoint_render ~base_url:"http://h/api/" ~path:"v633" () with Ok s->s|Error e->e);
+  p633 "render query list" (match A633.endpoint_render ~base_url:"http://h/" ~path:"/v633" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p633 "render no base path" (match A633.endpoint_render ~base_url:"" ~path:"/v633" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A633.history_message = { role; content } in
+  let call id name ns pe = A633.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A633.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A633.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A633.History_text t -> "text:"^t | A633.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A633.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js633 r.result | A633.History_file j -> "file:"^js633 j) m.content)^"]") msgs) in
+  let txt v = parse633 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p633 "norm call result same msg" (show (A633.normalize_tool_history [msg "assistant" [A633.History_text "first633"]; msg "assistant" [call "c633" "f633" None false];
+    msg "tool" [res "c633" "f633" None false (txt "ok633")]]));
+  p633 "norm pe call only" (show (A633.normalize_tool_history [msg "assistant" [call "633" "h633" (Some "ns633") true]; msg "tool" [res "633" "h633" (Some "ns633") true (txt "ok633")]]));
+  p633 "norm dup result" (show (A633.normalize_tool_history [msg "assistant" [call "633" "f" None false; call "1266" "g" None true];
+    msg "tool" [res "633" "f" None false (txt "a633"); res "1266" "g" None true (txt "dup633")]]));
+  p633 "norm system only" (show (A633.normalize_tool_history [msg "system" [A633.History_text "dev633"]]));
+  p633 "norm file part" (show (A633.normalize_tool_history [msg "user" [A633.History_file (parse633 {|{"uri":"u633.png","mime":"image/png"}|})]]));
+  p633 "norm ns mismatch" (show (A633.normalize_tool_history [msg "assistant" [call "633" "f" (Some "a633") false];
+    msg "tool" [res "633" "f" None false (txt "x633")]]));
+  p633 "norm assistant mid" (show (A633.normalize_tool_history [msg "assistant" [A633.History_text "mid633"]; msg "tool" [res "633" "f" None false (txt "x633")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A633.Fold_text t -> "T:"^t.text | A633.Fold_reasoning r -> "R:"^r.text
+    | A633.Fold_tool_call c -> "C:"^c.id^":"^c.name | A633.Fold_tool_result r -> "Res:"^r.id
+    | A633.Fold_compaction c -> "Comp:"^c.provider) (A633.fold_content st)) in
+  let fold evs = let st = A633.fold_empty () in List.iter (fun e -> ignore (A633.fold_reduce st e)) evs; st in
+  p633 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="633";text="a633";native=None};
+    Turn.Reasoning_delta{id="1266";text="r633";native=None}; Turn.Text_delta{id="633";text="b633";native=None}]));
+  p633 "fold complete stop" (match A633.fold_complete (fold [Turn.Text_delta{id="1";text="yo633";native=None};
+    Turn.Text_delta{id="1";text="more633";native=None}]) with Some _ -> "some" | None -> "none");
+  p633 "fold partial reasoning" (match A633.partial_of_fold (fold [Turn.Reasoning_delta{id="633";text="part633";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p633 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t633a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t633b";name="g633";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A633.fold_tool_call) -> c.id) (A633.fold_tool_calls st)));
+  p633 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p633 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b633";native=None}]));
+  p633 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au633 = A633.Auth in
+  p633 "secret placeholder2" (b633 (A633.Secret.is_placeholder (A633.Secret.make "placeholder633")) ^ b633 (A633.Secret.is_placeholder (A633.Secret.make ""))
+    ^ A633.Secret.to_string (A633.Secret.make "sk-633") ^ js633 (A633.Secret.to_json (A633.Secret.make "sk-633")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au633.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p633 "auth get header exact" (match Au633.get_header [("X-A","633");("x-a","1266")] "x-a" with Some v -> v | None -> "none");
+  p633 "auth set replace dup" (hdrs (Au633.set_header [("X-A","633");("x-a","1266")] "X-A" "1899"));
+  p633 "auth remove exact" (hdrs (Au633.remove_header [("X-A","633");("X-B","1266")] "x-b"));
+  p633 "auth bearer value" (apply (Au633.bearer "tok633") []);
+  p633 "auth header empty name" (apply (Au633.header "X-633" "") []);
+  p633 "auth api_key env first" (apply (Au633.from_authentication ~env:(fun n -> if n="K2" then Some "v633" else None) (Au633.api_key ["K1";"K2"]) None) []);
+  p633 "auth api_key env none" (apply (Au633.from_authentication ~env:(fun _ -> Some "env633") (Au633.api_key ["K633"]) None) []);
+  p633 "auth api_key explicit none" (apply (Au633.from_authentication ~env:(fun _ -> Some "env633") (Au633.api_key ["K"]) (Some (Some "tok633"))) []);
+  p633 "auth custom error" (apply (Au633.custom (fun hs -> Ok hs)) [("a633","b633")]);
+  p633 "auth and_then both ok" (apply (Au633.and_then (Au633.header "a" "633") (Au633.header "a" "1266")) []);
+  p633 "auth or_else second" (apply (Au633.or_else (Au633.custom (fun _ -> Error (Au633.missing "x633"))) (Au633.header "c" "1266")) []);
+  p633 "auth to_ai_error named" (let (t,m) = Au633.to_ai_error (Au633.missing "K633") in t^":"^m);
+  p633 "auth config env set" (apply (Au633.credential_bearer (Au633.config ~env:(fun _ -> Some "env633") "K633")) []);
+  (* media *)
+  p633 "kind forms4" (String.concat "," (List.map M633.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p633 ("detect2 "^l) (match M633.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf633","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p633 ("ext2 "^s) (match M633.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p633 "filetype upper ext" (match M633.file_media_type "junk633" "photo633.PNG" with Some t -> t | None -> "none");
+  p633 "filetype dotfile" (match M633.file_media_type "junk633" "noext633" with Some t -> t | None -> "none");
+  let asset a = a.M633.media_type ^ "|" ^ (match a.M633.source with M633.Bytes r -> "bytes:"^hex633 r.data | M633.Base64 r -> "b64:"^r.data | M633.Url r -> "url:"^r.url | M633.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M633.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p633 ("dataurl4 "^s) (tryasset (fun () -> M633.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p633 "parse data url b64" (match M633.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p633 ("isb64d "^String.escaped s) (b633 (M633.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p633 ("decodeheadd "^String.escaped s) (hex633 (M633.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p633 "b64 encode3" (String.concat "," (List.map M633.base64_encode [""; "a"; "ab"; "\x00\x01"; "1266"]));
+  p633 "make string url" (tryasset (fun () -> M633.make (M633.String_input "https://h/x633.jpg")));
+  p633 "make bytes png" (tryasset (fun () -> M633.make (M633.Bytes_input "GIF89a633")));
+  p633 "image data url" (tryasset (fun () -> M633.image (M633.String_input "https://h/x633.mp4")));
+  p633 "inline bytes2" (match M633.inline (M633.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p633 "inline url" (match M633.inline (M633.url ~media_type:"video/mp4" "https://h/i633.mp4") with Some _ -> "some" | None -> "none");
+  p633 "is_image forms2" (String.concat "," (List.map (fun mt -> b633 (M633.is_image_asset (M633.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p633 "source b64 json" (js633 (M633.source_to_json (M633.Base64 {data="QQ==";media_type="image/gif"})));
+  p633 "source ref json" (js633 (M633.source_to_json (M633.Ref {provider="openai";id="f633";media_type=Some "image/png"})));
+  p633 "source of json ref" (match M633.source_of_json (parse633 {|{"type":"url","url":"https://h/z633.png"}|}) with Some s -> js633 (M633.source_to_json s) | None -> "none");
+  p633 "asset json plain" (js633 (M633.asset_to_json (M633.bytes ~media_type:"image/gif" "GIF89a")));
+  p633 "local https ok" (match M633.local_file_rejection (M633.url "file:///tmp/x633.png") with Some m -> m | None -> "none");
+  p633 "expires set" (fo633 (M633.expires_at (M633.url ~expires_at:633. "https://h/x")));
+  p633 "from tool file https" (asset (M633.from_tool_file ~uri:"https://h/t633.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C633.No_explicit -> "none" | C633.Explicit_all -> "all" | C633.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p633 ("gateway4 "^s) (expl (C633.gateway_cache s)))
+    ["anthropic/claude-633"; "azure/gpt-633"; "vertex/gemini-633"; "cohere/x633"; "xai/x633"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C633.r_tools r.C633.r_system
+    (match r.C633.r_messages with None -> "none" | Some C633.Latest_user_message -> "user" | Some C633.Latest_assistant -> "asst" | Some (C633.Tail n) -> "tail"^string_of_int n) in
+  p633 "resolve object tail" (resolved (C633.resolve (Some (C633.Object {tools=Some true;system=Some true;messages=Some (Some (C633.Tail 0));ttl=Some "1h"}))));
+  p633 "resolve object none-msg" (resolved (C633.resolve (Some (C633.Object {tools=Some true;system=Some true;messages=Some (Some C633.Latest_assistant);ttl=Some "24h"}))));
+  p633 "resolve absent" (resolved (C633.resolve None));
+  p633 "select no-explicit auto" (resolved (C633.select_policy C633.No_explicit None));
+  p633 "select targets auto2" (resolved (C633.select_policy (C633.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C633.part = { kind; cache } in
+  let hint ttl : C633.hint = { ttl } in
+  let req tools system messages cache explicit : C633.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p633:C633.part) = p633.kind^(match p633.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C633.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C633.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C633.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C633.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C633.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C633.messages)^"]" in
+  let msgc role kinds : C633.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p633 "cache auto tools sys" (showreq (C633.apply (req [C633.Tool{name="b633";cache=None};C633.Namespace{name="ns633";tools=[C633.Tool{name="a633";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C633.Auto) C633.Explicit_all)));
+  p633 "cache manual tool hint2" (showreq (C633.with_manual (req [C633.Tool{name="t633";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C633.Explicit_all)
+    {C633.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p633 "cache manual mixed oob" (showreq (C633.with_manual (req [] [] [] None C633.Explicit_all)
+    {C633.tool_hints=[(-1,hint None)];system_hints=[(633,hint None)];message_hints=[((0,633),hint None)]}));
+  p633 "breakpoints cap0" (let bp = C633.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C633.max_breakpoints);
+  p633 "cache control hint5m" (let bp = C633.new_breakpoints () in
+    match C633.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs633 j | None -> "none");
+  p633 "cache control drain" (let bp = C633.new_breakpoints ~cap:2 () in
+    let first = C633.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C633.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p633 "places none policy" (b633 (C633.places_markers (req [] [] [] None C633.No_explicit)));
+  p633 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs633 v) (C633.openai_ttl_fields C633.Explicit_all (Some (C633.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p633 "manual of applied2" (let r = C633.apply (req [C633.Tool{name="t633";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C633.Auto) C633.Explicit_all) in
+    let m = C633.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p633 "partial to json2" (js633 (A633.partial_to_json {A633.text=""}));
+  p633 "partial of json text" (match A633.partial_of_json (parse633 {|{"text":"hi633"}|}) with Some x -> x.text | None -> "none");
+  p633 "partial of json scalar" (match A633.partial_of_json (parse633 {|{"text":633}|}) with Some x -> x.text | None -> "none");
+  p633 "with partial set" (let e = {A633.reason_tag="Y633";message="m633";partial=None} in
+    match (A633.with_partial e (Some {A633.text=""})).partial with Some x -> x.text | None -> "none");
+  p633 "with partial keep" (let e = {A633.reason_tag="Y633";message="m633";partial=Some {A633.text=""}} in
+    match (A633.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E633 = A633.Extraction in
+  p633 "ext consts2" (E633.provider ^ "|" ^ E633.route_name ^ "|" ^ string_of_int (List.length E633.answer_types));
+  p633 "ext endpoint plain" (E633.endpoint_path "/a/b633/" ^ "|" ^ E633.endpoint_path "");
+  p633 "ext body plain" (js633 (E633.body ~model_id:"m633" ~input:"" ~fields:[] ()));
+  p633 "ext validate bogus" (match E633.validate_fields [("f633", parse633 {|{"type":"bogus633"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p633 "ext is answer3" (String.concat "," (List.map (fun t -> b633 (E633.is_answer_type t)) ["boolean";"estimate";"bogus633";""]));
+  let dec t s = match E633.decode_answer t (parse633 s) with Ok j -> js633 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p633 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":633}|}); ("number",{|{"value":"633"}|});
+     ("date",{|{"value":633}|}); ("list",{|{"value":"x633"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E633.decode_response ~fields (parse633 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js633 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo633 u.inputTokens^"/"^fo633 u.outputTokens^"/"^fo633 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p633 "ext resp two fields" (resp [("f",parse633 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b633"}}}}|});
+  p633 "ext resp extra answer" (resp [("f",parse633 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":633}}}}|});
+  p633 "ext resp empty env" (resp [("f",parse633 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp633 = A633.Compaction in
+  p633 "comp part full" (match Cp633.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q633");("encrypted",Message.String "enc633")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p633 "comp part summary only2" (match Cp633.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p633")]) with
+    Some c -> c.provider | None -> "none");
+  p633 "comp part null" (match Cp633.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p633 "comp resp with usage" (match Cp633.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b633 (u <> None) | None -> "none");
+  p633 "comp resp scalar" (match Cp633.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p633 "comp can forms2" (String.concat "," (List.map (fun m -> b633 (Cp633.can_compact ?mechanism:m Cp633.no_compact_api))
+    [Some "endpoint"; Some "trigger633"; Some ""]));
+  p633 "comp unsupported trigger2" (match Cp633.unsupported_compaction ~provider:"p633" ~route:"r633" ~mechanism:"endpoint633" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p633 "comp unsupported endpoint2" (match Cp633.unsupported_compaction ~provider:"p633" ~route:"r633" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re633 = A633.Request_encoding in
+  p633 "enc of valid2" (String.concat "," (List.map (fun s -> match Re633.of_string s with Some e -> Re633.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p633 "enc threshold2" (string_of_int (Re633.fast_gzip_threshold / 633));
+  p633 "enc headers gzip" (let (hs, body) = Re633.headers ~encoding:Re633.Zstd "hi633" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p633 "enc compress small" (match Re633.compress "x633" (Some Re633.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p633 "enc compress none enc" (match Re633.compress "x633" (Some Re633.None_encoding) with Some _ -> "some" | None -> "none");
+  p633 "enc decompress plain" (match Re633.decompress Re633.Gzip "not-gzip633" with Some s -> s | None -> "none");
+  (* route *)
+  let module R633 = A633.Route_adapter in
+  let proto : (Json.t, string, int) R633.protocol = { id="p633";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R633.http ~name:"n633" ~kind:"k633" ~protocol:proto ~path:"v633" in
+  let model = { R633.id="m633"; provider="prov633"; api } in
+  let reqh = R633.request ~model:{model with api=R633.with_base_url api "http://h/base633/"} ~prompt:"hi633" in
+  p633 "route compile slash" (match R633.compile reqh with Ok pr -> pr.url ^ " " ^ js633 pr.body | Error e -> e.message);
+  p633 "route terminal ok" (match R633.require_terminal ~route:"r633"
+      [Turn.Text_delta{id="1";text="hi633";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p633 "route terminal no finish" (match R633.require_terminal ~route:"r633"
+      [Turn.Text_delta{id="1";text="hi633";native=None}; Turn.Text_delta{id="2";text="more633";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p633 "route stream empty" (match R633.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p633 "route generate finish2" (match R633.generate ~send:(fun ~url:_ ~body:_ -> "a633\nb633\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all633 = List.rev !collected633 in
+   let slice633 a633 b633 =
+     List.filteri (fun i633 _ -> i633 >= a633 && i633 < b633) all633
+   in
+   check "D633 1 token sub sum"
+     (slice633 0 8 =
+      [
+        "633.";
+        "0.";
+        "nan";
+        "632.5";
+        "0.";
+        "-inf";
+        "None";
+        "1267." ])
+   ;
+   check "D633 2 visible tool-result"
+     (slice633 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "1899.";
+        "{\"type\":\"error\",\"value\":\"e633\"}";
+        "{\"type\":\"json\",\"value\":[633]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D633 3 is-value sanitize"
+     (slice633 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D633 4 sanitize json allow repair"
+     (slice633 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D633 5 repair parse-partial"
+     (slice633 32 40 =
+      [
+        "780d0a79363333";
+        "0b1b";
+        "e29da4";
+        "\"a633\239\191\189\"";
+        "{\"k633\239\191\189\":\"v633\"}";
+        "{\"a\":[{\"b633\":[{\"c633\":\"\239\191\189633\"}]}]}";
+        "511 496 0 -634 0 12 0 13";
+        "{\\\"i\\\":633,}" ])
+   ;
+   check "D633 6 parse-partial shapes"
+     (slice633 40 48 =
+      [
+        "{'j':1266}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u633\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[633]";
+        "{}" ])
+   ;
+   check "D633 7 parse-partial allow merge"
+     (slice633 48 56 =
+      [
+        "\"x633\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "633" ])
+   ;
+   check "D633 8 merge cost-matches"
+     (slice633 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t633\"";
+        "[633]";
+        "{}";
+        "[633e999]";
+        "[633]";
+        "true";
+        "null" ])
+   ;
+   check "D633 9 cost-matches ops"
+     (slice633 64 72 =
+      [
+        "{\"a\":633}";
+        "\"s633\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":633}";
+        "{\"a\":{\"b\":1266}}";
+        "{\"a\":633}" ])
+   ;
+   check "D633 10 override factor"
+     (slice633 72 80 =
+      [
+        "{\"a\":633}";
+        "{\"a\":633}";
+        "{\"a\":{\"b\":633,\"c\":1899}}";
+        "{\"when\":{\"x\":633},\"a\":1266}";
+        "{\"a\":633}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D633 11 factor estimate"
+     (slice633 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D633 12 estimate facts trim encode"
+     (slice633 88 96 =
+      [
+        "false";
+        "{\"price\":633,\"overrides\":null}";
+        "{\"price\":633,\"overrides\":[\"x633\"]}";
+        "{\"price\":633,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1266},{\"price\":1899}]}";
+        "{\"price\":633,\"overrides\":[{\"when\":{\"x\":{\"equals\":633}},\"price\":1266},{\"price\":1899}]}";
+        "1.";
+        "1266.";
+        "633." ])
+   ;
+   check "D633 13 encode valid-url"
+     (slice633 96 104 =
+      [
+        "1.";
+        "633.";
+        "1.";
+        "0.";
+        "0.";
+        "1266.";
+        "1.266";
+        "1266." ])
+   ;
+   check "D633 14 valid-url query endpoint"
+     (slice633 104 112 =
+      [
+        "801378.";
+        "633.";
+        "inf";
+        "serviceTier=flex633,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1266.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h633/api";
+        "" ])
+   ;
+   check "D633 15 endpoint normalize"
+     (slice633 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!633*()";
+        "x%40y%3Az633";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D633 16 normalize fold"
+     (slice633 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=633";
+        "http://h/p?b=";
+        "http://h/p?a=633&a=1266";
+        "http://h/p?b=633";
+        "http://h/apiv633" ])
+   ;
+   check "D633 17 fold secret auth"
+     (slice633 128 136 =
+      [
+        "http://h/v633?";
+        "InvalidRequest: Invalid request URL: /v633";
+        "assistant:[text:first633] | assistant:[call:c633/f633] | tool:[res:c633/f633={\"type\":\"text\",\"value\":\"ok633\"}]";
+        "assistant:[call:633/h633] | tool:[res:633/h633={\"type\":\"text\",\"value\":\"ok633\"}]";
+        "assistant:[call:633/f,call:1266/g] | tool:[res:633/f={\"type\":\"text\",\"value\":\"a633\"},res:1266/g={\"type\":\"text\",\"value\":\"dup633\"}]";
+        "system:[text:dev633]";
+        "user:[file:{\"uri\":\"u633.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:633/f] | tool:[res:633/f={\"type\":\"text\",\"value\":\"x633\"}]" ])
+   ;
+   check "D633 18 auth headers api-key"
+     (slice633 136 144 =
+      [
+        "assistant:[text:mid633] | tool:[res:633/f={\"type\":\"text\",\"value\":\"x633\"}]";
+        "T:a633b633,R:r633";
+        "none";
+        "None";
+        "t633a,t633b";
+        "";
+        "T:ab633";
+        "R:r" ])
+   ;
+   check "D633 19 auth custom media kind"
+     (slice633 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "633";
+        "x-a=1899";
+        "X-A=633";
+        "Ok authorization=Bearer tok633";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v633";
+        "Ok authorization=Bearer env633" ])
+   ;
+   check "D633 20 media detect extension"
+     (slice633 152 160 =
+      [
+        "Ok authorization=Bearer tok633";
+        "Ok a633=b633";
+        "Ok a=1266";
+        "Ok c=1266";
+        "Authentication:Missing auth credential: K633";
+        "Ok authorization=Bearer env633";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D633 21 media data-url base64"
+     (slice633 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D633 22 base64 make inline"
+     (slice633 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D633 23 inline source asset"
+     (slice633 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D633 24 asset gateway resolve"
+     (slice633 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTI2Ng==";
+        "application/octet-stream|url:https://h/x633.jpg";
+        "image/gif|bytes:474946383961363333";
+        "application/octet-stream|url:https://h/x633.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D633 25 resolve select cache"
+     (slice633 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f633\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z633.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "633.";
+        "audio/mpeg|url:https://h/t633.mp3";
+        "all" ])
+   ;
+   check "D633 26 cache manual breakpoints"
+     (slice633 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D633 27 breakpoints places partial"
+     (slice633 208 216 =
+      [
+        "false true none";
+        "tools[b633,ns633(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t633] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D633 28 partial extraction"
+     (slice633 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi633";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D633 29 extraction decode response"
+     (slice633 224 232 =
+      [
+        "//a/b633/|/";
+        "{\"model\":\"m633\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D633 30 compaction encoding"
+     (slice633 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b633\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q633/-";
+        "none";
+        "none" ])
+   ;
+   check "D633 31 encoding route"
+     (slice633 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint633";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "3313";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D633 32 route terminal stream"
+     (slice633 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base633/v633 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
