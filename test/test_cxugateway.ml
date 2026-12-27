@@ -1669,6 +1669,43 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
       (contains (a2c_capture ()) "meeting notes"
        && contains (a2c_capture ()) "plain body"
        && contains reply "hello text");
+    (* input_audio survives cross-protocol emit: chat ->
+       responses input_audio, responses -> gemini inlineData,
+       chat -> anthropic visible placeholder (no audio
+       spelling), tool-result audio -> chat follow-up *)
+    let reply =
+      post_path "xpchatresp" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":[{"type":"text","text":"listen"},{"type":"input_audio","input_audio":{"data":"UklGRg==","format":"wav"}}]}]}|}
+    in
+    check "xp chat input_audio -> responses"
+      (contains (xp_capture ()) {|"type": "input_audio"|}
+       && contains (xp_capture ()) {|"data": "UklGRg=="|}
+       && contains (xp_capture ()) {|"format": "wav"|}
+       && contains reply "resp hello");
+    let reply =
+      post_path "xpgem1" "/v1/responses"
+        {|{"model":"m1","input":[{"role":"user","content":[{"type":"input_text","text":"listen"},{"type":"input_audio","input_audio":{"data":"SUQzAw==","format":"mp3"}}]}]}|}
+    in
+    check "xp responses input_audio -> gemini inlineData"
+      (contains (xp_capture ()) {|"mimeType": "audio/mp3"|}
+       && contains (xp_capture ()) {|"data": "SUQzAw=="|}
+       && contains reply "gem hello");
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":[{"type":"text","text":"listen"},{"type":"input_audio","input_audio":{"data":"UklGRg==","format":"wav"}}]}]}|}
+    in
+    check "xp chat input_audio -> anthropic placeholder"
+      (contains (xp_capture ()) "[Audio attached]"
+       && not (contains (xp_capture ()) "input_audio")
+       && contains reply "ant hello");
+    let reply =
+      post_path "a2c1" "/v1/responses"
+        {|{"model":"m1","input":[{"type":"function_call","call_id":"call_aud","name":"rec","arguments":"{}"},{"type":"function_call_output","call_id":"call_aud","output":[{"type":"input_text","text":"clip"},{"type":"input_audio","input_audio":{"data":"UklGRg==","format":"wav"}}]}]}|}
+    in
+    check "xp tool audio -> chat follow-up user"
+      (contains (a2c_capture ()) {|"type": "input_audio"|}
+       && contains (a2c_capture ()) {|"data": "UklGRg=="|}
+       && contains reply "hello text");
     (* keys add trim/dedup/empty, list effective, remove sync *)
      let reply = cli "keys relay good add ' sk-a ' sk-a '' sk-b" in
      check "keys add dedup trim" (contains reply "key pool now 3");

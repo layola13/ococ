@@ -7473,6 +7473,12 @@ let async_image_result ~submit_url ~headers ~query_key ~submit_status
 type a2c_part =
   | A2c_text of string * Json.t option
   | A2c_image of string * Json.t option
+  (* audio: data URI (audio/wav, audio/mp3, ...) or URL,
+     cache_control. Chat/Responses spell it input_audio
+     {data, format}, Gemini inlineData; Anthropic Messages
+     has no audio spelling, so that emit degrades to a
+     visible placeholder instead of dropping it silently *)
+  | A2c_audio of string * Json.t option
   (* document/PDF: url or data URI, filename, cache_control,
      context, citations enabled (Anthropic document fields;
      context rides other wires as a text block before the
@@ -7556,6 +7562,7 @@ let a2c_content_text parts =
        (function
          | A2c_text (text, _) -> text
          | A2c_image _ -> "[Image attached]"
+         | A2c_audio _ -> "[Audio attached]"
          | A2c_document _ -> "[Document attached]")
        parts)
 
@@ -7685,6 +7692,91 @@ let a2c_document_of_json item cache =
                       cache ))
            | None -> None))
 
+(* audio blocks: Chat/Responses {type:input_audio,
+   input_audio:{data, format}} with format wav|mp3, some
+   clients {type:audio_url, audio_url:{url}} *)
+let a2c_audio_mime_of_format = function
+  | Some "mp3" -> "audio/mp3"
+  | Some "mpeg" -> "audio/mp3"
+  | Some format when format <> "" -> "audio/" ^ format
+  | _ -> "audio/wav"
+
+let a2c_audio_of_json item cache =
+  let nested =
+    match get "input_audio" item with
+    | Some _ as value -> value
+    | None -> get "audio" item
+  in
+  let field name =
+    match nested with
+    | Some nested -> (
+        match get_string name nested with
+        | Some _ as value -> value
+        | None -> get_string name item)
+    | None -> get_string name item
+  in
+  let url =
+    match field "data" with
+    | Some data when data <> "" ->
+        if String.length data > 5 && String.sub data 0 5 = "data:"
+        then Some data
+        else
+          Some
+            ("data:"
+            ^ a2c_audio_mime_of_format (field "format")
+            ^ ";base64," ^ data)
+    | _ -> (
+        match get "audio_url" item with
+        | Some (Json.String url) -> Some url
+        | Some nested -> get_string "url" nested
+        | None -> get_string "url" item)
+  in
+  match url with
+  | Some url when url <> "" -> Some (A2c_audio (url, cache))
+  | _ -> None
+
+(* Chat/Responses wire audio block for a canonical audio
+   part; input_audio carries raw base64 only, so a plain
+   URL degrades to a visible placeholder with the URL *)
+let a2c_input_audio_block url =
+  if String.length url > 5 && String.sub url 0 5 = "data:" then
+    match String.index_opt url ',' with
+    | Some comma ->
+        let meta = String.sub url 5 (comma - 5) in
+        let media =
+          match String.index_opt meta ';' with
+          | Some semi -> String.sub meta 0 semi
+          | None -> meta
+        in
+        let format =
+          if contains_sub media "wav" then "wav"
+          else if
+            contains_sub media "mp3" || contains_sub media "mpeg"
+          then "mp3"
+          else if
+            String.length media > 6
+            && String.sub media 0 6 = "audio/"
+          then String.sub media 6 (String.length media - 6)
+          else "wav"
+        in
+        Json.Object
+          [ ("type", Json.String "input_audio");
+            ( "input_audio",
+              Json.Object
+                [ ( "data",
+                    Json.String
+                      (String.sub url (comma + 1)
+                         (String.length url - comma - 1)) );
+                  ("format", Json.String format) ] ) ]
+    | None ->
+        Json.Object
+          [ ("type", Json.String "text");
+            ("text", Json.String "[Audio attached]") ]
+  else
+    Json.Object
+      [ ("type", Json.String "text");
+        ("text", Json.String ("[Audio attached: " ^ url ^ "]")) ]
+
 (* Chat wire file block for a canonical document *)
 let a2c_chat_file_block url filename =
   Json.Object
@@ -7749,6 +7841,11 @@ let a2c_parse_content value =
               let kind = get_string "type" item in
               if
                 List.mem kind
+                  [ Some "input_audio"; Some "audio";
+                    Some "audio_url" ]
+              then a2c_audio_of_json item cache
+              else if
+                List.mem kind
                   [ Some "document"; Some "file";
                     Some "input_file" ]
               then a2c_document_of_json item cache
@@ -7808,7 +7905,9 @@ let a2c_parse_content value =
                      (* a source whose media is not an image
                         (e.g. application/pdf) is a document,
                         not an image with a wrong mime *)
-                     if
+                     if contains_sub url "data:audio/" then
+                       Some (A2c_audio (url, cache))
+                     else if
                        String.length url > 5
                        && String.sub url 0 5 = "data:"
                        && not (contains_sub url "data:image/")
@@ -8091,7 +8190,7 @@ let a2c_translate_request body model =
                    | Some url when url <> "" ->
                        parts := A2c_image (url, cache) :: !parts
                    | _ -> ())
-              | Some "document" ->
+              | Some ("document" | "input_audio" | "audio") ->
                   let parsed =
                     a2c_parse_content (Some (Json.Array [ part ]))
                   in
@@ -8247,6 +8346,8 @@ let a2c_translate_request body model =
                                Json.Object
                                  [ ("url", Json.String url) ] )
                            ])
+                  | A2c_audio (url, _) ->
+                      Some (a2c_input_audio_block url)
                   | A2c_document (url, filename, _, _, _) ->
                       Some (a2c_chat_file_block url filename)
                   | A2c_text _ -> None)
@@ -8263,7 +8364,8 @@ let a2c_translate_request body model =
             let has_image =
               List.exists
                 (function
-                  | A2c_image _ | A2c_document _ -> true
+                  | A2c_image _ | A2c_audio _ | A2c_document _ ->
+                      true
                   | A2c_text _ -> false)
                 message.a2c_parts
             in
@@ -8288,6 +8390,8 @@ let a2c_translate_request body model =
                                  Json.Object
                                    [ ("url", Json.String url) ] )
                              ]
+                       | A2c_audio (url, _) ->
+                           a2c_input_audio_block url
                        | A2c_document (url, filename, _, _, _) ->
                            a2c_chat_file_block url filename)
                      message.a2c_parts)
@@ -9197,7 +9301,9 @@ let xp_parse_anthropic record model =
                | Some text when text <> "" ->
                    parts := A2c_text (text, None) :: !parts
                | _ -> ())
-          | Some ("image" | "image_url" | "document") ->
+          | Some
+              ( "image" | "image_url" | "document"
+              | "input_audio" | "audio" ) ->
               let parsed =
                 a2c_parse_content (Some (Json.Array [ part ]))
               in
@@ -9483,6 +9589,8 @@ let xp_emit_chat req =
                          ( "image_url",
                            Json.Object
                              [ ("url", Json.String url) ] ) ])
+              | A2c_audio (url, _) ->
+                  Some (a2c_input_audio_block url)
               | A2c_document (url, filename, _, _, _) ->
                   Some (a2c_chat_file_block url filename)
               | A2c_text _ -> None)
@@ -9499,7 +9607,7 @@ let xp_emit_chat req =
         let has_image =
           List.exists
             (function
-              | A2c_image _ | A2c_document _ -> true
+              | A2c_image _ | A2c_audio _ | A2c_document _ -> true
               | A2c_text _ -> false)
             message.a2c_parts
         in
@@ -9518,6 +9626,8 @@ let xp_emit_chat req =
                            ( "image_url",
                              Json.Object
                                [ ("url", Json.String url) ] ) ]
+                   | A2c_audio (url, _) ->
+                       a2c_input_audio_block url
                    | A2c_document (url, filename, _, _, _) ->
                        a2c_chat_file_block url filename)
                  message.a2c_parts)
@@ -9645,6 +9755,8 @@ let xp_emit_responses req =
                        [ ("type", Json.String "input_image");
                          ("image_url", Json.String url);
                          ("detail", Json.String "high") ])
+              | A2c_audio (url, _) ->
+                  Some (a2c_input_audio_block url)
               | A2c_document (url, filename, _, _, _) ->
                   Some (xp_responses_file_block url filename)
               | A2c_text _ -> None)
@@ -9699,6 +9811,8 @@ let xp_emit_responses req =
                                [ ( "type",
                                    Json.String "input_image" );
                                  ("image_url", Json.String url) ]
+                         | A2c_audio (url, _) ->
+                             a2c_input_audio_block url
                          | A2c_document (url, filename, _, _, _) ->
                              xp_responses_file_block url filename)
                        message.a2c_parts) ) ]
@@ -9874,7 +9988,7 @@ let xp_emit_anthropic req =
                     Some
                       (xp_anthropic_document_block url filename
                          cache context citations)
-                | A2c_text _ -> None)
+                | A2c_audio _ | A2c_text _ -> None)
               message.a2c_parts
           in
           if images = [] then
@@ -9912,6 +10026,10 @@ let xp_emit_anthropic req =
                       ("text", Json.String text) ]
               | A2c_image (url, _) ->
                   xp_anthropic_image_block url
+              | A2c_audio _ ->
+                  Json.Object
+                    [ ("type", Json.String "text");
+                      ("text", Json.String "[Audio attached]") ]
               | A2c_document
                   (url, filename, cache, context, citations) ->
                   xp_anthropic_document_block url filename cache
@@ -10033,6 +10151,12 @@ let xp_gemini_media_part default_mime fallback url =
 let xp_gemini_image_part url =
   xp_gemini_media_part "image/*" "[Image attached]" url
 
+let xp_gemini_audio_part url =
+  xp_gemini_media_part
+    (if contains_sub url ".mp3" then "audio/mp3"
+     else "audio/wav")
+    "[Audio attached]" url
+
 let xp_gemini_document_part url =
   xp_gemini_media_part "application/pdf" "[Document attached]"
     url
@@ -10097,6 +10221,8 @@ let xp_emit_gemini req =
             (function
               | A2c_image (url, _) ->
                   Some (xp_gemini_image_part url)
+              | A2c_audio (url, _) ->
+                  Some (xp_gemini_audio_part url)
               | A2c_document (url, _, _, _, _) ->
                   Some (xp_gemini_document_part url)
               | A2c_text _ -> None)
@@ -10118,6 +10244,8 @@ let xp_emit_gemini req =
                       (Json.Object [ ("text", Json.String text) ])
               | A2c_image (url, _) ->
                   Some (xp_gemini_image_part url)
+              | A2c_audio (url, _) ->
+                  Some (xp_gemini_audio_part url)
               | A2c_document (url, _, _, _, _) ->
                   Some (xp_gemini_document_part url))
             message.a2c_parts
