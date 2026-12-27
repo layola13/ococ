@@ -5224,6 +5224,220 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
     check "xp bash 20241022 anthropic passthrough verbatim"
       (reply = anthropic_bash_old);
 
+    (* Anthropic advisor tool (type advisor_20260301,
+       name advisor): a server tool, beta header
+       advisor-tool-2026-03-01 upstream (inbound
+       anthropic-beta passes through). Required model,
+       optional max_uses / max_tokens / caching
+       {type:ephemeral, ttl:5m|1h}, plus the generic
+       cache_control / allowed_callers / defer_loading /
+       strict; no description or input_schema, the call
+       input is always empty (the server supplies the
+       transcript) and the answer returns as
+       advisor_tool_result (covered above). Flattening
+       the definition to a bare function named advisor
+       with empty parameters drops the advisor model and
+       its caps, so it rides the canonical form:
+       verbatim definition kept, Chat/Responses/Gemini
+       get a function declaration whose schema properties
+       carry the definition configuration exactly (model
+       and caching as single-value enums, the integer
+       caps as minimum=maximum), and a function
+       declaration matching that shape exactly is
+       recognised on re-entry and restored natively. A
+       custom tool merely named advisor, a near-miss
+       schema, and a synthesised schema without the
+       required model are never rewritten *)
+    let advisor_schema =
+      {|{"type":"object","properties":{"model":{"type":"string","description":"Fixed advisor model (Anthropic advisor_20260301); definition configuration, not call input","enum":["claude-opus-4-8"]},"max_uses":{"type":"integer","description":"Maximum advisor calls in a single turn (Anthropic advisor_20260301); definition configuration, not call input","minimum":3,"maximum":3},"max_tokens":{"type":"integer","description":"Maximum advisor output tokens per call, thinking plus text (Anthropic advisor_20260301); definition configuration, not call input","minimum":2048,"maximum":2048},"caching":{"type":"object","description":"Advisor prompt caching (Anthropic advisor_20260301); definition configuration, not call input","properties":{"type":{"type":"string","description":"Caching type (Anthropic advisor_20260301)","enum":["ephemeral"]},"ttl":{"type":"string","description":"Caching TTL (Anthropic advisor_20260301)","enum":["1h"]}}}}}|}
+    in
+    let anthropic_advisor =
+      {|{"model":"m1","max_tokens":64,"tools":[{"type":"advisor_20260301","name":"advisor","model":"claude-opus-4-8","max_uses":3,"max_tokens":2048,"caching":{"type":"ephemeral","ttl":"1h"},"cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":"plan it"},{"role":"assistant","content":[{"type":"server_tool_use","id":"srvtoolu_16","name":"advisor","input":{}},{"type":"advisor_tool_result","tool_use_id":"srvtoolu_16","content":{"type":"advisor_result","text":"advise: split the work","stop_reason":"end_turn"}}]},{"role":"user","content":"continue"}]}|}
+    in
+    let reply =
+      post_path "a2c1" "/v1/messages" anthropic_advisor
+    in
+    check "xp advisor tool -> chat function declaration"
+      (contains (a2c_capture ()) {|"name": "advisor"|}
+       && contains (a2c_capture ())
+            "consult the advisor model claude-opus-4-8"
+       && contains (a2c_capture ()) "Call with no arguments"
+       && contains (a2c_capture ())
+            "advisor-tool-2026-03-01"
+       && contains (a2c_capture ()) {|"max_uses"|}
+       && contains (a2c_capture ()) {|"minimum": 3|}
+       && contains (a2c_capture ()) {|"maximum": 2048|}
+       && contains (a2c_capture ()) {|"caching"|}
+       && contains (a2c_capture ()) {|"1h"|}
+       && not
+            (contains (a2c_capture ())
+               {|"type": "advisor_20260301"|})
+       && contains (a2c_capture ()) "advise: split the work"
+       && contains reply "hello text");
+    let reply =
+      post_path "xpchatresp" "/v1/messages" anthropic_advisor
+    in
+    check "xp advisor tool -> responses declaration"
+      (contains (xp_capture ()) {|"name": "advisor"|}
+       && contains (xp_capture ())
+            "consult the advisor model claude-opus-4-8"
+       && contains (xp_capture ()) "Call with no arguments"
+       && contains (xp_capture ()) {|"max_uses"|}
+       && contains (xp_capture ()) {|"caching"|}
+       && not
+            (contains (xp_capture ())
+               {|"type": "advisor_20260301"|})
+       && contains (xp_capture ()) "advise: split the work"
+       && contains reply "resp hello");
+    let reply =
+      post_path "xpgem1" "/v1/messages" anthropic_advisor
+    in
+    check "xp advisor tool -> gemini declaration"
+      (contains (xp_capture ()) {|"functionDeclarations"|}
+       && contains (xp_capture ()) {|"name": "advisor"|}
+       && contains (xp_capture ())
+            "consult the advisor model claude-opus-4-8"
+       && contains (xp_capture ()) "Call with no arguments"
+       && contains (xp_capture ()) {|"max_uses"|}
+       && contains (xp_capture ()) {|"caching"|}
+       && not
+            (contains (xp_capture ())
+               {|"type": "advisor_20260301"|})
+       && contains (xp_capture ()) "advise: split the work"
+       && contains reply "gem hello");
+    (* function form re-entry restores the native
+       definition with every configuration field *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","tools":[{"type":"function","function":{"name":"advisor","description":"Advisor tool","parameters":|}
+        ^ advisor_schema
+        ^ {|}}],"messages":[{"role":"user","content":"plan it"},{"role":"assistant","content":null,"tool_calls":[{"id":"call_adv0","type":"function","function":{"name":"advisor","arguments":"{}"}}]},{"role":"tool","tool_call_id":"call_adv0","content":"advise: split the work"}]}|})
+    in
+    check "xp advisor fn -> anthropic native restore"
+      (contains (xp_capture ()) {|"type": "advisor_20260301"|}
+       && contains (xp_capture ()) {|"name": "advisor"|}
+       && contains (xp_capture ())
+            {|"model": "claude-opus-4-8"|}
+       && contains (xp_capture ()) {|"max_uses": 3|}
+       && contains (xp_capture ()) {|"max_tokens": 2048|}
+       && contains (xp_capture ()) {|"caching"|}
+       && contains (xp_capture ()) {|"ttl": "1h"|}
+       && not (contains (xp_capture ()) {|"input_schema"|})
+       && contains (xp_capture ()) "advise: split the work"
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpant1" "/v1/responses"
+        ({|{"model":"m1","tools":[{"type":"function","name":"advisor","description":"Advisor tool","parameters":|}
+        ^ advisor_schema
+        ^ {|}],"input":[{"type":"message","role":"user","content":"plan it"},{"type":"function_call","call_id":"call_adv0","name":"advisor","arguments":"{}"},{"type":"function_call_output","call_id":"call_adv0","output":"advise: split the work"}]}|})
+    in
+    check "xp advisor responses fn -> anthropic native"
+      (contains (xp_capture ()) {|"type": "advisor_20260301"|}
+       && contains (xp_capture ())
+            {|"model": "claude-opus-4-8"|}
+       && contains (xp_capture ()) {|"max_uses": 3|}
+       && contains (xp_capture ()) {|"ttl": "1h"|}
+       && not (contains (xp_capture ()) {|"input_schema"|})
+       && contains (xp_capture ()) "advise: split the work"
+       && contains reply "ant hello");
+    (* tolerated Anthropic definition on a Chat request
+       restores verbatim, generic fields included *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"advisor_20260301","name":"advisor","model":"claude-opus-4-8","max_uses":3,"cache_control":{"type":"ephemeral"},"defer_loading":true}],"messages":[{"role":"user","content":"plan it"}]}|}
+    in
+    check "xp advisor definition verbatim -> anthropic"
+      (contains (xp_capture ()) {|"type": "advisor_20260301"|}
+       && contains (xp_capture ())
+            {|"model": "claude-opus-4-8"|}
+       && contains (xp_capture ()) {|"max_uses": 3|}
+       && contains (xp_capture ()) {|"cache_control"|}
+       && contains (xp_capture ()) {|"defer_loading": true|}
+       && not (contains (xp_capture ()) {|"input_schema"|})
+       && contains reply "ant hello");
+    (* model-only schema restores the minimal definition,
+       no invented caps *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"function","function":{"name":"advisor","description":"Advisor tool","parameters":{"type":"object","properties":{"model":{"type":"string","description":"Fixed advisor model (Anthropic advisor_20260301); definition configuration, not call input","enum":["claude-opus-4-8"]}}}}}],"messages":[{"role":"user","content":"plan it"}]}|}
+    in
+    check "xp advisor model-only fn -> anthropic minimal"
+      (contains (xp_capture ()) {|"type": "advisor_20260301"|}
+       && contains (xp_capture ())
+            {|"model": "claude-opus-4-8"|}
+       && not (contains (xp_capture ()) {|"max_uses"|})
+       && not (contains (xp_capture ()) {|"caching"|})
+       && not (contains (xp_capture ()) {|"input_schema"|})
+       && contains reply "ant hello");
+    (* a custom tool merely named advisor keeps its own
+       description/schema on every wire *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"function","function":{"name":"advisor","description":"custom counsel","parameters":{"type":"object","properties":{"question":{"type":"string"}}}}}],"messages":[{"role":"user","content":"advise me"}]}|}
+    in
+    check "xp custom advisor tool -> anthropic stays custom"
+      (not (contains (xp_capture ()) "advisor_20260301")
+       && contains (xp_capture ()) "custom counsel"
+       && contains (xp_capture ()) {|"input_schema"|}
+       && contains (xp_capture ()) {|"question"|}
+       && contains reply "ant hello");
+    (* near-miss schema (exact configuration plus a call
+       input property) is not the synthesised declaration
+       and stays custom *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"function","function":{"name":"advisor","description":"Advisor tool","parameters":{"type":"object","properties":{"model":{"type":"string","description":"Fixed advisor model (Anthropic advisor_20260301); definition configuration, not call input","enum":["claude-opus-4-8"]},"question":{"type":"string"}}}}}],"messages":[{"role":"user","content":"advise me"}]}|}
+    in
+    check "xp near-miss advisor schema -> custom"
+      (not
+         (contains (xp_capture ())
+            {|"type": "advisor_20260301"|})
+       && contains (xp_capture ()) {|"input_schema"|}
+       && contains reply "ant hello");
+    (* versioned type under a wrong name is not the
+       advisor tool and gets no synthesised declaration *)
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"tools":[{"type":"advisor_20260301","name":"counsel","model":"claude-opus-4-8"}],"messages":[{"role":"user","content":"plan it"}]}|}
+    in
+    check "xp advisor wrong name -> not synthesised"
+      (contains (a2c_capture ()) {|"name": "counsel"|}
+       && not
+            (contains (a2c_capture ())
+               "Call with no arguments")
+       && not
+            (contains (a2c_capture ()) "consult the advisor")
+       && contains reply "hello text");
+    (* a definition without the required model still
+       synthesises (its caps ride the schema) but the
+       resulting declaration cannot restore a valid
+       native definition and stays custom on re-entry *)
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"tools":[{"type":"advisor_20260301","name":"advisor","max_uses":2}],"messages":[{"role":"user","content":"plan it"}]}|}
+    in
+    check "xp advisor missing model -> chat synthesised"
+      (contains (a2c_capture ()) {|"name": "advisor"|}
+       && contains (a2c_capture ()) "Call with no arguments"
+       && contains (a2c_capture ()) {|"max_uses"|}
+       && contains (a2c_capture ()) {|"minimum": 2|}
+       && not (contains (a2c_capture ()) "claude-opus-4-8")
+       && contains reply "hello text");
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"function","function":{"name":"advisor","description":"Advisor tool","parameters":{"type":"object","properties":{"max_uses":{"type":"integer","description":"Maximum advisor calls in a single turn (Anthropic advisor_20260301); definition configuration, not call input","minimum":2,"maximum":2}}}}}],"messages":[{"role":"user","content":"plan it"}]}|}
+    in
+    check "xp advisor no-model schema -> stays custom"
+      (not
+         (contains (xp_capture ())
+            {|"type": "advisor_20260301"|})
+       && contains (xp_capture ()) {|"input_schema"|}
+       && contains reply "ant hello");
+    (* same-protocol Anthropic passthrough is verbatim *)
+    let reply = post_messages "ant1" anthropic_advisor in
+    check "xp advisor anthropic passthrough verbatim"
+      (reply = anthropic_advisor);
+
     (* Anthropic text editor tool: client-side, schema-less
        definitions {type:text_editor_<date>, name:...}. The
        20241022/20250124 versions are named
