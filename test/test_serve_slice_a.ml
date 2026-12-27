@@ -191669,5 +191669,799 @@ None, None ));
         "Error problem=unknown message=Invalid vertex/generate547 stream event status=- code=- body=- cause=-"
       ]))
   ;
+  (* D548 Ai_core thirteenth deep boundary remainder
+     (self-select): D547 suggested Ai_core thirteenth or
+     Provider_openai twelfth; explore measured Ai_core
+     3060 lines with D484+D519+D520+D522+D525+D528+D531+
+     D534+D537+D540+D543+D545 twelve faces and 335 checks
+     still has a full remainder, so Ai_core thirteenth is
+     taken. Pins new spellings/shapes none asserted:
+     token neg-inf/nan-part/cancel sum, visible neg/
+     r-only/equal, tool-result json/default-false/empty/
+     mixed-error and is-value boom/extra/bool/content-
+     number/text-part/file-no-mime/scalar/array/bool,
+     sanitize f6/ed-b0/c1-bf/e0-9f/f4-8f-max/pair-ok/
+     low-alone/nul/nl-ff/emoji and json low/key/nested,
+     Allow str/atom/all/zero/combos, repair trailing/
+     single-quote/low-surrogate/short-unicode/newline,
+     parse-partial binary/extra-brackets/escaped-quote/
+     double-comma/nullx-truex-falsey/dot25/plus/2e+/
+     octal/single/no-comma/missing-colon/huge-exp/tab-
+     pad and allow cross gates, merge null-over-obj/
+     obj-over-arr/null-delete/bool-base/deep-merge/
+     when-base/string-base, cost-matches all-empty/
+     all-mismatch/any-second/not-true/not-string/lt-inf/
+     bool-equals/in-strings/gt-string/gte-under/lte-eq/
+     neq-op, override obj/null-item/empty-when/second-
+     price, factor null/arr-leaf/string-mid/neg-string/
+     missing/obj-leaf, estimate cache-over-input/zero-
+     output/reasoning-over/websearch/multiplier-half/
+     audio-minute/characters/inf-usage, facts flex-fast/
+     ttl-1h/cache-over-ctx, trim multi-slash/all-slash,
+     encode amp-eq-plus/quote-paren/at-colon, valid-url
+     port0/ftp/short-percent/trailing-dash/frag/ipv6-
+     bigport/plus-port/double-dot, query frag-space/
+     bare-question/replace/dup/empty-vals, endpoint
+     trailing-slash/no-slash-path/query-in-path/no-base,
+     normalize same-msg/pe-call/dup-result/system-only/
+     file-mime/ns-none/assistant-mid, fold reasoning-
+     text-same-id/complete-stop/partial-reasoning/tool-
+     ids/end-empty/delta-new-id/ghost-reasoning-end,
+     secret caps-placeholder, auth get-lower/set-lower/
+     remove-missing/empty-bearer/empty-value/env-second/
+     env-none/explicit/custom-error/and-then-same/or-
+     else-second/named/empty-config, media kind jpeg-
+     html-json-ogg-webm-caps, detect gif87/wave/pdf2/
+     jpeg/zip, extension gif-webp-wav-webm-text,
+     filetype tar-gz/noext, data-url gif/text/bad-b64/
+     bare, parse-data-url raw, is-base64 unpadded/
+     padded-long/space/urlsafe, decode-head padded/
+     unpadded/junk, base64 encode empty/short/nul,
+     make relative/gif-bytes, image mp4-url, inline
+     png-bytes/data-url, is-image webp-svg-audio-bmp,
+     source bytes/url-expires/of-json-url, asset bytes,
+     local file-url, expires zero, tool-file data-url,
+     gateway bedrock-vertex-openrouter-deepseek-qwen,
+     resolve object-tail/object-none/absent, select
+     no-explicit/targets-system-messages, cache namespace/
+     manual system-message/mixed-oob/cap0/control-1h/
+     drain-none/places-none/openai-ttl-24h/manual-of,
+     partial empty/extra/nonstring/set-empty/clear,
+     extraction org-model/two-fields/bogus-validate/
+     answer-types/decode-wrong-types/response-usage/
+     empty-answers/error-envelope, compaction summary/
+     encrypted/string-part/empty-replacement/array-
+     response/can-endpoint-none-trigger/unsupported
+     bogus-empty, encoding caps-br-identity-empty/
+     threshold/zstd-headers/empty-gzip/none-encoding/
+     bad-gzip, route base-slash/no-slash-path/terminal/
+     no-finish/empty-stream/generate-three. *)
+  (let module A548 = Ai_core in
+   let module M548 = Ai_core.Media in
+   let module C548 = Ai_core.Cache_policy in
+   let js548 = Json.to_string in
+   let parse548 s548 =
+     match Json.parse s548 with Ok j548 -> j548 | Error _ -> failwith s548
+   in
+   let b548 = string_of_bool in
+   let mjs548 =
+     let rec go548 = function
+       | Message.Null -> "null"
+       | Message.Bool x548 -> string_of_bool x548
+       | Message.Int i548 -> string_of_int i548
+       | Message.Float f548 -> string_of_float f548
+       | Message.String s548 -> "\"" ^ s548 ^ "\""
+       | Message.Array xs548 ->
+           "[" ^ String.concat "," (List.map go548 xs548) ^ "]"
+       | Message.Object fs548 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k548, v548) -> "\"" ^ k548 ^ "\":" ^ go548 v548) fs548)
+           ^ "}"
+     in
+     go548
+   in
+   let fo548 = function None -> "None" | Some f548 -> string_of_float f548 in
+   let hex548 s548 =
+     String.concat ""
+       (List.init (String.length s548)
+          (fun i548 -> Printf.sprintf "%02x" (Char.code s548.[i548])))
+   in
+   let collected548 = ref [] in
+   let p548 _label548 v548 = collected548 := v548 :: !collected548 in
+  (
+  (* token *)
+  p548 "sub neg part" (fo548 (A548.subtract_tokens (Some 2.75) (Some (-1.125))));
+  p548 "sub neg inf" (fo548 (A548.subtract_tokens (Some neg_infinity) (Some 3.)));
+  p548 "sub nan" (fo548 (A548.subtract_tokens (Some 1.) (Some nan)));
+  p548 "sub tiny" (fo548 (A548.subtract_tokens (Some 0.7) (Some 0.2)));
+  p548 "sum frac pair" (fo548 (A548.sum_tokens [Some 0.3; Some 0.6]));
+  p548 "sum big" (fo548 (A548.sum_tokens [Some 1e16; Some 2.]));
+  p548 "sum double none" (fo548 (A548.sum_tokens [None; None]));
+  p548 "sum cancel" (fo548 (A548.sum_tokens [Some 0.5; Some (-0.5)]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p548 "visible neg o" (string_of_float (A548.visible_output_tokens (usage (Some (-9.)) (Some 2.5))));
+  p548 "visible r zero" (string_of_float (A548.visible_output_tokens (usage (Some 12.25) (Some 0.))));
+  p548 "visible r only" (string_of_float (A548.visible_output_tokens (usage None (Some 8.5))));
+  p548 "visible equal2" (string_of_float (A548.visible_output_tokens (usage (Some 6.5) (Some 6.5))));
+  (* tool result *)
+  p548 "trv text type" (js548 (A548.tool_result_value ~result_type:"json" (Json.Number "548")));
+  p548 "trv default type" (js548 (A548.tool_result_value (Json.Bool false)));
+  p548 "trv empty type" (js548 (A548.tool_result_value ~result_type:"" (Json.String "x548")));
+  p548 "trv caps error" (js548 (A548.tool_result_value ~result_type:"Error" (Json.Number "1")));
+  List.iter (fun s -> p548 ("is_trv2 "^s) (b548 (A548.is_tool_result_value (parse548 s))))
+    [{|{"type":"error","value":"boom548"}|}; {|{"type":"json","value":[1],"extra":2}|};
+     {|{"value":true,"type":"error"}|}; {|{"type":"content","value":42}|};
+     {|{"type":"content","value":[{"type":"text","text":"t548"}]}|};
+     {|{"type":"content","value":[{"type":"file","uri":"u548"}]}|};
+     {|"error"|}; {|[1]|}; {|true|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p548 ("san2 "^l) (hex548 (A548.sanitize_surrogates s)))
+    [("f6","\xf6\x88\x98\xa0");("ed b0 trunc","\xed\xb0");("c1 bf","\xc1\xbf");
+     ("e0 9f","\xe0\x9f\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair ok2","\xed\xa0\xbd\xed\xb8\x80");("low alone2","y\xed\xb0\x80z");
+     ("nul","x\x00y");("nl ff","\n\x0c");("emoji","\xf0\x9f\x98\x80")];
+  p548 "sanjson str top" (js548 (A548.sanitize_json (Json.String "\xed\xb0\x80")));
+  p548 "sanjson key surrogate" (js548 (A548.sanitize_json (Json.Object [("\xed\xa0\x80",Json.Number "2")])));
+  p548 "sanjson nested arr" (js548 (A548.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b548",Json.String "\xed\xbf\xbf")]])])));
+  (* allow *)
+  p548 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" A548.Allow.str A548.Allow.atom A548.Allow.all 0 (A548.Allow.str lor A548.Allow.num) (A548.Allow.arr lor A548.Allow.obj) (A548.Allow.infinity lor A548.Allow.neg_infinity) (A548.Allow.all land lnot A548.Allow.str));
+  (* repair *)
+  List.iter (fun s -> p548 ("repair2 "^String.escaped s) (String.escaped (A548.repair_json s)))
+    [{|{"b":[3,4,],}|}; "{'c':'d',}"; {|"\ude00"|}; {|"\u0"|}; "\"g\nh\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js548 (match allow with None -> A548.parse_partial s | Some a -> A548.parse_partial ~allow:a s)
+    with A548.Partial_json m -> "Partial:"^m | A548.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p548 ("pp2 "^String.escaped s) (pp s))
+    ["0b11"; "[3,4]]"; {|{"b":2}}|}; "\"xyz\\\""; "[3,,4]"; "nullx"; "truex"; "falsey";
+     "[.25]"; "+.25"; "2e+"; "0o777"; "'y'"; "[4 5]"; {|{"b" 2}|};
+     "[1e999]"; "\t [ 3 , 4 ] \t"];
+  p548 "pp allow num str2" (pp ~allow:A548.Allow.num "true");
+  p548 "pp allow str num2" (pp ~allow:A548.Allow.str "null");
+  p548 "pp allow arr obj2" (pp ~allow:A548.Allow.arr "\"s548\"");
+  p548 "pp allow obj arr2" (pp ~allow:A548.Allow.obj "9");
+  p548 "pp allow inf neg2" (pp ~allow:A548.Allow.infinity "[Infinity]");
+  p548 "pp allow neginf pos2" (pp ~allow:A548.Allow.neg_infinity "[-Infinity]");
+  p548 "pp allow zero arr2" (pp ~allow:0 "{\"a\":1}");
+  p548 "pp allow atom arr2" (pp ~allow:A548.Allow.atom "{\"a\":1}");
+  (* merge *)
+  p548 "merge patch scalar over obj" (js548 (A548.merge_json (parse548 {|{"a":{"b":1,"c":2}}|}) (parse548 {|{"a":null}|})));
+  p548 "merge arr over arr" (js548 (A548.merge_json (parse548 {|{"a":[1,2]}|}) (parse548 {|{"a":{"x":1}}|})));
+  p548 "merge empty obj patch" (js548 (A548.merge_json (parse548 {|{"a":1,"b":2}|}) (parse548 {|{"b":null}|})));
+  p548 "merge null base" (js548 (A548.merge_json (Json.Bool true) (parse548 {|{"a":1}|})));
+  p548 "merge deep keep sibling" (js548 (A548.merge_json (parse548 {|{"a":{"b":{"d":1},"c":2}}|}) (parse548 {|{"a":{"b":{"e":3}}}|})));
+  p548 "merge when in patch only" (js548 (A548.merge_json (parse548 {|{"when":{"x":1},"a":1}|}) (parse548 {|{"a":2}|})));
+  p548 "merge num base obj patch" (js548 (A548.merge_json (Json.String "base548") (parse548 {|{"a":1}|})));
+  (* cost_matches *)
+  let cm w facts = match A548.cost_matches (parse548 w) facts with None -> "None" | Some v -> b548 v in
+  p548 "cm any empty2" (cm {|{"all":[]}|} []);
+  p548 "cm all both true" (cm {|{"all":[{"x":{"equals":1}},{"y":{"equals":2}}]}|} [("x",A548.Fact_number 1.);("y",A548.Fact_number 3.)]);
+  p548 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1}},{"y":{"equals":2}}]}|} [("y",A548.Fact_number 2.)]);
+  p548 "cm not missing" (cm {|{"not":{"x":{"equals":1}}}|} [("x",A548.Fact_number 1.)]);
+  p548 "cm not scalar" (cm {|{"not":"s548"}|} []);
+  p548 "cm gt inf bound" (cm {|{"x":{"lt":1e999}}|} [("x",A548.Fact_number 9.)]);
+  p548 "cm equals num vs str" (cm {|{"x":{"equals":true}}|} [("x",A548.Fact_bool true)]);
+  p548 "cm in nums" (cm {|{"x":{"in":["a","b"]}}|} [("x",A548.Fact_string "b")]);
+  p548 "cm lt str bound" (cm {|{"x":{"gt":"5"}}|} [("x",A548.Fact_number 9.)]);
+  p548 "cm gte eq bound" (cm {|{"x":{"gte":5}}|} [("x",A548.Fact_number 4.999999)]);
+  p548 "cm lte over" (cm {|{"x":{"lte":5}}|} [("x",A548.Fact_number 5.)]);
+  p548 "cm unknown key cond" (cm {|{"x":{"neq":1}}|} [("x",A548.Fact_number 2.)]);
+  (* override/factor *)
+  p548 "override overrides null" (js548 (A548.cost_override (parse548 {|{"price":2,"overrides":{}}|}) []));
+  p548 "override string item" (js548 (A548.cost_override (parse548 {|{"price":2,"overrides":[null]}|}) []));
+  p548 "override no when match" (js548 (A548.cost_override (parse548 {|{"price":2,"overrides":[{"when":{},"price":8}]}|}) []));
+  p548 "override when missing fact" (js548 (A548.cost_override (parse548 {|{"price":2,"overrides":[{"when":{"x":{"equals":1}},"price":8},{"price":9}]}|}) []));
+  let cf f path = string_of_float (A548.cost_factor_at (parse548 f) path) in
+  p548 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p548 "cf deep num" (cf {|{"a":{"b":[0,1.5]}}|} ["a";"b"]);
+  p548 "cf scalar mid path" (cf {|{"a":"s"}|} ["a";"b"]);
+  p548 "cf numeric string" (cf {|{"a":"-2.5"}|} ["a"]);
+  p548 "cf empty path obj" (cf {|{"a":2}|} ["missing548"]);
+  p548 "cf arr leaf" (cf {|{"a":{"b":3}}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A548.estimate_cost (parse548 cost) u facts) in
+  let u = A548.empty_cost_usage in
+  p548 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":250000}}}}|}
+    {u with input_tokens=Some 20.; cache_read_input_tokens=Some 25.} []);
+  p548 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p548 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 5.; reasoning_tokens=Some 9.} []);
+  p548 "est websearch zero" (est {|{"webSearch":{"price":1000}}|} {u with web_searches=Some 3.} []);
+  p548 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":0.5},{"factor":3}]}|}
+    {u with input_tokens=Some 10.} [("x",A548.Fact_number 1.)]);
+  p548 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"minute","price":60}}}|} {u with media=[("audio","input",[("minutes",2.)])]} []);
+  p548 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1500.; input_tokens=Some 7.} []);
+  p548 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A548.Fact_string s->s|A548.Fact_number n->string_of_float n|A548.Fact_bool x->b548 x))
+    (A548.cost_facts ~usage:usg ~body:(parse548 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p548 "facts tier string" (facts {|{"service_tier":"flex","speed":"fast"}|} Turn.empty_usage None);
+  p548 "facts ttl 1h val" (facts {|{}|} Turn.empty_usage (Some "1h"));
+  p548 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 50.; cacheReadInputTokens=Some 60.} None);
+  p548 "trim no slash" (String.escaped (A548.trim_base_url "http://h/api///"));
+  p548 "trim empty" (String.escaped (A548.trim_base_url "///"));
+  p548 "encode reserved" (A548.encode_uri_component "a&b=c+d");
+  p548 "encode tilde bang" (A548.encode_uri_component "'()*-._");
+  p548 "encode space pct" (A548.encode_uri_component "x@y:z");
+  List.iter (fun s -> p548 ("valid2 "^s) (b548 (A548.valid_url s)))
+    ["http://h:0"; "ftp://h/x"; "http://h/%2"; "http://h-";
+     "https://h/p#"; "http://[::1]:99999"; "http://h:+80"; "http://h..x/"];
+  p548 "query append second" (A548.apply_query "http://h/p?x=1#frag" [("y",["2 3"])]);
+  p548 "query empty val" (A548.apply_query "http://h/p?" [("a",["v548"])]);
+  p548 "query dup keys list" (A548.apply_query "http://h/p?a=0" [("a",["1"]);("b",["2"])]);
+  p548 "query multi vals2" (A548.apply_query "http://h/p" [("a",[]);("b",["2"])]);
+  p548 "render slash path" (match A548.endpoint_render ~base_url:"http://h/api/" ~path:"v1" () with Ok s->s|Error e->e);
+  p548 "render query list" (match A548.endpoint_render ~base_url:"http://h" ~path:"/v1?x=1" ~query:[("a",["1"])] () with Ok s->s|Error e->e);
+  p548 "render no base path" (match A548.endpoint_render ~path:"v1" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A548.history_message = { role; content } in
+  let call id name ns pe = A548.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A548.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A548.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A548.History_text t -> "text:"^t | A548.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A548.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js548 r.result | A548.History_file j -> "file:"^js548 j) m.content)^"]") msgs) in
+  let txt v = parse548 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p548 "norm call result same msg" (show (A548.normalize_tool_history [msg "assistant" [call "c548" "f548" None false];
+    msg "tool" [res "c548" "f548" None false (txt "ok548")]; msg "user" [A548.History_text "next548"]]));
+  p548 "norm pe call only" (show (A548.normalize_tool_history [msg "tool" [call "9" "h" None true]]));
+  p548 "norm dup result" (show (A548.normalize_tool_history [msg "assistant" [call "1" "f" None false; call "2" "g" None false];
+    msg "tool" [res "1" "f" None false (txt "a"); res "1" "f" None false (txt "dup548")]]));
+  p548 "norm system only" (show (A548.normalize_tool_history [msg "system" [A548.History_text "sys548"]]));
+  p548 "norm file part" (show (A548.normalize_tool_history [msg "user" [A548.History_file (parse548 {|{"uri":"u548","mime":"image/png"}|})]]));
+  p548 "norm ns mismatch" (show (A548.normalize_tool_history [msg "assistant" [call "1" "f" (Some "a") false];
+    msg "tool" [res "1" "f" None false (txt "x")]]));
+  p548 "norm assistant mid" (show (A548.normalize_tool_history [msg "assistant" [call "1" "f" None false];
+    msg "assistant" [A548.History_text "mid548"]; msg "tool" [res "1" "f" None false (txt "x")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A548.Fold_text t -> "T:"^t.text | A548.Fold_reasoning r -> "R:"^r.text
+    | A548.Fold_tool_call c -> "C:"^c.id^":"^c.name | A548.Fold_tool_result r -> "Res:"^r.id
+    | A548.Fold_compaction c -> "Comp:"^c.provider) (A548.fold_content st)) in
+  let fold evs = let st = A548.fold_empty () in List.iter (fun e -> ignore (A548.fold_reduce st e)) evs; st in
+  p548 "fold reasoning text same id" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Text_delta{id="1";text="a";native=None}; Turn.Reasoning_delta{id="1";text="s";native=None}]));
+  p548 "fold complete stop" (match A548.fold_complete (fold [Turn.Text_delta{id="1";text="hi548";native=None};
+    Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=Some "stop"};usage=None;native=None}]) with Some _ -> "some" | None -> "none");
+  p548 "fold partial reasoning" (match A548.partial_of_fold (fold [Turn.Reasoning_delta{id="1";text="part548";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p548 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t548a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t548b";name="g";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A548.fold_tool_call) -> c.id) (A548.fold_tool_calls st)));
+  p548 "fold end text replace" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "";native=None}]));
+  p548 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin548";native=None}; Turn.Text_delta{id="2";text="b";native=None}]));
+  p548 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="9";text=Some "ghost548";native=None}]));
+  (* secret/auth *)
+  let module Au548 = A548.Auth in
+  p548 "secret placeholder2" (b548 (A548.Secret.is_placeholder (A548.Secret.make "PLACEHOLDER")) ^ b548 (A548.Secret.is_placeholder (A548.Secret.make "sk-548"))
+    ^ A548.Secret.to_string (A548.Secret.make "sk-real") ^ js548 (A548.Secret.to_json (A548.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au548.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p548 "auth get header exact" (match Au548.get_header [("X-A","1");("x-a","2")] "x-a" with Some v -> v | None -> "none");
+  p548 "auth set replace dup" (hdrs (Au548.set_header [("X-A","1");("x-a","2")] "x-a" "9"));
+  p548 "auth remove exact" (hdrs (Au548.remove_header [("X-A","1");("X-B","2")] "X-C"));
+  p548 "auth bearer value" (apply (Au548.bearer "") []);
+  p548 "auth header empty name" (apply (Au548.header "x-548" "") []);
+  p548 "auth api_key env first" (apply (Au548.from_authentication ~env:(fun n -> if n="K1" then None else Some "v2") (Au548.api_key ["K1";"K2"]) None) []);
+  p548 "auth api_key env none" (apply (Au548.from_authentication ~env:(fun _ -> None) (Au548.api_key ["K548"]) None) []);
+  p548 "auth api_key explicit none" (apply (Au548.from_authentication ~env:(fun _ -> Some "env") (Au548.api_key ["K"]) (Some (Some "explicit548"))) []);
+  p548 "auth custom error" (apply (Au548.custom (fun _ -> Error (Au548.missing "custom548"))) [("a","b")]);
+  p548 "auth and_then both ok" (apply (Au548.and_then (Au548.header "a" "1") (Au548.header "a" "2")) []);
+  p548 "auth or_else second" (apply (Au548.or_else (Au548.custom (fun _ -> Error (Au548.missing "first548"))) (Au548.header "b" "2")) []);
+  p548 "auth to_ai_error named" (let (t,m) = Au548.to_ai_error (Au548.missing "src-548") in t^":"^m);
+  p548 "auth config env set" (apply (Au548.credential_bearer (Au548.config ~env:(fun _ -> Some "") "K548")) []);
+  (* media *)
+  p548 "kind forms4" (String.concat "," (List.map M548.kind_of ["image/jpeg";"text/html";"application/json";"audio/ogg";"video/webm";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p548 ("detect2 "^l) (match M548.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf2","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff\xe0");("zip sig","PK\x03\x04")];
+  List.iter (fun s -> p548 ("ext2 "^s) (match M548.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/gif";"image/webp";"audio/wav";"video/webm";"text/plain"];
+  p548 "filetype upper ext" (match M548.file_media_type "junk" "archive.tar.gz" with Some t -> t | None -> "none");
+  p548 "filetype dotfile" (match M548.file_media_type "junk" "noext548" with Some t -> t | None -> "none");
+  let asset a = a.M548.media_type ^ "|" ^ (match a.M548.source with M548.Bytes r -> "bytes:"^hex548 r.data | M548.Base64 r -> "b64:"^r.data | M548.Url r -> "url:"^r.url | M548.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M548.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p548 ("dataurl4 "^s) (tryasset (fun () -> M548.from_data_url s)))
+    ["data:image/gif;base64,R0lGODlh"; "data:text/plain;base64,aGk1NDg=";
+     "data:image/png;base64,!!!"; "data:,raw548"];
+  p548 "parse data url b64" (match M548.parse_data_url "data:image/png,raw548" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p548 ("isb64d "^String.escaped s) (b548 (M548.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QUJD RA=="; "-_8="];
+  List.iter (fun s -> p548 ("decodeheadd "^String.escaped s) (hex548 (M548.base64_decode_head s)))
+    ["QUJDRA=="; "QQ"; "QUE"; "!!!!"];
+  p548 "b64 encode3" (String.concat "," (List.map M548.base64_encode [""; "a"; "ab"; "abc"; "\x00\x01"]));
+  p548 "make string url" (tryasset (fun () -> M548.make (M548.String_input "relative548.png")));
+  p548 "make bytes png" (tryasset (fun () -> M548.make (M548.Bytes_input "GIF89a548")));
+  p548 "image data url" (tryasset (fun () -> M548.image (M548.String_input "https://h/x.mp4")));
+  p548 "inline bytes2" (match M548.inline (M548.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p548 "inline url" (match M548.inline (M548.url ~media_type:"image/png" "data:image/png;base64,QQ==") with Some _ -> "some" | None -> "none");
+  p548 "is_image forms2" (String.concat "," (List.map (fun mt -> b548 (M548.is_image_asset (M548.url ~media_type:mt "http://h")))
+    ["image/webp";"image/svg+xml";"audio/mpeg";"image/bmp"]));
+  p548 "source b64 json" (js548 (M548.source_to_json (M548.Bytes {data="hi548";media_type="text/plain"})));
+  p548 "source ref json" (js548 (M548.source_to_json (M548.Url {url="https://h/y548.png";media_type=Some "image/png";expires_at=Some 1.5})));
+  p548 "source of json ref" (match M548.source_of_json (parse548 {|{"type":"url","url":"https://h/z548.png"}|}) with Some s -> js548 (M548.source_to_json s) | None -> "none");
+  p548 "asset json plain" (js548 (M548.asset_to_json (M548.bytes ~media_type:"text/plain" "hi548")));
+  p548 "local https ok" (match M548.local_file_rejection (M548.url "file:///tmp/x548.png") with Some m -> m | None -> "none");
+  p548 "expires set" (fo548 (M548.expires_at (M548.url ~expires_at:0. "https://h/x")));
+  p548 "from tool file https" (asset (M548.from_tool_file ~uri:"data:image/png;base64,QQ==" ~mime:""));
+  (* cache *)
+  let expl e = match e with C548.No_explicit -> "none" | C548.Explicit_all -> "all" | C548.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p548 ("gateway4 "^s) (expl (C548.gateway_cache s)))
+    ["bedrock/claude-548"; "vertex/gemini-548"; "openrouter/x548"; "deepseek/chat"; "qwen/max"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C548.r_tools r.C548.r_system
+    (match r.C548.r_messages with None -> "none" | Some C548.Latest_user_message -> "user" | Some C548.Latest_assistant -> "asst" | Some (C548.Tail n) -> "tail"^string_of_int n) in
+  p548 "resolve object tail" (resolved (C548.resolve (Some (C548.Object {tools=Some false;system=None;messages=Some (Some (C548.Tail 3));ttl=Some "5m"}))));
+  p548 "resolve object none-msg" (resolved (C548.resolve (Some (C548.Object {tools=None;system=Some false;messages=Some None;ttl=None}))));
+  p548 "resolve absent" (resolved (C548.resolve None));
+  p548 "select no-explicit auto" (resolved (C548.select_policy C548.No_explicit (Some C548.Auto)));
+  p548 "select targets auto2" (resolved (C548.select_policy (C548.Explicit_targets {targets=["system";"messages"];max_breakpoints=Some 0}) (Some C548.Auto)));
+  let part kind cache : C548.part = { kind; cache } in
+  let hint ttl : C548.hint = { ttl } in
+  let req tools system messages cache explicit : C548.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p548:C548.part) = p548.kind^(match p548.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C548.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C548.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C548.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C548.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C548.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C548.messages)^"]" in
+  let msgc role kinds : C548.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p548 "cache auto tools sys" (showreq (C548.apply (req [C548.Namespace{name="ns548";tools=[C548.Tool{name="a";cache=None}]};C548.Tool{name="b";cache=None}]
+    [part "text" None; part "text" None] [msgc "user" ["text"]; msgc "user" ["text";"image"]] (Some C548.Auto) C548.Explicit_all)));
+  p548 "cache manual tool hint2" (showreq (C548.with_manual (req [] [part "text" None] [msgc "user" ["text"]] None C548.Explicit_all)
+    {C548.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,0),hint None)]}));
+  p548 "cache manual mixed oob" (showreq (C548.with_manual (req [] [] [] None C548.Explicit_all)
+    {C548.tool_hints=[(-1,hint None)];system_hints=[(0,hint None)];message_hints=[((0,5),hint None)]}));
+  p548 "breakpoints cap0" (let bp = C548.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C548.max_breakpoints);
+  p548 "cache control hint5m" (let bp = C548.new_breakpoints () in
+    match C548.cache_control bp (Some (hint (Some "1h"))) with Some j -> mjs548 j | None -> "none");
+  p548 "cache control drain" (let bp = C548.new_breakpoints ~cap:2 () in
+    let first = C548.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C548.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p548 "places none policy" (b548 (C548.places_markers (req [] [] [] (Some C548.None_policy) C548.Explicit_all)));
+  p548 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs548 v) (C548.openai_ttl_fields C548.No_explicit (Some (C548.Object {tools=None;system=None;messages=None;ttl=Some "24h"})))));
+  p548 "manual of applied2" (let r = C548.apply (req [] [part "text" None] [msgc "assistant" ["text"]] (Some C548.Auto) C548.Explicit_all) in
+    let m = C548.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p548 "partial to json2" (js548 (A548.partial_to_json {A548.text=""}));
+  p548 "partial of json text" (match A548.partial_of_json (parse548 {|{"text":"hi548","extra":1}|}) with Some x -> x.text | None -> "none");
+  p548 "partial of json scalar" (match A548.partial_of_json (parse548 {|{"text":5}|}) with Some x -> x.text | None -> "none");
+  p548 "with partial set" (let e = {A548.reason_tag="Y548";message="m548";partial=Some {A548.text="old548"}} in
+    match (A548.with_partial e (Some {A548.text=""})).partial with Some x -> x.text | None -> "none");
+  p548 "with partial keep" (let e = {A548.reason_tag="Y548";message="m548";partial=None} in
+    match (A548.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E548 = A548.Extraction in
+  p548 "ext consts2" (E548.route_name ^ "|" ^ E548.provider ^ "|" ^ string_of_int (List.length E548.answer_types));
+  p548 "ext endpoint plain" (E548.endpoint_path "org/model-548" ^ "|" ^ E548.endpoint_path "");
+  p548 "ext body plain" (js548 (E548.body ~model_id:"m548" ~input:"input548" ~fields:[("h", parse548 {|{"type":"number"}|});("i", parse548 {|{"type":"boolean"}|})] ()));
+  p548 "ext validate bogus" (match E548.validate_fields [("f", parse548 {|{"type":"bogus548"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p548 "ext is answer3" (String.concat "," (List.map (fun t -> b548 (E548.is_answer_type t)) ["boolean";"estimate";"forecast";"bogus548"]));
+  let dec t s = match E548.decode_answer t (parse548 s) with Ok j -> js548 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p548 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":5}|}); ("number",{|{"value":"2.5"}|});
+     ("date",{|{"value":"not-a-date548"}|}); ("list",{|{"value":"x"}|});
+     ("estimate",{|{"value":{"mean":1}}|}); ("boolean",{|{"value":"yes"}|})];
+  let resp fields env = match E548.decode_response ~fields (parse548 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js548 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo548 u.inputTokens^"/"^fo548 u.outputTokens^"/"^fo548 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p548 "ext resp two fields" (resp [("f",parse548 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"a548"}},"usage":{"inputTokens":10,"outputTokens":2}}}|});
+  p548 "ext resp extra answer" (resp [("f",parse548 {|{"type":"text"}|})]
+    {|{"result":{"answers":{}}}|});
+  p548 "ext resp empty env" (resp [("f",parse548 {|{"type":"text"}|})] {|{"error":{"message":"e548"}}|});
+  (* compaction *)
+  let module Cp548 = A548.Compaction in
+  p548 "comp part full" (match Cp548.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q548");("summary",Message.String "sum548")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p548 "comp part summary only2" (match Cp548.part_of_json (Message.Object [("provider",Message.String "p548");("encrypted",Message.String "enc548")]) with
+    Some c -> c.provider | None -> "none");
+  p548 "comp part null" (match Cp548.part_of_json (Message.String "compaction") with
+    Some _ -> "some" | None -> "none");
+  p548 "comp resp with usage" (match Cp548.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Object [("outputTokens",Message.Int 4)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b548 (u <> None) | None -> "none");
+  p548 "comp resp scalar" (match Cp548.response_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p548 "comp can forms2" (String.concat "," (List.map (fun m -> b548 (Cp548.can_compact ?mechanism:m Cp548.no_compact_api))
+    [Some "endpoint"; None; Some "TRIGGER"]));
+  p548 "comp unsupported trigger2" (match Cp548.unsupported_compaction ~provider:"p548" ~route:"r548" ~mechanism:"bogus548" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p548 "comp unsupported endpoint2" (match Cp548.unsupported_compaction ~provider:"p548" ~route:"r548" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re548 = A548.Request_encoding in
+  p548 "enc of valid2" (String.concat "," (List.map (fun s -> match Re548.of_string s with Some e -> Re548.to_string e | None -> "none")
+    ["GZIP";"br";"identity";""]));
+  p548 "enc threshold2" (string_of_int Re548.fast_gzip_threshold);
+  p548 "enc headers gzip" (let (hs, body) = Re548.headers ~encoding:Re548.Zstd "hello548" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p548 "enc compress small" (match Re548.compress "" (Some Re548.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p548 "enc compress none enc" (match Re548.compress "abc548" (Some Re548.None_encoding) with Some _ -> "some" | None -> "none");
+  p548 "enc decompress plain" (match Re548.decompress Re548.Gzip "not-gzip548" with Some s -> s | None -> "none");
+  (* route *)
+  let module R548 = A548.Route_adapter in
+  let proto : (Json.t, string, int) R548.protocol = { id="p548";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R548.http ~name:"n548" ~kind:"k548" ~protocol:proto ~path:"v548" in
+  let model = { R548.id="m548"; provider="prov548"; api } in
+  let reqh = R548.request ~model:{model with api=R548.with_base_url api "http://h/base548/"} ~prompt:"yo548" in
+  p548 "route compile slash" (match R548.compile reqh with Ok pr -> pr.url ^ " " ^ js548 pr.body | Error e -> e.message);
+  p548 "route terminal ok" (match R548.require_terminal ~route:"r548"
+      [Turn.Text_delta{id="1";text="hi548";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p548 "route terminal no finish" (match R548.require_terminal ~route:"r548" [Turn.Text_delta{id="1";text="only548";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p548 "route stream empty" (match R548.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p548 "route generate finish2" (match R548.generate ~send:(fun ~url:_ ~body:_ -> "a548\nb548\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all548 = List.rev !collected548 in
+   let slice548 a548 b548 =
+     List.filteri (fun i548 _ -> i548 >= a548 && i548 < b548) all548
+   in
+   check "D548 1 sub neg part"
+     (slice548 0 8 =
+      [
+        "3.875";
+        "0.";
+        "nan";
+        "0.5";
+        "0.9";
+        "1e+16";
+        "None";
+        "0." ]);
+   check "D548 2 visible neg o"
+     (slice548 8 16 =
+      [
+        "0.";
+        "12.25";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":548}";
+        "{\"type\":\"json\",\"value\":false}";
+        "{\"type\":\"\",\"value\":\"x548\"}";
+        "{\"type\":\"Error\",\"value\":1}" ]);
+   check "D548 3 is_trv2 {\"type\":\"error\",\"value\":\"boom548\"}"
+     (slice548 16 24 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false" ]);
+   check "D548 4 is_trv2 true"
+     (slice548 24 32 =
+      [
+        "false";
+        "f68898a0";
+        "edb0";
+        "c1bf";
+        "e09f80";
+        "f48fbfbf";
+        "f09f9880";
+        "79efbfbd7a" ]);
+   check "D548 5 san2 nul"
+     (slice548 32 40 =
+      [
+        "780079";
+        "0a0c";
+        "f09f9880";
+        "\"\xef\xbf\xbd\"";
+        "{\"\xef\xbf\xbd\":2}";
+        "{\"a\":[{\"b548\":\"\xef\xbf\xbd\"}]}";
+        "1 499 511 0 3 12 384 510";
+        "{\\\"b\\\":[3,4,],}" ]);
+   check "D548 6 repair2 {'c':'d',}"
+     (slice548 40 48 =
+      [
+        "{'c':'d',}";
+        "\\\"\\\\ude00\\\"";
+        "\\\"\\\\u0\\\"";
+        "\\\"g\\\\u000ah\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[3,4]";
+        "{\"b\":2}" ]);
+   check "D548 7 pp2 \\\"xyz\\\\\\\""
+     (slice548 48 56 =
+      [
+        "\"xyz\\\"\"";
+        "[3]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "2" ]);
+   check "D548 8 pp2 0o777"
+     (slice548 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "{}";
+        "[1e999]";
+        "[3,4]";
+        "true";
+        "null" ]);
+   check "D548 9 pp allow arr obj2"
+     (slice548 64 72 =
+      [
+        "\"s548\"";
+        "9";
+        "[Infinity]";
+        "[-Infinity]";
+        "{\"a\":1}";
+        "{\"a\":1}";
+        "{\"a\":null}";
+        "{\"a\":{\"x\":1}}" ]);
+   check "D548 10 merge empty obj patch"
+     (slice548 72 80 =
+      [
+        "{\"a\":1,\"b\":null}";
+        "{\"a\":1}";
+        "{\"a\":{\"b\":{\"d\":1,\"e\":3},\"c\":2}}";
+        "{\"when\":{\"x\":1},\"a\":2}";
+        "{\"a\":1}";
+        "true";
+        "false";
+        "None" ]);
+   check "D548 11 cm not missing"
+     (slice548 80 88 =
+      [
+        "false";
+        "false";
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "true" ]);
+   check "D548 12 cm unknown key cond"
+     (slice548 88 96 =
+      [
+        "false";
+        "{\"price\":2,\"overrides\":{}}";
+        "{\"price\":2,\"overrides\":[null]}";
+        "{\"price\":8,\"overrides\":[{\"when\":{},\"price\":8}],\"when\":{}}";
+        "{\"price\":2,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":8},{\"price\":9}]}";
+        "1.";
+        "1.";
+        "1." ]);
+   check "D548 13 cf numeric string"
+     (slice548 96 104 =
+      [
+        "1.";
+        "1.";
+        "3.";
+        "6.25";
+        "0.";
+        "9.";
+        "3.";
+        "5." ]);
+   check "D548 14 est audio seconds unit"
+     (slice548 104 112 =
+      [
+        "0.";
+        "1.5";
+        "inf";
+        "serviceTier=flex,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=50.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h/api";
+        "" ]);
+   check "D548 15 encode reserved"
+     (slice548 112 120 =
+      [
+        "a%26b%3Dc%2Bd";
+        "'()*-._";
+        "x%40y%3Az";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ]);
+   check "D548 16 valid2 http://[::1]:99999"
+     (slice548 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=1#frag&y=2%203";
+        "http://h/p?a=v548";
+        "http://h/p?a=1&b=2";
+        "http://h/p?b=2";
+        "http://h/apiv1" ]);
+   check "D548 17 render query list"
+     (slice548 128 136 =
+      [
+        "http://h/v1?x=1&a=1";
+        "InvalidRequest: Invalid request URL: v1";
+        "assistant:[call:c548/f548] | tool:[res:c548/f548={\"type\":\"text\",\"value\":\"ok548\"}] | user:[text:next548]";
+        "tool:[call:9/h]";
+        "assistant:[call:1/f,call:2/g] | tool:[res:1/f={\"type\":\"text\",\"value\":\"a\"},res:1/f={\"type\":\"text\",\"value\":\"dup548\"}] | tool:[res:2/g={\"type\":\"error\",\"value\":\"Tool result missing\"}]";
+        "system:[text:sys548]";
+        "user:[file:{\"uri\":\"u548\",\"mime\":\"image/png\"}]";
+        "assistant:[call:1/f] | tool:[res:1/f={\"type\":\"text\",\"value\":\"x\"}]" ]);
+   check "D548 18 norm assistant mid"
+     (slice548 136 144 =
+      [
+        "assistant:[call:1/f] | tool:[res:1/f={\"type\":\"error\",\"value\":\"Tool result missing\"}] | assistant:[text:mid548] | tool:[res:1/f={\"type\":\"text\",\"value\":\"x\"}]";
+        "R:rs,T:a";
+        "some";
+        "None";
+        "t548a,t548b";
+        "T:";
+        "T:fin548,T:b";
+        "R:r,R:ghost548" ]);
+   check "D548 19 secret placeholder2"
+     (slice548 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1";
+        "x-a=9";
+        "X-A=1,X-B=2";
+        "Err value:Missing auth credential: value";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v2";
+        "Err K548:K548 is not set" ]);
+   check "D548 20 auth api_key explicit none"
+     (slice548 152 160 =
+      [
+        "Ok authorization=Bearer explicit548";
+        "Err custom548:Missing auth credential: custom548";
+        "Ok a=2";
+        "Ok b=2";
+        "Authentication:Missing auth credential: src-548";
+        "Err K548:K548 is not set";
+        "image,document,other,audio,video,image";
+        "image/gif" ]);
+   check "D548 21 detect2 riff wave"
+     (slice548 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "gif";
+        "webp";
+        "wav";
+        "webm" ]);
+   check "D548 22 ext2 text/plain"
+     (slice548 168 176 =
+      [
+        "txt";
+        "none";
+        "none";
+        "image/gif|b64:R0lGODlh";
+        "text/plain|b64:aGk1NDg=";
+        "image/png|b64:!!!";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "none" ]);
+   check "D548 23 isb64d QQ"
+     (slice548 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41424344";
+        "41";
+        "4141" ]);
+   check "D548 24 decodeheadd !!!!"
+     (slice548 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,YWJj,AAE=";
+        "Invalid:Media strings must be base64, a data URL or an http(s) URL; read files with ai.file";
+        "image/gif|bytes:474946383961353438";
+        "application/octet-stream|url:https://h/x.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,true,false,true" ]);
+   check "D548 25 source b64 json"
+     (slice548 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"aGk1NDg=\",\"mediaType\":\"text/plain\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y548.png\",\"mediaType\":\"image/png\",\"expiresAt\":1.5}";
+        "{\"type\":\"url\",\"url\":\"https://h/z548.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"aGk1NDg=\",\"mediaType\":\"text/plain\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "0.";
+        "|b64:QQ==";
+        "none" ]);
+   check "D548 26 gateway4 vertex/gemini-548"
+     (slice548 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "system+messages";
+        "false true tail3";
+        "true false none";
+        "true true tail1";
+        "false false none" ]);
+   check "D548 27 select targets auto2"
+     (slice548 208 216 =
+      [
+        "false true tail1";
+        "tools[ns548(1),b*] sys[text*,text*] msgs[user:text,user:text*+image]";
+        "tools[] sys[text*] msgs[user:text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"1h\"}";
+        "none/none";
+        "false" ]);
+   check "D548 28 openai ttl 24h"
+     (slice548 216 224 =
+      [
+        "prompt_cache_retention=\"24h\"";
+        "0 1 1";
+        "{\"text\":\"\"}";
+        "hi548";
+        "none";
+        "";
+        "none";
+        "Cloudflare Run|cloudflare-workers-ai|9" ]);
+   check "D548 29 ext endpoint plain"
+     (slice548 224 232 =
+      [
+        "/org/model-548|/";
+        "{\"model\":\"m548\",\"state\":\"input548\",\"fields\":{\"h\":{\"type\":\"number\"},\"i\":{\"type\":\"boolean\"}}}";
+        "ok";
+        "false,true,true,false";
+        "Error";
+        "Error";
+        "{\"value\":\"not-a-date548\"}";
+        "Error" ]);
+   check "D548 30 ext dec3 estimate {\"value\":{\"mean\":1}}"
+     (slice548 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"a548\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "none";
+        "p548";
+        "none" ]);
+   check "D548 31 comp resp with usage"
+     (slice548 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: bogus548";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "2097152";
+        "content-type=application/json,content-encoding=zstd|21" ]);
+   check "D548 32 enc compress small"
+     (slice548 248 256 =
+      [
+        "20";
+        "none";
+        "none";
+        "http://h/base548/v548 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
