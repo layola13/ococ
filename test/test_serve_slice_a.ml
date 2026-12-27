@@ -187611,6 +187611,802 @@ None, None ));
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap\"}]}";
         "{\"model\":\"m542\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}"
  ]))
+  (* D543 Ai_core eleventh deep boundary remainder
+     (self-select): D542 suggested Ai_core eleventh or
+     Provider_gemini eleventh; explore measured Ai_core
+     3060 lines with D484+D519+D520+D522+D525+D528+D531+
+     D534+D537+D540 ten faces and 271 checks still has a
+     full remainder, so Ai_core eleventh is taken. Pins
+     new spellings/shapes none asserted: token frac
+     subtract and mixed/negative sums and visible
+     reasoning-over/negative, tool-result caps-mixed
+     type and is_tool_result_value scalar-value/missing-
+     uri/dup-value/non-string-type/empty-obj/number,
+     sanitize f6/ed-bf/c1/e0-9f/trunc/musical/pair-low/
+     ctl/space/mixed-utf8 and json dup keys, Allow
+     combos, repair trailing-comma/single-quote/lower-
+     surrogate/short-unicode/newline/array-comma,
+     parse_partial 002/unclosed/missing-value/unclosed-
+     string/missing-comma/nulx/truex/falsey/plus2/neg-
+     dot5/trailing-dot/binary/single-quote/array-comma/
+     missing-value-obj/huge-exp/padded-obj and allow
+     gates crossed, merge when-keep/scalar-to-obj/array
+     patch/array base/null-over/scalar-over/string-base,
+     cost_matches all-empty/any-mixed/all-missing/not-
+     obj/not-missing/nan-gt/bool-equals/string-in/string-
+     gt/gte-lt/lte/gt-equals, override nonarray/scalar-
+     item/double-match/no-price and factor null/deep/
+     scalar-path/bad-string/obj-first-key, estimate
+     cache-write/zero-price/neg-output-reasoning/neg-
+     websearch/multiplier-miss-no-when/audio-minute/
+     character/inf-input, cost_facts numeric-tier/ttl-
+     1h/context-cache-write, trim inner-slashes/all-
+     slashes, encode plus-eq-amp/utf8/empty, valid_url
+     port0/ftp/short-percent/trailing-dash/frag/ipv6/
+     double-port/protocol-relative, apply_query existing/
+     empty-vals/replace/encoded-key-val, endpoint
+     no-slash-path/empty-base/empty-path, normalize
+     result-before-call/dup-call/empty-user/developer-
+     tool-text/orphan-result/partial-results, fold
+     reasoning-text-interleave/finish-complete/reasoning-
+     partial/tool-input-only/reasoning-end-unknown/dup-
+     text-start/tool-call-text, secret spaced-placeholder/
+     empty, auth missing-get/new-set/remove-absent/empty-
+     bearer/header-spaces/env-empty-first/no-env-names/
+     explicit-key/custom-error/and-then-second/or-else-
+     second/empty-source/config-unset, media kind
+     video-audio-json-empty-bare-html, detect gif87/
+     riff-wave/pdf2/mp3-frame/empty, extension gif/webp/
+     wav/webm/charset, filetype tar-gz/noext, data-url
+     gif/text/bad-b64/empty-b64, parse-data-url no-mime,
+     is_base64 unpadded/space/mid-pad, decode-head
+     unpadded/bad/empty, base64 encode lengths/nul,
+     make gif-bytes/data-url-string, image mp4-url,
+     inline base64-text/ref, is_image webp/caps/svg/pdf,
+     source bytes/url-expires/of-json-url, asset info,
+     local file-uri, expires some, tool-file file-uri,
+     gateway bare names, resolve object policies, select
+     no-explicit/targets-system, cache namespace/
+     compaction-effort/manual-system-message/negative-
+     hint/cap0/control-none/control-cap0/places-none/
+     openai-ttl-1h/manual-empty, partial empty/nonstring/
+     dup-text/replace/clear-none, extraction slash-model/
+     reference-date/empty-fields/caps-types/null-answers/
+     usage/missing/error-envelope, compaction summary-
+     only/nonstring-encrypted/scalar/empty-replacement/
+     array-response/no-compact/endpoint-mechanism/bogus-
+     mechanism, encoding caps-br-identity/threshold/
+     headers-none/compress-empty-gzip/zstd/decompress-
+     gzip-junk, route no-slash-path/terminal-late-text/
+     raw-terminal/empty-stream/no-finish-generate.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256 values).
+     Residuals pinned as-is for muse ruling: see
+     report.md. *)
+  (let module A543 = Ai_core in
+   let module M543 = Ai_core.Media in
+   let module C543 = Ai_core.Cache_policy in
+   let js543 = Json.to_string in
+   let parse543 s543 =
+     match Json.parse s543 with Ok j543 -> j543 | Error _ -> failwith s543
+   in
+   let b543 = string_of_bool in
+   let mjs543 =
+     let rec go543 = function
+       | Message.Null -> "null"
+       | Message.Bool x543 -> string_of_bool x543
+       | Message.Int i543 -> string_of_int i543
+       | Message.Float f543 -> string_of_float f543
+       | Message.String s543 -> "\"" ^ s543 ^ "\""
+       | Message.Array xs543 ->
+           "[" ^ String.concat "," (List.map go543 xs543) ^ "]"
+       | Message.Object fs543 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k543, v543) -> "\"" ^ k543 ^ "\":" ^ go543 v543) fs543)
+           ^ "}"
+     in
+     go543
+   in
+   let fo543 = function None -> "None" | Some f543 -> string_of_float f543 in
+   let hex543 s543 =
+     String.concat ""
+       (List.init (String.length s543)
+          (fun i543 -> Printf.sprintf "%02x" (Char.code s543.[i543])))
+   in
+   let collected543 = ref [] in
+   let p543 _label543 v543 = collected543 := v543 :: !collected543 in
+   (
+  (* token *)
+  p543 "sub none some" (fo543 (A543.subtract_tokens None (Some 9.25)));
+  p543 "sub some none" (fo543 (A543.subtract_tokens (Some 3.75) None));
+  p543 "sub equal" (fo543 (A543.subtract_tokens (Some 8.5) (Some 8.5)));
+  p543 "sub frac" (fo543 (A543.subtract_tokens (Some 0.2) (Some 0.7)));
+  p543 "sum empty" (fo543 (A543.sum_tokens []));
+  p543 "sum nones" (fo543 (A543.sum_tokens [None; None]));
+  p543 "sum mixed none" (fo543 (A543.sum_tokens [None; Some 4.5; None; Some 1.5]));
+  p543 "sum neg" (fo543 (A543.sum_tokens [Some (-7.); Some 3.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p543 "visible none none" (string_of_float (A543.visible_output_tokens (usage None None)));
+  p543 "visible r over o" (string_of_float (A543.visible_output_tokens (usage (Some 4.) (Some 9.))));
+  p543 "visible neg r" (string_of_float (A543.visible_output_tokens (usage (Some 12.) (Some (-2.5)))));
+  p543 "visible o only" (string_of_float (A543.visible_output_tokens (usage (Some 6.5) None)));
+  (* tool result *)
+  p543 "trv error type" (js543 (A543.tool_result_value ~result_type:"error" (Json.String "kaboom")));
+  p543 "trv json type" (js543 (A543.tool_result_value ~result_type:"json" (Json.Number "8.5")));
+  p543 "trv content type" (js543 (A543.tool_result_value ~result_type:"content" (Json.Array [Json.String "z"])));
+  p543 "trv caps type" (js543 (A543.tool_result_value ~result_type:"Content" (Json.String "y")));
+  List.iter (fun s -> p543 ("is_trv "^s) (b543 (A543.is_tool_result_value (parse543 s))))
+    [{|{"type":"text","value":5}|}; {|{"type":"json"}|};
+     {|{"type":"content","value":[{"type":"text"},{"type":"file","uri":"v","mime":"text/plain"}]}|};
+     {|{"type":"content","value":[{"type":"file","mime":"image/gif"}]}|};
+     {|{"type":"json","value":[1,2]}|}; {|{"type":5,"value":"x"}|};
+     {|{"type":"error","value":"x","value":"y"}|}; {|{}|}; {|123|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p543 ("san "^l) (hex543 (A543.sanitize_surrogates s)))
+    [("f6","\xf6\x88\x98\xa0");("ed bf trunc","\xed\xbf");("c1 bf","\xc1\xbf");
+     ("e0 9f","\xe0\x9f\xbf");("emoji trunc2","\xf0\x9f\x8e");
+     ("musical","\xf0\x9d\x84\x9e");("pair2","\xed\xa0\x80\xed\xb0\x80");
+     ("ctl","x\x01\x1fy");("space"," ");("mixed","a\xc3\xa9b")];
+  p543 "sanjson arr top" (js543 (A543.sanitize_json (Json.Array [Json.String "\xed\xaf\xbf"; Json.Number "2"])));
+  p543 "sanjson num share" (let n = Json.String "keep" in b543 (A543.sanitize_json n == n));
+  p543 "sanjson obj dup keys" (js543 (A543.sanitize_json (Json.Object [("b",Json.String "\xed\xb8\x80");("b",Json.String "fine")])));
+  (* allow *)
+  p543 "allow combos" (Printf.sprintf "%d %d %d %d %d %d %d %d" A543.Allow.str A543.Allow.inf A543.Allow.special A543.Allow.atom A543.Allow.collection A543.Allow.all (A543.Allow.str lor A543.Allow.num) (A543.Allow.all land lnot A543.Allow.str));
+  (* repair *)
+  List.iter (fun s -> p543 ("repair "^String.escaped s) (String.escaped (A543.repair_json s)))
+    [{|{"b":2,}|}; "{'b':2}"; {|"\ud83c\udf89"|}; {|"\u004|}; "\"c\nd\"";
+     "[3,4,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js543 (match allow with None -> A543.parse_partial s | Some a -> A543.parse_partial ~allow:a s)
+    with A543.Partial_json m -> "Partial:"^m | A543.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p543 ("pp "^String.escaped s) (pp s))
+    ["002"; "[3,4"; {|{"b":}|}; "\"xyz"; "[2 3]"; "nulx"; "truex"; "falsey";
+     "[+2]"; "-.5"; "2."; "0b101"; "'b'"; "[2,]"; {|{"a":1,"b"}|};
+     "[1e999]"; " \t {\"a\":1} \n "];
+  p543 "pp allow str" (pp ~allow:A543.Allow.str "5");
+  p543 "pp allow num" (pp ~allow:A543.Allow.num "\"y\"");
+  p543 "pp allow bool" (pp ~allow:A543.Allow.bool "false");
+  p543 "pp allow null" (pp ~allow:A543.Allow.null "true");
+  p543 "pp allow neginf" (pp ~allow:A543.Allow.neg_infinity "Infinity");
+  p543 "pp allow inf" (pp ~allow:A543.Allow.infinity "-Infinity");
+  p543 "pp allow zero" (pp ~allow:0 "\"z\"");
+  p543 "pp allow arr only obj" (pp ~allow:A543.Allow.obj "[1]");
+  (* merge *)
+  p543 "merge patch dup" (js543 (A543.merge_json (parse543 {|{"z":1,"when":"keep"}|}) (Json.Object [("z",Json.Number "2");("when",Json.String "drop")])));
+  p543 "merge nested arr replace" (js543 (A543.merge_json (parse543 {|{"a":{"b":"s"}}|}) (parse543 {|{"a":{"b":{"c":1}}}|})));
+  p543 "merge empty patch" (js543 (A543.merge_json (parse543 {|{"a":[1]}|}) (Json.Array [])));
+  p543 "merge empty base" (js543 (A543.merge_json (Json.Array [Json.Number "1"]) (parse543 {|{"a":2}|})));
+  p543 "merge deep3" (js543 (A543.merge_json (parse543 {|{"a":{"b":{"c":1,"d":2}}}|}) (parse543 {|{"a":null}|})));
+  p543 "merge null over obj" (js543 (A543.merge_json (parse543 {|{"a":5}|}) (parse543 {|{"a":{"x":1}}|})));
+  p543 "merge bool base" (js543 (A543.merge_json (Json.String "s") (Json.Number "3")));
+  (* cost_matches *)
+  let cm w facts = match A543.cost_matches (parse543 w) facts with None -> "None" | Some v -> b543 v in
+  p543 "cm any empty" (cm {|{"all":[]}|} []);
+  p543 "cm any one true" (cm {|{"any":[{"x":{"equals":1}},{"y":{"equals":2}}]}|} [("x",A543.Fact_number 1.);("y",A543.Fact_number 9.)]);
+  p543 "cm any none true" (cm {|{"all":[{"x":{"equals":1}},{"y":{"equals":2}}]}|} [("x",A543.Fact_number 1.)]);
+  p543 "cm not true cond" (cm {|{"not":{"x":{"equals":1}}}|} [("x",A543.Fact_number 1.)]);
+  p543 "cm not false cond" (cm {|{"not":{"x":{"equals":1}}}|} []);
+  p543 "cm gt inf fact" (cm {|{"x":{"gt":5}}|} [("x",A543.Fact_number nan)]);
+  p543 "cm equals str vs num" (cm {|{"x":{"equals":true}}|} [("x",A543.Fact_bool false)]);
+  p543 "cm in bool" (cm {|{"x":{"in":["a","b"]}}|} [("x",A543.Fact_string "c")]);
+  p543 "cm unknown op only" (cm {|{"x":{"gt":"5"}}|} [("x",A543.Fact_number 9.)]);
+  p543 "cm dup cond keys" (cm {|{"x":{"gte":5,"lt":5}}|} [("x",A543.Fact_number 5.)]);
+  p543 "cm lt" (cm {|{"x":{"lte":5}}|} [("x",A543.Fact_number 5.5)]);
+  p543 "cm gte" (cm {|{"x":{"gt":5,"equals":5}}|} [("x",A543.Fact_number 5.)]);
+  (* override/factor *)
+  p543 "override nonarray" (js543 (A543.cost_override (parse543 {|{"price":1,"overrides":"no"}|}) []));
+  p543 "override no price" (js543 (A543.cost_override (parse543 {|{"price":1,"overrides":[5]}|}) []));
+  p543 "override second matches" (js543 (A543.cost_override (parse543 {|{"price":1,"overrides":[{"when":{"x":{"equals":1}},"price":2},{"when":{"x":{"equals":1}},"price":3}]}|}) [("x",A543.Fact_number 1.)]));
+  p543 "override empty overrides" (js543 (A543.cost_override (parse543 {|{"overrides":[{"when":{},"price":9}]}|}) []));
+  let cf f path = string_of_float (A543.cost_factor_at (parse543 f) path) in
+  p543 "cf bool true leaf" (cf {|{"a":null}|} ["a"]);
+  p543 "cf arr index1" (cf {|{"a":{"b":{"c":7}}}|} ["a";"b";"c"]);
+  p543 "cf arr oob" (cf {|{"a":2}|} ["a";"b"]);
+  p543 "cf neg str" (cf {|{"a":"abc"}|} ["a"]);
+  p543 "cf missing key" (cf {|{"a":{"b":"x"}}|} ["a"]);
+  p543 "cf obj leaf" (cf {|{"a":{"b":2,"c":3}}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A543.estimate_cost (parse543 cost) u facts) in
+  let u = A543.empty_cost_usage in
+  p543 "est cache read only" (est {|{"text":{"input":{"price":1000000,"cache":{"write":2000000}}}}|}
+    {u with input_tokens=Some 10.; cache_write_input_tokens=Some 3.} []);
+  p543 "est empty cost" (est {|{"text":{"input":{"price":0}}}|} {u with input_tokens=Some 10.} []);
+  p543 "est neg input" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-5.); reasoning_tokens=Some 3.} []);
+  p543 "est websearch pos" (est {|{"webSearch":{"price":1000}}|} {u with web_searches=Some (-2.)} []);
+  p543 "est multiplier match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":9}},"factor":2},{"factor":3}]}|}
+    {u with input_tokens=Some 10.} [("x",A543.Fact_number 1.)]);
+  p543 "est media image count" (est {|{"audio":{"input":{"unit":"minute","price":60}}}|} {u with media=[("audio","input",[("seconds",90.)])]} []);
+  p543 "est output only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 250.; input_tokens=Some 99.} []);
+  p543 "est nan input" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A543.Fact_string s->s|A543.Fact_number n->string_of_float n|A543.Fact_bool x->b543 x))
+    (A543.cost_facts ~usage:usg ~body:(parse543 body) ~date:"2026-12-31" ~utc_days:"0" ~utc_hours:"23" ?cache_ttl:ttl ())) in
+  p543 "facts tier other" (facts {|{"service_tier":5,"speed":"fast"}|} Turn.empty_usage None);
+  p543 "facts ttl 5m" (facts {|{}|} Turn.empty_usage (Some "1h"));
+  p543 "facts ctx from input" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 50.; cacheWriteInputTokens=Some 30.} None);
+  p543 "trim many slashes" (String.escaped (A543.trim_base_url "http://h/a//"));
+  p543 "trim slash only" (String.escaped (A543.trim_base_url "///"));
+  p543 "encode punct2" (A543.encode_uri_component "a+b=c&d");
+  p543 "encode nul" (A543.encode_uri_component "\xc3\xa9");
+  p543 "encode unreserved" (A543.encode_uri_component "");
+  List.iter (fun s -> p543 ("valid "^s) (b543 (A543.valid_url s)))
+    ["http://h:0"; "ftp://h/x"; "http://h/%2"; "http://h-";
+     "https://h/p#"; "http://[::1]:8080/x"; "http://h:80:90"; "//h/x"];
+  p543 "query empty list" (A543.apply_query "http://h/p?x=1" []);
+  p543 "query empty key" (A543.apply_query "http://h/p" [("a",[])]);
+  p543 "query dup entries" (A543.apply_query "http://h/p?a=0" [("a",["1"])]);
+  p543 "query multi vals" (A543.apply_query "http://h/p" [("a b",["x&y"])]);
+  p543 "render base path join" (match A543.endpoint_render ~base_url:"http://h/api/" ~path:"v1" () with Ok s->s|Error e->e);
+  p543 "render with query" (match A543.endpoint_render ~base_url:"" ~path:"/v1" () with Ok s->s|Error e->e);
+  p543 "render path only query" (match A543.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A543.history_message = { role; content } in
+  let call id name ns pe = A543.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A543.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A543.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A543.History_text t -> "text:"^t | A543.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A543.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js543 r.result | A543.History_file j -> "file:"^js543 j) m.content)^"]") msgs) in
+  let txt v = parse543 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p543 "norm result before call" (show (A543.normalize_tool_history [msg "tool" [res "7" "g" None false (txt "q")];
+    msg "assistant" [call "7" "g" None false]]));
+  p543 "norm pe call no result" (show (A543.normalize_tool_history [msg "assistant" [call "8" "h" (Some "ns") true];
+    msg "user" [A543.History_text "v"]]));
+  p543 "norm text call text" (show (A543.normalize_tool_history [msg "assistant" [call "1" "f" None false; call "1" "f" None false];
+    msg "tool" [res "1" "f" None false (txt "one")]]));
+  p543 "norm empty history" (show (A543.normalize_tool_history [msg "user" []]));
+  p543 "norm system passthrough" (show (A543.normalize_tool_history [msg "developer" [A543.History_text "d"]; msg "tool" [A543.History_text "t"]]));
+  p543 "norm ns only mismatch" (show (A543.normalize_tool_history [msg "assistant" [call "1" "f" None false];
+    msg "tool" [res "2" "f" None false (txt "orphan")]]));
+  p543 "norm two results diff ids" (show (A543.normalize_tool_history [msg "assistant" [call "1" "f" None false; call "2" "g" None false];
+    msg "tool" [res "2" "g" None false (txt "b")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A543.Fold_text t -> "T:"^t.text | A543.Fold_reasoning r -> "R:"^r.text
+    | A543.Fold_tool_call c -> "C:"^c.id^":"^c.name | A543.Fold_tool_result r -> "Res:"^r.id
+    | A543.Fold_compaction c -> "Comp:"^c.provider) (A543.fold_content st)) in
+  let fold evs = let st = A543.fold_empty () in List.iter (fun e -> ignore (A543.fold_reduce st e)) evs; st in
+  p543 "fold delta append same id" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Text_delta{id="1";text="a";native=None}; Turn.Reasoning_delta{id="1";text="s";native=None}]));
+  p543 "fold complete no finish" (match A543.fold_complete (fold [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=Some "stop"};usage=None;native=None}]) with Some _ -> "some" | None -> "none");
+  p543 "fold partial empty" (match A543.partial_of_fold (fold [Turn.Reasoning_delta{id="1";text="only";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p543 "fold two tool calls order" (let st = fold [
+      Turn.Tool_input_start{id="1";name="f";namespace=None;providerExecuted=None;native=None};
+      Turn.Tool_input_delta{id="1";name="f";namespace=None;text="{\"a\":"};
+      Turn.Tool_input_end{id="1";name="f";namespace=None;native=None}] in
+    String.concat "," (List.map (fun (c:A543.fold_tool_call) -> c.id) (A543.fold_tool_calls st)));
+  p543 "fold end unknown id" (showfold (fold [Turn.Reasoning_end{id="9";text=Some "z";native=None}]));
+  p543 "fold delta after end" (showfold (fold [Turn.Text_start{id="1";native=None}; Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_start{id="1";native=None}]));
+  p543 "fold reasoning end replace" (showfold (fold [Turn.Tool_call{id="1";name="f";namespace=None;input=Message.Object [];providerExecuted=Some true;native=None};
+    Turn.Text_delta{id="2";text="after";native=None}]));
+  (* secret/auth *)
+  let module Au543 = A543.Auth in
+  p543 "secret placeholder" (b543 (A543.Secret.is_placeholder (A543.Secret.make " <redacted> ")) ^ b543 (A543.Secret.is_placeholder (A543.Secret.make ""))
+    ^ A543.Secret.to_string (A543.Secret.make "") ^ js543 (A543.Secret.to_json (A543.Secret.make "")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au543.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p543 "auth get header case" (match Au543.get_header [("X-A","1")] "x-b" with Some v -> v | None -> "none");
+  p543 "auth set replace existing" (hdrs (Au543.set_header [] "X-New" "v"));
+  p543 "auth remove all dups" (hdrs (Au543.remove_header [("b","3")] "X-A"));
+  p543 "auth bearer spaces kept" (apply (Au543.bearer "") []);
+  p543 "auth bearer placeholder" (apply (Au543.header "x-k" " v ") []);
+  p543 "auth api_key env second" (apply (Au543.from_authentication ~env:(fun n -> if n="K1" then Some "" else Some "v2") (Au543.api_key ["K1";"K2"]) None) []);
+  p543 "auth api_key env none" (apply (Au543.from_authentication ~env:(fun _ -> None) (Au543.api_key []) None) []);
+  p543 "auth api_key explicit false" (apply (Au543.from_authentication ~env:(fun _ -> Some "env") (Au543.api_key ["K"]) (Some (Some "explicit"))) []);
+  p543 "auth custom apply" (apply (Au543.custom (fun _ -> Error (Au543.missing "custom-src"))) [("a","b")]);
+  p543 "auth and_then first fails" (apply (Au543.and_then (Au543.header "a" "1") (Au543.header "b" "")) []);
+  p543 "auth or_else both fail" (apply (Au543.or_else (Au543.header "a" "") (Au543.header "b" "2")) []);
+  p543 "auth to_ai_error" (let (t,m) = Au543.to_ai_error (Au543.missing "") in t^":"^m);
+  p543 "auth config empty env" (apply (Au543.credential_bearer (Au543.config ~env:(fun _ -> None) "K")) []);
+  (* media *)
+  p543 "kind forms3" (String.concat "," (List.map M543.kind_of ["video/mp4";"audio/mpeg";"application/json";"";"image";"text/html"]));
+  List.iter (fun (l,s) -> p543 ("detect "^l) (match M543.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("webp-bad","RIFF\x00\x00\x00\x00WAVE");("pdf2","%PDF-2.0");
+     ("mp3frame","\xff\xfb\x90\x00");("empty","")];
+  List.iter (fun s -> p543 ("ext "^s) (match M543.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/gif";"image/webp";"audio/wav";"video/webm";"image/png;charset=binary"];
+  p543 "filetype upper path" (match M543.file_media_type "junk" "archive.tar.gz" with Some t -> t | None -> "none");
+  p543 "filetype hidden" (match M543.file_media_type "junk" "noext" with Some t -> t | None -> "none");
+  let asset a = a.M543.media_type ^ "|" ^ (match a.M543.source with M543.Bytes r -> "bytes:"^hex543 r.data | M543.Base64 r -> "b64:"^r.data | M543.Url r -> "url:"^r.url | M543.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M543.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p543 ("dataurl3 "^s) (tryasset (fun () -> M543.from_data_url s)))
+    ["data:image/gif;base64,R0lGODlh"; "data:text/plain;base64,aGk=";
+     "data:image/png;base64,!!!"; "data:image/png;base64,"];
+  p543 "parse data url plain" (match M543.parse_data_url "data:,hello" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p543 ("isb64c "^String.escaped s) (b543 (M543.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA="; "QU JD"; "QQ==QQ=="];
+  List.iter (fun s -> p543 ("decodeheadc "^String.escaped s) (hex543 (M543.base64_decode_head s)))
+    ["QUJDRA=="; "QQ"; "!!!!"; ""];
+  p543 "b64 encode2" (String.concat "," (List.map M543.base64_encode ["a"; "ab"; "abc"; "abcd"; "\x00\x00\x00"]));
+  p543 "make bytes input" (tryasset (fun () -> M543.make (M543.Bytes_input "GIF89a....")));
+  p543 "make url with mt" (tryasset (fun () -> M543.make (M543.String_input "data:image/png;base64,iVBORw==")));
+  p543 "image url input" (tryasset (fun () -> M543.image (M543.String_input "https://h/x.mp4")));
+  p543 "inline bytes" (match M543.inline (M543.base64 "aGk=" "text/plain") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p543 "inline url remote" (match M543.inline (M543.ref_ ~media_type:"image/png" "prov" "id1") with Some _ -> "some" | None -> "none");
+  p543 "is_image png jpeg" (String.concat "," (List.map (fun mt -> b543 (M543.is_image_asset (M543.url ~media_type:mt "http://h")))
+    ["image/webp";"IMAGE/JPEG";"image/svg+xml";"application/pdf"]));
+  p543 "source bytes json2" (js543 (M543.source_to_json (M543.Bytes {data="hi";media_type="text/plain"})));
+  p543 "source ref json2" (js543 (M543.source_to_json (M543.Url {url="https://h/x";media_type=None;expires_at=Some 123.})));
+  p543 "source of json b64" (match M543.source_of_json (parse543 {|{"type":"url","url":"https://h/y"}|}) with Some s -> js543 (M543.source_to_json s) | None -> "none");
+  p543 "asset json no info" (js543 (M543.asset_to_json ~info:(Json.Object [("w",Json.Number "3")]) (M543.base64 "QQ==" "image/png")));
+  p543 "local relative path" (match M543.local_file_rejection (M543.url "file:///etc/passwd") with Some m -> m | None -> "none");
+  p543 "expires none" (fo543 (M543.expires_at (M543.url ~expires_at:99. "https://h/x")));
+  p543 "from tool file https2" (asset (M543.from_tool_file ~uri:"file:///tmp/x.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C543.No_explicit -> "none" | C543.Explicit_all -> "all" | C543.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p543 ("gateway3 "^s) (expl (C543.gateway_cache s)))
+    ["claude-opus-4"; "gpt-5"; "gemini-2.5"; "grok-4"; "unknown/model"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C543.r_tools r.C543.r_system
+    (match r.C543.r_messages with None -> "none" | Some C543.Latest_user_message -> "user" | Some C543.Latest_assistant -> "asst" | Some (C543.Tail n) -> "tail"^string_of_int n) in
+  p543 "resolve auto" (resolved (C543.resolve (Some (C543.Object {tools=Some false;system=None;messages=None;ttl=None}))));
+  p543 "resolve none policy" (resolved (C543.resolve (Some (C543.Object {tools=None;system=Some false;messages=Some (Some C543.Latest_user_message);ttl=Some "5m"}))));
+  p543 "resolve no cache" (resolved (C543.resolve (Some (C543.Object {tools=None;system=None;messages=Some None;ttl=None}))));
+  p543 "select explicit all auto" (resolved (C543.select_policy C543.No_explicit (Some C543.Auto)));
+  p543 "select no explicit none" (resolved (C543.select_policy (C543.Explicit_targets {targets=["system"];max_breakpoints=Some 2}) (Some C543.Auto)));
+  let part kind cache : C543.part = { kind; cache } in
+  let hint ttl : C543.hint = { ttl } in
+  let req tools system messages cache explicit : C543.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p543:C543.part) = p543.kind^(match p543.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C543.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C543.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C543.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C543.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C543.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C543.messages)^"]" in
+  let msgc role kinds : C543.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p543 "cache auto full" (showreq (C543.apply (req [C543.Namespace{name="ns";tools=[C543.Tool{name="a";cache=None};C543.Tool{name="b";cache=None}]}]
+    [part "compaction" None; part "text" None] [msgc "user" ["effort";"text"]] (Some C543.Auto) C543.Explicit_all)));
+  p543 "cache manual tool hint" (showreq (C543.with_manual (req [] [part "text" None] [msgc "user" ["text"]] None C543.Explicit_all)
+    {C543.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,0),hint None)]}));
+  p543 "cache manual unknown tool" (showreq (C543.with_manual (req [C543.Tool{name="a";cache=None}] [] [] None C543.Explicit_all)
+    {C543.tool_hints=[(-1,hint None)];system_hints=[(3,hint None)];message_hints=[]}));
+  p543 "breakpoints default" (let bp = C543.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C543.max_breakpoints);
+  p543 "cache control 5m" (let bp = C543.new_breakpoints () in
+    match C543.cache_control bp None with Some j -> mjs543 j | None -> "none");
+  p543 "cache control 1h" (let bp = C543.new_breakpoints () in
+    match C543.cache_control (C543.new_breakpoints ~cap:0 ()) (Some (hint (Some "5m"))) with Some j -> mjs543 j | None -> "none");
+  p543 "places auto explicit" (b543 (C543.places_markers (req [] [] [] (Some C543.None_policy) C543.Explicit_all)));
+  p543 "openai ttl 5m" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs543 v) (C543.openai_ttl_fields C543.Explicit_all
+    (Some (C543.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p543 "manual of applied" (let r = C543.apply (req [] [] [] (Some C543.Auto) C543.Explicit_all) in
+    let m = C543.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p543 "partial to json" (js543 (A543.partial_to_json {A543.text=""}));
+  p543 "partial of json ok" (match A543.partial_of_json (parse543 {|{"text":5}|}) with Some x -> x.text | None -> "none");
+  p543 "partial of json arr" (match A543.partial_of_json (parse543 {|{"text":"a","text":"b"}|}) with Some x -> x.text | None -> "none");
+  p543 "with partial some" (let e = {A543.reason_tag="X";message="m";partial=None} in
+    match (A543.with_partial {e with partial=Some {A543.text="old"}} (Some {A543.text="new"})).partial with Some x -> x.text | None -> "none");
+  p543 "with partial clear" (let e = {A543.reason_tag="X";message="m";partial=None} in
+    match (A543.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E543 = A543.Extraction in
+  p543 "ext consts" (E543.route_name ^ "|" ^ E543.provider ^ "|" ^ String.concat "," E543.answer_types);
+  p543 "ext endpoint path" (E543.endpoint_path "a/b" ^ "|" ^ E543.endpoint_path "/x");
+  p543 "ext body native merge" (js543 (E543.body ~model_id:"m2" ~input:"j" ~fields:[("g", parse543 {|{"type":"number"}|})]
+    ~reference_date:"2026-01-01" ()));
+  p543 "ext validate nonempty" (match E543.validate_fields [] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p543 "ext is answer2" (String.concat "," (List.map (fun t -> b543 (E543.is_answer_type t)) ["Text";"boolean";"object";"array"]));
+  let dec t s = match E543.decode_answer t (parse543 s) with Ok j -> js543 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p543 ("ext dec2 "^t^" "^s) (dec t s))
+    [("text",{|{"value":null,"p_null":0.9}|}); ("number",{|{"value":null}|});
+     ("date",{|{"value":20260102}|}); ("list",{|{"value":"a"}|});
+     ("estimate",{|{"value":5}|}); ("text",{|{}|})];
+  let resp fields env = match E543.decode_response ~fields (parse543 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js543 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo543 u.inputTokens^"/"^fo543 u.outputTokens^"/"^fo543 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p543 "ext resp ok no usage" (resp [("f",parse543 {|{"type":"number"}|})] {|{"result":{"answers":{"f":{"value":3}},"usage":{"inputTokens":10,"outputTokens":2}}}|});
+  p543 "ext resp missing answer" (resp [("f",parse543 {|{"type":"text"}|})]
+    {|{"result":{"answers":{}}}|});
+  p543 "ext resp scalar env" (resp [("f",parse543 {|{"type":"text"}|})] {|{"error":"bad"}|});
+  (* compaction *)
+  let module Cp543 = A543.Compaction in
+  p543 "comp part of json enc" (match Cp543.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q");("summary",Message.String "sum")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p543 "comp part of json summary null" (match Cp543.part_of_json (Message.Object [("provider",Message.String "p");("encrypted",Message.Int 5)]) with
+    Some c -> c.provider | None -> "none");
+  p543 "comp part of json no provider" (match Cp543.part_of_json (Message.String "x") with
+    Some _ -> "some" | None -> "none");
+  p543 "comp resp of json" (match Cp543.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b543 (u <> None) | None -> "none");
+  p543 "comp resp of json no repl" (match Cp543.response_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p543 "comp can xai" (String.concat "," (List.map (fun m -> b543 (Cp543.can_compact ?mechanism:m Cp543.no_compact_api))
+    [None; Some "endpoint"; Some "trigger"]));
+  p543 "comp unsupported trigger" (match Cp543.unsupported_compaction ~provider:"p2" ~route:"r2" ~mechanism:"endpoint" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p543 "comp unsupported default" (match Cp543.unsupported_compaction ~provider:"" ~route:"" ~mechanism:"bogus" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re543 = A543.Request_encoding in
+  p543 "enc of valid" (String.concat "," (List.map (fun s -> match Re543.of_string s with Some e -> Re543.to_string e | None -> "none")
+    ["ZSTD";"br";"";"identity"]));
+  p543 "enc threshold" (string_of_int Re543.fast_gzip_threshold);
+  p543 "enc headers plain" (let (hs, body) = Re543.headers ~encoding:Re543.None_encoding "hello" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ body);
+  p543 "enc compress none" (match Re543.compress "" (Some Re543.Gzip) with Some _ -> "some" | None -> "none");
+  p543 "enc compress unset" (match Re543.compress "abc" (Some Re543.Zstd) with Some _ -> "some" | None -> "none");
+  p543 "enc decompress zstd junk" (match Re543.decompress Re543.Gzip "junk" with Some s -> hex543 s | None -> "none");
+  (* route *)
+  let module R543 = A543.Route_adapter in
+  let proto : (Json.t, string, int) R543.protocol = { id="p";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R543.http ~name:"n2" ~kind:"k2" ~protocol:proto ~path:"v2" in
+  let model = { R543.id="m2"; provider="prov2"; api } in
+  let reqh = R543.request ~model:{model with api=R543.with_base_url api "http://h"} ~prompt:"yo" in
+  p543 "route compile base" (match R543.compile reqh with Ok pr -> pr.url ^ " " ^ js543 pr.body | Error e -> e.message);
+  p543 "route terminal no finish" (match R543.require_terminal ~route:"r2"
+      [Turn.Finish{finish={Turn.reason=Turn.Length;detail=None;raw=None};usage=None;native=None}; Turn.Text_delta{id="1";text="late";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p543 "route terminal empty" (match R543.require_terminal ~route:"" [Turn.Raw (Message.String "x")] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p543 "route stream finish" (match R543.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p543 "route generate finish" (match R543.generate ~send:(fun ~url:_ ~body:_ -> "only") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all543 = List.rev !collected543 in
+   let slice543 a543 b543 =
+     List.filteri (fun i543 _ -> i543 >= a543 && i543 < b543) all543
+   in
+   check "D543 1 sub none some"
+     (slice543 0 8 =
+      [
+        "None";
+        "3.75";
+        "0.";
+        "0.";
+        "None";
+        "None";
+        "6.";
+        "-4." ]);
+   check "D543 2 visible none none"
+     (slice543 8 16 =
+      [
+        "0.";
+        "0.";
+        "14.5";
+        "6.5";
+        "{\"type\":\"error\",\"value\":\"kaboom\"}";
+        "{\"type\":\"json\",\"value\":8.5}";
+        "{\"type\":\"content\",\"value\":[\"z\"]}";
+        "{\"type\":\"Content\",\"value\":\"y\"}" ]);
+   check "D543 3 is_trv {\"type\":\"text\",\"value\":5}"
+     (slice543 16 24 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ]);
+   check "D543 4 is_trv 123"
+     (slice543 24 32 =
+      [
+        "false";
+        "f68898a0";
+        "edbf";
+        "c1bf";
+        "e09fbf";
+        "f09f8e";
+        "f09d849e";
+        "f0908080" ]);
+   check "D543 5 san ctl"
+     (slice543 32 40 =
+      [
+        "78011f79";
+        "20";
+        "61c3a962";
+        "[\"�\",2]";
+        "true";
+        "{\"b\":\"�\",\"b\":\"fine\"}";
+        "1 384 496 499 12 511 3 510";
+        "{\\\"b\\\":2,}" ]);
+   check "D543 6 repair {'b':2}"
+     (slice543 40 48 =
+      [
+        "{'b':2}";
+        "\\\"\\\\ud83c\\\\udf89\\\"";
+        "\\\"\\\\u004";
+        "\\\"c\\\\u000ad\\\"";
+        "[3,4,]";
+        "Malformed:invalid number at position 0";
+        "[3,4]";
+        "{}" ]);
+   check "D543 7 pp \\\"xyz"
+     (slice543 48 56 =
+      [
+        "\"xyz\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0" ]);
+   check "D543 8 pp 0b101"
+     (slice543 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[2]";
+        "{\"a\":1}";
+        "[1e999]";
+        "{\"a\":1}";
+        "5";
+        "\"y\"" ]);
+   check "D543 9 pp allow bool"
+     (slice543 64 72 =
+      [
+        "false";
+        "true";
+        "Infinity";
+        "-Infinity";
+        "\"z\"";
+        "[1]";
+        "{\"z\":2,\"when\":\"keep\"}";
+        "{\"a\":{\"b\":{\"c\":1}}}" ]);
+   check "D543 10 merge empty patch"
+     (slice543 72 80 =
+      [
+        "[]";
+        "{\"a\":2}";
+        "{\"a\":null}";
+        "{\"a\":{\"x\":1}}";
+        "3";
+        "true";
+        "true";
+        "None" ]);
+   check "D543 11 cm not true cond"
+     (slice543 80 88 =
+      [
+        "false";
+        "None";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ]);
+   check "D543 12 cm gte"
+     (slice543 88 96 =
+      [
+        "true";
+        "{\"price\":1,\"overrides\":\"no\"}";
+        "{\"price\":1,\"overrides\":[5]}";
+        "{\"price\":3,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":2},{\"when\":{\"x\":{\"equals\":1}},\"price\":3}],\"when\":{\"x\":{\"equals\":1}}}";
+        "{\"overrides\":[{\"when\":{},\"price\":9}],\"when\":{},\"price\":9}";
+        "1.";
+        "7.";
+        "2." ]);
+   check "D543 13 cf neg str"
+     (slice543 96 104 =
+      [
+        "1.";
+        "1.";
+        "2.";
+        "13.";
+        "0.";
+        "3.";
+        "-2.";
+        "10." ]);
+   check "D543 14 est media image count"
+     (slice543 104 112 =
+      [
+        "90.";
+        "0.25";
+        "inf";
+        "serviceTier=fast,batch=false,date=2026-12-31,utcDays=0,utcHours=23";
+        "cacheTTL=1h,batch=false,date=2026-12-31,utcDays=0,utcHours=23";
+        "context=50.,batch=false,date=2026-12-31,utcDays=0,utcHours=23";
+        "http://h/a";
+        "" ]);
+   check "D543 15 encode punct2"
+     (slice543 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "%C3%A9";
+        "";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ]);
+   check "D543 16 valid http://[::1]:8080/x"
+     (slice543 120 128 =
+      [
+        "true";
+        "true";
+        "false";
+        "http://h/p?x=1";
+        "http://h/p?";
+        "http://h/p?a=1";
+        "http://h/p?a%20b=x%26y";
+        "http://h/apiv1" ]);
+   check "D543 17 render with query"
+     (slice543 128 136 =
+      [
+        "InvalidRequest: Invalid request URL: /v1";
+        "InvalidRequest: Invalid request URL: ";
+        "tool:[res:7/g={\"type\":\"text\",\"value\":\"q\"}] | assistant:[call:7/g] | tool:[res:7/g={\"type\":\"error\",\"value\":\"Tool result missing\"}]";
+        "assistant:[call:8/h] | user:[text:v]";
+        "assistant:[call:1/f,call:1/f] | tool:[res:1/f={\"type\":\"text\",\"value\":\"one\"}]";
+        "user:[]";
+        "developer:[text:d] | tool:[text:t]";
+        "assistant:[call:1/f] | tool:[res:2/f={\"type\":\"text\",\"value\":\"orphan\"}] | tool:[res:1/f={\"type\":\"error\",\"value\":\"Tool result missing\"}]" ]);
+   check "D543 18 norm two results diff ids"
+     (slice543 136 144 =
+      [
+        "assistant:[call:1/f,call:2/g] | tool:[res:2/g={\"type\":\"text\",\"value\":\"b\"}] | tool:[res:1/f={\"type\":\"error\",\"value\":\"Tool result missing\"}]";
+        "R:rs,T:a";
+        "some";
+        "None";
+        "";
+        "R:z";
+        "T:a";
+        "C:1:f,T:after" ]);
+   check "D543 19 secret placeholder"
+     (slice543 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "none";
+        "x-new=v";
+        "b=3";
+        "Err value:Missing auth credential: value";
+        "Ok x-k= v ";
+        "Ok authorization=Bearer v2";
+        "Err apiKey:Missing auth credential: apiKey" ]);
+   check "D543 20 auth api_key explicit false"
+     (slice543 152 160 =
+      [
+        "Ok authorization=Bearer explicit";
+        "Err custom-src:Missing auth credential: custom-src";
+        "Err value:Missing auth credential: value";
+        "Ok b=2";
+        "Authentication:Missing auth credential: ";
+        "Err K:K is not set";
+        "video,audio,other,other,other,document";
+        "image/gif" ]);
+   check "D543 21 detect webp-bad"
+     (slice543 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "audio/mpeg";
+        "none";
+        "gif";
+        "webp";
+        "wav";
+        "webm" ]);
+   check "D543 22 ext image/png;charset=binary"
+     (slice543 168 176 =
+      [
+        "png";
+        "none";
+        "none";
+        "image/gif|b64:R0lGODlh";
+        "text/plain|b64:aGk=";
+        "image/png|b64:!!!";
+        "image/png|b64:";
+        "none" ]);
+   check "D543 23 isb64c QQ"
+     (slice543 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "false";
+        "41424344";
+        "41";
+        "" ]);
+   check "D543 24 decodeheadc "
+     (slice543 184 192 =
+      [
+        "";
+        "YQ==,YWI=,YWJj,YWJjZA==,AAAA";
+        "image/gif|bytes:4749463839612e2e2e2e";
+        "image/png|b64:iVBORw==";
+        "application/octet-stream|url:https://h/x.mp4";
+        "text/plain|aGk=|data:text/plain;base64,aGk=";
+        "none";
+        "true,true,true,false" ]);
+   check "D543 25 source bytes json2"
+     (slice543 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"aGk=\",\"mediaType\":\"text/plain\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/x\",\"expiresAt\":123}";
+        "{\"type\":\"url\",\"url\":\"https://h/y\"}";
+        "{\"source\":{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/png\"},\"info\":{\"w\":3}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "99.";
+        "image/png|url:file:///tmp/x.png";
+        "none" ]);
+   check "D543 26 gateway3 gpt-5"
+     (slice543 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "false true tail1";
+        "true false user";
+        "true true none";
+        "false false none" ]);
+   check "D543 27 select no explicit none"
+     (slice543 208 216 =
+      [
+        "false true none";
+        "tools[ns(2)] sys[compaction*,text*] msgs[user:effort+text*]";
+        "tools[] sys[text*] msgs[user:text*]";
+        "tools[a] sys[] msgs[]";
+        "0 0 4";
+        "none";
+        "none";
+        "false" ]);
+   check "D543 28 openai ttl 5m"
+     (slice543 216 224 =
+      [
+        "";
+        "0 0 0";
+        "{\"text\":\"\"}";
+        "none";
+        "b";
+        "new";
+        "none";
+        "Cloudflare Run|cloudflare-workers-ai|text,number,date,time,datetime,duration,list,estimate,forecast" ]);
+   check "D543 29 ext endpoint path"
+     (slice543 224 232 =
+      [
+        "/a/b|//x";
+        "{\"model\":\"m2\",\"state\":\"j\",\"fields\":{\"g\":{\"type\":\"number\"}},\"reference_date\":\"2026-01-01\"}";
+        "InvalidRequest:Extraction fields must not be empty";
+        "false,false,false,false";
+        "{\"value\":null,\"nullProbability\":0.9}";
+        "{\"value\":null}";
+        "Error";
+        "Error" ]);
+   check "D543 30 ext dec2 estimate {\"value\":5}"
+     (slice543 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":3} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "none";
+        "none";
+        "none" ]);
+   check "D543 31 comp resp of json"
+     (slice543 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unsupported/compact/p2/r2 does not support explicit compaction";
+        "Unknown compaction mechanism: bogus";
+        "none,none,none,none";
+        "2097152";
+        "content-type=application/json|hello" ]);
+   check "D543 32 enc compress none"
+     (slice543 248 256 =
+      [
+        "some";
+        "some";
+        "none";
+        "http://hv2 {\"msgs\":1,\"tools\":0}";
+        "InvalidOutput:Provider emitted text-delta after the terminal event";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "The provider response ended unexpectedly." ]))
 ;
 );
   print_endline "test_serve_slice_a ok"
