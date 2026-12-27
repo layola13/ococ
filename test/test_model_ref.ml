@@ -31,7 +31,7 @@ let () =
   assert (Provider_env.env_names "openai" = [ "OPENAI_API_KEY" ]);
   assert (
     Provider_env.env_names "google"
-    = [ "GOOGLE_API_KEY"; "GOOGLE_GENERATIVE_AI_API_KEY"; "GEMINI_API_KEY" ]);
+    = [ "GOOGLE_GENERATIVE_AI_API_KEY"; "GEMINI_API_KEY"; "GOOGLE_API_KEY" ]);
   assert (Provider_env.env_names "no-such-provider" = []);
   (* Configured providers.<id>.env replaces the built-in list. *)
   assert (

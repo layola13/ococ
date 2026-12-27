@@ -1357,6 +1357,33 @@ let reassert_terminal_modes () =
     end
   end
 
+(* Windows raw-mode re-assert on the reader's idle tick and
+   before each read (windows gate panel FAIL, run
+   52073296776): the console can fall back to cooked mode
+   under a live TUI -- a child process sharing the console
+   (plugin/server spawn, shell tool) or conhost itself
+   resetting line/echo input -- after which typed keys are
+   line-buffered and echoed by conhost instead of reaching
+   the reader, so the first slash command is eaten while
+   later input (after Enter flushes the line) works.  The
+   focus-in re-assert above never fires without a focus
+   change, so re-apply the raw console mode periodically:
+   throttled to the same 0.25s, console mode only (no
+   DECSET write, so no output flood), and only while a term
+   is active.  POSIX is a no-op: termios raw mode there is
+   not reset by children sharing the tty in this way, and
+   the idle/read paths stay byte-identical. *)
+let last_raw_reassert = ref 0.
+
+let reassert_console_raw_mode () =
+  if Platform.is_windows && !term_active then begin
+    let now = Unix.gettimeofday () in
+    if now -. !last_raw_reassert >= 0.25 then begin
+      last_raw_reassert := now;
+      ignore (console_setup Unix.stdin true)
+    end
+  end
+
 let create_term ?(mouse = true) () =
   install_term_restore ();
   reset_terminal_focus ();
@@ -1872,6 +1899,10 @@ type input_decoder = {
      Windows. *)
   mutable queue_front : term_event list;
   mutable queue_back : term_event list;
+  (* Inside bracketed paste (ESC[200~ .. ESC[201~): CRLF there
+     is pasted text, not an Enter key, and must not coalesce
+     below. *)
+  mutable pasting : bool;
 }
 
 let create_input_decoder () =
@@ -1880,6 +1911,7 @@ let create_input_decoder () =
     pending = "";
     queue_front = [];
     queue_back = [];
+    pasting = false;
   }
 
 let decoder_enqueue decoder event =
@@ -1898,6 +1930,61 @@ let decoder_enqueue_hover decoder pos =
 let decoder_feed decoder bytes =
   let text = decoder.pending ^ bytes in
   decoder.pending <- "";
+  (* One Enter key, one event: a Windows console that fell
+     back to cooked mode (child spawn / conhost reset, the
+     re-assert race) flushes the typed line on Enter as
+     CRLF in a single read -- run 52080689112 panel session
+     read "/cxu-replay\r\n" (13B) for the first slash. Notty
+     decodes CR and LF as two Enter events: the CR submits
+     the slash, the queued LF then reaches the plugin dialog
+     presenter, where event_key_string maps it to "return"
+     and dialog.select.submit selects the first row
+     ("(no relays yet)" -> replay_add chooser). The gate Esc
+     closed the chooser, replay looped back to its select,
+     and /cxu-git typed into that select's filter ("No
+     results found") for the whole 60s wait, while later
+     panels (raw mode restored, Enter = CR alone) passed.
+     Coalesce a same-read CRLF outside bracketed paste into
+     the single CR; a lone LF (ctrl+j) and CR CR (two Enter
+     presses) stay two distinct keys. *)
+  let text =
+    if not (String.contains text '\r') then text
+    else begin
+      let buf = Buffer.create (String.length text) in
+      let n = String.length text in
+      let starts_at i marker =
+        let m = String.length marker in
+        i + m <= n && String.sub text i m = marker
+      in
+      let rec go i =
+        if i < n then begin
+          if starts_at i "\027[200~" then begin
+            decoder.pasting <- true;
+            Buffer.add_string buf "\027[200~";
+            go (i + 6)
+          end
+          else if starts_at i "\027[201~" then begin
+            decoder.pasting <- false;
+            Buffer.add_string buf "\027[201~";
+            go (i + 6)
+          end
+          else if
+            (not decoder.pasting) && text.[i] = '\r' && i + 1 < n
+            && text.[i + 1] = '\n'
+          then begin
+            Buffer.add_char buf '\r';
+            go (i + 2)
+          end
+          else begin
+            Buffer.add_char buf text.[i];
+            go (i + 1)
+          end
+        end
+      in
+      go 0;
+      Buffer.contents buf
+    end
+  in
   let n = String.length text in
   let i = ref 0 in
   let plain_start = ref 0 in
@@ -2258,6 +2345,10 @@ let stdin_readable_now () =
   with Unix.Unix_error _ -> false
 
 let reader_pending reader =
+  (* idle poll (mid-turn): same throttled Windows raw-mode
+     re-assert, before the readable probe -- in cooked mode
+     a queued key is not readable until Enter flushes it. *)
+  reassert_console_raw_mode ();
   let pending =
     decoder_pending reader.decoder || reader.resized
     ||
@@ -2306,6 +2397,10 @@ let reader_event ?timeout reader term : term_event option =
               else wait
             in
             let read_and_feed next_zero_reads =
+              (* before read: a console that fell back to cooked
+                 mode since the last idle tick is raw again
+                 before this read (Windows only, throttled). *)
+              reassert_console_raw_mode ();
               let buffer = Bytes.create 8192 in
               let count =
                 try Unix.read Unix.stdin buffer 0 8192
@@ -2339,6 +2434,11 @@ let reader_event ?timeout reader term : term_event option =
             else
               match Platform.Process.select [ Unix.stdin ] [] [] wait with
               | [], _, exceptional -> (
+                  (* idle tick (Windows slices are capped at
+                     100ms above): keep the console raw even
+                     when no key ever arrives to trigger the
+                     read-path re-assert. *)
+                  reassert_console_raw_mode ();
                   check_console_focus ();
                   (* Exceptional-only on Windows: non-byte console
                      records (focus/resize/key-up/menu) were

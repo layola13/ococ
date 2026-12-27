@@ -17,7 +17,27 @@ if [ -z "$CACHE" ]; then
     CACHE="$(cd "$(dirname "$0")" && pwd)/.treesitter-cache"
   fi
 fi
+# Under the opam cygwin bash on Windows the cache path is a
+# cygwin path (/cygdrive/d/...), which the native curl.exe
+# cannot write to and the native mingw cc cannot read the
+# printed sources from (windows run 52068262299: fetch failed
+# on the first tarball, then the fallback compile died on a
+# /tmp path). cygpath -m gives the mixed C:/... form cygwin
+# bash/tar/sha256sum and native curl/cc all accept; elsewhere
+# this is the identity.
+if command -v cygpath >/dev/null 2>&1; then
+  CACHE="$(cygpath -m "$CACHE")"
+fi
 mkdir -p "$CACHE/dl" "$CACHE/src"
+
+# macOS ships shasum, not sha256sum
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | cut -d' ' -f1
+  else
+    shasum -a 256 "$1" | cut -d' ' -f1
+  fi
+}
 
 # name repo tag sha256
 SPECS="
@@ -49,13 +69,13 @@ echo "$SPECS" | while read -r name repo tag sha; do
     mv "$tarball.tmp" "$tarball"
   }
   [ -f "$tarball" ] || fetch
-  actual="$(sha256sum "$tarball" | cut -d' ' -f1)"
+  actual="$(sha256_of "$tarball")"
   if [ "$actual" != "$sha" ]; then
     # corrupt/partial cache entry: drop and retry once
     echo "fetch-treesitter: sha256 mismatch for $name $tag, refetching" >&2
     rm -f "$tarball"
     fetch
-    actual="$(sha256sum "$tarball" | cut -d' ' -f1)"
+    actual="$(sha256_of "$tarball")"
     if [ "$actual" != "$sha" ]; then
       echo "fetch-treesitter: sha256 mismatch for $name $tag: $actual != $sha" >&2
       exit 1
@@ -64,7 +84,13 @@ echo "$SPECS" | while read -r name repo tag sha; do
   fi
   marker="$CACHE/src/.extracted-$name-$tag"
   if [ ! -f "$marker" ]; then
-    tar xzf "$tarball" -C "$CACHE/src"
+    # Archive via stdin: on Windows CACHE is the mixed
+    # D:/... form and GNU tar reads a leading "D:" in the
+    # archive name as a remote host ("Cannot connect to D",
+    # run 52069524965 -- grammars silently dropped to the
+    # lexer fallback). -C takes a plain directory, no colon
+    # parsing, so the mixed form is fine there.
+    tar xzf - -C "$CACHE/src" < "$tarball"
     touch "$marker"
   fi
 done

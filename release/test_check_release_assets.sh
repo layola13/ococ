@@ -8,29 +8,64 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CHECK="$ROOT/release/check_release_assets.sh"
 MAKE_SUMS="$ROOT/release/make_checksums.sh"
 
-# Fixture files are empty; the gate verifies hashes against the
-# files on disk, so entries must carry the real empty-file hash.
+# The gate verifies hashes against the files on disk, so
+# checksum entries must carry each fixture file's real hash.
 if command -v sha256sum >/dev/null 2>&1; then
-    EMPTY_HASH="$(printf '' | sha256sum | awk '{print $1}')"
+    SHA256="sha256sum"
 else
-    EMPTY_HASH="$(printf '' | shasum -a 256 | awk '{print $1}')"
+    SHA256="shasum -a 256"
 fi
+EMPTY_HASH="$(printf '' | $SHA256 | awk '{print $1}')"
+file_hash() { $SHA256 -- "$1" | awk '{print $1}'; }
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 PASS=0
 FAIL=0
 
-# make_assets <dir> <version> <name...>: create empty asset files
-# plus a checksums-<version>.txt covering exactly those names.
+# make_plugin_tgz <path> <plugin> <inner-version|none>:
+# a real plugin tarball in the package.sh shape (single top
+# directory; VERSION + manifest.json unless inner is "none",
+# the pre-e645cc79 shape).
+make_plugin_tgz() {
+    stage="$(mktemp -d)"
+    mkdir -p "$stage/$2"
+    : > "$stage/$2/server"
+    if [ "$3" != "none" ]; then
+        printf '%s\n' "$3" > "$stage/$2/VERSION"
+        printf '{"name":"%s","version":"%s","platform":"linux-x64","server":"server","tui":"tui"}\n' \
+            "$2" "$3" > "$stage/$2/manifest.json"
+    fi
+    tar czf "$1" -C "$stage" "$2"
+    rm -rf "$stage"
+}
+
+# make_assets <dir> <version> <name...>: create asset files
+# (empty, except plugin tarballs which are real packages
+# carrying <version>) plus a checksums-<version>.txt covering
+# exactly those names.
 make_assets() {
     dir="$1"; ver="$2"; shift 2
     mkdir -p "$dir"
     : > "$dir/checksums-$ver.txt"
     for name in "$@"; do
-        : > "$dir/$name"
-        echo "$EMPTY_HASH  $name" \
+        case "$name" in
+            *-plugin-*-linux-x64.tgz)
+                make_plugin_tgz "$dir/$name" \
+                    "${name%%-plugin-*}" "$ver" ;;
+            *)
+                : > "$dir/$name" ;;
+        esac
+        echo "$(file_hash "$dir/$name")  $name" \
             >> "$dir/checksums-$ver.txt"
     done
+}
+
+# refresh_sum <dir> <version> <name>: rewrite one checksum
+# entry after replacing an asset file in place.
+refresh_sum() {
+    grep -v "  $3\$" "$1/checksums-$2.txt" > "$1/sums.tmp"
+    echo "$(file_hash "$1/$3")  $3" >> "$1/sums.tmp"
+    mv "$1/sums.tmp" "$1/checksums-$2.txt"
 }
 
 # expect <label> <want-exit> <grep-pattern-or-empty> <cmd...>
@@ -200,6 +235,44 @@ expect "checksum mismatch fails naming the asset" 1 \
 mkdir -p "$TMP/emptydir"
 expect "make_checksums empty dir fails" 1 "no payload files" \
     bash "$MAKE_SUMS" --version 0.1.204 "$TMP/emptydir"
+
+# 14. Plugin tarball whose inner VERSION/manifest disagree
+#     with its filename version fails naming the package
+#     (stale harvest / wrong package.sh argument).
+# shellcheck disable=SC2086
+make_assets "$TMP/badver204" 0.1.204 $LINUX204
+make_plugin_tgz "$TMP/badver204/swarm-plugin-0.1.204-linux-x64.tgz" \
+    swarm 0.1.203
+refresh_sum "$TMP/badver204" 0.1.204 swarm-plugin-0.1.204-linux-x64.tgz
+expect "plugin inner version mismatch fails naming it" 1 \
+    "PLUGIN VERSION MISMATCH in swarm-plugin-0.1.204-linux-x64.tgz" \
+    bash "$CHECK" --version 0.1.204 --mode linux-x64 "$TMP/badver204"
+expect "plugin version mismatch not waived by historical flag" 1 \
+    "PLUGIN VERSION MISMATCH" \
+    bash "$CHECK" --version 0.1.204 --mode linux-x64 \
+        --allow-no-plugin-version "$TMP/badver204"
+
+# 15. Pre-e645cc79 plugin package (no VERSION/manifest.json):
+#     default gate fails, --allow-no-plugin-version passes.
+# shellcheck disable=SC2086
+make_assets "$TMP/oldpkg204" 0.1.204 $LINUX204
+make_plugin_tgz "$TMP/oldpkg204/cxu-plugin-0.1.204-linux-x64.tgz" \
+    cxu none
+refresh_sum "$TMP/oldpkg204" 0.1.204 cxu-plugin-0.1.204-linux-x64.tgz
+expect "plugin package without VERSION fails default gate" 1 \
+    "MISSING plugin version files in cxu-plugin-0.1.204-linux-x64.tgz" \
+    bash "$CHECK" --version 0.1.204 --mode linux-x64 "$TMP/oldpkg204"
+expect "plugin package without VERSION passes historical audit" 0 \
+    "PASS" \
+    bash "$CHECK" --version 0.1.204 --mode linux-x64 \
+        --allow-no-plugin-version "$TMP/oldpkg204"
+
+# 16. Complete set reports each plugin inner version verified.
+# shellcheck disable=SC2086
+make_assets "$TMP/goodver204" 0.1.204 $LINUX204
+expect "plugin inner versions verified in complete set" 0 \
+    "ok      plugin version: priten-rule-plugin-0.1.204-linux-x64.tgz" \
+    bash "$CHECK" --version 0.1.204 --mode linux-x64 "$TMP/goodver204"
 
 echo "----"
 echo "test_check_release_assets: $PASS passed, $FAIL failed"

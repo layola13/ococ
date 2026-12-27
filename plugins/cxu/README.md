@@ -257,11 +257,33 @@ There are no per-action commands:
                original, status explains; an info-bar icon
                shows while on. Also in the group panel as
                Export to client… with snippet preview.
+               on also installs a launcher
+               (cxu-export/<cli>-launch) plus a marked alias
+               block in your shell profile (backup
+               <profile>.cxu-bak; off removes exactly the
+               block), so a new shell's bare CLI runs with
+               the gateway env + model args like the
+               original cxu spawn and never reaches its own
+               login/eligibility flow (agy gateway env,
+               muse --provider meta --model --base-url,
+               codex -m, cline --provider/-m/--tui,
+               command-code --local-only/-m, kiro-cli chat
+               --v3 --tui, ...). Already-open shells: run
+               the launch command printed by on/status.
                Gateway external route:
                http://127.0.0.1:<port>/api/relay-gateway/<provider>/<group>
                (/v1/responses /v1/messages /v1/chat/completions
-               /v1/models; exact gateway token required,
-               cross-protocol refused except anthropic->chat).
+               /v1/models; exact gateway token required).
+               Fixed-wire CLIs against a group of another
+               protocol are translated cross-protocol in
+               the gateway (chat/anthropic/responses inbound
+               to chat/anthropic/responses/gemini target,
+               buffered: a requested stream is synthesized,
+               no incremental tokens on translated turns;
+               anthropic->chat streams natively). Muse's
+               fixed catalog URL is served at the gateway
+               origin: GET /muse-code/models (union of all
+               enabled text-group models).
                kiro/auggie use gateway adapters like the
                original: kiro env KIRO_KAS_ENDPOINT +
                KIRO_KAS_CONTROL_PLANE_ENDPOINT + KIRO_API_KEY

@@ -4029,10 +4029,23 @@ let run_capture argv =
   try
     let out_r, out_w = Unix.pipe ~cloexec:true () in
     let err_r, err_w = Unix.pipe ~cloexec:true () in
-    let pid =
-      Platform.Process.create_process_env argv.(0) argv (Unix.environment ()) Unix.stdin
-        out_w err_w
+    (* Never the caller's stdin (client pipe in the standalone
+       server, console in the TUI): a git/hg child or a helper
+       it spawns must not read or inherit it. *)
+    let devnull =
+      Unix.openfile Platform.Process.devnull_path [ Unix.O_RDONLY ] 0
     in
+    let pid =
+      match
+        Platform.Process.create_process_env argv.(0) argv
+          (Unix.environment ()) devnull out_w err_w
+      with
+      | pid -> pid
+      | exception exn ->
+          Unix.close devnull;
+          raise exn
+    in
+    Unix.close devnull;
     Unix.close out_w;
     Unix.close err_w;
     let read_all fd =

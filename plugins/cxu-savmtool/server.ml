@@ -23,10 +23,7 @@ let enabled_at_load = (Savm_config.load_config ()).enabled
 let savm_binary () =
   match Sys.getenv_opt "CXU_SAVM_BIN" with
   | Some path when path <> "" -> path
-  | _ ->
-      Filename.concat
-        (Filename.dirname Sys.executable_name)
-        "cxu-savm"
+  | _ -> Savm_config.engine_binary ()
 
 let run_engine ~workspace input =
   let binary = savm_binary () in

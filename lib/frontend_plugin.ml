@@ -255,7 +255,9 @@ let discover ~name =
         | entries ->
             Array.to_list entries
             |> List.map (fun entry ->
-                   Filename.concat (Filename.concat root entry) "frontend")
+                   (* Win32 packages ship [frontend.exe] *)
+                   Plugin_ocaml.sibling_executable
+                     (Filename.concat root entry) "frontend")
             |> List.filter Sys.file_exists)
       roots
   in
