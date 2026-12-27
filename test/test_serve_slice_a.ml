@@ -157725,4 +157725,698 @@ None, None ));
       && U500.prompt_traits ~mode:"insert" ~autocomplete_visible:true
          = (None, None)))
 ;
+  (* D501 Ai_media_jobs deep boundary remainder (self-select):
+     the module (1766 lines) only had the D276 face (8 checks:
+     transcription precedence, stream decode/collect, job-id and
+     cancel specs, merge_json, frame classification, promise
+     lifecycle); this remainder pins the video layer D276 left:
+     xAI body assembly and validation order, parse_video_status/
+     result, google/seedance/minimax/openrouter bodies and the
+     provider dispatch, status tables, failure-tag mapping,
+     video_result_of for every provider (running/cancelled/
+     expired/failed/completed, usage and native shapes),
+     ark_content, minimax base trimming, image/media job checks
+     and the transcription branches D276 skipped.
+     Residuals pinned as-is for muse ruling: xAI aspect "auto"
+     without a start frame is sent verbatim, native fields
+     override model/prompt and only mode is dropped; an empty
+     frame becomes image {} (xAI) / url "" (seedance, openrouter
+     end frame); parse_video_result accepts an empty video url
+     while video_result_of treats it as missing; parse_video_
+     status is case-sensitive ("DONE" reads running) and an
+     expired status without a cancelled phase reads running;
+     google frames+references together get no generation_config
+     task, and its inline-media error messages carry runs of
+     spaces from source line continuation; unknown providers
+     dispatch to the xAI body; google has no expired status and
+     openrouter no queued in video_status_of; seedance failure
+     tags are case-sensitive substrings; a google failed doc
+     without errors falls through to the xAI error shape, while
+     provider xai failed ignores its error shape entirely;
+     minimax zero token usage still yields a usage object (only
+     seconds/images are positive-guarded); minimax_video_base
+     "/" and "/v1//" trim to empty. *)
+  (let module A501 = Ai_media_jobs in
+   let j501 s =
+     match Json.parse s with Ok x -> x | Error _ -> Json.Null
+   in
+   let show501 = function
+     | Ok v -> "Ok " ^ Json.to_string v
+     | Error (e : A501.ai_error) ->
+         "Err " ^ e.tag ^ "|"
+         ^ Option.value e.operation ~default:"-"
+         ^ "|" ^ e.message
+   in
+   let vo501 ?provider ?start_frame ?end_frame ?references ?duration
+       ?aspect ?resolution ?sound ?native ~model ~prompt () =
+     A501.video_options ?provider ?start_frame ?end_frame ?references
+       ?duration ?aspect ?resolution ?sound ?native ~model ~prompt ()
+   in
+   check "D501 xai body assembly"
+     (show501 (A501.xai_video_body (vo501 ~model:"m" ~prompt:"p" ()))
+      = "Ok {\"model\":\"m\",\"prompt\":\"p\"}"
+      && show501
+           (A501.xai_video_body
+              (vo501 ~model:"m" ~prompt:"p"
+                 ~start_frame:(A501.frame_url "http://x/a.png")
+                 ~end_frame:(A501.frame_ref "fid")
+                 ~references:
+                   [ A501.frame_url ~media_type:"image/png"
+                       "http://x/r.png";
+                     A501.frame_url ~media_type:"audio/ogg"
+                       "http://x/r.ogg";
+                     A501.frame_ref ~media_type:"audio/mp3" "afid" ]
+                 ~duration:5. ~aspect:"16:9" ~resolution:"720p"
+                 ~sound:true ()))
+         = "Ok {\"model\":\"m\",\"prompt\":\"p\",\"image\":{\"url\":\"http://x/a.png\"},\"last_frame\":{\"file_id\":\"fid\"},\"reference_images\":[{\"url\":\"http://x/r.png\"}],\"reference_audios\":[{\"url\":\"http://x/r.ogg\"},{\"url\":\"afid\"}],\"duration\":5,\"aspect_ratio\":\"16:9\",\"resolution\":\"720p\",\"generate_audio\":true}"
+      && show501
+           (A501.xai_video_body
+              (vo501 ~model:"m" ~prompt:"p" ~aspect:"auto"
+                 ~start_frame:(A501.frame_url "u") ()))
+         = "Ok {\"model\":\"m\",\"prompt\":\"p\",\"image\":{\"url\":\"u\"}}"
+      && show501
+           (A501.xai_video_body
+              (vo501 ~model:"m" ~prompt:"p" ~aspect:"auto" ()))
+         = "Ok {\"model\":\"m\",\"prompt\":\"p\",\"aspect_ratio\":\"auto\"}"
+      && show501
+           (A501.xai_video_body
+              (vo501 ~model:"m" ~prompt:"p"
+                 ~native:
+                   (j501 "{\"mode\":\"edit\",\"seed\":7,\"model\":\"override\"}")
+                 ()))
+         = "Ok {\"model\":\"override\",\"prompt\":\"p\",\"seed\":7}"
+      && show501
+           (A501.xai_video_body
+              (vo501 ~model:"m" ~prompt:"p" ~native:(j501 "[1]") ()))
+         = "Ok {\"model\":\"m\",\"prompt\":\"p\"}"
+      && show501
+           (A501.xai_video_body
+              (vo501 ~model:"m" ~prompt:"p"
+                 ~start_frame:
+                   { A501.url = None; file_id = None; media_type = None;
+                     provider = None }
+                 ()))
+         = "Ok {\"model\":\"m\",\"prompt\":\"p\",\"image\":{}}"
+      && A501.xai_video_path (Some (j501 "{\"mode\":\"edit\"}"))
+         = "/videos/edits"
+      && A501.xai_video_path (Some (j501 "{\"mode\":\"extend\"}"))
+         = "/videos/extensions"
+      && A501.xai_video_path None = "/videos/generations");
+   check "D501 xai body validation"
+     (List.map
+        (fun d ->
+          show501
+            (A501.xai_video_body
+               (vo501 ~model:"m" ~prompt:"p" ~duration:d ())))
+        [ 0.; -1.; nan; infinity ]
+      = [ "Err InvalidRequest|-|duration must be positive seconds";
+          "Err InvalidRequest|-|duration must be positive seconds";
+          "Err InvalidRequest|-|duration must be positive seconds";
+          "Err InvalidRequest|-|duration must be positive seconds" ]
+      && show501
+           (A501.xai_video_body
+              (vo501 ~model:"m" ~prompt:"p"
+                 ~start_frame:
+                   (A501.frame_url ~media_type:"video/mp4" "u")
+                 ()))
+         = "Err InvalidRequest|-|expected an image, got video/mp4"
+      && show501
+           (A501.xai_video_body
+              (vo501 ~model:"m" ~prompt:"p"
+                 ~end_frame:
+                   (A501.frame_url ~media_type:"text/plain" "u")
+                 ()))
+         = "Err InvalidRequest|-|expected an image, got text/plain"
+      && show501
+           (A501.xai_video_body
+              (vo501 ~model:"m" ~prompt:"p"
+                 ~references:
+                   [ A501.frame_url ~media_type:"video/mp4" "u" ]
+                 ()))
+         = "Err Unsupported|video.references|xAI Video has no reference video input");
+   check "D501 parse video status"
+     (let st501 s =
+        let v = A501.parse_video_status (j501 s) in
+        v.A501.status ^ "/"
+        ^ (match v.A501.progress with
+           | Some p -> string_of_float p
+           | None -> "-")
+        ^ "/"
+        ^ (match v.A501.window with
+           | Some i -> string_of_int i
+           | None -> "-")
+        ^ "/" ^ String.concat "," v.A501.preview_urls
+      in
+      st501
+        "{\"status\":\"done\",\"progress\":50,\"window\":2.9,\"total_windows\":4,\"rendered_s\":1.5,\"eta_s\":3,\"phase\":\"refine\",\"refine_step\":1,\"refine_total\":2,\"preview_urls\":[\"a\",3,\"b\"]}"
+      = "completed/0.5/2/a,b"
+      && st501 "{\"status\":\"completed\",\"progress\":100}"
+         = "completed/1./-/"
+      && st501 "{\"status\":\"error\",\"progress\":101}" = "failed/-/-/"
+      && st501 "{\"status\":\"canceled\",\"progress\":-1}"
+         = "cancelled/-/-/"
+      && st501 "{\"status\":\"expired\",\"phase\":\"Cancelled\"}"
+         = "cancelled/-/-/"
+      && st501 "{\"status\":\"expired\",\"phase\":\"running\"}"
+         = "running/-/-/"
+      && st501 "{\"status\":\"expired\"}" = "running/-/-/"
+      && st501 "{\"status\":\"DONE\"}" = "running/-/-/"
+      && st501 "{}" = "running/-/-/"
+      && st501 "{\"status\":42,\"progress\":\"50\"}" = "running/-/-/"
+      && (let v =
+            A501.parse_video_status
+              (j501
+                 "{\"status\":\"done\",\"total_windows\":4,\"rendered_s\":1.5,\"eta_s\":3,\"phase\":\"refine\",\"refine_step\":1,\"refine_total\":2}")
+          in
+          v.A501.total_windows = Some 4
+          && v.A501.rendered_seconds = Some 1.5
+          && v.A501.eta_seconds = Some 3.
+          && v.A501.phase = Some "refine"
+          && v.A501.refine_step = Some 1
+          && v.A501.refine_total = Some 2));
+   check "D501 parse video result"
+     (show501
+        (A501.parse_video_result ~id:"j1" ~model:"m"
+           (j501 "{\"status\":\"running\"}"))
+      = "Err JobIncomplete|-|xAI Video generation j1 has not finished; await it before reading the result"
+      && show501
+           (A501.parse_video_result ~id:"j1" ~model:"m"
+              (j501
+                 "{\"status\":\"done\",\"video\":{\"url\":\"http://v\",\"duration\":5,\"respect_moderation\":true}}"))
+         = "Ok {\"videos\":[{\"source\":{\"type\":\"url\",\"url\":\"http://v\",\"mediaType\":\"video/mp4\"},\"info\":{\"durationSeconds\":5}}],\"native\":{\"xai\":{\"requestId\":\"j1\",\"model\":\"m\",\"respectModeration\":true}}}"
+      && show501
+           (A501.parse_video_result ~id:"j1" ~model:"m"
+              (j501
+                 "{\"status\":\"completed\",\"video\":{\"url\":\"http://v\"}}"))
+         = "Ok {\"videos\":[{\"source\":{\"type\":\"url\",\"url\":\"http://v\",\"mediaType\":\"video/mp4\"}}],\"native\":{\"xai\":{\"requestId\":\"j1\",\"model\":\"m\"}}}"
+      && show501
+           (A501.parse_video_result ~id:"j1" ~model:"m"
+              (j501 "{\"status\":\"done\",\"video\":{}}"))
+         = "Err ContentFilter|-|xAI withheld the generated video"
+      && show501
+           (A501.parse_video_result ~id:"j1" ~model:"m"
+              (j501 "{\"status\":\"done\"}"))
+         = "Err ContentFilter|-|xAI withheld the generated video"
+      && show501
+           (A501.parse_video_result ~id:"j1" ~model:"m"
+              (j501 "{\"status\":\"done\",\"video\":{\"url\":\"\"}}"))
+         = "Ok {\"videos\":[{\"source\":{\"type\":\"url\",\"url\":\"\",\"mediaType\":\"video/mp4\"}}],\"native\":{\"xai\":{\"requestId\":\"j1\",\"model\":\"m\"}}}");
+   check "D501 google body parts"
+     (show501
+        (A501.google_video_body
+           (vo501 ~provider:"google" ~model:"m" ~prompt:"p" ()))
+      = "Ok {\"model\":\"m\",\"input\":[{\"type\":\"text\",\"text\":\"p\"}],\"background\":true}"
+      && show501
+           (A501.google_video_body
+              (vo501 ~provider:"google" ~model:"m" ~prompt:"p"
+                 ~end_frame:
+                   (A501.frame_url "data:image/png;base64,AA")
+                 ()))
+         = "Err Unsupported|video.end|Google Interactions Video has no way to send an end frame without a start frame"
+      && show501
+           (A501.google_video_body
+              (vo501 ~provider:"google" ~model:"m" ~prompt:"p"
+                 ~start_frame:
+                   (A501.frame_url "data:image/jpeg;base64,BB")
+                 ~aspect:"16:9" ~resolution:"720P" ~duration:8. ()))
+         = "Ok {\"model\":\"m\",\"input\":[{\"type\":\"image\",\"data\":\"BB\",\"mime_type\":\"image/jpeg\"},{\"type\":\"text\",\"text\":\"p\"}],\"background\":true,\"response_format\":{\"type\":\"video\",\"aspect_ratio\":\"16:9\",\"resolution\":\"720p\",\"duration\":\"8s\"},\"generation_config\":{\"video_config\":{\"task\":\"image_to_video\"}}}"
+      && show501
+           (A501.google_video_body
+              (vo501 ~provider:"google" ~model:"m" ~prompt:"p"
+                 ~start_frame:
+                   (A501.frame_url ~media_type:"image/webp"
+                      "data:image/jpeg;base64,BB")
+                 ()))
+         = "Ok {\"model\":\"m\",\"input\":[{\"type\":\"image\",\"data\":\"BB\",\"mime_type\":\"image/webp\"},{\"type\":\"text\",\"text\":\"p\"}],\"background\":true,\"generation_config\":{\"video_config\":{\"task\":\"image_to_video\"}}}"
+      && show501
+           (A501.google_video_body
+              (vo501 ~provider:"google" ~model:"m" ~prompt:"p"
+                 ~references:
+                   [ A501.frame_url "https://x/clip.mp4" ]
+                 ()))
+         = "Ok {\"model\":\"m\",\"input\":[{\"type\":\"video\",\"uri\":\"https://x/clip.mp4\",\"mime_type\":\"video/mp4\"},{\"type\":\"text\",\"text\":\"p\"}],\"background\":true,\"generation_config\":{\"video_config\":{\"task\":\"reference_to_video\"}}}"
+      && show501
+           (A501.google_video_body
+              (vo501 ~provider:"google" ~model:"m" ~prompt:"p"
+                 ~start_frame:
+                   (A501.frame_ref ~provider:"google" "files/1")
+                 ()))
+         = "Ok {\"model\":\"m\",\"input\":[{\"type\":\"image\",\"uri\":\"files/1\",\"mime_type\":\"image/png\"},{\"type\":\"text\",\"text\":\"p\"}],\"background\":true,\"generation_config\":{\"video_config\":{\"task\":\"image_to_video\"}}}"
+      && show501
+           (A501.google_video_body
+              (vo501 ~provider:"google" ~model:"m" ~prompt:"p"
+                 ~start_frame:(A501.frame_ref "files/1") ()))
+         = "Ok {\"model\":\"m\",\"input\":[{\"type\":\"image\",\"uri\":\"files/1\",\"mime_type\":\"image/png\"},{\"type\":\"text\",\"text\":\"p\"}],\"background\":true,\"generation_config\":{\"video_config\":{\"task\":\"image_to_video\"}}}");
+   check "D501 google body rejections and native"
+     (let has501 needle = function
+        | Error (e : A501.ai_error) ->
+            e.tag = "InvalidRequest" && A501.contains e.message needle
+        | Ok _ -> false
+      in
+      has501 "url sources must be materialized first"
+        (A501.google_video_body
+           (vo501 ~provider:"google" ~model:"m" ~prompt:"p"
+              ~start_frame:(A501.frame_url "https://x/a.png") ()))
+      && has501 "ref sources must be materialized first (openai:f1)"
+           (A501.google_video_body
+              (vo501 ~provider:"google" ~model:"m" ~prompt:"p"
+                 ~start_frame:
+                   (A501.frame_ref ~provider:"openai" "f1")
+                 ()))
+      && has501 "ref sources must be materialized first"
+           (A501.google_video_body
+              (vo501 ~provider:"google" ~model:"m" ~prompt:"p"
+                 ~start_frame:
+                   { A501.url = None; file_id = None; media_type = None;
+                     provider = None }
+                 ()))
+      && has501 "url sources must be materialized first"
+           (A501.google_video_body
+              (vo501 ~provider:"google" ~model:"m" ~prompt:"p"
+                 ~start_frame:
+                   (A501.frame_url "data:image/png;base64")
+                 ()))
+      && show501
+           (A501.google_video_body
+              (vo501 ~provider:"google" ~model:"m" ~prompt:"p"
+                 ~aspect:"auto" ()))
+         = "Ok {\"model\":\"m\",\"input\":[{\"type\":\"text\",\"text\":\"p\"}],\"background\":true}"
+      && show501
+           (A501.google_video_body
+              (vo501 ~provider:"google" ~model:"m" ~prompt:"p"
+                 ~aspect:"9:16"
+                 ~native:
+                   (j501
+                      "{\"response_format\":{\"resolution\":\"1080p\",\"extra\":1},\"seed\":3}")
+                 ()))
+         = "Ok {\"model\":\"m\",\"input\":[{\"type\":\"text\",\"text\":\"p\"}],\"background\":true,\"response_format\":{\"type\":\"video\",\"aspect_ratio\":\"9:16\",\"resolution\":\"1080p\",\"extra\":1},\"seed\":3}"
+      && show501
+           (A501.google_video_body
+              (vo501 ~provider:"google" ~model:"m" ~prompt:"p"
+                 ~start_frame:
+                   (A501.frame_url "data:image/png;base64,AA")
+                 ~references:
+                   [ A501.frame_url "data:image/png;base64,CC" ]
+                 ()))
+         = "Ok {\"model\":\"m\",\"input\":[{\"type\":\"image\",\"data\":\"AA\",\"mime_type\":\"image/png\"},{\"type\":\"image\",\"data\":\"CC\",\"mime_type\":\"image/png\"},{\"type\":\"text\",\"text\":\"p\"}],\"background\":true}");
+   check "D501 seedance body"
+     (show501
+        (A501.seedance_video_body
+           (vo501 ~provider:"byteplus" ~model:"m" ~prompt:"p"
+              ~duration:5. ~aspect:"auto" ~resolution:"720p"
+              ~sound:false ()))
+      = "Ok {\"model\":\"m\",\"content\":[{\"type\":\"text\",\"text\":\"p\"}],\"duration\":5,\"ratio\":\"adaptive\",\"resolution\":\"720p\",\"generate_audio\":false}"
+      && show501
+           (A501.seedance_video_body
+              (vo501 ~provider:"byteplus" ~model:"m" ~prompt:"" ()))
+         = "Ok {\"model\":\"m\",\"content\":[]}"
+      && show501
+           (A501.seedance_video_body
+              (vo501 ~provider:"volcengine" ~model:"m" ~prompt:"p"
+                 ~start_frame:(A501.frame_ref "a1")
+                 ~end_frame:(A501.frame_url "http://x/e.png")
+                 ~references:
+                   [ A501.frame_url ~media_type:"video/mp4"
+                       "http://x/r.mp4";
+                     A501.frame_url ~media_type:"audio/mp3"
+                       "http://x/r.mp3" ]
+                 ()))
+         = "Ok {\"model\":\"m\",\"content\":[{\"type\":\"text\",\"text\":\"p\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"asset://a1\"},\"role\":\"first_frame\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://x/e.png\"},\"role\":\"last_frame\"},{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://x/r.mp4\"},\"role\":\"reference_video\"},{\"type\":\"audio_url\",\"audio_url\":{\"url\":\"http://x/r.mp3\"},\"role\":\"reference_audio\"}]}"
+      && show501
+           (A501.seedance_video_body
+              (vo501 ~provider:"byteplus" ~model:"m" ~prompt:"p"
+                 ~references:
+                   [ A501.frame_ref ~provider:"minimax" "f" ]
+                 ()))
+         = "Err InvalidRequest|-|Seedance Video only takes byteplus references; got a minimax reference"
+      && show501
+           (A501.seedance_video_body
+              (vo501 ~provider:"byteplus" ~model:"m" ~prompt:"p"
+                 ~references:
+                   [ A501.frame_ref ~provider:"byteplus" "f" ]
+                 ()))
+         = "Ok {\"model\":\"m\",\"content\":[{\"type\":\"text\",\"text\":\"p\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"asset://f\"},\"role\":\"reference_image\"}]}"
+      && show501
+           (A501.seedance_video_body
+              (vo501 ~provider:"byteplus" ~model:"m" ~prompt:"p"
+                 ~native:
+                   (j501 "{\"draft_task\":{\"id\":\"d1\"},\"seed\":2}")
+                 ()))
+         = "Ok {\"model\":\"m\",\"content\":[{\"type\":\"text\",\"text\":\"p\"},{\"type\":\"draft_task\",\"draft_task\":{\"id\":\"d1\"}}],\"seed\":2}"
+      && show501
+           (A501.seedance_video_body
+              (vo501 ~provider:"byteplus" ~model:"m" ~prompt:"p"
+                 ~start_frame:
+                   { A501.url = None; file_id = None; media_type = None;
+                     provider = None }
+                 ()))
+         = "Ok {\"model\":\"m\",\"content\":[{\"type\":\"text\",\"text\":\"p\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"\"},\"role\":\"first_frame\"}]}");
+   check "D501 minimax body and base"
+     (show501
+        (A501.minimax_video_body
+           (vo501 ~provider:"minimax" ~model:"m" ~prompt:"p" ()))
+      = "Ok {\"model\":\"m\",\"content\":[{\"type\":\"text\",\"text\":\"p\"}],\"ratio\":\"16:9\"}"
+      && show501
+           (A501.minimax_video_body
+              (vo501 ~provider:"minimax" ~model:"m" ~prompt:""
+                 ~aspect:"auto" ~start_frame:(A501.frame_ref "f1")
+                 ~resolution:"720p" ~duration:6. ()))
+         = "Ok {\"model\":\"m\",\"content\":[{\"type\":\"text\",\"text\":\"\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"mm_file://f1\"},\"role\":\"first_frame\"}],\"duration\":6,\"ratio\":\"adaptive\",\"resolution\":\"720P\"}"
+      && show501
+           (A501.minimax_video_body
+              (vo501 ~provider:"minimax" ~model:"m" ~prompt:"p"
+                 ~aspect:"9:16"
+                 ~references:[ A501.frame_url "http://x/r.png" ]
+                 ()))
+         = "Ok {\"model\":\"m\",\"content\":[{\"type\":\"text\",\"text\":\"p\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://x/r.png\"},\"role\":\"reference_image\"}],\"ratio\":\"9:16\"}"
+      && List.map A501.minimax_video_base
+           [ "https://api.minimax.io/v1"; "https://api.minimax.io/v1/";
+             "https://x/v2"; "https://x/v1x"; ""; "/"; "v1"; "/v1//" ]
+         = [ "https://api.minimax.io"; "https://api.minimax.io";
+             "https://x/v2"; "https://x/v1x"; ""; ""; "v1"; "" ]
+      && Json.to_string
+           (Json.Array
+              (A501.ark_content ~provider:"minimax"
+                 (vo501 ~model:"m" ~prompt:""
+                    ~start_frame:(A501.frame_ref "f") ())))
+         = "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"mm_file://f\"},\"role\":\"first_frame\"}]"
+      && Json.to_string
+           (Json.Array
+              (A501.ark_content ~always_text:true ~provider:"byteplus"
+                 (vo501 ~model:"m" ~prompt:"" ())))
+         = "[{\"type\":\"text\",\"text\":\"\"}]");
+   check "D501 openrouter body"
+     (show501
+        (A501.openrouter_video_body
+           (vo501 ~provider:"openrouter" ~model:"m" ~prompt:"p"
+              ~duration:4. ~aspect:"16:9" ~resolution:"2k" ~sound:true
+              ()))
+      = "Ok {\"model\":\"m\",\"prompt\":\"p\",\"duration\":4,\"aspect_ratio\":\"16:9\",\"resolution\":\"2K\",\"generate_audio\":true}"
+      && show501
+           (A501.openrouter_video_body
+              (vo501 ~provider:"openrouter" ~model:"m" ~prompt:"p"
+                 ~resolution:"720p" ()))
+         = "Ok {\"model\":\"m\",\"prompt\":\"p\",\"resolution\":\"720p\"}"
+      && show501
+           (A501.openrouter_video_body
+              (vo501 ~provider:"openrouter" ~model:"m" ~prompt:"p"
+                 ~aspect:"auto" ()))
+         = "Ok {\"model\":\"m\",\"prompt\":\"p\"}"
+      && show501
+           (A501.openrouter_video_body
+              (vo501 ~provider:"openrouter" ~model:"m" ~prompt:"p"
+                 ~start_frame:(A501.frame_url "http://x/a.png")
+                 ~end_frame:(A501.frame_ref "fid")
+                 ~references:[ A501.frame_url "https://x/r.mp4" ]
+                 ()))
+         = "Ok {\"model\":\"m\",\"prompt\":\"p\",\"frame_images\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://x/a.png\"},\"frame_type\":\"first_frame\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"\"},\"frame_type\":\"last_frame\"}],\"input_references\":[{\"type\":\"video_url\",\"video_url\":{\"url\":\"https://x/r.mp4\"}}]}"
+      && show501
+           (A501.openrouter_video_body
+              (vo501 ~provider:"openrouter" ~model:"m" ~prompt:"p"
+                 ~references:
+                   [ A501.frame_url "data:video/mp4;base64,AA" ]
+                 ()))
+         = "Err Unsupported|video.references|OpenRouter Video only takes reference video as http(s) URLs"
+      && show501
+           (A501.openrouter_video_body
+              (vo501 ~provider:"openrouter" ~model:"m" ~prompt:"p"
+                 ~references:
+                   [ A501.frame_ref ~media_type:"audio/mp3" "f" ]
+                 ()))
+         = "Err Unsupported|video.references|OpenRouter Video only takes reference audio as http(s) URLs"
+      && show501
+           (A501.openrouter_video_body
+              (vo501 ~provider:"openrouter" ~model:"m" ~prompt:"p"
+                 ~references:
+                   [ A501.frame_url "data:image/png;base64,AA" ]
+                 ()))
+         = "Ok {\"model\":\"m\",\"prompt\":\"p\",\"input_references\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,AA\"}}]}");
+   check "D501 video dispatch"
+     (List.map
+        (fun p ->
+          show501
+            (A501.video_body
+               (vo501 ~provider:p ~model:"m" ~prompt:"p" ())))
+        [ "google"; "byteplus"; "volcengine"; "minimax"; "openrouter";
+          "xai"; "acme"; "" ]
+      = [ "Ok {\"model\":\"m\",\"input\":[{\"type\":\"text\",\"text\":\"p\"}],\"background\":true}";
+          "Ok {\"model\":\"m\",\"content\":[{\"type\":\"text\",\"text\":\"p\"}]}";
+          "Ok {\"model\":\"m\",\"content\":[{\"type\":\"text\",\"text\":\"p\"}]}";
+          "Ok {\"model\":\"m\",\"content\":[{\"type\":\"text\",\"text\":\"p\"}],\"ratio\":\"16:9\"}";
+          "Ok {\"model\":\"m\",\"prompt\":\"p\"}";
+          "Ok {\"model\":\"m\",\"prompt\":\"p\"}";
+          "Ok {\"model\":\"m\",\"prompt\":\"p\"}";
+          "Ok {\"model\":\"m\",\"prompt\":\"p\"}" ]);
+   check "D501 status tables and names"
+     (List.map
+        (fun (p, raw) ->
+          Option.value (A501.video_status_of ~provider:p raw)
+            ~default:"None")
+        [ ("google", "in_progress");
+          ("google", "requires_continuation");
+          ("google", "incomplete"); ("google", "requires_action");
+          ("google", "idle"); ("google", "budget_exceeded");
+          ("google", "expired"); ("google", "QUEUED");
+          ("byteplus", "succeeded"); ("minimax", "expired");
+          ("volcengine", "running"); ("openrouter", "pending");
+          ("openrouter", "in_progress"); ("openrouter", "queued");
+          ("xai", "processing"); ("acme", "done");
+          ("acme", "canceled"); ("acme", "weird"); ("google", "") ]
+      = [ "running"; "running"; "completed"; "completed"; "completed";
+          "completed"; "None"; "running"; "completed"; "expired";
+          "running"; "running"; "running"; "None"; "running";
+          "completed"; "cancelled"; "None"; "None" ]
+      && List.map A501.video_name
+           [ "google"; "byteplus"; "volcengine"; "minimax";
+             "openrouter"; "xai"; "acme"; "" ]
+         = [ "Google Interactions Video"; "Seedance Video";
+             "Seedance Video"; "MiniMax Video"; "OpenRouter Video";
+             "xAI Video"; "acme Video"; " Video" ]);
+   check "D501 failure tags"
+     (List.map
+        (fun c -> A501.normalize_code c ^ "/" ^ A501.google_failure_tag c)
+        [ "invalid-argument"; "google.rpc/RESOURCE_EXHAUSTED"; "safety";
+          "prohibited_content"; "permission-denied"; "unauthenticated";
+          "internal"; ""; "a/b/c" ]
+      = [ "INVALID_ARGUMENT/InvalidRequest";
+          "RESOURCE_EXHAUSTED/RateLimit"; "SAFETY/ContentFilter";
+          "PROHIBITED_CONTENT/ContentFilter";
+          "PERMISSION_DENIED/Authentication";
+          "UNAUTHENTICATED/Authentication"; "INTERNAL/Provider";
+          "/Provider"; "C/Provider" ]
+      && List.map A501.seedance_failure_tag
+           [ "SensitiveContentDetected.X"; "AuthenticationError";
+             "QuotaExceeded"; "InvalidParameter.Y"; "Other";
+             "sensitivecontentdetected" ]
+         = [ "ContentFilter"; "Authentication"; "RateLimit";
+             "InvalidRequest"; "Provider"; "Provider" ]
+      && List.map A501.minimax_failure_tag
+           [ "1026"; "1027"; "2013"; "1008"; "1002"; "1039"; "1004";
+             "2049"; "9999"; "" ]
+         = [ "ContentFilter"; "ContentFilter"; "InvalidRequest";
+             "QuotaExceeded"; "RateLimit"; "RateLimit"; "Authentication";
+             "Authentication"; "Provider"; "Provider" ]);
+   let vr501 provider s =
+     match A501.video_result_of ~provider ~id:"job1" (j501 s) with
+     | Ok r ->
+         "Ok url=" ^ Option.value r.A501.url ~default:"-"
+         ^ " data=" ^ Option.value r.A501.data ~default:"-"
+         ^ " mime=" ^ r.A501.mime ^ " exp="
+         ^ (match r.A501.expires_at_ms with
+            | Some f -> string_of_float f
+            | None -> "-")
+         ^ " dur="
+         ^ (match r.A501.duration_seconds with
+            | Some f -> string_of_float f
+            | None -> "-")
+         ^ " usage="
+         ^ (match r.A501.usage with
+            | Some u -> Json.to_string u
+            | None -> "-")
+         ^ " native="
+         ^ (match r.A501.native with
+            | Some u -> Json.to_string u
+            | None -> "-")
+     | Error (e : A501.ai_error) -> "Err " ^ e.tag ^ "|" ^ e.message
+   in
+   check "D501 result running unknown cancelled expired"
+     (vr501 "google" "{\"status\":\"in_progress\"}"
+      = "Err JobIncomplete|Google Interactions Video generation job1 has not finished; await it before reading the result"
+      && vr501 "google" "{\"status\":\"weird\"}"
+         = "Err InvalidOutput|Google Interactions Video reported an unknown job status: \"weird\""
+      && vr501 "google" "{}"
+         = "Err InvalidOutput|Google Interactions Video reported an unknown job status: \"\""
+      && vr501 "minimax" "{}"
+         = "Err InvalidOutput|MiniMax Video returned a task without a status"
+      && vr501 "minimax" "{\"task\":{}}"
+         = "Err InvalidOutput|MiniMax Video returned a task without a status"
+      && vr501 "openrouter"
+           "{\"status\":\"cancelled\",\"error\":\"user stop\"}"
+         = "Err JobIncomplete|OpenRouter Video generation job1 was cancelled: user stop"
+      && vr501 "openrouter" "{\"status\":\"cancelled\"}"
+         = "Err JobIncomplete|OpenRouter Video generation job1 was cancelled"
+      && vr501 "google" "{\"status\":\"cancelled\",\"error\":\"x\"}"
+         = "Err JobIncomplete|Google Interactions Video generation job1 was cancelled"
+      && vr501 "openrouter" "{\"status\":\"expired\",\"error\":\"ttl\"}"
+         = "Err JobIncomplete|OpenRouter Video generation job1 expired: ttl");
+   check "D501 result failed branches"
+     (vr501 "google"
+        "{\"status\":\"failed\",\"errors\":[{\"code\":\"safety\",\"message\":\"blocked\"}]}"
+      = "Err ContentFilter|Google Interactions Video generation failed (SAFETY): blocked"
+      && vr501 "google"
+           "{\"status\":\"failed\",\"error\":{\"code\":\"permission_denied\",\"message\":\"no\"}}"
+         = "Err Authentication|Google Interactions Video generation failed (permission_denied): no"
+      && vr501 "google" "{\"status\":\"failed\"}"
+         = "Err Provider|Google Interactions Video generation failed"
+      && vr501 "byteplus"
+           "{\"status\":\"failed\",\"error\":{\"code\":\"QuotaExceeded\",\"message\":\"slow\"}}"
+         = "Err RateLimit|Seedance Video generation failed (QuotaExceeded): slow"
+      && vr501 "volcengine" "{\"status\":\"failed\"}"
+         = "Err Provider|Seedance Video generation failed"
+      && vr501 "minimax"
+           "{\"status\":\"failed\",\"error\":{\"code\":1026,\"message\":\"bad\"}}"
+         = "Err ContentFilter|MiniMax Video generation failed (1026): bad"
+      && vr501 "minimax"
+           "{\"task\":{\"status\":\"failed\",\"error\":{\"code\":\"1008\",\"message\":\"quota\"}}}"
+         = "Err QuotaExceeded|MiniMax Video generation failed (1008): quota"
+      && vr501 "openrouter"
+           "{\"status\":\"failed\",\"error\":\"Content Policy violation\"}"
+         = "Err ContentFilter|OpenRouter Video generation failed: Content Policy violation"
+      && vr501 "openrouter" "{\"status\":\"failed\",\"error\":\"boom\"}"
+         = "Err Provider|OpenRouter Video generation failed: boom"
+      && vr501 "openrouter" "{\"status\":\"failed\"}"
+         = "Err Provider|OpenRouter Video generation failed"
+      && vr501 "xai"
+           "{\"status\":\"failed\",\"error\":{\"code\":\"imagine:content-moderated\",\"message\":\"no\"}}"
+         = "Err Provider|xAI Video generation failed"
+      && vr501 "acme" "{\"status\":\"failed\",\"error\":{\"code\":\"x\"}}"
+         = "Err Provider|acme Video generation failed");
+   check "D501 result google completed"
+     (vr501 "google"
+        "{\"status\":\"completed\",\"id\":\"i1\",\"model\":\"gm\",\"steps\":[{\"type\":\"thought\",\"content\":[{\"type\":\"video\",\"uri\":\"skip\"}]},{\"type\":\"model_output\",\"content\":[{\"type\":\"text\",\"text\":\"t\"},{\"type\":\"video\",\"uri\":\"http://v\",\"mime_type\":\"video/webm\"}]}],\"usage\":{\"total_input_tokens\":10,\"total_output_tokens\":20,\"total_thought_tokens\":5,\"total_tokens\":35,\"output_tokens_by_modality\":[{\"modality\":\"text\",\"tokens\":3},{\"modality\":\"video\",\"tokens\":17}]}}"
+      = "Ok url=http://v data=- mime=video/webm exp=- dur=- usage={\"inputTokens\":10,\"outputTokens\":25,\"reasoningTokens\":5,\"totalTokens\":35,\"video\":{\"output\":{\"tokens\":17}}} native={\"google\":{\"interactionId\":\"i1\",\"model\":\"gm\",\"status\":\"completed\"}}"
+      && vr501 "google"
+           "{\"status\":\"idle\",\"steps\":[{\"type\":\"model_output\",\"content\":[{\"type\":\"video\",\"data\":\"AAAA\"}]}]}"
+         = "Ok url=- data=AAAA mime=video/mp4 exp=- dur=- usage=- native={\"google\":{\"status\":\"idle\"}}"
+      && vr501 "google"
+           "{\"status\":\"completed\",\"errors\":[{\"code\":\"prohibited_content\",\"message\":\"withheld\"}]}"
+         = "Err ContentFilter|Google Interactions Video withheld the video: withheld"
+      && vr501 "google" "{\"status\":\"incomplete\",\"steps\":[]}"
+         = "Err InvalidOutput|Google Interactions Video incomplete without a video");
+   check "D501 result seedance completed"
+     (vr501 "byteplus"
+        "{\"status\":\"succeeded\",\"id\":\"t1\",\"model\":\"sm\",\"content\":{\"video_url\":\"http://v\",\"last_frame_url\":\"http://l\"},\"output_format\":\"mov\",\"frames\":120,\"framespersecond\":24,\"duration\":99,\"updated_at\":1000,\"seed\":7,\"ratio\":\"16:9\",\"resolution\":\"720p\",\"generate_audio\":true,\"service_tier\":\"flex\",\"usage\":{\"completion_tokens\":50,\"total_tokens\":60}}"
+      = "Ok url=http://v data=- mime=video/quicktime exp=87400000. dur=5. usage={\"outputTokens\":50,\"totalTokens\":60,\"video\":{\"output\":{\"tokens\":50}}} native={\"byteplus\":{\"taskId\":\"t1\",\"model\":\"sm\",\"seed\":7,\"ratio\":\"16:9\",\"resolution\":\"720p\",\"duration\":99,\"framesPerSecond\":24,\"generateAudio\":true,\"serviceTier\":\"flex\",\"frames\":120,\"outputFormat\":\"mov\",\"lastFrameUrl\":\"http://l\"}}"
+      && vr501 "volcengine"
+           "{\"status\":\"succeeded\",\"content\":{\"video_url\":\"http://v\"},\"frames\":120,\"framespersecond\":0,\"duration\":5,\"updated_at\":0}"
+         = "Ok url=http://v data=- mime=video/mp4 exp=86400000. dur=5. usage=- native={\"volcengine\":{\"duration\":5,\"framesPerSecond\":0,\"frames\":120}}"
+      && vr501 "byteplus" "{\"status\":\"succeeded\",\"content\":{}}"
+         = "Err InvalidOutput|Seedance Video completed without a video URL");
+   check "D501 result minimax completed"
+     (vr501 "minimax"
+        "{\"task\":{\"status\":\"succeeded\",\"id\":\"t2\",\"model\":\"mm\",\"content\":{\"url\":\"http://v\"},\"duration\":6,\"resolution\":\"720P\",\"ratio\":\"16:9\",\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":20,\"total_tokens\":30,\"input_seconds\":2,\"output_seconds\":6,\"input_image_count\":1}}}"
+      = "Ok url=http://v data=- mime=video/mp4 exp=- dur=6. usage={\"inputTokens\":10,\"outputTokens\":20,\"totalTokens\":30,\"video\":{\"input\":{\"seconds\":2},\"output\":{\"seconds\":6,\"tokens\":20}},\"image\":{\"input\":{\"images\":1}}} native={\"minimax\":{\"taskId\":\"t2\",\"model\":\"mm\",\"resolution\":\"720P\",\"ratio\":\"16:9\",\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":20,\"total_tokens\":30,\"input_seconds\":2,\"output_seconds\":6,\"input_image_count\":1}}}"
+      && vr501 "minimax"
+           "{\"status\":\"succeeded\",\"content\":{\"url\":\"http://v\"}}"
+         = "Ok url=http://v data=- mime=video/mp4 exp=- dur=- usage=- native={\"minimax\":{}}"
+      && vr501 "minimax"
+           "{\"status\":\"succeeded\",\"content\":{\"url\":\"http://v\"},\"usage\":{\"prompt_tokens\":0,\"completion_tokens\":0,\"input_seconds\":0}}"
+         = "Ok url=http://v data=- mime=video/mp4 exp=- dur=- usage={\"inputTokens\":0,\"outputTokens\":0} native={\"minimax\":{\"usage\":{\"prompt_tokens\":0,\"completion_tokens\":0,\"input_seconds\":0}}}"
+      && vr501 "minimax" "{\"status\":\"succeeded\",\"content\":{}}"
+         = "Err InvalidOutput|MiniMax Video completed without a video URL");
+   check "D501 result openrouter and xai completed"
+     (vr501 "openrouter"
+        "{\"status\":\"completed\",\"id\":\"o1\",\"generation_id\":\"g1\",\"unsigned_urls\":[\"http://v\",\"http://v2\"],\"expires_at\":2000,\"usage\":{\"cost\":0.5,\"is_byok\":true}}"
+      = "Ok url=http://v data=- mime=video/mp4 exp=2000000. dur=- usage={\"cost\":{\"usd\":0.5,\"source\":\"provider\"}} native={\"openrouter\":{\"id\":\"o1\",\"generationId\":\"g1\",\"cost\":0.5,\"isByok\":true}}"
+      && vr501 "openrouter"
+           "{\"status\":\"completed\",\"unsigned_urls\":[]}"
+         = "Err InvalidOutput|OpenRouter Video completed without a video URL"
+      && vr501 "openrouter"
+           "{\"status\":\"completed\",\"unsigned_urls\":[42]}"
+         = "Err InvalidOutput|OpenRouter Video completed without a video URL"
+      && vr501 "xai"
+           "{\"status\":\"done\",\"model\":\"xm\",\"video\":{\"url\":\"http://v\",\"duration\":5,\"respect_moderation\":true},\"usage\":{\"cost_in_usd_ticks\":5000000000}}"
+         = "Ok url=http://v data=- mime=video/mp4 exp=- dur=5. usage={\"cost\":{\"usd\":0.5,\"source\":\"provider\"}} native={\"xai\":{\"requestId\":\"job1\",\"model\":\"xm\",\"respectModeration\":true,\"usage\":{\"cost_in_usd_ticks\":5000000000}}}"
+      && vr501 "xai"
+           "{\"status\":\"done\",\"video\":{\"url\":\"\",\"respect_moderation\":false}}"
+         = "Err ContentFilter|xAI Video withheld the video for moderation"
+      && vr501 "xai" "{\"status\":\"done\",\"video\":{}}"
+         = "Err InvalidOutput|xAI Video completed without a video URL"
+      && vr501 "xai"
+           "{\"status\":\"completed\",\"video\":{\"url\":\"\",\"respect_moderation\":true}}"
+         = "Err InvalidOutput|xAI Video completed without a video URL");
+   check "D501 image and media job checks"
+     (let route501 queued : Provider_media.route =
+        { Provider_media.id = "r1"; name = "Route One";
+          provider = "acme"; kind = Provider_media.Image;
+          base_url = None; path = "/x"; edit_path = None; queued;
+          streaming = false }
+      in
+      let chk501 = function
+        | Ok () -> "Ok"
+        | Error (e : A501.ai_error) ->
+            "Err " ^ e.tag ^ "|"
+            ^ Option.value e.operation ~default:"-"
+            ^ "|" ^ e.message
+      in
+      chk501 (A501.image_job_check (route501 true) "start") = "Ok"
+      && chk501 (A501.image_job_check (route501 false) "result")
+         = "Err Unsupported|image.result|Route One does not support image.result"
+      && chk501
+           (A501.media_job_check ~modality:"speech" (route501 true)
+              "cancel")
+         = "Ok"
+      && chk501
+           (A501.media_job_check ~modality:"speech" (route501 false)
+              "start")
+         = "Err Unsupported|speech.start|acme/r1 is not a queued route; use generate or stream");
+   check "D501 transcription remainder branches"
+     (let topt501 route model =
+        A501.transcription_options ~route ~model ()
+      in
+      let chk501 = function
+        | Ok () -> "Ok"
+        | Error (e : A501.ai_error) ->
+            "Err " ^ e.tag ^ "|"
+            ^ Option.value e.operation ~default:"-"
+            ^ "|" ^ e.message
+      in
+      chk501
+        (A501.validate_transcription
+           { (topt501 "openai-transcription" "whisper-1") with
+             audio_kind = "url" })
+      = "Err InvalidRequest|-|OpenAI transcription needs inline audio; download the URL first"
+      && chk501
+           (A501.validate_transcription
+              { (topt501 "openai-transcription" "gpt-4o") with
+                timestamps = Some "word" })
+         = "Err Unsupported|media.timestamps|word timestamps need whisper-1"
+      && chk501
+           (A501.validate_transcription
+              { (topt501 "deepgram-transcription" "nova") with
+                prompt = Some "p" })
+         = "Err Unsupported|media.prompt|Deepgram takes no prompt"
+      && chk501
+           (A501.validate_transcription
+              { (topt501 "deepgram-transcription" "nova") with
+                http_body = true })
+         = "Err InvalidRequest|-|Deepgram transcription takes no http body"
+      && chk501
+           (A501.validate_transcription
+              { (topt501 "assemblyai-transcription" "m") with
+                audio_kind = "ref" })
+         = "Err InvalidRequest|-|AssemblyAI cannot read another provider's file reference"
+      && chk501 (A501.transcription_cancel "assemblyai-transcription")
+         = "Err Unsupported|transcription.cancel|AssemblyAI has no cancel endpoint"
+      && chk501 (A501.transcription_cancel "openai-transcription") = "Ok"
+      && A501.known_audio_types
+         = [ "audio/mpeg"; "audio/mp3"; "audio/wav"; "audio/x-wav";
+             "audio/ogg"; "audio/flac"; "audio/mp4"; "audio/m4a";
+             "audio/webm"; "audio/aac"; "audio/aiff" ]
+      && A501.contains "abc" "" && not (A501.contains "ab" "abc")
+      && Json.to_string (A501.num_json 5.) = "5"
+      && Json.to_string (A501.num_json 0.5) = "0.5"
+      && A501.vstr (j501 "{\"a\":\"x\"}") "a" = Some "x"
+      && A501.vnum (j501 "{\"a\":\"3\"}") "a" = None))
+;
   print_endline "test_serve_slice_a ok"
