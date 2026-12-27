@@ -10600,6 +10600,324 @@ let a2c_text_editor_client_tool type_ name undo =
     a2c_text_editor_function_description undo,
     a2c_text_editor_function_schema type_ undo )
 
+(* Anthropic computer use tool: the same client-tool
+   shape as memory/bash/text editor above, in three
+   dated versions, all named computer. The definition
+   carries required display_width_px/display_height_px
+   and optional display_number (X11); the model emits
+   an ordinary tool_use named computer whose input is
+   one action object, the client executes it and
+   returns an ordinary tool_result (a screenshot image
+   for screenshot, text otherwise, is_error on
+   failure). computer_20241022 carries key / type /
+   mouse_move / left_click / left_click_drag /
+   right_click / middle_click / double_click /
+   screenshot / cursor_position over action /
+   coordinate / text; computer_20250124 adds
+   triple_click / scroll / wait / hold_key /
+   left_mouse_down / left_mouse_up and
+   start_coordinate / scroll_direction / scroll_amount
+   / duration, with click coordinates optional and
+   text doubling as held modifier keys;
+   computer_20251124 is otherwise identical and adds
+   the optional enable_zoom definition field, which
+   alone enables the zoom action over region.
+   Flattening a definition to a bare function with
+   empty parameters leaves a non-Anthropic model
+   unable to emit an action and ignorant of the
+   display geometry its coordinates live in, so each
+   version rides the canonical form: verbatim
+   Anthropic definition kept (display fields,
+   enable_zoom, cache_control and any unknown field
+   included), equivalent function declaration below on
+   Chat/Responses/Gemini with the display geometry
+   riding the description (a function declaration has
+   no definition fields for it), and a function
+   declaration matching a synthesised schema exactly
+   and carrying that geometry in its description
+   recognised on re-entry and restored to the exact
+   version with its display fields -- without the
+   geometry there is no valid native definition to
+   restore, so such a declaration stays custom, as
+   does a zoom schema whose description does not
+   enable zoom. Sibling versions share the name, so
+   the synthesised schema names its version in the
+   action description. A custom tool merely named
+   computer, or a versioned type under another name,
+   is never rewritten. *)
+let a2c_computer_tool_types =
+  [ "computer_20241022"; "computer_20250124";
+    "computer_20251124" ]
+
+let a2c_computer_function_description type_ zoom =
+  if type_ = "computer_20241022" then
+    "Computer use tool: use a mouse and keyboard to \
+     interact with a computer desktop GUI and take \
+     screenshots. Actions: key, type, mouse_move, \
+     left_click, left_click_drag, right_click, \
+     middle_click, double_click, screenshot, \
+     cursor_position. Take a screenshot before acting \
+     and after actions that change the screen; \
+     coordinates are pixels in the screenshot, origin \
+     top-left."
+  else
+    "Computer use tool: use a mouse and keyboard to \
+     interact with a computer desktop GUI and take \
+     screenshots. Actions: key, type, mouse_move, \
+     left_click, left_click_drag, right_click, \
+     middle_click, double_click, triple_click, \
+     screenshot, cursor_position, scroll, wait, \
+     hold_key, left_mouse_down, left_mouse_up"
+    ^ (if zoom then ", zoom" else "")
+    ^ ". Take a screenshot before acting and after \
+       actions that change the screen; coordinates are \
+       pixels in the screenshot, origin top-left."
+    ^ if zoom then
+        " Use zoom to inspect a region at full \
+         resolution when small text is not legible."
+      else ""
+
+let a2c_computer_function_schema type_ zoom =
+  let string_field description =
+    Json.Object
+      [ ("type", Json.String "string");
+        ("description", Json.String description) ]
+  in
+  let coordinate_field description =
+    Json.Object
+      [ ("type", Json.String "array");
+        ( "items",
+          Json.Object [ ("type", Json.String "integer") ] );
+        ("description", Json.String description) ]
+  in
+  let action_field actions =
+    ( "action",
+      Json.Object
+        [ ("type", Json.String "string");
+          ( "description",
+            Json.String
+              ("The action to perform (Anthropic " ^ type_
+             ^ ")") );
+          ( "enum",
+            Json.Array
+              (List.map
+                 (fun action -> Json.String action)
+                 actions) ) ] )
+  in
+  let properties =
+    if type_ = "computer_20241022" then
+      [ action_field
+          [ "key"; "type"; "mouse_move"; "left_click";
+            "left_click_drag"; "right_click";
+            "middle_click"; "double_click"; "screenshot";
+            "cursor_position" ];
+        ( "coordinate",
+          coordinate_field
+            "[x, y] pixel coordinate, origin top-left; \
+             required for mouse_move and \
+             left_click_drag, used by click actions" );
+        ( "text",
+          string_field
+            "Text to type for type; key or key \
+             combination for key (e.g. Return, ctrl+s)" )
+      ]
+    else
+      [ action_field
+          ([ "key"; "type"; "mouse_move"; "left_click";
+             "left_click_drag"; "right_click";
+             "middle_click"; "double_click";
+             "triple_click"; "screenshot";
+             "cursor_position"; "scroll"; "wait";
+             "hold_key"; "left_mouse_down";
+             "left_mouse_up" ]
+          @ if zoom then [ "zoom" ] else []);
+        ( "coordinate",
+          coordinate_field
+            "[x, y] pixel coordinate, origin top-left; \
+             optional for clicks and scroll (defaults \
+             to current cursor position), required for \
+             mouse_move and the end of left_click_drag" );
+        ( "text",
+          string_field
+            "Text to type for type; key or key \
+             combination for key/hold_key (e.g. Return, \
+             ctrl+s); modifier keys to hold during \
+             click, drag or scroll (e.g. shift, \
+             ctrl+shift)" );
+        ( "start_coordinate",
+          coordinate_field
+            "[x, y] pixel coordinate where \
+             left_click_drag starts" );
+        ( "scroll_direction",
+          Json.Object
+            [ ("type", Json.String "string");
+              ( "description",
+                Json.String "Direction to scroll for scroll" );
+              ( "enum",
+                Json.Array
+                  (List.map
+                     (fun direction -> Json.String direction)
+                     [ "up"; "down"; "left"; "right" ]) ) ] );
+        ( "scroll_amount",
+          Json.Object
+            [ ("type", Json.String "integer");
+              ( "description",
+                Json.String
+                  "Number of scroll-wheel clicks for \
+                   scroll" ) ] );
+        ( "duration",
+          Json.Object
+            [ ("type", Json.String "number");
+              ( "description",
+                Json.String
+                  "Seconds to wait for wait, or to hold \
+                   the key for hold_key" ) ] ) ]
+      @
+      if zoom then
+        [ ( "region",
+            coordinate_field
+              "[x0, y0, x1, y1] region to inspect for zoom" )
+        ]
+      else []
+  in
+  Json.Object
+    [ ("type", Json.String "object");
+      ("properties", Json.Object properties);
+      ("required", Json.Array [ Json.String "action" ]) ]
+
+let a2c_computer_client_tool type_ zoom =
+  ( type_,
+    "computer",
+    a2c_computer_function_description type_ zoom,
+    a2c_computer_function_schema type_ zoom )
+
+(* whether a synthesised computer schema offers zoom *)
+let a2c_computer_schema_has_zoom schema =
+  match get "properties" schema with
+  | Some properties -> (
+      match get "action" properties with
+      | Some action -> (
+          match get "enum" action with
+          | Some (Json.Array actions) ->
+              List.mem (Json.String "zoom") actions
+          | _ -> false)
+      | None -> false)
+  | None -> false
+
+(* the display geometry of a native computer definition
+   as a description suffix, when the required display
+   fields are present *)
+let a2c_computer_display_suffix tool type_ =
+  match
+    ( get_int "display_width_px" tool,
+      get_int "display_height_px" tool )
+  with
+  | Some width, Some height ->
+      let fields =
+        [ "display_width_px=" ^ string_of_int width;
+          "display_height_px=" ^ string_of_int height ]
+        @ (match get_int "display_number" tool with
+           | Some number ->
+               [ "display_number=" ^ string_of_int number ]
+           | None -> [])
+        @
+        if type_ = "computer_20251124" then
+          match get_bool "enable_zoom" tool with
+          | Some enabled ->
+              [ "enable_zoom="
+                ^ if enabled then "true" else "false" ]
+          | None -> []
+        else []
+      in
+      " Display resolution is " ^ string_of_int width ^ "x"
+      ^ string_of_int height ^ " pixels ("
+      ^ String.concat ", " fields ^ ")."
+  | _ -> ""
+
+(* the display fields a synthesised computer function
+   description carries in its suffix, if it ends with
+   one: (width, height, display_number, enable_zoom) *)
+let a2c_computer_display_fields description =
+  let marker = "(display_width_px=" in
+  let marker_len = String.length marker in
+  let len = String.length description in
+  let rec find i =
+    if i + marker_len > len then None
+    else if String.sub description i marker_len = marker
+    then Some i
+    else find (i + 1)
+  in
+  match find 0 with
+  | Some start
+    when len >= 2 && String.sub description (len - 2) 2 = ")."
+    ->
+      let inner =
+        String.sub description (start + 1)
+          (len - start - 3)
+      in
+      let fields =
+        inner |> String.split_on_char ','
+        |> List.map String.trim
+        |> List.filter_map (fun field ->
+               match String.index_opt field '=' with
+               | Some eq ->
+                   Some
+                     ( String.sub field 0 eq,
+                       String.sub field (eq + 1)
+                         (String.length field - eq - 1) )
+               | None -> None)
+      in
+      let int_field name =
+        match List.assoc_opt name fields with
+        | Some value -> int_of_string_opt value
+        | None -> None
+      in
+      let known =
+        [ "display_width_px"; "display_height_px";
+          "display_number"; "enable_zoom" ]
+      in
+      if
+        List.length fields
+        <> List.length
+             (String.split_on_char ',' inner)
+        || List.exists
+             (fun (name, _) -> not (List.mem name known))
+             fields
+        || List.length fields
+           <> List.length
+                (List.sort_uniq compare
+                   (List.map fst fields))
+      then None
+      else (
+        match
+          ( int_field "display_width_px",
+            int_field "display_height_px" )
+        with
+        | Some width, Some height
+          when width > 0 && height > 0 ->
+            let display_number =
+              match List.assoc_opt "display_number" fields with
+              | None -> Some None
+              | Some _ -> (
+                  match int_field "display_number" with
+                  | Some number -> Some (Some number)
+                  | None -> None)
+            in
+            let enable_zoom =
+              match List.assoc_opt "enable_zoom" fields with
+              | None -> Some None
+              | Some "true" -> Some (Some true)
+              | Some "false" -> Some (Some false)
+              | Some _ -> None
+            in
+            (match (display_number, enable_zoom) with
+             | Some display_number, Some enable_zoom ->
+                 Some
+                   (width, height, display_number, enable_zoom)
+             | _ -> None)
+        | _ -> None)
+  | _ -> None
+
 (* versioned Anthropic client tools whose definition is
    schema-less: (type, name, synthesised function
    description, synthesised function schema) *)
@@ -10619,50 +10937,109 @@ let a2c_client_tools =
     a2c_text_editor_client_tool "text_editor_20250429"
       "str_replace_based_edit_tool" false;
     a2c_text_editor_client_tool "text_editor_20250728"
-      "str_replace_based_edit_tool" false ]
+      "str_replace_based_edit_tool" false;
+    a2c_computer_client_tool "computer_20241022" false;
+    a2c_computer_client_tool "computer_20250124" false;
+    a2c_computer_client_tool "computer_20251124" false;
+    a2c_computer_client_tool "computer_20251124" true ]
 
 (* the synthesised function declaration for a native
    client-tool entry {type:<versioned>, name:<name>}, if
    the entry is one; a text_editor_20250728
-   max_characters cap rides the description, since a
-   function declaration has no definition field for it *)
+   max_characters cap and a computer display geometry
+   ride the description, since a function declaration
+   has no definition fields for them, and a
+   computer_20251124 entry selects the zoom schema
+   exactly when enable_zoom is true *)
 let a2c_client_tool_function tool name =
   match get_string "type" tool with
   | Some type_ ->
-      List.find_map
-        (fun (tool_type, tool_name, description, schema) ->
-          if tool_type = type_ && tool_name = name then
-            let description =
-              match
-                ( type_ = "text_editor_20250728",
-                  get_int "max_characters" tool )
-              with
-              | true, Some max_characters ->
-                  description
-                  ^ " Truncate view output to at most "
-                  ^ string_of_int max_characters
-                  ^ " characters (max_characters)."
-              | _ -> description
+      let candidates =
+        List.filter
+          (fun (tool_type, tool_name, _, _) ->
+            tool_type = type_ && tool_name = name)
+          a2c_client_tools
+      in
+      let chosen =
+        match candidates with
+        | [ single ] -> Some single
+        | _ ->
+            let zoom =
+              get_bool "enable_zoom" tool = Some true
             in
-            Some (description, schema)
-          else None)
-        a2c_client_tools
+            List.find_opt
+              (fun (_, _, _, schema) ->
+                a2c_computer_schema_has_zoom schema = zoom)
+              candidates
+      in
+      (match chosen with
+       | Some (_, _, description, schema) ->
+           let description =
+             match
+               ( type_ = "text_editor_20250728",
+                 get_int "max_characters" tool )
+             with
+             | true, Some max_characters ->
+                 description
+                 ^ " Truncate view output to at most "
+                 ^ string_of_int max_characters
+                 ^ " characters (max_characters)."
+             | _ -> description
+           in
+           let description =
+             if List.mem type_ a2c_computer_tool_types then
+               description
+               ^ a2c_computer_display_suffix tool type_
+             else description
+           in
+           Some (description, schema)
+       | None -> None)
   | None -> None
 
-(* the bare native definition for a function declaration
-   matching a synthesised client-tool schema exactly, if
-   any *)
-let a2c_client_tool_native name schema =
+(* the native definition for a function declaration
+   matching a synthesised client-tool schema exactly,
+   if any: the bare definition, except computer, whose
+   required display fields are restored from the
+   description geometry (and whose zoom schema must
+   agree with enable_zoom) *)
+let a2c_client_tool_native name description schema =
   List.find_map
     (fun (tool_type, tool_name, _, tool_schema) ->
       if
         tool_name = name
         && a2c_json_equal schema tool_schema
       then
-        Some
-          (Json.Object
-             [ ("type", Json.String tool_type);
-               ("name", Json.String tool_name) ])
+        if List.mem tool_type a2c_computer_tool_types then
+          match a2c_computer_display_fields description with
+          | Some (width, height, display_number, enable_zoom)
+            when a2c_computer_schema_has_zoom schema
+                 = (enable_zoom = Some true)
+                 && (enable_zoom = None
+                    || tool_type = "computer_20251124") ->
+              Some
+                (Json.Object
+                   ([ ("type", Json.String tool_type);
+                      ("name", Json.String tool_name);
+                      ( "display_width_px",
+                        num_int width );
+                      ( "display_height_px",
+                        num_int height ) ]
+                   @ (match display_number with
+                      | Some number ->
+                          [ ( "display_number",
+                              num_int number ) ]
+                      | None -> [])
+                   @
+                   match enable_zoom with
+                   | Some enabled ->
+                       [ ("enable_zoom", Json.Bool enabled) ]
+                   | None -> []))
+          | _ -> None
+        else
+          Some
+            (Json.Object
+               [ ("type", Json.String tool_type);
+                 ("name", Json.String tool_name) ])
       else None)
     a2c_client_tools
 
@@ -10670,11 +11047,22 @@ let a2c_client_tool_native name schema =
    entry carries, if any: a native {type:<versioned>,
    name:<name>, ...} entry verbatim, or the synthesised
    function form (exact schema match) restored to the
-   bare Anthropic definition *)
+   Anthropic definition *)
 let a2c_client_tool_verbatim tool name schema =
   match a2c_client_tool_function tool name with
   | Some _ -> Some tool
-  | None -> a2c_client_tool_native name schema
+  | None ->
+      let description =
+        match get_string "description" tool with
+        | Some _ as value -> value
+        | None -> (
+            match get "function" tool with
+            | Some fn -> get_string "description" fn
+            | None -> None)
+      in
+      a2c_client_tool_native name
+        (Option.value description ~default:"")
+        schema
 
 (* chatToolChoice: a string passes through, a named choice
    becomes a function choice, anything else (Anthropic
@@ -16232,7 +16620,11 @@ let xp_chat_to_anthropic chat model =
   let tools =
     List.map
       (fun (name, description, parameters) ->
-        match a2c_client_tool_native name parameters with
+        match
+          a2c_client_tool_native name
+            (Option.value description ~default:"")
+            parameters
+        with
         | Some definition -> definition
         | None ->
           xp_obj
