@@ -620,8 +620,32 @@ let classify_gui path =
    Without a name it resolves conventional root paths instead and
    package.json main is not consulted. A declared but invalid
    gui-experimental export is a guiError, not a silent miss; an
-   undeclared one is simply absent. *)
-let resolve_entrypoints ?name directory =
+   undeclared one is simply absent.
+
+   OCaml entry fallback (both branches): our plugin packages ship
+   compiled [server]/[tui] executables and no package.json, so
+   host.ts module resolution alone never sees them -- on Windows
+   they are [server.exe]/[tui.exe], which no module extension
+   inference matches, and features.tui stayed false so the TUI
+   plugin never loaded (windows gate panel FAIL, run
+   52073296776). When module resolution misses, fall back to
+   Plugin_ocaml.resolve_entry_for, whose caliber is Win32
+   [.exe]-only (an extensionless file cannot be launched there)
+   and extensionless elsewhere. On Win32 a present [.exe] also
+   wins over a module-resolution hit: the conventional branch
+   would otherwise return an extensionless sibling file and
+   shadow the launchable entry. POSIX keeps the host.ts order
+   (module hit first, OCaml executable as fallback), so POSIX
+   resolution is unchanged for every layout it already resolved.
+   [~os_type] is the test seam, as in Plugin_ocaml. *)
+let resolve_entrypoints ?name ?(os_type = Sys.os_type) directory =
+  let ocaml_entry js_entry bases =
+    let ocaml = Plugin_ocaml.resolve_entry_for ~os_type directory bases in
+    if os_type = "Win32" then
+      match ocaml with Some _ as found -> found | None -> js_entry
+    else
+      match js_entry with Some _ as found -> found | None -> ocaml
+  in
   let manifest = package_manifest directory in
   let manifest_name =
     match Option.bind manifest (Json.find "name") with
@@ -666,8 +690,9 @@ let resolve_entrypoints ?name directory =
             else (None, None)
       in
       {
-        server = entry [ "server"; "" ];
-        tui = entry [ "tui" ];
+        server =
+          ocaml_entry (entry [ "server"; "" ]) [ "server"; "index" ];
+        tui = ocaml_entry (entry [ "tui" ]) [ "tui" ];
         rpc = entry [ "rpc" ];
         gui;
         gui_error;
@@ -700,8 +725,9 @@ let resolve_entrypoints ?name directory =
             else (None, None)
       in
       {
-        server = entry [ "server"; "index" ];
-        tui = entry [ "tui" ];
+        server =
+          ocaml_entry (entry [ "server"; "index" ]) [ "server"; "index" ];
+        tui = ocaml_entry (entry [ "tui" ]) [ "tui" ];
         rpc = entry [ "rpc" ];
         gui;
         gui_error;

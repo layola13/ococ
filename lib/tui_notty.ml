@@ -1357,6 +1357,33 @@ let reassert_terminal_modes () =
     end
   end
 
+(* Windows raw-mode re-assert on the reader's idle tick and
+   before each read (windows gate panel FAIL, run
+   52073296776): the console can fall back to cooked mode
+   under a live TUI -- a child process sharing the console
+   (plugin/server spawn, shell tool) or conhost itself
+   resetting line/echo input -- after which typed keys are
+   line-buffered and echoed by conhost instead of reaching
+   the reader, so the first slash command is eaten while
+   later input (after Enter flushes the line) works.  The
+   focus-in re-assert above never fires without a focus
+   change, so re-apply the raw console mode periodically:
+   throttled to the same 0.25s, console mode only (no
+   DECSET write, so no output flood), and only while a term
+   is active.  POSIX is a no-op: termios raw mode there is
+   not reset by children sharing the tty in this way, and
+   the idle/read paths stay byte-identical. *)
+let last_raw_reassert = ref 0.
+
+let reassert_console_raw_mode () =
+  if Platform.is_windows && !term_active then begin
+    let now = Unix.gettimeofday () in
+    if now -. !last_raw_reassert >= 0.25 then begin
+      last_raw_reassert := now;
+      ignore (console_setup Unix.stdin true)
+    end
+  end
+
 let create_term ?(mouse = true) () =
   install_term_restore ();
   reset_terminal_focus ();
@@ -2258,6 +2285,10 @@ let stdin_readable_now () =
   with Unix.Unix_error _ -> false
 
 let reader_pending reader =
+  (* idle poll (mid-turn): same throttled Windows raw-mode
+     re-assert, before the readable probe -- in cooked mode
+     a queued key is not readable until Enter flushes it. *)
+  reassert_console_raw_mode ();
   let pending =
     decoder_pending reader.decoder || reader.resized
     ||
@@ -2306,6 +2337,10 @@ let reader_event ?timeout reader term : term_event option =
               else wait
             in
             let read_and_feed next_zero_reads =
+              (* before read: a console that fell back to cooked
+                 mode since the last idle tick is raw again
+                 before this read (Windows only, throttled). *)
+              reassert_console_raw_mode ();
               let buffer = Bytes.create 8192 in
               let count =
                 try Unix.read Unix.stdin buffer 0 8192
@@ -2339,6 +2374,11 @@ let reader_event ?timeout reader term : term_event option =
             else
               match Platform.Process.select [ Unix.stdin ] [] [] wait with
               | [], _, exceptional -> (
+                  (* idle tick (Windows slices are capped at
+                     100ms above): keep the console raw even
+                     when no key ever arrives to trigger the
+                     read-path re-assert. *)
+                  reassert_console_raw_mode ();
                   check_console_focus ();
                   (* Exceptional-only on Windows: non-byte console
                      records (focus/resize/key-up/menu) were

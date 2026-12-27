@@ -81,6 +81,15 @@ PANELS = (
     ('cxu-savmtool-config', (b'Master enabled',
                              b'cxu SA-VM tool config')),
 )
+# Composer-ready markers: the home composer placeholder and
+# its footer hint. The panel session must not type the first
+# slash before one of these paints -- the render wait only
+# proves >200B of escape output, and a slash written into a
+# still-starting (or still-cooked, on Windows) console is
+# eaten, failing the first panel while later ones pass.
+# shift+tab is locale-independent; Ask anything is the en
+# placeholder.
+COMPOSER_MARKERS = (b'Ask anything', b'shift+tab')
 
 
 def expected_plugin_platform():
@@ -193,6 +202,28 @@ def panel_sequence(write, snapshot, wait_markers, settle):
     so it is proven by flow: the next slash panel opening (a
     still-open dialog would swallow it as select-filter text),
     and for the last panel by the composer answering hi."""
+
+    def dump_tail(label):
+        # FAIL evidence: what the screen actually held, not
+        # just delta size. ASCII-safe repr, same shape as the
+        # render-failure dump in main().
+        tail = snapshot()[-3000:]
+        print(f'PANEL-FAIL {label} screen-tail={len(tail)}B',
+              flush=True)
+        print(repr(tail).encode('ascii', 'backslashreplace')
+              .decode(), flush=True)
+
+    # First slash only after the composer paints (see
+    # COMPOSER_MARKERS): writing it into a still-starting
+    # console eats it. Not a hard check -- a marker split by
+    # escape codes must not fail a working TUI; the panel
+    # checks below remain the verdict, markers/60s unchanged.
+    start = time.time()
+    composer = wait_markers(COMPOSER_MARKERS, 0, 60)
+    print(f'TIMING panel-composer-ready={composer} '
+          f'{time.time() - start:.1f}s', flush=True)
+    if not composer:
+        dump_tail('composer-ready')
     first_frame = []
     for name, markers in PANELS:
         offset = len(snapshot())
@@ -205,6 +236,8 @@ def panel_sequence(write, snapshot, wait_markers, settle):
         check(f'panel-{name}-first-frame',
               ok and not CRASH.search(delta),
               f'{time.time() - start:.1f}s delta={len(delta)}B')
+        if not ok or CRASH.search(delta):
+            dump_tail(f'panel-{name}-first-frame')
         first_frame.append(ok)
         write(b'\x1b')  # Esc: close panel / cancel loading wait
         settle(1.0)
@@ -218,6 +251,8 @@ def panel_sequence(write, snapshot, wait_markers, settle):
             if index + 1 < len(PANELS) else replied
         check(f'panel-{name}-esc', bool(proven_by))
     check('panel-esc-returns-to-composer', replied)
+    if not replied:
+        dump_tail('panel-esc-returns-to-composer')
     return replied
 
 

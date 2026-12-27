@@ -88,6 +88,79 @@ let () =
   write (Filename.concat conv "server.ts") "export default {}";
   write (Filename.concat conv "package.json") {|{"name":"conv"}|};
   assert ((Plugin.resolve_entrypoints conv).Plugin.server <> None);
+  (* OCaml executable entries (windows gate panel FAIL, run
+     52073296776): our plugin packages ship server.exe/tui.exe
+     and no package.json, so module resolution alone left
+     features.tui false and the TUI plugin never loaded. The
+     ~os_type seam pins the Win32 caliber on any runner:
+     conventional and named layouts both fall back to the .exe
+     entries, an extensionless sibling never shadows them, and
+     POSIX resolution is unchanged. *)
+  let write_exe path =
+    write path "MZ";
+    Unix.chmod path 0o755
+  in
+  let win = Filename.concat root "winpkg" in
+  write_exe (Filename.concat win "server.exe");
+  write_exe (Filename.concat win "tui.exe");
+  write (Filename.concat win "manifest.json")
+    {|{"name":"winpkg","version":"0.0.0","platform":"windows-x64","server":"server.exe","tui":"tui.exe"}|};
+  let entrypoints = Plugin.resolve_entrypoints ~os_type:"Win32" win in
+  assert_eq "win32 conventional server.exe"
+    (Filename.concat win "server.exe")
+    (Option.value entrypoints.Plugin.server ~default:"");
+  assert_eq "win32 conventional tui.exe"
+    (Filename.concat win "tui.exe")
+    (Option.value entrypoints.Plugin.tui ~default:"");
+  let features = Plugin.features_of_entrypoints entrypoints in
+  assert (features.Plugin.server && features.Plugin.tui);
+  (* extensionless siblings must not shadow the .exe entries *)
+  write_exe (Filename.concat win "server");
+  write_exe (Filename.concat win "tui");
+  let entrypoints = Plugin.resolve_entrypoints ~os_type:"Win32" win in
+  assert_eq "win32 server.exe not shadowed"
+    (Filename.concat win "server.exe")
+    (Option.value entrypoints.Plugin.server ~default:"");
+  assert_eq "win32 tui.exe not shadowed"
+    (Filename.concat win "tui.exe")
+    (Option.value entrypoints.Plugin.tui ~default:"");
+  (* POSIX caliber unchanged: extensionless entries resolve *)
+  let entrypoints = Plugin.resolve_entrypoints ~os_type:"Unix" win in
+  assert_eq "posix conventional server"
+    (Filename.concat win "server")
+    (Option.value entrypoints.Plugin.server ~default:"");
+  assert_eq "posix conventional tui"
+    (Filename.concat win "tui")
+    (Option.value entrypoints.Plugin.tui ~default:"");
+  (* named layout: exports point at missing JS, .exe fallback *)
+  let named = Filename.concat root "named-win" in
+  write_exe (Filename.concat named "server.exe");
+  write_exe (Filename.concat named "tui.exe");
+  write (Filename.concat named "package.json")
+    {|{"name":"named-win","exports":{".":"./dist/server.js","./tui":"./dist/tui.js"}}|};
+  let entrypoints =
+    Plugin.resolve_entrypoints ~os_type:"Win32" ~name:"named-win" named
+  in
+  assert_eq "win32 named server.exe"
+    (Filename.concat named "server.exe")
+    (Option.value entrypoints.Plugin.server ~default:"");
+  assert_eq "win32 named tui.exe"
+    (Filename.concat named "tui.exe")
+    (Option.value entrypoints.Plugin.tui ~default:"");
+  (* named POSIX: a resolved JS entry still wins over an OCaml
+     executable beside it (host.ts order unchanged) *)
+  let named_posix = Filename.concat root "named-posix" in
+  write (Filename.concat named_posix "dist/tui.js") "export default {}";
+  write_exe (Filename.concat named_posix "tui");
+  write (Filename.concat named_posix "package.json")
+    {|{"name":"named-posix","exports":{"./tui":"./dist/tui.js"}}|};
+  let entrypoints =
+    Plugin.resolve_entrypoints ~os_type:"Unix" ~name:"named-posix"
+      named_posix
+  in
+  assert_eq "posix named tui js wins"
+    (Filename.concat named_posix "dist/tui.js")
+    (Option.value entrypoints.Plugin.tui ~default:"");
   (* State: batch coalesces, group failure disables, shutdown closes *)
   let module S = Plugin_transform.State in
   let notified = ref 0 in
