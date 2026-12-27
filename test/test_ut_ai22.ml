@@ -579,6 +579,83 @@ let () =
       check_request (provider ^ " embedding") ~url ~auth_name ~auth_value
         ~model_in_url:in_url id)
     embeddings;
+  (* openrouter embedding/decision settings native (provider.ts
+     bind + openrouter.ts options): flat settings keys are native
+     defaults, providerOptions spreads over them, native spreads
+     over both, authToken never reaches the body, and a request
+     native wins over the settings defaults. *)
+  requests := [];
+  let catalog =
+    [
+      snapshot "openrouter"
+        [
+          model
+            ~package:(Some "@opencode/ai/providers/openrouter/embeddings")
+            ~settings:
+              (shared_settings
+                 {|,"apiKey":"openrouter-key","authToken":"secret-token","user":"flat-user","provider":{"order":["a"],"allow_fallbacks":true},"providerOptions":{"user":"legacy-user","trace":{"id":"t1"}},"native":{"provider":{"order":["b"]}}|})
+            ~provider:"openrouter" ~id:"openai/text-embedding-3-small"
+            ~type_:"embedding" ();
+        ];
+    ]
+  in
+  let env = env_of catalog in
+  ignore
+    (Generate_ops.generate_embedding env
+       (payload "openrouter" "openai/text-embedding-3-small"
+          {|,"values":["hi"],"dimensions":256,"native":{"user":"request-user","dimensions":64,"input_type":"query"}|}));
+  check "openrouter embedding native one call" (List.length !requests = 1);
+  let body = j (last ()).body in
+  check "embedding native user request wins"
+    (Json.find "user" body = Some (Json.String "request-user"));
+  check "embedding native provider native-object wins shallow"
+    (Json.find "provider" body
+    = Some (j {|{"order":["b"]}|}));
+  check "embedding providerOptions trace spread"
+    (Json.find "trace" body = Some (j {|{"id":"t1"}|}));
+  check "embedding unknown native passthrough"
+    (Json.find "input_type" body = Some (Json.String "query"));
+  check "embedding dimensions request wins single"
+    (Json.find "dimensions" body = Some (Json.Number "256")
+    && not (contains (last ()).body "\"dimensions\":64"));
+  check "embedding authToken stripped"
+    (not (contains (last ()).body "secret-token"));
+  check "embedding native key not nested"
+    (Json.find "native" body = None
+    && Json.find "providerOptions" body = None);
+  requests := [];
+  let catalog =
+    [
+      snapshot "openrouter"
+        [
+          model
+            ~package:(Some "@opencode/ai/providers/openrouter/decisions")
+            ~settings:
+              (shared_settings
+                 {|,"apiKey":"openrouter-key","authToken":"secret-token","session_id":"flat-session","providerOptions":{"session_id":"legacy-session"},"native":{"trace":{"id":"t2"},"user":"native-user"}|})
+            ~provider:"openrouter" ~id:"cloudflare/clef-omni"
+            ~type_:"decision" ();
+        ];
+    ]
+  in
+  let ops = Generate_ops.generate_ops (env_of catalog) in
+  ignore
+    (ops.decisions
+       (payload "openrouter" "cloudflare/clef-omni"
+          {|,"input":[{"type":"text","text":"hi"}],"questions":[{"name":"red","type":"predicate","instructions":"red?"}],"native":{"user":"request-user"}|}));
+  check "openrouter decision native one call" (List.length !requests = 1);
+  let body = j (last ()).body in
+  check "decision session_id providerOptions wins"
+    (Json.find "session_id" body = Some (Json.String "legacy-session"));
+  check "decision trace native spread"
+    (Json.find "trace" body = Some (j {|{"id":"t2"}|}));
+  check "decision user request wins"
+    (Json.find "user" body = Some (Json.String "request-user"));
+  check "decision authToken stripped"
+    (not (contains (last ()).body "secret-token"));
+  check "decision native key not nested"
+    (Json.find "native" body = None
+    && Json.find "providerOptions" body = None);
   (* transcription entrypoint: openai-compatible uploads to host *)
   requests := [];
   let catalog =
