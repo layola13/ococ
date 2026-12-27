@@ -242854,5 +242854,790 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r610 native=google={\"thoughtSignature\":\"rs610\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs610\"} | Tool_call c610 f {} native=google={\"thoughtSignature\":\"cs610\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D611 Ai_core thirty-fourth deep boundary
+     remainder (self-select): rotation D608 Ai_core
+     thirty-third/D609 Provider_openai thirty-second/
+     D610 Provider_gemini thirty-third, next Ai_core
+     thirty-fourth; explore measured Ai_core 3060
+     lines with thirty-three prior faces still has a
+     full remainder (167/256 values differ from D608
+     after rotation numeric normalization, generic-
+     numeric 145/256), so no fallback. Pins flipped
+     spellings/shapes vs D608 with 611/1222 values
+     (gen611 flips 190/190 gen572 pairs reverse b->a,
+     opposite D608 direction; pair142 forward per
+     D608 state, see gen611.py): token/visible
+     arithmetic edges, tool-result/is-value shapes,
+     sanitize surrogate/overlong, Allow combos,
+     repair, parse-partial and allow cross gates,
+     merge, cost-matches ops, override/factor,
+     estimate, facts/trim/encode/valid-url/query/
+     endpoint, normalize, fold, secret/auth headers,
+     media kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A611 = Ai_core in
+   let module M611 = Ai_core.Media in
+   let module C611 = Ai_core.Cache_policy in
+   let js611 = Json.to_string in
+   let parse611 s611 =
+     match Json.parse s611 with Ok j611 -> j611 | Error _ -> failwith s611
+   in
+   let b611 = string_of_bool in
+   let mjs611 =
+     let rec go611 = function
+       | Message.Null -> "null"
+       | Message.Bool x611 -> string_of_bool x611
+       | Message.Int i611 -> string_of_int i611
+       | Message.Float f611 -> string_of_float f611
+       | Message.String s611 -> "\"" ^ s611 ^ "\""
+       | Message.Array xs611 ->
+           "[" ^ String.concat "," (List.map go611 xs611) ^ "]"
+       | Message.Object fs611 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k611, v611) -> "\"" ^ k611 ^ "\":" ^ go611 v611) fs611)
+           ^ "}"
+     in
+     go611
+   in
+   let fo611 = function None -> "None" | Some f611 -> string_of_float f611 in
+   let hex611 s611 =
+     String.concat ""
+       (List.init (String.length s611)
+          (fun i611 -> Printf.sprintf "%02x" (Char.code s611.[i611])))
+   in
+   let collected611 = ref [] in
+   let p611 _label611 v611 = collected611 := v611 :: !collected611 in
+  (
+  (* token *)
+  p611 "sub zero neg" (fo611 (A611.subtract_tokens (Some (-611.)) (Some 611.)));
+  p611 "sub inf neginf" (fo611 (A611.subtract_tokens (Some infinity) (Some infinity)));
+  p611 "sub nan" (fo611 (A611.subtract_tokens (Some 611.) (Some nan)));
+  p611 "sub tiny" (fo611 (A611.subtract_tokens (Some 611.5) (Some 1222.)));
+  p611 "sum frac pair" (fo611 (A611.sum_tokens [Some 0.611; Some 0.431; Some (-1.)]));
+  p611 "sum big" (fo611 (A611.sum_tokens [Some 1e308; Some (-1e308)]));
+  p611 "sum two none" (fo611 (A611.sum_tokens [None; Some 611.; None]));
+  p611 "sum cancel" (fo611 (A611.sum_tokens [Some (-611.); Some 611.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p611 "visible neg o" (string_of_float (A611.visible_output_tokens (usage (Some 1833.) (Some 611.))));
+  p611 "visible r half" (string_of_float (A611.visible_output_tokens (usage (Some 0.) (Some (-611.)))));
+  p611 "visible neg pos r" (string_of_float (A611.visible_output_tokens (usage None (Some 611.))));
+  p611 "visible none r" (string_of_float (A611.visible_output_tokens (usage (Some (-1222.)) (Some (-611.)))));
+  (* tool result *)
+  p611 "trv text type" (js611 (A611.tool_result_value ~result_type:"json" (Json.Array [])));
+  p611 "trv default type" (js611 (A611.tool_result_value (Json.Object [("a611", Json.Bool true)])));
+  p611 "trv empty type" (js611 (A611.tool_result_value ~result_type:"content" (Json.String "x611")));
+  p611 "trv caps error" (js611 (A611.tool_result_value ~result_type:"Error" (Json.Number "611")));
+  List.iter (fun s -> p611 ("is_trv2 "^s) (b611 (A611.is_tool_result_value (parse611 s))))
+    [{|{"type":"error","value":611}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"611"}|}; {|{"type":"content","value":[{"type":"file","id":"f611"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":611}]}|};
+     {|{"type":611,"value":"x"}|};
+     {|[]|}; {|"x611"|}; {|{"value":611}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p611 ("san2 "^l) (hex611 (A611.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y611\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p611 "sanjson str top" (js611 (A611.sanitize_json (Json.String "\xed\xa0\x80b611")));
+  p611 "sanjson key surrogate" (js611 (A611.sanitize_json (Json.Object [("\xed\xb0\x80k611",Json.Number "1222")])));
+  p611 "sanjson nested arr" (js611 (A611.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b611",Json.Array [Json.Object [("c611",Json.String "611\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p611 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A611.Allow.all land lnot A611.Allow.atom) (A611.Allow.atom land A611.Allow.collection) (A611.Allow.special lor A611.Allow.bool) 611 (A611.Allow.neg_infinity lor A611.Allow.infinity) (A611.Allow.obj land A611.Allow.arr) (A611.Allow.str land A611.Allow.bool) (A611.Allow.num lor A611.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p611 ("repair2 "^String.escaped s) (String.escaped (A611.repair_json s)))
+    [{|{"j":[611,],}|}; "{'k':1222}"; {|"\ud800\udc00"|}; {|"\u611x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js611 (match allow with None -> A611.parse_partial s | Some a -> A611.parse_partial ~allow:a s)
+    with A611.Partial_json m -> "Partial:"^m | A611.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p611 ("pp2 "^String.escaped s) (pp s))
+    ["0b611"; "[611,1222}"; {|{"a":611]|}; "\"x611\"y"; "[611;1222]"; "nul611"; "tru611"; "fals611";
+     "[611.]"; "-.611"; "611e-"; "611."; "\"s611"; "[611,1222,]"; {|{a:611}|};
+     "[611e-999]"; "\n [ 611 ] \n"];
+  p611 "pp allow num str2" (pp ~allow:A611.Allow.num "\"s611\"");
+  p611 "pp allow str num2" (pp ~allow:A611.Allow.str "611");
+  p611 "pp allow arr obj2" (pp ~allow:A611.Allow.arr "true");
+  p611 "pp allow obj arr2" (pp ~allow:A611.Allow.obj "[611]");
+  p611 "pp allow inf neg2" (pp ~allow:A611.Allow.infinity "Infinity");
+  p611 "pp allow neginf pos2" (pp ~allow:A611.Allow.neg_infinity "-Infinity");
+  p611 "pp allow zero arr2" (pp ~allow:0 "611");
+  p611 "pp allow atom arr2" (pp ~allow:A611.Allow.atom "[611]");
+  (* merge *)
+  p611 "merge patch scalar over obj" (js611 (A611.merge_json (parse611 {|{"a":{"b":611,"c":1222}}|}) (parse611 {|{"a":1222}|})));
+  p611 "merge arr over arr" (js611 (A611.merge_json (parse611 {|{"a":[611,1222]}|}) (parse611 {|{"a":[1222]}|})));
+  p611 "merge empty obj patch" (js611 (A611.merge_json (parse611 {|{"a":611,"b":1222}|}) (parse611 {|{"c":1833}|})));
+  p611 "merge null base" (js611 (A611.merge_json (Json.Array [Json.Number "611"]) (parse611 {|{"a":611}|})));
+  p611 "merge deep keep sibling" (js611 (A611.merge_json (parse611 {|{"a":{"b":{"d":611},"c":1222}}|}) (parse611 {|{"a":{"b":{"d":1222}}}|})));
+  p611 "merge when in patch only" (js611 (A611.merge_json (parse611 {|{"a":611}|}) (parse611 {|{"when":{"x":611},"a":1222}|})));
+  p611 "merge num base obj patch" (js611 (A611.merge_json (Json.Number "611") (parse611 {|{"a":611}|})));
+  (* cost_matches *)
+  let cm w facts = match A611.cost_matches (parse611 w) facts with None -> "None" | Some v -> b611 v in
+  p611 "cm any empty2" (cm {|{"all":[]}|} []);
+  p611 "cm all both true" (cm {|{"all":[{"x":{"equals":611}},{"y":{"equals":1222}}]}|} [("x",A611.Fact_number 611.);("y",A611.Fact_number 1222.)]);
+  p611 "cm any missing fact" (cm {|{"any":[{"x":{"equals":611}},{"y":{"equals":1222}}]}|} [("x",A611.Fact_number 611.)]);
+  p611 "cm not missing" (cm {|{"not":{"x":{"equals":611}}}|} []);
+  p611 "cm not scalar" (cm {|{"not":611}|} []);
+  p611 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A611.Fact_number 611.)]);
+  p611 "cm equals num vs str" (cm {|{"x":{"equals":"s611"}}|} [("x",A611.Fact_number 611.)]);
+  p611 "cm in nums" (cm {|{"x":{"in":["a611","b611"]}}|} [("x",A611.Fact_string "c611")]);
+  p611 "cm lt str bound" (cm {|{"x":{"lt":"1222"}}|} [("x",A611.Fact_number 611.)]);
+  p611 "cm gte eq bound" (cm {|{"x":{"gte":1222}}|} [("x",A611.Fact_number 1222.)]);
+  p611 "cm lte over" (cm {|{"x":{"lte":611}}|} [("x",A611.Fact_number 1222.)]);
+  p611 "cm unknown key cond" (cm {|{"x":{"between":611}}|} [("x",A611.Fact_number 1222.)]);
+  (* override/factor *)
+  p611 "override overrides null" (js611 (A611.cost_override (parse611 {|{"price":611,"overrides":"x611"}|}) []));
+  p611 "override string item" (js611 (A611.cost_override (parse611 {|{"price":611,"overrides":[611]}|}) []));
+  p611 "override no when match" (js611 (A611.cost_override (parse611 {|{"price":611,"overrides":[{"price":1222},{"when":{},"price":1833}]}|}) []));
+  p611 "override when missing fact" (js611 (A611.cost_override (parse611 {|{"price":611,"overrides":[{"when":{"x":{"equals":611}},"price":1222},{"price":1833}]}|}) [("x",A611.Fact_number 611.)]));
+  let cf f path = string_of_float (A611.cost_factor_at (parse611 f) path) in
+  p611 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p611 "cf deep num" (cf {|{"a":{"b":1222}}|} ["a";"b";"c"]);
+  p611 "cf scalar mid path" (cf {|{"a":[611]}|} ["a";"b"]);
+  p611 "cf numeric string" (cf {|{"a":"611.5x"}|} ["a"]);
+  p611 "cf empty path obj" (cf {|{"a":611}|} []);
+  p611 "cf arr leaf" (cf {|{"a":[611,1222]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A611.estimate_cost (parse611 cost) u facts) in
+  let u = A611.empty_cost_usage in
+  p611 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1222.; cache_read_input_tokens=Some 611.} []);
+  p611 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-611.)} []);
+  p611 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1222.; reasoning_tokens=Some 611.} []);
+  p611 "est websearch zero" (est {|{"webSearch":{"price":611}}|} {u with web_searches=Some 0.} []);
+  p611 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":611}]}|}
+    {u with input_tokens=Some 611.} [("x",A611.Fact_number 2.)]);
+  p611 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":611}}}|} {u with media=[("audio","input",[("minutes",1222.)])]} []);
+  p611 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1222000.; input_tokens=Some 1222.} []);
+  p611 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A611.Fact_string s->s|A611.Fact_number n->string_of_float n|A611.Fact_bool x->b611 x))
+    (A611.cost_facts ~usage:usg ~body:(parse611 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p611 "facts tier string" (facts {|{"service_tier":"priority611","speed":"slow611"}|} Turn.empty_usage None);
+  p611 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "611h"));
+  p611 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1222.; cacheReadInputTokens=Some 611.} None);
+  p611 "trim no slash" (String.escaped (A611.trim_base_url "http://h611/api"));
+  p611 "trim empty" (String.escaped (A611.trim_base_url ""));
+  p611 "encode reserved" (A611.encode_uri_component "a/b?c#d");
+  p611 "encode tilde bang" (A611.encode_uri_component "~611._-");
+  p611 "encode space pct" (A611.encode_uri_component "x y%z611");
+  List.iter (fun s -> p611 ("valid2 "^s) (b611 (A611.valid_url s)))
+    ["https://h611:443/x"; "ws://h/x611"; "http://h/%zz"; "http://-h611";
+     "https://h/p?611"; "http://[::1]:611"; "http://h:611x"; "http://h..611"];
+  p611 "query append second" (A611.apply_query "http://h/p?x=611#frag" [("z",[""])]);
+  p611 "query empty val" (A611.apply_query "http://h/p" [("b",["v611"])]);
+  p611 "query dup keys list" (A611.apply_query "http://h/p?a=0&a=1" [("a",["611"]);("b",["1222"])]);
+  p611 "query multi vals2" (A611.apply_query "http://h/p" [("a",["611";"1222"]);("b",[])]);
+  p611 "render slash path" (match A611.endpoint_render ~base_url:"http://h/api" ~path:"/v611" () with Ok s->s|Error e->e);
+  p611 "render query list" (match A611.endpoint_render ~base_url:"http://h" ~path:"/v611/" ~query:[("a",["611";"1222"])] () with Ok s->s|Error e->e);
+  p611 "render no base path" (match A611.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A611.history_message = { role; content } in
+  let call id name ns pe = A611.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A611.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A611.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A611.History_text t -> "text:"^t | A611.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A611.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js611 r.result | A611.History_file j -> "file:"^js611 j) m.content)^"]") msgs) in
+  let txt v = parse611 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p611 "norm call result same msg" (show (A611.normalize_tool_history [msg "user" [A611.History_text "first611"]; msg "assistant" [call "c611" "f611" None false];
+    msg "tool" [res "c611" "f611" None false (txt "ok611")]]));
+  p611 "norm pe call only" (show (A611.normalize_tool_history [msg "assistant" [call "611" "h611" None true]; msg "tool" [res "611" "h611" None true (txt "ok611")]]));
+  p611 "norm dup result" (show (A611.normalize_tool_history [msg "assistant" [call "611" "f" None false; call "1222" "g" None false];
+    msg "tool" [res "611" "f" None false (txt "a611"); res "1222" "g" None false (txt "dup611")]]));
+  p611 "norm system only" (show (A611.normalize_tool_history [msg "developer" [A611.History_text "dev611"]]));
+  p611 "norm file part" (show (A611.normalize_tool_history [msg "user" [A611.History_file (parse611 {|{"uri":"u611.pdf","mime":"application/pdf"}|})]]));
+  p611 "norm ns mismatch" (show (A611.normalize_tool_history [msg "assistant" [call "611" "f" (Some "a611") false];
+    msg "tool" [res "611" "f" (Some "b611") false (txt "x611")]]));
+  p611 "norm assistant mid" (show (A611.normalize_tool_history [msg "user" [A611.History_text "mid611"]; msg "tool" [res "611" "f" None false (txt "x611")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A611.Fold_text t -> "T:"^t.text | A611.Fold_reasoning r -> "R:"^r.text
+    | A611.Fold_tool_call c -> "C:"^c.id^":"^c.name | A611.Fold_tool_result r -> "Res:"^r.id
+    | A611.Fold_compaction c -> "Comp:"^c.provider) (A611.fold_content st)) in
+  let fold evs = let st = A611.fold_empty () in List.iter (fun e -> ignore (A611.fold_reduce st e)) evs; st in
+  p611 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="611";text="a611";native=None};
+    Turn.Reasoning_delta{id="611";text="r611";native=None}; Turn.Text_delta{id="611";text="b611";native=None}]));
+  p611 "fold complete stop" (match A611.fold_complete (fold [Turn.Text_delta{id="1";text="yo611";native=None};
+    Turn.Text_delta{id="2";text="more611";native=None}]) with Some _ -> "some" | None -> "none");
+  p611 "fold partial reasoning" (match A611.partial_of_fold (fold [Turn.Text_delta{id="611";text="part611";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p611 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t611a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t611a";name="g611";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A611.fold_tool_call) -> c.id) (A611.fold_tool_calls st)));
+  p611 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost611";native=None}]));
+  p611 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin611";native=None}; Turn.Text_delta{id="1";text="b611";native=None}]));
+  p611 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r611";native=None}]));
+  (* secret/auth *)
+  let module Au611 = A611.Auth in
+  p611 "secret placeholder2" (b611 (A611.Secret.is_placeholder (A611.Secret.make "changeme611")) ^ b611 (A611.Secret.is_placeholder (A611.Secret.make "611"))
+    ^ A611.Secret.to_string (A611.Secret.make "sk-real") ^ js611 (A611.Secret.to_json (A611.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au611.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p611 "auth get header exact" (match Au611.get_header [("X-A","611");("x-a","1222")] "X-A" with Some v -> v | None -> "none");
+  p611 "auth set replace dup" (hdrs (Au611.set_header [("X-A","611");("x-a","1222")] "X-C" "1833"));
+  p611 "auth remove exact" (hdrs (Au611.remove_header [("X-A","611");("X-B","1222")] "X-A"));
+  p611 "auth bearer value" (apply (Au611.bearer " ") []);
+  p611 "auth header empty name" (apply (Au611.header "" "v611") []);
+  p611 "auth api_key env first" (apply (Au611.from_authentication ~env:(fun n -> if n="K1" then Some "v611" else None) (Au611.api_key ["K1";"K2"]) None) []);
+  p611 "auth api_key env none" (apply (Au611.from_authentication ~env:(fun _ -> Some "env611") (Au611.api_key ["K611"]) (Some None)) []);
+  p611 "auth api_key explicit none" (apply (Au611.from_authentication ~env:(fun _ -> Some "env611") (Au611.api_key ["K"]) (Some (Some ""))) []);
+  p611 "auth custom error" (apply (Au611.custom (fun _ -> Error (Au611.missing ""))) [("a611","b611")]);
+  p611 "auth and_then both ok" (apply (Au611.and_then (Au611.header "a" "611") (Au611.header "b" "1222")) []);
+  p611 "auth or_else second" (apply (Au611.or_else (Au611.header "b" "611") (Au611.header "c" "1222")) []);
+  p611 "auth to_ai_error named" (let (t,m) = Au611.to_ai_error (Au611.missing "") in t^":"^m);
+  p611 "auth config env set" (apply (Au611.credential_bearer (Au611.config ~env:(fun _ -> None) "K611")) []);
+  (* media *)
+  p611 "kind forms4" (String.concat "," (List.map M611.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p611 ("detect2 "^l) (match M611.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf611","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p611 ("ext2 "^s) (match M611.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p611 "filetype upper ext" (match M611.file_media_type "junk611" "photo611.JPG" with Some t -> t | None -> "none");
+  p611 "filetype dotfile" (match M611.file_media_type "junk611" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M611.media_type ^ "|" ^ (match a.M611.source with M611.Bytes r -> "bytes:"^hex611 r.data | M611.Base64 r -> "b64:"^r.data | M611.Url r -> "url:"^r.url | M611.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M611.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p611 ("dataurl4 "^s) (tryasset (fun () -> M611.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/611"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi611"];
+  p611 "parse data url b64" (match M611.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p611 ("isb64d "^String.escaped s) (b611 (M611.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p611 ("decodeheadd "^String.escaped s) (hex611 (M611.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p611 "b64 encode3" (String.concat "," (List.map M611.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "611"]));
+  p611 "make string url" (tryasset (fun () -> M611.make (M611.String_input "https://h/x611.png")));
+  p611 "make bytes png" (tryasset (fun () -> M611.make (M611.Bytes_input "\x89PNG611")));
+  p611 "image data url" (tryasset (fun () -> M611.image (M611.String_input "https://h/x611.gif")));
+  p611 "inline bytes2" (match M611.inline (M611.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p611 "inline url" (match M611.inline (M611.url ~media_type:"image/png" "https://h/i611.png") with Some _ -> "some" | None -> "none");
+  p611 "is_image forms2" (String.concat "," (List.map (fun mt -> b611 (M611.is_image_asset (M611.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p611 "source b64 json" (js611 (M611.source_to_json (M611.Bytes {data="";media_type="image/png"})));
+  p611 "source ref json" (js611 (M611.source_to_json (M611.Url {url="https://h/y611.png";media_type=None;expires_at=None})));
+  p611 "source of json ref" (match M611.source_of_json (parse611 {|{"type":"ref","provider":"google","id":"f611"}|}) with Some s -> js611 (M611.source_to_json s) | None -> "none");
+  p611 "asset json plain" (js611 (M611.asset_to_json (M611.url ~media_type:"image/png" "https://h/a611.png")));
+  p611 "local https ok" (match M611.local_file_rejection (M611.url "https://h/x611.png") with Some m -> m | None -> "none");
+  p611 "expires set" (fo611 (M611.expires_at (M611.url "https://h/x")));
+  p611 "from tool file https" (asset (M611.from_tool_file ~uri:"https://h/t611.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C611.No_explicit -> "none" | C611.Explicit_all -> "all" | C611.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p611 ("gateway4 "^s) (expl (C611.gateway_cache s)))
+    ["anthropic/claude-611"; "openai/gpt-611"; "google/gemini-611"; "mistral/x611"; "groq/x611"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C611.r_tools r.C611.r_system
+    (match r.C611.r_messages with None -> "none" | Some C611.Latest_user_message -> "user" | Some C611.Latest_assistant -> "asst" | Some (C611.Tail n) -> "tail"^string_of_int n) in
+  p611 "resolve object tail" (resolved (C611.resolve (Some (C611.Object {tools=Some true;system=Some true;messages=Some (Some (C611.Tail 3));ttl=Some "5m"}))));
+  p611 "resolve object none-msg" (resolved (C611.resolve (Some (C611.Object {tools=Some true;system=Some true;messages=Some (Some C611.Latest_user_message);ttl=Some "1h"}))));
+  p611 "resolve absent" (resolved (C611.resolve (Some (C611.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p611 "select no-explicit auto" (resolved (C611.select_policy C611.Explicit_all None));
+  p611 "select targets auto2" (resolved (C611.select_policy (C611.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C611.part = { kind; cache } in
+  let hint ttl : C611.hint = { ttl } in
+  let req tools system messages cache explicit : C611.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p611:C611.part) = p611.kind^(match p611.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C611.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C611.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C611.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C611.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C611.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C611.messages)^"]" in
+  let msgc role kinds : C611.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p611 "cache auto tools sys" (showreq (C611.apply (req [C611.Namespace{name="ns611";tools=[C611.Tool{name="a611";cache=None}]};C611.Tool{name="b611";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C611.Auto) C611.Explicit_all)));
+  p611 "cache manual tool hint2" (showreq (C611.with_manual (req [C611.Tool{name="t611";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C611.Explicit_all)
+    {C611.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p611 "cache manual mixed oob" (showreq (C611.with_manual (req [] [] [] None C611.Explicit_all)
+    {C611.tool_hints=[(611,hint None)];system_hints=[(-1,hint None)];message_hints=[((611,0),hint None)]}));
+  p611 "breakpoints cap0" (let bp = C611.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C611.max_breakpoints);
+  p611 "cache control hint5m" (let bp = C611.new_breakpoints () in
+    match C611.cache_control bp (Some (hint None)) with Some j -> mjs611 j | None -> "none");
+  p611 "cache control drain" (let bp = C611.new_breakpoints ~cap:1 () in
+    let first = C611.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C611.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p611 "places none policy" (b611 (C611.places_markers (req [] [] [] (Some C611.Auto) C611.Explicit_all)));
+  p611 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs611 v) (C611.openai_ttl_fields C611.Explicit_all (Some (C611.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p611 "manual of applied2" (let r = C611.apply (req [C611.Tool{name="t611";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C611.Auto) C611.Explicit_all) in
+    let m = C611.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p611 "partial to json2" (js611 (A611.partial_to_json {A611.text="hi611"}));
+  p611 "partial of json text" (match A611.partial_of_json (parse611 {|{"text":"","extra":611}|}) with Some x -> x.text | None -> "none");
+  p611 "partial of json scalar" (match A611.partial_of_json (parse611 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p611 "with partial set" (let e = {A611.reason_tag="Y611";message="m611";partial=None} in
+    match (A611.with_partial e (Some {A611.text="new611"})).partial with Some x -> x.text | None -> "none");
+  p611 "with partial keep" (let e = {A611.reason_tag="Y611";message="m611";partial=Some {A611.text="old611"}} in
+    match (A611.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E611 = A611.Extraction in
+  p611 "ext consts2" (E611.provider ^ "|" ^ E611.route_name ^ "|" ^ string_of_int (List.length E611.answer_types));
+  p611 "ext endpoint plain" (E611.endpoint_path "a/b/c611" ^ "|" ^ E611.endpoint_path "/");
+  p611 "ext body plain" (js611 (E611.body ~model_id:"m611" ~input:"input611" ~fields:[("h611", parse611 {|{"type":"text"}|});("i611", parse611 {|{"type":"list"}|})] ()));
+  p611 "ext validate bogus" (match E611.validate_fields [("f611", parse611 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p611 "ext is answer3" (String.concat "," (List.map (fun t -> b611 (E611.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E611.decode_answer t (parse611 s) with Ok j -> js611 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p611 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x611"}|}); ("number",{|{"value":611.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[611]}|});
+     ("estimate",{|{"value":611}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E611.decode_response ~fields (parse611 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js611 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo611 u.inputTokens^"/"^fo611 u.outputTokens^"/"^fo611 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p611 "ext resp two fields" (resp [("f",parse611 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b611"}},"usage":{"inputTokens":611,"outputTokens":1222,"totalTokens":1833}}}|});
+  p611 "ext resp extra answer" (resp [("f",parse611 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x611"}}}}|});
+  p611 "ext resp empty env" (resp [("f",parse611 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp611 = A611.Compaction in
+  p611 "comp part full" (match Cp611.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q611");("id",Message.String "i611");("encrypted",Message.String "enc611")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p611 "comp part summary only2" (match Cp611.part_of_json (Message.Object [("provider",Message.String "p611")]) with
+    Some c -> c.provider | None -> "none");
+  p611 "comp part null" (match Cp611.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p611 "comp resp with usage" (match Cp611.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 1222)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b611 (u <> None) | None -> "none");
+  p611 "comp resp scalar" (match Cp611.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p611 "comp can forms2" (String.concat "," (List.map (fun m -> b611 (Cp611.can_compact ?mechanism:m Cp611.no_compact_api))
+    [Some "trigger"; Some "auto611"; None]));
+  p611 "comp unsupported trigger2" (match Cp611.unsupported_compaction ~provider:"p611" ~route:"r611" ~mechanism:"trigger611" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p611 "comp unsupported endpoint2" (match Cp611.unsupported_compaction ~provider:"p611" ~route:"r611" ~mechanism:"auto611" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re611 = A611.Request_encoding in
+  p611 "enc of valid2" (String.concat "," (List.map (fun s -> match Re611.of_string s with Some e -> Re611.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none611"]));
+  p611 "enc threshold2" (string_of_int (Re611.fast_gzip_threshold mod 611));
+  p611 "enc headers gzip" (let (hs, body) = Re611.headers ~encoding:Re611.Gzip "hi611" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p611 "enc compress small" (match Re611.compress "x611" (Some Re611.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p611 "enc compress none enc" (match Re611.compress "" (Some Re611.None_encoding) with Some _ -> "some" | None -> "none");
+  p611 "enc decompress plain" (match Re611.decompress Re611.Zstd "not-zstd611" with Some s -> s | None -> "none");
+  (* route *)
+  let module R611 = A611.Route_adapter in
+  let proto : (Json.t, string, int) R611.protocol = { id="p1222";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R611.http ~name:"n611" ~kind:"k611" ~protocol:proto ~path:"/v611/" in
+  let model = { R611.id="m611"; provider="prov611"; api } in
+  let reqh = R611.request ~model:{model with api=R611.with_base_url api "http://h"} ~prompt:"yo611" in
+  p611 "route compile slash" (match R611.compile reqh with Ok pr -> pr.url ^ " " ^ js611 pr.body | Error e -> e.message);
+  p611 "route terminal ok" (match R611.require_terminal ~route:"r611"
+      [Turn.Text_delta{id="1";text="only611";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p611 "route terminal no finish" (match R611.require_terminal ~route:"r611"
+      [Turn.Text_delta{id="1";text="hi611";native=None}; Turn.Text_delta{id="2";text="more611";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p611 "route stream empty" (match R611.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p611 "route generate finish2" (match R611.generate ~send:(fun ~url:_ ~body:_ -> "x611\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all611 = List.rev !collected611 in
+   let slice611 a611 b611 =
+     List.filteri (fun i611 _ -> i611 >= a611 && i611 < b611) all611
+   in
+   check "D611 1 token sub sum"
+     (slice611 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.042";
+        "0.";
+        "611.";
+        "0.5" ])
+   ;
+   check "D611 2 visible tool-result"
+     (slice611 8 16 =
+      [
+        "1222.";
+        "611.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a611\":true}}";
+        "{\"type\":\"content\",\"value\":\"x611\"}";
+        "{\"type\":\"Error\",\"value\":611}" ])
+   ;
+   check "D611 3 is-value sanitize"
+     (slice611 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D611 4 sanitize json allow repair"
+     (slice611 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D611 5 repair parse-partial"
+     (slice611 32 40 =
+      [
+        "79363131090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b611\"";
+        "{\"\239\191\189k611\":1222}";
+        "{\"a\":[{\"b611\":[{\"c611\":\"611\239\191\189\"}]}]}";
+        "12 0 496 611 384 0 0 10";
+        "{\\\"j\\\":[611,],}" ])
+   ;
+   check "D611 6 parse-partial shapes"
+     (slice611 40 48 =
+      [
+        "{'k':1222}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u611x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[611,1222]";
+        "{\"a\":611}" ])
+   ;
+   check "D611 7 parse-partial allow merge"
+     (slice611 48 56 =
+      [
+        "\"x611\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "611" ])
+   ;
+   check "D611 8 merge cost-matches"
+     (slice611 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s611\"";
+        "[611,1222]";
+        "{}";
+        "[611e-999]";
+        "[611]";
+        "\"s611\"";
+        "611" ])
+   ;
+   check "D611 9 cost-matches ops"
+     (slice611 64 72 =
+      [
+        "true";
+        "[611]";
+        "Infinity";
+        "-Infinity";
+        "611";
+        "[611]";
+        "{\"a\":1222}";
+        "{\"a\":[1222]}" ])
+   ;
+   check "D611 10 override factor"
+     (slice611 72 80 =
+      [
+        "{\"a\":611,\"b\":1222,\"c\":1833}";
+        "{\"a\":611}";
+        "{\"a\":{\"b\":{\"d\":1222},\"c\":1222}}";
+        "{\"a\":1222,\"when\":{\"x\":611}}";
+        "{\"a\":611}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D611 11 factor estimate"
+     (slice611 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D611 12 estimate facts trim encode"
+     (slice611 88 96 =
+      [
+        "false";
+        "{\"price\":611,\"overrides\":\"x611\"}";
+        "{\"price\":611,\"overrides\":[611]}";
+        "{\"price\":1833,\"overrides\":[{\"price\":1222},{\"when\":{},\"price\":1833}],\"when\":{}}";
+        "{\"price\":1222,\"overrides\":[{\"when\":{\"x\":{\"equals\":611}},\"price\":1222},{\"price\":1833}],\"when\":{\"x\":{\"equals\":611}}}";
+        "1.";
+        "1222.";
+        "1." ])
+   ;
+   check "D611 13 encode valid-url"
+     (slice611 96 104 =
+      [
+        "1.";
+        "611.";
+        "1.";
+        "611.";
+        "0.";
+        "1222.";
+        "0.";
+        "611." ])
+   ;
+   check "D611 14 valid-url query endpoint"
+     (slice611 104 112 =
+      [
+        "0.";
+        "1222.";
+        "nan";
+        "serviceTier=priority611,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=611h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1222.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h611/api";
+        "" ])
+   ;
+   check "D611 15 endpoint normalize"
+     (slice611 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~611._-";
+        "x%20y%25z611";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D611 16 normalize fold"
+     (slice611 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=611#frag&z=";
+        "http://h/p?b=v611";
+        "http://h/p?a=611&b=1222";
+        "http://h/p?a=611&a=1222";
+        "http://h/api/v611" ])
+   ;
+   check "D611 17 fold secret auth"
+     (slice611 128 136 =
+      [
+        "http://h/v611/?a=611&a=1222";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first611] | assistant:[call:c611/f611] | tool:[res:c611/f611={\"type\":\"text\",\"value\":\"ok611\"}]";
+        "assistant:[call:611/h611] | tool:[res:611/h611={\"type\":\"text\",\"value\":\"ok611\"}]";
+        "assistant:[call:611/f,call:1222/g] | tool:[res:611/f={\"type\":\"text\",\"value\":\"a611\"},res:1222/g={\"type\":\"text\",\"value\":\"dup611\"}]";
+        "developer:[text:dev611]";
+        "user:[file:{\"uri\":\"u611.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:611/f] | tool:[res:611/f={\"type\":\"text\",\"value\":\"x611\"}]" ])
+   ;
+   check "D611 18 auth headers api-key"
+     (slice611 136 144 =
+      [
+        "user:[text:mid611] | tool:[res:611/f={\"type\":\"text\",\"value\":\"x611\"}]";
+        "T:a611b611,R:r611";
+        "none";
+        "Some:part611";
+        "t611a,t611a";
+        "T:ghost611";
+        "T:fin611b611";
+        "R:r611" ])
+   ;
+   check "D611 19 auth custom media kind"
+     (slice611 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "611";
+        "X-A=611,x-a=1222,x-c=1833";
+        "X-B=1222";
+        "Ok authorization=Bearer  ";
+        "Ok =v611";
+        "Ok authorization=Bearer v611";
+        "Ok " ])
+   ;
+   check "D611 20 media detect extension"
+     (slice611 152 160 =
+      [
+        "Ok authorization=Bearer env611";
+        "Err :Missing auth credential: ";
+        "Ok a=611,b=1222";
+        "Ok b=611";
+        "Authentication:Missing auth credential: ";
+        "Err K611:K611 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D611 21 media data-url base64"
+     (slice611 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D611 22 base64 make inline"
+     (slice611 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/611";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D611 23 inline source asset"
+     (slice611 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D611 24 asset gateway resolve"
+     (slice611 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,NjEx";
+        "application/octet-stream|url:https://h/x611.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x611.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D611 25 resolve select cache"
+     (slice611 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y611.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f611\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a611.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t611.png";
+        "all" ])
+   ;
+   check "D611 26 cache manual breakpoints"
+     (slice611 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D611 27 breakpoints places partial"
+     (slice611 208 216 =
+      [
+        "true false none";
+        "tools[ns611(1),b611*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t611*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D611 28 partial extraction"
+     (slice611 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi611\"}";
+        "";
+        "none";
+        "new611";
+        "old611";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D611 29 extraction decode response"
+     (slice611 224 232 =
+      [
+        "/a/b/c611|//";
+        "{\"model\":\"m611\",\"state\":\"input611\",\"fields\":{\"h611\":{\"type\":\"text\"},\"i611\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x611\"}";
+        "{\"value\":611.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[611]}" ])
+   ;
+   check "D611 30 compaction encoding"
+     (slice611 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b611\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q611/i611";
+        "none";
+        "none" ])
+   ;
+   check "D611 31 encoding route"
+     (slice611 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger611";
+        "Unknown compaction mechanism: auto611";
+        "gzip,zstd,none,none";
+        "200";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D611 32 route terminal stream"
+     (slice611 248 256 =
+      [
+        "17";
+        "none";
+        "none";
+        "http://h/v611/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
