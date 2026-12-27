@@ -33,7 +33,7 @@ Usage: python bench/windows_gate.py <path-to-opencode-fast.exe>
        [--skip-free]   (local POSIX smoke only; CI never skips)
        [--plugins-dir <dir-with-5-plugin-tgz>]
 """
-import json, os, platform as sys_platform, re, subprocess, sys
+import json, os, platform as sys_platform, re, shutil, subprocess, sys
 import tarfile, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -900,10 +900,23 @@ def main():
         'OCAMLRUNPARAM': 'b',
     })
     # Bundled deps must be found beside the exe, not via PATH:
-    # strip any sqlite3/zstd from PATH on Windows CI.
+    # strip any sqlite3/zstd from PATH on Windows CI. Keep the
+    # git directory, though: git is not a bundled dep, and the
+    # /cxu-git panel spawns it (run 52075635394: PATH=System32
+    # only -> "optional tools not found: ... git", the panel
+    # correctly alerted git-missing instead of painting its
+    # clean-tree frame, and panel-cxu-git-first-frame burned
+    # the whole 60s marker wait). Git's cmd dir carries no
+    # sqlite3/zstd, so bundled-dep isolation is unchanged.
     if os.name == 'nt':
-        env['PATH'] = os.path.join(os.environ.get('SystemRoot', r'C:\Windows'),
-                                   'System32')
+        path_dirs = [os.path.join(
+            os.environ.get('SystemRoot', r'C:\Windows'), 'System32')]
+        git_exe = shutil.which('git')
+        if git_exe:
+            path_dirs.append(os.path.dirname(git_exe))
+        env['PATH'] = os.pathsep.join(path_dirs)
+        print(f'windows-gate PATH={env["PATH"]} git={git_exe}',
+              flush=True)
 
     # Lite tier 10 cuts serve/mini at the source level and
     # defaults to line home; gate the shape that ships:
