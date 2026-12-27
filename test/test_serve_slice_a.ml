@@ -208325,5 +208325,849 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap567\"}]}";
         "{\"model\":\"m567\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f567\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D568 Provider_gemini nineteenth deep boundary
+     remainder (self-select): rotation D564 openai
+     seventeenth/D565 gemini eighteenth/D566 ai_core
+     nineteenth/D567 openai eighteenth; explore
+     measured Provider_gemini 1117 lines with
+     D270+D514+D518+D524+D527+D530+D533+D535+D538+D541+
+     D544+D547+D550+D553+D556+D559+D562+D565 eighteen
+     faces still has a full remainder (177/256 values
+     differ from D565 after rotation numeric
+     normalization, generic-numeric 162/256), so
+     Provider_gemini nineteenth is taken, no fallback
+     Ai_core. Pins new spellings/shapes (568/1136
+     numerics): path backslash/bracket/plus/squote/
+     models-double-slash and consts sentinel-min568-
+     base/native-keys reversed-comma/lower-starts
+     swapped, legacy flash568/pro-568/underscore568/
+     plus-tilde-percent-eq-underscore punct/2.5.568/
+     2.55/2.50/2.005/live-pro568/568-live/title-flash/
+     tab, omission majors 4-20/568-pro/0003/live
+     5-13-568-pro/gemma-4/1136/trail-space/3.00/30-pro/
+     3-pro-568/live-3-pro568, fit 560-570/1140/8192-
+     8191/negatives/32768-32769, escape dquote-amp-
+     lt-gt/entity-amp-quot/wrap CR/CR-trail/text sig
+     tab-space/sig-empty-text/tool schema array-bool-
+     string/config function-space/auto/function-lead/
+     escape emoji-lt/wrap angle-angle/tool name-desc-
+     type/content space, media gs-avi/gif-query/wav/
+     data-mpeg/ref-png/bytes-png/b64-json/gs-mp3/bmp/
+     pad-eq/slash-png/bytes-empty-ogg/ref-anthropic/
+     gs-csv/x-icon/gs-mp4-query, contents system-x3/
+     user-user/reasoning-only/text-reasoning/media-
+     text-order/assistant media-only/result-assistant/
+     system-assistant-system/sig-only/user-empty/
+     system-empty/user-cr-tab/results same-name/user-
+     content-empty/assistant-content-empty/gemini4-keep/
+     gemini2-omit/system-emoji/user-spaces/reasoning-
+     tab-newline, calls both-signed/last-signed/space-
+     tab-sigs/input string-int-bool/array/result space/
+     json-obj/same-id-diff-name/media-only-modern/
+     legacy text-media/pending mp4-assistant/result-
+     user/gemini2.5-omit-result/gemini4-keep-result/
+     name slash/id spaces/result name-empty/two-media/
+     text-media/legacy head-mp3/modern ref-cap/text-
+     unsigned-call, generation temp frac-neg/top-p one/
+     top-k zero/seed neg/max zero/penalties neg-pos/
+     stop pair-dup/budget 0-neg-32768/level low568-
+     LOW-empty, body cached contents/tier flex-
+     priority/labels empty-key-val/safety array-null-
+     int/system pair-empty/tools two/choice auto-no-
+     tools/function-one/model 2.0-flash/gen extremes,
+     error invalid-argument/unauthenticated/403-429
+     plain/500-502/deadline/499/message-empty/code
+     string429-float400.5/array-num error/details
+     array/status lowercase/top string, finish stop-
+     max-safety tool swaps/recitation/blocklist-
+     prohibited/spii/image-prohibited/image-other/
+     other/none/terminal max-recitation-blocklist-none/
+     filtered image-spii-blocklist-max/list lengths
+     rotated, usage prompt-candidates/thoughts/total/
+     cached/tooluse combos/negatives/floats/cost-num/
+     traffic/all-fields-cost0.568/candidates-total/
+     continued single-three/cached/thoughts/cost/sum
+     pair-none, parser stop-thought/max-pre-call/sig-
+     only/two-calls/thought-true-sig/empty-max/args
+     string-array-null/id num/name num/args missing/
+     executable-code/inline data-only/data-num/file
+     no-mime/index1-safety/finish num/usage string/
+     feedback blocklist/error 503/candidates obj-num/
+     top array-num/role model/thought string/text-call
+     order, seq thought-recitation/call-error/next
+     swaps/sse crlf/event-line/done-space/comment-
+     only/raw-error503/two-finish stop-max/feedback-
+     before/usage stop/vertex route-metadata/reasoning-
+     call-stop/finish-events empty. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals pinned
+     as-is for muse ruling: see report.md. *)
+  (let module M568 = struct
+   module G568 = Provider_gemini let js568 = Provider_openai.json_to_string let obj568 f568 = Message.Object f568
+   let str568 s568 = Message.String s568 let b568 = string_of_bool
+   let asset568 source568 media_type568 : Ai_core.Media.asset = { source = source568; media_type = media_type568 }
+   let url568 url media_type568 = asset568 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type568 let ref568 provider id media_type568 =
+   asset568 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type568 let b64_568 data media_type568 =
+   asset568 (Ai_core.Media.Base64 { data; media_type = media_type568 }) media_type568
+   let bytes568 data media_type568 = asset568 (Ai_core.Media.Bytes { data; media_type = media_type568 })
+   media_type568 let try568 f568 = try js568 (f568 ()) with Failure m568 -> "Failure: " ^ m568
+   let req568 ?(model568 = "gemini-3-pro") msgs568 =
+   G568.default_request ~provider:"google" ~model:model568 msgs568 let contents568 ?model568 msgs568 =
+   js568 (Message.Array (G568.lower_contents (req568 ?model568 msgs568))) let call568 id568 name568 ?signature568
+   ?(input568 = obj568 [ ("a", Message.Int 1) ]) () : G568.tool_call =
+   { id = id568; name = name568; input = input568; signature = signature568 }
+   let asst568 ?(text568 = "") ?text_signature568 ?reasoning568 ?reasoning_signature568 ?(tool_calls568 = []) () =
+   G568.Assistant { text = text568; text_signature = text_signature568;
+   reasoning = reasoning568; reasoning_signature = reasoning_signature568; tool_calls = tool_calls568 }
+   let mcp568 asset568 = Ai_core.Content_part.Media { asset = asset568; filename = None; native = None }
+   let tcp568 t568 = Ai_core.Content_part.Text t568 let tool568 name568 : G568.tool =
+   Provider_openai.make_tool ~name:name568 ~description:("d-" ^ name568)
+   ~input_schema:(obj568 [ ("type", str568 "object") ]) () let err568 (e568 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e568.problem e568.message
+   (match e568.status with None -> "-" | Some i568 -> string_of_int i568) (Option.value e568.code ~default:"-")
+   (Option.value e568.body ~default:"-") (Option.value e568.cause ~default:"-") let native568 = function
+   | None -> "None" | Some l568 -> String.concat "," (List.map (fun (k568, v568) -> k568 ^ "=" ^ js568 v568) l568)
+   let usage568 = function | None -> "None" | Some u568 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u568.Turn.inputTokens with
+   | None -> "-" | Some f568 -> string_of_float f568) (match u568.outputTokens with
+   | None -> "-" | Some f568 -> string_of_float f568) (match u568.nonCachedInputTokens with
+   | None -> "-" | Some f568 -> string_of_float f568) (match u568.cacheReadInputTokens with
+   | None -> "-" | Some f568 -> string_of_float f568) (match u568.reasoningTokens with
+   | None -> "-" | Some f568 -> string_of_float f568) (match u568.totalTokens with
+   | None -> "-" | Some f568 -> string_of_float f568) (match u568.cost_usd with
+   | None -> "-" | Some f568 -> string_of_float f568) (Option.value u568.cost_source ~default:"-")
+   let norm_id568 id568 = if String.length id568 > 5 && String.sub id568 0 5 = "tool_" then "tool_GEN" else id568
+   let ev568 = function | Turn.Text_start t568 -> "Text_start " ^ t568.id | Turn.Text_delta t568 ->
+   "Text_delta " ^ t568.id ^ " " ^ t568.text ^ " native=" ^ native568 t568.native
+   | Turn.Text_end t568 -> "Text_end " ^ t568.id ^ " native=" ^ native568 t568.native
+   | Turn.Reasoning_start t568 -> "Reasoning_start " ^ t568.id | Turn.Reasoning_delta t568 ->
+   "Reasoning_delta " ^ t568.id ^ " " ^ t568.text ^ " native=" ^ native568 t568.native | Turn.Reasoning_end t568 ->
+   "Reasoning_end " ^ t568.id ^ " native=" ^ native568 t568.native | Turn.Tool_call t568 ->
+   "Tool_call " ^ norm_id568 t568.id ^ " " ^ t568.name ^ " " ^ js568 t568.input
+   ^ " native=" ^ native568 t568.native | Turn.Finish t568 ->
+   "Finish " ^ Turn.finish_reason_to_string t568.finish.reason
+   ^ " raw=" ^ Option.value t568.finish.raw ~default:"-" ^ " usage=" ^ usage568 t568.usage
+   ^ " native=" ^ native568 t568.native | Turn.Raw r568 -> "Raw " ^ js568 r568 | _ -> "Other" let evs568 = function
+   | Error e568 -> "Error " ^ err568 e568 | Ok es568 -> Printf.sprintf "Ok[%d] %s" (List.length es568)
+   (String.concat " | " (List.map ev568 es568))
+   let step1_568 payload568 = evs568 (G568.step (G568.create_parser ()) payload568) let seq568 payloads568 =
+   let parser568 = G568.create_parser () in
+   let steps568 = List.map (fun p568 -> evs568 (G568.step parser568 p568)) payloads568 in
+   String.concat " ;; " steps568 ^ " ;; finish: " ^ evs568 (Ok (G568.finish_events parser568))
+   let seqnr568 items568 = let parser568 = G568.create_parser () in let steps568 = List.map (fun item568 ->
+   match item568 with | `S s568 -> evs568 (G568.step parser568 s568)
+   | `N -> "next:" ^ evs568 (Ok (G568.next_request parser568))) items568 in String.concat " ;; " steps568
+   ^ " ;; finish: " ^ evs568 (Ok (G568.finish_events parser568)) let cand568 parts568 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts568 let gen568 r568 =
+   js568 (Option.value (G568.generation_config r568) ~default:Message.Null)
+   let body568 r568 = js568 (G568.body r568) let contains568 needle568 hay568 =
+   let n568 = String.length needle568 and h568 = String.length hay568 in let rec go568 i568 = i568 + n568 <= h568
+   && (String.sub hay568 i568 n568 = needle568 || go568 (i568 + 1)) in go568 0 let collected568 = ref []
+   let p568 _label568 value568 = let buf568 = Buffer.create (String.length value568) in String.iter (function
+   | '\n' -> Buffer.add_string buf568 "\\n" | '\t' -> Buffer.add_string buf568 "\\t"
+   | '\r' -> Buffer.add_string buf568 "\\r" | c568 -> Buffer.add_char buf568 c568) value568;
+   collected568 := Buffer.contents buf568 :: !collected568
+   let () =
+   (* A path consts (8) *)
+   p568 "path slash" (G568.path "m568\\x"); p568 "path paren" (G568.path "m568[y]");
+   p568 "path star" (G568.path "m568+x"); p568 "path dquote" (G568.path "m568'q");
+   p568 "path models nested" (G568.path "models//models/m568");
+   p568 "consts base sentinel min" (G568.skip_thought_signature_validator ^ "#" ^ string_of_int (G568.min_thinking_budget + 568)
+   ^ "#" ^ G568.default_base_url);
+   p568 "native keys order" (String.concat "," (List.rev G568.native_keys));
+   p568 "lower starts edges" (G568.lower "GEMINI568X" ^ " " ^ b568 (G568.starts_with "gemini-568" "gemini")
+   ^ " " ^ b568 (G568.starts_with "" "g") ^ " " ^ b568 (G568.starts_with "g568" "g"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p568 ("routes " ^ m) (b568 (G568.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash568"; "gemini-2.5-pro-568"; "gemini-2.5_flash568"; "gemini-2.5+568";
+   "gemini-2.5~568"; "gemini-2.5%568"; "gemini-2.5=568"; "gemini-2.5_568";
+   "gemini-2.5.568"; "gemini-2.55"; "gemini-2.50"; "gemini-2.005";
+   "gemini-live-2.5-pro568"; "gemini-2.5-568-live"; "Gemini-2.5-Flash"; "gemini-2.5\t568" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p568 ("omits " ^ m) (b568 (G568.omits_function_call_ids m)))
+   [ "gemini-4"; "gemini-12"; "gemini-13"; "gemini-20";
+   "gemini-568-pro"; "gemini-0003"; "gemini-live-5"; "gemini-live-13";
+   "gemini-live-568-pro"; "gemma-4"; "gemini-1136"; "gemini-568 ";
+   "gemini-3.00"; "gemini-30-pro"; "gemini-3-pro-568"; "gemini-live-3-pro568" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p568 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G568.fit_thinking_budget b m)))
+   [ (1136, Some 560); (568, Some 1140); (568, Some 570); (568, Some 560);
+   (8192, None); (8191, None); (-568, Some 568); (3, Some 568);
+   (568, Some (-1136)); (32768, Some 32768); (32769, None); (7, Some 11) ];
+   (* E escape wrap text tool config (16) *)
+   p568 "escape quotes" (G568.escape_system_update_text "\"568\"&<>");
+   p568 "escape double amp" (G568.escape_system_update_text "&amp;568&quot;");
+   p568 "wrap space only" (String.escaped (G568.wrap_system_update "\r"));
+   p568 "wrap crlf" (String.escaped (G568.wrap_system_update "a568\rb568\r"));
+   p568 "text part sig empty" (js568 (G568.text_part ~signature:"\t" "v568 "));
+   p568 "text part empty sig" (js568 (G568.text_part ~signature:"s568" ""));
+   p568 "lower tool schema string" (js568 (G568.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ Message.Int 568 ]) ())));
+   p568 "lower tool schema null" (js568 (G568.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool true) ())));
+   p568 "lower tool schema float" (js568 (G568.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str568 "568") ())));
+   p568 "tool config required" (js568 (G568.lower_tool_config (G568.Function "f568 ")));
+   p568 "tool config none" (js568 (G568.lower_tool_config G568.Auto));
+   p568 "tool config function spaces" (js568 (G568.lower_tool_config (G568.Function " f568")));
+   p568 "escape unicode lt" (G568.escape_system_update_text "\240\159\152\128<568");
+   p568 "wrap nested tags" (G568.wrap_system_update "<<568>>");
+   p568 "lower tool desc empty" (js568 (G568.lower_tool
+   (Provider_openai.make_tool ~name:"f568" ~description:"" ~input_schema:(obj568 [ ("type", str568 "string568") ]) ())));
+   p568 "lower content part text" (js568 (G568.lower_content_part (tcp568 " ")));
+   (* F media part (16) *)
+   p568 "media video Gs mixed" (try568 (fun () -> G568.media_part (url568 "gs://b568/v568.avi" "video/x-msvideo")));
+   p568 "media image https url" (try568 (fun () -> G568.media_part (url568 "https://h568/i568.gif?x=568" "image/gif")));
+   p568 "media pdf http url" (try568 (fun () -> G568.media_part (url568 "http://h568/a568.wav" "audio/wav")));
+   p568 "media data uri video" (try568 (fun () -> G568.media_part (url568 "data:audio/mpeg;base64,AA568" "audio/mpeg")));
+   p568 "media ref google video" (try568 (fun () -> G568.media_part (ref568 "google" "files/568" "image/png")));
+   p568 "media bytes wav" (try568 (fun () -> G568.media_part (bytes568 "\137PNG568" "image/png")));
+   p568 "media b64 pdf" (try568 (fun () -> G568.media_part (b64_568 "AA568" "application/json")));
+   p568 "media url audio mp3" (try568 (fun () -> G568.media_part (url568 "gs://b568/a568.mp3" "audio/mpeg")));
+   p568 "media type svg" (try568 (fun () -> G568.media_part (b64_568 "AA568" "image/bmp")));
+   p568 "media type empty" (try568 (fun () -> G568.media_part (b64_568 "====" "image/png")));
+   p568 "media type slash only" (try568 (fun () -> G568.media_part (b64_568 "AA568" "/png")));
+   p568 "media bytes empty video" (try568 (fun () -> G568.media_part (bytes568 "" "audio/ogg")));
+   p568 "media ref other provider" (try568 (fun () -> G568.media_part (ref568 "anthropic" "file-568" "application/pdf")));
+   p568 "media gs pdf url" (try568 (fun () -> G568.media_part (url568 "gs://b568/d568.csv" "text/csv")));
+   p568 "media b64 webp" (try568 (fun () -> G568.media_part (b64_568 "AA568" "image/x-icon")));
+   p568 "media video gs query" (try568 (fun () -> G568.media_part (url568 "gs://b568/v568.mp4?x=568#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p568 "contents system only" (contents568 [ G568.System "s568"; G568.System "t568"; G568.System "u568" ]);
+   p568 "contents user assistant" (contents568 [ G568.User "u568"; G568.User "v568" ]);
+   p568 "contents reasoning sig" (contents568 [ asst568 ~reasoning568:"r568" () ]);
+   p568 "contents text sig reasoning sig" (contents568 [ asst568 ~text568:"t568" ~reasoning568:"r568" () ]);
+   p568 "contents user content media only" (contents568
+   [ G568.User_content [ mcp568 (b64_568 "AA568" "image/png"); tcp568 "x568" ] ]);
+   p568 "contents assistant content text only" ((try contents568 [ G568.Assistant_content [ mcp568 (b64_568 "AA568" "image/png") ] ] with Failure m568 -> "Failure: " ^ m568));
+   p568 "contents result then assistant" (contents568
+   [ G568.Tool_result { id = "c568"; name = "f"; content = "r568" }; asst568 ~text568:"a568" () ]);
+   p568 "contents system user system user" (contents568
+   [ G568.System "s568"; asst568 ~text568:"a568" (); G568.System "t568" ]);
+   p568 "contents reasoning sig only empty" (contents568 [ asst568 ~text_signature568:"ts568" ~reasoning_signature568:"rs568" () ]);
+   p568 "contents empty assistant" (contents568 [ G568.User "" ]);
+   p568 "contents user spaces" (contents568 [ G568.System "" ]);
+   p568 "contents system tab merge" (contents568 [ G568.User "\r568\t" ]);
+   p568 "contents two results diff" (contents568
+   [ G568.Tool_result { id = "c1"; name = "f"; content = "r568" };
+   G568.Tool_result { id = "c2"; name = "f"; content = "s568" } ]);
+   p568 "contents user content empty" (contents568 [ G568.User_content [] ]);
+   p568 "contents assistant content empty" (contents568 [ G568.Assistant_content [] ]);
+   p568 "contents live3 call keep" (contents568 ~model568:"gemini-4-pro"
+   [ asst568 ~tool_calls568:[ call568 "id568" "f" () ] () ]);
+   p568 "contents gemini2 call omit" (contents568 ~model568:"gemini-2-flash"
+   [ asst568 ~tool_calls568:[ call568 "id568" "f" () ] () ]);
+   p568 "contents user emoji" (contents568 [ G568.System "\240\159\152\128568 & \"q\"" ]);
+   p568 "contents system tags" (contents568 [ G568.User " 568 " ]);
+   p568 "contents assistant text spaces" (contents568 [ asst568 ~reasoning568:"\n568\t" () ]);
+   (* H calls results tool content (24) *)
+   p568 "calls four unsigned" (contents568 [ asst568 ~tool_calls568:
+   [ call568 "c1" "a" ~signature568:"s1" (); call568 "c2" "b" ~signature568:"s2" () ] () ]);
+   p568 "calls signed first only" (contents568 [ asst568 ~tool_calls568:
+   [ call568 "c1" "a" (); call568 "c2" "b" (); call568 "c3" "c" ~signature568:"s568" () ] () ]);
+   p568 "calls signed last only" (contents568 [ asst568 ~tool_calls568:
+   [ call568 "c1" "a" ~signature568:" " (); call568 "c2" "b" ~signature568:"\t" () ] () ]);
+   p568 "call input string" (contents568 [ asst568 ~tool_calls568:[ call568 "c568" "f" ~input568:(str568 "568") () ] () ]);
+   p568 "call input int" (contents568 [ asst568 ~tool_calls568:[ call568 "c568" "f" ~input568:(Message.Int 568) () ] () ]);
+   p568 "call input bool" (contents568 [ asst568 ~tool_calls568:[ call568 "c568" "f" ~input568:(Message.Bool true) () ] () ]);
+   p568 "call input nested array" (contents568 [ asst568 ~tool_calls568:[ call568 "c568" "f"
+   ~input568:(Message.Array [ Message.Int 568; str568 "x568" ]) () ] () ]);
+   p568 "result spaces content" (contents568 [ G568.Tool_result { id = "c568"; name = "f"; content = " " } ]);
+   p568 "result json like" (contents568 [ G568.Tool_result { id = "c568"; name = "f"; content = "{\"x\":568}" } ]);
+   p568 "results same id diff name" (contents568
+   [ G568.Tool_result { id = "c568"; name = "f"; content = "r568" };
+   G568.Tool_result { id = "c568"; name = "g"; content = "r568" } ]);
+   p568 "tool content media only modern" (contents568 [ G568.Tool_result_content { id = "c568"; name = "f";
+   content = [ mcp568 (b64_568 "AA568" "image/png") ] } ]);
+   p568 "tool content legacy text only" (contents568 ~model568:"gemini-2.5-pro"
+   [ G568.Tool_result_content { id = "c568"; name = "f"; content = [ tcp568 "a568"; mcp568 (b64_568 "AA568" "image/png") ] } ]);
+   p568 "pending flush by user" ((try contents568 [ G568.Tool_result_content { id = "c568"; name = "f";
+   content = [ mcp568 (url568 "gs://b568/v568.mp4" "video/mp4") ] }; asst568 ~text568:"next568" () ] with Failure m568 -> "Failure: " ^ m568));
+   p568 "pending flush by result" (contents568 [ G568.Tool_result_content { id = "c568"; name = "f";
+   content = [ mcp568 (b64_568 "AA568" "image/png") ] };
+   G568.User "u568" ]);
+   p568 "result omit gemini2" (contents568 ~model568:"gemini-2.5-flash"
+   [ G568.Tool_result { id = "c568"; name = "f"; content = "r568" } ]);
+   p568 "result keep gemini3" (contents568 ~model568:"gemini-4-pro"
+   [ G568.Tool_result { id = "c568"; name = "f"; content = "r568" } ]);
+   p568 "call name unicode" (contents568 [ asst568 ~tool_calls568:[ call568 "c568" "f568/g" () ] () ]);
+   p568 "call id spaces" (contents568 [ asst568 ~tool_calls568:[ call568 " c568 " "f568" () ] () ]);
+   p568 "result name empty" (contents568 [ G568.Tool_result { id = "c568"; name = ""; content = "r568" } ]);
+   p568 "tool content three texts" (contents568 [ G568.Tool_result_content { id = "c568"; name = "f";
+   content = [ mcp568 (b64_568 "AA568" "image/png"); mcp568 (b64_568 "BB568" "image/jpeg") ] } ]);
+   p568 "tool content media text media" (contents568 [ G568.Tool_result_content { id = "c568"; name = "f";
+   content = [ tcp568 "pre568"; mcp568 (b64_568 "AA568" "image/png") ] } ]);
+   p568 "tool content legacy bytes text" ((try contents568 ~model568:"gemini-2.5-flash"
+   [ G568.Tool_result_content { id = "c568"; name = "f"; content =
+   [ tcp568 "head568"; mcp568 (url568 "gs://b568/a568.mp3" "audio/mpeg") ] } ] with Failure m568 -> "Failure: " ^ m568));
+   p568 "tool content modern ref inline" ((try contents568 [ G568.Tool_result_content { id = "c568"; name = "f";
+   content = [ mcp568 (ref568 "google" "files/568" "image/png"); tcp568 "cap568" ] } ] with Failure m568 -> "Failure: " ^ m568));
+   p568 "calls text reasoning calls" (contents568 [ asst568 ~text568:"t568"
+   ~tool_calls568:[ call568 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req568 [ G568.User "hi568" ] in
+   p568 "gen temp zero" (gen568 { req0 with temperature = Some 0.568 });
+   p568 "gen temp negative" (gen568 { req0 with temperature = Some (-1.) });
+   p568 "gen top p one" (gen568 { req0 with top_p = Some 1. });
+   p568 "gen top k zero" (gen568 { req0 with top_k = Some 0 });
+   p568 "gen seed negative" (gen568 { req0 with seed = Some (-568) });
+   p568 "gen max zero" (gen568 { req0 with max_tokens = Some 0 });
+   p568 "gen penalties zero" (gen568 { req0 with frequency_penalty = Some (-0.568); presence_penalty = Some 0.568 });
+   p568 "gen stop empty list" (gen568 { req0 with stop = Some [ ""; "" ] });
+   p568 "gen stop one empty" (gen568 { req0 with stop = Some [ "a568"; "a568"; "b568" ] });
+   p568 "gen budget zero" (gen568 { req0 with options = { G568.default_options with thinking_config =
+   Some { G568.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p568 "gen budget negative" (gen568 { req0 with options = { G568.default_options with thinking_config =
+   Some { G568.thinking_budget = Some (-568); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p568 "gen include false" (gen568 { req0 with options = { G568.default_options with thinking_config =
+   Some { G568.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p568 "gen level high" (gen568 { req0 with options = { G568.default_options with thinking_config =
+   Some { G568.thinking_budget = None; include_thoughts = None; thinking_level = Some "low568" } } });
+   p568 "gen level High caps" (gen568 { req0 with options = { G568.default_options with thinking_config =
+   Some { G568.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p568 "gen level empty" (gen568 { req0 with options = { G568.default_options with thinking_config =
+   Some { G568.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p568 "body cached spaces" (body568 { req0 with options = { G568.default_options with cached_content = Some "cachedContents/abc568" } });
+   p568 "body tier flex" (body568 { req0 with options = { G568.default_options with service_tier = Some "flex568" } });
+   p568 "body tier unknown" (body568 { req0 with options = { G568.default_options with service_tier = Some "priority" } });
+   p568 "body labels empty key val" (body568 { req0 with options = { G568.default_options with
+   labels = [ ("", "v568"); ("k568", "") ] } });
+   p568 "body safety array" (body568 { req0 with options = { G568.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p568 "body safety null" (body568 { req0 with options = { G568.default_options with
+   safety_settings = Some Message.Null } });
+   p568 "body safety int" (body568 { req0 with options = { G568.default_options with
+   safety_settings = Some (Message.Int 568) } });
+   p568 "body system one empty" (body568 { req0 with system = [ ""; "" ] });
+   p568 "body tools two" (body568 { req0 with tools = [ tool568 "f568"; tool568 "g568" ] });
+   p568 "body choice required no tools" (body568 { req0 with tool_choice = Some G568.Auto });
+   p568 "body choice auto tools" (body568 { req0 with tools = [ tool568 "f568" ]; tool_choice = Some (G568.Function "f568") });
+   p568 "body model legacy" (body568 (req568 ~model568:"gemini-2.0-flash" [ G568.User "hi568" ]));
+   p568 "gen all fields" (gen568 { req0 with max_tokens = Some 1136; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 568; stop = Some [ "x568" ] });
+   (* J error of event (16) *)
+   let eoe s = err568 (G568.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p568 "err code 400 plain" (eoe {|{"error":{"message":"ia568","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p568 "err code 401" (eoe {|{"error":{"message":"ua568","code":401,"status":"UNAUTHENTICATED"}}|});
+   p568 "err code 403 plain" (eoe {|{"error":{"message":"pd568","code":403}}|});
+   p568 "err code 429 plain" (eoe {|{"error":{"message":"rl568","code":429}}|});
+   p568 "err code 500 plain" (eoe {|{"error":{"message":"int568","code":500}}|});
+   p568 "err code 502" (eoe {|{"error":{"message":"bg568","code":502}}|});
+   p568 "err code 503 no status" (eoe {|{"error":{"message":"de568","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p568 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc568","code":499}}|});
+   p568 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p568 "err code string numeric" (eoe {|{"error":{"message":"m568","code":"429"}}|});
+   p568 "err code float" (eoe {|{"error":{"message":"m568","code":400.5}}|});
+   p568 "err null fields" (eoe {|{"error":[]}|});
+   p568 "err empty object" (eoe {|{"error":568}|});
+   p568 "err details message" (eoe {|{"error":{"message":"m568","code":400,"details":[{"x":568}]}}|});
+   p568 "err status lowercase" (eoe {|{"error":{"message":"m568","code":400,"status":"invalid_argument"}}|});
+   p568 "err top level string" (eoe {|"e568"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G568.map_finish_reason r tc) in
+   p568 "fin stop no tools" (fin (Some "STOP") false);
+   p568 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p568 "fin safety no tools" (fin (Some "SAFETY") true);
+   p568 "fin recitation" (fin (Some "RECITATION") false);
+   p568 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p568 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p568 "fin spii" (fin (Some "SPII") false);
+   p568 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p568 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p568 "fin other" (fin (Some "OTHER") false);
+   p568 "fin unspecified no tools" (fin None false);
+   p568 "terminal stop" (match G568.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p568 "terminal max tokens" (match G568.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p568 "terminal other" (match G568.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p568 "terminal none" (match G568.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p568 "filtered recitation" (b568 (G568.content_filtered (Some "IMAGE_SAFETY")));
+   p568 "filtered blocklist" (b568 (G568.content_filtered (Some "SPII")));
+   p568 "filtered spii" (b568 (G568.content_filtered (Some "BLOCKLIST")));
+   p568 "filtered none" (b568 (G568.content_filtered (Some "MAX_TOKENS")));
+   p568 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G568.content_filter_reasons)
+   (List.length G568.error_finish_reasons) (List.length G568.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage568 (G568.map_usage (Stream.Json.parse_opt s)) in
+   p568 "usage prompt only" (mu {|{"promptTokenCount":1136,"candidatesTokenCount":568}|});
+   p568 "usage candidates only" (mu {|{"candidatesTokenCount":1136,"thoughtsTokenCount":568}|});
+   p568 "usage total only" (mu {|{"totalTokenCount":1136,"promptTokenCount":568}|});
+   p568 "usage thoughts only" (mu {|{"promptTokenCount":568,"cachedContentTokenCount":1136,"thoughtsTokenCount":568}|});
+   p568 "usage cached only" (mu {|{"toolUsePromptTokenCount":568,"thoughtsTokenCount":568,"candidatesTokenCount":568}|});
+   p568 "usage tooluse only" (mu {|{"promptTokenCount":-568,"candidatesTokenCount":568}|});
+   p568 "usage negative prompt" (mu {|{"totalTokenCount":568.9,"promptTokenCount":1136.5}|});
+   p568 "usage float counts" (mu {|{"promptTokenCount":568,"cost":568}|});
+   p568 "usage cost string" (mu {|{"trafficType":"ON_DEMAND568","promptTokenCount":568}|});
+   p568 "usage empty object" (mu {|null|});
+   p568 "usage null json" (mu {|{"promptTokenCount":568,"candidatesTokenCount":568,"totalTokenCount":1136,"cachedContentTokenCount":568,"thoughtsTokenCount":568,"toolUsePromptTokenCount":568,"cost":0.568}|});
+   p568 "usage extra fields" (mu {|{"candidatesTokenCount":568,"totalTokenCount":568}|});
+   let cont ss = usage568 (G568.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p568 "continued empty" (cont [ {|{"candidatesTokenCount":568,"cost":1.568}|} ]);
+   p568 "continued single" (cont [ {|{"promptTokenCount":568,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1136,"candidatesTokenCount":6}|}; {|{"promptTokenCount":568,"candidatesTokenCount":7}|} ]);
+   p568 "continued three cost" (cont
+   [ {|{"promptTokenCount":568,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p568 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":568,"totalTokenCount":1136}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":568}|} ]);
+   p568 "continued cached sum" (cont
+   [ {|{"promptTokenCount":568,"cost":0.568}|}; {|{"promptTokenCount":1136,"cost":0.444}|} ]);
+   p568 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":568}|}; {|{"candidatesTokenCount":1136}|} ]);
+   p568 "sum tokens empty" (match G568.sum_tokens [ Some 1136.; Some (-568.) ] with None -> "none" | Some f -> string_of_float f);
+   p568 "sum tokens single neg" (match G568.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p568 "step text finish same" (seq568
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi568","thought":true}]}}]}|} ]);
+   p568 "step call finish same" (seq568
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre568"},{"functionCall":{"id":"c568","name":"f","args":{"x":568}}}]}}]}|} ]);
+   p568 "step reasoning only frame" (step1_568 (cand568 {|{"thoughtSignature":"ts568"}|}));
+   p568 "step two calls same frame" (step1_568 (cand568
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":568}}}|}));
+   p568 "step thought sig only part" (step1_568 (cand568 {|{"text":"t568","thought":true,"thoughtSignature":"sig568"}|}));
+   p568 "step text empty no thought" (seq568 [ cand568 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p568 "step call args string" (step1_568 (cand568 {|{"functionCall":{"id":"c568","name":"f","args":"568"}}|}));
+   p568 "step call args int" (step1_568 (cand568 {|{"functionCall":{"id":"c568","name":"f","args":[568]}}|}));
+   p568 "step call args null" (step1_568 (cand568 {|{"functionCall":{"id":"c568","name":"f","args":null}}|}));
+   p568 "step call args array" (step1_568 (cand568 {|{"functionCall":{"id":568,"name":"f","args":{}}}|}));
+   p568 "step call id numeric" (step1_568 (cand568 {|{"functionCall":{"id":"c568","name":568,"args":{}}}|}));
+   p568 "step call name numeric" (step1_568 (cand568 {|{"functionCall":{"id":"c568","name":"f"}}|}));
+   p568 "step executable code part" (step1_568 (cand568 {|{"executableCode":{"language":"PYTHON","code":"x=568"}}|}));
+   p568 "step inline missing mime" (step1_568 (cand568 {|{"inlineData":{"data":"AA568"}}|}));
+   p568 "step inline missing data" (step1_568 (cand568 {|{"inlineData":{"mimeType":"image/png","data":568}}|}));
+   p568 "step file data part" (step1_568 (cand568 {|{"fileData":{"fileUri":"gs://b568/v568.mp4"}}|}));
+   p568 "step candidate index" (step1_568
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p568 "step finish numeric" (seq568 [ {|{"candidates":[{"finishReason":568}]}|} ]);
+   p568 "step usage only frame" (seq568 [ {|{"usageMetadata":"u568"}|} ]);
+   p568 "step feedback other" (seq568 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p568 "step error code string" (step1_568 {|{"error":{"message":"m568","code":503,"status":"UNAVAILABLE"}}|});
+   p568 "step candidates empty" (seq568 [ {|{"candidates":[{}]}|} ]);
+   p568 "step candidates null" (seq568 [ {|{"candidates":[568]}|} ]);
+   p568 "step top array" (step1_568 {|[]|});
+   p568 "step top number" (step1_568 {|568|});
+   p568 "step role MODEL caps" (step1_568 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi568"}]}}]}|});
+   p568 "step text thought false" (step1_568 (cand568 {|{"text":"hi568","thought":"true"}|}));
+   p568 "step text thought string" (step1_568 (cand568 {|{"text":"hi568"},{"functionCall":{"id":"c568","name":"f","args":{}},"thoughtSignature":"cs568"}|}));
+   (* N seq finish next sse (16) *)
+   p568 "seq text then error" (seq568 [ cand568 {|{"text":"hi568","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p568 "seq call finish max" (seq568 [ cand568 {|{"functionCall":{"id":"c568","name":"f","args":{}}}|};
+   {|{"error":{"message":"m568","code":500}}|} ]);
+   p568 "seq next before any" (seqnr568 [ `N; `S {|{"text":"hi568"}|}; `N ]);
+   p568 "seq next after finish" (seqnr568 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late568"}|} ]);
+   p568 "sse crlf" (evs568 (G568.parse_sse ("data: " ^ cand568 {|{"text":"hi568"}|} ^ "\r\n\r\n")));
+   p568 "sse multiline data" (evs568 (G568.parse_sse ("event: message568\ndata: " ^ cand568 {|{"text":"hi568"}|} ^ "\n\n")));
+   p568 "sse done marker" (evs568 (G568.parse_sse "data: [DONE] \n\n"));
+   p568 "sse empty body" (evs568 (G568.parse_sse ": only568\n\n"));
+   p568 "sse include raw error" (evs568 (G568.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m568\",\"code\":503}}\n\n"));
+   p568 "seq two finishes" (seq568 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p568 "seq feedback then finish" (seq568 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p568 "seq usage twice finish" (seq568
+   [ {|{"usageMetadata":{"promptTokenCount":568,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":1136,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p568 "sse custom route valid" (evs568 (G568.parse_sse ~route:"vertex/generate568"
+   ("data: " ^ cand568 {|{"text":"hi568"}|} ^ "\n\n")));
+   p568 "sse custom metadata key" (evs568 (G568.parse_sse ~metadata_key:"vertex568"
+   ("data: " ^ cand568 {|{"text":"hi568"}|} ^ "\n\n")));
+   p568 "seq reasoning call sig" (seq568 [ cand568 {|{"text":"r568","thought":true,"thoughtSignature":"rs568"}|};
+   cand568 {|{"functionCall":{"id":"c568","name":"f","args":{}},"thoughtSignature":"cs568"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p568 "finish events empty parser" (evs568 (Ok (G568.finish_events (G568.create_parser ()))))
+   end in
+   let all568 = List.rev !M568.collected568 in
+   let slice568 a568 b568 =
+     List.filteri (fun i568 _ -> i568 >= a568 && i568 < b568) all568
+   in
+   check "D568 1 path consts"
+     (slice568 0 8 =
+      [
+        "/models/m568\\x:streamGenerateContent?alt=sse";
+        "/models/m568[y]:streamGenerateContent?alt=sse";
+        "/models/m568+x:streamGenerateContent?alt=sse";
+        "/models/m568'q:streamGenerateContent?alt=sse";
+        "/models/models//models/m568:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator#1080#https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig,serviceTier,safetySettings,cachedContent";
+        "gemini568x false true false" ])
+   ;
+   check "D568 2 legacy suffix punct"
+     (slice568 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D568 3 legacy version caps"
+     (slice568 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "true";
+        "false" ])
+   ;
+   check "D568 4 omits majors"
+     (slice568 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D568 5 omits live gemma"
+     (slice568 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D568 6 fit escape wrap"
+     (slice568 40 48 =
+      [
+        "512";
+        "568";
+        "512";
+        "512";
+        "8192";
+        "8191";
+        "-568";
+        "3" ])
+   ;
+   check "D568 7 escape tool schema"
+     (slice568 48 56 =
+      [
+        "512";
+        "16384";
+        "32769";
+        "512";
+        "\"568\"&amp;&lt;&gt;";
+        "&amp;amp;568&amp;quot;";
+        "<system-update>\\n\\r\\n</system-update>";
+        "<system-update>\\na568\\rb568\\r\\n</system-update>" ])
+   ;
+   check "D568 8 tool config media"
+     (slice568 56 64 =
+      [
+        "{\"text\":\"v568 \",\"thoughtSignature\":\"\\t\"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s568\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[568]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":true}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"568\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f568 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f568\"]}}" ])
+   ;
+   check "D568 9 media ref bytes"
+     (slice568 64 72 =
+      [
+        "\240\159\152\128&lt;568";
+        "<system-update>\\n&lt;&lt;568&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f568\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string568\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b568/v568.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D568 10 media types gs"
+     (slice568 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/568\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzU2OA==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA568\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA568\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA568\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D568 11 contents system sig"
+     (slice568 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA568\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b568/v568.mp4?x=568#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns568\\n</system-update>\"},{\"text\":\"<system-update>\\nt568\\n</system-update>\"},{\"text\":\"<system-update>\\nu568\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u568\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v568\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r568\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r568\",\"thought\":true},{\"text\":\"t568\"}]}]" ])
+   ;
+   check "D568 12 contents empty lists"
+     (slice568 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA568\"}},{\"text\":\"x568\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA568\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c568\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r568\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a568\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns568\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a568\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt568\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r568\\t\"}]}]" ])
+   ;
+   check "D568 13 contents omit emoji"
+     (slice568 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r568\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s568\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id568\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\128568 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 568 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n568\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D568 14 calls signed inputs"
+     (slice568 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s568\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c568\",\"name\":\"f\",\"args\":\"568\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c568\",\"name\":\"f\",\"args\":568},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c568\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c568\",\"name\":\"f\",\"args\":[568,\"x568\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c568\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D568 15 call inputs results"
+     (slice568 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c568\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":568}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c568\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r568\"}}},{\"functionResponse\":{\"id\":\"c568\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r568\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c568\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA568\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a568\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA568\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c568\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b568/v568.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next568\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c568\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA568\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u568\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r568\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c568\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r568\"}}}]}]" ])
+   ;
+   check "D568 16 tool content pending"
+     (slice568 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c568\",\"name\":\"f568/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c568 \",\"name\":\"f568\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c568\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r568\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c568\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA568\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB568\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c568\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre568\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA568\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c568\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap568\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/568\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t568\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D568 17 result omit keep"
+     (slice568 128 136 =
+      [
+        "{\"temperature\":0.568}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-568}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-0.568,\"presencePenalty\":0.568}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D568 18 tool content order"
+     (slice568 136 144 =
+      [
+        "{\"stopSequences\":[\"a568\",\"a568\",\"b568\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-568,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low568\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc568\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi568\"}]}]}" ])
+   ;
+   check "D568 19 gen temp top seed"
+     (slice568 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi568\"}]}],\"serviceTier\":\"flex568\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi568\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi568\"}]}],\"labels\":{\"\":\"v568\",\"k568\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi568\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi568\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi568\"}]}],\"safetySettings\":568}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi568\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi568\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f568\",\"description\":\"d-f568\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g568\",\"description\":\"d-g568\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D568 20 gen budget level body"
+     (slice568 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi568\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi568\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f568\",\"description\":\"d-f568\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f568\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi568\"}]}]}";
+        "{\"maxOutputTokens\":1136,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":568,\"stopSequences\":[\"x568\"]}";
+        "problem=invalid-request message=ia568 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia568\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua568 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua568\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd568 status=403 code=- body={\"error\":{\"message\":\"pd568\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl568 status=429 code=- body={\"error\":{\"message\":\"rl568\",\"code\":429}} cause=-" ])
+   ;
+   check "D568 21 body tier labels safety"
+     (slice568 160 168 =
+      [
+        "problem=internal message=int568 status=500 code=- body={\"error\":{\"message\":\"int568\",\"code\":500}} cause=-";
+        "problem=internal message=bg568 status=502 code=- body={\"error\":{\"message\":\"bg568\",\"code\":502}} cause=-";
+        "problem=internal message=de568 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de568\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc568 status=499 code=- body={\"error\":{\"message\":\"cc568\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m568 status=- code=429 body={\"error\":{\"message\":\"m568\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m568 status=400 code=- body={\"error\":{\"message\":\"m568\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D568 22 body system tools choice"
+     (slice568 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":568} cause=-";
+        "problem=invalid-request message=m568 status=400 code=- body={\"error\":{\"message\":\"m568\",\"code\":400,\"details\":[{\"x\":568}]}} cause=-";
+        "problem=invalid-request message=m568 status=400 code=invalid_argument body={\"error\":{\"message\":\"m568\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e568\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D568 23 error codes status"
+     (slice568 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D568 24 error fields top"
+     (slice568 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D568 25 finish mapping terminal"
+     (slice568 192 200 =
+      [
+        "in=1136. out=568. noncached=1136. cached=- reasoning=- total=1704. cost=- src=-";
+        "in=- out=1704. noncached=- cached=- reasoning=568. total=1704. cost=- src=-";
+        "in=568. out=- noncached=568. cached=- reasoning=- total=1136. cost=- src=-";
+        "in=568. out=- noncached=0. cached=1136. reasoning=568. total=568. cost=- src=-";
+        "in=568. out=1136. noncached=568. cached=- reasoning=568. total=1704. cost=- src=-";
+        "in=-568. out=568. noncached=-568. cached=- reasoning=- total=0. cost=- src=-";
+        "in=1136.5 out=- noncached=1136.5 cached=- reasoning=- total=568.9 cost=- src=-";
+        "in=568. out=- noncached=568. cached=- reasoning=- total=568. cost=568. src=provider" ])
+   ;
+   check "D568 26 filtered usage single"
+     (slice568 200 208 =
+      [
+        "in=568. out=- noncached=568. cached=- reasoning=- total=568. cost=- src=-";
+        "None";
+        "in=1136. out=1136. noncached=568. cached=568. reasoning=568. total=1136. cost=0.568 src=provider";
+        "in=- out=568. noncached=- cached=- reasoning=- total=568. cost=- src=-";
+        "in=- out=568. noncached=- cached=- reasoning=- total=568. cost=1.568 src=provider";
+        "in=568. out=18. noncached=568. cached=- reasoning=- total=586. cost=- src=-";
+        "in=568. out=3. noncached=468. cached=100. reasoning=- total=571. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=618. total=- cost=- src=-" ])
+   ;
+   check "D568 27 usage combos continued"
+     (slice568 208 216 =
+      [
+        "in=568. out=- noncached=568. cached=- reasoning=- total=568. cost=1.012 src=provider";
+        "in=- out=1704. noncached=- cached=- reasoning=- total=1704. cost=- src=-";
+        "568.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi568 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre568 native=None | Text_end text-0 native=None | Tool_call c568 f {\"x\":568} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":568} native=None" ])
+   ;
+   check "D568 28 continued sum parser"
+     (slice568 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t568 native=google={\"thoughtSignature\":\"sig568\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c568 f \"568\" native=None";
+        "Ok[1] Tool_call c568 f [568] native=None";
+        "Ok[1] Tool_call c568 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c568 f {} native=None" ])
+   ;
+   check "D568 29 parser calls args"
+     (slice568 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA568\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":568}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D568 30 parser parts candidates"
+     (slice568 232 240 =
+      [
+        "Error problem=internal message=m568 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m568\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi568 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi568 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi568 native=None | Text_end text-0 native=None | Tool_call c568 f {} native=google={\"thoughtSignature\":\"cs568\"}" ])
+   ;
+   check "D568 31 seq next sse"
+     (slice568 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi568 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c568 f {} native=None ;; Error problem=internal message=m568 status=500 code=- body={\"error\":{\"message\":\"m568\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi568 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi568 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D568 32 sse seq text finish"
+     (slice568 248 256 =
+      [
+        "Error problem=internal message=m568 status=503 code=- body={\"error\":{\"message\":\"m568\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=1136. out=2. noncached=1136. cached=- reasoning=- total=1138. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi568 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi568 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r568 native=google={\"thoughtSignature\":\"rs568\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs568\"} | Tool_call c568 f {} native=google={\"thoughtSignature\":\"cs568\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
