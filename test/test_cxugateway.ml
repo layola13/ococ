@@ -1795,6 +1795,106 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
       (contains (xp_capture ()) "I cannot help with that."
        && not (contains (xp_capture ()) {|"refusal"|})
        && contains reply "gem hello");
+    (* text annotations/citations survive cross-protocol
+       emit: responses output_text roundtrip, chat text
+       part -> responses output_text annotations, responses
+       -> chat text part annotations, chat -> anthropic /
+       gemini visible citation text (no annotation spelling
+       there), tool-result annotations stay visible, and an
+       unannotated assistant turn keeps annotations: [] on
+       responses with no annotations key on chat *)
+    let annotation =
+      {|{"type":"url_citation","url":"https://example.test/spec","title":"Spec Doc","start_index":0,"end_index":4}|}
+    in
+    let reply =
+      post_path "xpchatresp" "/v1/responses"
+        ({|{"model":"m1","input":[{"role":"user","content":[{"type":"input_text","text":"cite it"}]},{"role":"assistant","content":[{"type":"output_text","text":"see spec","annotations":[|}
+        ^ annotation
+        ^ {|]}]},{"role":"user","content":[{"type":"input_text","text":"ok"}]}]}|})
+    in
+    check "xp responses annotations roundtrip"
+      (contains (xp_capture ()) {|"type": "output_text"|}
+       && contains (xp_capture ()) {|"annotations": [|}
+       && contains (xp_capture ()) {|"type": "url_citation"|}
+       && contains (xp_capture ())
+            {|"url": "https://example.test/spec"|}
+       && contains (xp_capture ()) {|"title": "Spec Doc"|}
+       && contains reply "resp hello");
+    let reply =
+      post_path "xpchatresp" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":"cite it"},{"role":"assistant","content":[{"type":"text","text":"see spec","annotations":[|}
+        ^ annotation
+        ^ {|]}]},{"role":"user","content":"ok"}]}|})
+    in
+    check "xp chat annotations -> responses output_text"
+      (contains (xp_capture ()) {|"type": "output_text"|}
+       && contains (xp_capture ()) {|"annotations": [|}
+       && contains (xp_capture ()) {|"type": "url_citation"|}
+       && contains (xp_capture ())
+            {|"url": "https://example.test/spec"|}
+       && contains (xp_capture ()) {|"title": "Spec Doc"|}
+       && contains (xp_capture ()) {|"start_index": 0|}
+       && contains reply "resp hello");
+    let reply =
+      post_path "xpchatresp" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"plain answer"},{"role":"user","content":"ok"}]}|}
+    in
+    check "xp unannotated -> responses annotations []"
+      (contains (xp_capture ()) {|"annotations": []|}
+       && contains reply "resp hello");
+    let reply =
+      post_path "a2c1" "/v1/responses"
+        ({|{"model":"m1","input":[{"role":"user","content":[{"type":"input_text","text":"cite it"}]},{"role":"assistant","content":[{"type":"output_text","text":"see spec","annotations":[|}
+        ^ annotation
+        ^ {|]}]},{"role":"user","content":[{"type":"input_text","text":"ok"}]}]}|})
+    in
+    check "xp responses annotations -> chat text part"
+      (contains (a2c_capture ()) {|"annotations": [|}
+       && contains (a2c_capture ()) {|"type": "url_citation"|}
+       && contains (a2c_capture ())
+            {|"url": "https://example.test/spec"|}
+       && contains (a2c_capture ()) {|"title": "Spec Doc"|}
+       && contains reply "hello text");
+    let reply =
+      post_path "a2c1" "/v1/responses"
+        {|{"model":"m1","input":[{"role":"user","content":[{"type":"input_text","text":"hi"}]},{"role":"assistant","content":[{"type":"output_text","text":"plain answer","annotations":[]}]},{"role":"user","content":[{"type":"input_text","text":"ok"}]}]}|}
+    in
+    check "xp unannotated -> chat no annotations key"
+      (not (contains (a2c_capture ()) {|"annotations"|})
+       && contains reply "hello text");
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":"cite it"},{"role":"assistant","content":[{"type":"text","text":"see spec","annotations":[|}
+        ^ annotation
+        ^ {|]}]},{"role":"user","content":"ok"}]}|})
+    in
+    check "xp chat annotations -> anthropic visible citation"
+      (contains (xp_capture ())
+         "[Source: Spec Doc (https://example.test/spec)]"
+       && not (contains (xp_capture ()) {|"annotations"|})
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpgem1" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":"cite it"},{"role":"assistant","content":[{"type":"text","text":"see spec","annotations":[|}
+        ^ annotation
+        ^ {|]}]},{"role":"user","content":"ok"}]}|})
+    in
+    check "xp chat annotations -> gemini visible citation"
+      (contains (xp_capture ())
+         "[Source: Spec Doc (https://example.test/spec)]"
+       && not (contains (xp_capture ()) {|"annotations"|})
+       && contains reply "gem hello");
+    let reply =
+      post_path "a2c1" "/v1/responses"
+        ({|{"model":"m1","input":[{"type":"function_call","call_id":"call_cite","name":"search","arguments":"{}"},{"type":"function_call_output","call_id":"call_cite","output":[{"type":"input_text","text":"found it","annotations":[|}
+        ^ annotation
+        ^ {|]}]}]}|})
+    in
+    check "xp tool-result annotations -> chat visible citation"
+      (contains (a2c_capture ()) "found it"
+       && contains (a2c_capture ())
+            "[Source: Spec Doc (https://example.test/spec)]"
+       && contains reply "hello text");
     (* keys add trim/dedup/empty, list effective, remove sync *)
      let reply = cli "keys relay good add ' sk-a ' sk-a '' sk-b" in
      check "keys add dedup trim" (contains reply "key pool now 3");
