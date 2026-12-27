@@ -261048,5 +261048,806 @@ finish") reqh with
         "Provider:The provider response ended unexpectedly.";
         "ok parts=1" ]))
   ;
+  (* D634 Provider_openai forty-first deep boundary
+     remainder (self-select): rotation D631 openai
+     fortieth/D632 gemini fortieth/D633
+     ai_core forty-first, next openai forty-first;
+     explore measured Provider_openai 2004 lines
+     with forty prior faces still has a full
+     remainder (159/256 values differ from D631
+     after rotation numeric normalization,
+     generic-numeric 136/256), so Provider_openai
+     forty-first is taken. Pins flipped
+     spellings/shapes with 634/1268 values
+     (255/255 gen573 shapes flipped reverse b->a,
+     opposite D631 direction): consts order and
+     model body, json float, message_of_json,
+     json_of_message, opt/int field, native header,
+     audio, media, lower_user_content, wrap,
+     assistant, tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body634.inc /
+     labels634.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P634 = Provider_openai in
+  let js634 = P634.json_to_string in
+  let obj634 f634 = Message.Object f634 in
+  let str634 s634 = Message.String s634 in
+  let so634 = function None -> "None" | Some s634 -> "Some " ^ s634 in
+  let fo634 = function
+    | None -> "None" | Some f634 -> "Some " ^ string_of_float f634 in
+  let io634 = function
+    | None -> "None" | Some i634 -> "Some " ^ string_of_int i634 in
+  let b634 = string_of_bool in
+  let req634 ?(provider634 = "openai") ?(base_url634 = "")
+      ?(model634 = "m634") msgs634 =
+    { (P634.default_request ~provider:provider634 ~model:model634 msgs634)
+      with P634.base_url = base_url634 } in
+  let err634 (e634 : P634.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e634.problem e634.message (io634 e634.status) (so634 e634.code)
+      (so634 e634.body)
+      (match e634.http with
+       | None -> "None"
+       | Some h634 ->
+           h634.Provider_error.url ^ "/" ^ string_of_int h634.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k634, v634) -> k634 ^ "=" ^ v634) h634.headers))
+      (io634 e634.retry_after_ms) (so634 e634.cause) in
+  let usage634 = function
+    | None -> "None"
+    | Some (u634 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo634 u634.inputTokens) (fo634 u634.outputTokens)
+          (fo634 u634.nonCachedInputTokens) (fo634 u634.cacheReadInputTokens)
+          (fo634 u634.cacheWriteInputTokens) (fo634 u634.reasoningTokens)
+          (fo634 u634.totalTokens) (fo634 u634.cost_usd)
+          (match u634.cost_source with None -> "-" | Some s634 -> s634) in
+  let ev634 = function
+    | Turn.Text_start t634 -> "Text_start " ^ t634.id
+    | Turn.Text_delta t634 -> "Text_delta " ^ t634.id ^ " " ^ t634.text
+    | Turn.Text_end t634 -> "Text_end " ^ t634.id
+    | Turn.Reasoning_start t634 -> "Reasoning_start " ^ t634.id
+    | Turn.Reasoning_delta t634 ->
+        "Reasoning_delta " ^ t634.id ^ " " ^ t634.text
+    | Turn.Reasoning_end t634 -> "Reasoning_end " ^ t634.id
+    | Turn.Tool_input_start t634 -> "Tool_input_start " ^ t634.id ^ " " ^ t634.name
+    | Turn.Tool_input_delta t634 ->
+        "Tool_input_delta " ^ t634.id ^ " " ^ t634.name ^ " " ^ t634.text
+    | Turn.Tool_input_end t634 -> "Tool_input_end " ^ t634.id ^ " " ^ t634.name
+    | Turn.Tool_input_error t634 ->
+        "Tool_input_error " ^ t634.id ^ " " ^ t634.name ^ " raw=" ^ t634.raw
+    | Turn.Tool_call t634 ->
+        "Tool_call " ^ t634.id ^ " " ^ t634.name ^ " " ^ js634 t634.input
+        ^ " pe=" ^ (match t634.providerExecuted with
+                    | None -> "-" | Some x634 -> b634 x634)
+        ^ " nat=" ^ (match t634.native with
+                     | None -> "-" | Some ns634 -> js634 (obj634 ns634))
+    | Turn.Finish t634 ->
+        "Finish " ^ Turn.finish_reason_to_string t634.finish.Turn.reason
+        ^ " raw=" ^ Option.value t634.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage634 t634.usage
+    | Turn.Raw r634 -> "Raw " ^ js634 r634
+    | _ -> "Other" in
+  let evs634 = function
+    | Ok es634 ->
+        "Ok[" ^ string_of_int (List.length es634) ^ "] "
+        ^ String.concat " | " (List.map ev634 es634)
+    | Error e634 -> "Error " ^ err634 e634 in
+  let seq634 ?(require634 = true) ?(raw634 = false) payloads634 =
+    let parser634 =
+      P634.create_parser ~require_finish_reason:require634
+        ~include_raw:raw634 () in
+    let steps634 =
+      List.map (fun p634 -> evs634 (P634.step parser634 p634)) payloads634 in
+    String.concat " ;; " steps634
+    ^ " ;; finish: " ^ evs634 (P634.finish_events parser634) in
+  let sse634 ?(require634 = true) ?(raw634 = false) body634 =
+    evs634
+      (P634.parse_sse ~require_finish_reason:require634 ~include_raw:raw634
+         body634) in
+  let expl634 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t634 ->
+        "targets[" ^ String.concat "," t634.targets ^ "]cap="
+        ^ io634 t634.max_breakpoints in
+  let asset634 source634 mt634 : Ai_core.Media.asset =
+    { source = source634; media_type = mt634 } in
+  let bytes634 mt634 data634 =
+    asset634 (Ai_core.Media.Bytes { data = data634; media_type = mt634 }) mt634 in
+  let b64_634 mt634 data634 =
+    asset634 (Ai_core.Media.Base64 { data = data634; media_type = mt634 }) mt634 in
+  let url634 mt634 u634 =
+    asset634
+      (Ai_core.Media.Url { url = u634; media_type = Some mt634; expires_at = None })
+      mt634 in
+  let ref634 mt634 =
+    asset634
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt634 })
+      mt634 in
+  let try634 f634 = try js634 (f634 ()) with Failure m634 -> "Failure:" ^ m634 in
+  let text634 t634 = Ai_core.Content_part.Text t634 in
+  let med634 ?filename634 a634 =
+    Ai_core.Content_part.Media { asset = a634; filename = filename634; native = None } in
+  let marker634 = Some (obj634 [ ("type", str634 "ephemeral") ]) in
+  let asst634 ?(text634 = "") ?reasoning634 ?(parts634 = []) ?(calls634 = []) () =
+    P634.Assistant
+      { text = text634; reasoning = reasoning634; reasoning_parts = parts634;
+        tool_calls = calls634 } in
+  let call634 id634 name634 input634 : P634.tool_call =
+    { id = id634; name = name634; input = input634; native = None } in
+  let tool634 name634 =
+    P634.make_tool ~name:name634 ~description:"d" ~input_schema:(obj634 []) () in
+  let body634 r634 = try634 (fun () -> P634.body r634) in
+  let schema634 =
+    obj634
+      [ ("type", str634 "object");
+        ("properties", obj634 [ ("input", obj634 [ ("type", str634 "string") ]) ]);
+        ("required", Message.Array [ str634 "input" ]) ] in
+  let ff634 name634 =
+    P634.make_tool ~name:name634 ~description:"d" ~input_schema:schema634
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl634 r634 = expl634 (P634.explicit_of_request r634) in
+  let fr634 r634 =
+    match P634.map_finish_reason r634 with
+    | Ok f634 -> Turn.finish_reason_to_string f634
+    | Error e634 -> "Error:" ^ e634.problem ^ ":" ^ e634.message in
+   let collected634 = ref [] in
+   let p634 _label634 value634 = collected634 := value634 :: !collected634 in
+  (
+  p634 "consts rev" (P634.adapter ^ "|" ^ P634.path ^ "|" ^ P634.default_base_url);
+  p634 "body empty model slash" (body634 (req634 ~model634:"634~Model?634&z=1268" []));
+  p634 "js float 0" (js634 (Message.Float (634.875)));
+  p634 "js float 1" (js634 (Message.Float (-634.634)));
+  p634 "js float 2" (js634 (Message.Float (-6.34e12)));
+  p634 "js float 3" (js634 (Message.Float (1.268e13)));
+  p634 "js float 4" (js634 (Message.Float (1268.634)));
+  p634 "js float 5" (js634 (Message.Float (3e-323)));
+  p634 "js float 6" (js634 (Message.Float (-6.34e-308)));
+  p634 "js float 7" (js634 (Message.Float (1.7976931348623157e308)));
+  p634 "mj '00'" (js634 (P634.message_of_json (Json.Number "00634")));
+  p634 "mj '-00'" (js634 (P634.message_of_json (Json.Number "-634.5")));
+  p634 "mj '+2'" (js634 (P634.message_of_json (Json.Number "634e-3")));
+  p634 "mj '007'" (js634 (P634.message_of_json (Json.Number "634__634")));
+  p634 "mj '2.'" (js634 (P634.message_of_json (Json.Number ".634e2")));
+  p634 "mj '.25'" (js634 (P634.message_of_json (Json.Number "+.634")));
+  p634 "mj '2e'" (js634 (P634.message_of_json (Json.Number "634E")));
+  p634 "mj '2e-'" (js634 (P634.message_of_json (Json.Number "634E-")));
+  p634 "mj '0x1f'" (js634 (P634.message_of_json (Json.Number "0o17")));
+  p634 "mj '2_000'" (js634 (P634.message_of_json (Json.Number "_634")));
+  p634 "jom 0.2" (Json.to_string (P634.json_of_message (Message.Float (-0.))));
+  p634 "jom 2e6" (Json.to_string (P634.json_of_message (Message.Float (6.34e6))));
+  p634 "jom 2e7" (Json.to_string (P634.json_of_message (Message.Float (-6.34e7))));
+  p634 "jom -2e-7" (Json.to_string (P634.json_of_message (Message.Float (3.141592653589793))));
+  p634 "jom 5.491234634890123" (Json.to_string (P634.json_of_message (Message.Float (-. nan))));
+  p634 "jom nan" (Json.to_string (P634.json_of_message (Message.Float (infinity))));
+  p634 "jom infinity" (Json.to_string (P634.json_of_message (Message.Float (634634.634))));
+  p634 "jom neg_infinity" (Json.to_string (P634.json_of_message (Message.Float (634634634634634634.))));
+  p634 "field shape" (js634 (obj634 (P634.opt_field "zz634" (Some (Message.Array [])) [("yy634", Message.Bool true)])));
+  p634 "field shape" (io634 (P634.int_field "mm634" (obj634 [("mm634", str634 "634")])));
+  p634 "native header" ((match P634.native_header (Some [("a", obj634 [("header", Message.Bool true)])]) with None -> "None" | Some j634 -> Json.to_string j634));
+  p634 "native header" ((match P634.native_header (Some [("a", Message.Int 634)]) with None -> "None" | Some j634 -> Json.to_string j634));
+  p634 "native header" ((match P634.native_header (Some [("a", obj634 [("header", Message.Float 6.34)]); ("b", obj634 [("header", Message.Array [str634 "h634"])])]) with None -> "None" | Some j634 -> Json.to_string j634));
+  p634 "native header" ((match P634.native_header (Some [("a", obj634 [("HEADER", str634 "cap634")])]) with None -> "None" | Some j634 -> Json.to_string j634));
+  p634 "native header" ((match P634.native_header (Some [("a", obj634 [("header", obj634 [("y634", Message.Int 1268)])])]) with None -> "None" | Some j634 -> Json.to_string j634));
+  p634 "native header" ((match P634.native_header (Some [("k634", obj634 [("header", obj634 [("header", str634 "1268")])])]) with None -> "None" | Some j634 -> Json.to_string j634));
+  p634 "native header" ((match P634.native_header (Some [("a", obj634 [("header", str634 "first634"); ("header", str634 "second634")])]) with None -> "None" | Some j634 -> Json.to_string j634));
+  p634 "native header" ((match P634.native_header (Some [("header", str634 "bare634")]) with None -> "None" | Some j634 -> Json.to_string j634));
+  p634 "audio audio/aac634" (P634.audio_format "audio/wav634");
+  p634 "audio audio/x-aac634" (P634.audio_format "audio/x-wav634");
+  p634 "audio audio/xx-aac634" (P634.audio_format "audio/vnd.wav634");
+  p634 "audio audio/X-AAC634" (P634.audio_format "Audio/Wav634");
+  p634 "audio aac" (P634.audio_format "wav");
+  p634 "audio x-flac" (P634.audio_format "x-wav");
+  p634 "audio audio/vnd.wave;codecs=634" (P634.audio_format "audio/webm;codecs=634");
+  p634 "audio audio/" (P634.audio_format "audio/634");
+  p634 "audio /" (P634.audio_format "/634");
+  p634 "audio " (P634.audio_format "");
+  p634 "media" (try634 (fun () -> P634.lower_media_part (bytes634 "image/avif634" "zz634") None));
+  p634 "media" (try634 (fun () -> P634.lower_media_part (b64_634 "image/tiff634" "SUkq") (Some "x634.tiff")));
+  p634 "media" (try634 (fun () -> P634.lower_media_part (url634 "video/mkv634" "http://v634") None));
+  p634 "media" (try634 (fun () -> P634.lower_media_part (bytes634 "video/avi634" "zz634") None));
+  p634 "media" (try634 (fun () -> P634.lower_media_part (ref634 "audio/wav634") None));
+  p634 "media" (try634 (fun () -> P634.lower_media_part (ref634 "image/png634") (Some "n634.png")));
+  p634 "media" (try634 (fun () -> P634.lower_media_part (bytes634 "text/md634" "#634") None));
+  p634 "media" (try634 (fun () -> P634.lower_media_part (url634 "audio/wav" "http://j634") None));
+  p634 "media" (try634 (fun () -> P634.lower_media_part (bytes634 "audio/flac634" "zz634") (Some "a634.flac")));
+  p634 "media" (try634 (fun () -> P634.lower_media_part (b64_634 "audio/aac634" "RklG") None));
+  p634 "luc" (try634 (fun () -> P634.lower_user_content None [text634 "c634"; text634 "d634"; text634 "e634"]));
+  p634 "luc" (try634 (fun () -> P634.lower_user_content marker634 [med634 (bytes634 "image/png" "zz"); text634 "m634"]));
+  p634 "luc" (try634 (fun () -> P634.lower_user_content None [med634 (url634 "image/jpeg" "http://j"); med634 (url634 "image/png" "http://i")]));
+  p634 "luc" (try634 (fun () -> P634.lower_user_content marker634 [med634 (url634 "image/gif" "http://g")]));
+  p634 "luc" (try634 (fun () -> P634.lower_user_content None [text634 " "]));
+  p634 "luc" (try634 (fun () -> P634.lower_user_content None [med634 (url634 "image/png" "http://i"); med634 (url634 "image/gif" "http://g"); text634 "after634"]));
+  p634 "luc" (try634 (fun () -> P634.lower_user_content marker634 [text634 "y634"; text634 "z634"]));
+  p634 "luc" (try634 (fun () -> P634.lower_user_content (Some (obj634 [("type", str634 "ephemeral"); ("ttl", Message.Int 634)])) [text634 "b634"]));
+  p634 "wrap lower" (P634.wrap_system_update "&amp;634;");
+  p634 "wrap lower" (P634.wrap_system_update "'634' & \"x\"");
+  p634 "wrap lower" (P634.wrap_system_update "&lt;634&gt;");
+  p634 "wrap lower" (try634 (fun () -> P634.lower_message (P634.System "\n634")));
+  p634 "wrap lower" (try634 (fun () -> P634.lower_message (P634.User "  u634  ")));
+  p634 "wrap lower" (try634 (fun () -> P634.lower_message (P634.System_update "\t")));
+  p634 "wrap lower" (try634 (fun () -> P634.lower_message ~groq:true (P634.System_update "")));
+  p634 "wrap lower" (try634 (fun () -> P634.lower_message (P634.User_content [text634 ""])));
+  p634 "wrap lower" (try634 (fun () -> P634.lower_message (P634.User_content [text634 "h634"])));
+  p634 "wrap lower" (try634 (fun () -> P634.lower_message ~custom:(P634.custom_tools [ff634 "g634"] ["text"]) (P634.User "u634")));
+  p634 "assistant" (try634 (fun () -> P634.lower_message (asst634 ~reasoning634:"r634" ~text634:"" ())));
+  p634 "assistant" (try634 (fun () -> P634.lower_message (asst634 ~text634:"" ())));
+  p634 "assistant" (try634 (fun () -> P634.lower_message ~groq:true (asst634 ~text634:"t634" ~reasoning634:"r634" ())));
+  p634 "assistant" (try634 (fun () -> P634.lower_message (asst634 ~calls634:[call634 "634" "f634" (Message.Array [])] ())));
+  p634 "assistant" (try634 (fun () -> P634.lower_message (asst634 ~text634:"t" ~calls634:[call634 "1" "f" (str634 "raw634")] ())));
+  p634 "assistant" (try634 (fun () -> P634.lower_message (asst634 ~calls634:[call634 "1" "f" (Message.Bool true); call634 "22" "g" (Message.Float (-6.34))] ())));
+  p634 "assistant" (try634 (fun () -> P634.lower_message ~custom:(P634.custom_tools [ff634 "f634"] ["text"]) (asst634 ~calls634:[call634 "1" "f" (obj634 [("input", str634 "")])] ())));
+  p634 "assistant" (try634 (fun () -> P634.lower_message ~custom:(P634.custom_tools [ff634 "f634"] ["text"]) (asst634 ~calls634:[call634 "1" "f" (obj634 [("input", Message.Int 634)])] ())));
+  p634 "assistant" (try634 (fun () -> P634.lower_message ~custom:(P634.custom_tools [ff634 "f634"] ["text"]) (asst634 ~calls634:[call634 "1" "g" (obj634 [("input", Message.Array [])])] ())));
+  p634 "assistant" (try634 (fun () -> P634.lower_message (asst634 ~parts634:[("q634", Some [("openai", obj634 [("k634", str634 "v634")])]); ("p634", None)] ~text634:"t634" ())));
+  p634 "toolcontent" (try634 (fun () -> P634.lower_message (P634.Tool_result {id="y634"; content="s634"})));
+  p634 "toolcontent" (try634 (fun () -> P634.lower_message (P634.Tool_result {id=""; content=""})));
+  p634 "toolcontent" (try634 (fun () -> P634.lower_message (P634.Tool_result_content {id="1"; content=[text634 "cap634 head"; med634 (url634 "image/png" "http://i")]})));
+  p634 "toolcontent" (try634 (fun () -> P634.lower_message (P634.Tool_result_content {id="1"; content=[text634 "only634"; text634 "more634"]})));
+  p634 "toolcontent" (try634 (fun () -> P634.lower_message (P634.Assistant_content [text634 ""])));
+  p634 "toolcontent" (try634 (fun () -> P634.lower_message (P634.Assistant_content [med634 (url634 "image/png" "http://i"); text634 "a634"])));
+  p634 "toolcontent" (try634 (fun () -> P634.lower_message (P634.Assistant_compaction {provider="r634"; id=Some "i634"; encrypted=None; text=Some "t634"})));
+  p634 "toolcontent" (try634 (fun () -> P634.lower_message (P634.Effort_update (Some "high634"))));
+  p634 "cached" (try634 (fun () -> P634.lower_message_cached None (P634.System "s634")));
+  p634 "cached" (try634 (fun () -> P634.lower_message_cached marker634 (P634.User_content [text634 "c634"])));
+  p634 "cached" (try634 (fun () -> P634.lower_message_cached None (P634.User "u634")));
+  p634 "cached" (try634 (fun () -> P634.lower_message_cached marker634 (P634.User_content [text634 "b634"; text634 "a634"])));
+  p634 "cached" (try634 (fun () -> P634.lower_message_cached None (asst634 ~text634:"t634" ~reasoning634:"r634" ())));
+  p634 "cached" (try634 (fun () -> P634.lower_message_cached None (P634.Tool_result {id="1"; content="r634"})));
+  p634 "cached" (js634 (Message.Array (P634.lower_messages_cached None (P634.User "u634"))));
+  p634 "cached" (js634 (Message.Array (P634.lower_messages_cached marker634 (P634.Tool_result_content {id="1"; content=[text634 "a634"; text634 "b634"]}))));
+  p634 "cached" (js634 (Message.Array (P634.lower_messages_cached marker634 (P634.User_content [med634 (url634 "image/png" "http://i")]))));
+  p634 "cached" (try634 (fun () -> P634.lower_message_cached None (P634.System_update "x634")));
+  p634 "has tool" (b634 (P634.has_tool_history [P634.User "u634"; P634.Tool_result {id="1"; content="r634"}]));
+  p634 "has tool" (b634 (P634.has_tool_history [asst634 ~text634:"t634" ()]));
+  p634 "has tool" (b634 (P634.has_tool_history [P634.System "s634"]));
+  p634 "has tool" (b634 (P634.has_tool_history [P634.Assistant_content [text634 "a634"]]));
+  p634 "has tool" (b634 (P634.has_tool_history [asst634 ~reasoning634:"r634" ()]));
+  p634 "has tool" (b634 (P634.has_tool_history [P634.Tool_result_content {id="1"; content=[text634 "r634"]}; P634.User "u634"]));
+  p634 "contains" (b634 (P634.contains_sub "6345" "05"));
+  p634 "contains" (b634 (P634.contains_sub "abc634" "c5"));
+  p634 "contains" (b634 (P634.contains_sub "634" ""));
+  p634 "detect" (P634.max_tokens_field (req634 ~provider634:"groq-634" ~base_url634:"" []) ^ "/" ^ b634 (P634.supports_store (req634 ~provider634:"groq634" ~base_url634:"" [])) ^ "/" ^ b634 (P634.supports_strict_mode (req634 ~provider634:"groq634" ~base_url634:"" [])));
+  p634 "detect" (P634.max_tokens_field (req634 ~provider634:"openrouter-634" ~base_url634:"" []) ^ "/" ^ b634 (P634.supports_store (req634 ~provider634:"openrouter634" ~base_url634:"" [])) ^ "/" ^ b634 (P634.supports_strict_mode (req634 ~provider634:"openrouter634" ~base_url634:"" [])));
+  p634 "detect" (P634.max_tokens_field (req634 ~provider634:"together-634" ~base_url634:"" []) ^ "/" ^ b634 (P634.supports_store (req634 ~provider634:"together634" ~base_url634:"" [])) ^ "/" ^ b634 (P634.supports_strict_mode (req634 ~provider634:"together634" ~base_url634:"" [])));
+  p634 "detect" (P634.max_tokens_field (req634 ~provider634:"fireworks-634" ~base_url634:"" []) ^ "/" ^ b634 (P634.supports_store (req634 ~provider634:"fireworks634" ~base_url634:"" [])) ^ "/" ^ b634 (P634.supports_strict_mode (req634 ~provider634:"fireworks634" ~base_url634:"" [])));
+  p634 "detect" (P634.max_tokens_field (req634 ~provider634:"cerebras-634" ~base_url634:"" []) ^ "/" ^ b634 (P634.supports_store (req634 ~provider634:"cerebras634" ~base_url634:"" [])) ^ "/" ^ b634 (P634.supports_strict_mode (req634 ~provider634:"cerebras634" ~base_url634:"" [])));
+  p634 "detect" (P634.max_tokens_field (req634 ~provider634:"xai-634" ~base_url634:"" []) ^ "/" ^ b634 (P634.supports_store (req634 ~provider634:"xai634" ~base_url634:"" [])) ^ "/" ^ b634 (P634.supports_strict_mode (req634 ~provider634:"xai634" ~base_url634:"" [])));
+  p634 "detect" (P634.max_tokens_field (req634 ~provider634:"perplexity-634" ~base_url634:"" []) ^ "/" ^ b634 (P634.supports_store (req634 ~provider634:"perplexity634" ~base_url634:"" [])) ^ "/" ^ b634 (P634.supports_strict_mode (req634 ~provider634:"perplexity634" ~base_url634:"" [])));
+  p634 "detect" (P634.max_tokens_field (req634 ~provider634:"x" ~base_url634:"https://api.deepseek.com/v1" []) ^ "/" ^ b634 (P634.supports_store (req634 ~provider634:"x" ~base_url634:"https://api.deepseek.com/v1" [])) ^ "/" ^ b634 (P634.supports_strict_mode (req634 ~provider634:"x" ~base_url634:"https://api.deepseek.com/v1" [])));
+  p634 "detect" (P634.max_tokens_field (req634 ~provider634:"x" ~base_url634:"https://api.moonshot.ai/v1" []) ^ "/" ^ b634 (P634.supports_store (req634 ~provider634:"x" ~base_url634:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b634 (P634.supports_strict_mode (req634 ~provider634:"x" ~base_url634:"https://api.z.ai/api/paas/v4" [])));
+  p634 "explicit" (show_expl634 (req634 ~provider634:"openai" ~base_url634:"" ~model634:"gpt-634-mini" []));
+  p634 "explicit" (show_expl634 (req634 ~provider634:"digitalocean" ~base_url634:"" ~model634:"claude-634" []));
+  p634 "explicit" (show_expl634 (req634 ~provider634:"openrouter" ~base_url634:"" ~model634:"anthropic/claude-634-sonnet" []));
+  p634 "explicit" (show_expl634 (req634 ~provider634:"openrouter" ~base_url634:"" ~model634:"openai/gpt-634" []));
+  p634 "explicit" (show_expl634 (req634 ~provider634:"alibaba" ~base_url634:"" ~model634:"qwen3-634" []));
+  p634 "explicit" (show_expl634 (req634 ~provider634:"alibaba" ~base_url634:"" ~model634:"qwq-634-max" []));
+  p634 "explicit" (show_expl634 (req634 ~provider634:"alibaba" ~base_url634:"" ~model634:"glm-634-air" []));
+  p634 "explicit" (show_expl634 (req634 ~provider634:"x" ~base_url634:"https://openrouter.ai/api/v1" ~model634:"google/gemini-634-pro" []));
+  p634 "explicit" (show_expl634 (req634 ~provider634:"x" ~base_url634:"https://inference.do-ai.run/v1" ~model634:"m634" []));
+  p634 "split" ((let (s634,o634,r634)=P634.split_system [P634.System "a634"; P634.System "b634"] in String.concat "+" s634 ^ "@" ^ string_of_int o634 ^ "/" ^ string_of_int (List.length r634)));
+  p634 "split" ((let (s634,o634,r634)=P634.split_system [P634.User "u"; P634.System "a634"; P634.System_update "x634"] in String.concat "+" s634 ^ "@" ^ string_of_int o634 ^ "/" ^ string_of_int (List.length r634)));
+  p634 "split" ((let (s634,o634,r634)=P634.split_system [P634.System_update "x634"; P634.User "u"] in String.concat "+" s634 ^ "@" ^ string_of_int o634 ^ "/" ^ string_of_int (List.length r634)));
+  p634 "split" ((let (s634,o634,r634)=P634.split_system [P634.System "d634"; P634.User "u"; P634.System ""] in String.concat "+" s634 ^ "@" ^ string_of_int o634 ^ "/" ^ string_of_int (List.length r634)));
+  p634 "abstract" ((let a634=P634.abstract_message (P634.System_update "s634") in a634.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt634 -> pt634.Ai_core.Cache_policy.kind) a634.content)));
+  p634 "abstract" ((let a634=P634.abstract_message (P634.User_content [text634 "u634"]) in a634.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt634 -> pt634.Ai_core.Cache_policy.kind) a634.content)));
+  p634 "abstract" ((let a634=P634.abstract_message (P634.Tool_result_content {id="1"; content=[text634 "r634"]}) in a634.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt634 -> pt634.Ai_core.Cache_policy.kind) a634.content)));
+  p634 "abstract" ((let a634=P634.abstract_message (asst634 ~text634:"a634" ()) in a634.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt634 -> pt634.Ai_core.Cache_policy.kind) a634.content)));
+  p634 "abstract" ((let a634=P634.abstract_message (P634.Effort_update (Some "low634")) in a634.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt634 -> pt634.Ai_core.Cache_policy.kind) a634.content)));
+  p634 "cache" ((let (mm634,tm634)=P634.cache_markers (req634 [P634.System "s634"; P634.User "u634"]) in string_of_int (List.length mm634) ^ "/" ^ string_of_int (List.length tm634)));
+  p634 "cache" ((let (mm634,tm634)=P634.cache_markers { (req634 ~provider634:"openrouter" [P634.User "u"; P634.System "s"]) with P634.tools=[tool634 "f634"; tool634 "g634"] } in String.concat "," (List.map (fun (i634,m634)->string_of_int i634 ^ "=" ^ (match m634 with None->"-"|Some v634->js634 v634)) mm634) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v634->js634 v634) tm634)));
+  p634 "cache" ((let p634=P634.cache_placement { (req634 ~provider634:"digitalocean" [P634.User "u"]) with P634.tools=[tool634 "f634"] } in string_of_int (List.length p634.system_hints) ^ "/" ^ string_of_int (List.length p634.message_hints) ^ "/" ^ string_of_int (List.length p634.tool_hints)));
+  p634 "cache" (body634 { (req634 ~provider634:"openrouter" [P634.User "u"]) with P634.tools=[tool634 "f634"; tool634 "g634"] });
+  p634 "cache" (body634 { (req634 [P634.System "s"; P634.User "u"]) with P634.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some false });
+  p634 "cache" (body634 { (req634 [P634.System "s"; P634.User "u"]) with P634.cache=None; cache_marker_writer=Some true });
+  p634 "body opts" (body634 { (req634 [P634.User "u"]) with P634.max_tokens=Some 0 });
+  p634 "body opts" (body634 { (req634 [P634.User "u"]) with P634.temperature=Some 1.634 });
+  p634 "body opts" (body634 { (req634 [P634.User "u"]) with P634.top_p=Some 1.634; frequency_penalty=Some (-0.634); presence_penalty=Some 0.634 });
+  p634 "body opts" (body634 { (req634 [P634.User "u"]) with P634.seed=Some (-634); stop=Some ["b634"; "c634"] });
+  p634 "body opts" (body634 { (req634 [P634.User "u"]) with P634.reasoning_effort=Some "high634" });
+  p634 "body opts" (body634 { (req634 [P634.User "u"]) with P634.store=Some false });
+  p634 "body opts" (body634 { (req634 [P634.User "u"]) with P634.parallel_tool_calls=Some true });
+  p634 "body opts" (body634 { (req634 [P634.User "u"]) with P634.metadata=Some []; safety_identifier=None; prompt_cache_key=None; service_tier=Some "flex634"; verbosity=Some "high634" });
+  p634 "body opts" (body634 { (req634 [P634.User "u"]) with P634.stream_usage=false });
+  p634 "body tools" (body634 { (req634 [P634.User "u"]) with P634.tools=[] });
+  p634 "body tools" (body634 { (req634 [P634.User "u"]) with P634.tools=[tool634 "g634"; tool634 "f634"]; tool_choice=Some P634.Required });
+  p634 "body tools" (body634 { (req634 [P634.User "u"]) with P634.tools=[tool634 "g634"]; tool_choice=Some P634.Auto });
+  p634 "body tools" (body634 { (req634 [P634.User "u"]) with P634.tools=[tool634 "f634"; tool634 "g634"]; tool_choice=Some P634.None_choice });
+  p634 "body tools" (body634 { (req634 [P634.User "u"]) with P634.tools=[tool634 "f634"]; tool_choice=Some (P634.Function "f634") });
+  p634 "body tools" (body634 { (req634 [P634.User "u"]) with P634.tool_choice=Some P634.Required });
+  p634 "body tools" (body634 { (req634 [P634.User "u"]) with P634.tool_choice=Some (P634.Function "z634") });
+  p634 "body tools" (body634 { (req634 [P634.User "u"]) with P634.tools=[P634.make_tool ~name:"n634" ~description:"d634" ~input_schema:(obj634 []) ()] });
+  p634 "body tools" (body634 { (req634 ~provider634:"groq" [P634.User "u"]) with P634.groq=false; tools=[tool634 "f634"] });
+  p634 "body msgs" (body634 (req634 [P634.User "u634"; asst634 ~text634:"a634" (); P634.System "s634"]));
+  p634 "body msgs" (body634 (req634 [P634.System_update "x634"; P634.User "u"]));
+  p634 "body msgs" (body634 (req634 [P634.System_update "x634"; P634.System "s634"; P634.User "u"]));
+  p634 "body msgs" (body634 (req634 [P634.System "s634"; P634.System ""; P634.User "u"]));
+  p634 "body msgs" (body634 { (req634 [P634.User "u"]) with P634.groq=true; reasoning_format=Some "parsed634"; include_reasoning=Some true; user=None });
+  p634 "body msgs" (body634 { (req634 ~model634:"gpt-oss-634" [P634.User "u"]) with P634.groq=true });
+  p634 "body msgs" (body634 { (req634 [asst634 ~reasoning634:"r634" ()]) with P634.groq=true });
+  p634 "body msgs" (body634 (req634 [P634.User "u634"; P634.Tool_result {id="1"; content="r634"}]));
+  p634 "classify" (err634 (P634.classify ~message:"" ()));
+  p634 "classify" (err634 (P634.classify ~message:"m634" ~status:0 ()));
+  p634 "classify" (err634 (P634.classify ~message:"rate_limit634" ~status:429 ()));
+  p634 "classify" (err634 (P634.classify ~message:"quota634" ~status:403 ()));
+  p634 "classify" (err634 (P634.classify ~message:"m" ~status:634 ~code:"invalid_api_key634" ()));
+  p634 "classify" (err634 (P634.classify ~message:"m" ~status:634 ~code:"model_not_found634" ()));
+  p634 "classify" (err634 (P634.classify ~message:"m" ~status:634 ~retry_after_ms:0 ()));
+  p634 "classify" (err634 (P634.classify ~message:"m" ~status:634 ~headers:[("Retry-After","634")] ~url:"https://api.openai.com/v634" ()));
+  p634 "classify" (err634 (P634.classify ~message:"context_length634" ~status:400 ()));
+  p634 "http ci" (err634 (P634.with_http (P634.classify ~message:"m634" ()) ~url:"https://c634/x" ~status:0 ~headers:[]));
+  p634 "http ci" (err634 (P634.with_http (P634.classify ~message:"m634b" ~status:634 ()) ~url:"https://d634" ~status:634 ~headers:[("Z634","w")]));
+  p634 "http ci" (b634 (P634.contains_ci "World634" "WOR"));
+  p634 "http ci" (b634 (P634.contains_ci "World634" "634x"));
+  p634 "http ci" (b634 (P634.contains_ci "a" "A"));
+  p634 "http ci" (b634 (P634.contains_ci "" ""));
+  p634 "finish stop" (fr634 "Stop");
+  p634 "finish length" (fr634 "LENGTH");
+  p634 "finish tool_calls" (fr634 "tool_calls634");
+  p634 "finish content_filter" (fr634 "content_filter634");
+  p634 "finish function_call" (fr634 "function_call634");
+  p634 "finish eos" (fr634 "eos");
+  p634 "finish end_turn" (fr634 "end_turn634");
+  p634 "finish max_tokens" (fr634 "max_tokens634");
+  p634 "finish refusal" (fr634 "refusal634");
+  p634 "usage" (fo634 (P634.sum_tokens [Some 6.34; Some 634.]));
+  p634 "usage" (fo634 (P634.sum_tokens [Some 634.; Some (-634.)]));
+  p634 "usage" (usage634 (P634.map_usage (Some (obj634 [("prompt_tokens",Message.Int 0)]))));
+  p634 "usage" (usage634 (P634.map_usage None));
+  p634 "usage" (usage634 (P634.map_usage (Some (obj634 [("prompt_tokens",Message.Int 1268);("completion_tokens",Message.Int 634);("total_tokens",Message.Int 634)]))));
+  p634 "usage" (usage634 (P634.map_usage (Some (obj634 [("prompt_tokens",Message.Int 634);("prompt_tokens_details",obj634 [("cached_tokens",Message.Int 1268)])]))));
+  p634 "usage" (usage634 (P634.map_usage (Some (obj634 [("completion_tokens",Message.Int 634);("completion_tokens_details",obj634 [("reasoning_tokens",Message.Int 0)])]))));
+  p634 "usage" (usage634 (P634.map_usage (Some (obj634 [("prompt_tokens",str634 "634");("completion_tokens",Message.Float 634.9)]))));
+  p634 "usage" (usage634 (P634.map_usage (Some (obj634 [("cost",Message.Float (-0.634))]))));
+  p634 "reasoning" ((match P634.reasoning_delta (obj634 [("reasoning_content",str634 "")]) with None->"None"|Some (k634,t634)->k634^"="^t634));
+  p634 "reasoning" ((match P634.reasoning_delta (obj634 [("reasoning_text",str634 "r634")]) with None->"None"|Some (k634,t634)->k634^"="^t634));
+  p634 "reasoning" ((match P634.reasoning_delta (obj634 [("reasoning",str634 "r634");("reasoning_text",str634 "r634b")]) with None->"None"|Some (k634,t634)->k634^"="^t634));
+  p634 "reasoning" ((match P634.reasoning_delta (obj634 [("reasoning",Message.Int 634)]) with None->"None"|Some (k634,t634)->k634^"="^t634));
+  p634 "reasoning" (so634 (P634.reasoning_detail_text (obj634 [("reasoning_details",Message.Array [obj634 [("type",str634 "reasoning.summary");("summary",str634 "S634")]])]) ~hide_summary:false));
+  p634 "reasoning" (so634 (P634.reasoning_detail_text (obj634 [("reasoning_details",Message.Array [obj634 [("type",str634 "reasoning.text");("text",str634 "T634")]])]) ~hide_summary:true));
+  p634 "reasoning" (so634 (P634.reasoning_detail_text (obj634 [("reasoning_details",Message.Array [])]) ~hide_summary:false));
+  p634 "reasoning" (so634 (P634.reasoning_detail_text (obj634 [("reasoning_details",Message.Array [obj634 [("type",str634 "reasoning.encrypted634")]])]) ~hide_summary:false));
+  p634 "step" (seq634 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c634\",\"function\":{\"name\":\"f634\",\"arguments\":\"{\\\"x\\\":634}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p634 "step" (seq634 ["{\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p634 "step" (seq634 ["{\"choices\":[{\"delta\":{\"refusal\":\"\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p634 "step" (seq634 ["{\"error\":{\"message\":\"boom634\",\"code\":634}}"]);
+  p634 "step" (seq634 ["634garbage"; "{\"choices\":[{\"delta\":{\"content\":\"a634\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p634 "step" (seq634 ["{\"choices\":[{\"delta\":{\"content\":true},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p634 "step" (seq634 ["{\"choices\":[]}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p634 "step" (seq634 ["{\"choices\":[{\"delta\":\"x634\",\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p634 "step" (seq634 ["{\"choices\":[{\"delta\":{\"reasoning_content\":\"r634\",\"content\":\"a634\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p634 "step usage" (seq634 ["{\"usage\":{\"completion_tokens\":634,\"completion_tokens_details\":{\"reasoning_tokens\":634}}}"; "[DONE]"]);
+  p634 "step usage" (seq634 ["{\"choices\":[{\"delta\":{\"content\":\"a634\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":634}}"; "[DONE]"]);
+  p634 "step usage" (seq634 ~raw634:false ["{\"choices\":[{\"delta\":{\"content\":\"a634\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p634 "step usage" (seq634 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r634\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p634 "step usage" (seq634 ["{\"choices\":[{\"delta\":{\"content\":\"x634\"},\"finish_reason\":\"stop634\"}]}"; "[DONE]"]);
+  p634 "step usage" (seq634 ["{\"choices\":[{\"delta\":{\"content\":\"a634\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":0.634}}"; "[DONE]"]);
+  p634 "step tools" (seq634 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":2,\"id\":\"d634\",\"function\":{\"name\":\"g634\",\"arguments\":\"{\\\"y\\\":634}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p634 "step tools" (seq634 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c634\",\"function\":{\"name\":\"f634\",\"arguments\":\"[634\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"634\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p634 "step tools" (seq634 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c634\",\"function\":{\"name\":\"f634\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c634\",\"function\":{\"name\":\"f634\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p634 "step tools" (seq634 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c634\",\"function\":{\"name\":\"\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p634 "step tools" (seq634 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":null,\"function\":{\"name\":\"f634\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p634 "step tools" (seq634 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c634\",\"function\":{\"name\":\"f634\",\"arguments\":\"[634\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p634 "sse" (sse634 "id:634\ndata: {\"choices\":[{\"delta\":{\"content\":\"a634\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p634 "sse" (sse634 "retry:634\ndata: {\"choices\":[{\"delta\":{\"content\":\"b634\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p634 "sse" (sse634 "data:[DONE]\n\n");
+  p634 "sse" (sse634 "\n\n");
+  p634 "sse" (sse634 ~require634:true "data: {\"choices\":[{\"delta\":{\"content\":\"a634\"},\"finish_reason\":\"length\"}]}\n\n");
+  p634 "sse" (sse634 "event:error634\ndata: {\"error\":{\"message\":\"boom634\"}}\n\n");
+  p634 "sse" (sse634 "data: {\"choices\":[{\"delta\":{\"content\":\"a634\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n");
+  p634 "sse" (sse634 "data: {\"choices\":[{\"delta\":{\"content\":\"a634\"}}]}\r\n\r\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p634 "custom" (String.concat "," (List.map fst (P634.custom_tools [ff634 "f634"] ["grammar634"; "text"])));
+  p634 "custom" (String.concat "," (List.map fst (P634.custom_tools [ff634 "g634"] ["text"; "grammar634"])));
+  p634 "custom" (String.concat "," (List.map fst (P634.custom_tools [] ["text"])));
+  p634 "custom" (body634 { (req634 [P634.User "u"]) with P634.tools=[ff634 "f634"]; freeform_formats=["text"; "grammar634"] });
+  p634 "custom" (body634 { (req634 [P634.User "u"]) with P634.tools=[ff634 "f634"; tool634 "g634"]; freeform_formats=["grammar634"] });
+  p634 "custom" (body634 { (req634 [P634.User "u"; asst634 ~calls634:[call634 "c1" "f634" (obj634 [("input",str634 "bye634")])] ()]) with P634.tools=[ff634 "f634"]; freeform_formats=["text"] });
+  p634 "tail" (body634 (req634 ~provider634:"openrouter" ~base_url634:"https://example.org" ~model634:"m634" [P634.User "u"]));
+  p634 "tail" (js634 (Message.Array [Message.Object [("a634", Message.Int 1268)]; str634 "y634"]));
+  p634 "tail" (seq634 ["{\"choices\":[{\"delta\":{\"content\":\"a634\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late1268\"}}"]);
+  p634 "tail" (usage634 (P634.map_usage (Some (obj634 [("cost",Message.Float 6.34);("completion_tokens",Message.Int 634)]))));
+  p634 "tail" (fr634 "stop634");
+  p634 "tail" (P634.audio_format "audio/ogg;codecs=opus");
+  p634 "tail" (try634 (fun () -> P634.lower_message (P634.User_content [text634 "cap634"; med634 (url634 "image/png" "http://i")])));
+  p634 "tail" (body634 { (req634 [P634.User "u"]) with P634.tools=[tool634 "f634"]; parallel_tool_calls=Some true; tool_choice=Some P634.Auto })
+   );
+   let all634 = List.rev !collected634 in
+   let slice634 a634 b634 =
+     List.filteri (fun i634 _ -> i634 >= a634 && i634 < b634) all634
+   in
+   check "D634 1 consts rev"
+     (slice634 0 8 =
+      [
+        "openai-chat|/chat/completions|https://api.openai.com/v1";
+        "{\"model\":\"634~Model?634&z=1268\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "634.875";
+        "-634.634";
+        "-6340000000000.0";
+        "12680000000000.0";
+        "1268.63";
+        "2.96439e-323" ])
+   ;
+   check "D634 2 js float 6"
+     (slice634 8 16 =
+      [
+        "-6.34e-308";
+        "179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368.0";
+        "634";
+        "-634.5";
+        "0.634";
+        "634634";
+        "63.4";
+        "0.634" ])
+   ;
+   check "D634 3 mj '2e'"
+     (slice634 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "15";
+        "634.0";
+        "-0";
+        "6.34e+06";
+        "-6.34e+07";
+        "3.14159" ])
+   ;
+   check "D634 4 jom 5.491234634890123"
+     (slice634 24 32 =
+      [
+        "-nan";
+        "inf";
+        "634635";
+        "6.34635e+17";
+        "{\"yy634\":true,\"zz634\":[]}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D634 5 native header"
+     (slice634 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"first634\"";
+        "None";
+        "wav634";
+        "wav634" ])
+   ;
+   check "D634 6 audio audio/xx-aac634"
+     (slice634 40 48 =
+      [
+        "vnd.wav634";
+        "Wav634";
+        "wav";
+        "wav";
+        "webm;codecs=634";
+        "634";
+        "634";
+        "" ])
+   ;
+   check "D634 7 media"
+     (slice634 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/avif634;base64,eno2MzQ=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/tiff634;base64,SUkq\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v634\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/avi634;base64,eno2MzQ=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/md634";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D634 8 media"
+     (slice634 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno2MzQ=\",\"format\":\"flac634\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"RklG\",\"format\":\"aac634\"}}";
+        "\"c634d634e634\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}},{\"type\":\"text\",\"text\":\"m634\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}}]";
+        "\" \"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}},{\"type\":\"text\",\"text\":\"after634\"}]" ])
+   ;
+   check "D634 9 luc"
+     (slice634 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"y634\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"z634\"}]";
+        "[{\"type\":\"text\",\"text\":\"b634\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":634}}]";
+        "<system-update>\010&amp;amp;634;\010</system-update>";
+        "<system-update>\010'634' &amp; \"x\"\010</system-update>";
+        "<system-update>\010&amp;lt;634&amp;gt;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\n634\"}";
+        "{\"role\":\"user\",\"content\":\"  u634  \"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\t\\n</system-update>\"}" ])
+   ;
+   check "D634 10 wrap lower"
+     (slice634 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h634\"}";
+        "{\"role\":\"user\",\"content\":\"u634\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"r634\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"t634\",\"reasoning\":\"r634\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"634\",\"type\":\"function\",\"function\":{\"name\":\"f634\",\"arguments\":\"[]\"}}]}" ])
+   ;
+   check "D634 11 assistant"
+     (slice634 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"\\\"raw634\\\"\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"true\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"-6.34\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":634}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":[]}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t634\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"y634\",\"content\":\"s634\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"\",\"content\":\"\"}" ])
+   ;
+   check "D634 12 toolcontent"
+     (slice634 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap634 head\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only634\\nmore634\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":\"s634\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"c634\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D634 13 cached"
+     (slice634 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":\"u634\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"b634\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"a634\"}]}";
+        "{\"role\":\"assistant\",\"content\":\"t634\",\"reasoning_content\":\"r634\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r634\"}";
+        "[{\"role\":\"user\",\"content\":\"u634\"}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"a634\\nb634\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx634\\n</system-update>\"}" ])
+   ;
+   check "D634 14 has tool"
+     (slice634 104 112 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false" ])
+   ;
+   check "D634 15 contains"
+     (slice634 112 120 =
+      [
+        "true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D634 16 detect"
+     (slice634 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D634 17 explicit"
+     (slice634 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a634+b634@2/0";
+        "@0/3";
+        "@0/2";
+        "d634@1/2";
+        "user:text" ])
+   ;
+   check "D634 18 abstract"
+     (slice634 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-,-";
+        "0/1/1";
+        "{\"model\":\"m634\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f634\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g634\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D634 19 cache"
+     (slice634 144 152 =
+      [
+        "{\"model\":\"m634\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m634\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m634\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":0,\"store\":false}";
+        "{\"model\":\"m634\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":1.634,\"store\":false}";
+        "{\"model\":\"m634\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":1.634,\"frequency_penalty\":-0.634,\"presence_penalty\":0.634,\"store\":false}";
+        "{\"model\":\"m634\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":-634,\"stop\":[\"b634\",\"c634\"],\"store\":false}";
+        "{\"model\":\"m634\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"high634\",\"store\":false}";
+        "{\"model\":\"m634\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D634 20 body opts"
+     (slice634 152 160 =
+      [
+        "{\"model\":\"m634\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m634\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"verbosity\":\"high634\",\"service_tier\":\"flex634\",\"metadata\":{}}";
+        "{\"model\":\"m634\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"store\":false}";
+        "{\"model\":\"m634\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m634\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g634\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"f634\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m634\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g634\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m634\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f634\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g634\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m634\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f634\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":{\"type\":\"function\",\"function\":{\"name\":\"f634\"}},\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D634 21 body tools"
+     (slice634 160 168 =
+      [
+        "{\"model\":\"m634\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"z634\", which is not one of the request's tools";
+        "{\"model\":\"m634\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"n634\",\"description\":\"d634\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m634\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f634\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "{\"model\":\"m634\",\"messages\":[{\"role\":\"user\",\"content\":\"u634\"},{\"role\":\"assistant\",\"content\":\"a634\"},{\"role\":\"system\",\"content\":\"s634\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m634\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx634\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m634\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx634\\n</system-update>\"},{\"role\":\"system\",\"content\":\"s634\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m634\",\"messages\":[{\"role\":\"system\",\"content\":\"s634\"},{\"role\":\"system\",\"content\":\"\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D634 22 body msgs"
+     (slice634 168 176 =
+      [
+        "{\"model\":\"m634\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed634\",\"include_reasoning\":true}";
+        "{\"model\":\"gpt-oss-634\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m634\",\"messages\":[{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r634\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m634\",\"messages\":[{\"role\":\"user\",\"content\":\"u634\"},{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r634\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg= status=None code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m634 status=Some 0 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=rate_limit634 status=Some 429 code=None body=None http=None retry=None cause=None";
+        "problem=auth msg=quota634 status=Some 403 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D634 23 classify"
+     (slice634 176 184 =
+      [
+        "problem=internal msg=m status=Some 634 code=Some invalid_api_key634 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 634 code=Some model_not_found634 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 634 code=None body=None http=None retry=Some 0 cause=None";
+        "problem=internal msg=m status=Some 634 code=None body=None http=https://api.openai.com/v634/634/retry-after=634 retry=None cause=None";
+        "problem=invalid-request msg=context_length634 status=Some 400 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m634 status=Some 0 code=None body=None http=https://c634/x/0/ retry=None cause=None";
+        "problem=internal msg=m634b status=Some 634 code=None body=None http=https://d634/634/z634=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D634 24 http ci"
+     (slice634 184 192 =
+      [
+        "false";
+        "true";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D634 25 finish eos"
+     (slice634 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 640.34";
+        "Some 0.";
+        "in=Some 0. out=None nonc=Some 0. cr=None cw=None rs=None tot=Some 0. cost=None src=-";
+        "None" ])
+   ;
+   check "D634 26 usage"
+     (slice634 200 208 =
+      [
+        "in=Some 1268. out=Some 634. nonc=Some 1268. cr=None cw=None rs=None tot=Some 634. cost=None src=-";
+        "in=Some 634. out=None nonc=Some 0. cr=Some 1268. cw=None rs=None tot=Some 634. cost=None src=-";
+        "in=None out=Some 634. nonc=None cr=None cw=None rs=Some 0. tot=Some 634. cost=None src=-";
+        "in=None out=Some 634.9 nonc=None cr=None cw=None rs=None tot=Some 634.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-";
+        "None";
+        "reasoning_text=r634";
+        "reasoning=r634" ])
+   ;
+   check "D634 27 reasoning"
+     (slice634 208 216 =
+      [
+        "None";
+        "Some S634";
+        "Some T634";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start c634 f634 | Tool_input_delta c634 f634 {\"x\":634} ;; Ok[3] Tool_input_end c634 f634 | Tool_call c634 f634 {\"x\":634} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D634 28 step"
+     (slice634 216 224 =
+      [
+        "Error problem=internal msg=boom634 status=Some 634 code=None body=Some {\"error\":{\"message\":\"boom634\",\"code\":634}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a634 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r634 | Text_start text-0 | Text_delta text-0 a634 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a634 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 634. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 634. cost=None src=-" ])
+   ;
+   check "D634 29 step usage"
+     (slice634 224 232 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 a634 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r634 ;; Ok[2] Reasoning_end reasoning-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x634 ;; Ok[2] Text_end text-0 | Finish unknown raw=stop634 usage=None ;; finish: Ok[1] Finish unknown raw=stop634 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a634 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.634 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.634 src=provider";
+        "Ok[2] Tool_input_start d634 g634 | Tool_input_delta d634 g634 {\"y\":634} ;; Ok[3] Tool_input_end d634 g634 | Tool_call d634 g634 {\"y\":634} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c634 f634 | Tool_input_delta c634 f634 {} | Tool_input_delta c634 f634 {} ;; Ok[3] Tool_input_end c634 f634 | Tool_input_error c634 f634 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D634 30 step tools"
+     (slice634 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c634 f634 | Tool_input_delta c634 f634 [634 ;; Ok[3] Tool_input_end c634 f634 | Tool_input_error c634 f634 raw=[634 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a634 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b634 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a634 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom634 status=None code=None body=Some {\"error\":{\"message\":\"boom634\"}} http=None retry=None cause=None" ])
+   ;
+   check "D634 31 sse"
+     (slice634 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a634 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a634 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f634";
+        "g634";
+        "";
+        "{\"model\":\"m634\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f634\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m634\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f634\",\"description\":\"d\",\"parameters\":{\"type\":\"object\",\"properties\":{\"input\":{\"type\":\"string\"}},\"required\":[\"input\"]},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g634\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m634\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f634\",\"input\":\"bye634\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f634\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D634 32 tail"
+     (slice634 248 256 =
+      [
+        "{\"model\":\"m634\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[{\"a634\":1268},\"y634\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a634 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late1268 status=None code=None body=Some {\"error\":{\"message\":\"late1268\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=None out=Some 634. nonc=None cr=None cw=None rs=None tot=Some 634. cost=Some 6.34 src=provider";
+        "unknown";
+        "ogg;codecs=opus";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap634\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
+        "{\"model\":\"m634\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f634\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
