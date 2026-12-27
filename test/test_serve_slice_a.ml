@@ -156675,4 +156675,678 @@ None, None ));
           && step498 p498
                "{\"type\":\"response.output_text.done\",\"item_id\":\"msg_1\",\"text\":\"full\"}"
              = "")));
+  (* D499 Stats_debug deep boundary remainder (self-select):
+     the module (1627 lines) only shared the D238 combined face
+     with Tui_util (about nine stats checks); this remainder pins
+     string-helper degenerates, option validation precedence and
+     tool-mode/scope matrices, civil-date arithmetic, number /
+     percent / duration formatting edges, palette parsing, the
+     activity calendar (duplicate dates, negative steps, clipping,
+     empty range), secret-name and URL-secret tables, config
+     redaction nesting, debug paths/agents output, heap-dump
+     directory resolution, release-version strictness and
+     same-release/update-action rules, upgrade/removal command
+     matrices, VT stripping and concise/result detail, text wrap,
+     upgrade-error formatting, upgrade planning, service
+     registration names, shell-config cleaning and candidates,
+     uninstall plan lines, and stats JSON emit/parse plus render
+     shapes (empty, cost, models narrow, tools wide/unavailable).
+     Residuals pinned as-is for muse ruling: utf8_slice with a
+     negative count returns the whole string and truncate at
+     width 0 or negative appends the ellipsis to the full text;
+     format_number renders 999950 as 1000k and never compacts
+     negatives (-1500 grouped); terminal_palette accepts a hex
+     COLORFGBG component (0x10) as a light background; secret_name
+     flags secretary (contains secret) while tokenCount misses;
+     url_has_secret ignores a token in the fragment; strip_vt
+     OSC terminated by ST instead of BEL swallows the rest of
+     the string; wrap_text never splits an overlong word;
+     upgrade_commands npm still forces for an installed
+     cli-node package because it differs from the release
+     package; managed_message with no command ends with a
+     trailing space; stats_of_json truncates negative floats
+     toward zero and accepts exponent numbers; the activity
+     calendar takes the first duplicate date for the cell but
+     the shadowed duplicate still skews the level scale, and
+     negative steps yield level 6. *)
+  (let module S499 = Stats_debug in
+   let o499 = S499.default_stats_options in
+   let err499 = function Ok _ -> "Ok" | Error e -> e in
+   check "D499 string helper degenerates"
+     (S499.trim " \t\n\r x \n" = "x"
+      && S499.trim_end "x \n " = "x \n"
+      && S499.trim_end "x\t\r" = "x"
+      && S499.utf8_len "\255\254a" = 1
+      && S499.utf8_len "\128\128" = 1
+      && S499.utf8_slice "abc" (-1) = "abc"
+      && S499.utf8_slice "a\228\184\173b" 9 = "a\228\184\173b"
+      && S499.pad_end "\228\184\173" 3 = "\228\184\173  "
+      && S499.pad_start "ab" (-1) = "ab"
+      && S499.replace_all "aa" "b" "aaaaa" = "bba"
+      && S499.replace_all "" "b" "abc" = "abc"
+      && S499.contains_ci "AbC" "b"
+      && S499.starts_with "abc" "" && S499.ends_with "abc" "");
+   check "D499 validate precedence"
+     (err499
+        (S499.validate_stats_options
+           { o499 with days = Some (-1); year = Some 1000 })
+      = "Invalid value for flag --days: \"-1\". Expected: Schema \
+         validation failed: Expected a value greater than or equal to 0"
+      && err499
+           (S499.validate_stats_options
+              { o499 with year = Some 10000; limit = 0 })
+         = "Invalid value for flag --year: \"10000\". Expected: Schema \
+            validation failed: Expected a value between 1970 and 9999"
+      && err499
+           (S499.validate_stats_options
+              { o499 with limit = 0; days = Some 1; all = true })
+         = "Invalid value for flag --limit: \"0\". Expected: Schema \
+            validation failed: Expected a value greater than or equal \
+            to 1"
+      && err499
+           (S499.validate_stats_options
+              { o499 with days = Some 0; year = Some 2026 })
+         = "--days, --year, and --all cannot be combined"
+      && err499 (S499.validate_stats_options { o499 with days = Some 0 })
+         = "Ok"
+      && (match
+            S499.validate_stats_options { o499 with project = Some "" }
+          with
+          | Ok o -> o.project = None
+          | Error _ -> false));
+   check "D499 tool mode and scope matrix"
+     (List.map S499.tool_mode_name
+        [
+          S499.requested_tool_mode o499;
+          S499.requested_tool_mode { o499 with models = true };
+          S499.requested_tool_mode { o499 with cost = true };
+          S499.requested_tool_mode { o499 with models = true; json = true };
+          S499.requested_tool_mode { o499 with full = true };
+          S499.requested_tool_mode { o499 with tools = true };
+        ]
+      = [ "summary"; "none"; "none"; "detail"; "detail"; "detail" ]
+      && S499.stats_scope None = "all projects"
+      && S499.stats_scope (Some ".") = "current project"
+      && S499.stats_scope (Some "") = "selected project"
+      && S499.stats_scope (Some "x") = "selected project");
+   check "D499 civil date arithmetic"
+     (S499.civil_from_days 0 = (1970, 1, 1)
+      && S499.days_from_civil 1970 1 1 = 0
+      && S499.civil_from_days (-1) = (1969, 12, 31)
+      && S499.days_from_civil 2000 2 29 = 11016
+      && S499.civil_from_days (S499.days_from_civil 1900 3 1)
+         = (1900, 3, 1)
+      && S499.days_from_civil 1900 3 1 = -25508
+      && S499.days_from_civil 2026 2 31 = 20515
+      && S499.civil_from_days 20515 = (2026, 3, 3));
+   check "D499 format number edges"
+     (List.map S499.format_number
+        [ 0.; 0.4; 0.5; 999.4; 999.5; 1000.; 1499.; 999949.; 999950.;
+          1e6; 1.25e6; 1e9; -1.5; -1500.; -999950. ]
+      = [ "0"; "0"; "1"; "999"; "1,000"; "1k"; "1.5k"; "999.9k";
+          "1000k"; "1m"; "1.2m"; "1b"; "-1"; "-1,500"; "-999,950" ]);
+   check "D499 format percent duration truncate"
+     (List.map S499.format_percent [ 0.; 9.999; 10.; 99.95; 100.; -1.234 ]
+      = [ "0.00%"; "10.00%"; "10.0%"; "100.0%"; "100.0%"; "-1.23%" ]
+      && List.map S499.format_duration
+           [ 0.; 0.4; 0.5; 999.5; 1000.; 1499.; 59999.; -5. ]
+         = [ "0ms"; "0ms"; "1ms"; "1000ms"; "1s"; "1.5s"; "60s"; "-5ms" ]
+      && S499.truncate "abcd" 4 = "abcd"
+      && S499.truncate "abcd" 1 = "\226\128\166"
+      && S499.truncate "abcd" 0 = "abcd\226\128\166"
+      && S499.truncate "abcd" (-2) = "abcd\226\128\166");
+   check "D499 palette parsing"
+     ((S499.terminal_palette None).primary = "36"
+      && (S499.terminal_palette (Some "15;0")).primary
+         = "38;2;250;178;131"
+      && (S499.terminal_palette (Some "0;15")).primary
+         = "38;2;59;125;216"
+      && (S499.terminal_palette (Some "7")).primary = "38;2;59;125;216"
+      && (S499.terminal_palette (Some "6.9")).primary
+         = "38;2;250;178;131"
+      && (S499.terminal_palette (Some "x;y")).primary = "36"
+      && (S499.terminal_palette (Some "")).primary = "36"
+      && (S499.terminal_palette (Some "nan")).primary = "36"
+      && (S499.terminal_palette (Some "inf")).primary = "36"
+      && (S499.terminal_palette (Some "0x10")).primary
+         = "38;2;59;125;216"
+      && S499.style false "1" "x" = "x"
+      && S499.style true "1;36" "x" = "\027[1;36mx\027[0m");
+   check "D499 activity calendar shapes"
+     (let ms499 y m d =
+        float_of_int (S499.days_from_civil y m d) *. 86400000. +. 43200000.
+      in
+      let cal499 =
+        S499.activity_calendar
+          ~activity:
+            [
+              { S499.date = "2026-01-05"; steps = 10 };
+              { S499.date = "2026-01-06"; steps = 20 };
+              { S499.date = "2026-01-06"; steps = 99 };
+              { S499.date = "2026-01-07"; steps = -5 };
+            ]
+          ~from_ms:(ms499 2026 1 5) ~to_ms:(ms499 2026 1 12) ~max_weeks:10
+      in
+      cal499.weeks = [ [ 2; 3; 6; 0; 0; 0; 0 ]; [ 0; -1; -1; -1; -1; -1; -1 ] ]
+      && cal499.months = [ ("Jan", 2) ]
+      && not cal499.clipped
+      && (let empty499 =
+            S499.activity_calendar ~activity:[] ~from_ms:(ms499 2026 1 5)
+              ~to_ms:(ms499 2026 1 5) ~max_weeks:10
+          in
+          empty499.weeks = [] && empty499.months = []
+          && not empty499.clipped)
+      && (let clip499 =
+            S499.activity_calendar ~activity:[] ~from_ms:(ms499 2025 1 6)
+              ~to_ms:(ms499 2026 1 12) ~max_weeks:2
+          in
+          List.length clip499.weeks = 2 && clip499.clipped
+          && clip499.months = [ ("Jan", 2) ])
+      && (let zero499 =
+            S499.activity_calendar ~activity:[] ~from_ms:(ms499 2026 1 5)
+              ~to_ms:(ms499 2026 3 2) ~max_weeks:0
+          in
+          List.length zero499.weeks = 1 && zero499.clipped));
+   check "D499 secret name table"
+     (List.map S499.secret_name
+        [
+          "apiKey"; "api_key"; "apiXkey"; "apiXXkey"; "apikey"; "myToken";
+          "tokenCount"; "authorization"; "x-authorization"; "cookie";
+          "sessionCookie"; "credentials"; "privateKey"; "private_key";
+          "monkey"; "keyboard"; "secretary"; "passwordHash";
+        ]
+      = [
+          true; true; true; false; true; true; false; true; true; true;
+          true; true; true; true; false; false; true; true;
+        ]);
+   check "D499 url secret table"
+     (List.map S499.url_has_secret
+        [
+          "https://x.test/path"; "https://x.test/?token=1";
+          "https://x.test/?q=1&api_key=2"; "https://user@x.test/";
+          "http://"; "ftp://x.test/?token=1"; "HTTPS://X.TEST/?TOKEN=1";
+          "https://x.test/a b"; "https://x.test/?flag"; "https:///path";
+          "https://x.test?secret"; "https://x.test/#token=1";
+        ]
+      = [
+          Some false; Some true; Some true; Some true; Some true; None;
+          Some true; Some true; Some false; Some true; Some true;
+          Some false;
+        ]);
+   check "D499 redact nesting"
+     (Json.to_string
+        (S499.redact_config
+           (Json.Object
+              [
+                ("apiKey", Json.String "k");
+                ("count", Json.Number "3");
+                ( "nested",
+                  Json.Object
+                    [
+                      ("password", Json.String "p");
+                      ("url", Json.String "https://x.test/?token=1");
+                      ("ok", Json.String "https://x.test/");
+                    ] );
+                ( "headers",
+                  Json.Object
+                    [ ("X-Custom", Json.String "v"); ("n", Json.Number "1") ]
+                );
+                ( "list",
+                  Json.Array
+                    [
+                      Json.Object [ ("secret", Json.String "s") ];
+                      Json.String "plain";
+                    ] );
+              ]))
+      = "{\"apiKey\":\"***\",\"count\":3,\"nested\":{\"password\":\"***\",\
+         \"url\":\"***\",\"ok\":\"https://x.test/\"},\"headers\":\
+         {\"X-Custom\":\"***\",\"n\":1},\"list\":[{\"secret\":\"***\"},\
+         \"plain\"]}"
+      && Json.to_string
+           (S499.redact_config
+              (Json.Object
+                 [ ("Headers", Json.Object [ ("X", Json.String "v") ]) ]))
+         = "{\"Headers\":{\"X\":\"***\"}}"
+      && Json.to_string
+           (S499.redact_config (Json.String "https://x.test/?token=1"))
+         = "\"https://x.test/?token=1\"");
+   check "D499 debug paths and agents"
+     (let paths499 : Global_paths.t =
+        {
+          home = "/h"; data = "/h/data"; cache = "/h/cache";
+          config = "/h/config"; state = "/h/state"; tmp = "/tmp";
+          bin = "/h/bin"; log = "/h/log"; repos = "/h/repos"; db = "/h/db";
+        }
+      in
+      S499.debug_paths_output paths499 None
+      = Ok
+          "home       /h\ndata       /h/data\ncache      /h/cache\n\
+           config     /h/config\nstate      /h/state\ntmp        /tmp\n\
+           bin        /h/bin\nlog        /h/log\nrepos      /h/repos\n\
+           db         /h/db"
+      && S499.debug_paths_output paths499 (Some "db") = Ok "/h/db"
+      && S499.debug_paths_output paths499 (Some "nope")
+         = Error
+             "Invalid value for argument <name>: \"nope\". Expected: \
+              \"db\" | \"home\" | \"data\" | \"config\" | \"cache\" | \
+              \"state\" | \"tmp\" | \"bin\" | \"log\" | \"repos\""
+      && S499.debug_agents_output
+           [
+             Json.Object [ ("id", Json.String "b") ];
+             Json.Object [ ("id", Json.String "a") ];
+             Json.String "junk";
+             Json.Object [ ("id", Json.Number "3") ];
+           ]
+         = "[\n  \"junk\",\n  {\n    \"id\": 3\n  },\n  {\n    \"id\": \
+            \"a\"\n  },\n  {\n    \"id\": \"b\"\n  }\n]");
+   check "D499 heap dump directory"
+     (not
+        (S499.heap_dump_directory_ignored ~directory:(Some "/tmp/d")
+           ~snapshot_path:"/tmp/d/snap.heapsnapshot")
+      && not
+           (S499.heap_dump_directory_ignored ~directory:(Some "/tmp/d/")
+              ~snapshot_path:"/tmp/d/snap")
+      && S499.heap_dump_directory_ignored ~directory:(Some "/tmp/d")
+           ~snapshot_path:"/tmp/e/snap"
+      && not
+           (S499.heap_dump_directory_ignored ~directory:(Some "C:\\d")
+              ~snapshot_path:"C:\\d\\snap")
+      && not
+           (S499.heap_dump_directory_ignored
+              ~directory:(Some "\\\\srv\\d")
+              ~snapshot_path:"\\\\srv\\d\\snap")
+      && not
+           (S499.heap_dump_directory_ignored ~directory:None
+              ~snapshot_path:"/x")
+      && S499.heap_dump_directory ~cwd:"/cwd" (Some "rel")
+         = Some "/cwd/rel"
+      && S499.heap_dump_directory ~cwd:"/cwd" (Some "") = Some "/cwd/"
+      && S499.heap_dump_directory ~cwd:"/cwd" None = None
+      && S499.heap_dump_directory ~cwd:"/cwd" (Some "/abs") = Some "/abs");
+   check "D499 release version strictness"
+     (let rv499 s =
+        match S499.parse_release_version s with
+        | Some v -> v.core ^ "|" ^ String.concat "." v.prerelease
+        | None -> "None"
+      in
+      List.map rv499
+        [
+          "1.2.3"; "v1.2.3"; " 1.2.3 "; "01.2.3"; "1.2"; "1.2.3.4";
+          "1.2.3-alpha.1"; "1.2.3-alpha.01"; "1.2.3+build.5";
+          "1.2.3-alpha+build"; "1.2.3-"; "1.2.3+"; "1.2.3-alpha..1";
+          "9007199254740991.0.0"; "9007199254740992.0.0";
+          "12345678901234567.0.0"; "V1.2.3"; "vv1.2.3";
+          "1.2.3-alpha_beta"; "1.2.3-0"; "1.2.3-00";
+        ]
+      = [
+          "1.2.3|"; "1.2.3|"; "1.2.3|"; "None"; "None"; "None";
+          "1.2.3|alpha.1"; "None"; "1.2.3|"; "1.2.3|alpha"; "None";
+          "None"; "None"; "9007199254740991.0.0|"; "None"; "None";
+          "None"; "None"; "None"; "1.2.3|0"; "None";
+        ]
+      && rv499 (String.make 257 '1') = "None");
+   check "D499 same release and update action"
+     (let act499 = function
+        | S499.Action_notify -> "notify"
+        | S499.Action_auto -> "auto"
+        | S499.Action_none -> "none"
+      in
+      act499
+        (S499.update_action ~current:"2.0.0" ~latest:"1.0.0"
+           S499.Policy_notify)
+      = "notify"
+      && act499
+           (S499.update_action ~current:"1.0.0+b1" ~latest:"1.0.0+b2"
+              S499.Policy_auto)
+         = "none"
+      && act499
+           (S499.update_action ~current:"x" ~latest:"1.0.0"
+              S499.Policy_auto)
+         = "none"
+      && act499
+           (S499.update_action ~current:"1.0.0" ~latest:"2.0.0"
+              S499.Policy_disable)
+         = "none"
+      && S499.normalize_version " v1.2 " = "1.2"
+      && S499.release_url ~channel:"latest" ~artifact:"cli"
+           ~method_:(Some S499.Brew) ~current:"1.0" ~brew_core:false
+         = "https://opencode.ai/update/api/latest/cli/homebrew?current=1.0"
+      && S499.release_url ~channel:"latest" ~artifact:"cli" ~method_:None
+           ~current:"1.0" ~brew_core:true
+         = "https://formulae.brew.sh/api/formula/opencode.json");
+   check "D499 strip vt and concise detail"
+     (S499.strip_vt "\027[31mred\027[0m" = "red"
+      && S499.strip_vt "\027]8;;http://x\007link" = "link"
+      && S499.strip_vt "\027]0;title\027\\after" = ""
+      && S499.strip_vt "ab\027[31" = "ab"
+      && S499.strip_vt "a\027b" = "a\027b"
+      && S499.concise_detail "  \n\n" = None
+      && S499.concise_detail
+           (String.concat "\n"
+              (List.init 13 (fun i -> "line" ^ string_of_int i)))
+         = Some
+             "line1\nline2\nline3\nline4\nline5\nline6\nline7\nline8\n\
+              line9\nline10\nline11\nline12\n\nOutput shortened to the \
+              last 12 lines."
+      && S499.result_detail ~code:3 ~stdout:"" ~stderr:""
+         = "The command exited with code 3 without any error output."
+      && S499.result_detail ~code:3 ~stdout:"out" ~stderr:"err" = "err");
+   check "D499 wrap text"
+     (S499.wrap_text "abcdefghij kl" 5 = [ "abcdefghij"; "kl" ]
+      && S499.wrap_text "aa\tbb cc" 5 = [ "aa bb"; "cc" ]
+      && S499.wrap_text "a\n\nb" 5 = [ "a"; ""; "b" ]
+      && S499.wrap_text "aa   bb" 10 = [ "aa   bb" ]
+      && S499.wrap_text "aa bb cc" 5 = [ "aa bb"; "cc" ]);
+   check "D499 service registration and shell clean"
+     (List.map S499.is_service_registration
+        [
+          "service.json"; "service-x.json"; "servicex.json";
+          "service-.json"; "service.json.bak"; "Service.json"; "service-";
+        ]
+      = [ true; true; false; true; false; false; false ]
+      && S499.clean_shell_config
+           "# opencode\nexport PATH=\"$HOME/.opencode/bin:$PATH\"\nkeep\n\
+            # opencode\nkeep2\nexport PATH=/other/bin\nfish_add_path \
+            $HOME/.opencode/bin\n"
+         = "keep\n# opencode\nkeep2\nexport PATH=/other/bin\n"
+      && S499.clean_shell_config "keep\n# opencode" = "keep\n# opencode"
+      && S499.shell_config_candidates ~home:"/h" ~xdg_config:"/h/.config"
+           ~zdotdir:"/h" ~shell:"fish"
+         = [ "/h/.config/fish/config.fish" ]
+      && S499.shell_config_candidates ~home:"/h" ~xdg_config:"/x"
+           ~zdotdir:"/z" ~shell:"zsh"
+         = [ "/z/.zshrc"; "/z/.zshenv"; "/x/zsh/.zshrc"; "/x/zsh/.zshenv" ]
+      && S499.shell_config_candidates ~home:"/h" ~xdg_config:"/x"
+           ~zdotdir:"/z" ~shell:"tcsh"
+         = [
+             "/h/.bashrc"; "/h/.bash_profile"; "/h/.profile";
+             "/x/bash/.bashrc"; "/x/bash/.bash_profile";
+           ]
+      && S499.uninstall_binary_removal_lines "/tmp/a'b/opencode"
+         = [ "To finish removing the binary, run:";
+             "  rm '/tmp/a'\\''b/opencode'" ]);
+   check "D499 method names"
+     (S499.method_of_string "Bun" = None
+      && S499.method_of_string "bun" = Some S499.Bun
+      && List.map S499.install_name S499.methods
+         = [
+             "The OpenCode installer"; "npm"; "pnpm"; "Bun"; "Yarn";
+             "Vite+"; "Homebrew"; "WinGet";
+           ]
+      && List.map S499.method_name S499.methods
+         = [ "curl"; "npm"; "pnpm"; "bun"; "yarn"; "vp"; "brew"; "winget" ]);
+   check "D499 upgrade command matrix"
+     (let uc499 m ~artifact ~installed =
+        S499.upgrade_commands ~method_:m ~version:"2.0" ~package:"pkg"
+          ~installed_package:installed ~artifact ~npm:"npm"
+          ~npm_prefix_args:[ "--prefix"; "/p" ] ~bash:"bash"
+          ~installer:"/tmp/inst" ~cache_dir:"/cache"
+        |> List.map (fun c -> String.concat " " c.S499.command)
+        |> String.concat " ;; "
+      in
+      uc499 S499.Npm ~artifact:"cli" ~installed:None
+      = "npm install --global --prefix /p --allow-scripts=pkg --force \
+         pkg@2.0"
+      && uc499 S499.Npm ~artifact:"cli" ~installed:(Some "@x/cli-node")
+         = "npm install --global --prefix /p --allow-scripts=pkg --force \
+            pkg@2.0"
+      && uc499 S499.Npm ~artifact:"node" ~installed:(Some "pkg")
+         = "npm install --global --prefix /p --allow-scripts=pkg pkg@2.0"
+      && uc499 S499.Vp ~artifact:"cli" ~installed:(Some "other")
+         = "vp install -g --force pkg@2.0"
+      && uc499 S499.Vp ~artifact:"cli" ~installed:None
+         = "vp update -g pkg@2.0"
+      && uc499 S499.Brew ~artifact:"cli" ~installed:None
+         = "brew upgrade pkg"
+      && uc499 S499.Yarn ~artifact:"cli" ~installed:None
+         = "yarn global add pkg@2.0"
+      && (List.hd
+            (S499.upgrade_commands ~method_:S499.Bun ~version:"2.0"
+               ~package:"pkg" ~installed_package:None ~artifact:"cli"
+               ~npm:"npm" ~npm_prefix_args:[] ~bash:"bash" ~installer:"i"
+               ~cache_dir:"/c"))
+           .display_command
+         = [ "bun"; "install"; "--global"; "--trust"; "pkg@2.0" ]);
+   check "D499 migration managed removal"
+     (S499.upgrade_migration_error ~method_:S499.Pnpm ~package:"pkg"
+        ~version:"2" ~installed_package:(Some "old")
+      = Some "Reinstall pkg@2 with pnpm to migrate from old."
+      && S499.upgrade_migration_error ~method_:S499.Npm ~package:"pkg"
+           ~version:"2" ~installed_package:(Some "old")
+         = None
+      && S499.managed_message
+           { S499.title = "T"; detail = "D"; command = None; retry = "R" }
+         = "T. Update it with "
+      && (let rc499 m pkg =
+            match
+              S499.removal_command ~npm:"npm"
+                ~npm_prefix_args:[ "--prefix"; "/p" ] ~package:pkg m
+            with
+            | Some c -> String.concat " " c
+            | None -> "None"
+          in
+          rc499 S499.Npm (Some "pkg")
+          = "npm uninstall --global --prefix /p pkg"
+          && rc499 S499.Npm None = "None"
+          && rc499 S499.Winget None
+             = "winget uninstall --id Anomaly.OpenCode --exact --source \
+                winget --accept-source-agreements --disable-interactivity"
+          && rc499 S499.Curl (Some "pkg") = "None"
+          && rc499 S499.Yarn (Some "pkg") = "yarn global remove pkg"));
+   check "D499 plan upgrade"
+     ((match
+         S499.plan_upgrade ~current:"1.0.0" ~requested_method:None
+           ~detected_method:None ~managed:None ~target:None
+           ~latest:"2.0.0"
+       with
+       | S499.Upgrade_error e ->
+           e
+           = "Could not detect the installation method. Pass --method \
+              to choose how to upgrade OpenCode."
+       | _ -> false)
+      && (match
+            S499.plan_upgrade ~current:"2.0.0"
+              ~requested_method:(Some S499.Npm) ~detected_method:None
+              ~managed:None ~target:(Some "v2.0.0") ~latest:"3.0.0"
+          with
+          | S499.Upgrade_skipped lines ->
+              lines
+              = [
+                  "Upgrade"; "Using method: npm";
+                  "OpenCode upgrade skipped: 2.0.0 is already installed";
+                  "Done";
+                ]
+          | _ -> false)
+      && (match
+            S499.plan_upgrade ~current:"1.0.0" ~requested_method:None
+              ~detected_method:(Some S499.Brew) ~managed:None ~target:None
+              ~latest:"v2.0.0"
+          with
+          | S499.Upgrade_run r ->
+              r.lines
+              = [
+                  "Upgrade"; "Using method: brew";
+                  "From 1.0.0 \226\134\146 2.0.0"; "Upgrading...";
+                ]
+              && r.method_ = S499.Brew && r.version = "2.0.0"
+          | _ -> false));
+   check "D499 format upgrade error"
+     (S499.format_upgrade_error ~width:40
+        {
+          S499.title = "  Big   title ";
+          detail = "some detail text here that wraps around";
+          command = Some "run  this   command now please ok";
+          retry = "try again later";
+        }
+      = "Big title\n\nsome detail text here that wraps\naround\n\n\
+         Command  run this command now\n         please ok\nRetry    \
+         try again later"
+      && S499.format_upgrade_error ~width:10
+           {
+             S499.title = "T"; detail = "d"; command = None; retry = "r";
+           }
+         = "T\n\nd\nRetry    r");
+   check "D499 stats json emit"
+     (let stats499 : S499.stats =
+        {
+          range_from_ms = 1000.4; range_to_ms = 2000.6; sessions = 2;
+          subagents = 1; prompts = 3; steps = 4;
+          tokens =
+            {
+              S499.input = 10.; output = 20.; reasoning = 1.;
+              cache_read = 5.; cache_write = 2.;
+            };
+          cost = 1.5;
+          tools =
+            S499.Tools_detail
+              ( {
+                  S499.t_calls = 3; t_succeeded = 2; t_failed = 1;
+                  t_unfinished = 0;
+                },
+                [
+                  {
+                    S499.name = "bash"; calls = 3; succeeded = 2;
+                    failed = 1; unfinished = 0;
+                    duration_p50 = Some 250.;
+                  };
+                ] );
+          active_days = 2; streak = 2;
+          activity = [ { S499.date = "2026-01-05"; steps = 4 } ];
+          models =
+            [
+              {
+                S499.provider_id = "p"; model_id = "m";
+                variant = Some "high"; steps = 4;
+                tokens = S499.zero_tokens; cost = 0.25;
+              };
+            ];
+        }
+      in
+      Json.to_string (S499.stats_json stats499)
+      = "{\"range\":{\"from\":1000,\"to\":2001},\"sessions\":2,\
+         \"subagents\":1,\"prompts\":3,\"steps\":4,\"tokens\":\
+         {\"input\":10,\"output\":20,\"reasoning\":1,\"cache\":\
+         {\"read\":5,\"write\":2}},\"cost\":1.5,\"tools\":{\"mode\":\
+         \"detail\",\"totals\":{\"calls\":3,\"succeeded\":2,\"failed\":1,\
+         \"unfinished\":0},\"usage\":[{\"name\":\"bash\",\"calls\":3,\
+         \"succeeded\":2,\"failed\":1,\"unfinished\":0,\"durationP50\":\
+         250}]},\"activeDays\":2,\"streak\":2,\"activity\":[{\"date\":\
+         \"2026-01-05\",\"steps\":4}],\"models\":[{\"model\":{\"id\":\"m\",\
+         \"providerID\":\"p\",\"variant\":\"high\"},\"steps\":4,\
+         \"tokens\":{\"input\":0,\"output\":0,\"reasoning\":0,\"cache\":\
+         {\"read\":0,\"write\":0}},\"cost\":0.25}]}"
+      && S499.total_tokens stats499.tokens = 38.
+      && (let back499 = S499.stats_of_json (S499.stats_json stats499) in
+          back499.range_from_ms = 1000. && back499.range_to_ms = 2001.
+          && back499.sessions = 2 && back499.steps = 4
+          && back499.cost = 1.5));
+   check "D499 stats of_json laxity"
+     ((let s499 = S499.stats_of_json (Json.String "x") in
+       s499.sessions = 0 && s499.steps = 0 && s499.cost = 0.)
+      && (let s499 =
+            S499.stats_of_json
+              (Json.Object
+                 [
+                   ("sessions", Json.Number "-2.7");
+                   ("cost", Json.Number "1e3");
+                   ("steps", Json.String "5");
+                 ])
+          in
+          s499.sessions = -2 && s499.cost = 1000. && s499.steps = 0));
+   check "D499 render shapes"
+     (let stats499 : S499.stats =
+        {
+          range_from_ms = 1000.; range_to_ms = 2000.; sessions = 2;
+          subagents = 1; prompts = 3; steps = 4;
+          tokens =
+            {
+              S499.input = 10.; output = 20.; reasoning = 1.;
+              cache_read = 5.; cache_write = 2.;
+            };
+          cost = 1.5;
+          tools =
+            S499.Tools_detail
+              ( {
+                  S499.t_calls = 3; t_succeeded = 2; t_failed = 1;
+                  t_unfinished = 0;
+                },
+                [
+                  {
+                    S499.name = "bash"; calls = 3; succeeded = 2;
+                    failed = 1; unfinished = 0;
+                    duration_p50 = Some 250.;
+                  };
+                ] );
+          active_days = 2; streak = 2; activity = [];
+          models =
+            [
+              {
+                S499.provider_id = "p"; model_id = "m";
+                variant = Some "high"; steps = 4;
+                tokens = S499.zero_tokens; cost = 0.25;
+              };
+            ];
+        }
+      in
+      let ro499 : S499.render_options =
+        {
+          label = "today"; scope = "all projects"; show_models = false;
+          show_tools = false; show_cost = false; limit = 5; color = false;
+          width = 80; colorfgbg = None;
+        }
+      in
+      S499.render_stats { stats499 with sessions = 0; prompts = 0; steps = 0 }
+        ro499
+      = "opencode stats \194\183 today \194\183 all projects\n\nno \
+         activity in this range\n\nopencode.ai"
+      && S499.render_stats stats499 { ro499 with show_cost = true }
+         = "today \194\183 all projects\n\nCOST & TOKENS\n  cost                $1.50\n  input               10\n  output              20\n  reasoning           1\n  cache read          5\n  cache write         2\n  cached input        29.4%"
+      && S499.render_stats stats499
+           { ro499 with show_models = true; width = 40 }
+         = "today \194\183 all projects\n\nMODELS\np/m#high\n  0 tokens \
+            \194\183 4 steps \194\183 $0.25"
+      && S499.render_stats stats499 { ro499 with show_tools = true }
+         = "today \194\183 all projects\n\nTOOL RELIABILITY\ntool                                   calls       error         p50\nbash                                       3       33.3%       250ms\n\n3 finished calls \194\183 0 unfinished"
+      && S499.render_stats { stats499 with tools = S499.Tools_none }
+           { ro499 with show_tools = true }
+         = "today \194\183 all projects\n\nTOOL RELIABILITY\n  tool \
+            details unavailable");
+   check "D499 uninstall plan lines"
+     (S499.uninstall_plan_lines
+        {
+          S499.method_ = None; cache = "/c"; cache_exists = false;
+          state = "/s"; services = [ "service.json" ];
+          shell_files = [ "/h/.bashrc" ]; removal = None;
+          exec_path = "/bin/oc";
+        }
+      = [
+          "Uninstall OpenCode"; "Installation method: unknown";
+          "The following global files will be removed (shared by \
+           OpenCode versions and channels):";
+          "  Stop background service and persistent terminals: \
+           /s/service.json";
+          "  Shell PATH: /h/.bashrc";
+          "Could not detect the installation method. Remove the \
+           installation manually after cleanup.";
+        ]
+      && S499.uninstall_plan_lines
+           {
+             S499.method_ = Some S499.Curl; cache = "/c";
+             cache_exists = true; state = "/s"; services = [];
+             shell_files = []; removal = Some [ "npm"; "uninstall"; "pkg" ];
+             exec_path = "/bin/oc";
+           }
+         = [
+             "Uninstall OpenCode"; "Installation method: curl";
+             "The following global files will be removed (shared by \
+              OpenCode versions and channels):";
+             "  Cache: /c"; "  Package: npm uninstall pkg";
+             "  Binary (manual removal): /bin/oc";
+           ]
+      && S499.uninstall_dry_run_lines
+         = [ "Dry run - no changes made"; "Done" ]
+      && S499.uninstall_cancelled_lines = [ "Cancelled" ]
+      && S499.upgrade_complete_lines = [ "Upgrade complete"; "Done" ]
+      && S499.upgrade_failed_lines = [ "Upgrade failed" ]))
+;
   print_endline "test_serve_slice_a ok"
