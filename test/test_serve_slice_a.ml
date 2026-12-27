@@ -211709,5 +211709,839 @@ finish") reqh with
         "Ok[1] Tool_call c571 f {} native=google={\"thoughtSignature\":\"cs571\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r571 native=google={\"thoughtSignature\":\"rs571\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs571\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D572 Ai_core twenty-first deep boundary remainder
+     (self-select): rotation D568 Provider_gemini
+     nineteenth/D569 Ai_core twentieth/D570 Provider_
+     openai nineteenth/D571 Provider_gemini twentieth,
+     next Ai_core twenty-first; explore measured
+     Ai_core 3060 lines with D484+D519+D520+D522+D525+
+     D528+D531+D534+D537+D540+D543+D545+D548+D551+D554+
+     D557+D560+D563+D566+D569 twenty faces still has a
+     full remainder (166/256 values differ from D569
+     after rotation numeric normalization, generic-
+     numeric 148/256), so no fallback. Pins new
+     spellings/shapes with 572/1144 values none asserted:
+     token zero-neg/neginf-inf/nan-nan/frac-rev/cancel-
+     none/neg-big/none-none/frac-sum, visible equal/
+     neg-zero/none-none/pos-neg-reasoning, tool-result
+     error-string/arr-num/text-false/caps-JSON and
+     is-value error-null/json-string/content-num/file-
+     uri/text-null/type-bool/false/num/no-value,
+     sanitize f7/ed-bf/c2-80/e0-over/f4-max/pair-min/
+     high-high/cr-lf/vt-esc/heart and json low-tail/
+     high-key/nested-low, Allow atom-collection/all-
+     special/bool-str/lnot/inf-neginf/arr-obj/num-bool/
+     str-collection, repair trailing-obj/single-quote/
+     rev-pair/short-unicode/bs/trailing-arr, parse-
+     partial hex/close-paren/trail-letter/colon/full-
+     keywords/dot-frac/plus/exp-plus/lead-dot/unterminated/
+     semicolon/single-key/big-exp/tab-pad and allow
+     cross gates, merge obj-over-scalar/scalar-over-arr/
+     empty-patch/null-base/sibling-patch/when-base/string-
+     base, cost-matches any-empty/all-one-false/any-
+     second/not-hit/not-string/gt-inf/equals-num-vs-str/
+     in-nums/lt-equal/gte-under/lte-equal/neq, override
+     null/string-item/when-miss-first/when-no-fact,
+     factor null-leaf/deep-hit/scalar-mid/bad-string/
+     scalar-empty/arr-index, estimate cache-over/zero-
+     output/reasoning-over/websearch-two/multiplier-hit/
+     audio-seconds/characters-half/inf-usage, facts
+     flex-fast/ttl-1h/ctx-cache-over, trim slash/root,
+     encode plus-eq-amp/bang-star-paren/at-colon, valid-
+     url port80/wss/bad-pct/trail-dash/fragment/ipv6/
+     port0/lead-dot, query frag-only/empty-replace/dup-
+     multi/empty-list, endpoint slash-join/query-empty/
+     empty-base, normalize assistant-first/pe-ns/dup-pe/
+     system-only/png-file/ns-none/assistant-orphan, fold
+     reasoning-other-id/same-id-deltas/partial-reasoning/
+     two-call-ids/end-none/delta-after-end-none/reasoning-
+     end-none, secret placeholder/empty/sk-572, auth get-
+     lower/set-same/remove-lower/bearer-token/header-
+     empty-val/env-second/explicit-absent/explicit-token/
+     custom-ok/and-then-same/or-else-fallback/missing-
+     named/config-env-hit, media kind webp-wav-webm-json-
+     html-caps, detect gif87/wave/pdf2/jpeg/ogg, extension
+     png-wav-webm-plain-gif, filetype png/noext, data-url
+     gif/mp4/padded/empty-mime, parse-data-url gif, is-
+     base64 unpadded/space/urlsafe, decode-head ff/ffff/
+     long/empty, base64 encode empty-a-ab-nul/1144, make
+     jpg-url/gif-bytes, image mp4-url, inline png-bytes/
+     mp4-url, is-image webp-mpeg-svg-pdf, source b64/ref-
+     media/url-json, asset gif-bytes, local file-url,
+     expires set, tool-file mp3, gateway azure/vertex/
+     cohere/xai, resolve tail3-5m/assistant-24h/absent,
+     select no-explicit/targets-system-cap1, cache tool-
+     namespace-order/user-assistant/manual-system-msg/
+     oob-swapped/cap0/hint-5m/drain-cap2/places-none/
+     openai-ttl-1h/manual-applied, partial empty/hi/
+     num/set-empty/keep-empty, extraction endpoint-slash/
+     body-empty/validate-bogus/answer-types/decode-bad-
+     shapes/response-no-usage/num-answer/empty-result,
+     compaction no-id/text-type/arr/replacement-empty/
+     null/can-endpoint-trigger-empty/unsupported-endpoint/
+     empty, encoding caps-names/threshold-div/zstd-
+     headers/gzip-small/none-text/bad-gzip, route path-
+     plain/base-slash/terminal-two/stream-empty/generate-
+     two-lines. codemode skipped. Explore-first against
+     the verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse ruling:
+     see report.md. *)
+  (let module A572 = Ai_core in
+   let module M572 = Ai_core.Media in
+   let module C572 = Ai_core.Cache_policy in
+   let js572 = Json.to_string in
+   let parse572 s572 =
+     match Json.parse s572 with Ok j572 -> j572 | Error _ -> failwith s572
+   in
+   let b572 = string_of_bool in
+   let mjs572 =
+     let rec go572 = function
+       | Message.Null -> "null"
+       | Message.Bool x572 -> string_of_bool x572
+       | Message.Int i572 -> string_of_int i572
+       | Message.Float f572 -> string_of_float f572
+       | Message.String s572 -> "\"" ^ s572 ^ "\""
+       | Message.Array xs572 ->
+           "[" ^ String.concat "," (List.map go572 xs572) ^ "]"
+       | Message.Object fs572 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k572, v572) -> "\"" ^ k572 ^ "\":" ^ go572 v572) fs572)
+           ^ "}"
+     in
+     go572
+   in
+   let fo572 = function None -> "None" | Some f572 -> string_of_float f572 in
+   let hex572 s572 =
+     String.concat ""
+       (List.init (String.length s572)
+          (fun i572 -> Printf.sprintf "%02x" (Char.code s572.[i572])))
+   in
+   let collected572 = ref [] in
+   let p572 _label572 v572 = collected572 := v572 :: !collected572 in
+  (
+  (* token *)
+  p572 "sub zero neg" (fo572 (A572.subtract_tokens (Some 0.) (Some (-572.))));
+  p572 "sub inf neginf" (fo572 (A572.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p572 "sub nan" (fo572 (A572.subtract_tokens (Some nan) (Some nan)));
+  p572 "sub tiny" (fo572 (A572.subtract_tokens (Some 1144.) (Some 572.5)));
+  p572 "sum frac pair" (fo572 (A572.sum_tokens [Some 572.5; Some (-572.5); None]));
+  p572 "sum big" (fo572 (A572.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p572 "sum two none" (fo572 (A572.sum_tokens [None; None]));
+  p572 "sum cancel" (fo572 (A572.sum_tokens [Some 1.572; Some (-0.572); Some 1144.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p572 "visible neg o" (string_of_float (A572.visible_output_tokens (usage (Some 1144.) (Some 1144.))));
+  p572 "visible r half" (string_of_float (A572.visible_output_tokens (usage (Some (-572.)) (Some 0.))));
+  p572 "visible neg pos r" (string_of_float (A572.visible_output_tokens (usage None None)));
+  p572 "visible none r" (string_of_float (A572.visible_output_tokens (usage (Some 572.) (Some (-1144.)))));
+  (* tool result *)
+  p572 "trv text type" (js572 (A572.tool_result_value ~result_type:"error" (Json.String "e572")));
+  p572 "trv default type" (js572 (A572.tool_result_value (Json.Array [Json.Number "572"])));
+  p572 "trv empty type" (js572 (A572.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p572 "trv caps error" (js572 (A572.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p572 ("is_trv2 "^s) (b572 (A572.is_tool_result_value (parse572 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"572"}|};
+     {|{"type":"content","value":572}|}; {|{"type":"content","value":[{"type":"file","uri":"u572"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|572|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p572 ("san2 "^l) (hex572 (A572.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny572");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p572 "sanjson str top" (js572 (A572.sanitize_json (Json.String "a572\xed\xb0\x80")));
+  p572 "sanjson key surrogate" (js572 (A572.sanitize_json (Json.Object [("k572\xed\xa0\x80",Json.String "v572")])));
+  p572 "sanjson nested arr" (js572 (A572.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b572",Json.Array [Json.Object [("c572",Json.String "\xed\xb0\x80572")]])]])])));
+  (* allow *)
+  p572 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A572.Allow.atom lor A572.Allow.collection) (A572.Allow.all land A572.Allow.special) (A572.Allow.bool land A572.Allow.str) (lnot 572) (A572.Allow.infinity land A572.Allow.neg_infinity) (A572.Allow.arr lor A572.Allow.obj) (A572.Allow.num land A572.Allow.bool) (A572.Allow.str lor A572.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p572 ("repair2 "^String.escaped s) (String.escaped (A572.repair_json s)))
+    [{|{"i":572,}|}; "{'j':1144}"; {|"\udc00\ud800"|}; {|"\u572"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js572 (match allow with None -> A572.parse_partial s | Some a -> A572.parse_partial ~allow:a s)
+    with A572.Partial_json m -> "Partial:"^m | A572.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p572 ("pp2 "^String.escaped s) (pp s))
+    ["0x572"; "[572,1144)"; {|{"a":572)}|}; "\"x572\"z"; "[572:1144]"; "null572"; "true572"; "false572";
+     "[.572]"; "+572"; "572e+"; ".572"; "\"t572"; "[572,1144;]"; {|{'a':572}|};
+     "[572e999]"; "\t[572]\r"];
+  p572 "pp allow num str2" (pp ~allow:A572.Allow.num "true");
+  p572 "pp allow str num2" (pp ~allow:A572.Allow.str "null");
+  p572 "pp allow arr obj2" (pp ~allow:A572.Allow.arr "{\"a\":572}");
+  p572 "pp allow obj arr2" (pp ~allow:A572.Allow.obj "\"s572\"");
+  p572 "pp allow inf neg2" (pp ~allow:A572.Allow.infinity "-Infinity");
+  p572 "pp allow neginf pos2" (pp ~allow:A572.Allow.neg_infinity "Infinity");
+  p572 "pp allow zero arr2" (pp ~allow:0 "true");
+  p572 "pp allow atom arr2" (pp ~allow:A572.Allow.atom "{\"a\":572}");
+  (* merge *)
+  p572 "merge patch scalar over obj" (js572 (A572.merge_json (parse572 {|{"a":572}|}) (parse572 {|{"a":{"b":1144}}|})));
+  p572 "merge arr over arr" (js572 (A572.merge_json (parse572 {|{"a":[572]}|}) (parse572 {|{"a":572}|})));
+  p572 "merge empty obj patch" (js572 (A572.merge_json (parse572 {|{"a":572}|}) (parse572 {|{}|})));
+  p572 "merge null base" (js572 (A572.merge_json Json.Null (parse572 {|{"a":572}|})));
+  p572 "merge deep keep sibling" (js572 (A572.merge_json (parse572 {|{"a":{"b":572,"c":1144}}|}) (parse572 {|{"a":{"c":1716}}|})));
+  p572 "merge when in patch only" (js572 (A572.merge_json (parse572 {|{"when":{"x":572},"a":572}|}) (parse572 {|{"a":1144}|})));
+  p572 "merge num base obj patch" (js572 (A572.merge_json (Json.String "s572") (parse572 {|{"a":572}|})));
+  (* cost_matches *)
+  let cm w facts = match A572.cost_matches (parse572 w) facts with None -> "None" | Some v -> b572 v in
+  p572 "cm any empty2" (cm {|{"any":[]}|} []);
+  p572 "cm all both true" (cm {|{"all":[{"x":{"equals":572}},{"y":{"equals":1144}}]}|} [("x",A572.Fact_number 572.);("y",A572.Fact_number 572.)]);
+  p572 "cm any missing fact" (cm {|{"any":[{"x":{"equals":572}},{"y":{"equals":1144}}]}|} [("y",A572.Fact_number 1144.)]);
+  p572 "cm not missing" (cm {|{"not":{"x":{"equals":572}}}|} [("x",A572.Fact_number 572.)]);
+  p572 "cm not scalar" (cm {|{"not":"x572"}|} []);
+  p572 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A572.Fact_number 572.)]);
+  p572 "cm equals num vs str" (cm {|{"x":{"equals":572}}|} [("x",A572.Fact_string "572")]);
+  p572 "cm in nums" (cm {|{"x":{"in":[572,1144]}}|} [("x",A572.Fact_number 1144.)]);
+  p572 "cm lt str bound" (cm {|{"x":{"lt":572}}|} [("x",A572.Fact_number 572.)]);
+  p572 "cm gte eq bound" (cm {|{"x":{"gte":1144}}|} [("x",A572.Fact_number 572.)]);
+  p572 "cm lte over" (cm {|{"x":{"lte":1144}}|} [("x",A572.Fact_number 1144.)]);
+  p572 "cm unknown key cond" (cm {|{"x":{"neq":572}}|} [("x",A572.Fact_number 1144.)]);
+  (* override/factor *)
+  p572 "override overrides null" (js572 (A572.cost_override (parse572 {|{"price":572,"overrides":null}|}) []));
+  p572 "override string item" (js572 (A572.cost_override (parse572 {|{"price":572,"overrides":["x572"]}|}) []));
+  p572 "override no when match" (js572 (A572.cost_override (parse572 {|{"price":572,"overrides":[{"when":{"x":{"equals":1}},"price":1144},{"price":1716}]}|}) []));
+  p572 "override when missing fact" (js572 (A572.cost_override (parse572 {|{"price":572,"overrides":[{"when":{"x":{"equals":572}},"price":1144},{"price":1716}]}|}) []));
+  let cf f path = string_of_float (A572.cost_factor_at (parse572 f) path) in
+  p572 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p572 "cf deep num" (cf {|{"a":{"b":1144}}|} ["a";"b"]);
+  p572 "cf scalar mid path" (cf {|{"a":572}|} ["a";"b"]);
+  p572 "cf numeric string" (cf {|{"a":"x572"}|} ["a"]);
+  p572 "cf empty path obj" (cf {|572|} []);
+  p572 "cf arr leaf" (cf {|{"a":[572,1144]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A572.estimate_cost (parse572 cost) u facts) in
+  let u = A572.empty_cost_usage in
+  p572 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1144.; cache_read_input_tokens=Some 1144.} []);
+  p572 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p572 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 572.; reasoning_tokens=Some 1144.} []);
+  p572 "est websearch zero" (est {|{"webSearch":{"price":572}}|} {u with web_searches=Some 2.} []);
+  p572 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":572}]}|}
+    {u with input_tokens=Some 572.} [("x",A572.Fact_number 1.)]);
+  p572 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":572}}}|} {u with media=[("audio","input",[("seconds",1144.)])]} []);
+  p572 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 572000.; input_tokens=Some 1144.} []);
+  p572 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A572.Fact_string s->s|A572.Fact_number n->string_of_float n|A572.Fact_bool x->b572 x))
+    (A572.cost_facts ~usage:usg ~body:(parse572 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p572 "facts tier string" (facts {|{"service_tier":"flex572","speed":"fast572"}|} Turn.empty_usage None);
+  p572 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p572 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1144.; cacheReadInputTokens=Some 1144.} None);
+  p572 "trim no slash" (String.escaped (A572.trim_base_url "http://h572/api/"));
+  p572 "trim empty" (String.escaped (A572.trim_base_url "/"));
+  p572 "encode reserved" (A572.encode_uri_component "a+b=c&d");
+  p572 "encode tilde bang" (A572.encode_uri_component "!572*()");
+  p572 "encode space pct" (A572.encode_uri_component "x@y:z572");
+  List.iter (fun s -> p572 ("valid2 "^s) (b572 (A572.valid_url s)))
+    ["http://h572:80/x"; "wss://h/x572"; "https://h/%2"; "http://h572-";
+     "https://h/p#572"; "http://[::1]"; "http://h:0"; "http://.h572"];
+  p572 "query append second" (A572.apply_query "http://h/p#frag" [("z",["572"])]);
+  p572 "query empty val" (A572.apply_query "http://h/p?b=0" [("b",[""])]);
+  p572 "query dup keys list" (A572.apply_query "http://h/p?a=0" [("a",["572";"1144"])]);
+  p572 "query multi vals2" (A572.apply_query "http://h/p" [("a",[]);("b",["572"])]);
+  p572 "render slash path" (match A572.endpoint_render ~base_url:"http://h/api/" ~path:"v572" () with Ok s->s|Error e->e);
+  p572 "render query list" (match A572.endpoint_render ~base_url:"http://h/" ~path:"/v572" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p572 "render no base path" (match A572.endpoint_render ~base_url:"" ~path:"/v572" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A572.history_message = { role; content } in
+  let call id name ns pe = A572.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A572.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A572.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A572.History_text t -> "text:"^t | A572.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A572.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js572 r.result | A572.History_file j -> "file:"^js572 j) m.content)^"]") msgs) in
+  let txt v = parse572 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p572 "norm call result same msg" (show (A572.normalize_tool_history [msg "assistant" [A572.History_text "first572"]; msg "assistant" [call "c572" "f572" None false];
+    msg "tool" [res "c572" "f572" None false (txt "ok572")]]));
+  p572 "norm pe call only" (show (A572.normalize_tool_history [msg "assistant" [call "572" "h572" (Some "ns572") true]; msg "tool" [res "572" "h572" (Some "ns572") true (txt "ok572")]]));
+  p572 "norm dup result" (show (A572.normalize_tool_history [msg "assistant" [call "572" "f" None false; call "1144" "g" None true];
+    msg "tool" [res "572" "f" None false (txt "a572"); res "1144" "g" None true (txt "dup572")]]));
+  p572 "norm system only" (show (A572.normalize_tool_history [msg "system" [A572.History_text "dev572"]]));
+  p572 "norm file part" (show (A572.normalize_tool_history [msg "user" [A572.History_file (parse572 {|{"uri":"u572.png","mime":"image/png"}|})]]));
+  p572 "norm ns mismatch" (show (A572.normalize_tool_history [msg "assistant" [call "572" "f" (Some "a572") false];
+    msg "tool" [res "572" "f" None false (txt "x572")]]));
+  p572 "norm assistant mid" (show (A572.normalize_tool_history [msg "assistant" [A572.History_text "mid572"]; msg "tool" [res "572" "f" None false (txt "x572")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A572.Fold_text t -> "T:"^t.text | A572.Fold_reasoning r -> "R:"^r.text
+    | A572.Fold_tool_call c -> "C:"^c.id^":"^c.name | A572.Fold_tool_result r -> "Res:"^r.id
+    | A572.Fold_compaction c -> "Comp:"^c.provider) (A572.fold_content st)) in
+  let fold evs = let st = A572.fold_empty () in List.iter (fun e -> ignore (A572.fold_reduce st e)) evs; st in
+  p572 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="572";text="a572";native=None};
+    Turn.Reasoning_delta{id="1144";text="r572";native=None}; Turn.Text_delta{id="572";text="b572";native=None}]));
+  p572 "fold complete stop" (match A572.fold_complete (fold [Turn.Text_delta{id="1";text="yo572";native=None};
+    Turn.Text_delta{id="1";text="more572";native=None}]) with Some _ -> "some" | None -> "none");
+  p572 "fold partial reasoning" (match A572.partial_of_fold (fold [Turn.Reasoning_delta{id="572";text="part572";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p572 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t572a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t572b";name="g572";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A572.fold_tool_call) -> c.id) (A572.fold_tool_calls st)));
+  p572 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p572 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b572";native=None}]));
+  p572 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au572 = A572.Auth in
+  p572 "secret placeholder2" (b572 (A572.Secret.is_placeholder (A572.Secret.make "placeholder572")) ^ b572 (A572.Secret.is_placeholder (A572.Secret.make ""))
+    ^ A572.Secret.to_string (A572.Secret.make "sk-572") ^ js572 (A572.Secret.to_json (A572.Secret.make "sk-572")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au572.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p572 "auth get header exact" (match Au572.get_header [("X-A","572");("x-a","1144")] "x-a" with Some v -> v | None -> "none");
+  p572 "auth set replace dup" (hdrs (Au572.set_header [("X-A","572");("x-a","1144")] "X-A" "1716"));
+  p572 "auth remove exact" (hdrs (Au572.remove_header [("X-A","572");("X-B","1144")] "x-b"));
+  p572 "auth bearer value" (apply (Au572.bearer "tok572") []);
+  p572 "auth header empty name" (apply (Au572.header "X-572" "") []);
+  p572 "auth api_key env first" (apply (Au572.from_authentication ~env:(fun n -> if n="K2" then Some "v572" else None) (Au572.api_key ["K1";"K2"]) None) []);
+  p572 "auth api_key env none" (apply (Au572.from_authentication ~env:(fun _ -> Some "env572") (Au572.api_key ["K572"]) None) []);
+  p572 "auth api_key explicit none" (apply (Au572.from_authentication ~env:(fun _ -> Some "env572") (Au572.api_key ["K"]) (Some (Some "tok572"))) []);
+  p572 "auth custom error" (apply (Au572.custom (fun hs -> Ok hs)) [("a572","b572")]);
+  p572 "auth and_then both ok" (apply (Au572.and_then (Au572.header "a" "572") (Au572.header "a" "1144")) []);
+  p572 "auth or_else second" (apply (Au572.or_else (Au572.custom (fun _ -> Error (Au572.missing "x572"))) (Au572.header "c" "1144")) []);
+  p572 "auth to_ai_error named" (let (t,m) = Au572.to_ai_error (Au572.missing "K572") in t^":"^m);
+  p572 "auth config env set" (apply (Au572.credential_bearer (Au572.config ~env:(fun _ -> Some "env572") "K572")) []);
+  (* media *)
+  p572 "kind forms4" (String.concat "," (List.map M572.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p572 ("detect2 "^l) (match M572.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf572","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p572 ("ext2 "^s) (match M572.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p572 "filetype upper ext" (match M572.file_media_type "junk572" "photo572.PNG" with Some t -> t | None -> "none");
+  p572 "filetype dotfile" (match M572.file_media_type "junk572" "noext572" with Some t -> t | None -> "none");
+  let asset a = a.M572.media_type ^ "|" ^ (match a.M572.source with M572.Bytes r -> "bytes:"^hex572 r.data | M572.Base64 r -> "b64:"^r.data | M572.Url r -> "url:"^r.url | M572.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M572.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p572 ("dataurl4 "^s) (tryasset (fun () -> M572.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p572 "parse data url b64" (match M572.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p572 ("isb64d "^String.escaped s) (b572 (M572.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p572 ("decodeheadd "^String.escaped s) (hex572 (M572.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p572 "b64 encode3" (String.concat "," (List.map M572.base64_encode [""; "a"; "ab"; "\x00\x01"; "1144"]));
+  p572 "make string url" (tryasset (fun () -> M572.make (M572.String_input "https://h/x572.jpg")));
+  p572 "make bytes png" (tryasset (fun () -> M572.make (M572.Bytes_input "GIF89a572")));
+  p572 "image data url" (tryasset (fun () -> M572.image (M572.String_input "https://h/x572.mp4")));
+  p572 "inline bytes2" (match M572.inline (M572.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p572 "inline url" (match M572.inline (M572.url ~media_type:"video/mp4" "https://h/i572.mp4") with Some _ -> "some" | None -> "none");
+  p572 "is_image forms2" (String.concat "," (List.map (fun mt -> b572 (M572.is_image_asset (M572.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p572 "source b64 json" (js572 (M572.source_to_json (M572.Base64 {data="QQ==";media_type="image/gif"})));
+  p572 "source ref json" (js572 (M572.source_to_json (M572.Ref {provider="openai";id="f572";media_type=Some "image/png"})));
+  p572 "source of json ref" (match M572.source_of_json (parse572 {|{"type":"url","url":"https://h/z572.png"}|}) with Some s -> js572 (M572.source_to_json s) | None -> "none");
+  p572 "asset json plain" (js572 (M572.asset_to_json (M572.bytes ~media_type:"image/gif" "GIF89a")));
+  p572 "local https ok" (match M572.local_file_rejection (M572.url "file:///tmp/x572.png") with Some m -> m | None -> "none");
+  p572 "expires set" (fo572 (M572.expires_at (M572.url ~expires_at:572. "https://h/x")));
+  p572 "from tool file https" (asset (M572.from_tool_file ~uri:"https://h/t572.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C572.No_explicit -> "none" | C572.Explicit_all -> "all" | C572.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p572 ("gateway4 "^s) (expl (C572.gateway_cache s)))
+    ["anthropic/claude-572"; "azure/gpt-572"; "vertex/gemini-572"; "cohere/x572"; "xai/x572"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C572.r_tools r.C572.r_system
+    (match r.C572.r_messages with None -> "none" | Some C572.Latest_user_message -> "user" | Some C572.Latest_assistant -> "asst" | Some (C572.Tail n) -> "tail"^string_of_int n) in
+  p572 "resolve object tail" (resolved (C572.resolve (Some (C572.Object {tools=Some true;system=Some true;messages=Some (Some (C572.Tail 3));ttl=Some "1h"}))));
+  p572 "resolve object none-msg" (resolved (C572.resolve (Some (C572.Object {tools=Some true;system=Some true;messages=Some (Some C572.Latest_assistant);ttl=Some "24h"}))));
+  p572 "resolve absent" (resolved (C572.resolve None));
+  p572 "select no-explicit auto" (resolved (C572.select_policy C572.No_explicit None));
+  p572 "select targets auto2" (resolved (C572.select_policy (C572.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C572.part = { kind; cache } in
+  let hint ttl : C572.hint = { ttl } in
+  let req tools system messages cache explicit : C572.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p572:C572.part) = p572.kind^(match p572.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C572.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C572.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C572.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C572.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C572.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C572.messages)^"]" in
+  let msgc role kinds : C572.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p572 "cache auto tools sys" (showreq (C572.apply (req [C572.Tool{name="b572";cache=None};C572.Namespace{name="ns572";tools=[C572.Tool{name="a572";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C572.Auto) C572.Explicit_all)));
+  p572 "cache manual tool hint2" (showreq (C572.with_manual (req [C572.Tool{name="t572";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C572.Explicit_all)
+    {C572.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p572 "cache manual mixed oob" (showreq (C572.with_manual (req [] [] [] None C572.Explicit_all)
+    {C572.tool_hints=[(-1,hint None)];system_hints=[(572,hint None)];message_hints=[((0,572),hint None)]}));
+  p572 "breakpoints cap0" (let bp = C572.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C572.max_breakpoints);
+  p572 "cache control hint5m" (let bp = C572.new_breakpoints () in
+    match C572.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs572 j | None -> "none");
+  p572 "cache control drain" (let bp = C572.new_breakpoints ~cap:2 () in
+    let first = C572.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C572.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p572 "places none policy" (b572 (C572.places_markers (req [] [] [] None C572.No_explicit)));
+  p572 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs572 v) (C572.openai_ttl_fields C572.Explicit_all (Some (C572.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p572 "manual of applied2" (let r = C572.apply (req [C572.Tool{name="t572";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C572.Auto) C572.Explicit_all) in
+    let m = C572.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p572 "partial to json2" (js572 (A572.partial_to_json {A572.text=""}));
+  p572 "partial of json text" (match A572.partial_of_json (parse572 {|{"text":"hi572"}|}) with Some x -> x.text | None -> "none");
+  p572 "partial of json scalar" (match A572.partial_of_json (parse572 {|{"text":572}|}) with Some x -> x.text | None -> "none");
+  p572 "with partial set" (let e = {A572.reason_tag="Y572";message="m572";partial=None} in
+    match (A572.with_partial e (Some {A572.text=""})).partial with Some x -> x.text | None -> "none");
+  p572 "with partial keep" (let e = {A572.reason_tag="Y572";message="m572";partial=Some {A572.text=""}} in
+    match (A572.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E572 = A572.Extraction in
+  p572 "ext consts2" (E572.provider ^ "|" ^ E572.route_name ^ "|" ^ string_of_int (List.length E572.answer_types));
+  p572 "ext endpoint plain" (E572.endpoint_path "/a/b572/" ^ "|" ^ E572.endpoint_path "");
+  p572 "ext body plain" (js572 (E572.body ~model_id:"m572" ~input:"" ~fields:[] ()));
+  p572 "ext validate bogus" (match E572.validate_fields [("f572", parse572 {|{"type":"bogus572"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p572 "ext is answer3" (String.concat "," (List.map (fun t -> b572 (E572.is_answer_type t)) ["boolean";"estimate";"bogus572";""]));
+  let dec t s = match E572.decode_answer t (parse572 s) with Ok j -> js572 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p572 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":572}|}); ("number",{|{"value":"572"}|});
+     ("date",{|{"value":572}|}); ("list",{|{"value":"x572"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E572.decode_response ~fields (parse572 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js572 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo572 u.inputTokens^"/"^fo572 u.outputTokens^"/"^fo572 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p572 "ext resp two fields" (resp [("f",parse572 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b572"}}}}|});
+  p572 "ext resp extra answer" (resp [("f",parse572 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":572}}}}|});
+  p572 "ext resp empty env" (resp [("f",parse572 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp572 = A572.Compaction in
+  p572 "comp part full" (match Cp572.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q572");("encrypted",Message.String "enc572")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p572 "comp part summary only2" (match Cp572.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p572")]) with
+    Some c -> c.provider | None -> "none");
+  p572 "comp part null" (match Cp572.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p572 "comp resp with usage" (match Cp572.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b572 (u <> None) | None -> "none");
+  p572 "comp resp scalar" (match Cp572.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p572 "comp can forms2" (String.concat "," (List.map (fun m -> b572 (Cp572.can_compact ?mechanism:m Cp572.no_compact_api))
+    [Some "endpoint"; Some "trigger572"; Some ""]));
+  p572 "comp unsupported trigger2" (match Cp572.unsupported_compaction ~provider:"p572" ~route:"r572" ~mechanism:"endpoint572" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p572 "comp unsupported endpoint2" (match Cp572.unsupported_compaction ~provider:"p572" ~route:"r572" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re572 = A572.Request_encoding in
+  p572 "enc of valid2" (String.concat "," (List.map (fun s -> match Re572.of_string s with Some e -> Re572.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p572 "enc threshold2" (string_of_int (Re572.fast_gzip_threshold / 572));
+  p572 "enc headers gzip" (let (hs, body) = Re572.headers ~encoding:Re572.Zstd "hi572" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p572 "enc compress small" (match Re572.compress "x572" (Some Re572.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p572 "enc compress none enc" (match Re572.compress "x572" (Some Re572.None_encoding) with Some _ -> "some" | None -> "none");
+  p572 "enc decompress plain" (match Re572.decompress Re572.Gzip "not-gzip572" with Some s -> s | None -> "none");
+  (* route *)
+  let module R572 = A572.Route_adapter in
+  let proto : (Json.t, string, int) R572.protocol = { id="p572";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R572.http ~name:"n572" ~kind:"k572" ~protocol:proto ~path:"v572" in
+  let model = { R572.id="m572"; provider="prov572"; api } in
+  let reqh = R572.request ~model:{model with api=R572.with_base_url api "http://h/base572/"} ~prompt:"hi572" in
+  p572 "route compile slash" (match R572.compile reqh with Ok pr -> pr.url ^ " " ^ js572 pr.body | Error e -> e.message);
+  p572 "route terminal ok" (match R572.require_terminal ~route:"r572"
+      [Turn.Text_delta{id="1";text="hi572";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p572 "route terminal no finish" (match R572.require_terminal ~route:"r572"
+      [Turn.Text_delta{id="1";text="hi572";native=None}; Turn.Text_delta{id="2";text="more572";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p572 "route stream empty" (match R572.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p572 "route generate finish2" (match R572.generate ~send:(fun ~url:_ ~body:_ -> "a572\nb572\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all572 = List.rev !collected572 in
+   let slice572 a572 b572 =
+     List.filteri (fun i572 _ -> i572 >= a572 && i572 < b572) all572
+   in
+   check "D572 1 token sub sum"
+     (slice572 0 8 =
+      [
+        "572.";
+        "0.";
+        "nan";
+        "571.5";
+        "0.";
+        "-inf";
+        "None";
+        "1145." ])
+   ;
+   check "D572 2 visible tool-result"
+     (slice572 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "1716.";
+        "{\"type\":\"error\",\"value\":\"e572\"}";
+        "{\"type\":\"json\",\"value\":[572]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D572 3 is-value sanitize"
+     (slice572 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D572 4 sanitize json allow repair"
+     (slice572 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D572 5 repair parse-partial"
+     (slice572 32 40 =
+      [
+        "780d0a79353732";
+        "0b1b";
+        "e29da4";
+        "\"a572\239\191\189\"";
+        "{\"k572\239\191\189\":\"v572\"}";
+        "{\"a\":[{\"b572\":[{\"c572\":\"\239\191\189572\"}]}]}";
+        "511 496 0 -573 0 12 0 13";
+        "{\\\"i\\\":572,}" ])
+   ;
+   check "D572 6 parse-partial shapes"
+     (slice572 40 48 =
+      [
+        "{'j':1144}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u572\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[572]";
+        "{}" ])
+   ;
+   check "D572 7 parse-partial allow merge"
+     (slice572 48 56 =
+      [
+        "\"x572\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "572" ])
+   ;
+   check "D572 8 merge cost-matches"
+     (slice572 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t572\"";
+        "[572]";
+        "{}";
+        "[572e999]";
+        "[572]";
+        "true";
+        "null" ])
+   ;
+   check "D572 9 cost-matches ops"
+     (slice572 64 72 =
+      [
+        "{\"a\":572}";
+        "\"s572\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":572}";
+        "{\"a\":{\"b\":1144}}";
+        "{\"a\":572}" ])
+   ;
+   check "D572 10 override factor"
+     (slice572 72 80 =
+      [
+        "{\"a\":572}";
+        "{\"a\":572}";
+        "{\"a\":{\"b\":572,\"c\":1716}}";
+        "{\"when\":{\"x\":572},\"a\":1144}";
+        "{\"a\":572}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D572 11 factor estimate"
+     (slice572 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D572 12 estimate facts trim encode"
+     (slice572 88 96 =
+      [
+        "false";
+        "{\"price\":572,\"overrides\":null}";
+        "{\"price\":572,\"overrides\":[\"x572\"]}";
+        "{\"price\":572,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1144},{\"price\":1716}]}";
+        "{\"price\":572,\"overrides\":[{\"when\":{\"x\":{\"equals\":572}},\"price\":1144},{\"price\":1716}]}";
+        "1.";
+        "1144.";
+        "572." ])
+   ;
+   check "D572 13 encode valid-url"
+     (slice572 96 104 =
+      [
+        "1.";
+        "572.";
+        "1.";
+        "0.";
+        "0.";
+        "1144.";
+        "1.144";
+        "1144." ])
+   ;
+   check "D572 14 valid-url query endpoint"
+     (slice572 104 112 =
+      [
+        "654368.";
+        "572.";
+        "inf";
+        "serviceTier=flex572,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1144.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h572/api";
+        "" ])
+   ;
+   check "D572 15 endpoint normalize"
+     (slice572 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!572*()";
+        "x%40y%3Az572";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D572 16 normalize fold"
+     (slice572 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=572";
+        "http://h/p?b=";
+        "http://h/p?a=572&a=1144";
+        "http://h/p?b=572";
+        "http://h/apiv572" ])
+   ;
+   check "D572 17 fold secret auth"
+     (slice572 128 136 =
+      [
+        "http://h/v572?";
+        "InvalidRequest: Invalid request URL: /v572";
+        "assistant:[text:first572] | assistant:[call:c572/f572] | tool:[res:c572/f572={\"type\":\"text\",\"value\":\"ok572\"}]";
+        "assistant:[call:572/h572] | tool:[res:572/h572={\"type\":\"text\",\"value\":\"ok572\"}]";
+        "assistant:[call:572/f,call:1144/g] | tool:[res:572/f={\"type\":\"text\",\"value\":\"a572\"},res:1144/g={\"type\":\"text\",\"value\":\"dup572\"}]";
+        "system:[text:dev572]";
+        "user:[file:{\"uri\":\"u572.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:572/f] | tool:[res:572/f={\"type\":\"text\",\"value\":\"x572\"}]" ])
+   ;
+   check "D572 18 auth headers api-key"
+     (slice572 136 144 =
+      [
+        "assistant:[text:mid572] | tool:[res:572/f={\"type\":\"text\",\"value\":\"x572\"}]";
+        "T:a572b572,R:r572";
+        "none";
+        "None";
+        "t572a,t572b";
+        "";
+        "T:ab572";
+        "R:r" ])
+   ;
+   check "D572 19 auth custom media kind"
+     (slice572 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "572";
+        "x-a=1716";
+        "X-A=572";
+        "Ok authorization=Bearer tok572";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v572";
+        "Ok authorization=Bearer env572" ])
+   ;
+   check "D572 20 media detect extension"
+     (slice572 152 160 =
+      [
+        "Ok authorization=Bearer tok572";
+        "Ok a572=b572";
+        "Ok a=1144";
+        "Ok c=1144";
+        "Authentication:Missing auth credential: K572";
+        "Ok authorization=Bearer env572";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D572 21 media data-url base64"
+     (slice572 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D572 22 base64 make inline"
+     (slice572 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D572 23 inline source asset"
+     (slice572 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D572 24 asset gateway resolve"
+     (slice572 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTE0NA==";
+        "application/octet-stream|url:https://h/x572.jpg";
+        "image/gif|bytes:474946383961353732";
+        "application/octet-stream|url:https://h/x572.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D572 25 resolve select cache"
+     (slice572 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f572\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z572.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "572.";
+        "audio/mpeg|url:https://h/t572.mp3";
+        "all" ])
+   ;
+   check "D572 26 cache manual breakpoints"
+     (slice572 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D572 27 breakpoints places partial"
+     (slice572 208 216 =
+      [
+        "false true none";
+        "tools[b572,ns572(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t572] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D572 28 partial extraction"
+     (slice572 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi572";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D572 29 extraction decode response"
+     (slice572 224 232 =
+      [
+        "//a/b572/|/";
+        "{\"model\":\"m572\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D572 30 compaction encoding"
+     (slice572 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b572\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q572/-";
+        "none";
+        "none" ])
+   ;
+   check "D572 31 encoding route"
+     (slice572 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint572";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "3666";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D572 32 route terminal stream"
+     (slice572 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base572/v572 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
