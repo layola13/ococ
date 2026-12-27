@@ -157349,4 +157349,380 @@ None, None ));
       && S499.upgrade_complete_lines = [ "Upgrade complete"; "Done" ]
       && S499.upgrade_failed_lines = [ "Upgrade failed" ]))
 ;
+  (* D500 Tui_util deep boundary remainder (self-select):
+     the module (2291 lines) only shared the D238 combined face
+     with Stats_debug (about ten tui checks); this remainder pins
+     clamp/map/take and prefix/suffix degenerates, strict UTF-8
+     decode boundaries (overlong, surrogate, U+10FFFF, truncated
+     tail predicate), sanitize/prefix/byte-prefix/codepoints
+     edges, property predicates and jamo classes, grapheme
+     segmentation (CR/LF, prepend, spacing mark, virama, keycap,
+     regional quads, non-emoji ZWJ), codepoint/grapheme width,
+     ANSI strip (OSC ST terminator, CSI tilde final, lone ESC),
+     string width (controls, keycap, heart VS16), titlecase and
+     locale_number edges, take/truncate family degenerates
+     (basename dotfile-ish, relative and UNC-less paths, middle
+     even budgets), wrap rows/cursor (zero width, tab, trailing
+     space, negative and newline cursors), path helpers
+     (normalize/split/join/absolute/resolve/relative, windows
+     drive and home abbreviation), filetype table shapes,
+     marquee parts separator flags, connected-provider and
+     model/switch labels, session family tree prefixes, script
+     label fallbacks, split_added_patch degenerates, wildcard
+     and permission presentation matrix, error_details and
+     epilogue rows, collapse budgets, file line range and slash
+     head parsing, prompt traits.
+     Residuals pinned as-is for muse ruling: jamo_class reports
+     V for U+11A8..U+11FF (the V range is tested first, so the
+     T branch is unreachable there); titlecase capitalises after
+     an apostrophe (don't -> Don'T); filetype of a bare dotfile
+     ".ml" is ocaml because ext falls back to the whole base;
+     split_added_patch with size 0 raises Division_by_zero and
+     count 0 yields Some []; parse_file_line_range with an
+     overflowing line number raises Failure int_of_string;
+     collapse_tool_output with negative max_chars yields the
+     lone ellipsis; truncate_basename "a.b" at width 2 keeps
+     only the extension tail; grapheme_width of a plain
+     a-ZWJ-b cluster is 2; locale_number neg_infinity renders
+     "-inf" while infinity renders "infM". *)
+  (let module U500 = Tui_util in
+   check "D500 clamp map take basics"
+     (U500.clamp_terminal_size 2000 1000 = (2000, 1000)
+      && U500.clamp_terminal_size 2001 999 = (2000, 999)
+      && U500.clamp_terminal_size (-5) (-1) = (1, 1)
+      && U500.map_tail (fun x -> x * 2) [ 1; 2; 3 ] = [ 2; 4; 6 ]
+      && U500.map_tail (fun x -> x) [] = []
+      && U500.take_tail 0 [ "a" ] = []
+      && U500.take_tail 2 [ "a"; "b"; "c" ] = [ "a"; "b" ]
+      && U500.starts_with "" "abc" && not (U500.starts_with "abcd" "abc")
+      && U500.ends_with "" "abc" && not (U500.ends_with "abcd" "abc")
+      && U500.contains_sub "aaaa" "aaa"
+      && not (U500.contains_sub "abc" "d"));
+   check "D500 utf8 decode boundaries"
+     (U500.decode "a" 0 = (97, 1)
+      && U500.decode "\194\128" 0 = (128, 2)
+      && U500.decode "\193\191" 0 = (0xFFFD, 1)
+      && U500.decode "\224\159\128" 0 = (0xFFFD, 1)
+      && U500.decode "\237\160\128" 0 = (0xFFFD, 1)
+      && U500.decode "\244\143\191\191" 0 = (0x10FFFF, 4)
+      && U500.decode "\245\128\128\128" 0 = (0xFFFD, 1)
+      && U500.truncated_tail "\228\184" 0
+      && not (U500.truncated_tail "\228x" 0)
+      && not (U500.truncated_tail "a" 0)
+      && not (U500.truncated_tail "\228\184\173" 0)
+      && not (U500.truncated_tail "\237\160" 0));
+   check "D500 utf8 sanitize prefix codepoints"
+     (U500.utf8_sanitize "\239\191\189" = "\239\191\189"
+      && U500.utf8_sanitize "a\194" = "a"
+      && U500.utf8_sanitize "\194 " = "\239\191\189 "
+      && U500.utf8_prefix "abc" 0 = ""
+      && U500.utf8_prefix "\228\184\173\230\150\135x" 2
+         = "\228\184\173\230\150\135"
+      && U500.utf8_length "" = 0
+      && U500.utf8_byte_prefix "abc" (-1) = ""
+      && U500.utf8_byte_prefix "\228\184\173" 2 = ""
+      && U500.codepoints "a\255\228\184\173"
+         = [ (97, "a"); (0xFFFD, "\239\191\189"); (20013, "\228\184\173") ]);
+   check "D500 property predicates and jamo"
+     (not (U500.in_ranges 5 [||])
+      && U500.is_extend 0x300 && not (U500.is_extend 0x61)
+      && U500.is_spacing_mark 0x903
+      && U500.is_prepend 0x600
+      && U500.is_control 0 && U500.is_control 0x7F
+      && U500.is_control 0x9F && not (U500.is_control 0xA0)
+      && U500.is_extended_pictographic 0x1F600
+      && not (U500.is_extended_pictographic 0x61)
+      && U500.is_virama 0x94D && not (U500.is_virama 0x61)
+      && U500.jamo_class 0x1100 = U500.L
+      && U500.jamo_class 0x1160 = U500.V
+      && U500.jamo_class 0x11A8 = U500.V
+      && U500.jamo_class 0xAC00 = U500.LV
+      && U500.jamo_class 0xAC01 = U500.LVT
+      && U500.jamo_class 0x61 = U500.Other);
+   check "D500 grapheme segmentation remainder"
+     (U500.graphemes "" = []
+      && U500.graphemes "\r\n\rx" = [ "\r\n"; "\r"; "x" ]
+      && List.length (U500.graphemes "\216\128a") = 1
+      && List.length (U500.graphemes "\224\164\149\224\164\131") = 1
+      && List.length
+           (U500.graphemes "\224\164\149\224\165\141\224\164\149")
+         = 1
+      && List.length (U500.graphemes "1\239\184\143\226\131\163") = 1
+      && List.length
+           (U500.graphemes
+              "\240\159\135\166\240\159\135\167\240\159\135\168\240\159\135\169")
+         = 2
+      && List.length (U500.graphemes "a\226\128\141b") = 2);
+   check "D500 codepoint and grapheme width"
+     (U500.is_wide 0x4E2D && not (U500.is_wide 0x61)
+      && U500.cp_width 0 = 0 && U500.cp_width 9 = 0
+      && U500.cp_width 0x300 = 0 && U500.cp_width 0x200D = 0
+      && U500.cp_width 0x1160 = 0 && U500.cp_width 0xFF01 = 2
+      && U500.cp_width 0x29C9 = 2 && U500.cp_width 0x61 = 1
+      && U500.grapheme_width "1\226\131\163" = 2
+      && U500.grapheme_width "a\226\128\141b" = 2
+      && U500.grapheme_width "\240\159\135\166" = 2
+      && U500.grapheme_width "" = 0);
+   check "D500 ansi strip and string width"
+     (U500.strip_ansi "a\027]t\027\\b" = "ab"
+      && U500.strip_ansi "a\027[200~b" = "ab"
+      && U500.strip_ansi "ab\027" = "ab\027"
+      && U500.string_width "" = 0
+      && U500.string_width "a\000\007b" = 2
+      && U500.string_width "1\239\184\143\226\131\163" = 2
+      && U500.string_width "\226\157\164\239\184\143" = 2
+      && U500.string_width "\226\157\164" = 1);
+   check "D500 titlecase and locale number"
+     (U500.titlecase "" = ""
+      && U500.titlecase "a1b c2d" = "A1b C2d"
+      && U500.titlecase "ABC def" = "ABC Def"
+      && U500.titlecase "don't stop" = "Don'T Stop"
+      && U500.locale_number 0. = "0"
+      && U500.locale_number 999.5 = "999.5"
+      && U500.locale_number 1000. = "1.0K"
+      && U500.locale_number 1234567. = "1.2M"
+      && U500.locale_number neg_infinity = "-inf"
+      && U500.locale_number 0.25 = "0.25");
+   check "D500 take width family"
+     (U500.take_width "abc" 0 = ""
+      && U500.take_width "abc" 3 = "abc"
+      && U500.take_width "\027]8;;u\007abcdef" 3
+         = "\027]8;;u\007abc\027[0m"
+      && U500.take_end_width "abc" 0 = ""
+      && U500.take_end_width "abc" 3 = "abc"
+      && U500.take_end_width "ab\228\184\173" 3 = "b\228\184\173"
+      && U500.truncate_width "abc" 0 = ""
+      && U500.truncate_width "abcdef" 2 = "a…");
+   check "D500 truncate basename path middle"
+     (U500.truncate_basename "abcdef" 0 = ""
+      && U500.truncate_basename "abcdef" (-2) = ""
+      && U500.truncate_basename "a.b" 2 = "…b"
+      && U500.truncate_basename "abc" 3 = "abc"
+      && U500.truncate_file_path "" 5 = ""
+      && U500.truncate_file_path "a/b/c/d.txt" 8 = "…/d.txt"
+      && U500.truncate_file_path "//hostonlylongname" 6 = "/host…"
+      && U500.truncate_file_path "a\\b\\c\\d.txt" 8 = "…\\d.txt"
+      && U500.truncate_file_path "/" 5 = "/"
+      && U500.truncate_middle "abc" 0 = ""
+      && U500.truncate_middle "abcdefghij" 6 = "abc…ij"
+      && U500.truncate_middle "\228\184\173\230\150\135\229\173\151\231\172\166" 3
+         = "\228\184\173…\231\172\166");
+   check "D500 wrap rows cursor remainder"
+     (U500.wrap_rows 0 "ab" = [ (0, 1); (1, 2) ]
+      && U500.wrap_rows 3 "ab cd" = [ (0, 3); (3, 5) ]
+      && U500.wrap_rows 3 "a\tbcd" = [ (0, 4); (4, 5) ]
+      && U500.wrap_cursor 5 "hello" (-3) = (0, 0)
+      && U500.wrap_cursor 5 "ab\ncd" 3 = (1, 0));
+   check "D500 path helpers"
+     (U500.windows_path "c:/x" && not (U500.windows_path "1:/x")
+      && U500.normalize_segments ~windows:false [ "a"; ".."; ".."; "b" ]
+         = [ "b" ]
+      && U500.split_path ~windows:true "a/b\\c" = [ "a"; "b"; "c" ]
+      && U500.join_path ~windows:true [ "a"; "b" ] = "a\\b"
+      && U500.absolute_parts ~windows:true "\\a\\b" = ("", [ "a"; "b" ])
+      && U500.absolute_parts ~windows:false "/a/./b/../c"
+         = ("", [ "a"; "c" ])
+      && U500.is_absolute ~windows:true "\\a"
+      && not (U500.is_absolute ~windows:false "a/b")
+      && U500.resolve_path ~windows:true ~base:"C:\\a\\b" "..\\c"
+         = ("C:", [ "a"; "c" ])
+      && U500.relative_segments [ "a" ] [ "a" ] = []
+      && U500.relative_segments [ "a"; "b" ] [ "a"; "c" ] = [ ".."; "c" ]);
+   check "D500 home abbreviation and format path"
+     (U500.abbreviate_home ~home:"" "/x" = "/x"
+      && U500.abbreviate_home ~home:"C:\\Users\\u" "C:\\Users\\u\\x"
+         = "~/x"
+      && U500.abbreviate_home ~home:"C:\\Users\\u" "D:\\Users\\u\\x"
+         = "D:\\Users\\u\\x"
+      && U500.format_path ~home:"/home/u" ~base:"/a/b" (Some "/etc/x")
+         = "/etc/x"
+      && U500.format_path ~forward_slashes:true ~base:"C:\\a\\b"
+           (Some "C:\\a\\b\\c")
+         = "c"
+      && U500.format_path ~base:"/a" (Some "") = "");
+   check "D500 filetype table shapes"
+     (U500.filetype (Some "a/b/") = None
+      && U500.filetype (Some ".ml") = Some "ocaml"
+      && U500.filetype (Some "makefile") = Some "makefile"
+      && U500.filetype (Some "x.dockerfile") = Some "dockerfile"
+      && U500.filetype (Some "x.jsx") = Some "typescript"
+      && U500.filetype (Some "x.zzz") = None
+      && U500.filetype (Some "x.mli") = Some "ocaml"
+      && U500.filetype (Some "") = Some "none");
+   check "D500 marquee parts and connected"
+     (not (U500.marquee_overflows "abcd" 4)
+      && U500.marquee_overflows "abcde" 4
+      && List.map
+           (fun (part : U500.marquee_part) -> (part.value, part.separator))
+           (U500.marquee_text_parts "abcdefgh" 6 8)
+         = [
+             (" ", false); ("·", true); (" ", false); ("a", false);
+             ("b", false); ("c", false);
+           ]
+      && U500.marquee_text "abc" 0 5 = ""
+      && U500.marquee_text "abc" 5 3 = "abc"
+      && not
+           (U500.has_connected_provider
+              ~integration_connection_counts:[ -1 ] ~provider_ids:[]
+              ~models:[])
+      && U500.has_connected_provider ~integration_connection_counts:[]
+           ~provider_ids:[ "p" ] ~models:[ ("p", None) ]);
+   check "D500 model parse switch labels"
+     ((let m = U500.parse_model "/" in
+       m.provider_id = "" && m.model_id = "")
+      && (let m = U500.parse_model "solo" in
+          m.provider_id = "solo" && m.model_id = "")
+      && U500.format_model_ref
+           { U500.provider_id = "p"; model_id = "m"; variant = Some "" }
+         = "p/m/"
+      && U500.switch_label
+           ~previous:
+             { U500.provider_id = "p"; model_id = "x"; variant = None }
+           { U500.provider_id = "p"; model_id = "m"; variant = None }
+         = "Switched model to p/m"
+      && U500.switch_label ~models:[ ("p", "m", "M") ]
+           { U500.provider_id = "p"; model_id = "m"; variant = Some "high" }
+         = "Switched model to M (high)");
+   check "D500 session family script context"
+     (List.map
+        (fun (s, prefix) -> prefix ^ s.U500.id)
+        (U500.session_family
+           [
+             { U500.id = "r"; parent_id = None };
+             { U500.id = "a"; parent_id = Some "r" };
+             { U500.id = "b"; parent_id = Some "r" };
+             { U500.id = "a1"; parent_id = Some "a" };
+             { U500.id = "a2"; parent_id = Some "a" };
+           ]
+           "a2")
+      = [ "a"; "├─ a1"; "└─ a2"; "b" ]
+      && U500.script_label []
+           {
+             U500.kind = "execute"; job_id = "j"; session_id = "s";
+             child_session_id = None; title = Some "T";
+           }
+         = "T"
+      && U500.script_label [ "  \n \n" ]
+           {
+             U500.kind = "execute"; job_id = "j"; session_id = "s";
+             child_session_id = None; title = None;
+           }
+         = "Script"
+      && U500.format_context_usage 500 (Some (-1)) = "500 (-1%)");
+   check "D500 split added patch degenerates"
+     ((try
+         ignore (U500.split_added_patch "@@ -0,0 +1,1 @@\n+one\n" 0);
+         false
+       with Division_by_zero -> true)
+      && U500.split_added_patch "@@ -0,0 +1,0 @@\n" 2 = Some []
+      && U500.split_added_patch "@@ -0,0 +1,x @@\n+one\n" 2 = None
+      && (match U500.split_added_patch "@@ -0,0 +1,1 @@\n+one" 2 with
+          | Some [ chunk ] -> chunk.patch = "@@ -0,0 +1,1 @@\n+one"
+          | _ -> false));
+   check "D500 wildcard and permission matrix"
+     (U500.wildcard_directory "*" = ""
+      && U500.wildcard_directory "//*" = "//"
+      && U500.wildcard_directory "/a/b" = "/a/b"
+      && (let pres =
+            U500.permission_presentation ~action:"websearch" ~resources:[]
+              ~metadata:[ ("query", "hi") ]
+          in
+          pres.icon = "◈" && pres.title = "Web Search \"hi\""
+          && pres.lines = [ "Query: hi" ])
+      && (let pres =
+            U500.permission_presentation ~action:"artifact_publish"
+              ~resources:[]
+              ~metadata:
+                [ ("title", "T"); ("destination", "D"); ("visibility", "V") ]
+          in
+          pres.icon = "↑" && pres.title = "Publish \"T\" to D (V)"
+          && pres.lines = [])
+      && (let pres =
+            U500.permission_presentation ~action:"doom_loop" ~resources:[]
+              ~metadata:[]
+          in
+          pres.icon = "⟳"
+          && pres.title = "Continue after repeated failures"
+          && pres.lines
+             = [ "This keeps the session running despite repeated failures." ])
+      && (let pres =
+            U500.permission_presentation ~action:"shell"
+              ~resources:[ "ls" ] ~metadata:[]
+          in
+          pres.icon = "#" && pres.title = "Shell command"
+          && pres.lines = [ "- ls" ])
+      && (let pres =
+            U500.permission_presentation ~action:"edit" ~resources:[]
+              ~metadata:[]
+          in
+          pres.icon = "⚙" && pres.title = "Call tool edit"
+          && pres.lines = [ "Tool: edit" ]));
+   check "D500 permission external and labels"
+     ((U500.permission_presentation ~action:"external_directory"
+         ~resources:[ "/r/*" ] ~metadata:[ ("filepath", "/f/*") ])
+        .title
+      = "Access external directory /f"
+      && (U500.permission_presentation ~action:"external_directory"
+            ~resources:[]
+            ~metadata:[ ("parentDir", "/p/*"); ("filepath", "/f/*") ])
+           .title
+         = "Access external directory /p"
+      && U500.permission_always_lines ~action:"shell" ~save:[ "*" ]
+         = [ "This will always allow shell for this project." ]
+      && U500.permission_always_lines ~action:"shell" ~save:[ "a"; "b" ]
+         = [
+             "This will always allow the following patterns for this project.";
+             "- a"; "- b";
+           ]
+      && List.map U500.permission_option_label
+           [ "once"; "always"; "reject"; "confirm"; "" ]
+         = [ "Allow once"; "Always allow"; "Reject"; "Confirm"; "Cancel" ]
+      && U500.permission_semantic_label "shell" (Some "Run it")
+         = "Permission required: Run it");
+   check "D500 error details and epilogue"
+     ((let text, prompt =
+         U500.error_details ~title:"T" ~error:"E" ~context:"C"
+           ~diagnostic_ref:"R1" ()
+       in
+       text = "T\nC\nError: E\nReference: R1"
+       && U500.contains_sub prompt "matching reference R1"
+       && U500.contains_sub prompt "Do not expose credentials.")
+      && U500.epilogue_rows ~session:("Title", "sid")
+           ~updated_version:"v9" ()
+         = Some
+             [
+               "  Run opencode to use v9"; "  Session   Title";
+               "  Continue  opencode -s sid";
+             ]
+      && U500.epilogue_rows ~session:("Title", "sid") ()
+         = Some [ "  Session   Title"; "  Continue  opencode -s sid" ]);
+   check "D500 collapse budgets"
+     (U500.collapse_tool_output "a\nb" 2 3 = ("a\nb", false)
+      && U500.collapse_tool_output "abc" 5 (-1) = ("…", true)
+      && U500.collapse_tool_output "\228\184\173\230\150\135\229\173\151" 5 2
+         = ("\228\184\173…", true));
+   check "D500 file line range parsing"
+     ((let r = U500.parse_file_line_range "a.ml#5-" in
+       r.base = "a.ml" && r.line_range = Some (5, None))
+      && (let r = U500.parse_file_line_range "a.ml#0" in
+          r.line_range = Some (0, Some 0))
+      && (try
+            ignore
+              (U500.parse_file_line_range "a.ml#99999999999999999999");
+            false
+          with Failure _ -> true)
+      && (U500.parse_file_line_range "a.ml#-").base = "a.ml#-"
+      && U500.strip_file_line_range "a.ml" = "a.ml"
+      && U500.strip_file_line_range "a.ml#3-9" = "a.ml");
+   check "D500 slash head and prompt traits"
+     (U500.parse_slash_head "/cmd\targ" = Some ("cmd", "arg", 4)
+      && U500.parse_slash_head "/ arg" = Some ("", "arg", 1)
+      && U500.parse_slash_head "cmd" = None
+      && U500.prompt_traits ~mode:"normal" ~autocomplete_visible:false
+         = (Some [ "tab" ], None)
+      && U500.prompt_traits ~mode:"normal" ~autocomplete_visible:true
+         = (Some [ "escape"; "navigate"; "submit"; "tab" ], None)
+      && U500.prompt_traits ~mode:"insert" ~autocomplete_visible:true
+         = (None, None)))
+;
   print_endline "test_serve_slice_a ok"
