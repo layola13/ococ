@@ -169043,4 +169043,484 @@ None, None ));
          evs "data: {\"type\":\"ping\"}\n\ndata: {\"type\":\"ping\"}\n\n"])
       = {x|Ok[0]  ;; Error unknown:x code=- body={"type":"error","error":{"message":"x"}} ;; Ok[0]  ;; Ok[0] |x})
     )));
+  (* D518 Provider_gemini third deep boundary remainder (self-select):
+     D270 pinned identity/path, routing/omission basics, budget
+     fitting, escaping, tool/config/media lowering, contents
+     merging, generation/body, error decoding, finish/usage and the
+     parser lifecycle; D514 pinned live-variant routing/omission,
+     odd-max budget, direct helpers, media empties, system merging
+     into attached-media, pending-media flush order, assistant
+     degenerates, generation/body remainders, error/usage
+     remainders, native_signature, parser shape filtering and SSE
+     comment/DONE/bad frames. This face pins what neither asserted:
+     second-occurrence legacy routing, omission spelling variants,
+     fit at max_int and unit maxima, empty wrap and control/utf8
+     escaping, the full tool-config matrix, system merging into an
+     empty user-content turn and after assistant-content, tool
+     results after a system-merged user turn, consecutive
+     same-role turns, full assistant part ordering with the
+     sentinel/signed/unsigned/empty-signature call sequence,
+     media-only and mixed tool-result-content on Gemini 3, two
+     legacy results accumulating pending media, user-content part
+     order, the full generation field order, level-only thinking,
+     the full body field order with duplicate tools/labels and a
+     scalar safetySettings, tool choice without tools, explicit
+     empty raw error body, prompt+tool-use+cached usage arithmetic,
+     -0.0 cost, non-object usage and continued usage with a junk
+     middle item, the finish-reason precedence matrix, prompt
+     feedback overwrite and numeric blockReason, usage overwrite,
+     finish-with-parts, error-finish retaining its reason, finish
+     overwrite, step continuing after an error frame, invalid-call
+     state retention, signatures on unknown/inline/empty parts,
+     reasoning signature overwrite, next_request retaining seen
+     call ids and has_tool_calls, role user/missing/null and
+     missing/non-array parts, and SSE CRLF/no-trailing-blank/
+     multi-line-data/raw-error framing. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 43 lines).
+     Residuals pinned for muse ruling: a system update merges into
+     an empty user-content turn, absorbing it; an error finish
+     reason is retained so finish_events later emits an error
+     Finish even after a following text frame; an invalid
+     empty-name call frame discards its events but the text block
+     it opened stays open, so the next frame emits a bare delta
+     and finish_events emits nothing; an empty text part's
+     thoughtSignature transfers to the next text delta, while an
+     empty thought part's signature does not surface on the next
+     reasoning delta; next_request keeps seen call ids (a repeat
+     id is regenerated) and has_tool_calls (STOP still finishes
+     tool-calls); a -0.0 cost is kept as provider cost; an SSE
+     frame with no trailing blank line is dropped; a max_int
+     thinking budget against a max_int cap fits to max_int/2. *)
+  (let module G518 = Provider_gemini in
+   let js518 = Provider_openai.json_to_string in
+   let obj518 fields518 = Message.Object fields518 in
+   let str518 s518 = Message.String s518 in
+   let asset518 source518 media_type518 : Ai_core.Media.asset =
+     { source = source518; media_type = media_type518 } in
+   let url518 url media_type518 =
+     asset518
+       (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+       media_type518 in
+   let ref518 provider id media_type518 =
+     asset518
+       (Ai_core.Media.Ref { provider; id; media_type = None })
+       media_type518 in
+   let b64_518 data media_type518 =
+     asset518 (Ai_core.Media.Base64 { data; media_type = media_type518 })
+       media_type518 in
+   let req518 ?(model518 = "gemini-3-pro") msgs518 =
+     G518.default_request ~provider:"google" ~model:model518 msgs518 in
+   let contents518 ?model518 msgs518 =
+     js518 (Message.Array (G518.lower_contents (req518 ?model518 msgs518))) in
+   let call518 id518 name518 ?signature518
+       ?(input518 = obj518 [ ("a", Message.Int 1) ]) () : G518.tool_call =
+     { id = id518; name = name518; input = input518; signature = signature518 }
+   in
+   let asst518 ?(text518 = "") ?text_signature518 ?reasoning518
+       ?reasoning_signature518 ?(tool_calls518 = []) () =
+     G518.Assistant
+       { text = text518; text_signature = text_signature518;
+         reasoning = reasoning518;
+         reasoning_signature = reasoning_signature518;
+         tool_calls = tool_calls518 } in
+   let mcp518 asset518 =
+     Ai_core.Content_part.Media
+       { asset = asset518; filename = None; native = None } in
+   let tool518 name518 : G518.tool =
+     Provider_openai.make_tool ~name:name518
+       ~description:("d-" ^ name518)
+       ~input_schema:(obj518 [ ("type", str518 "object") ]) () in
+   let err518 (e518 : Provider_openai.error) =
+     Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s"
+       e518.problem e518.message
+       (match e518.status with
+        | None -> "-"
+        | Some i518 -> string_of_int i518)
+       (Option.value e518.code ~default:"-")
+       (Option.value e518.body ~default:"-")
+       (Option.value e518.cause ~default:"-") in
+   let native518 = function
+     | None -> "None"
+     | Some l518 ->
+         String.concat ","
+           (List.map (fun (k518, v518) -> k518 ^ "=" ^ js518 v518) l518) in
+   let usage518 = function
+     | None -> "None"
+     | Some u518 ->
+         Printf.sprintf
+           "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s"
+           (match u518.Turn.inputTokens with
+            | None -> "-"
+            | Some f518 -> string_of_float f518)
+           (match u518.outputTokens with
+            | None -> "-"
+            | Some f518 -> string_of_float f518)
+           (match u518.nonCachedInputTokens with
+            | None -> "-"
+            | Some f518 -> string_of_float f518)
+           (match u518.cacheReadInputTokens with
+            | None -> "-"
+            | Some f518 -> string_of_float f518)
+           (match u518.reasoningTokens with
+            | None -> "-"
+            | Some f518 -> string_of_float f518)
+           (match u518.totalTokens with
+            | None -> "-"
+            | Some f518 -> string_of_float f518)
+           (match u518.cost_usd with
+            | None -> "-"
+            | Some f518 -> string_of_float f518)
+           (Option.value u518.cost_source ~default:"-") in
+   let ev518 = function
+     | Turn.Text_start t518 -> "Text_start " ^ t518.id
+     | Turn.Text_delta t518 ->
+         "Text_delta " ^ t518.id ^ " " ^ t518.text
+         ^ " native=" ^ native518 t518.native
+     | Turn.Text_end t518 ->
+         "Text_end " ^ t518.id ^ " native=" ^ native518 t518.native
+     | Turn.Reasoning_start t518 -> "Reasoning_start " ^ t518.id
+     | Turn.Reasoning_delta t518 ->
+         "Reasoning_delta " ^ t518.id ^ " " ^ t518.text
+         ^ " native=" ^ native518 t518.native
+     | Turn.Reasoning_end t518 ->
+         "Reasoning_end " ^ t518.id ^ " native=" ^ native518 t518.native
+     | Turn.Tool_call t518 ->
+         "Tool_call " ^ t518.id ^ " " ^ t518.name ^ " " ^ js518 t518.input
+         ^ " native=" ^ native518 t518.native
+     | Turn.Finish t518 ->
+         "Finish " ^ Turn.finish_reason_to_string t518.finish.reason
+         ^ " raw=" ^ Option.value t518.finish.raw ~default:"-"
+         ^ " usage=" ^ usage518 t518.usage
+         ^ " native=" ^ native518 t518.native
+     | Turn.Raw r518 -> "Raw " ^ js518 r518
+     | _ -> "Other" in
+   let evs518 = function
+     | Error e518 -> "Error " ^ err518 e518
+     | Ok es518 ->
+         Printf.sprintf "Ok[%d] %s" (List.length es518)
+           (String.concat " | " (List.map ev518 es518)) in
+   let step1_518 payload518 =
+     evs518 (G518.step (G518.create_parser ()) payload518) in
+   let seq518 payloads518 =
+     let parser518 = G518.create_parser () in
+     let steps518 =
+       List.map (fun p518 -> evs518 (G518.step parser518 p518)) payloads518
+     in
+     let fin518 = evs518 (Ok (G518.finish_events parser518)) in
+     String.concat " ;; " steps518 ^ " ;; finish: " ^ fin518 in
+   check "D518 routes second occurrence remainder"
+     (List.map G518.routes_legacy_tool_media
+        [ "gemini-2.55-gemini-2.5"; "gemini-2-5x/gemini-2-5";
+          "gemini-2.5gemini-2.5"; "gemini-22.5-x"; "gemini-2.5\n";
+          "gemini-2..5"; "gemini-2.5.5" ]
+      = [ true; true; true; false; false; false; true ]);
+   check "D518 omits spelling remainder"
+     (List.map G518.omits_function_call_ids
+        [ "gemini-live-2x"; "gemini-2.5"; "gemini-0003"; "gemini- 2";
+          "gemini-+2"; "gemini-live-2.5"; "gemini-3live-1";
+          "gemini--live-1" ]
+      = [ true; true; false; false; false; true; false; false ]);
+   check "D518 fit extremes escape wrap"
+     (List.map
+        (fun (b518, m518) -> G518.fit_thinking_budget b518 m518)
+        [ (max_int, Some max_int); (-100, Some 10); (513, Some 1026);
+          (514, Some 1026); (1, Some 1); (1, Some 2); (0, Some (-10)) ]
+      = [ max_int / 2; -100; 513; 513; 512; 1; 512 ]
+      && G518.wrap_system_update ""
+         = "<system-update>\n\n</system-update>"
+      && G518.escape_system_update_text "\"'\\\t\x01\xc3\xa9"
+         = "\"'\\\t\x01\xc3\xa9"
+      && G518.path "" = "/models/:streamGenerateContent?alt=sse");
+   check "D518 tool config matrix"
+     (List.map (fun c518 -> js518 (G518.lower_tool_config c518))
+        [ G518.Auto; G518.None_choice; G518.Required;
+          G518.Function "f"; G518.Function "" ]
+      = [ {|{"functionCallingConfig":{"mode":"AUTO"}}|};
+          {|{"functionCallingConfig":{"mode":"NONE"}}|};
+          {|{"functionCallingConfig":{"mode":"ANY"}}|};
+          {|{"functionCallingConfig":{"mode":"ANY","allowedFunctionNames":["f"]}}|};
+          {|{"functionCallingConfig":{"mode":"ANY","allowedFunctionNames":[""]}}|} ]);
+   check "D518 contents system merging remainder"
+     (contents518
+        [ G518.User_content []; G518.System "u"; G518.User "a";
+          G518.System "v" ]
+      = {|[{"role":"user","parts":[{"text":"<system-update>\nu\n</system-update>"}]},{"role":"user","parts":[{"text":"a"},{"text":"<system-update>\nv\n</system-update>"}]}]|}
+      && contents518
+           [ G518.Assistant_content [ Ai_core.Content_part.Text "g" ];
+             G518.System "u" ]
+         = {|[{"role":"model","parts":[{"text":"g"}]},{"role":"user","parts":[{"text":"<system-update>\nu\n</system-update>"}]}]|}
+      && contents518
+           [ G518.User "a"; G518.System "u";
+             G518.Tool_result { id = "t"; name = "f"; content = "ok" };
+             G518.System "v" ]
+         = {|[{"role":"user","parts":[{"text":"a"},{"text":"<system-update>\nu\n</system-update>"}]},{"role":"user","parts":[{"functionResponse":{"id":"t","name":"f","response":{"name":"f","content":"ok"}}}]},{"role":"user","parts":[{"text":"<system-update>\nv\n</system-update>"}]}]|});
+   check "D518 contents consecutive full assistant"
+     (contents518
+        [ asst518 ~text518:"a" (); asst518 ~text518:"b" ();
+          G518.User "x"; G518.User "y" ]
+      = {|[{"role":"model","parts":[{"text":"a"}]},{"role":"model","parts":[{"text":"b"}]},{"role":"user","parts":[{"text":"x"}]},{"role":"user","parts":[{"text":"y"}]}]|}
+      && contents518
+           [ asst518 ~reasoning518:"r" ~reasoning_signature518:"rs"
+               ~text518:"t" ~text_signature518:"ts"
+               ~tool_calls518:
+                 [ call518 "c1" "f" ();
+                   call518 "c2" "g" ~signature518:"s2" ();
+                   call518 "c3" "h" ();
+                   call518 "c4" "i" ~signature518:"" ();
+                   call518 "c5" "j" () ]
+               () ]
+         = {|[{"role":"model","parts":[{"text":"r","thought":true,"thoughtSignature":"rs"},{"text":"t","thoughtSignature":"ts"},{"functionCall":{"id":"c1","name":"f","args":{"a":1}},"thoughtSignature":"skip_thought_signature_validator"},{"functionCall":{"id":"c2","name":"g","args":{"a":1}},"thoughtSignature":"s2"},{"functionCall":{"id":"c3","name":"h","args":{"a":1}}},{"functionCall":{"id":"c4","name":"i","args":{"a":1}},"thoughtSignature":""},{"functionCall":{"id":"c5","name":"j","args":{"a":1}}}]}]|});
+   check "D518 contents tool result media remainder"
+     (contents518
+        [ G518.Tool_result_content
+            { id = "t"; name = "f";
+              content = [ mcp518 (b64_518 "AA==" "image/png") ] } ]
+      = {|[{"role":"user","parts":[{"functionResponse":{"id":"t","name":"f","response":{"name":"f","content":""},"parts":[{"inlineData":{"mimeType":"image/png","data":"AA=="}}]}}]}]|}
+      && contents518
+           [ G518.Tool_result_content
+               { id = "t"; name = "f";
+                 content =
+                   [ Ai_core.Content_part.Text "a";
+                     mcp518 (url518 "https://x/v" "video/mp4");
+                     Ai_core.Content_part.Text "";
+                     mcp518 (b64_518 "BB==" "image/png");
+                     Ai_core.Content_part.Text "b" ] } ]
+         = {|[{"role":"user","parts":[{"functionResponse":{"id":"t","name":"f","response":{"name":"f","content":"a\n\nb"},"parts":[{"inlineData":{"mimeType":"image/png","data":"BB=="}}]}}]},{"role":"user","parts":[{"text":"Attached media from tool result:"},{"fileData":{"mimeType":"video/mp4","fileUri":"https://x/v"}}]}]|}
+      && contents518 ~model518:"gemini-2.5-flash"
+           [ G518.Tool_result_content
+               { id = "t1"; name = "f";
+                 content = [ mcp518 (b64_518 "AA==" "image/png") ] };
+             G518.Tool_result_content
+               { id = "t2"; name = "g";
+                 content =
+                   [ Ai_core.Content_part.Text "x";
+                     mcp518 (b64_518 "BB==" "image/jpeg") ] };
+             asst518 ~text518:"done" () ]
+         = {|[{"role":"user","parts":[{"functionResponse":{"name":"f","response":{"name":"f","content":""}}},{"functionResponse":{"name":"g","response":{"name":"g","content":"x"}}}]},{"role":"user","parts":[{"text":"Attached media from tool result:"},{"inlineData":{"mimeType":"image/png","data":"AA=="}},{"inlineData":{"mimeType":"image/jpeg","data":"BB=="}}]},{"role":"model","parts":[{"text":"done"}]}]|}
+      && contents518
+           [ G518.User_content
+               [ mcp518 (b64_518 "AA==" "image/png");
+                 Ai_core.Content_part.Text "mid";
+                 mcp518 (ref518 "google" "fid" "video/mp4") ] ]
+         = {|[{"role":"user","parts":[{"inlineData":{"mimeType":"image/png","data":"AA=="}},{"text":"mid"},{"fileData":{"mimeType":"video/mp4","fileUri":"fid"}}]}]|});
+   check "D518 generation full order level only"
+     (let r518 = req518 [] in
+      let gen518 r518 =
+        match G518.generation_config r518 with
+        | None -> "None"
+        | Some j518 -> js518 j518 in
+      gen518
+        { r518 with max_tokens = Some 10; temperature = Some 0.5;
+          top_p = Some 0.25; top_k = Some (-3);
+          frequency_penalty = Some 1.; presence_penalty = Some (-1.);
+          seed = Some (-7); stop = Some [];
+          options =
+            { r518.options with
+              thinking_config =
+                Some
+                  { thinking_budget = Some 0; include_thoughts = Some true;
+                    thinking_level = Some "low" } } }
+      = {|{"maxOutputTokens":10,"temperature":0.5,"topP":0.25,"topK":-3,"frequencyPenalty":1.0,"presencePenalty":-1.0,"seed":-7,"stopSequences":[],"thinkingConfig":{"thinkingBudget":0,"includeThoughts":true,"thinkingLevel":"low"}}|}
+      && gen518
+           { r518 with
+             options =
+               { r518.options with
+                 thinking_config =
+                   Some
+                     { thinking_budget = None; include_thoughts = None;
+                       thinking_level = Some "high" } } }
+         = {|{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"high"}}|});
+   check "D518 body full order choice no tools"
+     (let r518 = req518 [] in
+      js518
+        (G518.body
+           { r518 with system = [ "sys" ]; messages = [ G518.User "hi" ];
+             tools = [ tool518 "f"; tool518 "f" ];
+             tool_choice = Some (G518.Function "f"); max_tokens = Some 5;
+             options =
+               { cached_content = Some "cache/x";
+                 safety_settings = Some (str518 "scalar");
+                 service_tier = Some "flex"; thinking_config = None;
+                 labels = [ ("k", "1"); ("k", "2") ];
+                 continuation_token = Some "tok" } })
+      = {|{"cachedContent":"cache/x","contents":[{"role":"user","parts":[{"text":"hi"}]}],"labels":{"k":"1","k":"2"},"safetySettings":"scalar","serviceTier":"flex","systemInstruction":{"parts":[{"text":"sys"}]},"tools":[{"functionDeclarations":[{"name":"f","description":"d-f","parametersJsonSchema":{"type":"object"}},{"name":"f","description":"d-f","parametersJsonSchema":{"type":"object"}}]}],"toolConfig":{"functionCallingConfig":{"mode":"ANY","allowedFunctionNames":["f"]}},"generationConfig":{"maxOutputTokens":5},"continuationToken":"tok"}|}
+      && List.map
+           (fun c518 -> js518 (G518.body { r518 with tool_choice = Some c518 }))
+           [ G518.Auto; G518.None_choice; G518.Required ]
+         = [ {|{"contents":[]}|}; {|{"contents":[]}|}; {|{"contents":[]}|} ]);
+   check "D518 error raw empty remainder"
+     (err518
+        (G518.error_of_event ~raw:""
+           (obj518
+              [ ( "error",
+                  obj518
+                    [ ("message", str518 "m"); ("code", Message.Int 400);
+                      ("status", str518 "INVALID") ] ) ]))
+      = "problem=invalid-request message=m status=400 code=INVALID body= cause=-"
+      && err518
+           (G518.error_of_event
+              (obj518
+                 [ ( "error",
+                     obj518
+                       [ ("message", str518 ""); ("status", str518 "") ] )
+                 ]))
+         = {|problem=unknown message=Gemini provider error status=- code= body={"error":{"message":"","status":""}} cause=-|});
+   check "D518 usage arithmetic remainder"
+     (let u518 j518 = usage518 (G518.map_usage (Some j518)) in
+      u518
+        (obj518
+           [ ("promptTokenCount", Message.Int 10);
+             ("toolUsePromptTokenCount", Message.Int 3);
+             ("cachedContentTokenCount", Message.Int 20);
+             ("candidatesTokenCount", Message.Int 4);
+             ("thoughtsTokenCount", Message.Int 1) ])
+      = "in=13. out=5. noncached=0. cached=20. reasoning=1. total=18. cost=- src=-"
+      && u518 (obj518 [ ("cost", Message.Float (-0.)) ])
+         = "in=- out=- noncached=- cached=- reasoning=- total=- cost=-0. src=provider"
+      && u518 (str518 "junk")
+         = "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-"
+      && u518 (Message.Array [])
+         = "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-"
+      && usage518
+           (G518.map_continued_usage
+              [ obj518
+                  [ ("promptTokenCount", Message.Int 10);
+                    ("candidatesTokenCount", Message.Int 1);
+                    ("cost", Message.Float 1.) ];
+                str518 "junk";
+                obj518
+                  [ ("promptTokenCount", Message.Int 99);
+                    ("candidatesTokenCount", Message.Int 2);
+                    ("thoughtsTokenCount", Message.Int 3);
+                    ("cost", Message.Float 2.) ] ])
+         = "in=10. out=6. noncached=10. cached=- reasoning=3. total=16. cost=3. src=provider");
+   check "D518 finish matrix terminal"
+     (List.map
+        (fun (r518, h518) ->
+          Turn.finish_reason_to_string (G518.map_finish_reason r518 h518))
+        [ (Some "SAFETY", true); (Some "MAX_TOKENS", true);
+          (Some "MALFORMED_FUNCTION_CALL", false);
+          (Some "FINISH_REASON_UNSPECIFIED", true); (Some "", false);
+          (Some "stop", false); (None, true); (None, false) ]
+      = [ "content-filter"; "length"; "error"; "unknown"; "unknown";
+          "unknown"; "tool-calls"; "unknown" ]
+      && List.map
+           (fun r518 ->
+             match G518.terminal_finish_reason r518 with
+             | None -> "-"
+             | Some s518 -> s518)
+           [ Some "FINISH_REASON_UNSPECIFIED"; Some ""; None; Some "STOP" ]
+         = [ "-"; ""; "-"; "STOP" ]);
+   check "D518 step feedback usage overwrite"
+     (seq518
+        [ {|{"promptFeedback":{"blockReason":"SAFETY","x":1}}|};
+          {|{"promptFeedback":{"blockReason":"OTHER"}}|};
+          {|{"promptFeedback":"junk"}|}; {|{"promptFeedback":null}|} ]
+      = {|Ok[0]  ;; Ok[0]  ;; Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish content-filter raw=OTHER usage=None native=google={"promptFeedback":{"blockReason":"OTHER"}}|}
+      && seq518
+           [ {|{"promptFeedback":{"blockReason":42}}|};
+             {|{"candidates":[{"finishReason":"STOP"}]}|} ]
+         = {|Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={"promptFeedback":{"blockReason":42}}|}
+      && seq518
+           [ {|{"usageMetadata":{"promptTokenCount":5}}|};
+             {|{"usageMetadata":"junk"}|};
+             {|{"usageMetadata":{"promptTokenCount":9,"candidatesTokenCount":1}}|};
+             {|{"candidates":[{"finishReason":"STOP"}]}|} ]
+         = "Ok[0]  ;; Ok[0]  ;; Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=9. out=1. noncached=9. cached=- reasoning=- total=10. cost=- src=- native=None");
+   check "D518 step finish parts overwrite error retain"
+     (seq518
+        [ {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi"}]},"finishReason":"MAX_TOKENS"}]}|} ]
+      = "Ok[2] Text_start text-0 | Text_delta text-0 hi native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None"
+      && seq518
+           [ {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi"}]},"finishReason":"MALFORMED_FUNCTION_CALL"}]}|};
+             {|{"candidates":[{"content":{"role":"model","parts":[{"text":"after"}]}}]}|} ]
+         = "Error problem=incomplete-stream message=Gemini stopped with MALFORMED_FUNCTION_CALL status=- code=MALFORMED_FUNCTION_CALL body=- cause=- ;; Ok[2] Text_start text-0 | Text_delta text-0 after native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish error raw=MALFORMED_FUNCTION_CALL usage=None native=None"
+      && seq518
+           [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+             {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+             {|{"candidates":[{"finishReason":42}]}|} ]
+         = "Ok[0]  ;; Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None"
+      && seq518
+           [ {|{"error":{"message":"boom","code":500,"status":"INTERNAL"}}|};
+             {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi"}]},"finishReason":"STOP"}]}|} ]
+         = {|Error problem=internal message=boom status=500 code=INTERNAL body={"error":{"message":"boom","code":500,"status":"INTERNAL"}} cause=- ;; Ok[2] Text_start text-0 | Text_delta text-0 hi native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish stop raw=STOP usage=None native=None|});
+   check "D518 step invalid call state retention"
+     (seq518
+        [ {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi"},{"functionCall":{"name":""}}]}}]}|};
+          {|{"candidates":[{"content":{"role":"model","parts":[{"text":"more"}]}}]}|} ]
+      = "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=- ;; Ok[1] Text_delta text-0 more native=None ;; finish: Ok[0] ");
+   check "D518 step signature part kinds"
+     (seq518
+        [ {|{"candidates":[{"content":{"role":"model","parts":[{"executableCode":{"code":"x"},"thoughtSignature":"s1"},{"functionResponse":{"name":"f"},"thoughtSignature":"s2"},{"text":"hi"}]}}]}|} ]
+      = "Ok[2] Text_start text-0 | Text_delta text-0 hi native=None ;; finish: Ok[0] "
+      && seq518
+           [ {|{"candidates":[{"content":{"role":"model","parts":[{"inlineData":{"mimeType":"image/png","data":"AA=="},"thoughtSignature":"s1"},{"text":"hi"}]}}]}|} ]
+         = {|Ok[3] Raw {"inlineData":{"mimeType":"image/png","data":"AA=="},"thoughtSignature":"s1"} | Text_start text-0 | Text_delta text-0 hi native=None ;; finish: Ok[0] |}
+      && seq518
+           [ {|{"candidates":[{"content":{"role":"model","parts":[{"text":"","thoughtSignature":"s1"},{"text":"hi"}]}}]}|} ]
+         = {|Ok[2] Text_start text-0 | Text_delta text-0 hi native=google={"thoughtSignature":"s1"} ;; finish: Ok[0] |}
+      && seq518
+           [ {|{"candidates":[{"content":{"role":"model","parts":[{"text":"","thought":true,"thoughtSignature":"s1"},{"text":"think","thought":true}]}}]}|} ]
+         = "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 think native=None ;; finish: Ok[0] "
+      && seq518
+           [ {|{"candidates":[{"content":{"role":"model","parts":[{"text":"a","thought":true,"thoughtSignature":"s1"}]}}]}|};
+             {|{"candidates":[{"content":{"role":"model","parts":[{"text":"b","thought":true,"thoughtSignature":"s2"}]}}]}|} ]
+         = {|Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 a native=google={"thoughtSignature":"s1"} ;; Ok[1] Reasoning_delta reasoning-0 b native=google={"thoughtSignature":"s2"} ;; finish: Ok[0] |});
+   check "D518 next request state retention"
+     (let parser518 = G518.create_parser () in
+      let a518 =
+        evs518
+          (G518.step parser518
+             {|{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"f","id":"c1"}}]}}]}|})
+      in
+      let b518 = evs518 (Ok (G518.next_request parser518)) in
+      let c518 =
+        G518.step parser518
+          {|{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"g","id":"c1"}}]}}]}|}
+      in
+      let d518 =
+        evs518
+          (G518.step parser518
+             {|{"candidates":[{"finishReason":"STOP"}]}|})
+      in
+      let e518 = evs518 (Ok (G518.finish_events parser518)) in
+      a518 = "Ok[1] Tool_call c1 f {} native=None" && b518 = "Ok[0] "
+      && (match c518 with
+          | Ok [ Turn.Tool_call t518 ] ->
+              String.length t518.id > 7
+              && String.sub t518.id 0 5 = "tool_"
+              && String.sub t518.id (String.length t518.id - 2) 2 = "_1"
+              && t518.name = "g"
+          | _ -> false)
+      && d518 = "Ok[0] "
+      && e518
+         = "Ok[1] Finish tool-calls raw=STOP usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None");
+   check "D518 step role parts shapes"
+     (List.map step1_518
+        [ {|{"candidates":[{"content":{"role":"user","parts":[{"text":"hi"}]}}]}|};
+          {|{"candidates":[{"content":{"parts":[{"text":"hi"}]}}]}|};
+          {|{"candidates":[{"content":{"role":null,"parts":[{"text":"hi"}]}}]}|};
+          {|{"candidates":[{"content":{"role":"model"}}]}|};
+          {|{"candidates":[{"content":{"role":"model","parts":"junk"}}]}|} ]
+      = [ "Ok[2] Text_start text-0 | Text_delta text-0 hi native=None";
+          "Ok[2] Text_start text-0 | Text_delta text-0 hi native=None";
+          "Ok[2] Text_start text-0 | Text_delta text-0 hi native=None";
+          "Ok[0] "; "Ok[0] " ]);
+   check "D518 parse sse framing remainder"
+     (let sse518 ?raw518 body518 =
+        match G518.parse_sse ?include_raw:raw518 body518 with
+        | Ok es518 -> evs518 (Ok es518)
+        | Error e518 -> "Error " ^ err518 e518 in
+      sse518
+        "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"hi\"}]},\"finishReason\":\"STOP\"}]}\r\n\r\n"
+      = "Ok[4] Text_start text-0 | Text_delta text-0 hi native=None | Text_end text-0 native=None | Finish stop raw=STOP usage=None native=None"
+      && sse518
+           "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"hi\"}]},\"finishReason\":\"STOP\"}]}"
+         = "Ok[0] "
+      && sse518 "data: {\"candidates\":\ndata: [{\"finishReason\":\"STOP\"}]}\n\n"
+         = "Ok[1] Finish stop raw=STOP usage=None native=None"
+      && sse518 ~raw518:true
+           "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"hi\"}]}}]}\n\ndata: {\"error\":{\"message\":\"boom\"}}\n\n"
+         = {|Error problem=unknown message=boom status=- code=- body={"error":{"message":"boom"}} cause=-|}));
   print_endline "test_serve_slice_a ok"
