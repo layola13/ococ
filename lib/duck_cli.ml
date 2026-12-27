@@ -514,21 +514,48 @@ let fts_serve ~db_path ~socket_path =
     match !db with
     | Some db when st = !loaded_stat -> Ok db
     | _ -> (
-        let loaded =
-          if Sys.file_exists db_path then
-            D.load_classified db_path
-          else begin
-            let fresh = D.open_db () in
-            ignore (D.kv_init fresh);
-            Ok fresh
-          end
+        (* Phase 260: advance the held generation in
+           place when the file only grew by journal
+           frames ([refresh_snapshot_classified],
+           the daemon snapshot reader's shape):
+           the db value keeps its identity, watched
+           replay feeds the FTS incremental sync,
+           and a read-your-writes search after an
+           acked write no longer pays a full reload
+           plus full-table diff.  Any doubt (replaced
+           inode, shrink, growth past the cap,
+           verify error) falls back to a full load,
+           exactly as before. *)
+        let refreshed =
+          match !db with
+          | Some held -> (
+              match
+                D.refresh_snapshot_classified held db_path
+              with
+              | Ok true -> Some held
+              | Ok false | Error _ -> None)
+          | None -> None
         in
-        match loaded with
-        | Ok fresh ->
-            db := Some fresh;
+        match refreshed with
+        | Some held ->
             loaded_stat := st;
-            Ok fresh
-        | Error _ as e -> e)
+            Ok held
+        | None -> (
+            let loaded =
+              if Sys.file_exists db_path then
+                D.load_classified db_path
+              else begin
+                let fresh = D.open_db () in
+                ignore (D.kv_init fresh);
+                Ok fresh
+              end
+            in
+            match loaded with
+            | Ok fresh ->
+                db := Some fresh;
+                loaded_stat := st;
+                Ok fresh
+            | Error _ as e -> e))
   in
   let idle_s = fts_helper_idle_s () in
   let last_activity = ref (Unix.gettimeofday ()) in

@@ -1935,6 +1935,18 @@ and db = {
   mutable change_count : int;
   mutable changes_bytes : int;
   mutable changes_dropped_up_to : int;
+  (* phase 260: tables a consumer asked to watch
+     ([watch_table_changes], the FTS index source
+     and registry tables) join the phase-23 feed:
+     live mutations and journal-replay mutations
+     (refresh_snapshot advancing a generation in
+     place) record old/new rows for them, so the
+     consumer can sync incrementally instead of
+     rescanning the table.  Process-local, never
+     persisted; a reload is a fresh [db] with no
+     watches, and consumers re-register on their
+     first sync against it. *)
+  watched_tables : (string, unit) Hashtbl.t;
   (* phase 24: FK enforcement suspension depth; > 0 only inside
      [with_fk_suspended] (bulk import paths), never persisted *)
   mutable fk_suspend_depth : int;
@@ -3277,6 +3289,7 @@ let open_db () =
     sm_index = None;
     change_seq = 0; changes = []; change_count = 0;
     changes_bytes = 0; changes_dropped_up_to = 0;
+    watched_tables = Hashtbl.create 4;
     fk_suspend_depth = 0; indexes = []; base_format = 0;
     snap_fd = None; chunk_cache = Hashtbl.create 64;
     packed_segments = [||];
@@ -3502,8 +3515,39 @@ let journal_cap_bytes = 16 * 1024 * 1024
    arrive as inserts. *)
 let change_feed_tables = [ "session_v2"; "session_message"; "session_part" ]
 
-let record_change db table old_row new_row =
-  if List.mem table change_feed_tables then begin
+(* Phase 260: watched tables (see the [db] field).
+   Registration is idempotent and cheap; the watch
+   set only grows within a [db] value's life. *)
+let watch_table_changes db table =
+  Hashtbl.replace db.watched_tables table ()
+
+let table_watched db table = Hashtbl.mem db.watched_tables table
+
+(* Phase 260: a watched table changed in a way the
+   feed cannot describe row-wise (created, index
+   declared): advance the sequence past every
+   outstanding watermark so [changes_since]
+   refuses and consumers resync whole, exactly
+   the savepoint-rollback invalidation shape. *)
+let invalidate_watched db table =
+  if table_watched db table then begin
+    db.change_seq <- db.change_seq + 1;
+    if db.change_seq > db.changes_dropped_up_to then
+      db.changes_dropped_up_to <- db.change_seq
+  end
+
+(* [replay] records watched tables only: the
+   phase-23 feed tables keep their load semantics
+   (a fresh [db] rebuilds its consumer whole, the
+   retained window does not fill with replayed
+   rows), while a watched table's consumer may
+   hold a watermark across a [refresh_snapshot]
+   generation advance and must see those rows. *)
+let record_change_gen ~replay db table old_row new_row =
+  if
+    table_watched db table
+    || ((not replay) && List.mem table change_feed_tables)
+  then begin
     db.change_seq <- db.change_seq + 1;
     let bytes =
       (match old_row with Some row -> cells_bytes row | None -> 0)
@@ -3545,6 +3589,9 @@ let record_change db table old_row new_row =
     end
   end
 
+let record_change db table old_row new_row =
+  record_change_gen ~replay:false db table old_row new_row
+
 let change_seq db = db.change_seq
 
 (* Changes with [ch_seq > seq], oldest first.  [Error ()] when
@@ -3580,10 +3627,13 @@ let journal db op bytes =
        ~default:0
      + 1);
   (match op with
-   | JCreate _ -> ()
+   | JCreate (table, _) -> invalidate_watched db table
    | JInsert (table, row) -> record_change db table None (Some row)
    | JInsertPacked (table, ncols, chunk, pos, _len) ->
-       if List.mem table change_feed_tables then begin
+       if
+         List.mem table change_feed_tables
+         || table_watched db table
+       then begin
          let ov = ov_empty () in
          ov.ov_arena <- [| chunk |];
          ov.ov_offsets <- [| pos - 4 |];
@@ -3594,7 +3644,7 @@ let journal db op bytes =
    | JDelete (table, row) -> record_change db table (Some row) None
    | JReplace (table, old_row, new_row) ->
        record_change db table (Some old_row) (Some new_row)
-   | JCreateIndex _ -> ()
+   | JCreateIndex (table, _) -> invalidate_watched db table
    | JKeyedBatch _ | JKeyedDeleteBatch _ -> ());
   if not db.journal_overflow then begin
     db.journal <- op :: db.journal;
@@ -4471,6 +4521,7 @@ let insert_packed_classified db name ~n_cells ~cell_len
       else if
         t.snap = None
         || List.mem name change_feed_tables
+        || table_watched db name
         || (not (fk_suspended db)
             && List.exists
                  (fun fk ->
@@ -8375,7 +8426,14 @@ let replay_coalesce_flush db rc =
            t.rows;
        t.row_count <- t.row_count - run.rd_count;
        if !remaining > 0 then
-         raise (Corrupt "log deletes missing row"));
+         raise (Corrupt "log deletes missing row");
+       (* phase 260: coalesced deletes feed the
+          watched consumer in original order *)
+       List.iter
+         (fun row ->
+           record_change_gen ~replay:true db run.rd_table
+             (Some row) None)
+         (List.rev run.rd_rows_rev));
   match rc.rc_run with
   | None -> ()
   | Some run ->
@@ -8594,7 +8652,8 @@ and apply_single_op_at db ~ref_offset payload base len =
                  st_segments = [||]; st_cache = [||] }
          | _ -> None
        in
-       db.tables <- db.tables @ [ make_table name columns [] 0 snap ]
+       db.tables <- db.tables @ [ make_table name columns [] 0 snap ];
+       invalidate_watched db name
    | 'K' ->
        let name = get_str cur in
        let column = get_str cur in
@@ -8611,7 +8670,8 @@ and apply_single_op_at db ~ref_offset payload base len =
            db.indexes
            @ [ { ki_table = name; ki_column = column;
                  ki_snap = None; ki_cache = None; ki_sorted = None; ki_overlay = None;
-                 ki_cache_streamed_bytes = 0 } ]
+                 ki_cache_streamed_bytes = 0 } ];
+       invalidate_watched db name
    | 'I' ->
        let t = table (get_str cur) in
        let row = row_of t in
@@ -8645,7 +8705,11 @@ and apply_single_op_at db ~ref_offset payload base len =
                     t.ov_inserted.ov_offsets.(
                       t.ov_inserted.ov_packed_count - 1) )
             | None, _ -> None)
-         db t row
+         db t row;
+       (* phase 260: watched-table replay feeds the
+          incremental consumer (refresh advance);
+          unwatched tables pay one hashtable probe *)
+       record_change_gen ~replay:true db t.name None (Some row)
    | 'D' ->
        let t = table (get_str cur) in
        (* Phase 85: pass the materialize classification
@@ -8663,7 +8727,8 @@ and apply_single_op_at db ~ref_offset payload base len =
          | r :: rest -> if r = row then rest else r :: drop rest
        in
        t.rows <- drop t.rows;
-       t.row_count <- t.row_count - 1
+       t.row_count <- t.row_count - 1;
+       record_change_gen ~replay:true db t.name (Some row) None
    | 'R' ->
        let t = table (get_str cur) in
        (match materialize_classified t with
@@ -8677,7 +8742,9 @@ and apply_single_op_at db ~ref_offset payload base len =
          | [] -> raise (Corrupt "log replaces missing row")
          | r :: rest -> if r = old_row then new_row :: rest else r :: swap rest
        in
-       t.rows <- swap t.rows
+       t.rows <- swap t.rows;
+       record_change_gen ~replay:true db t.name (Some old_row)
+         (Some new_row)
    | 'B' ->
        let name = get_str cur in
        let key_column = get_str cur in
@@ -9757,7 +9824,8 @@ let replay_single_frame_streamed db fd offset payload_len
                  st_segments = [||]; st_cache = [||] }
          | None -> None
        in
-       db.tables <- db.tables @ [ make_table name columns [] 0 snap ]
+       db.tables <- db.tables @ [ make_table name columns [] 0 snap ];
+       invalidate_watched db name
    | 'K' ->
        let name = str () in
        let column = str () in
@@ -9774,7 +9842,8 @@ let replay_single_frame_streamed db fd offset payload_len
            db.indexes
            @ [ { ki_table = name; ki_column = column;
                  ki_snap = None; ki_cache = None; ki_sorted = None; ki_overlay = None;
-                 ki_cache_streamed_bytes = 0 } ]
+                 ki_cache_streamed_bytes = 0 } ];
+       invalidate_watched db name
    | 'I' ->
        let t = table (str ()) in
        let row = row_of t in
@@ -9796,7 +9865,8 @@ let replay_single_frame_streamed db fd offset payload_len
            (match t.snap with
             | Some _ -> Some (true, offset + 4)
             | None -> None)
-         db t row
+         db t row;
+       record_change_gen ~replay:true db t.name None (Some row)
    | 'D' ->
        let t = table (str ()) in
        (match materialize_classified t with
@@ -9810,7 +9880,8 @@ let replay_single_frame_streamed db fd offset payload_len
          | r :: rest -> if r = row then rest else r :: drop rest
        in
        t.rows <- drop t.rows;
-       t.row_count <- t.row_count - 1
+       t.row_count <- t.row_count - 1;
+       record_change_gen ~replay:true db t.name (Some row) None
    | 'R' ->
        let t = table (str ()) in
        (match materialize_classified t with
@@ -9824,7 +9895,9 @@ let replay_single_frame_streamed db fd offset payload_len
          | [] -> raise (Corrupt "log replaces missing row")
          | r :: rest -> if r = old_row then new_row :: rest else r :: swap rest
        in
-       t.rows <- swap t.rows
+       t.rows <- swap t.rows;
+       record_change_gen ~replay:true db t.name (Some old_row)
+         (Some new_row)
    | 'B' ->
        let name = str () in
        let key_column = str () in
@@ -16557,10 +16630,79 @@ let dematerialize_for_keyed db t =
         db.indexes
   | _ -> ()
 
+(* Phase 260: replay fast prepare.  A checksum-
+   verified keyed frame whose every key resolves
+   to exactly one overlay-inserted row in the
+   grouped overlay cache (maintained by replayed
+   inserts) and to no replaced snapshot row
+   prepares directly from the cache, skipping a
+   sorted-segment probe + overlay merge + old-row
+   decode per key -- the dominant churn-reload
+   cost (a 2000-key delete frame replayed at
+   about 10ms).  The frame was validated when
+   written (keyed batches require a unique match),
+   so a faithful journal cannot also hold a
+   snapshot row with one of these keys; a crafted
+   checksum-valid journal that does now deletes /
+   updates the overlay row where the full prepare
+   would have failed the load -- the same
+   trusted-local-file bound as other replay arms.
+   Any doubt (no cache, stamp moved, duplicate
+   keys, a key absent or ambiguous in the cache)
+   returns [None] and the full prepare runs with
+   its exact errors.  Live batches never take
+   this path: FK and uniqueness validation stay
+   whole there. *)
+let keyed_replay_fast_prepare db t table key_column entries =
+  match find_index db table key_column with
+  | None -> None
+  | Some ki -> (
+      match ki.ki_overlay with
+      | Some (stamp, changed, inserted)
+        when stamp = ov_stamp t && entries <> [] ->
+          let seen =
+            Hashtbl.create (max 16 (List.length entries * 2))
+          in
+          let rec go acc = function
+            | [] -> Some (List.rev acc)
+            | (key, f) :: rest ->
+                if Hashtbl.mem seen key then None
+                else begin
+                  Hashtbl.add seen key ();
+                  match
+                    ( Hashtbl.find_opt changed key,
+                      Hashtbl.find_opt inserted key )
+                  with
+                  | (None | Some []), Some [ (id, old) ] ->
+                      let kp_new =
+                        Option.map (fun f -> f old) f
+                      in
+                      if
+                        match kp_new with
+                        | Some row ->
+                            List.length row
+                            <> List.length t.columns
+                        | None -> false
+                      then None
+                      else
+                        go
+                          ({ kp_key = key;
+                             kp_identity =
+                               Keyed_overlay (id, old);
+                             kp_old = old; kp_new }
+                           :: acc)
+                          rest
+                  | _ -> None
+                end
+          in
+          go [] entries
+      | _ -> None)
+
 (* Shared core: [entries] is (key, Some f) for updates,
    (key, None) for deletes.  [journal_it] is false on
-   replay (no journal, no change feed, no FK re-check: the
-   frame was validated when written). *)
+   replay (no journal, no FK re-check: the frame was
+   validated when written; phase 260 records watched
+   tables for the incremental FTS consumer). *)
 let keyed_batch_classified db table key_column ~journal_it entries =
   match find_table db table with
   | None -> Error (classified Other_error ("no such table: " ^ table))
@@ -16573,8 +16715,16 @@ let keyed_batch_classified db table key_column ~journal_it entries =
       | Some col ->
           dematerialize_for_keyed db t;
           Result.bind
-            (keyed_prepare_classified db table key_column
-               ~validate_fk:journal_it entries)
+            (match
+               if journal_it then None
+               else
+                 keyed_replay_fast_prepare db t table
+                   key_column entries
+             with
+             | Some prepared -> Ok prepared
+             | None ->
+                 keyed_prepare_classified db table key_column
+                   ~validate_fk:journal_it entries)
             (fun prepared ->
               let changed =
                 List.filter
@@ -16582,11 +16732,20 @@ let keyed_batch_classified db table key_column ~journal_it entries =
                   prepared
               in
               keyed_apply db t col changed;
-              if journal_it && changed <> [] then begin
+              (* phase 260: replay ([journal_it] false)
+                 still records watched tables, so a
+                 generation advance feeds the same
+                 incremental consumer live writes do *)
+              if
+                changed <> []
+                && (journal_it || table_watched db table)
+              then
                 List.iter
                   (fun kp ->
-                    record_change db table (Some kp.kp_old) kp.kp_new)
+                    record_change_gen ~replay:(not journal_it)
+                      db table (Some kp.kp_old) kp.kp_new)
                   changed;
+              if journal_it && changed <> [] then begin
                 let is_delete =
                   List.for_all (fun kp -> kp.kp_new = None) changed
                 in
@@ -26770,6 +26929,10 @@ let incomplete_tail_dropped_bytes db =
 
 let record_change db a1 a2 a3 =
   with_db_lock db (fun () -> record_change db a1 a2 a3)
+
+
+let watch_table_changes db a1 =
+  with_db_lock db (fun () -> watch_table_changes db a1)
 
 
 let change_seq db =

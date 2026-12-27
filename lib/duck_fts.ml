@@ -720,7 +720,29 @@ let is_cjk cp =
    tuples plus a mapping pass -- about 125
    transient words per doc on the 20k shape.
    Emission order and spans are unchanged. *)
-let tokenize_u61_gen emit (opts : unicode61_options) text =
+(* Phase 260: FNV-1a over folded token bytes,
+   computed during the ASCII scan so the index
+   build's distinct-token grouping probes its
+   slot table without re-hashing (or even
+   materializing) each token string.  Internal
+   only: slot placement, never persisted. *)
+let token_hash_seed = 0x811c9dc5
+let token_hash_step h b = (h lxor b) * 16777619
+
+let token_hash_of_string s =
+  let h = ref token_hash_seed in
+  for i = 0 to String.length s - 1 do
+    h := token_hash_step !h (Char.code s.[i])
+  done;
+  !h
+
+(* [emit_span text lo hi hash has_upper] receives
+   a standalone ASCII run in place (phase 260):
+   the build path groups by span and materializes
+   only distinct tokens.  Callers that need token
+   strings pass a materializing [emit_span]. *)
+let tokenize_u61_gen emit emit_span
+    (opts : unicode61_options) text =
   let rd = opts.Duck_tokenizer.u61_remove_diacritics in
   let word = Buffer.create 16 in
   (* a token started by a standalone mark under
@@ -795,75 +817,82 @@ let tokenize_u61_gen emit (opts : unicode61_options) text =
     let byte = Char.code text.[lo] in
     if plain && byte < 128 then begin
       if is_ascii_alnum byte then begin
-        let j = ref lo in
-        let has_upper = ref false in
-        while
-          !j < n
-          &&
-          let b = Char.code text.[!j] in
-          b < 128 && is_ascii_alnum b
-        do
-          let b = Char.code text.[!j] in
-          if b >= 0x41 && b <= 0x5a then has_upper := true;
-          incr j
-        done;
+        (* Phase 260: one pass over the run with
+           unsafe reads, folding into the token
+           hash as it goes; the standalone shape
+           emits the span in place. *)
+        let rec scan j h has_upper =
+          if j < n then begin
+            let b = Char.code (String.unsafe_get text j) in
+            if
+              (b >= 0x30 && b <= 0x39)
+              || (b >= 0x41 && b <= 0x5a)
+              || (b >= 0x61 && b <= 0x7a)
+            then
+              if b >= 0x41 && b <= 0x5a then
+                scan (j + 1)
+                  (token_hash_step h (b + 32)) true
+              else
+                scan (j + 1) (token_hash_step h b)
+                  has_upper
+            else (j, h, has_upper)
+          end
+          else (j, h, has_upper)
+        in
+        let j, hash, has_upper =
+          scan lo token_hash_seed false
+        in
         flush_run ();
         (* Phase 259: a standalone ASCII run closed
            by an ASCII separator or end of text is
-           the whole token: emit it directly (one
-           substring / folded copy) instead of
-           copying through [word] and back out with
-           [Buffer.contents].  A following non-ASCII
-           byte could be a combining mark joining
-           the word, so that shape keeps the buffer
-           path; spans and emission are unchanged. *)
+           the whole token: emit it directly instead
+           of copying through [word] and back out
+           with [Buffer.contents].  A following
+           non-ASCII byte could be a combining mark
+           joining the word, so that shape keeps the
+           buffer path; spans and emission are
+           unchanged.  Phase 260: the direct emit
+           is a span; string callers materialize in
+           their [emit_span]. *)
         if
           (not !word_started)
           && Buffer.length word = 0
-          && (!j >= n
-              || (let b = Char.code text.[!j] in
+          && (j >= n
+              || (let b = Char.code text.[j] in
                   b < 128 && not (is_ascii_alnum b)))
         then begin
-          emit
-            (if !has_upper then
-               String.init (!j - lo) (fun k ->
-                   let b = Char.code text.[lo + k] in
-                   Char.chr
-                     (if b >= 0x41 && b <= 0x5a then b + 32
-                      else b))
-             else String.sub text lo (!j - lo))
-            lo !j;
-          i := !j
+          emit_span text lo j hash has_upper;
+          i := j
         end
         else begin
           if not !word_started && Buffer.length word = 0 then
             word_lo := lo;
           word_started := true;
-          word_hi := !j;
-          if !has_upper then
-            for k = lo to !j - 1 do
+          word_hi := j;
+          if has_upper then
+            for k = lo to j - 1 do
               let b = Char.code text.[k] in
               Buffer.add_char word
                 (Char.chr
                    (if b >= 0x41 && b <= 0x5a then b + 32
                     else b))
             done
-          else Buffer.add_substring word text lo (!j - lo);
-          i := !j
+          else Buffer.add_substring word text lo (j - lo);
+          i := j
         end
       end
       else begin
         flush_all ();
-        let j = ref lo in
-        while
-          !j < n
-          &&
-          let b = Char.code text.[!j] in
-          b < 128 && not (is_ascii_alnum b)
-        do
-          incr j
-        done;
-        i := !j
+        let rec skip j =
+          if j < n then begin
+            let b = Char.code (String.unsafe_get text j) in
+            if b < 128 && not (is_ascii_alnum b) then
+              skip (j + 1)
+            else j
+          end
+          else j
+        in
+        i := skip lo
       end
     end
     else
@@ -926,10 +955,25 @@ let tokenize_u61_gen emit (opts : unicode61_options) text =
   done;
   flush_all ()
 
+(* Materialize a phase-260 span emit: the folded
+   token string, exactly the phase-259 direct
+   emit. *)
+let materialize_span text lo hi has_upper =
+  if has_upper then
+    String.init (hi - lo) (fun k ->
+        let b = Char.code text.[lo + k] in
+        Char.chr
+          (if b >= 0x41 && b <= 0x5a then b + 32 else b))
+  else String.sub text lo (hi - lo)
+
 let tokenize_spans_u61 opts text =
   let tokens = ref [] in
   tokenize_u61_gen
     (fun token lo hi -> tokens := (token, lo, hi) :: !tokens)
+    (fun text lo hi _hash has_upper ->
+      tokens :=
+        (materialize_span text lo hi has_upper, lo, hi)
+        :: !tokens)
     opts text;
   List.rev !tokens
 
@@ -1080,11 +1124,43 @@ let tokenize_emit tokenizer text emit =
         tokenize_u61_gen
           (fun token _lo _hi ->
             emit (stem_token tokenizer token))
+          (fun text lo hi _hash has_upper ->
+            emit
+              (stem_token tokenizer
+                 (materialize_span text lo hi has_upper)))
           opts text
       else
         tokenize_u61_gen
           (fun token _lo _hi -> emit token)
+          (fun text lo hi _hash has_upper ->
+            emit (materialize_span text lo hi has_upper))
           opts text
+
+(* Phase 260: span emit for the index build.
+   Standalone ASCII runs of a plain unicode61
+   tokenizer arrive as spans with their folded
+   hash; every other token (porter, ascii,
+   trigram, non-plain options, joined words, CJK)
+   arrives materialized through [emit].  Emission
+   order and token identity are [tokenize_emit]'s
+   exactly. *)
+let tokenize_emit_span tokenizer text emit emit_span =
+  match tokenizer with
+  | Unicode61 ->
+      tokenize_u61_gen
+        (fun token _lo _hi -> emit token)
+        emit_span default_u61_options text
+  | Unicode61_opts _ -> (
+      match u61_of_tokenizer tokenizer with
+      | Some (false, opts)
+        when opts.Duck_tokenizer.u61_categories = None
+             && opts.Duck_tokenizer.u61_overrides = [] ->
+          tokenize_u61_gen
+            (fun token _lo _hi -> emit token)
+            emit_span opts text
+      | _ -> tokenize_emit tokenizer text emit)
+  | Ascii | Trigram _ | Porter ->
+      tokenize_emit tokenizer text emit
 
 let tokenize_with tokenizer text =
   let tokens = ref [] in
@@ -1688,6 +1764,13 @@ let parse_query tokenizer query =
 
 type doc = {
   key : string;
+  (* Phase 260: [key] is known digest-hex
+     [base#occ] form (sync/incremental add, or
+     compact sidecar decode), so sidecar encode
+     skips re-validating 32 hex chars per doc.
+     Raw-form decoded keys carry [false] and
+     encode through the validating [bw_key]. *)
+  key_compact : bool;
   (* Phase 250: dense integer doc id.  Query
      evaluation indexes tf/occurrence/candidate
      arrays by [did] instead of hashing the
@@ -1965,6 +2048,24 @@ type index = {
   mutable synced_db : D.db Weak.t option;
   mutable synced_stamp : int list;
   mutable synced_rows : int;
+  (* Phase 260: change-feed watermark at the last
+     sync ([D.change_seq] of [synced_db]) and the
+     source table's column list then.  The source
+     and registry tables are watched
+     ([D.watch_table_changes]), so any later
+     source mutation -- live, or journal replay
+     advancing a generation in place -- is in
+     [D.changes_since synced_seq] and a small
+     delta syncs incrementally instead of
+     rescanning the table.  [-1] = never synced
+     against a watched db. *)
+  mutable synced_seq : int;
+  mutable synced_columns : string list;
+  (* Phase 260: an incremental sync keeps the
+     docs key map lazy (docs_by_id scans find the
+     few touched docs); [add_doc]/[remove_doc]
+     skip [ensure_docs_hash] while this is set. *)
+  mutable defer_docs_hash : bool;
   (* phase 253 evaluation scratch pool (above) *)
   mutable scratch_pool : leaf_scratch list;
   mutable scratch_busy : bool;
@@ -2024,6 +2125,7 @@ type index = {
   mutable build_used_slots : int array;
   mutable build_dtok : string array;
   mutable build_dcount : int array;
+  mutable build_dhash : int array;
   mutable build_dcell : posting_cell array;
   mutable build_dbuf : int array array;
   mutable build_dcursor : int array;
@@ -2113,8 +2215,13 @@ let sidecar_path db_path = db_path ^ sidecar_suffix
    [string_of_int] allocations per row; the digest
    input bytes are identical (same framing), so
    doc keys, fingerprints and sidecars are
-   unchanged.  Runs once per row per sync. *)
-let row_key_base row =
+   unchanged.  Runs once per row per sync.
+   Phase 260: the framing bytes land in a
+   caller-owned scratch (grown geometrically,
+   reused across the sync's rows) and digest
+   in place, instead of a fresh exact-size
+   allocation per row. *)
+let row_key_base_gen scratch row =
   let digits_of_int n =
     let rec go n acc =
       if n < 10 then acc + 1 else go (n / 10) (acc + 1)
@@ -2138,7 +2245,9 @@ let row_key_base row =
             + String.length s)
       0 row
   in
-  let bytes = Bytes.create size in
+  if Bytes.length !scratch < size then
+    scratch := Bytes.create (max size (2 * Bytes.length !scratch));
+  let bytes = !scratch in
   let at = ref 0 in
   let put_char c =
     Bytes.unsafe_set bytes !at c;
@@ -2190,8 +2299,9 @@ let row_key_base row =
           at := !at + String.length s;
           put_char ';')
     row;
-  Digest.to_hex
-    (Digest.string (Bytes.unsafe_to_string bytes))
+  Digest.to_hex (Digest.subbytes bytes 0 size)
+
+let row_key_base row = row_key_base_gen (ref Bytes.empty) row
 
 (* Doc keys are row-content digests with an occurrence
    suffix, so identical duplicate rows are distinct
@@ -2337,7 +2447,8 @@ let add_doc idx key ord row col_idxs =
      into the key map -- [docs_by_id] is
      authoritative and [ensure_docs_hash] rebuilds
      the map on first mutation-sync need *)
-  if idx.n_docs > 0 then ensure_docs_hash idx;
+  if idx.n_docs > 0 && not idx.defer_docs_hash then
+    ensure_docs_hash idx;
   let did = alloc_did idx in
   let cell_of token =
     match idx.lazy_postings with
@@ -2396,6 +2507,7 @@ let add_doc idx key ord row col_idxs =
               idx.build_used_slots <- Array.make 64 0;
               idx.build_dtok <- Array.make 64 "";
               idx.build_dcount <- Array.make 64 0;
+              idx.build_dhash <- Array.make 64 0;
               idx.build_dcell <-
                 Array.make 64 (new_posting_cell "");
               idx.build_dbuf <- Array.make 64 [||];
@@ -2415,6 +2527,8 @@ let add_doc idx key ord row col_idxs =
                 extend (fun c -> Array.make c "") idx.build_dtok;
               idx.build_dcount <-
                 extend (fun c -> Array.make c 0) idx.build_dcount;
+              idx.build_dhash <-
+                extend (fun c -> Array.make c 0) idx.build_dhash;
               idx.build_dcell <-
                 extend
                   (fun c -> Array.make c (new_posting_cell ""))
@@ -2436,7 +2550,7 @@ let add_doc idx key ord row col_idxs =
               nused := 0;
               for d = 0 to !nd - 1 do
                 let slot =
-                  ref (Hashtbl.hash idx.build_dtok.(d) land mask)
+                  ref (idx.build_dhash.(d) land mask)
                 in
                 while slots.(!slot) <> -1 do
                   slot := (!slot + 1) land mask
@@ -2447,37 +2561,67 @@ let add_doc idx key ord row col_idxs =
               done;
               idx.build_slots <- slots
             in
-            tokenize_emit idx.tokenizer
+            (* Phase 260: span grouping.  Standalone
+               ASCII tokens arrive as spans with the
+               folded hash computed during the scan;
+               the slot probe compares span bytes
+               against the distinct token in place
+               and only a new distinct token
+               materializes a string (about 11 per
+               doc instead of 25 on the 20k shape).
+               Materialized tokens hash with the
+               same FNV so both shapes share the
+               slot table.  [build_toks] is no
+               longer stored: positions derive from
+               [build_tok_d] alone. *)
+            let mix h = h lxor (h lsr 29) in
+            let ensure_tok_d () =
+              if !nt >= Array.length idx.build_tok_d
+              then begin
+                let cap =
+                  2 * Array.length idx.build_tok_d
+                in
+                let tok_d = Array.make cap 0 in
+                Array.blit idx.build_tok_d 0 tok_d 0 !nt;
+                idx.build_tok_d <- tok_d
+              end;
+              if !nd * 2 >= Array.length idx.build_slots
+              then grow_slots ()
+            in
+            let record d =
+              idx.build_tok_d.(!nt) <- d;
+              incr nt
+            in
+            let new_distinct slot hash token =
+              if !nd >= Array.length idx.build_dtok
+              then grow_distinct ();
+              let d = !nd in
+              incr nd;
+              idx.build_slots.(slot) <- d;
+              idx.build_used_slots.(!nused) <- slot;
+              incr nused;
+              idx.build_dtok.(d) <- token;
+              idx.build_dcount.(d) <- 1;
+              idx.build_dhash.(d) <- hash;
+              d
+            in
+            tokenize_emit_span idx.tokenizer
               (cell_text row col_idx)
               (fun token ->
-                if !nt >= Array.length idx.build_toks then begin
-                  let cap = 2 * Array.length idx.build_toks in
-                  let toks = Array.make cap "" in
-                  Array.blit idx.build_toks 0 toks 0 !nt;
-                  idx.build_toks <- toks;
-                  let tok_d = Array.make cap 0 in
-                  Array.blit idx.build_tok_d 0 tok_d 0 !nt;
-                  idx.build_tok_d <- tok_d
-                end;
-                if !nd * 2 >= Array.length idx.build_slots
-                then grow_slots ();
-                let mask = Array.length idx.build_slots - 1 in
-                let slot = ref (Hashtbl.hash token land mask) in
+                ensure_tok_d ();
+                let hash =
+                  mix (token_hash_of_string token)
+                in
+                let mask =
+                  Array.length idx.build_slots - 1
+                in
+                let slot = ref (hash land mask) in
                 let rec probe () =
                   let d = idx.build_slots.(!slot) in
-                  if d = -1 then begin
-                    if !nd >= Array.length idx.build_dtok
-                    then grow_distinct ();
-                    let d = !nd in
-                    incr nd;
-                    idx.build_slots.(!slot) <- d;
-                    idx.build_used_slots.(!nused) <- !slot;
-                    incr nused;
-                    idx.build_dtok.(d) <- token;
-                    idx.build_dcount.(d) <- 1;
-                    d
-                  end
-                  else if idx.build_dtok.(d) = token then begin
+                  if d = -1 then
+                    new_distinct !slot hash token
+                  else if idx.build_dtok.(d) = token
+                  then begin
                     idx.build_dcount.(d) <-
                       idx.build_dcount.(d) + 1;
                     d
@@ -2487,24 +2631,79 @@ let add_doc idx key ord row col_idxs =
                     probe ()
                   end
                 in
-                let d = probe () in
-                idx.build_toks.(!nt) <- token;
-                idx.build_tok_d.(!nt) <- d;
-                incr nt);
-            let terms = Array.make !nd "" in
+                record (probe ()))
+              (fun text lo hi hash has_upper ->
+                ensure_tok_d ();
+                let hash = mix hash in
+                let len = hi - lo in
+                let mask =
+                  Array.length idx.build_slots - 1
+                in
+                let slot = ref (hash land mask) in
+                let span_eq token =
+                  if String.length token <> len then false
+                  else begin
+                    let rec eq k =
+                      k >= len
+                      || begin
+                           let b =
+                             Char.code
+                               (String.unsafe_get text
+                                  (lo + k))
+                           in
+                           let b =
+                             if b >= 0x41 && b <= 0x5a
+                             then b + 32
+                             else b
+                           in
+                           b
+                           = Char.code
+                               (String.unsafe_get token k)
+                           && eq (k + 1)
+                         end
+                    in
+                    eq 0
+                  end
+                in
+                let rec probe () =
+                  let d = idx.build_slots.(!slot) in
+                  if d = -1 then
+                    new_distinct !slot hash
+                      (materialize_span text lo hi
+                         has_upper)
+                  else if span_eq idx.build_dtok.(d)
+                  then begin
+                    idx.build_dcount.(d) <-
+                      idx.build_dcount.(d) + 1;
+                    d
+                  end
+                  else begin
+                    slot := (!slot + 1) land mask;
+                    probe ()
+                  end
+                in
+                record (probe ()));
+            (* phase 260: a rows-lazy index discards
+               terms below; do not allocate/fill the
+               array at all on that shape *)
+            let terms =
+              if idx.rows_lazy then [||]
+              else Array.make !nd ""
+            in
             for d = 0 to !nd - 1 do
               let cell = cell_of idx.build_dtok.(d) in
-              terms.(d) <- cell.p_token;
+              if not idx.rows_lazy then
+                terms.(d) <- cell.p_token;
               let n_pos = idx.build_dcount.(d) in
               let size = 4 + n_pos in
-              posting_ensure cell size;
+              if cell.p_len + size > Array.length cell.p_buf
+              then posting_ensure cell size;
               let buf = cell.p_buf in
               let base = cell.p_len in
               buf.(base) <- did;
               buf.(base + 1) <- size;
               buf.(base + 2) <- 0;
               buf.(base + 3) <- n_pos;
-              idx.build_dcell.(d) <- cell;
               idx.build_dbuf.(d) <- buf;
               idx.build_dcursor.(d) <- base + 4;
               cell.p_len <- base + size;
@@ -2522,9 +2721,6 @@ let add_doc idx key ord row col_idxs =
             for d = 0 to !nd - 1 do
               idx.build_dtok.(d) <- "";
               idx.build_dbuf.(d) <- [||]
-            done;
-            for i = 0 to !nt - 1 do
-              idx.build_toks.(i) <- ""
             done;
             (!nt, terms))
     | [ col_idx ] ->
@@ -2657,7 +2853,7 @@ let add_doc idx key ord row col_idxs =
     else terms
   in
   let doc =
-    { key; did;
+    { key; key_compact = true; did;
       row = (if idx.rows_lazy then [] else row);
       ord; len = total; terms }
   in
@@ -2669,7 +2865,7 @@ let add_doc idx key ord row col_idxs =
   did
 
 let remove_doc idx doc =
-  ensure_docs_hash idx;
+  if not idx.defer_docs_hash then ensure_docs_hash idx;
   Array.iter
     (fun token ->
       match Hashtbl.find_opt idx.postings token with
@@ -2847,17 +3043,29 @@ let sync_index_streaming ?(seen_hint = 64) idx db table
   in
   (* phase 259: presize for one 35-byte key frame
      per row; growing from 256 copied the ~700KB
-     fingerprint buffer about eleven times *)
-  let fp_buf =
-    fingerprint_header
-      ~capacity:(256 + (35 * max 64 seen_hint))
-      table idx.columns idx.tokenizer
+     fingerprint buffer about eleven times.
+     Phase 260: direct cursor writes into a
+     presized Bytes (header first), digested in
+     place; fingerprint bytes unchanged. *)
+  let fp_header =
+    Buffer.contents
+      (fingerprint_header table idx.columns idx.tokenizer)
   in
+  let fp_bytes =
+    ref
+      (Bytes.create
+         (String.length fp_header
+          + (36 * max 64 seen_hint) + 64))
+  in
+  Bytes.blit_string fp_header 0 !fp_bytes 0
+    (String.length fp_header);
+  let fp_pos = ref (String.length fp_header) in
+  let key_scratch = ref (Bytes.create 512) in
   let added = ref 0 in
   let count = ref 0 in
   match
     D.fold_rows_classified db table () (fun () row ->
-        let base = row_key_base row in
+        let base = row_key_base_gen key_scratch row in
         (* phase 259: exception-form finds (no
            [Some] allocation per row) and the
            occurrence-0 key in one concat; keys and
@@ -2870,8 +3078,22 @@ let sync_index_streaming ?(seen_hint = 64) idx db table
           if occ = 0 then base ^ "#0"
           else base ^ "#" ^ string_of_int occ
         in
-        Buffer.add_char fp_buf '\x00';
-        Buffer.add_string fp_buf key;
+        if !fp_pos + 1 + String.length key
+           > Bytes.length !fp_bytes
+        then begin
+          let grown =
+            Bytes.create
+              (max
+                 (2 * Bytes.length !fp_bytes)
+                 (!fp_pos + 1 + String.length key))
+          in
+          Bytes.blit !fp_bytes 0 grown 0 !fp_pos;
+          fp_bytes := grown
+        end;
+        Bytes.unsafe_set !fp_bytes !fp_pos '\x00';
+        Bytes.blit_string key 0 !fp_bytes (!fp_pos + 1)
+          (String.length key);
+        fp_pos := !fp_pos + 1 + String.length key;
         (match
            if idx.docs_lazy then None
            else
@@ -2906,7 +3128,8 @@ let sync_index_streaming ?(seen_hint = 64) idx db table
         idx.last_removed <- List.length removed
       end;
       idx.fingerprint <-
-        Digest.to_hex (Digest.string (Buffer.contents fp_buf));
+        Digest.to_hex
+          (Digest.subbytes !fp_bytes 0 !fp_pos);
       if
         idx.next_did > 1024
         && idx.next_did > 4 * (idx.n_docs + 16)
@@ -2930,7 +3153,9 @@ let empty_index ?(docs_hint = 64) ?(postings_hint = 64) name
     total_len = 0;
     fingerprint = ""; last_added = 0; last_removed = 0;
     source = "build"; synced_db = None; synced_stamp = [];
-    synced_rows = -1; scratch_pool = []; scratch_busy = false;
+    synced_rows = -1; synced_seq = -1; synced_columns = [];
+    defer_docs_hash = false;
+    scratch_pool = []; scratch_busy = false;
     cand_seen = Bytes.empty; cand_ids = [||];
     trust_stat = None; lazy_postings = None;
     n_docs = 0; docs_lazy = false; rows_lazy = false;
@@ -2938,7 +3163,7 @@ let empty_index ?(docs_hint = 64) ?(postings_hint = 64) name
     build_busy = false;
     build_toks = [||]; build_tok_d = [||];
     build_slots = [||]; build_used_slots = [||];
-    build_dtok = [||]; build_dcount = [||];
+    build_dtok = [||]; build_dcount = [||]; build_dhash = [||];
     build_dcell = [||]; build_dbuf = [||];
     build_dcursor = [||]; pending_persist = 0 }
 
@@ -3356,10 +3581,13 @@ let encode_index_blob idx =
         let compact =
           if kn >= 34 && key.[32] = '#' then begin
             let valid = ref true in
-            for i = 0 to 31 do
-              if hex_val_table.(Char.code key.[i]) < 0
-              then valid := false
-            done;
+            (* phase 260: known-compact keys skip
+               the 32-char hex re-validation *)
+            if not doc.key_compact then
+              for i = 0 to 31 do
+                if hex_val_table.(Char.code key.[i]) < 0
+                then valid := false
+              done;
             let occ = ref 0 in
             if kn > 34 && key.[33] = '0' then valid := false;
             if kn - 33 > 18 then valid := false;
@@ -3582,7 +3810,7 @@ let hex_pairs =
 
 let bc_key cur =
   match bc_byte cur with
-  | 0 -> bc_str cur
+  | 0 -> (bc_str cur, false)
   | 1 ->
       let raw = bc_bytes cur 16 in
       let occ = bc_varint cur in
@@ -3594,7 +3822,7 @@ let bc_key cur =
       done;
       Bytes.set out 32 '#';
       Bytes.blit_string occ_s 0 out 33 (String.length occ_s);
-      Bytes.unsafe_to_string out
+      (Bytes.unsafe_to_string out, true)
   | _ -> raise Sidecar_bad
 
 (* Decode one blob to (meta, index); [None] on any
@@ -3657,14 +3885,15 @@ let decode_index_blob name blob =
       match bc_byte cur with
       | 0 -> ()
       | 1 ->
-          let key = bc_key cur in
+          let key, key_compact = bc_key cur in
           let len = bc_varint cur in
           let ord = bc_varint cur in
           keys.(!n_keys) <- key;
           key_hashes.(!n_keys) <- Hashtbl.hash key;
           incr n_keys;
           let doc =
-            { key; did; row = []; ord; len; terms = [||] }
+            { key; key_compact; did; row = []; ord; len;
+              terms = [||] }
           in
           idx.docs_by_id.(did) <- Some doc;
           idx.n_docs <- idx.n_docs + 1;
@@ -4239,11 +4468,28 @@ let note_synced idx db stamp rows =
   Weak.set weak 0 (Some db);
   idx.synced_db <- Some weak;
   idx.synced_stamp <- stamp;
-  idx.synced_rows <- rows
+  idx.synced_rows <- rows;
+  idx.synced_seq <- D.change_seq db
 
+(* Phase 260: the change-feed sequence is part of
+   currency: journal replay advancing a generation
+   in place (helper [refresh_snapshot]) bumps no
+   mutation stamp, but watched source/registry
+   rows record feed changes, so an equal seq on
+   the same db value proves no watched mutation
+   since the sync. *)
 let synced_current idx db stamp rows =
   idx.synced_stamp = stamp && idx.synced_rows = rows
+  && idx.synced_seq = D.change_seq db
   &&
+  match idx.synced_db with
+  | Some weak -> (
+      match Weak.get weak 0 with
+      | Some old -> old == db
+      | None -> false)
+  | None -> false
+
+let synced_same_db idx db =
   match idx.synced_db with
   | Some weak -> (
       match Weak.get weak 0 with
@@ -4292,6 +4538,213 @@ let validate_ords idx row_count =
     !ok
   end
 
+(* Phase 260: incremental sync from the change
+   feed.  The source table is watched, so every
+   mutation since [synced_seq] -- live journal or
+   journal replay advancing a generation -- is a
+   feed change with exact old/new rows; applying
+   a small delta (<= 64 source changes) replaces
+   the full-table fold + per-row digest diff
+   (about 52ms on the 20k shape) that a
+   read-your-writes search used to pay, the same
+   incremental shape sqlite's FTS5 triggers have.
+   [None] = fall back to the streaming sync:
+   watermark outrun, delta too large, net count
+   disagreement, a delete/replace against lazy
+   postings (removal would need materialization,
+   which the full sync does anyway), or a
+   duplicate-row shape whose occurrence suffix /
+   ordinal assignment is not derivable from the
+   change alone (deleting one of several
+   identical rows: which ordinal left is
+   unknowable; replacing into an existing
+   duplicate base likewise).  Inserts append, so
+   a duplicate insert takes occurrence = current
+   base count and ordinal = current doc count,
+   exactly the full sync's assignment.  A bail
+   mid-apply leaves a partially applied index
+   that the streaming sync then diffs back to
+   exact (added docs not in the table are
+   removed, missing docs added, ordinals
+   refreshed); removal terms are derived by
+   tokenizing the exact old row, so postings of
+   a doc the full sync keeps are never stripped.
+   The ordered-key fingerprint is not
+   incrementally maintainable: it is cleared, so
+   a persisted sidecar re-diffs on next load
+   instead of being trusted, and [trust_stat]
+   clears with it. *)
+let sync_index_incremental idx db table col_idxs row_count =
+  if
+    idx.synced_seq < 0
+    || idx.n_docs <> idx.synced_rows
+    || not (synced_same_db idx db)
+  then None
+  else
+    match D.changes_since db idx.synced_seq with
+    | Error () -> None
+    | Ok changes -> (
+        let src =
+          List.filter
+            (fun c -> c.D.ch_table = table)
+            changes
+        in
+        let net =
+          List.fold_left
+            (fun acc c ->
+              acc
+              + (match (c.D.ch_old, c.D.ch_new) with
+                 | None, Some _ -> 1
+                 | Some _, None -> -1
+                 | _ -> 0))
+            0 src
+        in
+        let has_removal =
+          List.exists
+            (fun c -> c.D.ch_old <> None)
+            src
+        in
+        if
+          List.length src > 64
+          || idx.n_docs + net <> row_count
+          || (has_removal && idx.lazy_postings <> None)
+        then None
+        else begin
+          let exception Bail in
+          (* docs sharing a 32-char digest base *)
+          let base_scan base =
+            let count = ref 0 in
+            let first = ref None in
+            Array.iter
+              (function
+                | Some doc ->
+                    let key = doc.key in
+                    if
+                      String.length key >= 34
+                      && key.[32] = '#'
+                    then begin
+                      let rec eq i =
+                        i >= 32
+                        || (key.[i] = base.[i] && eq (i + 1))
+                      in
+                      if eq 0 then begin
+                        incr count;
+                        if key = base ^ "#0" then
+                          first := Some doc
+                      end
+                    end
+                | None -> ())
+              idx.docs_by_id;
+            (!count, !first)
+          in
+          let derived_terms row =
+            let seen = Hashtbl.create 64 in
+            List.iter
+              (fun col_idx ->
+                List.iter
+                  (fun token ->
+                    Hashtbl.replace seen token ())
+                  (tokenize_with idx.tokenizer
+                     (cell_text row col_idx)))
+              col_idxs;
+            Array.of_list
+              (Hashtbl.fold
+                 (fun token () acc -> token :: acc)
+                 seen [])
+          in
+          let added = ref 0 in
+          let removed = ref 0 in
+          let remove_unique row =
+            let base = row_key_base row in
+            match base_scan base with
+            | 1, Some doc ->
+                doc.terms <- derived_terms row;
+                let ord = doc.ord in
+                remove_doc idx doc;
+                incr removed;
+                Array.iter
+                  (function
+                    | Some other when other.ord > ord ->
+                        other.ord <- other.ord - 1
+                    | _ -> ())
+                  idx.docs_by_id;
+                ord
+            | _ -> raise Bail
+          in
+          (* the key map is not maintained across
+             the delta (or a partial bail): drop it
+             to the lazy placeholder up front so
+             every later sync rebuilds it from
+             [docs_by_id] *)
+          idx.docs <- Hashtbl.create 16;
+          idx.docs_lazy <- true;
+          idx.defer_docs_hash <- true;
+          let outcome =
+            Fun.protect
+              ~finally:(fun () ->
+                idx.defer_docs_hash <- false)
+              (fun () ->
+                try
+                  List.iter
+                    (fun c ->
+                      match (c.D.ch_old, c.D.ch_new) with
+                      | None, Some row ->
+                          let base = row_key_base row in
+                          let count, _ = base_scan base in
+                          let key =
+                            base ^ "#"
+                            ^ string_of_int count
+                          in
+                          ignore
+                            (add_doc idx key idx.n_docs
+                               row col_idxs);
+                          incr added
+                      | Some row, None ->
+                          ignore (remove_unique row)
+                      | Some old_row, Some new_row ->
+                          if old_row <> new_row then begin
+                            let new_base =
+                              row_key_base new_row
+                            in
+                            let new_count, _ =
+                              base_scan new_base
+                            in
+                            let old_base =
+                              row_key_base old_row
+                            in
+                            if
+                              new_count > 0
+                              && new_base <> old_base
+                            then raise Bail;
+                            let ord =
+                              remove_unique old_row
+                            in
+                            ignore
+                              (add_doc idx
+                                 (new_base ^ "#0") ord
+                                 new_row col_idxs);
+                            incr added
+                          end
+                      | None, None -> raise Bail)
+                    src;
+                  Some (!added, !removed)
+                with Bail -> None)
+          in
+          match outcome with
+          | None -> None
+          | Some (added, removed) ->
+              if idx.n_docs <> row_count then None
+              else begin
+                if added > 0 || removed > 0 then begin
+                  idx.last_added <- added;
+                  idx.last_removed <- removed;
+                  idx.fingerprint <- "";
+                  idx.trust_stat <- None
+                end;
+                Some (added, removed)
+              end
+        end)
+
 (* Caller holds mgr.mutex. *)
 let ensure_index mgr db name =
   match defs db with
@@ -4329,6 +4782,96 @@ let ensure_index mgr db name =
                         [ table; registry; tok_registry ]
                     in
                     let row_count = D.table_row_count db table in
+                    (* phase 260: watch source + registry
+                       so later mutations (live or
+                       replay-advanced) feed the
+                       incremental sync; registration
+                       is idempotent *)
+                    D.watch_table_changes db table;
+                    D.watch_table_changes db registry;
+                    D.watch_table_changes db tok_registry;
+                    (* Phase 260: small-delta incremental
+                       sync from the change feed, tried
+                       before the decode/full path when
+                       a matching index is not current;
+                       any doubt returns [None] and the
+                       full path below diffs the
+                       (possibly partially applied)
+                       index back to exact.  [refresh]
+                       ([force_persist]) keeps the full
+                       sync so its persisted fingerprint
+                       stays exact. *)
+                    let try_incremental () =
+                      match
+                        Hashtbl.find_opt mgr.indexes name
+                      with
+                      | Some idx
+                        when idx.table = table
+                             && idx.columns = columns
+                             && idx.tokenizer = tokenizer
+                             && idx.synced_columns
+                                = table_columns
+                             && not mgr.force_persist
+                             && not
+                                  (synced_current idx db
+                                     stamp row_count) -> (
+                          match
+                            sync_index_incremental idx db
+                              table col_idxs row_count
+                          with
+                          | None -> None
+                          | Some (added, removed) ->
+                              let delta = added + removed in
+                              if delta > 0 then begin
+                                idx.source <- "sync";
+                                idx.pending_persist <-
+                                  idx.pending_persist
+                                  + delta;
+                                if
+                                  idx.n_docs < 1024
+                                  || idx.pending_persist
+                                     > 64
+                                  || not
+                                       (Sys.file_exists
+                                          (sidecar_path
+                                             mgr.db_path))
+                                then persist mgr
+                                else mgr.persisted <- false
+                              end
+                              else begin
+                                if
+                                  idx.source = "sync"
+                                  || idx.source = "build"
+                                then idx.source <- "cache";
+                                if
+                                  not
+                                    (Sys.file_exists
+                                       (sidecar_path
+                                          mgr.db_path))
+                                then persist mgr
+                              end;
+                              if
+                                mgr.drop_doc_rows
+                                && not idx.rows_lazy
+                              then begin
+                                idx.rows_lazy <- true;
+                                Array.iter
+                                  (function
+                                    | Some doc ->
+                                        doc.row <- []
+                                    | None -> ())
+                                  idx.docs_by_id
+                              end;
+                              note_synced idx db stamp
+                                row_count;
+                              idx.synced_columns <-
+                                table_columns;
+                              Some (Ok (idx, table_columns)))
+                      | _ -> None
+                    in
+                    match try_incremental () with
+                    | Some result -> result
+                    | None -> (
                     match Hashtbl.find_opt mgr.indexes name with
                     | Some idx
                       when idx.table = table
@@ -4426,6 +4969,8 @@ let ensure_index mgr db name =
                             Hashtbl.replace mgr.indexes name
                               idx;
                             note_synced idx db stamp row_count;
+                            idx.synced_columns <-
+                              table_columns;
                             mgr.persisted <- true;
                             Ok (idx, table_columns)
                         | None ->
@@ -4641,7 +5186,9 @@ let ensure_index mgr db name =
                                           true);
                                  note_synced idx db stamp
                                    count;
-                                 Ok (idx, table_columns))))))))
+                                 idx.synced_columns <-
+                                   table_columns;
+                                 Ok (idx, table_columns)))))))))
 (* ---- leaf evaluation ---- *)
 
 (* Phase 250: leaf evaluation over integer doc
