@@ -229,13 +229,32 @@ class H(http.server.BaseHTTPRequestHandler):
         elif self.path.startswith('/xpgem'):
             req=json.loads(raw or b'{}')
             open(%S,'w').write(json.dumps({'path':self.path,'req':req}))
+            gem_src={'startIndex':0,'endIndex':9,'uri':'https://example.test/gem-spec','title':'Gem Spec','license':'CC-BY','publicationDate':{'year':2024,'month':5,'day':6}}
+            gem_src2={'startIndex':10,'endIndex':14,'uri':'https://example.test/gem-two','title':'Gem Two'}
+            raw_text=raw.decode('utf-8','ignore')
             if 'streamGenerateContent' in self.path:
-                chunks=[{'modelVersion':'gem-model','candidates':[{'content':{'parts':[{'text':'gem think','thought':True},{'text':'gem hello'}]}}]},
-                 {'modelVersion':'gem-model','candidates':[{'content':{'parts':[{'functionCall':{'id':'call_g','name':'read','args':{'path':'g.txt'}}}]},'finishReason':'STOP'}],'usageMetadata':{'promptTokenCount':20,'candidatesTokenCount':6,'cachedContentTokenCount':4}}]
+                cand1={'content':{'parts':[{'text':'gem think','thought':True},{'text':'gem hello'}]}}
+                cand2={'content':{'parts':[{'functionCall':{'id':'call_g','name':'read','args':{'path':'g.txt'}}}]},'finishReason':'STOP'}
+                if 'cite-probe' in raw_text:
+                    cand1['citationMetadata']={'citationSources':[gem_src]}
+                    cand2['citationMetadata']={'citationSources':[gem_src,gem_src2]}
+                elif 'cite-empty' in raw_text:
+                    cand2['citationMetadata']={'citationSources':[]}
+                chunks=[{'modelVersion':'gem-model','candidates':[cand1]},
+                 {'modelVersion':'gem-model','candidates':[cand2],'usageMetadata':{'promptTokenCount':20,'candidatesTokenCount':6,'cachedContentTokenCount':4}}]
                 body=(''.join('data: '+json.dumps(c)+'\n\n' for c in chunks)).encode()
                 self.send_response(200); self.send_header('Content-Type','text/event-stream'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
             else:
-                body=json.dumps({'modelVersion':'gem-model','candidates':[{'content':{'parts':[{'text':'gem think','thought':True},{'text':'gem hello'},{'functionCall':{'id':'call_g','name':'read','args':{'path':'g.txt'}}}]},'finishReason':'STOP'}],'usageMetadata':{'promptTokenCount':20,'candidatesTokenCount':6,'cachedContentTokenCount':4}}).encode()
+                cand={'content':{'parts':[{'text':'gem think','thought':True},{'text':'gem hello'},{'functionCall':{'id':'call_g','name':'read','args':{'path':'g.txt'}}}]},'finishReason':'STOP'}
+                if 'cite-probe' in raw_text:
+                    cand['citationMetadata']={'citationSources':[gem_src,gem_src2]}
+                elif 'cite-empty' in raw_text:
+                    cand['citationMetadata']={'citationSources':[]}
+                elif 'cite-bare' in raw_text:
+                    cand['citationMetadata']={'citationSources':[{'uri':'https://example.test/bare'},{'startIndex':2,'endIndex':5},{},'junk',42]}
+                elif 'cite-nometa' in raw_text:
+                    cand['citationMetadata']={}
+                body=json.dumps({'modelVersion':'gem-model','candidates':[cand],'usageMetadata':{'promptTokenCount':20,'candidatesTokenCount':6,'cachedContentTokenCount':4}}).encode()
                 self.reply(200,body)
 
         elif self.path.startswith('/a2ccite'):
@@ -2127,6 +2146,197 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
        && contains reply
             "[Source: Spec Doc (https://example.test/spec)]"
        && contains reply "cite hello");
+    (* Gemini citationMetadata: candidate citationSources
+       parse verbatim into canonical annotations, ride
+       Chat/Responses annotations, read out as a visible
+       source line on Anthropic, restore as
+       citationMetadata on the Gemini emit (mixed with a
+       url_citation that stays visible), stay visible on
+       the tool-result wire, and tolerate empty / missing /
+       bare sources; stream chunks repeat the metadata
+       cumulatively and must not duplicate a source *)
+    let gem_citation =
+      {|{"startIndex":0,"endIndex":9,"uri":"https://example.test/gem-spec","title":"Gem Spec","license":"CC-BY","publicationDate":{"year":2024,"month":5,"day":6}}|}
+    in
+    let reply =
+      post_path "xpgem1" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":"cite-probe"}]}|}
+    in
+    check "xp gemini result citations -> chat annotations"
+      (contains reply
+         {|"annotations":[{"startIndex":0,"endIndex":9,"uri":"https://example.test/gem-spec","title":"Gem Spec","license":"CC-BY","publicationDate":{"year":2024,"month":5,"day":6}}|}
+       && contains reply
+            {|{"startIndex":10,"endIndex":14,"uri":"https://example.test/gem-two","title":"Gem Two"}|}
+       && contains reply "gem hello");
+    let reply =
+      post_path "xpgem1" "/v1/responses"
+        {|{"model":"m1","input":"cite-probe"}|}
+    in
+    check "xp gemini result citations -> responses annotations"
+      (contains reply
+         {|"annotations":[{"startIndex":0,"endIndex":9,"uri":"https://example.test/gem-spec"|}
+       && contains reply {|"license":"CC-BY"|}
+       && contains reply "gem hello");
+    let reply =
+      post_path "xpgem1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"messages":[{"role":"user","content":"cite-probe"}]}|}
+    in
+    check "xp gemini result citations -> anthropic visible"
+      (contains reply
+         "[Source: Gem Spec (https://example.test/gem-spec)]"
+       && contains reply
+            "[Source: Gem Two (https://example.test/gem-two)]"
+       && not (contains reply "citationMetadata")
+       && not (contains reply {|"annotations"|})
+       && not (contains reply {|"citations":|})
+       && contains reply "gem hello");
+    let reply =
+      post_path "xpgem1" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":"cite it"},{"role":"assistant","content":[{"type":"text","text":"see spec","annotations":[|}
+        ^ gem_citation ^ "," ^ annotation
+        ^ {|]}]},{"role":"user","content":"ok"}]}|})
+    in
+    check "xp gemini citations -> gemini citationMetadata"
+      (contains (xp_capture ())
+         {|"citationMetadata": {"citationSources": [{"startIndex": 0, "endIndex": 9, "uri": "https://example.test/gem-spec", "title": "Gem Spec", "license": "CC-BY", "publicationDate": {"year": 2024, "month": 5, "day": 6}}]}|}
+       && contains (xp_capture ())
+            "[Source: Spec Doc (https://example.test/spec)]"
+       && not (contains (xp_capture ()) "[Source: Gem Spec")
+       && not (contains (xp_capture ()) {|"annotations"|})
+       && contains reply "gem hello");
+    let reply =
+      post_path "xpgem1" "/v1/messages"
+        ({|{"model":"m1","max_tokens":64,"messages":[{"role":"user","content":"cite it"},{"role":"assistant","content":[{"type":"text","text":"see spec","citations":[|}
+        ^ gem_citation
+        ^ {|]}]},{"role":"user","content":"ok"}]}|})
+    in
+    check "xp anthropic-held gemini citation -> gemini metadata"
+      (contains (xp_capture ()) {|"citationMetadata": {|}
+       && contains (xp_capture ())
+            {|"uri": "https://example.test/gem-spec"|}
+       && not (contains (xp_capture ()) "[Source: Gem Spec")
+       && contains reply "gem hello");
+    let reply =
+      post_path "xpgem1" "/v1/responses"
+        ({|{"model":"m1","input":[{"role":"user","content":[{"type":"input_text","text":"cite it"}]},{"role":"assistant","content":[{"type":"output_text","text":"see spec","annotations":[|}
+        ^ gem_citation
+        ^ {|]}]},{"role":"user","content":[{"type":"input_text","text":"ok"}]}]}|})
+    in
+    check "xp responses-held gemini citation -> gemini metadata"
+      (contains (xp_capture ()) {|"citationMetadata": {|}
+       && contains (xp_capture ()) {|"license": "CC-BY"|}
+       && not (contains (xp_capture ()) "[Source: Gem Spec")
+       && contains reply "gem hello");
+    let reply =
+      post_path "xpgem1" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"plain answer"},{"role":"user","content":"ok"}]}|}
+    in
+    check "xp unannotated -> gemini no citationMetadata"
+      (not (contains (xp_capture ()) "citationMetadata")
+       && contains reply "gem hello"
+       && not (contains reply {|"annotations"|}));
+    let reply =
+      post_path "xpgem1" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":"search"},{"role":"assistant","content":null,"tool_calls":[{"id":"call_gcite","type":"function","function":{"name":"search","arguments":"{}"}}]},{"role":"tool","tool_call_id":"call_gcite","content":[{"type":"text","text":"found it","annotations":[|}
+        ^ gem_citation ^ {|]}]}]}|})
+    in
+    check "xp tool-result gemini citation -> gemini visible"
+      (contains (xp_capture ()) "found it"
+       && contains (xp_capture ())
+            "[Source: Gem Spec (https://example.test/gem-spec)]"
+       && not (contains (xp_capture ()) "citationMetadata")
+       && contains reply "gem hello");
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":"search"},{"role":"assistant","content":null,"tool_calls":[{"id":"call_gcite","type":"function","function":{"name":"search","arguments":"{}"}}]},{"role":"tool","tool_call_id":"call_gcite","content":[{"type":"text","text":"found it","annotations":[|}
+        ^ gem_citation ^ {|]}]}]}|})
+    in
+    check "xp tool-result gemini citation -> anthropic visible"
+      (contains (xp_capture ()) {|"type": "tool_result"|}
+       && contains (xp_capture ())
+            "[Source: Gem Spec (https://example.test/gem-spec)]"
+       && not (contains (xp_capture ()) "citationMetadata")
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpgem1" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":"cite-empty"}]}|}
+    in
+    check "xp gemini empty citationSources -> no annotations"
+      (contains reply "gem hello"
+       && not (contains reply {|"annotations"|}));
+    let reply =
+      post_path "xpgem1" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":"cite-nometa"}]}|}
+    in
+    check "xp gemini citationMetadata {} -> no annotations"
+      (contains reply "gem hello"
+       && not (contains reply {|"annotations"|}));
+    let reply =
+      post_path "xpgem1" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":"cite-bare"}]}|}
+    in
+    check "xp gemini bare citation sources -> chat annotations"
+      (contains reply
+         {|"annotations":[{"uri":"https://example.test/bare"},{"startIndex":2,"endIndex":5},{}]|}
+       && not (contains reply "junk")
+       && contains reply "gem hello");
+    let reply =
+      post_path "xpgem1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"messages":[{"role":"user","content":"cite-bare"}]}|}
+    in
+    check "xp gemini bare citation sources -> anthropic visible"
+      (contains reply "[Source: https://example.test/bare]"
+       && contains reply
+            {|[Source: {\"startIndex\":2,\"endIndex\":5}]|}
+       && contains reply "[Source: {}]"
+       && contains reply "gem hello");
+    let reply =
+      post_path "xpgem1" "/v1/chat/completions"
+        {|{"model":"m1","stream":true,"messages":[{"role":"user","content":"cite-probe"}]}|}
+    in
+    check "xp gemini stream citations -> chat delta annotations"
+      (count_occurrences reply "https://example.test/gem-spec"
+       = 1
+       && count_occurrences reply "https://example.test/gem-two"
+          = 1
+       && contains reply {|"annotations":[{"startIndex":0|}
+       && contains reply "gem hello"
+       && contains reply "[DONE]");
+    let reply =
+      post_path "xpgem1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"stream":true,"messages":[{"role":"user","content":"cite-probe"}]}|}
+    in
+    check "xp gemini stream citations -> anthropic visible once"
+      (count_occurrences reply
+         "[Source: Gem Spec (https://example.test/gem-spec)]"
+       = 1
+       && count_occurrences reply
+            "[Source: Gem Two (https://example.test/gem-two)]"
+          = 1
+       && not (contains reply "citationMetadata")
+       && contains reply "gem hello"
+       && contains reply "event: message_stop");
+    let reply =
+      post_path "xpgem1" "/v1/responses"
+        {|{"model":"m1","stream":true,"input":"cite-probe"}|}
+    in
+    check "xp gemini stream citations -> responses annotation"
+      (contains reply "response.output_text.annotation.added"
+       && count_occurrences reply
+            "https://example.test/gem-spec"
+          = 2
+       && count_occurrences reply "https://example.test/gem-two"
+          = 2
+       && contains reply "gem hello"
+       && contains reply "response.completed");
+    let reply =
+      post_path "xpgem1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"stream":true,"messages":[{"role":"user","content":"cite-empty"}]}|}
+    in
+    check "xp gemini stream empty citations -> anthropic plain"
+      (contains reply "gem hello"
+       && not (contains reply "[Source:")
+       && contains reply "event: message_stop");
     (* keys add trim/dedup/empty, list effective, remove sync *)
      let reply = cli "keys relay good add ' sk-a ' sk-a '' sk-b" in
      check "keys add dedup trim" (contains reply "key pool now 3");

@@ -7481,8 +7481,12 @@ type a2c_part =
      Chat and Responses re-emit them as annotations, the
      Anthropic emit restores native-shaped elements to the
      text block citations array and appends a visible
-     citation line for the rest, Gemini appends a visible
-     citation line instead of dropping them silently *)
+     citation line for the rest, Gemini restores
+     Gemini-shaped elements (citationMetadata
+     citationSources: startIndex / endIndex / uri / title /
+     license / publicationDate, no type) to the contents
+     item citationMetadata and appends a visible citation
+     line for the rest instead of dropping them silently *)
   | A2c_text of string * Json.t option * Json.t list
   (* refusal: assistant refusal text, cache_control.
      Chat and Responses spell it {type:refusal,
@@ -7609,6 +7613,47 @@ let a2c_annotations_of item =
 let a2c_partition_citations annotations =
   List.partition a2c_is_anthropic_citation annotations
 
+(* Gemini native citation shape: one citationMetadata
+   citationSources element (startIndex / endIndex / uri /
+   title / license / publicationDate). It carries no type
+   and none of the Chat/Responses/Anthropic annotation
+   fields (url / file_id / cited_text), which is what
+   tells it apart in the canonical annotations list; the
+   object itself rides verbatim, no field dropped *)
+let a2c_is_gemini_citation annotation =
+  match annotation with
+  | Json.Object _ ->
+      get "type" annotation = None
+      && get "url" annotation = None
+      && get "file_id" annotation = None
+      && get "cited_text" annotation = None
+      && List.exists
+           (fun name -> get name annotation <> None)
+           [ "startIndex"; "endIndex"; "uri"; "title";
+             "license"; "publicationDate" ]
+  | _ -> false
+
+(* split canonical annotations into Gemini-native
+   citation sources and the rest, order kept in both *)
+let a2c_partition_gemini_citations annotations =
+  List.partition a2c_is_gemini_citation annotations
+
+(* citationMetadata.citationSources on a Gemini candidate,
+   verbatim (every field kept, order kept); absent
+   metadata, absent/non-array citationSources, or an empty
+   array means none, and non-object elements are skipped
+   rather than crashing the parse *)
+let a2c_gemini_citations_of candidate =
+  match get "citationMetadata" candidate with
+  | Some metadata -> (
+      match get "citationSources" metadata with
+      | Some (Json.Array sources) ->
+          List.filter
+            (function Json.Object _ -> true | _ -> false)
+            sources
+      | _ -> [])
+  | None -> []
+
 (* every annotation/citation on a content-part array,
    verbatim, in part order (result parse) *)
 let a2c_annotations_of_parts = function
@@ -7621,8 +7666,12 @@ let a2c_annotations_of_parts = function
    rides as its compact JSON rather than vanishing.
    Anthropic native citations read out through
    document_title (char/page/content-block locations) or
-   title+url (web search results); a bare cited_text
-   rides as a short excerpt instead of the whole JSON. *)
+   title+url (web search results), Gemini citation
+   sources through title+uri; a bare cited_text rides as
+   a short excerpt instead of the whole JSON, and a
+   source with no title/uri at all (indices, license, or
+   publicationDate only) rides as its compact JSON so
+   those fields are not lost either. *)
 let a2c_annotation_citation annotation =
   let nonempty = function
     | Some text when text <> "" -> Some text
@@ -7637,7 +7686,11 @@ let a2c_annotation_citation annotation =
     first_field
       [ "title"; "filename"; "name"; "document_title" ]
   in
-  let url = nonempty (get_string "url" annotation) in
+  let url =
+    match nonempty (get_string "url" annotation) with
+    | Some _ as value -> value
+    | None -> nonempty (get_string "uri" annotation)
+  in
   let file_id = nonempty (get_string "file_id" annotation) in
   match (title, url, file_id) with
   | Some title, Some url, _ ->
@@ -9498,8 +9551,9 @@ type xp_request = {
 type xp_result = {
   xp_r_model : string;
   xp_r_text : string;
-  (* citation objects verbatim: Anthropic native citations
-     and/or Chat/Responses annotations on the result text *)
+  (* citation objects verbatim: Anthropic native citations,
+     Chat/Responses annotations, and/or Gemini
+     citationMetadata citationSources on the result text *)
   xp_r_annotations : Json.t list;
   xp_r_reasoning : string option;
   xp_r_tool_calls : a2c_tool_call list;
@@ -10579,13 +10633,20 @@ let xp_emit_gemini req =
         (fun call -> Hashtbl.replace call_names call.a2c_id call.a2c_name)
         message.a2c_tool_calls)
     req.xp_messages;
+  (* contents items carry their Gemini citation sources
+     alongside the parts, restored as citationMetadata on
+     the item; an item with citations but no parts still
+     emits so the sources are not dropped *)
   let contents = ref [] in
-  let add role parts =
-    if parts <> [] then
+  let add role parts citations =
+    if parts <> [] || citations <> [] then
       match !contents with
-      | (prev_role, prev_parts) :: rest when prev_role = role ->
-          contents := (role, prev_parts @ parts) :: rest
-      | _ -> contents := (role, parts) :: !contents
+      | (prev_role, prev_parts, prev_citations) :: rest
+        when prev_role = role ->
+          contents :=
+            (role, prev_parts @ parts, prev_citations @ citations)
+            :: rest
+      | _ -> contents := (role, parts, citations) :: !contents
   in
   let system_text = ref [] in
   (match req.xp_instructions with
@@ -10636,11 +10697,25 @@ let xp_emit_gemini req =
               | A2c_text _ | A2c_refusal _ -> None)
             message.a2c_parts
         in
-        add "user" (parts @ images)
+        (* tool-result citations stay visible inside the
+           functionResponse output text (a2c_content_text);
+           citationMetadata is a model-candidate field *)
+        add "user" (parts @ images) []
       end
       else begin
         let role =
           if message.a2c_role = "assistant" then "model" else "user"
+        in
+        (* Gemini-shaped annotations restore natively as
+           citationMetadata on the contents item, the rest
+           degrade to visible citation lines in the text *)
+        let citations =
+          List.concat_map
+            (function
+              | A2c_text (_, _, annotations) ->
+                  fst (a2c_partition_gemini_citations annotations)
+              | _ -> [])
+            message.a2c_parts
         in
         let parts =
           List.filter_map
@@ -10651,8 +10726,11 @@ let xp_emit_gemini req =
                     Some
                       (Json.Object [ ("text", Json.String text) ])
               | A2c_text (text, _, annotations) ->
+                  let _, other =
+                    a2c_partition_gemini_citations annotations
+                  in
                   let text =
-                    a2c_text_with_citations text annotations
+                    a2c_text_with_citations text other
                   in
                   if text = "" then None
                   else
@@ -10679,17 +10757,25 @@ let xp_emit_gemini req =
                           ("id", Json.String call.a2c_id) ] ) ])
               message.a2c_tool_calls
         in
-        add role parts
+        add role parts citations
       end)
     req.xp_messages;
   let fields =
     [ ( "contents",
         Json.Array
           (List.rev_map
-             (fun (role, parts) ->
+             (fun (role, parts, citations) ->
                Json.Object
-                 [ ("role", Json.String role);
-                   ("parts", Json.Array parts) ])
+                 ([ ("role", Json.String role);
+                    ("parts", Json.Array parts) ]
+                 @
+                 match citations with
+                 | [] -> []
+                 | _ ->
+                     [ ( "citationMetadata",
+                         Json.Object
+                           [ ( "citationSources",
+                               Json.Array citations ) ] ) ]))
              !contents) ) ]
   in
   let fields =
@@ -11091,7 +11177,7 @@ let xp_result_of_gemini record fallback _tool_names =
       xp_number_field [ "cachedContentTokenCount" ] usage;
     xp_r_cache_write = None;
     xp_r_finish = get_string "finishReason" candidate;
-    xp_r_annotations = [] }
+    xp_r_annotations = a2c_gemini_citations_of candidate }
 
 let xp_parse_result target raw fallback tool_names =
   match Json.parse raw with
@@ -11533,6 +11619,14 @@ let xp_events_of_chunk target record tool_names next_tool =
                    parts
              | _ -> ())
          | None -> ());
+        (* candidate citationMetadata rides as annotations,
+           after the chunk text; Gemini repeats it
+           cumulatively across chunks, so xp_stream_dispatch
+           drops sources already emitted *)
+        (match a2c_gemini_citations_of candidate with
+         | [] -> ()
+         | citations ->
+             events := Xp_annotations citations :: !events);
         let usage =
           Option.value (get "usageMetadata" record)
             ~default:Json.Null
@@ -12010,6 +12104,35 @@ let xp_stream_dispatch state data =
             state.xp_tool_names next_tool
         in
         state.xp_next_tool <- !next_tool;
+        (* Gemini stream chunks repeat citationMetadata
+           cumulatively; a Gemini citation source already
+           emitted (or repeated inside one chunk) must not
+           ride again as a second annotation / visible
+           line. Other annotation shapes are incremental
+           deltas and pass through untouched. *)
+        let events =
+          List.filter_map
+            (function
+              | Xp_annotations annotations ->
+                  let seen = ref state.xp_annotations_acc in
+                  let fresh =
+                    List.filter
+                      (fun annotation ->
+                        if
+                          a2c_is_gemini_citation annotation
+                          && List.mem annotation !seen
+                        then false
+                        else begin
+                          seen := annotation :: !seen;
+                          true
+                        end)
+                      annotations
+                  in
+                  if fresh = [] then None
+                  else Some (Xp_annotations fresh)
+              | event -> Some event)
+            events
+        in
         String.concat ""
           (List.map (xp_emit_event state) events)
     | _ -> ""
