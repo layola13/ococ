@@ -27,9 +27,10 @@ All through the single `swarm` tool, `action` field:
 - `pool.kill {name}` — SIGTERM the worker process group,
   SIGKILL after a 2s grace; state `killed`.
 - `pool.retire {name, removeWorktree?}` — kill if running,
-  mark `retired`, free the pool slot. **Retired names are
-  never reusable** (stale board signals must not address a
-  new worker). Worktree is kept unless `removeWorktree`.
+  mark `retired`, free the pool slot. Retired names can be
+  reused (a fresh worker gets an incremented identity, so
+  stale board signals never address it). Worktree is kept
+  until land unless `removeWorktree`.
 - `pool.list {scope?}` — workers (name/role/model/modelRule/
   state/pid/worktree/branch/task/outputTail/exitCode/
   allocations/coordinatorSessionID), retired names, config,
@@ -220,6 +221,34 @@ overrides). Writes are atomic (tmp + rename) under a
 mutex + `lockf`, so server and panel cannot lose each
 other's updates; unknown JSON fields round-trip; a corrupt
 state file is an explicit error, never overwritten.
+
+## Panel, sidebar, gates, i18n (0.1.205)
+
+- `/swarm` opens immediately even while a model turn is
+  streaming (first frame measured ~22ms in pty; Esc closes
+  the panel only, never the turn). Running workers show an
+  animated indicator in the composer footer and panel rows.
+- The right sidebar hosts a Swarm section (accordion fold,
+  up/down reorder persisted in `sidebar.json`, click header
+  opens the panel); cxu-relay and cxu-lang sections share
+  the same plugin sidebar area.
+- Worker detail renders like the main waterfall (status,
+  sections, gates) and can open the live child session.
+- Optional workflow gates (default off): requirement
+  review, independent functional test, human acceptance.
+  A failed functional test feeds precise evidence back for
+  fix and retest by the same reviewer, clears the old
+  approve, distinguishes test faults from product faults,
+  and caps the loop before changing reviewer or plan.
+- Pool-full starts queue FIFO instead of failing; land
+  works for retired workers by branch/commit, tolerates
+  untracked files (`ignoreUntracked`/stash), auto-retires
+  and cleans up after a verified land, and `land all:true`
+  prechecks the whole batch. Interrupted workers retry in
+  the same worktree. `board.list` accepts `sinceSeq` to
+  deduplicate notifications.
+- Panel strings follow the global plugin i18n abstraction
+  (zh/en, following the cxu global language).
 
 ## Build / package / install
 
