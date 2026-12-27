@@ -93,6 +93,11 @@ let route_of_package package =
          rewrite), same as xai/responses. *)
       "@opencode/ai/providers/xai";
       "@opencode/ai/providers/xai/responses";
+      (* providers/zai-coding-plan.ts and
+         providers/vercel-ai-gateway.ts: the /responses shape is
+         OpenResponses. *)
+      "@opencode/ai/providers/zai-coding-plan/responses";
+      "@opencode/ai/providers/vercel-ai-gateway/responses";
       "aisdk:@ai-sdk/openai";
       "@ai-sdk/openai";
     ]
@@ -784,6 +789,14 @@ let resolve config (request : Session_runner.request) =
                                 = "@opencode/ai/providers/openai/responses"
                                 || model.provider_id = "openai"
                               then Some Provider_responses.default_base_url
+                              else if
+                                package
+                                = "@opencode/ai/providers/zai-coding-plan/responses"
+                              then Some "https://api.z.ai/api/v1"
+                              else if
+                                package
+                                = "@opencode/ai/providers/vercel-ai-gateway/responses"
+                              then Some "https://ai-gateway.vercel.sh/v1"
                               else None);
                            ]
                        in

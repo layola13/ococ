@@ -259,6 +259,49 @@ let () =
   check "minimax chat package"
     (RP.route_of_package "@opencode/ai/providers/minimax/chat"
      = Some RP.Openai_chat);
+  (* providers/zai.ts / providers/zai-coding-plan.ts: bare package
+     defaults to ZAIChat, like the /chat shape; /responses is
+     OpenResponses. *)
+  check "zai bare package"
+    (RP.route_of_package "@opencode/ai/providers/zai"
+     = Some RP.Openai_chat);
+  check "zai chat package"
+    (RP.route_of_package "@opencode/ai/providers/zai/chat"
+     = Some RP.Openai_chat);
+  check "zai-coding-plan bare package"
+    (RP.route_of_package "@opencode/ai/providers/zai-coding-plan"
+     = Some RP.Openai_chat);
+  check "zai-coding-plan chat package"
+    (RP.route_of_package "@opencode/ai/providers/zai-coding-plan/chat"
+     = Some RP.Openai_chat);
+  check "zai-coding-plan responses package"
+    (RR.route_of_package "@opencode/ai/providers/zai-coding-plan/responses"
+     = Some RR.Openai_responses);
+  (* providers/vercel-ai-gateway.ts: bare package defaults to
+     AnthropicMessages (chat second); /chat and /responses shapes
+     route to Chat and OpenResponses. *)
+  check "vercel-ai-gateway bare package"
+    (RP.route_of_package "@opencode/ai/providers/vercel-ai-gateway"
+     = Some RP.Anthropic_messages);
+  check "vercel-ai-gateway chat package"
+    (RP.route_of_package "@opencode/ai/providers/vercel-ai-gateway/chat"
+     = Some RP.Openai_chat);
+  check "vercel-ai-gateway responses package"
+    (RR.route_of_package "@opencode/ai/providers/vercel-ai-gateway/responses"
+     = Some RR.Openai_responses);
+  (* Declared provider bases (zai.ts / zai-coding-plan.ts /
+     vercel-ai-gateway.ts) apply when settings carry no baseURL. *)
+  check "zai default base"
+    (RP.default_base_url RP.Openai_chat "@opencode/ai/providers/zai" "zai"
+     = Some "https://api.z.ai/api/paas/v4");
+  check "zai-coding-plan default base"
+    (RP.default_base_url RP.Openai_chat
+       "@opencode/ai/providers/zai-coding-plan" "zai-coding-plan"
+     = Some "https://api.z.ai/api/coding/paas/v4");
+  check "vercel-ai-gateway default base"
+    (RP.default_base_url RP.Anthropic_messages
+       "@opencode/ai/providers/vercel-ai-gateway" "vercel-ai-gateway"
+     = Some "https://ai-gateway.vercel.sh/v1");
   check "google interactions package"
     (RR.route_of_package "@opencode/ai/providers/google/interactions"
      = Some RR.Google_interactions);

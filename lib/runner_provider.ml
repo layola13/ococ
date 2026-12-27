@@ -3096,6 +3096,15 @@ let route_of_package package =
       "@opencode/ai/providers/minimax/chat";
       "@opencode/ai/providers/moonshot";
       "@opencode/ai/providers/moonshot/chat";
+      (* providers/zai.ts and providers/zai-coding-plan.ts: the bare
+         package's first language API is ZAIChat, same as the /chat
+         shape. providers/vercel-ai-gateway.ts: chat is the /chat
+         shape (bare defaults to Messages, below). *)
+      "@opencode/ai/providers/zai";
+      "@opencode/ai/providers/zai/chat";
+      "@opencode/ai/providers/zai-coding-plan";
+      "@opencode/ai/providers/zai-coding-plan/chat";
+      "@opencode/ai/providers/vercel-ai-gateway/chat";
       "aisdk:@ai-sdk/openai-compatible";
       "@ai-sdk/openai-compatible";
     ]
@@ -3123,6 +3132,10 @@ let route_of_package package =
     (* providers/minimax.ts: the bare package's first language API
        is AnthropicMessages, same as minimax/messages (chat second). *)
     || package = "@opencode/ai/providers/minimax"
+    (* providers/vercel-ai-gateway.ts: the bare package's first
+       language API is AnthropicMessages, same as
+       vercel-ai-gateway/messages (chat second). *)
+    || package = "@opencode/ai/providers/vercel-ai-gateway"
     || ends_with "/messages" package
        && starts_with "@opencode/ai/providers/" package
        && not (contains "google-vertex" package)
@@ -3224,7 +3237,17 @@ let join_url ?provider_id route base_url =
 let default_base_url route package provider_id =
   match route with
   | Claude_agent -> Some ""
-  | Anthropic_messages -> Some Provider_anthropic.default_base_url
+  | Anthropic_messages ->
+      (* providers/vercel-ai-gateway.ts / zai-coding-plan.ts declare
+         their own Messages base; other /messages packages keep the
+         Anthropic default unless settings carry a baseURL. *)
+      if
+        package = "@opencode/ai/providers/vercel-ai-gateway"
+        || package = "@opencode/ai/providers/vercel-ai-gateway/messages"
+      then Some "https://ai-gateway.vercel.sh/v1"
+      else if package = "@opencode/ai/providers/zai-coding-plan/messages"
+      then Some "https://api.z.ai/api/anthropic/v1"
+      else Some Provider_anthropic.default_base_url
   | Mistral_chat -> Some Provider_mistral.default_base_url
   | Cohere_chat -> Some Provider_cohere.default_base_url
   | Alibaba_chat | Alibaba_messages -> None
@@ -3239,6 +3262,16 @@ let default_base_url route package provider_id =
       then Some Provider_openai.default_base_url
       else if package = "@opencode/ai/providers/groq" || provider_id = "groq"
       then Some "https://api.groq.com/openai/v1"
+      else if
+        package = "@opencode/ai/providers/zai"
+        || package = "@opencode/ai/providers/zai/chat"
+      then Some "https://api.z.ai/api/paas/v4"
+      else if
+        package = "@opencode/ai/providers/zai-coding-plan"
+        || package = "@opencode/ai/providers/zai-coding-plan/chat"
+      then Some "https://api.z.ai/api/coding/paas/v4"
+      else if package = "@opencode/ai/providers/vercel-ai-gateway/chat"
+      then Some "https://ai-gateway.vercel.sh/v1"
       else if provider_id = "opencode" then Some "https://opencode.ai/zen/v1"
       else None
 
