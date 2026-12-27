@@ -254716,5 +254716,789 @@ finish") reqh with
         "Ok[1] Tool_call c625 f {} native=google={\"thoughtSignature\":\"cs625\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r625 native=google={\"thoughtSignature\":\"rs625\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs625\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D626 Ai_core thirty-ninth deep boundary
+     remainder (self-select): rotation D623 Ai_core
+     thirty-eighth/D624 Provider_openai thirty-seventh/
+     D625 Provider_gemini thirty-eighth, next Ai_core
+     thirty-ninth; explore measured Ai_core 3060
+     lines with thirty-eight prior faces still has a
+     full remainder (167/256 values differ from D623
+     after rotation numeric normalization, generic-
+     numeric 149/256), so no fallback. Pins flipped
+     spellings/shapes vs D623 with 626/1252 values
+     (gen626 flips 190/190 gen572 pairs forward a->b,
+     opposite D623 direction; pair142 reverse per
+     D623 state, see gen626.py): token/visible
+     arithmetic edges, tool-result/is-value shapes,
+     sanitize surrogate/overlong, Allow combos,
+     repair, parse-partial and allow cross gates,
+     merge, cost-matches ops, override/factor,
+     estimate, facts/trim/encode/valid-url/query/
+     endpoint, normalize, fold, secret/auth headers,
+     media kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A626 = Ai_core in
+   let module M626 = Ai_core.Media in
+   let module C626 = Ai_core.Cache_policy in
+   let js626 = Json.to_string in
+   let parse626 s626 =
+     match Json.parse s626 with Ok j626 -> j626 | Error _ -> failwith s626
+   in
+   let b626 = string_of_bool in
+   let mjs626 =
+     let rec go626 = function
+       | Message.Null -> "null"
+       | Message.Bool x626 -> string_of_bool x626
+       | Message.Int i626 -> string_of_int i626
+       | Message.Float f626 -> string_of_float f626
+       | Message.String s626 -> "\"" ^ s626 ^ "\""
+       | Message.Array xs626 ->
+           "[" ^ String.concat "," (List.map go626 xs626) ^ "]"
+       | Message.Object fs626 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k626, v626) -> "\"" ^ k626 ^ "\":" ^ go626 v626) fs626)
+           ^ "}"
+     in
+     go626
+   in
+   let fo626 = function None -> "None" | Some f626 -> string_of_float f626 in
+   let hex626 s626 =
+     String.concat ""
+       (List.init (String.length s626)
+          (fun i626 -> Printf.sprintf "%02x" (Char.code s626.[i626])))
+   in
+   let collected626 = ref [] in
+   let p626 _label626 v626 = collected626 := v626 :: !collected626 in
+  (
+  (* token *)
+  p626 "sub zero neg" (fo626 (A626.subtract_tokens (Some 0.) (Some (-626.))));
+  p626 "sub inf neginf" (fo626 (A626.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p626 "sub nan" (fo626 (A626.subtract_tokens (Some nan) (Some nan)));
+  p626 "sub tiny" (fo626 (A626.subtract_tokens (Some 1252.) (Some 626.5)));
+  p626 "sum frac pair" (fo626 (A626.sum_tokens [Some 626.5; Some (-626.5); None]));
+  p626 "sum big" (fo626 (A626.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p626 "sum two none" (fo626 (A626.sum_tokens [None; None]));
+  p626 "sum cancel" (fo626 (A626.sum_tokens [Some 1.626; Some (-0.626); Some 1252.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p626 "visible neg o" (string_of_float (A626.visible_output_tokens (usage (Some 1252.) (Some 1252.))));
+  p626 "visible r half" (string_of_float (A626.visible_output_tokens (usage (Some (-626.)) (Some 0.))));
+  p626 "visible neg pos r" (string_of_float (A626.visible_output_tokens (usage None None)));
+  p626 "visible none r" (string_of_float (A626.visible_output_tokens (usage (Some 626.) (Some (-1252.)))));
+  (* tool result *)
+  p626 "trv text type" (js626 (A626.tool_result_value ~result_type:"error" (Json.String "e626")));
+  p626 "trv default type" (js626 (A626.tool_result_value (Json.Array [Json.Number "626"])));
+  p626 "trv empty type" (js626 (A626.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p626 "trv caps error" (js626 (A626.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p626 ("is_trv2 "^s) (b626 (A626.is_tool_result_value (parse626 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"626"}|};
+     {|{"type":"content","value":626}|}; {|{"type":"content","value":[{"type":"file","uri":"u626"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|626|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p626 ("san2 "^l) (hex626 (A626.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny626");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p626 "sanjson str top" (js626 (A626.sanitize_json (Json.String "a626\xed\xb0\x80")));
+  p626 "sanjson key surrogate" (js626 (A626.sanitize_json (Json.Object [("k626\xed\xa0\x80",Json.String "v626")])));
+  p626 "sanjson nested arr" (js626 (A626.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b626",Json.Array [Json.Object [("c626",Json.String "\xed\xb0\x80626")]])]])])));
+  (* allow *)
+  p626 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A626.Allow.atom lor A626.Allow.collection) (A626.Allow.all land A626.Allow.special) (A626.Allow.bool land A626.Allow.str) (lnot 626) (A626.Allow.infinity land A626.Allow.neg_infinity) (A626.Allow.arr lor A626.Allow.obj) (A626.Allow.num land A626.Allow.bool) (A626.Allow.str lor A626.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p626 ("repair2 "^String.escaped s) (String.escaped (A626.repair_json s)))
+    [{|{"i":626,}|}; "{'j':1252}"; {|"\udc00\ud800"|}; {|"\u626"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js626 (match allow with None -> A626.parse_partial s | Some a -> A626.parse_partial ~allow:a s)
+    with A626.Partial_json m -> "Partial:"^m | A626.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p626 ("pp2 "^String.escaped s) (pp s))
+    ["0x626"; "[626,1252)"; {|{"a":626)}|}; "\"x626\"z"; "[626:1252]"; "null626"; "true626"; "false626";
+     "[.626]"; "+626"; "626e+"; ".626"; "\"t626"; "[626,1252;]"; {|{'a':626}|};
+     "[626e999]"; "\t[626]\r"];
+  p626 "pp allow num str2" (pp ~allow:A626.Allow.num "true");
+  p626 "pp allow str num2" (pp ~allow:A626.Allow.str "null");
+  p626 "pp allow arr obj2" (pp ~allow:A626.Allow.arr "{\"a\":626}");
+  p626 "pp allow obj arr2" (pp ~allow:A626.Allow.obj "\"s626\"");
+  p626 "pp allow inf neg2" (pp ~allow:A626.Allow.infinity "-Infinity");
+  p626 "pp allow neginf pos2" (pp ~allow:A626.Allow.neg_infinity "Infinity");
+  p626 "pp allow zero arr2" (pp ~allow:0 "true");
+  p626 "pp allow atom arr2" (pp ~allow:A626.Allow.atom "{\"a\":626}");
+  (* merge *)
+  p626 "merge patch scalar over obj" (js626 (A626.merge_json (parse626 {|{"a":626}|}) (parse626 {|{"a":{"b":1252}}|})));
+  p626 "merge arr over arr" (js626 (A626.merge_json (parse626 {|{"a":[626]}|}) (parse626 {|{"a":626}|})));
+  p626 "merge empty obj patch" (js626 (A626.merge_json (parse626 {|{"a":626}|}) (parse626 {|{}|})));
+  p626 "merge null base" (js626 (A626.merge_json Json.Null (parse626 {|{"a":626}|})));
+  p626 "merge deep keep sibling" (js626 (A626.merge_json (parse626 {|{"a":{"b":626,"c":1252}}|}) (parse626 {|{"a":{"c":1878}}|})));
+  p626 "merge when in patch only" (js626 (A626.merge_json (parse626 {|{"when":{"x":626},"a":626}|}) (parse626 {|{"a":1252}|})));
+  p626 "merge num base obj patch" (js626 (A626.merge_json (Json.String "s626") (parse626 {|{"a":626}|})));
+  (* cost_matches *)
+  let cm w facts = match A626.cost_matches (parse626 w) facts with None -> "None" | Some v -> b626 v in
+  p626 "cm any empty2" (cm {|{"any":[]}|} []);
+  p626 "cm all both true" (cm {|{"all":[{"x":{"equals":626}},{"y":{"equals":1252}}]}|} [("x",A626.Fact_number 626.);("y",A626.Fact_number 626.)]);
+  p626 "cm any missing fact" (cm {|{"any":[{"x":{"equals":626}},{"y":{"equals":1252}}]}|} [("y",A626.Fact_number 1252.)]);
+  p626 "cm not missing" (cm {|{"not":{"x":{"equals":626}}}|} [("x",A626.Fact_number 626.)]);
+  p626 "cm not scalar" (cm {|{"not":"x626"}|} []);
+  p626 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A626.Fact_number 626.)]);
+  p626 "cm equals num vs str" (cm {|{"x":{"equals":626}}|} [("x",A626.Fact_string "626")]);
+  p626 "cm in nums" (cm {|{"x":{"in":[626,1252]}}|} [("x",A626.Fact_number 1252.)]);
+  p626 "cm lt str bound" (cm {|{"x":{"lt":626}}|} [("x",A626.Fact_number 626.)]);
+  p626 "cm gte eq bound" (cm {|{"x":{"gte":1252}}|} [("x",A626.Fact_number 626.)]);
+  p626 "cm lte over" (cm {|{"x":{"lte":1252}}|} [("x",A626.Fact_number 1252.)]);
+  p626 "cm unknown key cond" (cm {|{"x":{"neq":626}}|} [("x",A626.Fact_number 1252.)]);
+  (* override/factor *)
+  p626 "override overrides null" (js626 (A626.cost_override (parse626 {|{"price":626,"overrides":null}|}) []));
+  p626 "override string item" (js626 (A626.cost_override (parse626 {|{"price":626,"overrides":["x626"]}|}) []));
+  p626 "override no when match" (js626 (A626.cost_override (parse626 {|{"price":626,"overrides":[{"when":{"x":{"equals":1}},"price":1252},{"price":1878}]}|}) []));
+  p626 "override when missing fact" (js626 (A626.cost_override (parse626 {|{"price":626,"overrides":[{"when":{"x":{"equals":626}},"price":1252},{"price":1878}]}|}) []));
+  let cf f path = string_of_float (A626.cost_factor_at (parse626 f) path) in
+  p626 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p626 "cf deep num" (cf {|{"a":{"b":1252}}|} ["a";"b"]);
+  p626 "cf scalar mid path" (cf {|{"a":626}|} ["a";"b"]);
+  p626 "cf numeric string" (cf {|{"a":"x626"}|} ["a"]);
+  p626 "cf empty path obj" (cf {|626|} []);
+  p626 "cf arr leaf" (cf {|{"a":[626,1252]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A626.estimate_cost (parse626 cost) u facts) in
+  let u = A626.empty_cost_usage in
+  p626 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1252.; cache_read_input_tokens=Some 1252.} []);
+  p626 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p626 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 626.; reasoning_tokens=Some 1252.} []);
+  p626 "est websearch zero" (est {|{"webSearch":{"price":626}}|} {u with web_searches=Some 2.} []);
+  p626 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":626}]}|}
+    {u with input_tokens=Some 626.} [("x",A626.Fact_number 1.)]);
+  p626 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":626}}}|} {u with media=[("audio","input",[("seconds",1252.)])]} []);
+  p626 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 626000.; input_tokens=Some 1252.} []);
+  p626 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A626.Fact_string s->s|A626.Fact_number n->string_of_float n|A626.Fact_bool x->b626 x))
+    (A626.cost_facts ~usage:usg ~body:(parse626 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p626 "facts tier string" (facts {|{"service_tier":"flex626","speed":"fast626"}|} Turn.empty_usage None);
+  p626 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p626 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1252.; cacheReadInputTokens=Some 1252.} None);
+  p626 "trim no slash" (String.escaped (A626.trim_base_url "http://h626/api/"));
+  p626 "trim empty" (String.escaped (A626.trim_base_url "/"));
+  p626 "encode reserved" (A626.encode_uri_component "a+b=c&d");
+  p626 "encode tilde bang" (A626.encode_uri_component "!626*()");
+  p626 "encode space pct" (A626.encode_uri_component "x@y:z626");
+  List.iter (fun s -> p626 ("valid2 "^s) (b626 (A626.valid_url s)))
+    ["http://h626:80/x"; "wss://h/x626"; "https://h/%2"; "http://h626-";
+     "https://h/p#626"; "http://[::1]"; "http://h:0"; "http://.h626"];
+  p626 "query append second" (A626.apply_query "http://h/p#frag" [("z",["626"])]);
+  p626 "query empty val" (A626.apply_query "http://h/p?b=0" [("b",[""])]);
+  p626 "query dup keys list" (A626.apply_query "http://h/p?a=0" [("a",["626";"1252"])]);
+  p626 "query multi vals2" (A626.apply_query "http://h/p" [("a",[]);("b",["626"])]);
+  p626 "render slash path" (match A626.endpoint_render ~base_url:"http://h/api/" ~path:"v626" () with Ok s->s|Error e->e);
+  p626 "render query list" (match A626.endpoint_render ~base_url:"http://h/" ~path:"/v626" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p626 "render no base path" (match A626.endpoint_render ~base_url:"" ~path:"/v626" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A626.history_message = { role; content } in
+  let call id name ns pe = A626.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A626.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A626.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A626.History_text t -> "text:"^t | A626.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A626.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js626 r.result | A626.History_file j -> "file:"^js626 j) m.content)^"]") msgs) in
+  let txt v = parse626 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p626 "norm call result same msg" (show (A626.normalize_tool_history [msg "assistant" [A626.History_text "first626"]; msg "assistant" [call "c626" "f626" None false];
+    msg "tool" [res "c626" "f626" None false (txt "ok626")]]));
+  p626 "norm pe call only" (show (A626.normalize_tool_history [msg "assistant" [call "626" "h626" (Some "ns626") true]; msg "tool" [res "626" "h626" (Some "ns626") true (txt "ok626")]]));
+  p626 "norm dup result" (show (A626.normalize_tool_history [msg "assistant" [call "626" "f" None false; call "1252" "g" None true];
+    msg "tool" [res "626" "f" None false (txt "a626"); res "1252" "g" None true (txt "dup626")]]));
+  p626 "norm system only" (show (A626.normalize_tool_history [msg "system" [A626.History_text "dev626"]]));
+  p626 "norm file part" (show (A626.normalize_tool_history [msg "user" [A626.History_file (parse626 {|{"uri":"u626.png","mime":"image/png"}|})]]));
+  p626 "norm ns mismatch" (show (A626.normalize_tool_history [msg "assistant" [call "626" "f" (Some "a626") false];
+    msg "tool" [res "626" "f" None false (txt "x626")]]));
+  p626 "norm assistant mid" (show (A626.normalize_tool_history [msg "assistant" [A626.History_text "mid626"]; msg "tool" [res "626" "f" None false (txt "x626")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A626.Fold_text t -> "T:"^t.text | A626.Fold_reasoning r -> "R:"^r.text
+    | A626.Fold_tool_call c -> "C:"^c.id^":"^c.name | A626.Fold_tool_result r -> "Res:"^r.id
+    | A626.Fold_compaction c -> "Comp:"^c.provider) (A626.fold_content st)) in
+  let fold evs = let st = A626.fold_empty () in List.iter (fun e -> ignore (A626.fold_reduce st e)) evs; st in
+  p626 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="626";text="a626";native=None};
+    Turn.Reasoning_delta{id="1252";text="r626";native=None}; Turn.Text_delta{id="626";text="b626";native=None}]));
+  p626 "fold complete stop" (match A626.fold_complete (fold [Turn.Text_delta{id="1";text="yo626";native=None};
+    Turn.Text_delta{id="1";text="more626";native=None}]) with Some _ -> "some" | None -> "none");
+  p626 "fold partial reasoning" (match A626.partial_of_fold (fold [Turn.Reasoning_delta{id="626";text="part626";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p626 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t626a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t626b";name="g626";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A626.fold_tool_call) -> c.id) (A626.fold_tool_calls st)));
+  p626 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p626 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b626";native=None}]));
+  p626 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au626 = A626.Auth in
+  p626 "secret placeholder2" (b626 (A626.Secret.is_placeholder (A626.Secret.make "placeholder626")) ^ b626 (A626.Secret.is_placeholder (A626.Secret.make ""))
+    ^ A626.Secret.to_string (A626.Secret.make "sk-626") ^ js626 (A626.Secret.to_json (A626.Secret.make "sk-626")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au626.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p626 "auth get header exact" (match Au626.get_header [("X-A","626");("x-a","1252")] "x-a" with Some v -> v | None -> "none");
+  p626 "auth set replace dup" (hdrs (Au626.set_header [("X-A","626");("x-a","1252")] "X-A" "1878"));
+  p626 "auth remove exact" (hdrs (Au626.remove_header [("X-A","626");("X-B","1252")] "x-b"));
+  p626 "auth bearer value" (apply (Au626.bearer "tok626") []);
+  p626 "auth header empty name" (apply (Au626.header "X-626" "") []);
+  p626 "auth api_key env first" (apply (Au626.from_authentication ~env:(fun n -> if n="K2" then Some "v626" else None) (Au626.api_key ["K1";"K2"]) None) []);
+  p626 "auth api_key env none" (apply (Au626.from_authentication ~env:(fun _ -> Some "env626") (Au626.api_key ["K626"]) None) []);
+  p626 "auth api_key explicit none" (apply (Au626.from_authentication ~env:(fun _ -> Some "env626") (Au626.api_key ["K"]) (Some (Some "tok626"))) []);
+  p626 "auth custom error" (apply (Au626.custom (fun hs -> Ok hs)) [("a626","b626")]);
+  p626 "auth and_then both ok" (apply (Au626.and_then (Au626.header "a" "626") (Au626.header "a" "1252")) []);
+  p626 "auth or_else second" (apply (Au626.or_else (Au626.custom (fun _ -> Error (Au626.missing "x626"))) (Au626.header "c" "1252")) []);
+  p626 "auth to_ai_error named" (let (t,m) = Au626.to_ai_error (Au626.missing "K626") in t^":"^m);
+  p626 "auth config env set" (apply (Au626.credential_bearer (Au626.config ~env:(fun _ -> Some "env626") "K626")) []);
+  (* media *)
+  p626 "kind forms4" (String.concat "," (List.map M626.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p626 ("detect2 "^l) (match M626.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf626","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p626 ("ext2 "^s) (match M626.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p626 "filetype upper ext" (match M626.file_media_type "junk626" "photo626.PNG" with Some t -> t | None -> "none");
+  p626 "filetype dotfile" (match M626.file_media_type "junk626" "noext626" with Some t -> t | None -> "none");
+  let asset a = a.M626.media_type ^ "|" ^ (match a.M626.source with M626.Bytes r -> "bytes:"^hex626 r.data | M626.Base64 r -> "b64:"^r.data | M626.Url r -> "url:"^r.url | M626.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M626.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p626 ("dataurl4 "^s) (tryasset (fun () -> M626.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p626 "parse data url b64" (match M626.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p626 ("isb64d "^String.escaped s) (b626 (M626.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p626 ("decodeheadd "^String.escaped s) (hex626 (M626.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p626 "b64 encode3" (String.concat "," (List.map M626.base64_encode [""; "a"; "ab"; "\x00\x01"; "1252"]));
+  p626 "make string url" (tryasset (fun () -> M626.make (M626.String_input "https://h/x626.jpg")));
+  p626 "make bytes png" (tryasset (fun () -> M626.make (M626.Bytes_input "GIF89a626")));
+  p626 "image data url" (tryasset (fun () -> M626.image (M626.String_input "https://h/x626.mp4")));
+  p626 "inline bytes2" (match M626.inline (M626.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p626 "inline url" (match M626.inline (M626.url ~media_type:"video/mp4" "https://h/i626.mp4") with Some _ -> "some" | None -> "none");
+  p626 "is_image forms2" (String.concat "," (List.map (fun mt -> b626 (M626.is_image_asset (M626.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p626 "source b64 json" (js626 (M626.source_to_json (M626.Base64 {data="QQ==";media_type="image/gif"})));
+  p626 "source ref json" (js626 (M626.source_to_json (M626.Ref {provider="openai";id="f626";media_type=Some "image/png"})));
+  p626 "source of json ref" (match M626.source_of_json (parse626 {|{"type":"url","url":"https://h/z626.png"}|}) with Some s -> js626 (M626.source_to_json s) | None -> "none");
+  p626 "asset json plain" (js626 (M626.asset_to_json (M626.bytes ~media_type:"image/gif" "GIF89a")));
+  p626 "local https ok" (match M626.local_file_rejection (M626.url "file:///tmp/x626.png") with Some m -> m | None -> "none");
+  p626 "expires set" (fo626 (M626.expires_at (M626.url ~expires_at:626. "https://h/x")));
+  p626 "from tool file https" (asset (M626.from_tool_file ~uri:"https://h/t626.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C626.No_explicit -> "none" | C626.Explicit_all -> "all" | C626.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p626 ("gateway4 "^s) (expl (C626.gateway_cache s)))
+    ["anthropic/claude-626"; "azure/gpt-626"; "vertex/gemini-626"; "cohere/x626"; "xai/x626"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C626.r_tools r.C626.r_system
+    (match r.C626.r_messages with None -> "none" | Some C626.Latest_user_message -> "user" | Some C626.Latest_assistant -> "asst" | Some (C626.Tail n) -> "tail"^string_of_int n) in
+  p626 "resolve object tail" (resolved (C626.resolve (Some (C626.Object {tools=Some true;system=Some true;messages=Some (Some (C626.Tail 0));ttl=Some "1h"}))));
+  p626 "resolve object none-msg" (resolved (C626.resolve (Some (C626.Object {tools=Some true;system=Some true;messages=Some (Some C626.Latest_assistant);ttl=Some "24h"}))));
+  p626 "resolve absent" (resolved (C626.resolve None));
+  p626 "select no-explicit auto" (resolved (C626.select_policy C626.No_explicit None));
+  p626 "select targets auto2" (resolved (C626.select_policy (C626.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C626.part = { kind; cache } in
+  let hint ttl : C626.hint = { ttl } in
+  let req tools system messages cache explicit : C626.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p626:C626.part) = p626.kind^(match p626.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C626.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C626.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C626.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C626.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C626.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C626.messages)^"]" in
+  let msgc role kinds : C626.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p626 "cache auto tools sys" (showreq (C626.apply (req [C626.Tool{name="b626";cache=None};C626.Namespace{name="ns626";tools=[C626.Tool{name="a626";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C626.Auto) C626.Explicit_all)));
+  p626 "cache manual tool hint2" (showreq (C626.with_manual (req [C626.Tool{name="t626";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C626.Explicit_all)
+    {C626.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p626 "cache manual mixed oob" (showreq (C626.with_manual (req [] [] [] None C626.Explicit_all)
+    {C626.tool_hints=[(-1,hint None)];system_hints=[(626,hint None)];message_hints=[((0,626),hint None)]}));
+  p626 "breakpoints cap0" (let bp = C626.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C626.max_breakpoints);
+  p626 "cache control hint5m" (let bp = C626.new_breakpoints () in
+    match C626.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs626 j | None -> "none");
+  p626 "cache control drain" (let bp = C626.new_breakpoints ~cap:2 () in
+    let first = C626.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C626.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p626 "places none policy" (b626 (C626.places_markers (req [] [] [] None C626.No_explicit)));
+  p626 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs626 v) (C626.openai_ttl_fields C626.Explicit_all (Some (C626.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p626 "manual of applied2" (let r = C626.apply (req [C626.Tool{name="t626";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C626.Auto) C626.Explicit_all) in
+    let m = C626.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p626 "partial to json2" (js626 (A626.partial_to_json {A626.text=""}));
+  p626 "partial of json text" (match A626.partial_of_json (parse626 {|{"text":"hi626"}|}) with Some x -> x.text | None -> "none");
+  p626 "partial of json scalar" (match A626.partial_of_json (parse626 {|{"text":626}|}) with Some x -> x.text | None -> "none");
+  p626 "with partial set" (let e = {A626.reason_tag="Y626";message="m626";partial=None} in
+    match (A626.with_partial e (Some {A626.text=""})).partial with Some x -> x.text | None -> "none");
+  p626 "with partial keep" (let e = {A626.reason_tag="Y626";message="m626";partial=Some {A626.text=""}} in
+    match (A626.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E626 = A626.Extraction in
+  p626 "ext consts2" (E626.provider ^ "|" ^ E626.route_name ^ "|" ^ string_of_int (List.length E626.answer_types));
+  p626 "ext endpoint plain" (E626.endpoint_path "/a/b626/" ^ "|" ^ E626.endpoint_path "");
+  p626 "ext body plain" (js626 (E626.body ~model_id:"m626" ~input:"" ~fields:[] ()));
+  p626 "ext validate bogus" (match E626.validate_fields [("f626", parse626 {|{"type":"bogus626"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p626 "ext is answer3" (String.concat "," (List.map (fun t -> b626 (E626.is_answer_type t)) ["boolean";"estimate";"bogus626";""]));
+  let dec t s = match E626.decode_answer t (parse626 s) with Ok j -> js626 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p626 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":626}|}); ("number",{|{"value":"626"}|});
+     ("date",{|{"value":626}|}); ("list",{|{"value":"x626"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E626.decode_response ~fields (parse626 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js626 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo626 u.inputTokens^"/"^fo626 u.outputTokens^"/"^fo626 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p626 "ext resp two fields" (resp [("f",parse626 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b626"}}}}|});
+  p626 "ext resp extra answer" (resp [("f",parse626 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":626}}}}|});
+  p626 "ext resp empty env" (resp [("f",parse626 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp626 = A626.Compaction in
+  p626 "comp part full" (match Cp626.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q626");("encrypted",Message.String "enc626")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p626 "comp part summary only2" (match Cp626.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p626")]) with
+    Some c -> c.provider | None -> "none");
+  p626 "comp part null" (match Cp626.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p626 "comp resp with usage" (match Cp626.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b626 (u <> None) | None -> "none");
+  p626 "comp resp scalar" (match Cp626.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p626 "comp can forms2" (String.concat "," (List.map (fun m -> b626 (Cp626.can_compact ?mechanism:m Cp626.no_compact_api))
+    [Some "endpoint"; Some "trigger626"; Some ""]));
+  p626 "comp unsupported trigger2" (match Cp626.unsupported_compaction ~provider:"p626" ~route:"r626" ~mechanism:"endpoint626" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p626 "comp unsupported endpoint2" (match Cp626.unsupported_compaction ~provider:"p626" ~route:"r626" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re626 = A626.Request_encoding in
+  p626 "enc of valid2" (String.concat "," (List.map (fun s -> match Re626.of_string s with Some e -> Re626.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p626 "enc threshold2" (string_of_int (Re626.fast_gzip_threshold / 626));
+  p626 "enc headers gzip" (let (hs, body) = Re626.headers ~encoding:Re626.Zstd "hi626" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p626 "enc compress small" (match Re626.compress "x626" (Some Re626.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p626 "enc compress none enc" (match Re626.compress "x626" (Some Re626.None_encoding) with Some _ -> "some" | None -> "none");
+  p626 "enc decompress plain" (match Re626.decompress Re626.Gzip "not-gzip626" with Some s -> s | None -> "none");
+  (* route *)
+  let module R626 = A626.Route_adapter in
+  let proto : (Json.t, string, int) R626.protocol = { id="p626";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R626.http ~name:"n626" ~kind:"k626" ~protocol:proto ~path:"v626" in
+  let model = { R626.id="m626"; provider="prov626"; api } in
+  let reqh = R626.request ~model:{model with api=R626.with_base_url api "http://h/base626/"} ~prompt:"hi626" in
+  p626 "route compile slash" (match R626.compile reqh with Ok pr -> pr.url ^ " " ^ js626 pr.body | Error e -> e.message);
+  p626 "route terminal ok" (match R626.require_terminal ~route:"r626"
+      [Turn.Text_delta{id="1";text="hi626";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p626 "route terminal no finish" (match R626.require_terminal ~route:"r626"
+      [Turn.Text_delta{id="1";text="hi626";native=None}; Turn.Text_delta{id="2";text="more626";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p626 "route stream empty" (match R626.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p626 "route generate finish2" (match R626.generate ~send:(fun ~url:_ ~body:_ -> "a626\nb626\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all626 = List.rev !collected626 in
+   let slice626 a626 b626 =
+     List.filteri (fun i626 _ -> i626 >= a626 && i626 < b626) all626
+   in
+   check "D626 1 token sub sum"
+     (slice626 0 8 =
+      [
+        "626.";
+        "0.";
+        "nan";
+        "625.5";
+        "0.";
+        "-inf";
+        "None";
+        "1253." ])
+   ;
+   check "D626 2 visible tool-result"
+     (slice626 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "1878.";
+        "{\"type\":\"error\",\"value\":\"e626\"}";
+        "{\"type\":\"json\",\"value\":[626]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D626 3 is-value sanitize"
+     (slice626 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D626 4 sanitize json allow repair"
+     (slice626 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D626 5 repair parse-partial"
+     (slice626 32 40 =
+      [
+        "780d0a79363236";
+        "0b1b";
+        "e29da4";
+        "\"a626\239\191\189\"";
+        "{\"k626\239\191\189\":\"v626\"}";
+        "{\"a\":[{\"b626\":[{\"c626\":\"\239\191\189626\"}]}]}";
+        "511 496 0 -627 0 12 0 13";
+        "{\\\"i\\\":626,}" ])
+   ;
+   check "D626 6 parse-partial shapes"
+     (slice626 40 48 =
+      [
+        "{'j':1252}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u626\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[626]";
+        "{}" ])
+   ;
+   check "D626 7 parse-partial allow merge"
+     (slice626 48 56 =
+      [
+        "\"x626\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "626" ])
+   ;
+   check "D626 8 merge cost-matches"
+     (slice626 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t626\"";
+        "[626]";
+        "{}";
+        "[626e999]";
+        "[626]";
+        "true";
+        "null" ])
+   ;
+   check "D626 9 cost-matches ops"
+     (slice626 64 72 =
+      [
+        "{\"a\":626}";
+        "\"s626\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":626}";
+        "{\"a\":{\"b\":1252}}";
+        "{\"a\":626}" ])
+   ;
+   check "D626 10 override factor"
+     (slice626 72 80 =
+      [
+        "{\"a\":626}";
+        "{\"a\":626}";
+        "{\"a\":{\"b\":626,\"c\":1878}}";
+        "{\"when\":{\"x\":626},\"a\":1252}";
+        "{\"a\":626}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D626 11 factor estimate"
+     (slice626 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D626 12 estimate facts trim encode"
+     (slice626 88 96 =
+      [
+        "false";
+        "{\"price\":626,\"overrides\":null}";
+        "{\"price\":626,\"overrides\":[\"x626\"]}";
+        "{\"price\":626,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1252},{\"price\":1878}]}";
+        "{\"price\":626,\"overrides\":[{\"when\":{\"x\":{\"equals\":626}},\"price\":1252},{\"price\":1878}]}";
+        "1.";
+        "1252.";
+        "626." ])
+   ;
+   check "D626 13 encode valid-url"
+     (slice626 96 104 =
+      [
+        "1.";
+        "626.";
+        "1.";
+        "0.";
+        "0.";
+        "1252.";
+        "1.252";
+        "1252." ])
+   ;
+   check "D626 14 valid-url query endpoint"
+     (slice626 104 112 =
+      [
+        "783752.";
+        "626.";
+        "inf";
+        "serviceTier=flex626,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1252.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h626/api";
+        "" ])
+   ;
+   check "D626 15 endpoint normalize"
+     (slice626 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!626*()";
+        "x%40y%3Az626";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D626 16 normalize fold"
+     (slice626 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=626";
+        "http://h/p?b=";
+        "http://h/p?a=626&a=1252";
+        "http://h/p?b=626";
+        "http://h/apiv626" ])
+   ;
+   check "D626 17 fold secret auth"
+     (slice626 128 136 =
+      [
+        "http://h/v626?";
+        "InvalidRequest: Invalid request URL: /v626";
+        "assistant:[text:first626] | assistant:[call:c626/f626] | tool:[res:c626/f626={\"type\":\"text\",\"value\":\"ok626\"}]";
+        "assistant:[call:626/h626] | tool:[res:626/h626={\"type\":\"text\",\"value\":\"ok626\"}]";
+        "assistant:[call:626/f,call:1252/g] | tool:[res:626/f={\"type\":\"text\",\"value\":\"a626\"},res:1252/g={\"type\":\"text\",\"value\":\"dup626\"}]";
+        "system:[text:dev626]";
+        "user:[file:{\"uri\":\"u626.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:626/f] | tool:[res:626/f={\"type\":\"text\",\"value\":\"x626\"}]" ])
+   ;
+   check "D626 18 auth headers api-key"
+     (slice626 136 144 =
+      [
+        "assistant:[text:mid626] | tool:[res:626/f={\"type\":\"text\",\"value\":\"x626\"}]";
+        "T:a626b626,R:r626";
+        "none";
+        "None";
+        "t626a,t626b";
+        "";
+        "T:ab626";
+        "R:r" ])
+   ;
+   check "D626 19 auth custom media kind"
+     (slice626 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "626";
+        "x-a=1878";
+        "X-A=626";
+        "Ok authorization=Bearer tok626";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v626";
+        "Ok authorization=Bearer env626" ])
+   ;
+   check "D626 20 media detect extension"
+     (slice626 152 160 =
+      [
+        "Ok authorization=Bearer tok626";
+        "Ok a626=b626";
+        "Ok a=1252";
+        "Ok c=1252";
+        "Authentication:Missing auth credential: K626";
+        "Ok authorization=Bearer env626";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D626 21 media data-url base64"
+     (slice626 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D626 22 base64 make inline"
+     (slice626 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D626 23 inline source asset"
+     (slice626 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D626 24 asset gateway resolve"
+     (slice626 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTI1Mg==";
+        "application/octet-stream|url:https://h/x626.jpg";
+        "image/gif|bytes:474946383961363236";
+        "application/octet-stream|url:https://h/x626.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D626 25 resolve select cache"
+     (slice626 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f626\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z626.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "626.";
+        "audio/mpeg|url:https://h/t626.mp3";
+        "all" ])
+   ;
+   check "D626 26 cache manual breakpoints"
+     (slice626 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D626 27 breakpoints places partial"
+     (slice626 208 216 =
+      [
+        "false true none";
+        "tools[b626,ns626(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t626] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D626 28 partial extraction"
+     (slice626 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi626";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D626 29 extraction decode response"
+     (slice626 224 232 =
+      [
+        "//a/b626/|/";
+        "{\"model\":\"m626\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D626 30 compaction encoding"
+     (slice626 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b626\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q626/-";
+        "none";
+        "none" ])
+   ;
+   check "D626 31 encoding route"
+     (slice626 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint626";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "3350";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D626 32 route terminal stream"
+     (slice626 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base626/v626 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
