@@ -218315,5 +218315,792 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap579\"}]}";
         "{\"model\":\"m579\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f579\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D580 Provider_gemini twenty-third deep boundary
+     remainder (self-select): rotation D577 gemini
+     twenty-second/D578 ai_core twenty-third/D579
+     openai twenty-second; explore measured
+     Provider_gemini 1117 lines with twenty-two
+     prior faces still has a full remainder
+     (180/256 values differ from D577 after
+     rotation numeric normalization, generic-
+     numeric 164/256), so Provider_gemini
+     twenty-third is taken. Pins flipped
+     spellings/shapes (580/1160 numerics, gen580
+     flips 215/215 gen574 pairs forward again):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D577 spellings.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module M580 = struct
+   module G580 = Provider_gemini let js580 = Provider_openai.json_to_string let obj580 f580 = Message.Object f580
+   let str580 s580 = Message.String s580 let b580 = string_of_bool
+   let asset580 source580 media_type580 : Ai_core.Media.asset = { source = source580; media_type = media_type580 }
+   let url580 url media_type580 = asset580 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type580 let ref580 provider id media_type580 =
+   asset580 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type580 let b64_580 data media_type580 =
+   asset580 (Ai_core.Media.Base64 { data; media_type = media_type580 }) media_type580
+   let bytes580 data media_type580 = asset580 (Ai_core.Media.Bytes { data; media_type = media_type580 })
+   media_type580 let try580 f580 = try js580 (f580 ()) with Failure m580 -> "Failure: " ^ m580
+   let req580 ?(model580 = "gemini-3-pro") msgs580 =
+   G580.default_request ~provider:"google" ~model:model580 msgs580 let contents580 ?model580 msgs580 =
+   js580 (Message.Array (G580.lower_contents (req580 ?model580 msgs580))) let call580 id580 name580 ?signature580
+   ?(input580 = obj580 [ ("a", Message.Int 1) ]) () : G580.tool_call =
+   { id = id580; name = name580; input = input580; signature = signature580 }
+   let asst580 ?(text580 = "") ?text_signature580 ?reasoning580 ?reasoning_signature580 ?(tool_calls580 = []) () =
+   G580.Assistant { text = text580; text_signature = text_signature580;
+   reasoning = reasoning580; reasoning_signature = reasoning_signature580; tool_calls = tool_calls580 }
+   let mcp580 asset580 = Ai_core.Content_part.Media { asset = asset580; filename = None; native = None }
+   let tcp580 t580 = Ai_core.Content_part.Text t580 let tool580 name580 : G580.tool =
+   Provider_openai.make_tool ~name:name580 ~description:("d-" ^ name580)
+   ~input_schema:(obj580 [ ("type", str580 "object") ]) () let err580 (e580 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e580.problem e580.message
+   (match e580.status with None -> "-" | Some i580 -> string_of_int i580) (Option.value e580.code ~default:"-")
+   (Option.value e580.body ~default:"-") (Option.value e580.cause ~default:"-") let native580 = function
+   | None -> "None" | Some l580 -> String.concat "," (List.map (fun (k580, v580) -> k580 ^ "=" ^ js580 v580) l580)
+   let usage580 = function | None -> "None" | Some u580 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u580.Turn.inputTokens with
+   | None -> "-" | Some f580 -> string_of_float f580) (match u580.outputTokens with
+   | None -> "-" | Some f580 -> string_of_float f580) (match u580.nonCachedInputTokens with
+   | None -> "-" | Some f580 -> string_of_float f580) (match u580.cacheReadInputTokens with
+   | None -> "-" | Some f580 -> string_of_float f580) (match u580.reasoningTokens with
+   | None -> "-" | Some f580 -> string_of_float f580) (match u580.totalTokens with
+   | None -> "-" | Some f580 -> string_of_float f580) (match u580.cost_usd with
+   | None -> "-" | Some f580 -> string_of_float f580) (Option.value u580.cost_source ~default:"-")
+   let norm_id580 id580 = if String.length id580 > 5 && String.sub id580 0 5 = "tool_" then "tool_GEN" else id580
+   let ev580 = function | Turn.Text_start t580 -> "Text_start " ^ t580.id | Turn.Text_delta t580 ->
+   "Text_delta " ^ t580.id ^ " " ^ t580.text ^ " native=" ^ native580 t580.native
+   | Turn.Text_end t580 -> "Text_end " ^ t580.id ^ " native=" ^ native580 t580.native
+   | Turn.Reasoning_start t580 -> "Reasoning_start " ^ t580.id | Turn.Reasoning_delta t580 ->
+   "Reasoning_delta " ^ t580.id ^ " " ^ t580.text ^ " native=" ^ native580 t580.native | Turn.Reasoning_end t580 ->
+   "Reasoning_end " ^ t580.id ^ " native=" ^ native580 t580.native | Turn.Tool_call t580 ->
+   "Tool_call " ^ norm_id580 t580.id ^ " " ^ t580.name ^ " " ^ js580 t580.input
+   ^ " native=" ^ native580 t580.native | Turn.Finish t580 ->
+   "Finish " ^ Turn.finish_reason_to_string t580.finish.reason
+   ^ " raw=" ^ Option.value t580.finish.raw ~default:"-" ^ " usage=" ^ usage580 t580.usage
+   ^ " native=" ^ native580 t580.native | Turn.Raw r580 -> "Raw " ^ js580 r580 | _ -> "Other" let evs580 = function
+   | Error e580 -> "Error " ^ err580 e580 | Ok es580 -> Printf.sprintf "Ok[%d] %s" (List.length es580)
+   (String.concat " | " (List.map ev580 es580))
+   let step1_580 payload580 = evs580 (G580.step (G580.create_parser ()) payload580) let seq580 payloads580 =
+   let parser580 = G580.create_parser () in
+   let steps580 = List.map (fun p580 -> evs580 (G580.step parser580 p580)) payloads580 in
+   String.concat " ;; " steps580 ^ " ;; finish: " ^ evs580 (Ok (G580.finish_events parser580))
+   let seqnr580 items580 = let parser580 = G580.create_parser () in let steps580 = List.map (fun item580 ->
+   match item580 with | `S s580 -> evs580 (G580.step parser580 s580)
+   | `N -> "next:" ^ evs580 (Ok (G580.next_request parser580))) items580 in String.concat " ;; " steps580
+   ^ " ;; finish: " ^ evs580 (Ok (G580.finish_events parser580)) let cand580 parts580 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts580 let gen580 r580 =
+   js580 (Option.value (G580.generation_config r580) ~default:Message.Null)
+   let body580 r580 = js580 (G580.body r580) let contains580 needle580 hay580 =
+   let n580 = String.length needle580 and h580 = String.length hay580 in let rec go580 i580 = i580 + n580 <= h580
+   && (String.sub hay580 i580 n580 = needle580 || go580 (i580 + 1)) in go580 0 let collected580 = ref []
+   let p580 _label580 value580 = let buf580 = Buffer.create (String.length value580) in String.iter (function
+   | '\n' -> Buffer.add_string buf580 "\\n" | '\t' -> Buffer.add_string buf580 "\\t"
+   | '\r' -> Buffer.add_string buf580 "\\r" | c580 -> Buffer.add_char buf580 c580) value580;
+   collected580 := Buffer.contents buf580 :: !collected580
+   let () =
+   (* A path consts (8) *)
+   p580 "path slash" (G580.path "m580;x"); p580 "path paren" (G580.path "m580(y)");
+   p580 "path star" (G580.path "m580&x"); p580 "path dquote" (G580.path "m580%q");
+   p580 "path models nested" (G580.path "models//m580");
+   p580 "consts base sentinel min" (G580.skip_thought_signature_validator ^ "|" ^ string_of_int (G580.min_thinking_budget + 1160)
+   ^ "|" ^ G580.default_base_url);
+   p580 "native keys order" (String.concat ";" (List.rev G580.native_keys));
+   p580 "lower starts edges" (G580.lower "GeMiNi580" ^ " " ^ b580 (G580.starts_with "gemini-580" "gemini")
+   ^ " " ^ b580 (G580.starts_with "" "") ^ " " ^ b580 (G580.starts_with "g580" "g580x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p580 ("routes " ^ m) (b580 (G580.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.580"; "gemini-2.5-pro-580x"; "gemini-2.5-flash_580"; "gemini-2.5;580";
+   "gemini-2.5,580"; "gemini-2.5(580)"; "gemini-2.5[580]"; "gemini-2.5<580>";
+   "gemini-2.5.5801"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash580"; "gemini-live580-2.5"; "Gemini-2.5-Pro580"; "gemini-2.5\t580" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p580 ("omits " ^ m) (b580 (G580.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-580x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-580-pro"; "gemma-6"; "gemini-1160"; "gemini-580 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro580"; "gemini-live-3-pro-580" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p580 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G580.fit_thinking_budget b m)))
+   [ (1160, Some 580); (580, Some 1160); (580, Some 576); (580, Some 566);
+   (32768, None); (32767, None); (-580, Some 580); (5, Some 580);
+   (580, Some (-1160)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p580 "escape quotes" (G580.escape_system_update_text "\"580\"&<>");
+   p580 "escape double amp" (G580.escape_system_update_text "&quot;580&quot;");
+   p580 "wrap space only" (String.escaped (G580.wrap_system_update " \t "));
+   p580 "wrap crlf" (String.escaped (G580.wrap_system_update "\ra580\nb580"));
+   p580 "text part sig empty" (js580 (G580.text_part ~signature:" " "v580 "));
+   p580 "text part empty sig" (js580 (G580.text_part ~signature:"s580" ""));
+   p580 "lower tool schema string" (js580 (G580.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str580 "580" ]) ())));
+   p580 "lower tool schema null" (js580 (G580.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p580 "lower tool schema float" (js580 (G580.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str580 "580") ())));
+   p580 "tool config required" (js580 (G580.lower_tool_config (G580.Function "f580 ")));
+   p580 "tool config none" (js580 (G580.lower_tool_config G580.Auto));
+   p580 "tool config function spaces" (js580 (G580.lower_tool_config (G580.Function " f580")));
+   p580 "escape unicode lt" (G580.escape_system_update_text "\240\159\152\128&580");
+   p580 "wrap nested tags" (G580.wrap_system_update "<<580>>");
+   p580 "lower tool desc empty" (js580 (G580.lower_tool
+   (Provider_openai.make_tool ~name:"f580" ~description:"" ~input_schema:(obj580 [ ("type", str580 "string580") ]) ())));
+   p580 "lower content part text" (js580 (G580.lower_content_part (tcp580 " ")));
+   (* F media part (16) *)
+   p580 "media video Gs mixed" (try580 (fun () -> G580.media_part (url580 "gs://b580/v580.avi" "video/x-msvideo")));
+   p580 "media image https url" (try580 (fun () -> G580.media_part (url580 "https://h580/i580.gif?x=580" "image/gif")));
+   p580 "media pdf http url" (try580 (fun () -> G580.media_part (url580 "http://h580/a580.wav" "audio/wav")));
+   p580 "media data uri video" (try580 (fun () -> G580.media_part (url580 "data:audio/mpeg;base64,AA580" "audio/mpeg")));
+   p580 "media ref google video" (try580 (fun () -> G580.media_part (ref580 "google" "files/580" "image/png")));
+   p580 "media bytes wav" (try580 (fun () -> G580.media_part (bytes580 "\137PNG580" "image/png")));
+   p580 "media b64 pdf" (try580 (fun () -> G580.media_part (b64_580 "AA580" "application/json")));
+   p580 "media url audio mp3" (try580 (fun () -> G580.media_part (url580 "gs://b580/a580.mp3" "audio/mpeg")));
+   p580 "media type svg" (try580 (fun () -> G580.media_part (b64_580 "AA580" "image/bmp")));
+   p580 "media type empty" (try580 (fun () -> G580.media_part (b64_580 "====" "image/png")));
+   p580 "media type slash only" (try580 (fun () -> G580.media_part (b64_580 "AA580" "/png")));
+   p580 "media bytes empty video" (try580 (fun () -> G580.media_part (bytes580 "" "audio/ogg")));
+   p580 "media ref other provider" (try580 (fun () -> G580.media_part (ref580 "anthropic" "file-580" "application/pdf")));
+   p580 "media gs pdf url" (try580 (fun () -> G580.media_part (url580 "gs://b580/d580.csv" "text/csv")));
+   p580 "media b64 webp" (try580 (fun () -> G580.media_part (b64_580 "AA580" "image/x-icon")));
+   p580 "media video gs query" (try580 (fun () -> G580.media_part (url580 "gs://b580/v580.mp4?x=580#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p580 "contents system only" (contents580 [ G580.System "s580"; G580.System "t580"; G580.System "u580" ]);
+   p580 "contents user assistant" (contents580 [ G580.User "u580"; G580.User "v580" ]);
+   p580 "contents reasoning sig" (contents580 [ asst580 ~reasoning580:"r580" () ]);
+   p580 "contents text sig reasoning sig" (contents580 [ asst580 ~text580:"t580" ~reasoning580:"r580" () ]);
+   p580 "contents user content media only" (contents580
+   [ G580.User_content [ mcp580 (b64_580 "AA580" "image/png"); tcp580 "x580" ] ]);
+   p580 "contents assistant content text only" ((try contents580 [ G580.Assistant_content [ mcp580 (b64_580 "AA580" "image/png") ] ] with Failure m580 -> "Failure: " ^ m580));
+   p580 "contents result then assistant" (contents580
+   [ G580.Tool_result { id = "c580"; name = "f"; content = "r580" }; asst580 ~text580:"a580" () ]);
+   p580 "contents system user system user" (contents580
+   [ G580.System "s580"; asst580 ~text580:"a580" (); G580.System "t580" ]);
+   p580 "contents reasoning sig only empty" (contents580 [ asst580 ~text_signature580:"ts580" ~reasoning_signature580:"rs580" () ]);
+   p580 "contents empty assistant" (contents580 [ G580.User "" ]);
+   p580 "contents user spaces" (contents580 [ G580.System "" ]);
+   p580 "contents system tab merge" (contents580 [ G580.User "\r580\t" ]);
+   p580 "contents two results diff" (contents580
+   [ G580.Tool_result { id = "c1"; name = "f"; content = "r580" };
+   G580.Tool_result { id = "c2"; name = "f"; content = "s580" } ]);
+   p580 "contents user content empty" (contents580 [ G580.User_content [] ]);
+   p580 "contents assistant content empty" (contents580 [ G580.Assistant_content [] ]);
+   p580 "contents live3 call keep" (contents580 ~model580:"gemini-4-pro"
+   [ asst580 ~tool_calls580:[ call580 "id580" "f" () ] () ]);
+   p580 "contents gemini2 call omit" (contents580 ~model580:"gemini-2-flash"
+   [ asst580 ~tool_calls580:[ call580 "id580" "f" () ] () ]);
+   p580 "contents user emoji" (contents580 [ G580.System "\240\159\152\128580 & \"q\"" ]);
+   p580 "contents system tags" (contents580 [ G580.User " 580 " ]);
+   p580 "contents assistant text spaces" (contents580 [ asst580 ~reasoning580:"\n580\t" () ]);
+   (* H calls results tool content (24) *)
+   p580 "calls four unsigned" (contents580 [ asst580 ~tool_calls580:
+   [ call580 "c1" "a" ~signature580:"s1" (); call580 "c2" "b" ~signature580:"s2" () ] () ]);
+   p580 "calls signed first only" (contents580 [ asst580 ~tool_calls580:
+   [ call580 "c1" "a" (); call580 "c2" "b" (); call580 "c3" "c" ~signature580:"s580" () ] () ]);
+   p580 "calls signed last only" (contents580 [ asst580 ~tool_calls580:
+   [ call580 "c1" "a" ~signature580:" " (); call580 "c2" "b" ~signature580:"\t" () ] () ]);
+   p580 "call input string" (contents580 [ asst580 ~tool_calls580:[ call580 "c580" "f" ~input580:(str580 "580") () ] () ]);
+   p580 "call input int" (contents580 [ asst580 ~tool_calls580:[ call580 "c580" "f" ~input580:(Message.Int 580) () ] () ]);
+   p580 "call input bool" (contents580 [ asst580 ~tool_calls580:[ call580 "c580" "f" ~input580:(Message.Bool true) () ] () ]);
+   p580 "call input nested array" (contents580 [ asst580 ~tool_calls580:[ call580 "c580" "f"
+   ~input580:(Message.Array [ Message.Int 580; str580 "x580" ]) () ] () ]);
+   p580 "result spaces content" (contents580 [ G580.Tool_result { id = "c580"; name = "f"; content = " " } ]);
+   p580 "result json like" (contents580 [ G580.Tool_result { id = "c580"; name = "f"; content = "{\"x\":580}" } ]);
+   p580 "results same id diff name" (contents580
+   [ G580.Tool_result { id = "c580"; name = "f"; content = "r580" };
+   G580.Tool_result { id = "c580"; name = "g"; content = "r580" } ]);
+   p580 "tool content media only modern" (contents580 [ G580.Tool_result_content { id = "c580"; name = "f";
+   content = [ mcp580 (b64_580 "AA580" "image/png") ] } ]);
+   p580 "tool content legacy text only" (contents580 ~model580:"gemini-2.5-pro"
+   [ G580.Tool_result_content { id = "c580"; name = "f"; content = [ tcp580 "a580"; mcp580 (b64_580 "AA580" "image/png") ] } ]);
+   p580 "pending flush by user" ((try contents580 [ G580.Tool_result_content { id = "c580"; name = "f";
+   content = [ mcp580 (url580 "gs://b580/v580.mp4" "video/mp4") ] }; asst580 ~text580:"next580" () ] with Failure m580 -> "Failure: " ^ m580));
+   p580 "pending flush by result" (contents580 [ G580.Tool_result_content { id = "c580"; name = "f";
+   content = [ mcp580 (b64_580 "AA580" "image/png") ] };
+   G580.User "u580" ]);
+   p580 "result omit gemini2" (contents580 ~model580:"gemini-2.5-flash"
+   [ G580.Tool_result { id = "c580"; name = "f"; content = "r580" } ]);
+   p580 "result keep gemini3" (contents580 ~model580:"gemini-4-pro"
+   [ G580.Tool_result { id = "c580"; name = "f"; content = "r580" } ]);
+   p580 "call name unicode" (contents580 [ asst580 ~tool_calls580:[ call580 "c580" "f580/g" () ] () ]);
+   p580 "call id spaces" (contents580 [ asst580 ~tool_calls580:[ call580 " c580 " "f580" () ] () ]);
+   p580 "result name empty" (contents580 [ G580.Tool_result { id = "c580"; name = ""; content = "r580" } ]);
+   p580 "tool content three texts" (contents580 [ G580.Tool_result_content { id = "c580"; name = "f";
+   content = [ mcp580 (b64_580 "AA580" "image/png"); mcp580 (b64_580 "BB580" "image/jpeg") ] } ]);
+   p580 "tool content media text media" (contents580 [ G580.Tool_result_content { id = "c580"; name = "f";
+   content = [ tcp580 "pre580"; mcp580 (b64_580 "AA580" "image/png") ] } ]);
+   p580 "tool content legacy bytes text" ((try contents580 ~model580:"gemini-2.5-flash"
+   [ G580.Tool_result_content { id = "c580"; name = "f"; content =
+   [ tcp580 "head580"; mcp580 (url580 "gs://b580/a580.mp3" "audio/mpeg") ] } ] with Failure m580 -> "Failure: " ^ m580));
+   p580 "tool content modern ref inline" ((try contents580 [ G580.Tool_result_content { id = "c580"; name = "f";
+   content = [ mcp580 (ref580 "google" "files/580" "image/png"); tcp580 "cap580" ] } ] with Failure m580 -> "Failure: " ^ m580));
+   p580 "calls text reasoning calls" (contents580 [ asst580 ~text580:"t580"
+   ~tool_calls580:[ call580 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req580 [ G580.User "hi580" ] in
+   p580 "gen temp zero" (gen580 { req0 with temperature = Some 0.580 });
+   p580 "gen temp negative" (gen580 { req0 with temperature = Some (-1.) });
+   p580 "gen top p one" (gen580 { req0 with top_p = Some 1. });
+   p580 "gen top k zero" (gen580 { req0 with top_k = Some 0 });
+   p580 "gen seed negative" (gen580 { req0 with seed = Some (-580) });
+   p580 "gen max zero" (gen580 { req0 with max_tokens = Some 0 });
+   p580 "gen penalties zero" (gen580 { req0 with frequency_penalty = Some (-0.580); presence_penalty = Some 0.580 });
+   p580 "gen stop empty list" (gen580 { req0 with stop = Some [ ""; "" ] });
+   p580 "gen stop one empty" (gen580 { req0 with stop = Some [ "a580"; "a580"; "b580" ] });
+   p580 "gen budget zero" (gen580 { req0 with options = { G580.default_options with thinking_config =
+   Some { G580.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p580 "gen budget negative" (gen580 { req0 with options = { G580.default_options with thinking_config =
+   Some { G580.thinking_budget = Some (-580); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p580 "gen include false" (gen580 { req0 with options = { G580.default_options with thinking_config =
+   Some { G580.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p580 "gen level high" (gen580 { req0 with options = { G580.default_options with thinking_config =
+   Some { G580.thinking_budget = None; include_thoughts = None; thinking_level = Some "low580" } } });
+   p580 "gen level High caps" (gen580 { req0 with options = { G580.default_options with thinking_config =
+   Some { G580.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p580 "gen level empty" (gen580 { req0 with options = { G580.default_options with thinking_config =
+   Some { G580.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p580 "body cached spaces" (body580 { req0 with options = { G580.default_options with cached_content = Some "cachedContents/abc580" } });
+   p580 "body tier flex" (body580 { req0 with options = { G580.default_options with service_tier = Some "flex580" } });
+   p580 "body tier unknown" (body580 { req0 with options = { G580.default_options with service_tier = Some "priority" } });
+   p580 "body labels empty key val" (body580 { req0 with options = { G580.default_options with
+   labels = [ ("", "v580"); ("k580", "") ] } });
+   p580 "body safety array" (body580 { req0 with options = { G580.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p580 "body safety null" (body580 { req0 with options = { G580.default_options with
+   safety_settings = Some Message.Null } });
+   p580 "body safety int" (body580 { req0 with options = { G580.default_options with
+   safety_settings = Some (Message.Int 580) } });
+   p580 "body system one empty" (body580 { req0 with system = [ ""; "" ] });
+   p580 "body tools two" (body580 { req0 with tools = [ tool580 "f580"; tool580 "g580" ] });
+   p580 "body choice required no tools" (body580 { req0 with tool_choice = Some G580.Auto });
+   p580 "body choice auto tools" (body580 { req0 with tools = [ tool580 "f580" ]; tool_choice = Some (G580.Function "f580") });
+   p580 "body model legacy" (body580 (req580 ~model580:"gemini-2.0-flash" [ G580.User "hi580" ]));
+   p580 "gen all fields" (gen580 { req0 with max_tokens = Some 1160; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 580; stop = Some [ "x580" ] });
+   (* J error of event (16) *)
+   let eoe s = err580 (G580.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p580 "err code 400 plain" (eoe {|{"error":{"message":"ia580","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p580 "err code 401" (eoe {|{"error":{"message":"ua580","code":401,"status":"UNAUTHENTICATED"}}|});
+   p580 "err code 403 plain" (eoe {|{"error":{"message":"pd580","code":403}}|});
+   p580 "err code 429 plain" (eoe {|{"error":{"message":"rl580","code":429}}|});
+   p580 "err code 500 plain" (eoe {|{"error":{"message":"int580","code":500}}|});
+   p580 "err code 502" (eoe {|{"error":{"message":"bg580","code":502}}|});
+   p580 "err code 503 no status" (eoe {|{"error":{"message":"de580","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p580 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc580","code":499}}|});
+   p580 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p580 "err code string numeric" (eoe {|{"error":{"message":"m580","code":"429"}}|});
+   p580 "err code float" (eoe {|{"error":{"message":"m580","code":400.5}}|});
+   p580 "err null fields" (eoe {|{"error":[]}|});
+   p580 "err empty object" (eoe {|{"error":580}|});
+   p580 "err details message" (eoe {|{"error":{"message":"m580","code":400,"details":[{"x":580}]}}|});
+   p580 "err status lowercase" (eoe {|{"error":{"message":"m580","code":400,"status":"invalid_argument"}}|});
+   p580 "err top level string" (eoe {|"e580"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G580.map_finish_reason r tc) in
+   p580 "fin stop no tools" (fin (Some "STOP") false);
+   p580 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p580 "fin safety no tools" (fin (Some "SAFETY") true);
+   p580 "fin recitation" (fin (Some "RECITATION") false);
+   p580 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p580 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p580 "fin spii" (fin (Some "SPII") false);
+   p580 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p580 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p580 "fin other" (fin (Some "OTHER") false);
+   p580 "fin unspecified no tools" (fin None false);
+   p580 "terminal stop" (match G580.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p580 "terminal max tokens" (match G580.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p580 "terminal other" (match G580.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p580 "terminal none" (match G580.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p580 "filtered recitation" (b580 (G580.content_filtered (Some "IMAGE_SAFETY")));
+   p580 "filtered blocklist" (b580 (G580.content_filtered (Some "SPII")));
+   p580 "filtered spii" (b580 (G580.content_filtered (Some "BLOCKLIST")));
+   p580 "filtered none" (b580 (G580.content_filtered (Some "MAX_TOKENS")));
+   p580 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G580.content_filter_reasons)
+   (List.length G580.error_finish_reasons) (List.length G580.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage580 (G580.map_usage (Stream.Json.parse_opt s)) in
+   p580 "usage prompt only" (mu {|{"promptTokenCount":1160,"candidatesTokenCount":580}|});
+   p580 "usage candidates only" (mu {|{"candidatesTokenCount":1160,"thoughtsTokenCount":580}|});
+   p580 "usage total only" (mu {|{"totalTokenCount":1160,"promptTokenCount":580}|});
+   p580 "usage thoughts only" (mu {|{"promptTokenCount":580,"cachedContentTokenCount":1160,"thoughtsTokenCount":580}|});
+   p580 "usage cached only" (mu {|{"toolUsePromptTokenCount":580,"thoughtsTokenCount":580,"candidatesTokenCount":580}|});
+   p580 "usage tooluse only" (mu {|{"promptTokenCount":-580,"candidatesTokenCount":580}|});
+   p580 "usage negative prompt" (mu {|{"totalTokenCount":580.9,"promptTokenCount":1160.5}|});
+   p580 "usage float counts" (mu {|{"promptTokenCount":580,"cost":580}|});
+   p580 "usage cost string" (mu {|{"trafficType":"ON_DEMAND580","promptTokenCount":580}|});
+   p580 "usage empty object" (mu {|null|});
+   p580 "usage null json" (mu {|{"promptTokenCount":580,"candidatesTokenCount":580,"totalTokenCount":1160,"cachedContentTokenCount":580,"thoughtsTokenCount":580,"toolUsePromptTokenCount":580,"cost":0.580}|});
+   p580 "usage extra fields" (mu {|{"candidatesTokenCount":580,"totalTokenCount":580}|});
+   let cont ss = usage580 (G580.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p580 "continued empty" (cont [ {|{"candidatesTokenCount":580,"cost":1.580}|} ]);
+   p580 "continued single" (cont [ {|{"promptTokenCount":580,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1160,"candidatesTokenCount":6}|}; {|{"promptTokenCount":580,"candidatesTokenCount":7}|} ]);
+   p580 "continued three cost" (cont
+   [ {|{"promptTokenCount":580,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p580 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":580,"totalTokenCount":1160}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":580}|} ]);
+   p580 "continued cached sum" (cont
+   [ {|{"promptTokenCount":580,"cost":0.580}|}; {|{"promptTokenCount":1160,"cost":0.444}|} ]);
+   p580 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":580}|}; {|{"candidatesTokenCount":1160}|} ]);
+   p580 "sum tokens empty" (match G580.sum_tokens [ Some 1160.; Some (-580.) ] with None -> "none" | Some f -> string_of_float f);
+   p580 "sum tokens single neg" (match G580.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p580 "step text finish same" (seq580
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi580","thought":true}]}}]}|} ]);
+   p580 "step call finish same" (seq580
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre580"},{"functionCall":{"id":"c580","name":"f","args":{"x":580}}}]}}]}|} ]);
+   p580 "step reasoning only frame" (step1_580 (cand580 {|{"thoughtSignature":"ts580"}|}));
+   p580 "step two calls same frame" (step1_580 (cand580
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":580}}}|}));
+   p580 "step thought sig only part" (step1_580 (cand580 {|{"text":"t580","thought":true,"thoughtSignature":"sig580"}|}));
+   p580 "step text empty no thought" (seq580 [ cand580 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p580 "step call args string" (step1_580 (cand580 {|{"functionCall":{"id":"c580","name":"f","args":"580"}}|}));
+   p580 "step call args int" (step1_580 (cand580 {|{"functionCall":{"id":"c580","name":"f","args":[580]}}|}));
+   p580 "step call args null" (step1_580 (cand580 {|{"functionCall":{"id":"c580","name":"f","args":null}}|}));
+   p580 "step call args array" (step1_580 (cand580 {|{"functionCall":{"id":580,"name":"f","args":{}}}|}));
+   p580 "step call id numeric" (step1_580 (cand580 {|{"functionCall":{"id":"c580","name":580,"args":{}}}|}));
+   p580 "step call name numeric" (step1_580 (cand580 {|{"functionCall":{"id":"c580","name":"f"}}|}));
+   p580 "step executable code part" (step1_580 (cand580 {|{"executableCode":{"language":"PYTHON","code":"x=580"}}|}));
+   p580 "step inline missing mime" (step1_580 (cand580 {|{"inlineData":{"data":"AA580"}}|}));
+   p580 "step inline missing data" (step1_580 (cand580 {|{"inlineData":{"mimeType":"image/png","data":580}}|}));
+   p580 "step file data part" (step1_580 (cand580 {|{"fileData":{"fileUri":"gs://b580/v580.mp4"}}|}));
+   p580 "step candidate index" (step1_580
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p580 "step finish numeric" (seq580 [ {|{"candidates":[{"finishReason":580}]}|} ]);
+   p580 "step usage only frame" (seq580 [ {|{"usageMetadata":"u580"}|} ]);
+   p580 "step feedback other" (seq580 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p580 "step error code string" (step1_580 {|{"error":{"message":"m580","code":503,"status":"UNAVAILABLE"}}|});
+   p580 "step candidates empty" (seq580 [ {|{"candidates":[{}]}|} ]);
+   p580 "step candidates null" (seq580 [ {|{"candidates":[580]}|} ]);
+   p580 "step top array" (step1_580 {|[]|});
+   p580 "step top number" (step1_580 {|580|});
+   p580 "step role MODEL caps" (step1_580 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi580"}]}}]}|});
+   p580 "step text thought false" (step1_580 (cand580 {|{"text":"hi580","thought":"true"}|}));
+   p580 "step text thought string" (step1_580 (cand580 {|{"text":"hi580"},{"functionCall":{"id":"c580","name":"f","args":{}},"thoughtSignature":"cs580"}|}));
+   (* N seq finish next sse (16) *)
+   p580 "seq text then error" (seq580 [ cand580 {|{"text":"hi580","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p580 "seq call finish max" (seq580 [ cand580 {|{"functionCall":{"id":"c580","name":"f","args":{}}}|};
+   {|{"error":{"message":"m580","code":500}}|} ]);
+   p580 "seq next before any" (seqnr580 [ `N; `S {|{"text":"hi580"}|}; `N ]);
+   p580 "seq next after finish" (seqnr580 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late580"}|} ]);
+   p580 "sse crlf" (evs580 (G580.parse_sse ("data: " ^ cand580 {|{"text":"hi580"}|} ^ "\r\n\r\n")));
+   p580 "sse multiline data" (evs580 (G580.parse_sse ("event: message580\ndata: " ^ cand580 {|{"text":"hi580"}|} ^ "\n\n")));
+   p580 "sse done marker" (evs580 (G580.parse_sse "data: [DONE] \n\n"));
+   p580 "sse empty body" (evs580 (G580.parse_sse ": only580\n\n"));
+   p580 "sse include raw error" (evs580 (G580.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m580\",\"code\":503}}\n\n"));
+   p580 "seq two finishes" (seq580 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p580 "seq feedback then finish" (seq580 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p580 "seq usage twice finish" (seq580
+   [ {|{"usageMetadata":{"promptTokenCount":580,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":1160,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p580 "sse custom route valid" (evs580 (G580.parse_sse ~route:"vertex/generate580"
+   ("data: " ^ cand580 {|{"text":"hi580"}|} ^ "\n\n")));
+   p580 "sse custom metadata key" (evs580 (G580.parse_sse ~metadata_key:"vertex580"
+   ("data: " ^ cand580 {|{"text":"hi580"}|} ^ "\n\n")));
+   p580 "seq reasoning call sig" (seq580 [ cand580 {|{"text":"r580","thought":true,"thoughtSignature":"rs580"}|};
+   cand580 {|{"functionCall":{"id":"c580","name":"f","args":{}},"thoughtSignature":"cs580"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p580 "finish events empty parser" (evs580 (Ok (G580.finish_events (G580.create_parser ()))))
+   end in
+   let all580 = List.rev !M580.collected580 in
+   let slice580 a580 b580 =
+     List.filteri (fun i580 _ -> i580 >= a580 && i580 < b580) all580
+   in
+   check "D580 1 path consts"
+     (slice580 0 8 =
+      [
+        "/models/m580;x:streamGenerateContent?alt=sse";
+        "/models/m580(y):streamGenerateContent?alt=sse";
+        "/models/m580&x:streamGenerateContent?alt=sse";
+        "/models/m580%q:streamGenerateContent?alt=sse";
+        "/models/models//m580:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|1672|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini580 false true true" ])
+   ;
+   check "D580 2 legacy suffix punct"
+     (slice580 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D580 3 legacy version caps"
+     (slice580 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D580 4 omits majors"
+     (slice580 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D580 5 omits live gemma"
+     (slice580 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D580 6 fit escape wrap"
+     (slice580 40 48 =
+      [
+        "512";
+        "580";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-580";
+        "5" ])
+   ;
+   check "D580 7 escape tool schema"
+     (slice580 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"580\"&amp;&lt;&gt;";
+        "&amp;quot;580&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra580\\nb580\\n</system-update>" ])
+   ;
+   check "D580 8 tool config media"
+     (slice580 56 64 =
+      [
+        "{\"text\":\"v580 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s580\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"580\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"580\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f580 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f580\"]}}" ])
+   ;
+   check "D580 9 media ref bytes"
+     (slice580 64 72 =
+      [
+        "\240\159\152\128&amp;580";
+        "<system-update>\\n&lt;&lt;580&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f580\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string580\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b580/v580.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D580 10 media types gs"
+     (slice580 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/580\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzU4MA==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA580\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA580\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA580\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D580 11 contents system sig"
+     (slice580 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA580\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b580/v580.mp4?x=580#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns580\\n</system-update>\"},{\"text\":\"<system-update>\\nt580\\n</system-update>\"},{\"text\":\"<system-update>\\nu580\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u580\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v580\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r580\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r580\",\"thought\":true},{\"text\":\"t580\"}]}]" ])
+   ;
+   check "D580 12 contents empty lists"
+     (slice580 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA580\"}},{\"text\":\"x580\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA580\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c580\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r580\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a580\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns580\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a580\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt580\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r580\\t\"}]}]" ])
+   ;
+   check "D580 13 contents omit emoji"
+     (slice580 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r580\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s580\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id580\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\128580 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 580 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n580\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D580 14 calls signed inputs"
+     (slice580 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s580\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c580\",\"name\":\"f\",\"args\":\"580\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c580\",\"name\":\"f\",\"args\":580},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c580\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c580\",\"name\":\"f\",\"args\":[580,\"x580\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c580\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D580 15 call inputs results"
+     (slice580 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c580\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":580}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c580\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r580\"}}},{\"functionResponse\":{\"id\":\"c580\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r580\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c580\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA580\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a580\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA580\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c580\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b580/v580.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next580\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c580\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA580\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u580\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r580\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c580\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r580\"}}}]}]" ])
+   ;
+   check "D580 16 tool content pending"
+     (slice580 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c580\",\"name\":\"f580/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c580 \",\"name\":\"f580\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c580\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r580\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c580\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA580\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB580\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c580\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre580\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA580\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c580\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap580\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/580\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t580\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D580 17 result omit keep"
+     (slice580 128 136 =
+      [
+        "{\"temperature\":0.58}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-580}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-0.58,\"presencePenalty\":0.58}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D580 18 tool content order"
+     (slice580 136 144 =
+      [
+        "{\"stopSequences\":[\"a580\",\"a580\",\"b580\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-580,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low580\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc580\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi580\"}]}]}" ])
+   ;
+   check "D580 19 gen temp top seed"
+     (slice580 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi580\"}]}],\"serviceTier\":\"flex580\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi580\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi580\"}]}],\"labels\":{\"\":\"v580\",\"k580\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi580\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi580\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi580\"}]}],\"safetySettings\":580}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi580\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi580\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f580\",\"description\":\"d-f580\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g580\",\"description\":\"d-g580\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D580 20 gen budget level body"
+     (slice580 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi580\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi580\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f580\",\"description\":\"d-f580\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f580\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi580\"}]}]}";
+        "{\"maxOutputTokens\":1160,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":580,\"stopSequences\":[\"x580\"]}";
+        "problem=invalid-request message=ia580 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia580\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua580 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua580\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd580 status=403 code=- body={\"error\":{\"message\":\"pd580\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl580 status=429 code=- body={\"error\":{\"message\":\"rl580\",\"code\":429}} cause=-" ])
+   ;
+   check "D580 21 body tier labels safety"
+     (slice580 160 168 =
+      [
+        "problem=internal message=int580 status=500 code=- body={\"error\":{\"message\":\"int580\",\"code\":500}} cause=-";
+        "problem=internal message=bg580 status=502 code=- body={\"error\":{\"message\":\"bg580\",\"code\":502}} cause=-";
+        "problem=internal message=de580 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de580\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc580 status=499 code=- body={\"error\":{\"message\":\"cc580\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m580 status=- code=429 body={\"error\":{\"message\":\"m580\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m580 status=400 code=- body={\"error\":{\"message\":\"m580\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D580 22 body system tools choice"
+     (slice580 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":580} cause=-";
+        "problem=invalid-request message=m580 status=400 code=- body={\"error\":{\"message\":\"m580\",\"code\":400,\"details\":[{\"x\":580}]}} cause=-";
+        "problem=invalid-request message=m580 status=400 code=invalid_argument body={\"error\":{\"message\":\"m580\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e580\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D580 23 error codes status"
+     (slice580 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D580 24 error fields top"
+     (slice580 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D580 25 finish mapping terminal"
+     (slice580 192 200 =
+      [
+        "in=1160. out=580. noncached=1160. cached=- reasoning=- total=1740. cost=- src=-";
+        "in=- out=1740. noncached=- cached=- reasoning=580. total=1740. cost=- src=-";
+        "in=580. out=- noncached=580. cached=- reasoning=- total=1160. cost=- src=-";
+        "in=580. out=- noncached=0. cached=1160. reasoning=580. total=580. cost=- src=-";
+        "in=580. out=1160. noncached=580. cached=- reasoning=580. total=1740. cost=- src=-";
+        "in=-580. out=580. noncached=-580. cached=- reasoning=- total=0. cost=- src=-";
+        "in=1160.5 out=- noncached=1160.5 cached=- reasoning=- total=580.9 cost=- src=-";
+        "in=580. out=- noncached=580. cached=- reasoning=- total=580. cost=580. src=provider" ])
+   ;
+   check "D580 26 filtered usage single"
+     (slice580 200 208 =
+      [
+        "in=580. out=- noncached=580. cached=- reasoning=- total=580. cost=- src=-";
+        "None";
+        "in=1160. out=1160. noncached=580. cached=580. reasoning=580. total=1160. cost=0.58 src=provider";
+        "in=- out=580. noncached=- cached=- reasoning=- total=580. cost=- src=-";
+        "in=- out=580. noncached=- cached=- reasoning=- total=580. cost=1.58 src=provider";
+        "in=580. out=18. noncached=580. cached=- reasoning=- total=598. cost=- src=-";
+        "in=580. out=3. noncached=480. cached=100. reasoning=- total=583. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=630. total=- cost=- src=-" ])
+   ;
+   check "D580 27 usage combos continued"
+     (slice580 208 216 =
+      [
+        "in=580. out=- noncached=580. cached=- reasoning=- total=580. cost=1.024 src=provider";
+        "in=- out=1740. noncached=- cached=- reasoning=- total=1740. cost=- src=-";
+        "580.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi580 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre580 native=None | Text_end text-0 native=None | Tool_call c580 f {\"x\":580} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":580} native=None" ])
+   ;
+   check "D580 28 continued sum parser"
+     (slice580 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t580 native=google={\"thoughtSignature\":\"sig580\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c580 f \"580\" native=None";
+        "Ok[1] Tool_call c580 f [580] native=None";
+        "Ok[1] Tool_call c580 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c580 f {} native=None" ])
+   ;
+   check "D580 29 parser calls args"
+     (slice580 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA580\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":580}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D580 30 parser parts candidates"
+     (slice580 232 240 =
+      [
+        "Error problem=internal message=m580 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m580\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi580 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi580 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi580 native=None | Text_end text-0 native=None | Tool_call c580 f {} native=google={\"thoughtSignature\":\"cs580\"}" ])
+   ;
+   check "D580 31 seq next sse"
+     (slice580 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi580 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c580 f {} native=None ;; Error problem=internal message=m580 status=500 code=- body={\"error\":{\"message\":\"m580\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi580 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi580 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D580 32 sse seq text finish"
+     (slice580 248 256 =
+      [
+        "Error problem=internal message=m580 status=503 code=- body={\"error\":{\"message\":\"m580\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=1160. out=2. noncached=1160. cached=- reasoning=- total=1162. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi580 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi580 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r580 native=google={\"thoughtSignature\":\"rs580\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs580\"} | Tool_call c580 f {} native=google={\"thoughtSignature\":\"cs580\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
