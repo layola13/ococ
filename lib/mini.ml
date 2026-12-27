@@ -3634,6 +3634,12 @@ let parse_key s =
       else if s.[1] = '\r' || s.[1] = '\n' then Some (Newline, 2)
       else if s.[1] = '\027' then Some (Other, 2) (* alt+escape: one event *)
       else Some (Other, 2) (* alt+key: consumed, nothing inserted *)
+    else if c = '\r' && n >= 2 && s.[1] = '\n' then
+      (* Cooked-console Enter flushes as CRLF in one read
+         (Windows run 52080689112): one Enter key, not Enter
+         plus a queued Newline. Bracketed paste above keeps
+         its CRLF as text; CR CR stays two Enters. *)
+      Some (Enter, 2)
     else if Char.code c < 0x20 || c = '\127' then
       Some (key_of_control (Char.code c), 1)
     else if Char.code c < 0x80 then Some (Char (String.make 1 c), 1)

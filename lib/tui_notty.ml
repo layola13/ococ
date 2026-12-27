@@ -1899,6 +1899,10 @@ type input_decoder = {
      Windows. *)
   mutable queue_front : term_event list;
   mutable queue_back : term_event list;
+  (* Inside bracketed paste (ESC[200~ .. ESC[201~): CRLF there
+     is pasted text, not an Enter key, and must not coalesce
+     below. *)
+  mutable pasting : bool;
 }
 
 let create_input_decoder () =
@@ -1907,6 +1911,7 @@ let create_input_decoder () =
     pending = "";
     queue_front = [];
     queue_back = [];
+    pasting = false;
   }
 
 let decoder_enqueue decoder event =
@@ -1925,6 +1930,61 @@ let decoder_enqueue_hover decoder pos =
 let decoder_feed decoder bytes =
   let text = decoder.pending ^ bytes in
   decoder.pending <- "";
+  (* One Enter key, one event: a Windows console that fell
+     back to cooked mode (child spawn / conhost reset, the
+     re-assert race) flushes the typed line on Enter as
+     CRLF in a single read -- run 52080689112 panel session
+     read "/cxu-replay\r\n" (13B) for the first slash. Notty
+     decodes CR and LF as two Enter events: the CR submits
+     the slash, the queued LF then reaches the plugin dialog
+     presenter, where event_key_string maps it to "return"
+     and dialog.select.submit selects the first row
+     ("(no relays yet)" -> replay_add chooser). The gate Esc
+     closed the chooser, replay looped back to its select,
+     and /cxu-git typed into that select's filter ("No
+     results found") for the whole 60s wait, while later
+     panels (raw mode restored, Enter = CR alone) passed.
+     Coalesce a same-read CRLF outside bracketed paste into
+     the single CR; a lone LF (ctrl+j) and CR CR (two Enter
+     presses) stay two distinct keys. *)
+  let text =
+    if not (String.contains text '\r') then text
+    else begin
+      let buf = Buffer.create (String.length text) in
+      let n = String.length text in
+      let starts_at i marker =
+        let m = String.length marker in
+        i + m <= n && String.sub text i m = marker
+      in
+      let rec go i =
+        if i < n then begin
+          if starts_at i "\027[200~" then begin
+            decoder.pasting <- true;
+            Buffer.add_string buf "\027[200~";
+            go (i + 6)
+          end
+          else if starts_at i "\027[201~" then begin
+            decoder.pasting <- false;
+            Buffer.add_string buf "\027[201~";
+            go (i + 6)
+          end
+          else if
+            (not decoder.pasting) && text.[i] = '\r' && i + 1 < n
+            && text.[i + 1] = '\n'
+          then begin
+            Buffer.add_char buf '\r';
+            go (i + 2)
+          end
+          else begin
+            Buffer.add_char buf text.[i];
+            go (i + 1)
+          end
+        end
+      in
+      go 0;
+      Buffer.contents buf
+    end
+  in
   let n = String.length text in
   let i = ref 0 in
   let plain_start = ref 0 in
