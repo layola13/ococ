@@ -4217,7 +4217,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                             if
                               (Tui_app.tui !state).Tui.session
                                 .Session.id
-                              = input.Tui_plugin_js.session_id
+                              = input.Lite_stub.Tui_plugin_js.session_id
                             then texts
                             else
                               (!state).Tui_app.screens

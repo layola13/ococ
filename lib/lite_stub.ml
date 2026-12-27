@@ -2713,6 +2713,7 @@ end
 module Tui_plugin_js = struct
 type command = {
   key : string;
+  owner : string option;
   id : string option;
   title : string option;
   description : string option;
@@ -2720,6 +2721,7 @@ type command = {
   slash_name : string option;
   slash_aliases : string list;
   slash_arguments : bool;
+  prompt_prefix : string option;
   context_menu : string option;
   bind : string option;
   bind_disabled : bool; (* bind: false *)
