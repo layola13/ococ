@@ -56,10 +56,26 @@ if TS_SOURCES="$(./fetch-treesitter.sh 2>"$stage/ts-fetch.log")"; then
   TS_INCLUDE="$(dirname "$(echo "$TS_SOURCES" | head -1)")/../include"
   ocaml_include="$(native_path "$(ocamlc -where)")"
   echo "build: tree-sitter grammars from cache (fetch-treesitter.sh)" >&2
+  ts_i=0
   for src in $TS_SOURCES savm_treesitter_stubs.c; do
-    obj="$stage/$(echo "$src" | tr '/' '_' | sed 's/\.c$/.o/')"
+    ts_i=$((ts_i + 1))
+    # Object name must not be derived from the full source
+    # path: on Windows $src is the mixed D:/... cache form,
+    # so flattening '/' to '_' leaves a "D:_a_..._parser.o"
+    # file name whose colon is illegal in a Win32 path
+    # component (parsed as an NTFS alternate data stream);
+    # mingw cc exits 0 but no such object file exists, and
+    # the link then fails on every grammar object (windows
+    # run 52070412662, once the tar drive-colon fix let the
+    # fetch actually extract). Index + basename is unique
+    # (many parser.c/scanner.c), colon-free and short.
+    obj="$stage/ts-$ts_i-$(basename "$src" .c).o"
     "$CC" -O2 -fPIC -I"$TS_INCLUDE" -I"$(dirname "$src")" \
       -I"$ocaml_include" -c "$src" -o "$obj"
+    if [ ! -f "$obj" ]; then
+      echo "build: ERROR compiler produced no object $obj for $src" >&2
+      exit 1
+    fi
     TS_OBJECTS="$TS_OBJECTS $obj"
   done
 else
