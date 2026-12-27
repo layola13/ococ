@@ -228634,5 +228634,789 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r592 native=google={\"thoughtSignature\":\"rs592\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs592\"} | Tool_call c592 f {} native=google={\"thoughtSignature\":\"cs592\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D593 Ai_core twenty-eighth deep boundary
+     remainder (self-select): rotation D590 Ai_core
+     twenty-seventh/D591 Provider_openai twenty-sixth/
+     D592 Provider_gemini twenty-seventh, next Ai_core
+     twenty-eighth; explore measured Ai_core 3060
+     lines with twenty-seven prior faces still has a
+     full remainder (167/256 values differ from D590
+     after rotation numeric normalization, generic-
+     numeric 149/256), so no fallback. Pins flipped
+     spellings/shapes vs D590 with 593/1186 values
+     (gen593 flips 190/190 gen572 pairs reverse;
+     pair142 reversed per D590 state, see gen593.py):
+     token/visible arithmetic edges, tool-result/
+     is-value shapes, sanitize surrogate/overlong,
+     Allow combos, repair, parse-partial and allow
+     cross gates, merge, cost-matches ops, override/
+     factor, estimate, facts/trim/encode/valid-url/
+     query/endpoint, normalize, fold, secret/auth
+     headers, media kind/detect/data-url/base64/make/
+     inline/source/asset, gateway/cache resolve/
+     select/manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped. Explore-first
+     against the verbatim lib copy (probe/explore.out,
+     256 values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A593 = Ai_core in
+   let module M593 = Ai_core.Media in
+   let module C593 = Ai_core.Cache_policy in
+   let js593 = Json.to_string in
+   let parse593 s593 =
+     match Json.parse s593 with Ok j593 -> j593 | Error _ -> failwith s593
+   in
+   let b593 = string_of_bool in
+   let mjs593 =
+     let rec go593 = function
+       | Message.Null -> "null"
+       | Message.Bool x593 -> string_of_bool x593
+       | Message.Int i593 -> string_of_int i593
+       | Message.Float f593 -> string_of_float f593
+       | Message.String s593 -> "\"" ^ s593 ^ "\""
+       | Message.Array xs593 ->
+           "[" ^ String.concat "," (List.map go593 xs593) ^ "]"
+       | Message.Object fs593 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k593, v593) -> "\"" ^ k593 ^ "\":" ^ go593 v593) fs593)
+           ^ "}"
+     in
+     go593
+   in
+   let fo593 = function None -> "None" | Some f593 -> string_of_float f593 in
+   let hex593 s593 =
+     String.concat ""
+       (List.init (String.length s593)
+          (fun i593 -> Printf.sprintf "%02x" (Char.code s593.[i593])))
+   in
+   let collected593 = ref [] in
+   let p593 _label593 v593 = collected593 := v593 :: !collected593 in
+  (
+  (* token *)
+  p593 "sub zero neg" (fo593 (A593.subtract_tokens (Some (-593.)) (Some 593.)));
+  p593 "sub inf neginf" (fo593 (A593.subtract_tokens (Some infinity) (Some infinity)));
+  p593 "sub nan" (fo593 (A593.subtract_tokens (Some 593.) (Some nan)));
+  p593 "sub tiny" (fo593 (A593.subtract_tokens (Some 593.5) (Some 1186.)));
+  p593 "sum frac pair" (fo593 (A593.sum_tokens [Some 0.593; Some 0.431; Some (-1.)]));
+  p593 "sum big" (fo593 (A593.sum_tokens [Some 1e308; Some (-1e308)]));
+  p593 "sum two none" (fo593 (A593.sum_tokens [None; Some 593.; None]));
+  p593 "sum cancel" (fo593 (A593.sum_tokens [Some (-593.); Some 593.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p593 "visible neg o" (string_of_float (A593.visible_output_tokens (usage (Some 1779.) (Some 593.))));
+  p593 "visible r half" (string_of_float (A593.visible_output_tokens (usage (Some 0.) (Some (-593.)))));
+  p593 "visible neg pos r" (string_of_float (A593.visible_output_tokens (usage None (Some 593.))));
+  p593 "visible none r" (string_of_float (A593.visible_output_tokens (usage (Some (-1186.)) (Some (-593.)))));
+  (* tool result *)
+  p593 "trv text type" (js593 (A593.tool_result_value ~result_type:"json" (Json.Array [])));
+  p593 "trv default type" (js593 (A593.tool_result_value (Json.Object [("a593", Json.Bool true)])));
+  p593 "trv empty type" (js593 (A593.tool_result_value ~result_type:"content" (Json.String "x593")));
+  p593 "trv caps error" (js593 (A593.tool_result_value ~result_type:"Error" (Json.Number "593")));
+  List.iter (fun s -> p593 ("is_trv2 "^s) (b593 (A593.is_tool_result_value (parse593 s))))
+    [{|{"type":"error","value":593}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"593"}|}; {|{"type":"content","value":[{"type":"file","id":"f593"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":593}]}|};
+     {|{"type":593,"value":"x"}|};
+     {|[]|}; {|"x593"|}; {|{"value":593}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p593 ("san2 "^l) (hex593 (A593.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y593\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p593 "sanjson str top" (js593 (A593.sanitize_json (Json.String "\xed\xa0\x80b593")));
+  p593 "sanjson key surrogate" (js593 (A593.sanitize_json (Json.Object [("\xed\xb0\x80k593",Json.Number "1186")])));
+  p593 "sanjson nested arr" (js593 (A593.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b593",Json.Array [Json.Object [("c593",Json.String "593\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p593 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A593.Allow.all land lnot A593.Allow.atom) (A593.Allow.atom land A593.Allow.collection) (A593.Allow.special lor A593.Allow.bool) 593 (A593.Allow.neg_infinity lor A593.Allow.infinity) (A593.Allow.obj land A593.Allow.arr) (A593.Allow.str land A593.Allow.bool) (A593.Allow.num lor A593.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p593 ("repair2 "^String.escaped s) (String.escaped (A593.repair_json s)))
+    [{|{"j":[593,],}|}; "{'k':1186}"; {|"\ud800\udc00"|}; {|"\u593x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js593 (match allow with None -> A593.parse_partial s | Some a -> A593.parse_partial ~allow:a s)
+    with A593.Partial_json m -> "Partial:"^m | A593.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p593 ("pp2 "^String.escaped s) (pp s))
+    ["0b593"; "[593,1186}"; {|{"a":593]|}; "\"x593\"y"; "[593;1186]"; "nul593"; "tru593"; "fals593";
+     "[593.]"; "-.593"; "593e-"; "593."; "\"s593"; "[593,1186,]"; {|{a:593}|};
+     "[593e-999]"; "\n [ 593 ] \n"];
+  p593 "pp allow num str2" (pp ~allow:A593.Allow.num "\"s593\"");
+  p593 "pp allow str num2" (pp ~allow:A593.Allow.str "593");
+  p593 "pp allow arr obj2" (pp ~allow:A593.Allow.arr "true");
+  p593 "pp allow obj arr2" (pp ~allow:A593.Allow.obj "[593]");
+  p593 "pp allow inf neg2" (pp ~allow:A593.Allow.infinity "Infinity");
+  p593 "pp allow neginf pos2" (pp ~allow:A593.Allow.neg_infinity "-Infinity");
+  p593 "pp allow zero arr2" (pp ~allow:0 "593");
+  p593 "pp allow atom arr2" (pp ~allow:A593.Allow.atom "[593]");
+  (* merge *)
+  p593 "merge patch scalar over obj" (js593 (A593.merge_json (parse593 {|{"a":{"b":593,"c":1186}}|}) (parse593 {|{"a":1186}|})));
+  p593 "merge arr over arr" (js593 (A593.merge_json (parse593 {|{"a":[593,1186]}|}) (parse593 {|{"a":[1186]}|})));
+  p593 "merge empty obj patch" (js593 (A593.merge_json (parse593 {|{"a":593,"b":1186}|}) (parse593 {|{"c":1779}|})));
+  p593 "merge null base" (js593 (A593.merge_json (Json.Array [Json.Number "593"]) (parse593 {|{"a":593}|})));
+  p593 "merge deep keep sibling" (js593 (A593.merge_json (parse593 {|{"a":{"b":{"d":593},"c":1186}}|}) (parse593 {|{"a":{"b":{"d":1186}}}|})));
+  p593 "merge when in patch only" (js593 (A593.merge_json (parse593 {|{"a":593}|}) (parse593 {|{"when":{"x":593},"a":1186}|})));
+  p593 "merge num base obj patch" (js593 (A593.merge_json (Json.Number "593") (parse593 {|{"a":593}|})));
+  (* cost_matches *)
+  let cm w facts = match A593.cost_matches (parse593 w) facts with None -> "None" | Some v -> b593 v in
+  p593 "cm any empty2" (cm {|{"all":[]}|} []);
+  p593 "cm all both true" (cm {|{"all":[{"x":{"equals":593}},{"y":{"equals":1186}}]}|} [("x",A593.Fact_number 593.);("y",A593.Fact_number 1186.)]);
+  p593 "cm any missing fact" (cm {|{"any":[{"x":{"equals":593}},{"y":{"equals":1186}}]}|} [("x",A593.Fact_number 593.)]);
+  p593 "cm not missing" (cm {|{"not":{"x":{"equals":593}}}|} []);
+  p593 "cm not scalar" (cm {|{"not":593}|} []);
+  p593 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A593.Fact_number 593.)]);
+  p593 "cm equals num vs str" (cm {|{"x":{"equals":"s593"}}|} [("x",A593.Fact_number 593.)]);
+  p593 "cm in nums" (cm {|{"x":{"in":["a593","b593"]}}|} [("x",A593.Fact_string "c593")]);
+  p593 "cm lt str bound" (cm {|{"x":{"lt":"1186"}}|} [("x",A593.Fact_number 593.)]);
+  p593 "cm gte eq bound" (cm {|{"x":{"gte":1186}}|} [("x",A593.Fact_number 1186.)]);
+  p593 "cm lte over" (cm {|{"x":{"lte":593}}|} [("x",A593.Fact_number 1186.)]);
+  p593 "cm unknown key cond" (cm {|{"x":{"between":593}}|} [("x",A593.Fact_number 1186.)]);
+  (* override/factor *)
+  p593 "override overrides null" (js593 (A593.cost_override (parse593 {|{"price":593,"overrides":"x593"}|}) []));
+  p593 "override string item" (js593 (A593.cost_override (parse593 {|{"price":593,"overrides":[593]}|}) []));
+  p593 "override no when match" (js593 (A593.cost_override (parse593 {|{"price":593,"overrides":[{"price":1186},{"when":{},"price":1779}]}|}) []));
+  p593 "override when missing fact" (js593 (A593.cost_override (parse593 {|{"price":593,"overrides":[{"when":{"x":{"equals":593}},"price":1186},{"price":1779}]}|}) [("x",A593.Fact_number 593.)]));
+  let cf f path = string_of_float (A593.cost_factor_at (parse593 f) path) in
+  p593 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p593 "cf deep num" (cf {|{"a":{"b":1186}}|} ["a";"b";"c"]);
+  p593 "cf scalar mid path" (cf {|{"a":[593]}|} ["a";"b"]);
+  p593 "cf numeric string" (cf {|{"a":"593.5x"}|} ["a"]);
+  p593 "cf empty path obj" (cf {|{"a":593}|} []);
+  p593 "cf arr leaf" (cf {|{"a":[593,1186]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A593.estimate_cost (parse593 cost) u facts) in
+  let u = A593.empty_cost_usage in
+  p593 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1186.; cache_read_input_tokens=Some 593.} []);
+  p593 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-593.)} []);
+  p593 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1186.; reasoning_tokens=Some 593.} []);
+  p593 "est websearch zero" (est {|{"webSearch":{"price":593}}|} {u with web_searches=Some 0.} []);
+  p593 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":593}]}|}
+    {u with input_tokens=Some 593.} [("x",A593.Fact_number 2.)]);
+  p593 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":593}}}|} {u with media=[("audio","input",[("minutes",1186.)])]} []);
+  p593 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1186000.; input_tokens=Some 1186.} []);
+  p593 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A593.Fact_string s->s|A593.Fact_number n->string_of_float n|A593.Fact_bool x->b593 x))
+    (A593.cost_facts ~usage:usg ~body:(parse593 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p593 "facts tier string" (facts {|{"service_tier":"priority593","speed":"slow593"}|} Turn.empty_usage None);
+  p593 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "593h"));
+  p593 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1186.; cacheReadInputTokens=Some 593.} None);
+  p593 "trim no slash" (String.escaped (A593.trim_base_url "http://h593/api"));
+  p593 "trim empty" (String.escaped (A593.trim_base_url ""));
+  p593 "encode reserved" (A593.encode_uri_component "a/b?c#d");
+  p593 "encode tilde bang" (A593.encode_uri_component "~593._-");
+  p593 "encode space pct" (A593.encode_uri_component "x y%z593");
+  List.iter (fun s -> p593 ("valid2 "^s) (b593 (A593.valid_url s)))
+    ["https://h593:443/x"; "ws://h/x593"; "http://h/%zz"; "http://-h593";
+     "https://h/p?593"; "http://[::1]:593"; "http://h:593x"; "http://h..593"];
+  p593 "query append second" (A593.apply_query "http://h/p?x=593#frag" [("z",[""])]);
+  p593 "query empty val" (A593.apply_query "http://h/p" [("b",["v593"])]);
+  p593 "query dup keys list" (A593.apply_query "http://h/p?a=0&a=1" [("a",["593"]);("b",["1186"])]);
+  p593 "query multi vals2" (A593.apply_query "http://h/p" [("a",["593";"1186"]);("b",[])]);
+  p593 "render slash path" (match A593.endpoint_render ~base_url:"http://h/api" ~path:"/v593" () with Ok s->s|Error e->e);
+  p593 "render query list" (match A593.endpoint_render ~base_url:"http://h" ~path:"/v593/" ~query:[("a",["593";"1186"])] () with Ok s->s|Error e->e);
+  p593 "render no base path" (match A593.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A593.history_message = { role; content } in
+  let call id name ns pe = A593.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A593.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A593.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A593.History_text t -> "text:"^t | A593.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A593.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js593 r.result | A593.History_file j -> "file:"^js593 j) m.content)^"]") msgs) in
+  let txt v = parse593 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p593 "norm call result same msg" (show (A593.normalize_tool_history [msg "user" [A593.History_text "first593"]; msg "assistant" [call "c593" "f593" None false];
+    msg "tool" [res "c593" "f593" None false (txt "ok593")]]));
+  p593 "norm pe call only" (show (A593.normalize_tool_history [msg "assistant" [call "593" "h593" None true]; msg "tool" [res "593" "h593" None true (txt "ok593")]]));
+  p593 "norm dup result" (show (A593.normalize_tool_history [msg "assistant" [call "593" "f" None false; call "1186" "g" None false];
+    msg "tool" [res "593" "f" None false (txt "a593"); res "1186" "g" None false (txt "dup593")]]));
+  p593 "norm system only" (show (A593.normalize_tool_history [msg "developer" [A593.History_text "dev593"]]));
+  p593 "norm file part" (show (A593.normalize_tool_history [msg "user" [A593.History_file (parse593 {|{"uri":"u593.pdf","mime":"application/pdf"}|})]]));
+  p593 "norm ns mismatch" (show (A593.normalize_tool_history [msg "assistant" [call "593" "f" (Some "a593") false];
+    msg "tool" [res "593" "f" (Some "b593") false (txt "x593")]]));
+  p593 "norm assistant mid" (show (A593.normalize_tool_history [msg "user" [A593.History_text "mid593"]; msg "tool" [res "593" "f" None false (txt "x593")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A593.Fold_text t -> "T:"^t.text | A593.Fold_reasoning r -> "R:"^r.text
+    | A593.Fold_tool_call c -> "C:"^c.id^":"^c.name | A593.Fold_tool_result r -> "Res:"^r.id
+    | A593.Fold_compaction c -> "Comp:"^c.provider) (A593.fold_content st)) in
+  let fold evs = let st = A593.fold_empty () in List.iter (fun e -> ignore (A593.fold_reduce st e)) evs; st in
+  p593 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="593";text="a593";native=None};
+    Turn.Reasoning_delta{id="593";text="r593";native=None}; Turn.Text_delta{id="593";text="b593";native=None}]));
+  p593 "fold complete stop" (match A593.fold_complete (fold [Turn.Text_delta{id="1";text="yo593";native=None};
+    Turn.Text_delta{id="2";text="more593";native=None}]) with Some _ -> "some" | None -> "none");
+  p593 "fold partial reasoning" (match A593.partial_of_fold (fold [Turn.Text_delta{id="593";text="part593";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p593 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t593a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t593a";name="g593";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A593.fold_tool_call) -> c.id) (A593.fold_tool_calls st)));
+  p593 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost593";native=None}]));
+  p593 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin593";native=None}; Turn.Text_delta{id="1";text="b593";native=None}]));
+  p593 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r593";native=None}]));
+  (* secret/auth *)
+  let module Au593 = A593.Auth in
+  p593 "secret placeholder2" (b593 (A593.Secret.is_placeholder (A593.Secret.make "changeme593")) ^ b593 (A593.Secret.is_placeholder (A593.Secret.make "593"))
+    ^ A593.Secret.to_string (A593.Secret.make "sk-real") ^ js593 (A593.Secret.to_json (A593.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au593.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p593 "auth get header exact" (match Au593.get_header [("X-A","593");("x-a","1186")] "X-A" with Some v -> v | None -> "none");
+  p593 "auth set replace dup" (hdrs (Au593.set_header [("X-A","593");("x-a","1186")] "X-C" "1779"));
+  p593 "auth remove exact" (hdrs (Au593.remove_header [("X-A","593");("X-B","1186")] "X-A"));
+  p593 "auth bearer value" (apply (Au593.bearer " ") []);
+  p593 "auth header empty name" (apply (Au593.header "" "v593") []);
+  p593 "auth api_key env first" (apply (Au593.from_authentication ~env:(fun n -> if n="K1" then Some "v593" else None) (Au593.api_key ["K1";"K2"]) None) []);
+  p593 "auth api_key env none" (apply (Au593.from_authentication ~env:(fun _ -> Some "env593") (Au593.api_key ["K593"]) (Some None)) []);
+  p593 "auth api_key explicit none" (apply (Au593.from_authentication ~env:(fun _ -> Some "env593") (Au593.api_key ["K"]) (Some (Some ""))) []);
+  p593 "auth custom error" (apply (Au593.custom (fun _ -> Error (Au593.missing ""))) [("a593","b593")]);
+  p593 "auth and_then both ok" (apply (Au593.and_then (Au593.header "a" "593") (Au593.header "b" "1186")) []);
+  p593 "auth or_else second" (apply (Au593.or_else (Au593.header "b" "593") (Au593.header "c" "1186")) []);
+  p593 "auth to_ai_error named" (let (t,m) = Au593.to_ai_error (Au593.missing "") in t^":"^m);
+  p593 "auth config env set" (apply (Au593.credential_bearer (Au593.config ~env:(fun _ -> None) "K593")) []);
+  (* media *)
+  p593 "kind forms4" (String.concat "," (List.map M593.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p593 ("detect2 "^l) (match M593.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf593","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p593 ("ext2 "^s) (match M593.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p593 "filetype upper ext" (match M593.file_media_type "junk593" "photo593.JPG" with Some t -> t | None -> "none");
+  p593 "filetype dotfile" (match M593.file_media_type "junk593" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M593.media_type ^ "|" ^ (match a.M593.source with M593.Bytes r -> "bytes:"^hex593 r.data | M593.Base64 r -> "b64:"^r.data | M593.Url r -> "url:"^r.url | M593.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M593.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p593 ("dataurl4 "^s) (tryasset (fun () -> M593.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/593"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi593"];
+  p593 "parse data url b64" (match M593.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p593 ("isb64d "^String.escaped s) (b593 (M593.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p593 ("decodeheadd "^String.escaped s) (hex593 (M593.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p593 "b64 encode3" (String.concat "," (List.map M593.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "593"]));
+  p593 "make string url" (tryasset (fun () -> M593.make (M593.String_input "https://h/x593.png")));
+  p593 "make bytes png" (tryasset (fun () -> M593.make (M593.Bytes_input "\x89PNG593")));
+  p593 "image data url" (tryasset (fun () -> M593.image (M593.String_input "https://h/x593.gif")));
+  p593 "inline bytes2" (match M593.inline (M593.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p593 "inline url" (match M593.inline (M593.url ~media_type:"image/png" "https://h/i593.png") with Some _ -> "some" | None -> "none");
+  p593 "is_image forms2" (String.concat "," (List.map (fun mt -> b593 (M593.is_image_asset (M593.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p593 "source b64 json" (js593 (M593.source_to_json (M593.Bytes {data="";media_type="image/png"})));
+  p593 "source ref json" (js593 (M593.source_to_json (M593.Url {url="https://h/y593.png";media_type=None;expires_at=None})));
+  p593 "source of json ref" (match M593.source_of_json (parse593 {|{"type":"ref","provider":"google","id":"f593"}|}) with Some s -> js593 (M593.source_to_json s) | None -> "none");
+  p593 "asset json plain" (js593 (M593.asset_to_json (M593.url ~media_type:"image/png" "https://h/a593.png")));
+  p593 "local https ok" (match M593.local_file_rejection (M593.url "https://h/x593.png") with Some m -> m | None -> "none");
+  p593 "expires set" (fo593 (M593.expires_at (M593.url "https://h/x")));
+  p593 "from tool file https" (asset (M593.from_tool_file ~uri:"https://h/t593.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C593.No_explicit -> "none" | C593.Explicit_all -> "all" | C593.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p593 ("gateway4 "^s) (expl (C593.gateway_cache s)))
+    ["anthropic/claude-593"; "openai/gpt-593"; "google/gemini-593"; "mistral/x593"; "groq/x593"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C593.r_tools r.C593.r_system
+    (match r.C593.r_messages with None -> "none" | Some C593.Latest_user_message -> "user" | Some C593.Latest_assistant -> "asst" | Some (C593.Tail n) -> "tail"^string_of_int n) in
+  p593 "resolve object tail" (resolved (C593.resolve (Some (C593.Object {tools=Some true;system=Some true;messages=Some (Some (C593.Tail 3));ttl=Some "5m"}))));
+  p593 "resolve object none-msg" (resolved (C593.resolve (Some (C593.Object {tools=Some true;system=Some true;messages=Some (Some C593.Latest_user_message);ttl=Some "1h"}))));
+  p593 "resolve absent" (resolved (C593.resolve (Some (C593.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p593 "select no-explicit auto" (resolved (C593.select_policy C593.Explicit_all None));
+  p593 "select targets auto2" (resolved (C593.select_policy (C593.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C593.part = { kind; cache } in
+  let hint ttl : C593.hint = { ttl } in
+  let req tools system messages cache explicit : C593.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p593:C593.part) = p593.kind^(match p593.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C593.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C593.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C593.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C593.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C593.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C593.messages)^"]" in
+  let msgc role kinds : C593.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p593 "cache auto tools sys" (showreq (C593.apply (req [C593.Namespace{name="ns593";tools=[C593.Tool{name="a593";cache=None}]};C593.Tool{name="b593";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C593.Auto) C593.Explicit_all)));
+  p593 "cache manual tool hint2" (showreq (C593.with_manual (req [C593.Tool{name="t593";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C593.Explicit_all)
+    {C593.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p593 "cache manual mixed oob" (showreq (C593.with_manual (req [] [] [] None C593.Explicit_all)
+    {C593.tool_hints=[(593,hint None)];system_hints=[(-1,hint None)];message_hints=[((593,0),hint None)]}));
+  p593 "breakpoints cap0" (let bp = C593.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C593.max_breakpoints);
+  p593 "cache control hint5m" (let bp = C593.new_breakpoints () in
+    match C593.cache_control bp (Some (hint None)) with Some j -> mjs593 j | None -> "none");
+  p593 "cache control drain" (let bp = C593.new_breakpoints ~cap:1 () in
+    let first = C593.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C593.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p593 "places none policy" (b593 (C593.places_markers (req [] [] [] (Some C593.Auto) C593.Explicit_all)));
+  p593 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs593 v) (C593.openai_ttl_fields C593.Explicit_all (Some (C593.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p593 "manual of applied2" (let r = C593.apply (req [C593.Tool{name="t593";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C593.Auto) C593.Explicit_all) in
+    let m = C593.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p593 "partial to json2" (js593 (A593.partial_to_json {A593.text="hi593"}));
+  p593 "partial of json text" (match A593.partial_of_json (parse593 {|{"text":"","extra":593}|}) with Some x -> x.text | None -> "none");
+  p593 "partial of json scalar" (match A593.partial_of_json (parse593 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p593 "with partial set" (let e = {A593.reason_tag="Y593";message="m593";partial=None} in
+    match (A593.with_partial e (Some {A593.text="new593"})).partial with Some x -> x.text | None -> "none");
+  p593 "with partial keep" (let e = {A593.reason_tag="Y593";message="m593";partial=Some {A593.text="old593"}} in
+    match (A593.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E593 = A593.Extraction in
+  p593 "ext consts2" (E593.provider ^ "|" ^ E593.route_name ^ "|" ^ string_of_int (List.length E593.answer_types));
+  p593 "ext endpoint plain" (E593.endpoint_path "a/b/c593" ^ "|" ^ E593.endpoint_path "/");
+  p593 "ext body plain" (js593 (E593.body ~model_id:"m593" ~input:"input593" ~fields:[("h593", parse593 {|{"type":"text"}|});("i593", parse593 {|{"type":"list"}|})] ()));
+  p593 "ext validate bogus" (match E593.validate_fields [("f593", parse593 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p593 "ext is answer3" (String.concat "," (List.map (fun t -> b593 (E593.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E593.decode_answer t (parse593 s) with Ok j -> js593 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p593 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x593"}|}); ("number",{|{"value":593.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[593]}|});
+     ("estimate",{|{"value":593}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E593.decode_response ~fields (parse593 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js593 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo593 u.inputTokens^"/"^fo593 u.outputTokens^"/"^fo593 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p593 "ext resp two fields" (resp [("f",parse593 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b593"}},"usage":{"inputTokens":593,"outputTokens":1186,"totalTokens":1779}}}|});
+  p593 "ext resp extra answer" (resp [("f",parse593 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x593"}}}}|});
+  p593 "ext resp empty env" (resp [("f",parse593 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp593 = A593.Compaction in
+  p593 "comp part full" (match Cp593.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q593");("id",Message.String "i593");("encrypted",Message.String "enc593")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p593 "comp part summary only2" (match Cp593.part_of_json (Message.Object [("provider",Message.String "p593")]) with
+    Some c -> c.provider | None -> "none");
+  p593 "comp part null" (match Cp593.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p593 "comp resp with usage" (match Cp593.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 1186)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b593 (u <> None) | None -> "none");
+  p593 "comp resp scalar" (match Cp593.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p593 "comp can forms2" (String.concat "," (List.map (fun m -> b593 (Cp593.can_compact ?mechanism:m Cp593.no_compact_api))
+    [Some "trigger"; Some "auto593"; None]));
+  p593 "comp unsupported trigger2" (match Cp593.unsupported_compaction ~provider:"p593" ~route:"r593" ~mechanism:"trigger593" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p593 "comp unsupported endpoint2" (match Cp593.unsupported_compaction ~provider:"p593" ~route:"r593" ~mechanism:"auto593" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re593 = A593.Request_encoding in
+  p593 "enc of valid2" (String.concat "," (List.map (fun s -> match Re593.of_string s with Some e -> Re593.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none593"]));
+  p593 "enc threshold2" (string_of_int (Re593.fast_gzip_threshold mod 593));
+  p593 "enc headers gzip" (let (hs, body) = Re593.headers ~encoding:Re593.Gzip "hi593" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p593 "enc compress small" (match Re593.compress "x593" (Some Re593.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p593 "enc compress none enc" (match Re593.compress "" (Some Re593.None_encoding) with Some _ -> "some" | None -> "none");
+  p593 "enc decompress plain" (match Re593.decompress Re593.Zstd "not-zstd593" with Some s -> s | None -> "none");
+  (* route *)
+  let module R593 = A593.Route_adapter in
+  let proto : (Json.t, string, int) R593.protocol = { id="p1186";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R593.http ~name:"n593" ~kind:"k593" ~protocol:proto ~path:"/v593/" in
+  let model = { R593.id="m593"; provider="prov593"; api } in
+  let reqh = R593.request ~model:{model with api=R593.with_base_url api "http://h"} ~prompt:"yo593" in
+  p593 "route compile slash" (match R593.compile reqh with Ok pr -> pr.url ^ " " ^ js593 pr.body | Error e -> e.message);
+  p593 "route terminal ok" (match R593.require_terminal ~route:"r593"
+      [Turn.Text_delta{id="1";text="only593";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p593 "route terminal no finish" (match R593.require_terminal ~route:"r593"
+      [Turn.Text_delta{id="1";text="hi593";native=None}; Turn.Text_delta{id="2";text="more593";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p593 "route stream empty" (match R593.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p593 "route generate finish2" (match R593.generate ~send:(fun ~url:_ ~body:_ -> "x593\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all593 = List.rev !collected593 in
+   let slice593 a593 b593 =
+     List.filteri (fun i593 _ -> i593 >= a593 && i593 < b593) all593
+   in
+   check "D593 1 token sub sum"
+     (slice593 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.024";
+        "0.";
+        "593.";
+        "0.5" ])
+   ;
+   check "D593 2 visible tool-result"
+     (slice593 8 16 =
+      [
+        "1186.";
+        "593.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a593\":true}}";
+        "{\"type\":\"content\",\"value\":\"x593\"}";
+        "{\"type\":\"Error\",\"value\":593}" ])
+   ;
+   check "D593 3 is-value sanitize"
+     (slice593 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D593 4 sanitize json allow repair"
+     (slice593 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D593 5 repair parse-partial"
+     (slice593 32 40 =
+      [
+        "79353933090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b593\"";
+        "{\"\239\191\189k593\":1186}";
+        "{\"a\":[{\"b593\":[{\"c593\":\"593\239\191\189\"}]}]}";
+        "12 0 496 593 384 0 0 10";
+        "{\\\"j\\\":[593,],}" ])
+   ;
+   check "D593 6 parse-partial shapes"
+     (slice593 40 48 =
+      [
+        "{'k':1186}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u593x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[593,1186]";
+        "{\"a\":593}" ])
+   ;
+   check "D593 7 parse-partial allow merge"
+     (slice593 48 56 =
+      [
+        "\"x593\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "593" ])
+   ;
+   check "D593 8 merge cost-matches"
+     (slice593 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s593\"";
+        "[593,1186]";
+        "{}";
+        "[593e-999]";
+        "[593]";
+        "\"s593\"";
+        "593" ])
+   ;
+   check "D593 9 cost-matches ops"
+     (slice593 64 72 =
+      [
+        "true";
+        "[593]";
+        "Infinity";
+        "-Infinity";
+        "593";
+        "[593]";
+        "{\"a\":1186}";
+        "{\"a\":[1186]}" ])
+   ;
+   check "D593 10 override factor"
+     (slice593 72 80 =
+      [
+        "{\"a\":593,\"b\":1186,\"c\":1779}";
+        "{\"a\":593}";
+        "{\"a\":{\"b\":{\"d\":1186},\"c\":1186}}";
+        "{\"a\":1186,\"when\":{\"x\":593}}";
+        "{\"a\":593}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D593 11 factor estimate"
+     (slice593 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D593 12 estimate facts trim encode"
+     (slice593 88 96 =
+      [
+        "false";
+        "{\"price\":593,\"overrides\":\"x593\"}";
+        "{\"price\":593,\"overrides\":[593]}";
+        "{\"price\":1779,\"overrides\":[{\"price\":1186},{\"when\":{},\"price\":1779}],\"when\":{}}";
+        "{\"price\":1186,\"overrides\":[{\"when\":{\"x\":{\"equals\":593}},\"price\":1186},{\"price\":1779}],\"when\":{\"x\":{\"equals\":593}}}";
+        "1.";
+        "1186.";
+        "1." ])
+   ;
+   check "D593 13 encode valid-url"
+     (slice593 96 104 =
+      [
+        "1.";
+        "593.";
+        "1.";
+        "593.";
+        "0.";
+        "1186.";
+        "0.";
+        "593." ])
+   ;
+   check "D593 14 valid-url query endpoint"
+     (slice593 104 112 =
+      [
+        "0.";
+        "1186.";
+        "nan";
+        "serviceTier=priority593,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=593h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1186.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h593/api";
+        "" ])
+   ;
+   check "D593 15 endpoint normalize"
+     (slice593 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~593._-";
+        "x%20y%25z593";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D593 16 normalize fold"
+     (slice593 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=593#frag&z=";
+        "http://h/p?b=v593";
+        "http://h/p?a=593&b=1186";
+        "http://h/p?a=593&a=1186";
+        "http://h/api/v593" ])
+   ;
+   check "D593 17 fold secret auth"
+     (slice593 128 136 =
+      [
+        "http://h/v593/?a=593&a=1186";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first593] | assistant:[call:c593/f593] | tool:[res:c593/f593={\"type\":\"text\",\"value\":\"ok593\"}]";
+        "assistant:[call:593/h593] | tool:[res:593/h593={\"type\":\"text\",\"value\":\"ok593\"}]";
+        "assistant:[call:593/f,call:1186/g] | tool:[res:593/f={\"type\":\"text\",\"value\":\"a593\"},res:1186/g={\"type\":\"text\",\"value\":\"dup593\"}]";
+        "developer:[text:dev593]";
+        "user:[file:{\"uri\":\"u593.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:593/f] | tool:[res:593/f={\"type\":\"text\",\"value\":\"x593\"}]" ])
+   ;
+   check "D593 18 auth headers api-key"
+     (slice593 136 144 =
+      [
+        "user:[text:mid593] | tool:[res:593/f={\"type\":\"text\",\"value\":\"x593\"}]";
+        "T:a593b593,R:r593";
+        "none";
+        "Some:part593";
+        "t593a,t593a";
+        "T:ghost593";
+        "T:fin593b593";
+        "R:r593" ])
+   ;
+   check "D593 19 auth custom media kind"
+     (slice593 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "593";
+        "X-A=593,x-a=1186,x-c=1779";
+        "X-B=1186";
+        "Ok authorization=Bearer  ";
+        "Ok =v593";
+        "Ok authorization=Bearer v593";
+        "Ok " ])
+   ;
+   check "D593 20 media detect extension"
+     (slice593 152 160 =
+      [
+        "Ok authorization=Bearer env593";
+        "Err :Missing auth credential: ";
+        "Ok a=593,b=1186";
+        "Ok b=593";
+        "Authentication:Missing auth credential: ";
+        "Err K593:K593 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D593 21 media data-url base64"
+     (slice593 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D593 22 base64 make inline"
+     (slice593 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/593";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D593 23 inline source asset"
+     (slice593 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D593 24 asset gateway resolve"
+     (slice593 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,NTkz";
+        "application/octet-stream|url:https://h/x593.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x593.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D593 25 resolve select cache"
+     (slice593 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y593.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f593\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a593.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t593.png";
+        "all" ])
+   ;
+   check "D593 26 cache manual breakpoints"
+     (slice593 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D593 27 breakpoints places partial"
+     (slice593 208 216 =
+      [
+        "true false none";
+        "tools[ns593(1),b593*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t593*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D593 28 partial extraction"
+     (slice593 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi593\"}";
+        "";
+        "none";
+        "new593";
+        "old593";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D593 29 extraction decode response"
+     (slice593 224 232 =
+      [
+        "/a/b/c593|//";
+        "{\"model\":\"m593\",\"state\":\"input593\",\"fields\":{\"h593\":{\"type\":\"text\"},\"i593\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x593\"}";
+        "{\"value\":593.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[593]}" ])
+   ;
+   check "D593 30 compaction encoding"
+     (slice593 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b593\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q593/i593";
+        "none";
+        "none" ])
+   ;
+   check "D593 31 encoding route"
+     (slice593 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger593";
+        "Unknown compaction mechanism: auto593";
+        "gzip,zstd,none,none";
+        "304";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D593 32 route terminal stream"
+     (slice593 248 256 =
+      [
+        "17";
+        "none";
+        "none";
+        "http://h/v593/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
