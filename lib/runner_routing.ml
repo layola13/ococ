@@ -88,6 +88,10 @@ let route_of_package package =
          rewrite), same as azure/responses. *)
       "@opencode/ai/providers/azure";
       "@opencode/ai/providers/azure/responses";
+      (* providers/xai.ts: the bare package's first language API
+         is XAIResponses (chat second, via the aisdk-native shape
+         rewrite), same as xai/responses. *)
+      "@opencode/ai/providers/xai";
       "@opencode/ai/providers/xai/responses";
       "aisdk:@ai-sdk/openai";
       "@ai-sdk/openai";

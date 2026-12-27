@@ -235,6 +235,14 @@ let () =
   check "azure responses package"
     (RR.route_of_package "@opencode/ai/providers/azure/responses"
      = Some RR.Openai_responses);
+  (* providers/xai.ts: bare xai package defaults to Responses,
+     like xai/responses (chat is the second language API). *)
+  check "xai bare package"
+    (RR.route_of_package "@opencode/ai/providers/xai"
+     = Some RR.Openai_responses);
+  check "xai responses package"
+    (RR.route_of_package "@opencode/ai/providers/xai/responses"
+     = Some RR.Openai_responses);
   check "google interactions package"
     (RR.route_of_package "@opencode/ai/providers/google/interactions"
      = Some RR.Google_interactions);
