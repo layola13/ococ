@@ -17,6 +17,17 @@ if [ -z "$CACHE" ]; then
     CACHE="$(cd "$(dirname "$0")" && pwd)/.treesitter-cache"
   fi
 fi
+# Under the opam cygwin bash on Windows the cache path is a
+# cygwin path (/cygdrive/d/...), which the native curl.exe
+# cannot write to and the native mingw cc cannot read the
+# printed sources from (windows run 52068262299: fetch failed
+# on the first tarball, then the fallback compile died on a
+# /tmp path). cygpath -m gives the mixed C:/... form cygwin
+# bash/tar/sha256sum and native curl/cc all accept; elsewhere
+# this is the identity.
+if command -v cygpath >/dev/null 2>&1; then
+  CACHE="$(cygpath -m "$CACHE")"
+fi
 mkdir -p "$CACHE/dl" "$CACHE/src"
 
 # macOS ships shasum, not sha256sum

@@ -994,6 +994,25 @@ def main():
             'XDG_CACHE_HOME': os.path.join(root, 'panel-xdg-cache'),
             'XDG_STATE_HOME': os.path.join(root, 'panel-xdg-state'),
         })
+        # The panel profile is a fresh state dir, so its first
+        # run is this interactive TUI: with a package manager
+        # present and any optional dep missing (macOS runner:
+        # brew + no ffmpeg/rg) the first-run dependency gate
+        # prompts "Install them now? (y/n)" on stdin before the
+        # TUI, blocks the first frame for the whole render
+        # wait, then eats the first typed slash command as its
+        # answer (macos run 52068262226: root_tui entered
+        # 30.8s after process start, /cxu-replay consumed,
+        # panel-cxu-replay-first-frame + panel-tui-render
+        # FAIL, later panels PASS). The plain profile already
+        # exercised the first-run gate non-interactively; seed
+        # its marker here (state = XDG_STATE_HOME/opencode,
+        # Platform.Deps.marker_path) so the panel session
+        # starts at the home screen it is meant to test.
+        deps_state = os.path.join(root, 'panel-xdg-state', 'opencode')
+        os.makedirs(deps_state, exist_ok=True)
+        with open(os.path.join(deps_state, 'deps-checked'), 'w') as f:
+            f.write('1\n')
         try:
             install_plugin_packages(plugin_packages, panel_cfg)
             (rendered, _replied, screen, _echo, _flood,

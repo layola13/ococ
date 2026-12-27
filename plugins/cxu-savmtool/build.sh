@@ -16,7 +16,22 @@ EXE="$(ocamlopt -config | sed -n 's/^ext_exe: *//p' | tr -d '\r')"
 if [ -n "${OCOC_LIB:-}" ]; then LIB="$OCOC_LIB"
 elif [ -f ../../lib/json.ml ]; then LIB="../../lib"
 else LIB="./lib"; fi
-stage="$(mktemp -d)"
+# Paths handed to native tools (mingw cc, ocamlopt link of
+# TS_OBJECTS) must not be cygwin paths: under the opam cygwin
+# bash on Windows, mktemp -d is /tmp/tmp.XXX and the native
+# cc1.exe cannot open it ("cc1.exe: fatal error:
+# /tmp/tmp.XXX/savm_treesitter_fallback.c: No such file or
+# directory", windows run 52068262299). cygpath -m gives the
+# mixed C:/... form both cygwin bash and native tools accept;
+# elsewhere this is the identity.
+native_path() {
+  if command -v cygpath >/dev/null 2>&1; then
+    cygpath -m "$1"
+  else
+    printf '%s\n' "$1"
+  fi
+}
+stage="$(native_path "$(mktemp -d)")"
 trap 'rm -rf "$stage"' EXIT
 cp "$LIB/json.ml" "$LIB/plugin_sdk.ml" savm_config.ml savm_treesitter.ml \
    savm_common.ml server.ml tui.ml cxu_savm.ml "$stage/"
@@ -39,7 +54,7 @@ CC="${CC:-cc}"
 command -v "$CC" >/dev/null 2>&1 || CC=x86_64-w64-mingw32-gcc
 if TS_SOURCES="$(./fetch-treesitter.sh 2>"$stage/ts-fetch.log")"; then
   TS_INCLUDE="$(dirname "$(echo "$TS_SOURCES" | head -1)")/../include"
-  ocaml_include="$(ocamlc -where)"
+  ocaml_include="$(native_path "$(ocamlc -where)")"
   echo "build: tree-sitter grammars from cache (fetch-treesitter.sh)" >&2
   for src in $TS_SOURCES savm_treesitter_stubs.c; do
     obj="$stage/$(echo "$src" | tr '/' '_' | sed 's/\.c$/.o/')"
@@ -62,7 +77,7 @@ CAMLprim value caml_savm_ts_parse(value language, value source) {
   CAMLreturn(Val_none);
 }
 EOF
-  "$CC" -O2 -fPIC -I"$(ocamlc -where)" \
+  "$CC" -O2 -fPIC -I"$(native_path "$(ocamlc -where)")" \
     -c "$stage/savm_treesitter_fallback.c" \
     -o "$stage/savm_treesitter_fallback.o"
   TS_OBJECTS="$stage/savm_treesitter_fallback.o"
