@@ -787,8 +787,14 @@ let resolve config (request : Session_runner.request) =
                              (if
                                 package
                                 = "@opencode/ai/providers/openai/responses"
+                                || package = "@opencode/ai/providers/openai"
                                 || model.provider_id = "openai"
                               then Some Provider_responses.default_base_url
+                              else if
+                                package = "@opencode/ai/providers/xai"
+                                || package
+                                   = "@opencode/ai/providers/xai/responses"
+                              then Some "https://api.x.ai/v1"
                               else if
                                 package
                                 = "@opencode/ai/providers/zai-coding-plan/responses"

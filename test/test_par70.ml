@@ -302,6 +302,40 @@ let () =
     (RP.default_base_url RP.Anthropic_messages
        "@opencode/ai/providers/vercel-ai-gateway" "vercel-ai-gateway"
      = Some "https://ai-gateway.vercel.sh/v1");
+  (* Declared Chat/Messages provider bases (providers/*.ts) for
+     the remaining routed packages. *)
+  List.iter
+    (fun (package, base) ->
+      check ("default base " ^ package)
+        (RP.default_base_url RP.Openai_chat package "custom" = Some base))
+    [
+      ("@opencode/ai/providers/baseten", "https://inference.baseten.co/v1");
+      ("@opencode/ai/providers/cerebras", "https://api.cerebras.ai/v1");
+      ( "@opencode/ai/providers/deepinfra",
+        "https://api.deepinfra.com/v1/openai" );
+      ("@opencode/ai/providers/deepseek", "https://api.deepseek.com/v1");
+      ( "@opencode/ai/providers/fireworks",
+        "https://api.fireworks.ai/inference/v1" );
+      ("@opencode/ai/providers/openrouter", "https://openrouter.ai/api/v1");
+      ("@opencode/ai/providers/togetherai", "https://api.together.xyz/v1");
+      ( "@opencode/ai/providers/digitalocean",
+        "https://inference.do-ai.run/v1" );
+      ("@opencode/ai/providers/moonshot", "https://api.moonshot.ai/v1");
+      ("@opencode/ai/providers/minimax/chat", "https://api.minimax.io/v1");
+      ("@opencode/ai/providers/xai", "https://api.x.ai/v1");
+    ];
+  check "minimax messages default base"
+    (RP.default_base_url RP.Anthropic_messages
+       "@opencode/ai/providers/minimax" "minimax"
+     = Some "https://api.minimax.io/anthropic/v1");
+  check "moonshot messages default base"
+    (RP.default_base_url RP.Anthropic_messages
+       "@opencode/ai/providers/moonshot/messages" "moonshotai"
+     = Some "https://api.moonshot.ai/anthropic/v1");
+  check "openai-compatible still requires baseURL"
+    (RP.default_base_url RP.Openai_chat
+       "@opencode/ai/providers/openai-compatible" "custom"
+     = None);
   check "google interactions package"
     (RR.route_of_package "@opencode/ai/providers/google/interactions"
      = Some RR.Google_interactions);

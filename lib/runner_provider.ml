@@ -3247,6 +3247,12 @@ let default_base_url route package provider_id =
       then Some "https://ai-gateway.vercel.sh/v1"
       else if package = "@opencode/ai/providers/zai-coding-plan/messages"
       then Some "https://api.z.ai/api/anthropic/v1"
+      else if
+        package = "@opencode/ai/providers/minimax"
+        || package = "@opencode/ai/providers/minimax/messages"
+      then Some "https://api.minimax.io/anthropic/v1"
+      else if package = "@opencode/ai/providers/moonshot/messages" then
+        Some "https://api.moonshot.ai/anthropic/v1"
       else Some Provider_anthropic.default_base_url
   | Mistral_chat -> Some Provider_mistral.default_base_url
   | Cohere_chat -> Some Provider_cohere.default_base_url
@@ -3272,6 +3278,53 @@ let default_base_url route package provider_id =
       then Some "https://api.z.ai/api/coding/paas/v4"
       else if package = "@opencode/ai/providers/vercel-ai-gateway/chat"
       then Some "https://ai-gateway.vercel.sh/v1"
+      else if
+        (* Declared provider bases (providers/*.ts baseURL) for the
+           remaining routed Chat packages, used when neither the
+           catalog nor settings carry a baseURL. DeepInfra serves
+           the OpenAI API under /v1/openai (deepinfra.ts). *)
+        List.mem package
+          [
+            "@opencode/ai/providers/baseten";
+            "@opencode/ai/providers/cerebras";
+            "@opencode/ai/providers/deepinfra";
+            "@opencode/ai/providers/deepseek";
+            "@opencode/ai/providers/fireworks";
+            "@opencode/ai/providers/openrouter";
+            "@opencode/ai/providers/togetherai";
+            "@opencode/ai/providers/digitalocean";
+            "@opencode/ai/providers/digitalocean/chat";
+            "@opencode/ai/providers/moonshot";
+            "@opencode/ai/providers/moonshot/chat";
+            "@opencode/ai/providers/minimax/chat";
+            "@opencode/ai/providers/xai";
+          ]
+      then
+        Some
+          (match package with
+          | "@opencode/ai/providers/baseten" ->
+              "https://inference.baseten.co/v1"
+          | "@opencode/ai/providers/cerebras" ->
+              "https://api.cerebras.ai/v1"
+          | "@opencode/ai/providers/deepinfra" ->
+              "https://api.deepinfra.com/v1/openai"
+          | "@opencode/ai/providers/deepseek" ->
+              "https://api.deepseek.com/v1"
+          | "@opencode/ai/providers/fireworks" ->
+              "https://api.fireworks.ai/inference/v1"
+          | "@opencode/ai/providers/openrouter" ->
+              "https://openrouter.ai/api/v1"
+          | "@opencode/ai/providers/togetherai" ->
+              "https://api.together.xyz/v1"
+          | "@opencode/ai/providers/digitalocean"
+          | "@opencode/ai/providers/digitalocean/chat" ->
+              "https://inference.do-ai.run/v1"
+          | "@opencode/ai/providers/moonshot"
+          | "@opencode/ai/providers/moonshot/chat" ->
+              "https://api.moonshot.ai/v1"
+          | "@opencode/ai/providers/minimax/chat" ->
+              "https://api.minimax.io/v1"
+          | _ -> "https://api.x.ai/v1")
       else if provider_id = "opencode" then Some "https://opencode.ai/zen/v1"
       else None
 
