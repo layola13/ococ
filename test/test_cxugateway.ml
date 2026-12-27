@@ -586,7 +586,33 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
      check "models positive token metadata"
        (contains reply "\"maxMessageTokens\":272000"
         && contains reply "\"context_window\":272000"
+        && contains reply "\"contextWindow\":272000"
+        && contains reply "\"maxTokens\":272000"
+        && contains reply "\"maxOutputTokens\":16000"
         && contains reply "\"max_output_tokens\":16000");
+     (* single-model + Code Assist fixture shapes agy may
+        read instead of discovery: all positive *)
+     let reply =
+       curl
+         (Printf.sprintf
+            "http://127.0.0.1:%d/cxu/relay/good/v1/models/m1"
+            gateway_port)
+     in
+     check "single model positive"
+       (contains reply "\"id\":\"m1\""
+        && contains reply "\"maxMessageTokens\":272000");
+     let reply =
+       curl
+         (Printf.sprintf
+            "-X POST --data-binary '{}' \
+             http://127.0.0.1:%d/cxu/relay/good/v1internal:fetchAvailableModels"
+            gateway_port)
+     in
+     check "code assist models fixture positive"
+       (contains reply "\"defaultAgentModelId\""
+        && contains reply "\"maxTokens\":1048576"
+        && contains reply "\"maxOutputTokens\":65536"
+        && contains reply "\"maxMessageTokens\":1048576");
      let status =
        curl
          (Printf.sprintf
