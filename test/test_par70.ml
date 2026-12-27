@@ -689,6 +689,82 @@ let () =
               make_model ~provider_id:"openrouter-invalid"
                 ~id:"openrouter-invalid-x" ();
             ];
+          (* providers/openrouter.ts chat bodyOptions: usage
+             defaults to {include:true}, shared options merge
+             leniently, web_search_options passes, and
+             reasoning.max_tokens fits half the output limit. *)
+          make_snapshot ~id:"or-chat"
+            ~package:"@opencode/ai/providers/openrouter"
+            ~settings:
+              (obj [ ("baseURL", str (base ^ "/or/v1")); ("apiKey", str "k") ])
+            [ make_model ~provider_id:"or-chat" ~id:"or-chat-x" () ];
+          make_snapshot ~id:"or-chat-opts"
+            ~package:"@opencode/ai/providers/openrouter"
+            ~settings:
+              (obj
+                 [
+                   ("baseURL", str (base ^ "/or/v1"));
+                   ("apiKey", str "k");
+                   ("maxTokens", Json.Number "32000");
+                   ("usage", Json.Bool false);
+                   ("models", Json.Array [ str "fallback-x" ]);
+                   ( "provider",
+                     obj [ ("order", Json.Array [ str "anthropic" ]) ] );
+                   ( "plugins",
+                     Json.Array [ obj [ ("id", str "response-healing") ] ] );
+                   ("debug", obj [ ("echo_upstream_body", Json.Bool true) ]);
+                   ("user", str "user-2");
+                   ( "web_search_options",
+                     obj
+                       [
+                         ("engine", str "native");
+                         ("max_results", Json.Number "3");
+                       ] );
+                   ( "reasoning",
+                     obj
+                       [
+                         ("effort", str "high");
+                         ("max_tokens", Json.Number "131071");
+                       ] );
+                   ("promptCacheKey", str "must-not-send");
+                 ])
+            [ make_model ~provider_id:"or-chat-opts" ~id:"or-chat-opts-x" () ];
+          make_snapshot ~id:"or-chat-small"
+            ~package:"@opencode/ai/providers/openrouter"
+            ~settings:
+              (obj
+                 [
+                   ("baseURL", str (base ^ "/or/v1"));
+                   ("apiKey", str "k");
+                   ("maxTokens", Json.Number "1500");
+                   ("usage", obj [ ("include", Json.Bool true) ]);
+                   ( "reasoning",
+                     obj [ ("max_tokens", Json.Number "65536") ] );
+                 ])
+            [
+              make_model ~provider_id:"or-chat-small" ~id:"or-chat-small-x" ();
+            ];
+          make_snapshot ~id:"or-chat-invalid"
+            ~package:"@opencode/ai/providers/openrouter"
+            ~settings:
+              (obj
+                 [
+                   ("baseURL", str (base ^ "/or/v1"));
+                   ("apiKey", str "k");
+                   ("usage", str "yes");
+                   ("models", str "not-an-array");
+                   ("provider", Json.Array []);
+                   ("plugins", obj []);
+                   ("web_search_options", Json.Array []);
+                   ("debug", Json.Array []);
+                   ("user", Json.Number "7");
+                   ("reasoning", Json.Array []);
+                   ("promptCacheKey", Json.Number "7");
+                 ])
+            [
+              make_model ~provider_id:"or-chat-invalid"
+                ~id:"or-chat-invalid-x" ();
+            ];
         ]
       in
       let env = [ ("HOME", "/nonexistent-par70-home") ] in
@@ -733,6 +809,15 @@ let () =
           ("alibaba-live", "alibaba-live-x");
           ("openrouter-live", "openrouter-live-x");
           ("openrouter-invalid", "openrouter-invalid-x");
+        ];
+      List.iter
+        (fun (provider_id, id) ->
+          stream_ok ("chat stream " ^ provider_id) provider_id id "chat hi")
+        [
+          ("or-chat", "or-chat-x");
+          ("or-chat-opts", "or-chat-opts-x");
+          ("or-chat-small", "or-chat-small-x");
+          ("or-chat-invalid", "or-chat-invalid-x");
         ];
       (* Vertex Interactions resolve: OAuth project URL + alt=sse +
          service-tier route header; Express key location URL. *)
@@ -936,4 +1021,42 @@ let () =
             ("openrouter invalid drops " ^ key)
             (not (contains or_invalid ("\"" ^ key ^ "\":"))))
         [ "models"; "provider"; "plugins"; "debug"; "user" ];
+      let or_chat = body_of "or-chat-x" in
+      check "openrouter chat usage default"
+        (contains or_chat "\"usage\":{\"include\":true}");
+      let or_opts = body_of "or-chat-opts-x" in
+      check "openrouter chat usage false"
+        (contains or_opts "\"usage\":{\"include\":false}");
+      check "openrouter chat models"
+        (contains or_opts "\"models\":[\"fallback-x\"]");
+      check "openrouter chat provider"
+        (contains or_opts "\"provider\":{\"order\":[\"anthropic\"]}");
+      check "openrouter chat plugins"
+        (contains or_opts "\"plugins\":[{\"id\":\"response-healing\"}]");
+      check "openrouter chat debug"
+        (contains or_opts "\"debug\":{\"echo_upstream_body\":true}");
+      check "openrouter chat user" (contains or_opts "\"user\":\"user-2\"");
+      check "openrouter chat web search"
+        (contains or_opts
+           "\"web_search_options\":{\"engine\":\"native\",\"max_results\":3}");
+      check "openrouter chat reasoning fitted"
+        (contains or_opts
+           "\"reasoning\":{\"effort\":\"high\",\"max_tokens\":16000}");
+      check "openrouter chat promptCacheKey consumed"
+        (not (contains or_opts "must-not-send"));
+      let or_small = body_of "or-chat-small-x" in
+      check "openrouter chat usage object"
+        (contains or_small "\"usage\":{\"include\":true}");
+      check "openrouter chat reasoning floor"
+        (contains or_small "\"reasoning\":{\"max_tokens\":1024}");
+      let or_chat_invalid = body_of "or-chat-invalid-x" in
+      List.iter
+        (fun key ->
+          check
+            ("openrouter chat invalid drops " ^ key)
+            (not (contains or_chat_invalid ("\"" ^ key ^ "\":"))))
+        [
+          "usage"; "models"; "provider"; "plugins"; "web_search_options";
+          "debug"; "user"; "reasoning"; "promptCacheKey";
+        ];
       print_endline "par70 ok")

@@ -5489,6 +5489,109 @@ let native_keys_of_route = function
       ]
   | Openai_chat -> []
 
+(* providers/openrouter.ts: SharedOptions (models/provider/plugins/
+   debug/user) are nativeKeys merged over the body on both the chat
+   and responses protocols. Each field is lenient: a wrongly-typed
+   value decodes as absent instead of failing or passing through. *)
+let openrouter_shared_keys = [ "models"; "provider"; "plugins"; "debug"; "user" ]
+
+let openrouter_shared_options settings overlay =
+  let field name =
+    first_some [ json_field name overlay; json_field name settings ]
+  in
+  let valid name = function
+    | Some (Json.Array items) when name = "models" ->
+        if
+          List.for_all
+            (function Json.String _ -> true | _ -> false)
+            items
+        then Some (Json.Array items)
+        else None
+    | Some (Json.Array items) when name = "plugins" ->
+        if
+          List.for_all
+            (function Json.Object _ -> true | _ -> false)
+            items
+        then Some (Json.Array items)
+        else None
+    | Some (Json.Object _ as value) when name = "provider" || name = "debug" ->
+        Some value
+    | Some (Json.String _ as value) when name = "user" -> Some value
+    | _ -> None
+  in
+  List.filter_map
+    (fun name ->
+      Option.map
+        (fun value -> (name, message_json_of_json value))
+        (valid name (field name)))
+    openrouter_shared_keys
+
+(* providers/openrouter.ts chat protocol nativeKeys: the shared
+   options plus usage/web_search_options/reasoning, and
+   promptCacheKey, which is consumed and never sent as written
+   (prompt_cache_key comes from the request affinity). *)
+let openrouter_chat_keys =
+  openrouter_shared_keys
+  @ [ "usage"; "web_search_options"; "reasoning"; "promptCacheKey" ]
+
+(* providers/openrouter.ts bodyOptions: usage defaults to
+   {include:true} when absent, true/false normalize to that shape,
+   an object passes through, and a wrongly-typed usage is omitted
+   entirely (no default). web_search_options/reasoning are lenient
+   objects; reasoning.max_tokens is fitted to half the output limit
+   with a 1024 floor (shared.ts fitThinkingBudget), smaller or
+   special budgets and limit-free requests pass through unchanged. *)
+let openrouter_chat_options settings overlay ~max_tokens =
+  let field name =
+    first_some [ json_field name overlay; json_field name settings ]
+  in
+  let usage =
+    match field "usage" with
+    | None -> Some (Message.Object [ ("include", Message.Bool true) ])
+    | Some (Json.Bool include_) ->
+        Some (Message.Object [ ("include", Message.Bool include_) ])
+    | Some (Json.Object _ as value) -> Some (message_json_of_json value)
+    | Some _ -> None
+  in
+  let object_field name =
+    match field name with
+    | Some (Json.Object _ as value) -> Some (message_json_of_json value)
+    | _ -> None
+  in
+  let reasoning =
+    match object_field "reasoning" with
+    | Some (Message.Object fields) as value -> (
+        match (List.assoc_opt "max_tokens" fields, max_tokens) with
+        | Some (Message.Int budget), Some limit
+          when float_of_int budget > float_of_int limit /. 2. ->
+            Some
+              (Message.Object
+                 (List.map
+                    (fun (name, field_value) ->
+                      if name = "max_tokens" then
+                        (name, Message.Int (max 1024 (limit / 2)))
+                      else (name, field_value))
+                    fields))
+        | Some (Message.Float budget), Some limit
+          when budget > float_of_int limit /. 2. ->
+            Some
+              (Message.Object
+                 (List.map
+                    (fun (name, field_value) ->
+                      if name = "max_tokens" then
+                        (name, Message.Int (max 1024 (limit / 2)))
+                      else (name, field_value))
+                    fields))
+        | _ -> value)
+    | value -> value
+  in
+  (match usage with Some value -> [ ("usage", value) ] | None -> [])
+  @ openrouter_shared_options settings overlay
+  @ (match object_field "web_search_options" with
+     | Some value -> [ ("web_search_options", value) ]
+     | None -> [])
+  @ match reasoning with Some value -> [ ("reasoning", value) ] | None -> []
+
 let body_or_fail = function
   | Ok body -> body
   | Error (error : Provider_openai.error) -> failwith error.message
@@ -5978,6 +6081,15 @@ let prepare_inner config (request : Session_runner.request) =
              (Provider3_wire.hosted_declarations settings overlay))
       in
       let overlay = Provider3_wire.strip_hosted_overlay overlay in
+      (* providers/openrouter.ts chat protocol: bodyOptions fields
+         are nativeKeys, merged validated over the body; the raw
+         overlay copies (and promptCacheKey) never pass through. *)
+      let openrouter_chat =
+        resolved.route = Openai_chat
+        && (normalize_package resolved.package
+            = "@opencode/ai/providers/openrouter"
+           || resolved.model.provider_id = "openrouter")
+      in
       let overlay =
         match overlay with
         | Some (Json.Object fields) ->
@@ -5985,9 +6097,27 @@ let prepare_inner config (request : Session_runner.request) =
               (Json.Object
                  (List.filter
                     (fun (name, _) ->
-                      not (List.mem name (native_keys_of_route resolved.route)))
+                      not
+                        (List.mem name (native_keys_of_route resolved.route)
+                        || (openrouter_chat
+                           && List.mem name openrouter_chat_keys)))
                     fields))
         | other -> other
+      in
+      let body =
+        if openrouter_chat then
+          List.fold_left
+            (fun body (name, value) ->
+              match body with
+              | Message.Object fields ->
+                  Message.Object
+                    (List.filter (fun (key, _) -> key <> name) fields
+                    @ [ (name, value) ])
+              | body -> body)
+            body
+            (openrouter_chat_options settings resolved.body_overlay
+               ~max_tokens)
+        else body
       in
       let body =
         body |> fun body -> apply_body_overlay body overlay
