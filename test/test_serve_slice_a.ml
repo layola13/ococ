@@ -276102,5 +276102,794 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap652\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m652\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f652\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D653 Provider_gemini forty-seventh deep
+     boundary remainder (self-select): rotation
+     D650 gemini forty-sixth/D651 ai_core
+     forty-seventh/D652 openai forty-seventh;
+     D652 delivered sent101987 awaiting booking.
+     explore measured Provider_gemini 1117 lines
+     with forty-six prior faces still has a
+     full remainder (180/256 values differ from
+     D650 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     forty-seventh is taken. Pins flipped
+     spellings/shapes (653/1306 numerics, gen653
+     flips 215/215 gen574 pairs forward a->b,
+     opposite D650 direction, same as D647):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D650 spellings.
+     codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M653 = struct
+   module G653 = Provider_gemini let js653 = Provider_openai.json_to_string let obj653 f653 = Message.Object f653
+   let str653 s653 = Message.String s653 let b653 = string_of_bool
+   let asset653 source653 media_type653 : Ai_core.Media.asset = { source = source653; media_type = media_type653 }
+   let url653 url media_type653 = asset653 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type653 let ref653 provider id media_type653 =
+   asset653 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type653 let b64_653 data media_type653 =
+   asset653 (Ai_core.Media.Base64 { data; media_type = media_type653 }) media_type653
+   let bytes653 data media_type653 = asset653 (Ai_core.Media.Bytes { data; media_type = media_type653 })
+   media_type653 let try653 f653 = try js653 (f653 ()) with Failure m653 -> "Failure: " ^ m653
+   let req653 ?(model653 = "gemini-3-pro") msgs653 =
+   G653.default_request ~provider:"google" ~model:model653 msgs653 let contents653 ?model653 msgs653 =
+   js653 (Message.Array (G653.lower_contents (req653 ?model653 msgs653))) let call653 id653 name653 ?signature653
+   ?(input653 = obj653 [ ("a", Message.Int 1) ]) () : G653.tool_call =
+   { id = id653; name = name653; input = input653; signature = signature653 }
+   let asst653 ?(text653 = "") ?text_signature653 ?reasoning653 ?reasoning_signature653 ?(tool_calls653 = []) () =
+   G653.Assistant { text = text653; text_signature = text_signature653;
+   reasoning = reasoning653; reasoning_signature = reasoning_signature653; tool_calls = tool_calls653 }
+   let mcp653 asset653 = Ai_core.Content_part.Media { asset = asset653; filename = None; native = None }
+   let tcp653 t653 = Ai_core.Content_part.Text t653 let tool653 name653 : G653.tool =
+   Provider_openai.make_tool ~name:name653 ~description:("d-" ^ name653)
+   ~input_schema:(obj653 [ ("type", str653 "object") ]) () let err653 (e653 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e653.problem e653.message
+   (match e653.status with None -> "-" | Some i653 -> string_of_int i653) (Option.value e653.code ~default:"-")
+   (Option.value e653.body ~default:"-") (Option.value e653.cause ~default:"-") let native653 = function
+   | None -> "None" | Some l653 -> String.concat "," (List.map (fun (k653, v653) -> k653 ^ "=" ^ js653 v653) l653)
+   let usage653 = function | None -> "None" | Some u653 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u653.Turn.inputTokens with
+   | None -> "-" | Some f653 -> string_of_float f653) (match u653.outputTokens with
+   | None -> "-" | Some f653 -> string_of_float f653) (match u653.nonCachedInputTokens with
+   | None -> "-" | Some f653 -> string_of_float f653) (match u653.cacheReadInputTokens with
+   | None -> "-" | Some f653 -> string_of_float f653) (match u653.reasoningTokens with
+   | None -> "-" | Some f653 -> string_of_float f653) (match u653.totalTokens with
+   | None -> "-" | Some f653 -> string_of_float f653) (match u653.cost_usd with
+   | None -> "-" | Some f653 -> string_of_float f653) (Option.value u653.cost_source ~default:"-")
+   let norm_id653 id653 = if String.length id653 > 5 && String.sub id653 0 5 = "tool_" then "tool_GEN" else id653
+   let ev653 = function | Turn.Text_start t653 -> "Text_start " ^ t653.id | Turn.Text_delta t653 ->
+   "Text_delta " ^ t653.id ^ " " ^ t653.text ^ " native=" ^ native653 t653.native
+   | Turn.Text_end t653 -> "Text_end " ^ t653.id ^ " native=" ^ native653 t653.native
+   | Turn.Reasoning_start t653 -> "Reasoning_start " ^ t653.id | Turn.Reasoning_delta t653 ->
+   "Reasoning_delta " ^ t653.id ^ " " ^ t653.text ^ " native=" ^ native653 t653.native | Turn.Reasoning_end t653 ->
+   "Reasoning_end " ^ t653.id ^ " native=" ^ native653 t653.native | Turn.Tool_call t653 ->
+   "Tool_call " ^ norm_id653 t653.id ^ " " ^ t653.name ^ " " ^ js653 t653.input
+   ^ " native=" ^ native653 t653.native | Turn.Finish t653 ->
+   "Finish " ^ Turn.finish_reason_to_string t653.finish.reason
+   ^ " raw=" ^ Option.value t653.finish.raw ~default:"-" ^ " usage=" ^ usage653 t653.usage
+   ^ " native=" ^ native653 t653.native | Turn.Raw r653 -> "Raw " ^ js653 r653 | _ -> "Other" let evs653 = function
+   | Error e653 -> "Error " ^ err653 e653 | Ok es653 -> Printf.sprintf "Ok[%d] %s" (List.length es653)
+   (String.concat " | " (List.map ev653 es653))
+   let step1_653 payload653 = evs653 (G653.step (G653.create_parser ()) payload653) let seq653 payloads653 =
+   let parser653 = G653.create_parser () in
+   let steps653 = List.map (fun p653 -> evs653 (G653.step parser653 p653)) payloads653 in
+   String.concat " ;; " steps653 ^ " ;; finish: " ^ evs653 (Ok (G653.finish_events parser653))
+   let seqnr653 items653 = let parser653 = G653.create_parser () in let steps653 = List.map (fun item653 ->
+   match item653 with | `S s653 -> evs653 (G653.step parser653 s653)
+   | `N -> "next:" ^ evs653 (Ok (G653.next_request parser653))) items653 in String.concat " ;; " steps653
+   ^ " ;; finish: " ^ evs653 (Ok (G653.finish_events parser653)) let cand653 parts653 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts653 let gen653 r653 =
+   js653 (Option.value (G653.generation_config r653) ~default:Message.Null)
+   let body653 r653 = js653 (G653.body r653) let contains653 needle653 hay653 =
+   let n653 = String.length needle653 and h653 = String.length hay653 in let rec go653 i653 = i653 + n653 <= h653
+   && (String.sub hay653 i653 n653 = needle653 || go653 (i653 + 1)) in go653 0 let collected653 = ref []
+   let p653 _label653 value653 = let buf653 = Buffer.create (String.length value653) in String.iter (function
+   | '\n' -> Buffer.add_string buf653 "\\n" | '\t' -> Buffer.add_string buf653 "\\t"
+   | '\r' -> Buffer.add_string buf653 "\\r" | c653 -> Buffer.add_char buf653 c653) value653;
+   collected653 := Buffer.contents buf653 :: !collected653
+   let () =
+   (* A path consts (8) *)
+   p653 "path slash" (G653.path "m653;x"); p653 "path paren" (G653.path "m653(y)");
+   p653 "path star" (G653.path "m653&x"); p653 "path dquote" (G653.path "m653%q");
+   p653 "path models nested" (G653.path "models//m653");
+   p653 "consts base sentinel min" (G653.skip_thought_signature_validator ^ "|" ^ string_of_int (G653.min_thinking_budget + 1306)
+   ^ "|" ^ G653.default_base_url);
+   p653 "native keys order" (String.concat ";" (List.rev G653.native_keys));
+   p653 "lower starts edges" (G653.lower "GeMiNi653" ^ " " ^ b653 (G653.starts_with "gemini-653" "gemini")
+   ^ " " ^ b653 (G653.starts_with "" "") ^ " " ^ b653 (G653.starts_with "g653" "g653x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p653 ("routes " ^ m) (b653 (G653.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.653"; "gemini-2.5-pro-653x"; "gemini-2.5-flash_653"; "gemini-2.5;653";
+   "gemini-2.5,653"; "gemini-2.5(653)"; "gemini-2.5[653]"; "gemini-2.5<653>";
+   "gemini-2.5.6531"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash653"; "gemini-live653-2.5"; "Gemini-2.5-Pro653"; "gemini-2.5\t653" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p653 ("omits " ^ m) (b653 (G653.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-653x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-653-pro"; "gemma-6"; "gemini-1306"; "gemini-653 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro653"; "gemini-live-3-pro-653" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p653 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G653.fit_thinking_budget b m)))
+   [ (1306, Some 653); (653, Some 1306); (653, Some 576); (653, Some 566);
+   (32768, None); (32767, None); (-653, Some 653); (5, Some 653);
+   (653, Some (-1306)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p653 "escape quotes" (G653.escape_system_update_text "\"653\"&<>");
+   p653 "escape double amp" (G653.escape_system_update_text "&quot;653&quot;");
+   p653 "wrap space only" (String.escaped (G653.wrap_system_update " \t "));
+   p653 "wrap crlf" (String.escaped (G653.wrap_system_update "\ra653\nb653"));
+   p653 "text part sig empty" (js653 (G653.text_part ~signature:" " "v653 "));
+   p653 "text part empty sig" (js653 (G653.text_part ~signature:"s653" ""));
+   p653 "lower tool schema string" (js653 (G653.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str653 "653" ]) ())));
+   p653 "lower tool schema null" (js653 (G653.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p653 "lower tool schema float" (js653 (G653.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str653 "653") ())));
+   p653 "tool config required" (js653 (G653.lower_tool_config (G653.Function "f653 ")));
+   p653 "tool config none" (js653 (G653.lower_tool_config G653.Auto));
+   p653 "tool config function spaces" (js653 (G653.lower_tool_config (G653.Function " f653")));
+   p653 "escape unicode lt" (G653.escape_system_update_text "\240\159\152\128&653");
+   p653 "wrap nested tags" (G653.wrap_system_update "<<653>>");
+   p653 "lower tool desc empty" (js653 (G653.lower_tool
+   (Provider_openai.make_tool ~name:"f653" ~description:"" ~input_schema:(obj653 [ ("type", str653 "string653") ]) ())));
+   p653 "lower content part text" (js653 (G653.lower_content_part (tcp653 " ")));
+   (* F media part (16) *)
+   p653 "media video Gs mixed" (try653 (fun () -> G653.media_part (url653 "gs://b653/v653.avi" "video/x-msvideo")));
+   p653 "media image https url" (try653 (fun () -> G653.media_part (url653 "https://h653/i653.gif?x=653" "image/gif")));
+   p653 "media pdf http url" (try653 (fun () -> G653.media_part (url653 "http://h653/a653.wav" "audio/wav")));
+   p653 "media data uri video" (try653 (fun () -> G653.media_part (url653 "data:audio/mpeg;base64,AA653" "audio/mpeg")));
+   p653 "media ref google video" (try653 (fun () -> G653.media_part (ref653 "google" "files/653" "image/png")));
+   p653 "media bytes wav" (try653 (fun () -> G653.media_part (bytes653 "\137PNG653" "image/png")));
+   p653 "media b64 pdf" (try653 (fun () -> G653.media_part (b64_653 "AA653" "application/json")));
+   p653 "media url audio mp3" (try653 (fun () -> G653.media_part (url653 "gs://b653/a653.mp3" "audio/mpeg")));
+   p653 "media type svg" (try653 (fun () -> G653.media_part (b64_653 "AA653" "image/bmp")));
+   p653 "media type empty" (try653 (fun () -> G653.media_part (b64_653 "====" "image/png")));
+   p653 "media type slash only" (try653 (fun () -> G653.media_part (b64_653 "AA653" "/png")));
+   p653 "media bytes empty video" (try653 (fun () -> G653.media_part (bytes653 "" "audio/ogg")));
+   p653 "media ref other provider" (try653 (fun () -> G653.media_part (ref653 "anthropic" "file-653" "application/pdf")));
+   p653 "media gs pdf url" (try653 (fun () -> G653.media_part (url653 "gs://b653/d653.csv" "text/csv")));
+   p653 "media b64 webp" (try653 (fun () -> G653.media_part (b64_653 "AA653" "image/x-icon")));
+   p653 "media video gs query" (try653 (fun () -> G653.media_part (url653 "gs://b653/v653.mp4?x=653#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p653 "contents system only" (contents653 [ G653.System "s653"; G653.System "t653"; G653.System "u653" ]);
+   p653 "contents user assistant" (contents653 [ G653.User "u653"; G653.User "v653" ]);
+   p653 "contents reasoning sig" (contents653 [ asst653 ~reasoning653:"r653" () ]);
+   p653 "contents text sig reasoning sig" (contents653 [ asst653 ~text653:"t653" ~reasoning653:"r653" () ]);
+   p653 "contents user content media only" (contents653
+   [ G653.User_content [ mcp653 (b64_653 "AA653" "image/png"); tcp653 "x653" ] ]);
+   p653 "contents assistant content text only" ((try contents653 [ G653.Assistant_content [ mcp653 (b64_653 "AA653" "image/png") ] ] with Failure m653 -> "Failure: " ^ m653));
+   p653 "contents result then assistant" (contents653
+   [ G653.Tool_result { id = "c653"; name = "f"; content = "r653" }; asst653 ~text653:"a653" () ]);
+   p653 "contents system user system user" (contents653
+   [ G653.System "s653"; asst653 ~text653:"a653" (); G653.System "t653" ]);
+   p653 "contents reasoning sig only empty" (contents653 [ asst653 ~text_signature653:"ts653" ~reasoning_signature653:"rs653" () ]);
+   p653 "contents empty assistant" (contents653 [ G653.User "" ]);
+   p653 "contents user spaces" (contents653 [ G653.System "" ]);
+   p653 "contents system tab merge" (contents653 [ G653.User "\r653\t" ]);
+   p653 "contents two results diff" (contents653
+   [ G653.Tool_result { id = "c1"; name = "f"; content = "r653" };
+   G653.Tool_result { id = "c2"; name = "f"; content = "s653" } ]);
+   p653 "contents user content empty" (contents653 [ G653.User_content [] ]);
+   p653 "contents assistant content empty" (contents653 [ G653.Assistant_content [] ]);
+   p653 "contents live3 call keep" (contents653 ~model653:"gemini-4-pro"
+   [ asst653 ~tool_calls653:[ call653 "id653" "f" () ] () ]);
+   p653 "contents gemini2 call omit" (contents653 ~model653:"gemini-2-flash"
+   [ asst653 ~tool_calls653:[ call653 "id653" "f" () ] () ]);
+   p653 "contents user emoji" (contents653 [ G653.System "\240\159\152\128653 & \"q\"" ]);
+   p653 "contents system tags" (contents653 [ G653.User " 653 " ]);
+   p653 "contents assistant text spaces" (contents653 [ asst653 ~reasoning653:"\n653\t" () ]);
+   (* H calls results tool content (24) *)
+   p653 "calls four unsigned" (contents653 [ asst653 ~tool_calls653:
+   [ call653 "c1" "a" ~signature653:"s1" (); call653 "c2" "b" ~signature653:"s2" () ] () ]);
+   p653 "calls signed first only" (contents653 [ asst653 ~tool_calls653:
+   [ call653 "c1" "a" (); call653 "c2" "b" (); call653 "c3" "c" ~signature653:"s653" () ] () ]);
+   p653 "calls signed last only" (contents653 [ asst653 ~tool_calls653:
+   [ call653 "c1" "a" ~signature653:" " (); call653 "c2" "b" ~signature653:"\t" () ] () ]);
+   p653 "call input string" (contents653 [ asst653 ~tool_calls653:[ call653 "c653" "f" ~input653:(str653 "653") () ] () ]);
+   p653 "call input int" (contents653 [ asst653 ~tool_calls653:[ call653 "c653" "f" ~input653:(Message.Int 653) () ] () ]);
+   p653 "call input bool" (contents653 [ asst653 ~tool_calls653:[ call653 "c653" "f" ~input653:(Message.Bool true) () ] () ]);
+   p653 "call input nested array" (contents653 [ asst653 ~tool_calls653:[ call653 "c653" "f"
+   ~input653:(Message.Array [ Message.Int 653; str653 "x653" ]) () ] () ]);
+   p653 "result spaces content" (contents653 [ G653.Tool_result { id = "c653"; name = "f"; content = " " } ]);
+   p653 "result json like" (contents653 [ G653.Tool_result { id = "c653"; name = "f"; content = "{\"x\":653}" } ]);
+   p653 "results same id diff name" (contents653
+   [ G653.Tool_result { id = "c653"; name = "f"; content = "r653" };
+   G653.Tool_result { id = "c653"; name = "g"; content = "r653" } ]);
+   p653 "tool content media only modern" (contents653 [ G653.Tool_result_content { id = "c653"; name = "f";
+   content = [ mcp653 (b64_653 "AA653" "image/png") ] } ]);
+   p653 "tool content legacy text only" (contents653 ~model653:"gemini-2.5-pro"
+   [ G653.Tool_result_content { id = "c653"; name = "f"; content = [ tcp653 "a653"; mcp653 (b64_653 "AA653" "image/png") ] } ]);
+   p653 "pending flush by user" ((try contents653 [ G653.Tool_result_content { id = "c653"; name = "f";
+   content = [ mcp653 (url653 "gs://b653/v653.mp4" "video/mp4") ] }; asst653 ~text653:"next653" () ] with Failure m653 -> "Failure: " ^ m653));
+   p653 "pending flush by result" (contents653 [ G653.Tool_result_content { id = "c653"; name = "f";
+   content = [ mcp653 (b64_653 "AA653" "image/png") ] };
+   G653.User "u653" ]);
+   p653 "result omit gemini2" (contents653 ~model653:"gemini-2.5-flash"
+   [ G653.Tool_result { id = "c653"; name = "f"; content = "r653" } ]);
+   p653 "result keep gemini3" (contents653 ~model653:"gemini-4-pro"
+   [ G653.Tool_result { id = "c653"; name = "f"; content = "r653" } ]);
+   p653 "call name unicode" (contents653 [ asst653 ~tool_calls653:[ call653 "c653" "f653/g" () ] () ]);
+   p653 "call id spaces" (contents653 [ asst653 ~tool_calls653:[ call653 " c653 " "f653" () ] () ]);
+   p653 "result name empty" (contents653 [ G653.Tool_result { id = "c653"; name = ""; content = "r653" } ]);
+   p653 "tool content three texts" (contents653 [ G653.Tool_result_content { id = "c653"; name = "f";
+   content = [ mcp653 (b64_653 "AA653" "image/png"); mcp653 (b64_653 "BB653" "image/jpeg") ] } ]);
+   p653 "tool content media text media" (contents653 [ G653.Tool_result_content { id = "c653"; name = "f";
+   content = [ tcp653 "pre653"; mcp653 (b64_653 "AA653" "image/png") ] } ]);
+   p653 "tool content legacy bytes text" ((try contents653 ~model653:"gemini-2.5-flash"
+   [ G653.Tool_result_content { id = "c653"; name = "f"; content =
+   [ tcp653 "head653"; mcp653 (url653 "gs://b653/a653.mp3" "audio/mpeg") ] } ] with Failure m653 -> "Failure: " ^ m653));
+   p653 "tool content modern ref inline" ((try contents653 [ G653.Tool_result_content { id = "c653"; name = "f";
+   content = [ mcp653 (ref653 "google" "files/653" "image/png"); tcp653 "cap653" ] } ] with Failure m653 -> "Failure: " ^ m653));
+   p653 "calls text reasoning calls" (contents653 [ asst653 ~text653:"t653"
+   ~tool_calls653:[ call653 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req653 [ G653.User "hi653" ] in
+   p653 "gen temp zero" (gen653 { req0 with temperature = Some 0.653 });
+   p653 "gen temp negative" (gen653 { req0 with temperature = Some (-1.) });
+   p653 "gen top p one" (gen653 { req0 with top_p = Some 1. });
+   p653 "gen top k zero" (gen653 { req0 with top_k = Some 0 });
+   p653 "gen seed negative" (gen653 { req0 with seed = Some (-653) });
+   p653 "gen max zero" (gen653 { req0 with max_tokens = Some 0 });
+   p653 "gen penalties zero" (gen653 { req0 with frequency_penalty = Some (-0.653); presence_penalty = Some 0.653 });
+   p653 "gen stop empty list" (gen653 { req0 with stop = Some [ ""; "" ] });
+   p653 "gen stop one empty" (gen653 { req0 with stop = Some [ "a653"; "a653"; "b653" ] });
+   p653 "gen budget zero" (gen653 { req0 with options = { G653.default_options with thinking_config =
+   Some { G653.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p653 "gen budget negative" (gen653 { req0 with options = { G653.default_options with thinking_config =
+   Some { G653.thinking_budget = Some (-653); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p653 "gen include false" (gen653 { req0 with options = { G653.default_options with thinking_config =
+   Some { G653.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p653 "gen level high" (gen653 { req0 with options = { G653.default_options with thinking_config =
+   Some { G653.thinking_budget = None; include_thoughts = None; thinking_level = Some "low653" } } });
+   p653 "gen level High caps" (gen653 { req0 with options = { G653.default_options with thinking_config =
+   Some { G653.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p653 "gen level empty" (gen653 { req0 with options = { G653.default_options with thinking_config =
+   Some { G653.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p653 "body cached spaces" (body653 { req0 with options = { G653.default_options with cached_content = Some "cachedContents/abc653" } });
+   p653 "body tier flex" (body653 { req0 with options = { G653.default_options with service_tier = Some "flex653" } });
+   p653 "body tier unknown" (body653 { req0 with options = { G653.default_options with service_tier = Some "priority" } });
+   p653 "body labels empty key val" (body653 { req0 with options = { G653.default_options with
+   labels = [ ("", "v653"); ("k653", "") ] } });
+   p653 "body safety array" (body653 { req0 with options = { G653.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p653 "body safety null" (body653 { req0 with options = { G653.default_options with
+   safety_settings = Some Message.Null } });
+   p653 "body safety int" (body653 { req0 with options = { G653.default_options with
+   safety_settings = Some (Message.Int 653) } });
+   p653 "body system one empty" (body653 { req0 with system = [ ""; "" ] });
+   p653 "body tools two" (body653 { req0 with tools = [ tool653 "f653"; tool653 "g653" ] });
+   p653 "body choice required no tools" (body653 { req0 with tool_choice = Some G653.Auto });
+   p653 "body choice auto tools" (body653 { req0 with tools = [ tool653 "f653" ]; tool_choice = Some (G653.Function "f653") });
+   p653 "body model legacy" (body653 (req653 ~model653:"gemini-2.0-flash" [ G653.User "hi653" ]));
+   p653 "gen all fields" (gen653 { req0 with max_tokens = Some 1306; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 653; stop = Some [ "x653" ] });
+   (* J error of event (16) *)
+   let eoe s = err653 (G653.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p653 "err code 400 plain" (eoe {|{"error":{"message":"ia653","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p653 "err code 401" (eoe {|{"error":{"message":"ua653","code":401,"status":"UNAUTHENTICATED"}}|});
+   p653 "err code 403 plain" (eoe {|{"error":{"message":"pd653","code":403}}|});
+   p653 "err code 429 plain" (eoe {|{"error":{"message":"rl653","code":429}}|});
+   p653 "err code 500 plain" (eoe {|{"error":{"message":"int653","code":500}}|});
+   p653 "err code 502" (eoe {|{"error":{"message":"bg653","code":502}}|});
+   p653 "err code 503 no status" (eoe {|{"error":{"message":"de653","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p653 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc653","code":499}}|});
+   p653 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p653 "err code string numeric" (eoe {|{"error":{"message":"m653","code":"429"}}|});
+   p653 "err code float" (eoe {|{"error":{"message":"m653","code":400.5}}|});
+   p653 "err null fields" (eoe {|{"error":[]}|});
+   p653 "err empty object" (eoe {|{"error":653}|});
+   p653 "err details message" (eoe {|{"error":{"message":"m653","code":400,"details":[{"x":653}]}}|});
+   p653 "err status lowercase" (eoe {|{"error":{"message":"m653","code":400,"status":"invalid_argument"}}|});
+   p653 "err top level string" (eoe {|"e653"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G653.map_finish_reason r tc) in
+   p653 "fin stop no tools" (fin (Some "STOP") false);
+   p653 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p653 "fin safety no tools" (fin (Some "SAFETY") true);
+   p653 "fin recitation" (fin (Some "RECITATION") false);
+   p653 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p653 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p653 "fin spii" (fin (Some "SPII") false);
+   p653 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p653 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p653 "fin other" (fin (Some "OTHER") false);
+   p653 "fin unspecified no tools" (fin None false);
+   p653 "terminal stop" (match G653.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p653 "terminal max tokens" (match G653.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p653 "terminal other" (match G653.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p653 "terminal none" (match G653.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p653 "filtered recitation" (b653 (G653.content_filtered (Some "IMAGE_SAFETY")));
+   p653 "filtered blocklist" (b653 (G653.content_filtered (Some "SPII")));
+   p653 "filtered spii" (b653 (G653.content_filtered (Some "BLOCKLIST")));
+   p653 "filtered none" (b653 (G653.content_filtered (Some "MAX_TOKENS")));
+   p653 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G653.content_filter_reasons)
+   (List.length G653.error_finish_reasons) (List.length G653.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage653 (G653.map_usage (Stream.Json.parse_opt s)) in
+   p653 "usage prompt only" (mu {|{"promptTokenCount":1306,"candidatesTokenCount":653}|});
+   p653 "usage candidates only" (mu {|{"candidatesTokenCount":1306,"thoughtsTokenCount":653}|});
+   p653 "usage total only" (mu {|{"totalTokenCount":1306,"promptTokenCount":653}|});
+   p653 "usage thoughts only" (mu {|{"promptTokenCount":653,"cachedContentTokenCount":1306,"thoughtsTokenCount":653}|});
+   p653 "usage cached only" (mu {|{"toolUsePromptTokenCount":653,"thoughtsTokenCount":653,"candidatesTokenCount":653}|});
+   p653 "usage tooluse only" (mu {|{"promptTokenCount":-653,"candidatesTokenCount":653}|});
+   p653 "usage negative prompt" (mu {|{"totalTokenCount":653.9,"promptTokenCount":1306.5}|});
+   p653 "usage float counts" (mu {|{"promptTokenCount":653,"cost":653}|});
+   p653 "usage cost string" (mu {|{"trafficType":"ON_DEMAND653","promptTokenCount":653}|});
+   p653 "usage empty object" (mu {|null|});
+   p653 "usage null json" (mu {|{"promptTokenCount":653,"candidatesTokenCount":653,"totalTokenCount":1306,"cachedContentTokenCount":653,"thoughtsTokenCount":653,"toolUsePromptTokenCount":653,"cost":0.653}|});
+   p653 "usage extra fields" (mu {|{"candidatesTokenCount":653,"totalTokenCount":653}|});
+   let cont ss = usage653 (G653.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p653 "continued empty" (cont [ {|{"candidatesTokenCount":653,"cost":1.653}|} ]);
+   p653 "continued single" (cont [ {|{"promptTokenCount":653,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1306,"candidatesTokenCount":6}|}; {|{"promptTokenCount":653,"candidatesTokenCount":7}|} ]);
+   p653 "continued three cost" (cont
+   [ {|{"promptTokenCount":653,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p653 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":653,"totalTokenCount":1306}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":653}|} ]);
+   p653 "continued cached sum" (cont
+   [ {|{"promptTokenCount":653,"cost":0.653}|}; {|{"promptTokenCount":1306,"cost":0.444}|} ]);
+   p653 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":653}|}; {|{"candidatesTokenCount":1306}|} ]);
+   p653 "sum tokens empty" (match G653.sum_tokens [ Some 1306.; Some (-653.) ] with None -> "none" | Some f -> string_of_float f);
+   p653 "sum tokens single neg" (match G653.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p653 "step text finish same" (seq653
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi653","thought":true}]}}]}|} ]);
+   p653 "step call finish same" (seq653
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre653"},{"functionCall":{"id":"c653","name":"f","args":{"x":653}}}]}}]}|} ]);
+   p653 "step reasoning only frame" (step1_653 (cand653 {|{"thoughtSignature":"ts653"}|}));
+   p653 "step two calls same frame" (step1_653 (cand653
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":653}}}|}));
+   p653 "step thought sig only part" (step1_653 (cand653 {|{"text":"t653","thought":true,"thoughtSignature":"sig653"}|}));
+   p653 "step text empty no thought" (seq653 [ cand653 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p653 "step call args string" (step1_653 (cand653 {|{"functionCall":{"id":"c653","name":"f","args":"653"}}|}));
+   p653 "step call args int" (step1_653 (cand653 {|{"functionCall":{"id":"c653","name":"f","args":[653]}}|}));
+   p653 "step call args null" (step1_653 (cand653 {|{"functionCall":{"id":"c653","name":"f","args":null}}|}));
+   p653 "step call args array" (step1_653 (cand653 {|{"functionCall":{"id":653,"name":"f","args":{}}}|}));
+   p653 "step call id numeric" (step1_653 (cand653 {|{"functionCall":{"id":"c653","name":653,"args":{}}}|}));
+   p653 "step call name numeric" (step1_653 (cand653 {|{"functionCall":{"id":"c653","name":"f"}}|}));
+   p653 "step executable code part" (step1_653 (cand653 {|{"executableCode":{"language":"PYTHON","code":"x=653"}}|}));
+   p653 "step inline missing mime" (step1_653 (cand653 {|{"inlineData":{"data":"AA653"}}|}));
+   p653 "step inline missing data" (step1_653 (cand653 {|{"inlineData":{"mimeType":"image/png","data":653}}|}));
+   p653 "step file data part" (step1_653 (cand653 {|{"fileData":{"fileUri":"gs://b653/v653.mp4"}}|}));
+   p653 "step candidate index" (step1_653
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p653 "step finish numeric" (seq653 [ {|{"candidates":[{"finishReason":653}]}|} ]);
+   p653 "step usage only frame" (seq653 [ {|{"usageMetadata":"u653"}|} ]);
+   p653 "step feedback other" (seq653 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p653 "step error code string" (step1_653 {|{"error":{"message":"m653","code":503,"status":"UNAVAILABLE"}}|});
+   p653 "step candidates empty" (seq653 [ {|{"candidates":[{}]}|} ]);
+   p653 "step candidates null" (seq653 [ {|{"candidates":[653]}|} ]);
+   p653 "step top array" (step1_653 {|[]|});
+   p653 "step top number" (step1_653 {|653|});
+   p653 "step role MODEL caps" (step1_653 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi653"}]}}]}|});
+   p653 "step text thought false" (step1_653 (cand653 {|{"text":"hi653","thought":"true"}|}));
+   p653 "step text thought string" (step1_653 (cand653 {|{"text":"hi653"},{"functionCall":{"id":"c653","name":"f","args":{}},"thoughtSignature":"cs653"}|}));
+   (* N seq finish next sse (16) *)
+   p653 "seq text then error" (seq653 [ cand653 {|{"text":"hi653","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p653 "seq call finish max" (seq653 [ cand653 {|{"functionCall":{"id":"c653","name":"f","args":{}}}|};
+   {|{"error":{"message":"m653","code":500}}|} ]);
+   p653 "seq next before any" (seqnr653 [ `N; `S {|{"text":"hi653"}|}; `N ]);
+   p653 "seq next after finish" (seqnr653 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late653"}|} ]);
+   p653 "sse crlf" (evs653 (G653.parse_sse ("data: " ^ cand653 {|{"text":"hi653"}|} ^ "\r\n\r\n")));
+   p653 "sse multiline data" (evs653 (G653.parse_sse ("event: message653\ndata: " ^ cand653 {|{"text":"hi653"}|} ^ "\n\n")));
+   p653 "sse done marker" (evs653 (G653.parse_sse "data: [DONE] \n\n"));
+   p653 "sse empty body" (evs653 (G653.parse_sse ": only653\n\n"));
+   p653 "sse include raw error" (evs653 (G653.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m653\",\"code\":503}}\n\n"));
+   p653 "seq two finishes" (seq653 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p653 "seq feedback then finish" (seq653 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p653 "seq usage twice finish" (seq653
+   [ {|{"usageMetadata":{"promptTokenCount":653,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":1306,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p653 "sse custom route valid" (evs653 (G653.parse_sse ~route:"vertex/generate653"
+   ("data: " ^ cand653 {|{"text":"hi653"}|} ^ "\n\n")));
+   p653 "sse custom metadata key" (evs653 (G653.parse_sse ~metadata_key:"vertex653"
+   ("data: " ^ cand653 {|{"text":"hi653"}|} ^ "\n\n")));
+   p653 "seq reasoning call sig" (seq653 [ cand653 {|{"text":"r653","thought":true,"thoughtSignature":"rs653"}|};
+   cand653 {|{"functionCall":{"id":"c653","name":"f","args":{}},"thoughtSignature":"cs653"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p653 "finish events empty parser" (evs653 (Ok (G653.finish_events (G653.create_parser ()))))
+   end in
+   let all653 = List.rev !M653.collected653 in
+   let slice653 a653 b653 =
+     List.filteri (fun i653 _ -> i653 >= a653 && i653 < b653) all653
+   in
+   check "D653 1 path consts"
+     (slice653 0 8 =
+      [
+        "/models/m653;x:streamGenerateContent?alt=sse";
+        "/models/m653(y):streamGenerateContent?alt=sse";
+        "/models/m653&x:streamGenerateContent?alt=sse";
+        "/models/m653%q:streamGenerateContent?alt=sse";
+        "/models/models//m653:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|1818|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini653 false true true" ])
+   ;
+   check "D653 2 legacy suffix punct"
+     (slice653 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D653 3 legacy version caps"
+     (slice653 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D653 4 omits majors"
+     (slice653 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D653 5 omits live gemma"
+     (slice653 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D653 6 fit escape wrap"
+     (slice653 40 48 =
+      [
+        "512";
+        "653";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-653";
+        "5" ])
+   ;
+   check "D653 7 escape tool schema"
+     (slice653 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"653\"&amp;&lt;&gt;";
+        "&amp;quot;653&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra653\\nb653\\n</system-update>" ])
+   ;
+   check "D653 8 tool config media"
+     (slice653 56 64 =
+      [
+        "{\"text\":\"v653 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s653\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"653\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"653\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f653 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f653\"]}}" ])
+   ;
+   check "D653 9 media ref bytes"
+     (slice653 64 72 =
+      [
+        "\240\159\152\128&amp;653";
+        "<system-update>\\n&lt;&lt;653&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f653\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string653\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b653/v653.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D653 10 media types gs"
+     (slice653 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/653\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzY1Mw==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA653\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA653\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA653\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D653 11 contents system sig"
+     (slice653 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA653\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b653/v653.mp4?x=653#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns653\\n</system-update>\"},{\"text\":\"<system-update>\\nt653\\n</system-update>\"},{\"text\":\"<system-update>\\nu653\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u653\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v653\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r653\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r653\",\"thought\":true},{\"text\":\"t653\"}]}]" ])
+   ;
+   check "D653 12 contents empty lists"
+     (slice653 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA653\"}},{\"text\":\"x653\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA653\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c653\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r653\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a653\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns653\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a653\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt653\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r653\\t\"}]}]" ])
+   ;
+   check "D653 13 contents omit emoji"
+     (slice653 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r653\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s653\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id653\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\128653 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 653 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n653\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D653 14 calls signed inputs"
+     (slice653 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s653\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c653\",\"name\":\"f\",\"args\":\"653\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c653\",\"name\":\"f\",\"args\":653},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c653\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c653\",\"name\":\"f\",\"args\":[653,\"x653\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c653\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D653 15 call inputs results"
+     (slice653 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c653\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":653}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c653\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r653\"}}},{\"functionResponse\":{\"id\":\"c653\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r653\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c653\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA653\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a653\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA653\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c653\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b653/v653.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next653\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c653\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA653\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u653\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r653\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c653\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r653\"}}}]}]" ])
+   ;
+   check "D653 16 tool content pending"
+     (slice653 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c653\",\"name\":\"f653/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c653 \",\"name\":\"f653\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c653\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r653\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c653\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA653\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB653\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c653\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre653\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA653\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c653\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap653\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/653\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t653\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D653 17 result omit keep"
+     (slice653 128 136 =
+      [
+        "{\"temperature\":0.653}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-653}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-0.653,\"presencePenalty\":0.653}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D653 18 tool content order"
+     (slice653 136 144 =
+      [
+        "{\"stopSequences\":[\"a653\",\"a653\",\"b653\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-653,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low653\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc653\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi653\"}]}]}" ])
+   ;
+   check "D653 19 gen temp top seed"
+     (slice653 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi653\"}]}],\"serviceTier\":\"flex653\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi653\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi653\"}]}],\"labels\":{\"\":\"v653\",\"k653\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi653\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi653\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi653\"}]}],\"safetySettings\":653}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi653\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi653\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f653\",\"description\":\"d-f653\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g653\",\"description\":\"d-g653\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D653 20 gen budget level body"
+     (slice653 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi653\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi653\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f653\",\"description\":\"d-f653\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f653\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi653\"}]}]}";
+        "{\"maxOutputTokens\":1306,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":653,\"stopSequences\":[\"x653\"]}";
+        "problem=invalid-request message=ia653 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia653\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua653 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua653\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd653 status=403 code=- body={\"error\":{\"message\":\"pd653\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl653 status=429 code=- body={\"error\":{\"message\":\"rl653\",\"code\":429}} cause=-" ])
+   ;
+   check "D653 21 body tier labels safety"
+     (slice653 160 168 =
+      [
+        "problem=internal message=int653 status=500 code=- body={\"error\":{\"message\":\"int653\",\"code\":500}} cause=-";
+        "problem=internal message=bg653 status=502 code=- body={\"error\":{\"message\":\"bg653\",\"code\":502}} cause=-";
+        "problem=internal message=de653 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de653\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc653 status=499 code=- body={\"error\":{\"message\":\"cc653\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m653 status=- code=429 body={\"error\":{\"message\":\"m653\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m653 status=400 code=- body={\"error\":{\"message\":\"m653\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D653 22 body system tools choice"
+     (slice653 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":653} cause=-";
+        "problem=invalid-request message=m653 status=400 code=- body={\"error\":{\"message\":\"m653\",\"code\":400,\"details\":[{\"x\":653}]}} cause=-";
+        "problem=invalid-request message=m653 status=400 code=invalid_argument body={\"error\":{\"message\":\"m653\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e653\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D653 23 error codes status"
+     (slice653 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D653 24 error fields top"
+     (slice653 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D653 25 finish mapping terminal"
+     (slice653 192 200 =
+      [
+        "in=1306. out=653. noncached=1306. cached=- reasoning=- total=1959. cost=- src=-";
+        "in=- out=1959. noncached=- cached=- reasoning=653. total=1959. cost=- src=-";
+        "in=653. out=- noncached=653. cached=- reasoning=- total=1306. cost=- src=-";
+        "in=653. out=- noncached=0. cached=1306. reasoning=653. total=653. cost=- src=-";
+        "in=653. out=1306. noncached=653. cached=- reasoning=653. total=1959. cost=- src=-";
+        "in=-653. out=653. noncached=-653. cached=- reasoning=- total=0. cost=- src=-";
+        "in=1306.5 out=- noncached=1306.5 cached=- reasoning=- total=653.9 cost=- src=-";
+        "in=653. out=- noncached=653. cached=- reasoning=- total=653. cost=653. src=provider" ])
+   ;
+   check "D653 26 filtered usage single"
+     (slice653 200 208 =
+      [
+        "in=653. out=- noncached=653. cached=- reasoning=- total=653. cost=- src=-";
+        "None";
+        "in=1306. out=1306. noncached=653. cached=653. reasoning=653. total=1306. cost=0.653 src=provider";
+        "in=- out=653. noncached=- cached=- reasoning=- total=653. cost=- src=-";
+        "in=- out=653. noncached=- cached=- reasoning=- total=653. cost=1.653 src=provider";
+        "in=653. out=18. noncached=653. cached=- reasoning=- total=671. cost=- src=-";
+        "in=653. out=3. noncached=553. cached=100. reasoning=- total=656. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=703. total=- cost=- src=-" ])
+   ;
+   check "D653 27 usage combos continued"
+     (slice653 208 216 =
+      [
+        "in=653. out=- noncached=653. cached=- reasoning=- total=653. cost=1.097 src=provider";
+        "in=- out=1959. noncached=- cached=- reasoning=- total=1959. cost=- src=-";
+        "653.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi653 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre653 native=None | Text_end text-0 native=None | Tool_call c653 f {\"x\":653} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":653} native=None" ])
+   ;
+   check "D653 28 continued sum parser"
+     (slice653 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t653 native=google={\"thoughtSignature\":\"sig653\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c653 f \"653\" native=None";
+        "Ok[1] Tool_call c653 f [653] native=None";
+        "Ok[1] Tool_call c653 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c653 f {} native=None" ])
+   ;
+   check "D653 29 parser calls args"
+     (slice653 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA653\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":653}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D653 30 parser parts candidates"
+     (slice653 232 240 =
+      [
+        "Error problem=internal message=m653 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m653\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi653 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi653 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi653 native=None | Text_end text-0 native=None | Tool_call c653 f {} native=google={\"thoughtSignature\":\"cs653\"}" ])
+   ;
+   check "D653 31 seq next sse"
+     (slice653 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi653 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c653 f {} native=None ;; Error problem=internal message=m653 status=500 code=- body={\"error\":{\"message\":\"m653\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi653 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi653 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D653 32 sse seq text finish"
+     (slice653 248 256 =
+      [
+        "Error problem=internal message=m653 status=503 code=- body={\"error\":{\"message\":\"m653\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=1306. out=2. noncached=1306. cached=- reasoning=- total=1308. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi653 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi653 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r653 native=google={\"thoughtSignature\":\"rs653\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs653\"} | Tool_call c653 f {} native=google={\"thoughtSignature\":\"cs653\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
