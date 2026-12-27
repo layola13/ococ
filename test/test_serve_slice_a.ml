@@ -169523,4 +169523,843 @@ None, None ));
       && sse518 ~raw518:true
            "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"hi\"}]}}]}\n\ndata: {\"error\":{\"message\":\"boom\"}}\n\n"
          = {|Error problem=unknown message=boom status=- code=- body={"error":{"message":"boom"}} cause=-|}));
+  (* D519 Ai_core second deep boundary remainder (self-select):
+     D484 pinned token arithmetic, tool-result values, sanitize,
+     repair/parse-partial basics, merge/cost matching/factors/
+     estimate/facts, endpoint/query, Secret/Auth headers, partial
+     codec, Extraction/Compaction gates, Request_encoding names,
+     Cache_policy breakpoints and Media kind/base64. Provider_openai
+     already has D489 plus D516, while 3060-line Ai_core had only
+     D484, so this second remainder pins what D484 did not assert:
+     normalize_tool_history missing/held/renamed/provider-executed/
+     orphan/duplicate/content-filter/empty-tool/unknown-role shapes,
+     ResponseFold slot final/delta/native/ghost/invalid/tool/step/
+     finish/late-event/partial behaviour, Auth credential loading,
+     fallback composition, api-key formats and from_authentication,
+     Media data-URL/tool-file/make/base64-head/inline/source codec/
+     kind/local-file shapes, Cache_policy gateway/resolve/select/
+     apply/strategies/manual/control/openai-ttl, Extraction body/
+     decode/response, Compaction codec/response/unsupported,
+     Request_encoding none headers, Route_adapter compile/stream/
+     terminal/generate, sanitize_json keys, parse_partial allow
+     masks and cost_override. codemode skipped. Explore-first
+     against the verbatim lib copy (probe/explore.out, 54 lines).
+     Residuals pinned for muse ruling: a held system message is
+     released after the synthesized missing-result tool message, and
+     an unknown-role message does not flush pending calls (the
+     missing result lands after it, before a later system message);
+     duplicate call ids keep only the last pending entry, so the
+     result is renamed to the last call; provider-executed results
+     skip empty-output normalization; a fold Text_end final text is
+     prepended to later deltas, an end for a ghost id with text
+     creates a slot, and events after Finish still fold; Auth
+     config accepts the redacted placeholder from env (only the
+     optional path rejects it); Media from_tool_file turns a
+     file:// URI into a Url asset (rejection is separate), a Url
+     asset with no media type counts as an image, and source_of_json
+     trims url whitespace and drops a non-numeric expiresAt;
+     Cache_policy mark_system marks both first and last system
+     parts, Tail counts only non-marker messages, and manual hints
+     inside a namespace are indexed flat; Extraction estimate keeps
+     a non-numeric mean verbatim, a null list value skips confidence
+     validation, and decode_response totals usage from input alone
+     when output is non-numeric; parse_partial with allow=0 still
+     parses true; cost_override merges the override when clause
+     into the result. *)
+  (let module A519 = Ai_core in
+   let parse519 s519 =
+     match Json.parse s519 with Ok j519 -> j519 | Error _ -> failwith "parse519"
+   in
+   let mparse519 s519 =
+     match Stream.Json.parse_opt s519 with
+     | Some j519 -> j519
+     | None -> failwith "mparse519"
+   in
+   let js519 = Json.to_string in
+   let rec mjs519 = function
+     | Message.Null -> "null"
+     | Message.Bool b519 -> string_of_bool b519
+     | Message.Int i519 -> string_of_int i519
+     | Message.Float f519 -> string_of_float f519
+     | Message.String x519 -> "\"" ^ x519 ^ "\""
+     | Message.Array xs519 ->
+         "[" ^ String.concat "," (List.map mjs519 xs519) ^ "]"
+     | Message.Object fs519 ->
+         "{"
+         ^ String.concat ","
+             (List.map (fun (k519, v519) -> "\"" ^ k519 ^ "\":" ^ mjs519 v519) fs519)
+         ^ "}"
+   in
+   let hist519 msgs519 =
+     String.concat " ;; "
+       (List.map
+          (fun (m519 : A519.history_message) ->
+            m519.role ^ "["
+            ^ String.concat ","
+                (List.map
+                   (function
+                     | A519.History_text t519 -> "text:" ^ t519
+                     | A519.History_tool_call c519 ->
+                         "call:" ^ c519.id ^ "/" ^ c519.name ^ "/"
+                         ^ Option.value c519.namespace ~default:"-"
+                         ^ (if c519.provider_executed then "/pe" else "")
+                     | A519.History_tool_result r519 ->
+                         "res:" ^ r519.id ^ "/" ^ r519.name ^ "/"
+                         ^ Option.value r519.namespace ~default:"-"
+                         ^ (if r519.provider_executed then "/pe" else "")
+                         ^ "=" ^ js519 r519.result
+                     | A519.History_file j519 -> "file:" ^ js519 j519)
+                   m519.content)
+            ^ "]")
+          msgs519)
+   in
+   let call519 id519 name519 ns519 pe519 : A519.history_part =
+     A519.History_tool_call
+       { id = id519; name = name519; namespace = ns519; provider_executed = pe519 }
+   in
+   let res519 id519 name519 ns519 pe519 result519 : A519.history_part =
+     A519.History_tool_result
+       { id = id519; name = name519; namespace = ns519;
+         provider_executed = pe519; result = result519 }
+   in
+   let msg519 role519 content519 : A519.history_message =
+     { role = role519; content = content519 }
+   in
+   check "D519 normalize missing held system"
+     (hist519
+        (A519.normalize_tool_history
+           [ msg519 "assistant" [ call519 "1" "f" None false ] ])
+      = "assistant[call:1/f/-] ;; tool[res:1/f/-={\"type\":\"error\",\"value\":\"Tool result missing\"}]"
+      && hist519
+           (A519.normalize_tool_history
+              [ msg519 "assistant" [ call519 "1" "f" (Some "ns") false ];
+                msg519 "system" [ A519.History_text "s" ];
+                msg519 "user" [ A519.History_text "u" ] ])
+         = "assistant[call:1/f/ns] ;; tool[res:1/f/ns={\"type\":\"error\",\"value\":\"Tool result missing\"}] ;; system[text:s] ;; user[text:u]"
+      && hist519
+           (A519.normalize_tool_history
+              [ msg519 "system" [ A519.History_text "s0" ];
+                msg519 "assistant" [ call519 "1" "f" None false ];
+                msg519 "system" [ A519.History_text "s1" ];
+                msg519 "tool"
+                  [ res519 "1" "f" None false
+                      (parse519 {|{"type":"text","value":"ok"}|}) ] ])
+         = "system[text:s0] ;; assistant[call:1/f/-] ;; tool[res:1/f/-={\"type\":\"text\",\"value\":\"ok\"}] ;; system[text:s1]");
+   check "D519 normalize rename provider orphan dup"
+     (hist519
+        (A519.normalize_tool_history
+           [ msg519 "assistant" [ call519 "1" "f" (Some "ns") false ];
+             msg519 "tool"
+               [ res519 "1" "WRONG" None false
+                   (parse519 {|{"type":"text","value":""}|}) ] ])
+      = "assistant[call:1/f/ns] ;; tool[res:1/f/ns={\"type\":\"text\",\"value\":\"(no tool output)\"}]"
+      && hist519
+           (A519.normalize_tool_history
+              [ msg519 "assistant" [ call519 "1" "f" None true ];
+                msg519 "tool"
+                  [ res519 "1" "g" None true
+                      (parse519 {|{"type":"text","value":""}|}) ];
+                msg519 "user" [] ])
+         = "assistant[call:1/f/-/pe] ;; tool[res:1/g/-/pe={\"type\":\"text\",\"value\":\"\"}] ;; user[]"
+      && hist519
+           (A519.normalize_tool_history
+              [ msg519 "tool"
+                  [ res519 "9" "x" None false (parse519 {|{"type":"json"}|}) ];
+                msg519 "assistant"
+                  [ call519 "1" "f" None false; call519 "1" "g" None false ];
+                msg519 "tool"
+                  [ res519 "1" "f" None false
+                      (parse519 {|{"type":"error","value":""}|}) ] ])
+         = "tool[res:9/x/-={\"type\":\"text\",\"value\":\"(no tool output)\"}] ;; assistant[call:1/f/-,call:1/g/-] ;; tool[res:1/g/-={\"type\":\"error\",\"value\":\"(no tool output)\"}]");
+   check "D519 normalize content empty unknown"
+     (hist519
+        (A519.normalize_tool_history
+           [ msg519 "assistant"
+               [ call519 "1" "f" None false; call519 "2" "g" None false ];
+             msg519 "tool"
+               [ res519 "1" "f" None false
+                   (parse519
+                      {|{"type":"content","value":[{"type":"text","text":""},{"type":"text","text":"hi"},7]}|});
+                 res519 "2" "g" None false
+                   (parse519
+                      {|{"type":"content","value":[{"type":"text","text":""}]}|}) ] ])
+      = "assistant[call:1/f/-,call:2/g/-] ;; tool[res:1/f/-={\"type\":\"content\",\"value\":[{\"type\":\"text\",\"text\":\"hi\"},7]},res:2/g/-={\"type\":\"text\",\"value\":\"(no tool output)\"}]"
+      && hist519
+           (A519.normalize_tool_history
+              [ msg519 "assistant" [ call519 "1" "f" None false ];
+                msg519 "tool" [];
+                msg519 "developer" [ A519.History_text "d" ];
+                msg519 "system" [ A519.History_text "s" ] ])
+         = "assistant[call:1/f/-] ;; developer[text:d] ;; tool[res:1/f/-={\"type\":\"error\",\"value\":\"Tool result missing\"}] ;; system[text:s]");
+   check "D519 fold slots final ghost native"
+     (let st519 = A519.fold_empty () in
+      let ev519 e519 = ignore (A519.fold_reduce st519 e519) in
+      ev519 (Turn.Text_delta { id = "t1"; text = "he"; native = None });
+      ev519 (Turn.Reasoning_delta { id = "t1"; text = "th"; native = None });
+      ev519
+        (Turn.Text_end
+           { id = "t1"; text = Some "final";
+             native = Some [ ("k", Message.String "v") ] });
+      ev519 (Turn.Text_delta { id = "t1"; text = "more"; native = None });
+      ev519
+        (Turn.Text_delta
+           { id = "t1"; text = ""; native = Some [ ("k2", Message.Int 1) ] });
+      ev519 (Turn.Text_end { id = "ghost"; text = None; native = None });
+      ev519 (Turn.Text_end { id = "ghost2"; text = Some "g"; native = None });
+      A519.fold_text st519 = "finalmoreg"
+      && A519.fold_reasoning st519 = "th"
+      && A519.fold_partial st519 = "finalmoreg"
+      && List.map
+           (function
+             | A519.Fold_text t519 ->
+                 "text:" ^ t519.text ^ ":"
+                 ^ (match t519.native with None -> "-" | Some _ -> "nat")
+             | A519.Fold_reasoning t519 -> "reas:" ^ t519.text
+             | A519.Fold_tool_call c519 -> "call:" ^ c519.id
+             | A519.Fold_tool_result r519 -> "res:" ^ r519.id
+             | A519.Fold_compaction c519 -> "comp:" ^ c519.provider)
+           (A519.fold_content st519)
+         = [ "text:finalmore:nat"; "reas:th"; "text:g:-" ]);
+   check "D519 fold invalid finish late partial"
+     (let st519 = A519.fold_empty () in
+      let ev519 e519 = ignore (A519.fold_reduce st519 e519) in
+      ev519
+        (Turn.Tool_input_error
+           { id = "i1"; name = "f"; namespace = None; raw = "{" });
+      ev519
+        (Turn.Tool_call
+           { id = "c1"; name = "f"; namespace = Some "ns";
+             input = Message.Object []; providerExecuted = Some true;
+             native = None });
+      ev519
+        (Turn.Step_finish
+           { index = 0;
+             finish = { Turn.reason = Turn.Stop; detail = None; raw = None };
+             usage = None; native = None });
+      st519.invalid = [ ("i1", "f", "{") ]
+      && st519.usage = None
+      && A519.fold_complete st519 = None
+      && List.map (fun (c519 : A519.fold_tool_call) -> c519.id)
+           (A519.fold_tool_calls st519)
+         = [ "c1" ]
+      && (ev519
+            (Turn.Finish
+               { finish =
+                   { Turn.reason = Turn.Tool_calls; detail = None;
+                     raw = Some "x" };
+                 usage = Some Turn.empty_usage; native = None });
+          ev519 (Turn.Text_delta { id = "t2"; text = "late"; native = None });
+          (match A519.fold_complete st519 with
+           | Some r519 ->
+               r519.text = "late" && r519.finish.reason = Turn.Tool_calls
+               && List.length r519.events = 5
+           | None -> false)
+          && A519.partial_of_fold (A519.fold_empty ()) = None
+          && (match A519.partial_of_fold st519 with
+              | Some x519 -> x519.text = "late"
+              | None -> false)));
+   check "D519 auth credential loading"
+     (let show519 = function
+        | Ok hs519 ->
+            String.concat ","
+              (List.map (fun (k519, v519) -> k519 ^ "=" ^ v519) hs519)
+        | Error (e519 : A519.Auth.missing) ->
+            "ERR " ^ e519.source ^ ":" ^ e519.message
+      in
+      let apply519 d519 hs519 = show519 (d519.A519.Auth.apply hs519) in
+      apply519 (A519.Auth.bearer "") []
+      = "ERR value:Missing auth credential: value"
+      && apply519 (A519.Auth.bearer "<redacted>") []
+         = "ERR value:The API key is the \"<redacted>\" placeholder a printed key leaves"
+      && apply519 (A519.Auth.header "X-Key" "k519")
+           [ ("x-key", "old"); ("A", "1") ]
+         = "A=1,x-key=k519"
+      && apply519
+           (A519.Auth.credential_bearer
+              (A519.Auth.config ~env:(fun _ -> Some "") "K"))
+           []
+         = "ERR K:K is not set"
+      && apply519
+           (A519.Auth.credential_bearer
+              (A519.Auth.config ~env:(fun _ -> Some "<redacted>") "K"))
+           []
+         = "authorization=Bearer <redacted>"
+      && A519.Auth.to_ai_error (A519.Auth.missing "s")
+         = ("Authentication", "Missing auth credential: s"));
+   check "D519 auth composition api key formats"
+     (let show519 = function
+        | Ok hs519 ->
+            String.concat ","
+              (List.map (fun (k519, v519) -> k519 ^ "=" ^ v519) hs519)
+        | Error (e519 : A519.Auth.missing) -> "ERR " ^ e519.source
+      in
+      let apply519 d519 hs519 = show519 (d519.A519.Auth.apply hs519) in
+      let fmt519 = A519.Auth.api_key [ "E1"; "E2" ] in
+      let env519 = function "E2" -> Some "env519" | _ -> None in
+      apply519 (A519.Auth.or_else (A519.Auth.bearer "") (A519.Auth.header "X" "k519")) []
+      = "x=k519"
+      && apply519
+           (A519.Auth.and_then (A519.Auth.bearer "k519")
+              (A519.Auth.remove "authorization"))
+           []
+         = ""
+      && apply519 A519.Auth.none [ ("A", "1") ] = "A=1"
+      && fmt519.header = "authorization" && fmt519.prefix = "Bearer "
+      && (A519.Auth.api_key ~header:"Authorization" [ "E" ]).prefix = "Bearer "
+      && (let f519 = A519.Auth.api_key ~header:"x-api-key" ~prefix:"P " [ "E" ] in
+          f519.header = "x-api-key" && f519.prefix = "P ")
+      && apply519 (A519.Auth.from_authentication ~env:env519 fmt519 None) []
+         = "authorization=Bearer env519"
+      && apply519
+           (A519.Auth.from_authentication ~env:env519 fmt519 (Some None)) []
+         = ""
+      && apply519
+           (A519.Auth.from_authentication ~env:env519 fmt519
+              (Some (Some "explicit519")))
+           []
+         = "authorization=Bearer explicit519"
+      && (match
+            (A519.Auth.from_authentication ~env:env519 fmt519 (Some None))
+              .with_key
+          with
+          | Some f519 -> apply519 (f519 (A519.Auth.optional (Some "wk519"))) []
+          | None -> "nokey")
+         = "authorization=Bearer wk519");
+   check "D519 media data url tool file"
+     (let asset519 (a519 : A519.Media.asset) =
+        a519.media_type ^ "|"
+        ^ (match a519.source with
+           | A519.Media.Bytes r519 -> "bytes:" ^ r519.data
+           | A519.Media.Base64 r519 -> "b64:" ^ r519.data
+           | A519.Media.Url r519 -> "url:" ^ r519.url
+           | A519.Media.Ref r519 -> "ref:" ^ r519.provider ^ "/" ^ r519.id)
+      in
+      let try519 f519 =
+        try asset519 (f519 ())
+        with A519.Media.Invalid m519 -> "INVALID " ^ m519
+      in
+      try519 (fun () ->
+          A519.Media.from_data_url "DATA:image/png;charset=utf-8;BASE64,aGk=")
+      = "image/png|b64:aGk="
+      && try519 (fun () -> A519.Media.from_data_url "data:;base64,aGk=")
+         = "INVALID Media data URLs must contain a MIME type and base64 data"
+      && try519 (fun () -> A519.Media.from_data_url "data:image/png,aGk=")
+         = "INVALID Media data URLs must contain a MIME type and base64 data"
+      && try519 (fun () ->
+             A519.Media.from_data_url "data:image/png;;base64,aGk=")
+         = "INVALID Media data URLs must contain a MIME type and base64 data"
+      && asset519
+           (A519.Media.from_tool_file ~uri:"data:image/png;base64,aGk="
+              ~mime:"image/jpeg")
+         = "image/jpeg|b64:aGk="
+      && asset519
+           (A519.Media.from_tool_file ~uri:"https://x/y.png" ~mime:"image/png")
+         = "image/png|url:https://x/y.png"
+      && asset519 (A519.Media.from_tool_file ~uri:"aGk=" ~mime:"image/png")
+         = "image/png|b64:aGk="
+      && asset519
+           (A519.Media.from_tool_file ~uri:"file:///x" ~mime:"image/png")
+         = "image/png|url:file:///x");
+   check "D519 media make base64 head"
+     (let asset519 (a519 : A519.Media.asset) =
+        a519.media_type ^ "|"
+        ^ (match a519.source with
+           | A519.Media.Bytes r519 -> "bytes:" ^ r519.data
+           | A519.Media.Base64 r519 -> "b64:" ^ r519.data
+           | A519.Media.Url r519 -> "url:" ^ r519.url
+           | A519.Media.Ref r519 -> "ref:" ^ r519.provider ^ "/" ^ r519.id)
+      in
+      let try519 f519 =
+        try asset519 (f519 ())
+        with A519.Media.Invalid m519 -> "INVALID " ^ m519
+      in
+      try519 (fun () -> A519.Media.make (A519.Media.String_input "https://x/y"))
+      = "application/octet-stream|url:https://x/y"
+      && try519 (fun () -> A519.Media.make (A519.Media.String_input "!!!"))
+         = "INVALID Media strings must be base64, a data URL or an http(s) URL; read files with ai.file"
+      && try519 (fun () -> A519.Media.make (A519.Media.Bytes_input "hello"))
+         = "INVALID Media data needs a mediaType because its type cannot be detected"
+      && try519 (fun () ->
+             A519.Media.make ~media_type:"text/plain"
+               (A519.Media.Bytes_input "hello"))
+         = "text/plain|bytes:hello"
+      && List.map A519.Media.is_base64
+           [ "YQ== "; "YQ===="; "Y Q=="; "YQ==x"; "-_"; "YQ=\n=" ]
+         = [ true; false; true; false; true; true ]
+      && A519.Media.base64_decode_head "aGVsbG8=" = "hello"
+      && A519.Media.base64_decode_head "Zg" = "f"
+      && A519.Media.base64_decode_head "!!aGk" = "hi"
+      && String.length (A519.Media.base64_decode_head (String.make 100 'A'))
+         = 48);
+   check "D519 media inline source kind local"
+     ((match A519.Media.inline (A519.Media.bytes ~media_type:"IMAGE/PNG" "hi") with
+       | Some (t519, d519, u519) -> t519 ^ "|" ^ d519 ^ "|" ^ u519
+       | None -> "none")
+      = "image/png|aGk=|data:image/png;base64,aGk="
+      && A519.Media.inline (A519.Media.url "https://x") = None
+      && js519
+           (A519.Media.source_to_json
+              (A519.Media.Url
+                 { url = "u"; media_type = None; expires_at = Some 1.5 }))
+         = {|{"type":"url","url":"u","expiresAt":1.5}|}
+      && js519
+           (A519.Media.asset_to_json ~info:(Json.String "i")
+              (A519.Media.base64 "aGk=" "image/png"))
+         = {|{"source":{"type":"base64","data":"aGk=","mediaType":"image/png"},"info":"i"}|}
+      && List.map
+           (fun s519 ->
+             match A519.Media.source_of_json (parse519 s519) with
+             | Some src519 -> js519 (A519.Media.source_to_json src519)
+             | None -> "none")
+           [ {|{"type":"url","url":"  https://x  ","expiresAt":"soon"}|};
+             {|{"type":"bytes","data":"aGk=","mediaType":"image/png"}|};
+             {|{"type":"ref","provider":"p"}|};
+             {|{"type":"URL","url":"u"}|} ]
+         = [ {|{"type":"url","url":"https://x"}|};
+             {|{"type":"bytes","data":"aGk=","mediaType":"image/png"}|};
+             "none"; "none" ]
+      && A519.Media.kind_of "application/pdf" = "document"
+      && A519.Media.kind_of "video/mp4" = "video"
+      && A519.Media.kind_of "audio/ogg" = "audio"
+      && A519.Media.kind_of "image" = "other"
+      && A519.Media.is_image_asset (A519.Media.url "https://x")
+      && A519.Media.is_image_asset (A519.Media.ref_ "p" "i")
+      && A519.Media.local_file_rejection (A519.Media.url " FILE:///x")
+         = Some
+             "local files cannot be sent by reference; read them with ai.file(path)"
+      && A519.Media.local_file_rejection (A519.Media.ref_ "p" "file:x") <> None
+      && (try
+            ignore (A519.Media.image (A519.Media.Bytes_input "hello"));
+            false
+          with A519.Media.Invalid _ -> true));
+   check "D519 cache gateway resolve ttl"
+     (let module C519 = A519.Cache_policy in
+      List.map
+        (fun id519 ->
+          match C519.gateway_cache id519 with
+          | C519.No_explicit -> "no"
+          | C519.Explicit_all -> "all"
+          | C519.Explicit_targets t519 ->
+              "targets:" ^ String.concat "+" t519.targets)
+        [ "~anthropic/claude"; "anthropicx/claude"; "qwen/max";
+          "alibaba/qwen3"; "~qwen/x"; "openai/gpt" ]
+      = [ "all"; "no"; "targets:system+messages"; "targets:system+messages";
+          "targets:system+messages"; "no" ]
+      && (let r519 =
+            C519.resolve
+              (Some
+                 (C519.Object
+                    { tools = None; system = Some false;
+                      messages = Some None; ttl = Some "1h" }))
+          in
+          r519.r_tools && not r519.r_system && r519.r_messages = None)
+      && not
+           (C519.places_markers
+              { C519.tools = []; system = []; messages = []; cache = None;
+                explicit = C519.No_explicit })
+      && C519.request_ttl
+           { C519.tools = []; system = []; messages = [];
+             cache =
+               Some
+                 (C519.Object
+                    { tools = None; system = None; messages = None;
+                      ttl = Some "1h" });
+             explicit = C519.Explicit_all }
+         = Some "1h"
+      && List.map fst
+           (C519.openai_ttl_fields C519.No_explicit
+              (Some
+                 (C519.Object
+                    { tools = None; system = None; messages = None;
+                      ttl = Some "24h" })))
+         = [ "prompt_cache_retention" ]
+      && C519.openai_ttl_fields C519.Explicit_all
+           (Some
+              (C519.Object
+                 { tools = None; system = None; messages = None;
+                   ttl = Some "24h" }))
+         = []);
+   check "D519 cache apply auto cap"
+     (let module C519 = A519.Cache_policy in
+      let part519 kind519 cache519 : C519.part =
+        { kind = kind519; cache = cache519 }
+      in
+      let show519 (r519 : C519.request) =
+        "tools="
+        ^ String.concat ","
+            (List.map
+               (function
+                 | C519.Tool t519 ->
+                     t519.name ^ (if t519.cache = None then "" else "*")
+                 | C519.Namespace ns519 ->
+                     "ns["
+                     ^ String.concat ","
+                         (List.map
+                            (function
+                              | C519.Tool t519 ->
+                                  t519.name
+                                  ^ (if t519.cache = None then "" else "*")
+                              | C519.Namespace _ -> "deep")
+                            ns519.tools)
+                     ^ "]")
+               r519.tools)
+        ^ " sys="
+        ^ String.concat ","
+            (List.map
+               (fun (x519 : C519.part) ->
+                 x519.kind ^ (if x519.cache = None then "" else "*"))
+               r519.system)
+        ^ " msgs="
+        ^ String.concat ","
+            (List.map
+               (fun (m519 : C519.message) ->
+                 m519.role ^ ":"
+                 ^ String.concat "+"
+                     (List.map
+                        (fun (x519 : C519.part) ->
+                          x519.kind ^ (if x519.cache = None then "" else "*"))
+                        m519.content))
+               r519.messages)
+      in
+      show519
+        (C519.apply
+           { C519.tools =
+               [ C519.Tool { name = "a"; cache = None };
+                 C519.Namespace
+                   { name = "ns";
+                     tools = [ C519.Tool { name = "b"; cache = None } ] } ];
+             system =
+               [ part519 "text" None; part519 "text" None; part519 "text" None ];
+             messages =
+               [ { role = "user"; content = [ part519 "text" None ];
+                   marker = false } ];
+             cache = None; explicit = C519.Explicit_all })
+      = "tools=a,ns[b*] sys=text*,text,text* msgs=user:text*"
+      && show519
+           (C519.apply
+              { C519.tools =
+                  [ C519.Tool { name = "a"; cache = Some { ttl = None } } ];
+                system = [ part519 "text" None ];
+                messages =
+                  [ { role = "user"; content = [ part519 "text" None ];
+                      marker = false } ];
+                cache = None;
+                explicit =
+                  C519.Explicit_targets
+                    { targets = [ "tools"; "system"; "messages" ];
+                      max_breakpoints = Some 1 } })
+         = "tools=a* sys=text msgs=user:text");
+   check "D519 cache strategies manual control"
+     (let module C519 = A519.Cache_policy in
+      let part519 kind519 cache519 : C519.part =
+        { kind = kind519; cache = cache519 }
+      in
+      let marked519 (r519 : C519.request) =
+        List.concat_map
+          (fun (m519 : C519.message) ->
+            List.map
+              (fun (x519 : C519.part) ->
+                x519.kind ^ (if x519.cache = None then "" else "*"))
+              m519.content)
+          r519.messages
+      in
+      let msgs519 : C519.message list =
+        [ { role = "user"; content = [ part519 "text" None ]; marker = false };
+          { role = "assistant";
+            content = [ part519 "compaction" None; part519 "media" None ];
+            marker = false };
+          { role = "user"; content = [ part519 "text" None ]; marker = true } ]
+      in
+      let apply519 strategy519 =
+        marked519
+          (C519.apply
+             { C519.tools = []; system = []; messages = msgs519;
+               cache =
+                 Some
+                   (C519.Object
+                      { tools = Some false; system = Some false;
+                        messages = Some (Some strategy519); ttl = None });
+               explicit = C519.Explicit_all })
+      in
+      apply519 C519.Latest_assistant = [ "text"; "compaction"; "media*"; "text" ]
+      && apply519 (C519.Tail 2) = [ "text*"; "compaction"; "media*"; "text" ]
+      && apply519 (C519.Tail 0) = [ "text"; "compaction"; "media"; "text" ]
+      && (let r519 : C519.request =
+            { tools =
+                [ C519.Namespace
+                    { name = "ns";
+                      tools =
+                        [ C519.Tool { name = "a"; cache = None };
+                          C519.Tool { name = "b"; cache = None } ] };
+                  C519.Tool { name = "c"; cache = None } ];
+              system = [ part519 "text" None ];
+              messages =
+                [ { role = "user";
+                    content = [ part519 "text" None; part519 "media" None ];
+                    marker = false } ];
+              cache = None; explicit = C519.Explicit_all }
+          in
+          let r2519 =
+            C519.with_manual r519
+              { C519.tool_hints = [ (1, { ttl = Some "5m" }); (2, { ttl = None }) ];
+                system_hints = [ (0, { ttl = None }) ];
+                message_hints = [ ((0, 1), { ttl = None }); ((9, 9), { ttl = None }) ] }
+          in
+          let m519 = C519.manual_of_applied r2519 in
+          List.map fst m519.tool_hints = [ 1; 2 ]
+          && List.length m519.system_hints = 1
+          && List.length m519.message_hints = 1
+          && C519.count_hints r2519 = 4)
+      && (let bp519 = C519.new_breakpoints ~cap:1 () in
+          let a519 = C519.cache_control bp519 (Some { ttl = Some "5m" }) in
+          let b519 = C519.cache_control bp519 (Some { ttl = None }) in
+          let c519 = C519.cache_control bp519 None in
+          (match a519 with Some j519 -> mjs519 j519 | None -> "none")
+          = {|{"type":"ephemeral","ttl":"5m"}|}
+          && b519 = None && c519 = None && bp519.dropped = 1));
+   check "D519 extraction body validate"
+     (let module E519 = A519.Extraction in
+      js519
+        (E519.body ~model_id:"m" ~input:"in"
+           ~fields:
+             [ ("f", parse519 {|{"type":"number","nullThreshold":0.5,"x":1}|});
+               ("g", Json.String "raw") ]
+           ~reference_date:"2026-01-01"
+           ~native:[ ("model", Json.String "old"); ("extra", Json.Number "1") ]
+           ~http_body:
+             [ ("extra", Json.Number "2"); ("state", Json.String "old") ]
+           ())
+      = {|{"extra":2,"model":"m","state":"in","fields":{"f":{"type":"number","x":1,"null_threshold":0.5},"g":"raw"},"reference_date":"2026-01-01"}|}
+      && (match E519.validate_fields [] with
+          | Error e519 -> e519.tag ^ ":" ^ e519.message
+          | Ok () -> "ok")
+         = "InvalidRequest:Extraction fields must not be empty"
+      && E519.endpoint_path "a/b" = "/a/b"
+      && E519.route_name = "Cloudflare Run"
+      && E519.provider = "cloudflare-workers-ai");
+   check "D519 extraction decode value list"
+     (let module E519 = A519.Extraction in
+      let dec519 t519 s519 =
+        match E519.decode_answer t519 (parse519 s519) with
+        | Ok j519 -> js519 j519
+        | Error () -> "ERR"
+      in
+      dec519 "text"
+        {|{"value":null,"guess":"g","p_null":0.1,"confidence":0.9,"span":[0,2],"extra":1}|}
+      = {|{"value":null,"guess":"g","nullProbability":0.1,"confidence":0.9,"span":[0,2]}|}
+      && dec519 "number" {|{"value":3,"guess":"x"}|} = "ERR"
+      && dec519 "date" {|{"value":"2026-01-01","span":[0]}|} = "ERR"
+      && dec519 "bogus" {|{"value":1}|} = "ERR"
+      && dec519 "list" {|{"value":["a",2],"spans":[[0,1]],"confidence":1}|}
+         = {|{"value":["a",2],"spans":[[0,1]],"confidence":1}|}
+      && dec519 "list" {|{"value":null,"confidence":"x"}|}
+         = {|{"value":null}|});
+   check "D519 extraction estimate forecast response"
+     (let module E519 = A519.Extraction in
+      let dec519 t519 s519 =
+        match E519.decode_answer t519 (parse519 s519) with
+        | Ok j519 -> js519 j519
+        | Error () -> "ERR"
+      in
+      dec519 "estimate"
+        {|{"value":1,"mean":"bad","median":2,"p10":0,"p90":9,"p_below":0.1,"quantiles":[1,"2026"]}|}
+      = {|{"value":1,"mean":"bad","median":2,"p10":0,"p90":9,"belowProbability":0.1,"quantiles":[1,"2026"]}|}
+      && dec519 "forecast"
+           {|{"value":[1,"2026"],"steps":[{"value":1,"median":1,"p10":0,"p90":2},7]}|}
+         = "ERR"
+      && (match
+            E519.decode_response
+              ~fields:
+                [ ("a", parse519 {|{"type":"number"}|});
+                  ("b", parse519 {|{"type":"weird"}|}) ]
+              (parse519
+                 {|{"result":{"answers":{"a":{"value":3},"b":{"anything":true},"extra":1},"usage":{"input_tokens":10,"output_tokens":"5"},"model":"m","truncated":true,"state_text":"hi"}}|})
+          with
+          | Ok r519 ->
+              List.map (fun (k519, v519) -> k519 ^ "=" ^ js519 v519) r519.answers
+              = [ "a={\"value\":3}"; "b={\"anything\":true}" ]
+              && (match r519.usage with
+                  | Some u519 -> u519.totalTokens = Some 10.
+                  | None -> false)
+              && js519 r519.native
+                 = {|{"cloudflare-workers-ai":{"model":"m","truncated":true,"stateText":"hi"}}|}
+          | Error _ -> false)
+      && (match
+            E519.decode_response
+              ~fields:[ ("a", parse519 {|{"type":"number"}|}) ]
+              (parse519 {|{"result":{"answers":{}}}|})
+          with
+          | Error e519 ->
+              e519.tag = "InvalidOutput"
+              && e519.message = "Cloudflare Run returned no answer for a"
+          | Ok _ -> false)
+      && (match E519.decode_response ~fields:[] (parse519 {|{}|}) with
+          | Ok r519 ->
+              r519.answers = [] && r519.usage = None
+              && js519 r519.native = {|{"cloudflare-workers-ai":{"model":""}}|}
+          | Error _ -> false));
+   check "D519 compaction codec unsupported"
+     (let module K519 = A519.Compaction in
+      mjs519
+        (K519.part_to_json
+           (K519.make ~provider:"p" ~id:"i" (Turn.Encrypted "e")))
+      = {|{"type":"compaction","provider":"p","id":"i","encrypted":"e"}|}
+      && mjs519 (K519.part_to_json (K519.make ~provider:"p" (Turn.Summary None)))
+         = {|{"type":"compaction","provider":"p","text":null}|}
+      && List.map
+           (fun s519 ->
+             match K519.part_of_json (mparse519 s519) with
+             | Some _ -> "some"
+             | None -> "none")
+           [ {|{"provider":"p","encrypted":"e","text":"t"}|};
+             {|{"provider":"p","id":7,"text":null}|};
+             {|{"provider":7,"text":"t"}|}; {|{"provider":"p"}|} ]
+         = [ "none"; "some"; "none"; "none" ]
+      && K519.is_compaction
+           (mparse519 {|{"type":"compaction","provider":"p","text":"t"}|})
+      && not
+           (K519.is_compaction
+              (mparse519 {|{"type":"Compaction","provider":"p","text":"t"}|}))
+      && mjs519
+           (K519.response_to_json ~replacement:[ Message.Int 1 ]
+              ~usage:(Message.Object []) ())
+         = {|{"replacement":[1],"usage":{}}|}
+      && (match
+            K519.response_of_json
+              (mparse519 {|{"replacement":[],"usage":null,"messages":[1]}|})
+          with
+          | Some (_, Some u519) -> mjs519 u519 = "null"
+          | _ -> false)
+      && (match K519.unsupported_compaction ~provider:"p" ~route:"r" () with
+          | Ok u519 ->
+              u519.tag = "Unsupported" && u519.operation = "compact"
+              && u519.message = "p/r does not support explicit compaction"
+          | Error _ -> false)
+      && (match
+            K519.unsupported_compaction ~provider:"p" ~route:"r"
+              ~mechanism:"trigger" ()
+          with
+          | Ok u519 ->
+              u519.operation = "compact.trigger"
+              && u519.message = "p/r does not support trigger compaction"
+          | Error _ -> false));
+   check "D519 encoding route terminal"
+     (let hs519, body519 = A519.Request_encoding.headers "abc" in
+      hs519 = [ ("content-type", "application/json") ] && body519 = "abc"
+      && (let hs519, body519 =
+            A519.Request_encoding.headers
+              ~encoding:A519.Request_encoding.None_encoding "x"
+          in
+          List.length hs519 = 1 && body519 = "x")
+      && A519.Request_encoding.decompress A519.Request_encoding.None_encoding
+           "raw"
+         = Some "raw"
+      && A519.Request_encoding.to_string A519.Request_encoding.Zstd = "zstd"
+      && (let module R519 = A519.Route_adapter in
+          let proto519 : (string, string, int) R519.protocol =
+            { id = "proto";
+              body_from =
+                (fun msgs519 tools519 ->
+                  string_of_int (List.length msgs519) ^ "/"
+                  ^ string_of_int (List.length tools519));
+              body_json = (fun b519 -> Json.String b519);
+              frame = (fun s519 -> String.split_on_char ';' s519);
+              initial = (fun () -> 0);
+              step =
+                (fun n519 f519 ->
+                  ( n519 + 1,
+                    match f519 with
+                    | "text" ->
+                        [ Turn.Text_delta
+                            { id = "t"; text = "hi"; native = None } ]
+                    | "finish" ->
+                        [ Turn.Finish
+                            { finish =
+                                { Turn.reason = Turn.Stop; detail = None;
+                                  raw = None };
+                              usage = None; native = None } ]
+                    | "raw" -> [ Turn.Raw (Message.String "r") ]
+                    | _ -> [] )) }
+          in
+          let api519 =
+            R519.http ~name:"api" ~kind:"chat" ~protocol:proto519 ~path:"/v1"
+          in
+          let model519 : (string, string, int) R519.model =
+            { id = "m"; provider = "prov"; api = api519 }
+          in
+          (match R519.compile (R519.request ~model:model519 ~prompt:"hi") with
+           | Error e519 ->
+               e519.tag = "InvalidRequest"
+               && e519.message = "prov/api needs a baseURL"
+           | Ok _ -> false)
+          && (let model2519 =
+                { model519 with api = R519.with_base_url api519 "https://x" }
+              in
+              (match R519.compile (R519.request ~model:model2519 ~prompt:"hi") with
+               | Ok pr519 ->
+                   pr519.api = "api" && pr519.body = "1/0"
+                   && pr519.url = "https://x/v1"
+               | Error _ -> false)
+              && (match
+                    R519.stream
+                      ~send:(fun ~url:_ ~body:_ -> "text;finish;raw")
+                      (R519.request ~model:model2519 ~prompt:"hi")
+                  with
+                  | Ok evs519 ->
+                      List.map Turn.event_type evs519
+                      = [ "text-delta"; "finish"; "raw" ]
+                  | Error _ -> false)
+              && (match
+                    R519.stream ~send:(fun ~url:_ ~body:_ -> "text")
+                      (R519.request ~model:model2519 ~prompt:"hi")
+                  with
+                  | Error e519 ->
+                      e519.tag = "Provider"
+                      && e519.problem = Some "incomplete-stream"
+                  | Ok _ -> false)
+              && (match
+                    R519.stream ~send:(fun ~url:_ ~body:_ -> "finish;text")
+                      (R519.request ~model:model2519 ~prompt:"hi")
+                  with
+                  | Error e519 ->
+                      e519.tag = "InvalidOutput"
+                      && e519.message
+                         = "Provider emitted text-delta after the terminal event"
+                      && e519.route = Some "api"
+                  | Ok _ -> false)
+              && (match
+                    R519.generate ~send:(fun ~url:_ ~body:_ -> "text;finish")
+                      (R519.request ~model:model2519 ~prompt:"hi")
+                  with
+                  | Ok _ -> true
+                  | Error _ -> false))));
+   check "D519 sanitize allow cost override"
+     (js519 (A519.sanitize_json (parse519 {|{"a":1}|})) = {|{"a":1}|}
+      && js519
+           (A519.sanitize_json
+              (Json.Object [ ("\xed\xa0\x80", Json.String "\xed\xb0\x80") ]))
+         = "{\"\xef\xbf\xbd\":\"\xef\xbf\xbd\"}"
+      && (let pp519 ?allow519 s519 =
+            try js519 (A519.parse_partial ?allow:allow519 s519)
+            with A519.Partial_json m519 -> "PARTIAL " ^ m519
+               | A519.Malformed_json m519 -> "MALFORMED " ^ m519
+               | Failure m519 -> "FAIL " ^ m519
+          in
+          pp519 ~allow519:A519.Allow.str {|"abc|} = {|"abc"|}
+          && pp519 ~allow519:A519.Allow.num "12" = "12"
+          && pp519 ~allow519:0 "true" = "true"
+          && pp519 ~allow519:A519.Allow.arr "[1,2" = "[1]"
+          && pp519 ~allow519:A519.Allow.obj {|{"a":1|} = "{}"
+          && pp519 "  [1]  " = "[1]")
+      && js519
+           (A519.cost_override
+              (parse519
+                 {|{"text":{"input":{"price":3}},"overrides":[{"when":{"tier":{"equals":"fast"}},"text":{"input":{"price":1}}},{"when":{"tier":{"equals":"slow"}},"text":{"output":{"price":9}}}]}|})
+              [ ("tier", A519.Fact_string "fast") ])
+         = {|{"text":{"input":{"price":1}},"overrides":[{"when":{"tier":{"equals":"fast"}},"text":{"input":{"price":1}}},{"when":{"tier":{"equals":"slow"}},"text":{"output":{"price":9}}}],"when":{"tier":{"equals":"fast"}}}|}
+      && js519
+           (A519.merge_json
+              (parse519 {|{"a":{"x":1,"y":2},"b":1}|})
+              (parse519 {|{"a":{"y":3,"z":4},"c":5}|}))
+         = {|{"a":{"x":1,"y":3,"z":4},"b":1,"c":5}|}));
   print_endline "test_serve_slice_a ok"
