@@ -1756,6 +1756,45 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
        && contains (a2c_capture ())
             "https://example.test/clip.mp4"
        && contains reply "hello text");
+    (* refusal survives cross-protocol emit: chat assistant
+       refusal -> responses refusal block, responses
+       assistant refusal -> chat refusal block, chat ->
+       anthropic / gemini visible text (no refusal
+       spelling there) *)
+    let reply =
+      post_path "xpchatresp" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":"do it"},{"role":"assistant","content":[{"type":"refusal","refusal":"I cannot help with that."}]},{"role":"user","content":"ok"}]}|}
+    in
+    check "xp chat refusal -> responses refusal"
+      (contains (xp_capture ()) {|"type": "refusal"|}
+       && contains (xp_capture ())
+            {|"refusal": "I cannot help with that."|}
+       && contains reply "resp hello");
+    let reply =
+      post_path "a2c1" "/v1/responses"
+        {|{"model":"m1","input":[{"role":"user","content":[{"type":"input_text","text":"do it"}]},{"role":"assistant","content":[{"type":"refusal","refusal":"I cannot help with that."}]},{"role":"user","content":[{"type":"input_text","text":"ok"}]}]}|}
+    in
+    check "xp responses refusal -> chat refusal"
+      (contains (a2c_capture ()) {|"type": "refusal"|}
+       && contains (a2c_capture ())
+            {|"refusal": "I cannot help with that."|}
+       && contains reply "hello text");
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":"do it"},{"role":"assistant","content":[{"type":"refusal","refusal":"I cannot help with that."}]},{"role":"user","content":"ok"}]}|}
+    in
+    check "xp chat refusal -> anthropic text"
+      (contains (xp_capture ()) "I cannot help with that."
+       && not (contains (xp_capture ()) {|"type": "refusal"|})
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpgem1" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":"do it"},{"role":"assistant","content":[{"type":"refusal","refusal":"I cannot help with that."}]},{"role":"user","content":"ok"}]}|}
+    in
+    check "xp chat refusal -> gemini text"
+      (contains (xp_capture ()) "I cannot help with that."
+       && not (contains (xp_capture ()) {|"refusal"|})
+       && contains reply "gem hello");
     (* keys add trim/dedup/empty, list effective, remove sync *)
      let reply = cli "keys relay good add ' sk-a ' sk-a '' sk-b" in
      check "keys add dedup trim" (contains reply "key pool now 3");
