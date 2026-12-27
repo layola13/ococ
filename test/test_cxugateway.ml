@@ -196,6 +196,8 @@ class H(http.server.BaseHTTPRequestHandler):
             st_probe='server-tool-probe' in raw.decode('utf-8','ignore')
             wf_block={'type':'web_fetch_tool_result','tool_use_id':'srvtoolu_3','content':{'type':'web_fetch_result','url':'https://example.test/fetch-one','retrieved_at':'2026-12-02T03:04:05Z','content':{'type':'document','title':'Fetch One','context':'fetched page context','citations':{'enabled':True},'source':{'type':'text','media_type':'text/plain','data':'fetched page body'}}}}
             wf_probe='web-fetch-probe' in raw.decode('utf-8','ignore')
+            ce_block={'type':'code_execution_tool_result','tool_use_id':'srvtoolu_6','content':{'type':'code_execution_result','stdout':'ce stdout','stderr':'ce warning','return_code':0,'content':[{'type':'code_execution_output','file_id':'file_ce1'}]}}
+            ce_probe='code-execution-probe' in raw.decode('utf-8','ignore')
             open(%S,'w').write(json.dumps({'path':self.path,'req':req,'xkey':self.headers.get('x-api-key')}))
             if self.path.endswith('/messages'):
                 self.reply(200,json.dumps({'id':'msg_c','type':'message','role':'assistant','model':req.get('model'),'content':[{'type':'text','text':'native claude'}],'stop_reason':'end_turn','usage':{'input_tokens':3,'output_tokens':2}}).encode())
@@ -213,6 +215,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 if ws_probe: evs.insert(5,{'type':'response.output_item.done','output_index':2,'item':ws_block})
                 if st_probe: evs.insert(5,{'type':'response.output_item.done','output_index':2,'item':st_block})
                 if wf_probe: evs.insert(5,{'type':'response.output_item.done','output_index':2,'item':wf_block})
+                if ce_probe: evs.insert(5,{'type':'response.output_item.done','output_index':2,'item':ce_block})
                 body=(''.join('data: '+json.dumps(e)+'\n\n' for e in evs)+'data: [DONE]\n\n').encode()
                 self.send_response(200); self.send_header('Content-Type','text/event-stream'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
             else:
@@ -223,6 +226,8 @@ class H(http.server.BaseHTTPRequestHandler):
                     d=json.loads(body); d['output'][1]['content'].append(st_block); body=json.dumps(d).encode()
                 if wf_probe:
                     d=json.loads(body); d['output'][1]['content'].append(wf_block); body=json.dumps(d).encode()
+                if ce_probe:
+                    d=json.loads(body); d['output'][1]['content'].append(ce_block); body=json.dumps(d).encode()
                 self.reply(200,body)
         elif self.path.startswith('/xpant'):
             req=json.loads(raw or b'{}')
@@ -240,6 +245,10 @@ class H(http.server.BaseHTTPRequestHandler):
             wf_err_block={'type':'web_fetch_tool_result','tool_use_id':'srvtoolu_4','content':{'type':'web_fetch_tool_result_error','error_code':'url_not_accessible'}}
             wf_probe='web-fetch-probe' in raw.decode('utf-8','ignore')
             wf_err_probe='web-fetch-error-probe' in raw.decode('utf-8','ignore')
+            ce_block={'type':'code_execution_tool_result','tool_use_id':'srvtoolu_6','content':{'type':'code_execution_result','stdout':'ce stdout','stderr':'ce warning','return_code':0,'content':[{'type':'code_execution_output','file_id':'file_ce1'}]}}
+            ce_err_block={'type':'code_execution_tool_result','tool_use_id':'srvtoolu_7','content':{'type':'code_execution_tool_result_error','error_code':'execution_time_exceeded'}}
+            ce_probe='code-execution-probe' in raw.decode('utf-8','ignore')
+            ce_err_probe='code-execution-error-probe' in raw.decode('utf-8','ignore')
             if req.get('stream'):
                 evs=[('message_start',{'type':'message_start','message':{'id':'msg_a','model':'ant-model','usage':{'input_tokens':30,'output_tokens':0}}}),
                  ('content_block_delta',{'type':'content_block_delta','index':0,'delta':{'type':'thinking_delta','thinking':'ant think'}}),
@@ -255,6 +264,8 @@ class H(http.server.BaseHTTPRequestHandler):
                     evs.insert(5,('content_block_start',{'type':'content_block_start','index':3,'content_block':ws_block}))
                 if wf_probe:
                     evs.insert(5,('content_block_start',{'type':'content_block_start','index':3,'content_block':wf_block}))
+                if ce_probe:
+                    evs.insert(5,('content_block_start',{'type':'content_block_start','index':3,'content_block':ce_block}))
                 if st_probe:
                     evs[5:5]=[('content_block_start',{'type':'content_block_start','index':3,'content_block':{'type':'server_tool_use','id':'srvtoolu_1','name':'web_search','input':{}}}),('content_block_delta',{'type':'content_block_delta','index':3,'delta':{'type':'input_json_delta','partial_json':'{"query":"ocaml docs","options":{"limit":3,'}}),('content_block_delta',{'type':'content_block_delta','index':3,'delta':{'type':'input_json_delta','partial_json':'"safe":true}}'}}),('content_block_stop',{'type':'content_block_stop','index':3})]
                 body=(''.join('event: '+k+'\ndata: '+json.dumps(e)+'\n\n' for k,e in evs)).encode()
@@ -267,6 +278,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 if st_probe: content.insert(2,st_block)
                 if wf_probe: content.insert(2,wf_block)
                 if wf_err_probe: content.insert(2,wf_err_block)
+                if ce_probe: content.insert(2,ce_block)
+                if ce_err_probe: content.insert(2,ce_err_block)
                 body=json.dumps({'id':'msg_a','type':'message','role':'assistant','model':'ant-model','content':content,'stop_reason':'tool_use','usage':{'input_tokens':30,'output_tokens':8,'cache_read_input_tokens':5,'cache_creation_input_tokens':1}}).encode()
                 self.reply(200,body)
         elif self.path.startswith('/xpgem'):
@@ -312,10 +325,12 @@ class H(http.server.BaseHTTPRequestHandler):
             st_probe='server-tool-probe' in raw.decode('utf-8','ignore')
             wf_block={'type':'web_fetch_tool_result','tool_use_id':'srvtoolu_3','content':{'type':'web_fetch_result','url':'https://example.test/fetch-one','retrieved_at':'2026-12-02T03:04:05Z','content':{'type':'document','title':'Fetch One','context':'fetched page context','citations':{'enabled':True},'source':{'type':'text','media_type':'text/plain','data':'fetched page body'}}}}
             wf_probe='web-fetch-probe' in raw.decode('utf-8','ignore')
+            ce_block={'type':'code_execution_tool_result','tool_use_id':'srvtoolu_6','content':{'type':'code_execution_result','stdout':'ce stdout','stderr':'ce warning','return_code':0,'content':[{'type':'code_execution_output','file_id':'file_ce1'}]}}
+            ce_probe='code-execution-probe' in raw.decode('utf-8','ignore')
             if req.get('stream'):
                 chunks=[
                  {'model':'chat-model','choices':[{'index':0,'delta':{'content':'cite hello'},'finish_reason':None}]},
-                 {'model':'chat-model','choices':[{'index':0,'delta':({'content':[st_block]} if st_probe else ({'content':[wf_block]} if wf_probe else ({'content':[ws_block]} if ws_probe else ({'content':[sr_block]} if sr_probe else {'annotations':cite})))),'finish_reason':'stop'}]},
+                 {'model':'chat-model','choices':[{'index':0,'delta':({'content':[st_block]} if st_probe else ({'content':[ce_block]} if ce_probe else ({'content':[wf_block]} if wf_probe else ({'content':[ws_block]} if ws_probe else ({'content':[sr_block]} if sr_probe else {'annotations':cite}))))),'finish_reason':'stop'}]},
                  {'model':'chat-model','choices':[],'usage':{'prompt_tokens':10,'completion_tokens':3}}]
                 body=(''.join('data: '+json.dumps(c)+'\n\n' for c in chunks)+'data: [DONE]\n\n').encode()
                 self.send_response(200)
@@ -324,7 +339,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(body); self.wfile.flush()
             else:
-                message={'role':'assistant','content':([{'type':'text','text':'cite hello'},st_block] if st_probe else ([{'type':'text','text':'cite hello'},wf_block] if wf_probe else ([{'type':'text','text':'cite hello'},ws_block] if ws_probe else ([{'type':'text','text':'cite hello'},sr_block] if sr_probe else 'cite hello')))),'annotations':([] if (sr_probe or ws_probe or st_probe or wf_probe) else cite)}
+                message={'role':'assistant','content':([{'type':'text','text':'cite hello'},st_block] if st_probe else ([{'type':'text','text':'cite hello'},ce_block] if ce_probe else ([{'type':'text','text':'cite hello'},wf_block] if wf_probe else ([{'type':'text','text':'cite hello'},ws_block] if ws_probe else ([{'type':'text','text':'cite hello'},sr_block] if sr_probe else 'cite hello'))))),'annotations':([] if (sr_probe or ws_probe or st_probe or wf_probe or ce_probe) else cite)}
                 body=json.dumps({'id':'chatc','model':'chat-model','choices':[{'index':0,'message':message,'finish_reason':'stop'}],'usage':{'prompt_tokens':10,'completion_tokens':3}}).encode()
                 self.reply(200,body)
         elif self.path.startswith('/a2cchat'):
@@ -3195,7 +3210,7 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
        document context/citations/source shown, and
        result/stream fetch blocks surface text +
        annotations. Other server tool results
-       (code_execution / ...) are not carried yet *)
+       (tool_search / ...) are not carried yet *)
     let fetch_block =
       {|{"type":"web_fetch_tool_result","tool_use_id":"srvtoolu_3","cache_control":{"type":"ephemeral"},"content":{"type":"web_fetch_result","url":"https://example.test/fetch-one","retrieved_at":"2026-12-02T03:04:05Z","content":{"type":"document","title":"Fetch One","context":"fetched page context","citations":{"enabled":true},"source":{"type":"text","media_type":"text/plain","data":"fetched page body"}}}}|}
     in
@@ -3510,6 +3525,393 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
        && contains reply {|"type":"web_fetch_result"|}
        && contains reply
             {|"retrieved_at":"2026-12-02T03:04:05Z"|}
+       && contains reply {|"content":"Hel"|});
+
+    (* Anthropic code_execution_tool_result family blocks:
+       content (code_execution_result /
+       encrypted_code_execution_result {stdout or
+       encrypted_stdout, stderr, return_code, content:
+       output file references}, the bash_ spellings, a
+       text_editor_code_execution view/create/str_replace
+       result, or one *_tool_result_error {error_code})
+       rides verbatim, the Anthropic emit restores block
+       type/tool_use_id/content natively (also inside
+       tool_result), Chat/Responses flatten to a result-line
+       + stdout/stderr part carrying the content object
+       verbatim as an annotation, Gemini reads it out
+       visibly with every field shown, and result/stream
+       blocks surface text + annotations. Other server
+       tool results (tool_search / ...) are not carried
+       yet *)
+    let ce_block =
+      {|{"type":"code_execution_tool_result","tool_use_id":"srvtoolu_6","cache_control":{"type":"ephemeral"},"content":{"type":"code_execution_result","stdout":"ce stdout","stderr":"ce warning","return_code":0,"content":[{"type":"code_execution_output","file_id":"file_ce1"}]}}|}
+    in
+    let ce_error_block =
+      {|{"type":"code_execution_tool_result","tool_use_id":"srvtoolu_7","content":{"type":"code_execution_tool_result_error","error_code":"execution_time_exceeded"}}|}
+    in
+    let anthropic_ce =
+      {|{"model":"m1","max_tokens":64,"messages":[{"role":"user","content":"run it"},{"role":"assistant","content":[{"type":"text","text":"running"},|}
+      ^ ce_block
+      ^ {|,{"type":"text","text":"use it"}]}]}|}
+    in
+    let reply = post_path "a2c1" "/v1/messages" anthropic_ce in
+    check "xp code_execution_tool_result -> chat annotations"
+      (contains (a2c_capture ())
+         "[Code execution result: return_code 0]"
+       && contains (a2c_capture ()) "ce stdout"
+       && contains (a2c_capture ()) "stderr: ce warning"
+       && contains (a2c_capture ()) "[Output file: file_ce1]"
+       && contains (a2c_capture ()) {|"annotations": [|}
+       && contains (a2c_capture ())
+            {|"type": "code_execution_result"|}
+       && contains (a2c_capture ()) {|"stdout": "ce stdout"|}
+       && contains (a2c_capture ()) {|"return_code": 0|}
+       && contains (a2c_capture ()) {|"file_id": "file_ce1"|}
+       && not (contains (a2c_capture ())
+                 {|"type": "code_execution_tool_result"|})
+       && contains reply "hello text");
+    let reply = post_path "xpchatresp" "/v1/messages" anthropic_ce in
+    check "xp code_execution_tool_result -> responses annotations"
+      (contains (xp_capture ()) {|"type": "input_text"|}
+       && contains (xp_capture ())
+            "[Code execution result: return_code 0]"
+       && contains (xp_capture ()) "ce stdout"
+       && contains (xp_capture ()) {|"annotations": [|}
+       && contains (xp_capture ())
+            {|"type": "code_execution_result"|}
+       && contains (xp_capture ()) {|"file_id": "file_ce1"|}
+       && not (contains (xp_capture ())
+                 {|"type": "code_execution_tool_result"|})
+       && contains reply "resp hello");
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":[|}
+        ^ ce_block
+        ^ {|,{"type":"text","text":"use it"}]}]}|})
+    in
+    check "xp code_execution_tool_result -> anthropic native"
+      (contains (xp_capture ())
+         {|"type": "code_execution_tool_result"|}
+       && contains (xp_capture ())
+            {|"tool_use_id": "srvtoolu_6"|}
+       && contains (xp_capture ())
+            {|"type": "code_execution_result"|}
+       && contains (xp_capture ()) {|"stdout": "ce stdout"|}
+       && contains (xp_capture ()) {|"stderr": "ce warning"|}
+       && contains (xp_capture ()) {|"return_code": 0|}
+       && contains (xp_capture ())
+            {|"type": "code_execution_output"|}
+       && contains (xp_capture ()) {|"file_id": "file_ce1"|}
+       && contains (xp_capture ()) {|"cache_control"|}
+       && not (contains (xp_capture ()) {|"annotations"|})
+       && contains reply "ant hello");
+    let reply = post_path "xpgem1" "/v1/messages" anthropic_ce in
+    check "xp code_execution_tool_result -> gemini visible"
+      (contains (xp_capture ())
+         "[Code execution result: return_code 0]"
+       && contains (xp_capture ()) "ce stdout"
+       && contains (xp_capture ()) "stderr: ce warning"
+       && contains (xp_capture ()) "[Output file: file_ce1]"
+       && not (contains (xp_capture ()) {|"annotations"|})
+       && contains reply "gem hello");
+    (* error shape on each wire *)
+    let anthropic_ce_error =
+      {|{"model":"m1","max_tokens":64,"messages":[{"role":"assistant","content":[|}
+      ^ ce_error_block ^ {|]}]}|}
+    in
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":[|}
+        ^ ce_error_block ^ {|]}]}|})
+    in
+    check "xp code_execution error -> anthropic native restore"
+      (contains (xp_capture ())
+         {|"type": "code_execution_tool_result"|}
+       && contains (xp_capture ())
+            {|"tool_use_id": "srvtoolu_7"|}
+       && contains (xp_capture ())
+            {|"type": "code_execution_tool_result_error"|}
+       && contains (xp_capture ())
+            {|"error_code": "execution_time_exceeded"|}
+       && contains reply "ant hello");
+    let reply = post_path "a2c1" "/v1/messages" anthropic_ce_error in
+    check "xp code_execution error -> chat visible + annotation"
+      (contains (a2c_capture ())
+         "[Code execution error: execution_time_exceeded]"
+       && contains (a2c_capture ())
+            {|"type": "code_execution_tool_result_error"|}
+       && contains (a2c_capture ())
+            {|"error_code": "execution_time_exceeded"|}
+       && contains reply "hello text");
+    let reply =
+      post_path "xpgem1" "/v1/messages" anthropic_ce_error
+    in
+    check "xp code_execution error -> gemini visible"
+      (contains (xp_capture ())
+         "[Code execution error: execution_time_exceeded]"
+       && not (contains (xp_capture ()) {|"annotations"|})
+       && contains reply "gem hello");
+    (* tool_result-nested code_execution_tool_result *)
+    let anthropic_tool_ce =
+      {|{"model":"m1","max_tokens":64,"messages":[{"role":"user","content":"run"},{"role":"assistant","content":[{"type":"tool_use","id":"toolu_ce","name":"run","input":{}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_ce","content":[|}
+      ^ ce_block ^ {|]}]}]}|}
+    in
+    let reply =
+      post_path "xpchatresp" "/v1/messages" anthropic_tool_ce
+    in
+    check "xp tool-result code_execution -> responses annotations"
+      (contains (xp_capture ()) {|"type": "function_call_output"|}
+       && contains (xp_capture ())
+            "[Code execution result: return_code 0]"
+       && contains (xp_capture ()) "ce stdout"
+       && contains (xp_capture ()) {|"annotations": [|}
+       && contains (xp_capture ()) {|"file_id": "file_ce1"|}
+       && contains reply "resp hello");
+    let reply = post_path "a2c1" "/v1/messages" anthropic_tool_ce in
+    check "xp tool-result code_execution -> chat visible"
+      (contains (a2c_capture ()) {|"role": "tool"|}
+       && contains (a2c_capture ())
+            "[Code execution result: return_code 0]"
+       && contains (a2c_capture ()) "ce stdout"
+       && contains (a2c_capture ()) "[Output file: file_ce1]"
+       && contains reply "hello text");
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":"run"},{"role":"assistant","content":null,"tool_calls":[{"id":"call_ce","type":"function","function":{"name":"run","arguments":"{}"}}]},{"role":"tool","tool_call_id":"call_ce","content":[|}
+        ^ ce_block ^ {|]}]}|})
+    in
+    check "xp tool-result code_execution -> anthropic native"
+      (contains (xp_capture ()) {|"type": "tool_result"|}
+       && contains (xp_capture ())
+            {|"type": "code_execution_tool_result"|}
+       && contains (xp_capture ())
+            {|"tool_use_id": "srvtoolu_6"|}
+       && contains (xp_capture ()) {|"stdout": "ce stdout"|}
+       && contains reply "ant hello");
+    (* content absent still restores, no invented fields *)
+    let empty_ce_block =
+      {|{"type":"code_execution_tool_result","tool_use_id":"srvtoolu_0"}|}
+    in
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":[|}
+        ^ empty_ce_block ^ {|]}]}|})
+    in
+    check "xp empty code_execution -> anthropic native restore"
+      (contains (xp_capture ())
+         {|"type": "code_execution_tool_result"|}
+       && contains (xp_capture ())
+            {|"tool_use_id": "srvtoolu_0"|}
+       && not (contains (xp_capture ()) {|"stdout"|})
+       && not (contains (xp_capture ()) {|"content": { |})
+       && contains reply "ant hello");
+    (* encrypted result: encrypted_stdout verbatim visible *)
+    let encrypted_ce_block =
+      {|{"type":"code_execution_tool_result","tool_use_id":"srvtoolu_8","content":{"type":"encrypted_code_execution_result","encrypted_stdout":"enc-ce-1","stderr":"","return_code":0,"content":[]}}|}
+    in
+    let reply =
+      post_path "xpgem1" "/v1/messages"
+        ({|{"model":"m1","max_tokens":64,"messages":[{"role":"assistant","content":[|}
+        ^ encrypted_ce_block ^ {|]}]}|})
+    in
+    check "xp encrypted code_execution -> gemini visible"
+      (contains (xp_capture ())
+         "[Code execution result: return_code 0]"
+       && contains (xp_capture ()) "encrypted_stdout: enc-ce-1"
+       && contains reply "gem hello");
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":[|}
+        ^ encrypted_ce_block ^ {|]}]}|})
+    in
+    check "xp encrypted code_execution -> anthropic native"
+      (contains (xp_capture ())
+            {|"type": "encrypted_code_execution_result"|}
+       && contains (xp_capture ())
+            {|"encrypted_stdout": "enc-ce-1"|}
+       && contains reply "ant hello");
+    (* bash variant: block type restores, label follows *)
+    let bash_ce_block =
+      {|{"type":"bash_code_execution_tool_result","tool_use_id":"srvtoolu_9","content":{"type":"bash_code_execution_result","stdout":"bash out","stderr":"","return_code":2,"content":[{"type":"bash_code_execution_output","file_id":"file_bash1"}]}}|}
+    in
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":[|}
+        ^ bash_ce_block ^ {|]}]}|})
+    in
+    check "xp bash code_execution -> anthropic native restore"
+      (contains (xp_capture ())
+         {|"type": "bash_code_execution_tool_result"|}
+       && contains (xp_capture ())
+            {|"type": "bash_code_execution_result"|}
+       && contains (xp_capture ()) {|"return_code": 2|}
+       && contains (xp_capture ()) {|"file_id": "file_bash1"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        ({|{"model":"m1","max_tokens":64,"messages":[{"role":"assistant","content":[|}
+        ^ bash_ce_block ^ {|]}]}|})
+    in
+    check "xp bash code_execution -> chat annotations"
+      (contains (a2c_capture ())
+         "[Bash code execution result: return_code 2]"
+       && contains (a2c_capture ()) "bash out"
+       && contains (a2c_capture ()) "[Output file: file_bash1]"
+       && contains (a2c_capture ())
+            {|"type": "bash_code_execution_result"|}
+       && not (contains (a2c_capture ())
+                 {|"type": "bash_code_execution_tool_result"|})
+       && contains reply "hello text");
+    (* text_editor variant: view result fields visible *)
+    let editor_ce_block =
+      {|{"type":"text_editor_code_execution_tool_result","tool_use_id":"srvtoolu_10","content":{"type":"text_editor_code_execution_view_result","file_type":"text","content":"editor line one\neditor line two","num_lines":2,"start_line":1,"total_lines":2}}|}
+    in
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":[|}
+        ^ editor_ce_block ^ {|]}]}|})
+    in
+    check "xp text_editor code_execution -> anthropic native"
+      (contains (xp_capture ())
+         {|"type": "text_editor_code_execution_tool_result"|}
+       && contains (xp_capture ())
+            {|"type": "text_editor_code_execution_view_result"|}
+       && contains (xp_capture ()) {|"num_lines": 2|}
+       && contains (xp_capture ()) "editor line one"
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpgem1" "/v1/messages"
+        ({|{"model":"m1","max_tokens":64,"messages":[{"role":"assistant","content":[|}
+        ^ editor_ce_block ^ {|]}]}|})
+    in
+    check "xp text_editor code_execution -> gemini visible"
+      (contains (xp_capture ())
+         "[Text editor code execution result]"
+       && contains (xp_capture ()) "file_type: text"
+       && contains (xp_capture ()) "editor line one"
+       && contains (xp_capture ()) "num_lines: 2"
+       && contains (xp_capture ()) "total_lines: 2"
+       && contains reply "gem hello");
+    let editor_error_block =
+      {|{"type":"text_editor_code_execution_tool_result","tool_use_id":"srvtoolu_11","content":{"type":"text_editor_code_execution_tool_result_error","error_code":"invalid_tool_input","error_message":"old_str not found"}}|}
+    in
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        ({|{"model":"m1","max_tokens":64,"messages":[{"role":"assistant","content":[|}
+        ^ editor_error_block ^ {|]}]}|})
+    in
+    check "xp text_editor error -> chat visible + annotation"
+      (contains (a2c_capture ())
+         "[Text editor code execution error: invalid_tool_input: old_str not found]"
+       && contains (a2c_capture ())
+            {|"error_message": "old_str not found"|}
+       && contains reply "hello text");
+    (* tolerated Responses inbound top-level item *)
+    let reply =
+      post_path "xpant1" "/v1/responses"
+        ({|{"model":"m1","input":[|} ^ ce_block ^ {|]}|})
+    in
+    check "xp responses item code_execution -> anthropic native"
+      (contains (xp_capture ())
+         {|"type": "code_execution_tool_result"|}
+       && contains (xp_capture ())
+            {|"tool_use_id": "srvtoolu_6"|}
+       && contains (xp_capture ()) {|"stdout": "ce stdout"|}
+       && contains reply "ant hello");
+    (* result path: upstream code_execution_tool_result
+       block surfaces result line + stdout + content object
+       as annotation / visible *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":"code-execution-probe"}]}|}
+    in
+    check "xp anthropic result code_execution -> chat annotations"
+      (contains reply "[Code execution result: return_code 0]"
+       && contains reply "ce stdout"
+       && contains reply {|"type":"code_execution_result"|}
+       && contains reply {|"stdout":"ce stdout"|}
+       && contains reply {|"file_id":"file_ce1"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpant1" "/v1/responses"
+        {|{"model":"m1","input":"code-execution-probe"}|}
+    in
+    check "xp anthropic result code_execution -> responses ann."
+      (contains reply "[Code execution result: return_code 0]"
+       && contains reply {|"annotations":[{|}
+       && contains reply {|"type":"code_execution_result"|}
+       && contains reply {|"file_id":"file_ce1"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":"code-execution-error-probe"}]}|}
+    in
+    check "xp anthropic result code_execution error -> chat"
+      (contains reply
+         "[Code execution error: execution_time_exceeded]"
+       && contains reply
+            {|"type":"code_execution_tool_result_error"|}
+       && contains reply
+            {|"error_code":"execution_time_exceeded"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "a2ccite1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"messages":[{"role":"user","content":"code-execution-probe"}]}|}
+    in
+    check "xp chat result code_execution -> anthropic visible"
+      (contains reply "[Code execution result: return_code 0]"
+       && contains reply "ce stdout"
+       && contains reply "[Output file: file_ce1]"
+       && contains reply "cite hello");
+    let reply =
+      post_path "xpchatresp" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":"code-execution-probe"}]}|}
+    in
+    check "xp responses result code_execution -> chat annotations"
+      (contains reply "[Code execution result: return_code 0]"
+       && contains reply {|"type":"code_execution_result"|}
+       && contains reply {|"file_id":"file_ce1"|}
+       && contains reply "resp hello");
+    (* stream path: content_block_start
+       code_execution_tool_result / chat delta part /
+       responses output_item.done *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","stream":true,"messages":[{"role":"user","content":"code-execution-probe"}]}|}
+    in
+    check "xp anthropic stream code_execution -> chat annotations"
+      (contains reply "[Code execution result: return_code 0]"
+       && contains reply
+            {|"annotations":[{"type":"code_execution_result"|}
+       && contains reply {|"file_id":"file_ce1"|}
+       && contains reply "ce stdout"
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpant1" "/v1/responses"
+        {|{"model":"m1","stream":true,"input":"code-execution-probe"}|}
+    in
+    check "xp anthropic stream code_execution -> responses ann."
+      (contains reply "response.output_text.annotation.added"
+       && contains reply {|"type":"code_execution_result"|}
+       && contains reply {|"file_id":"file_ce1"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "a2ccite1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"stream":true,"messages":[{"role":"user","content":"code-execution-probe"}]}|}
+    in
+    check "xp chat stream code_execution -> anthropic visible"
+      (contains reply "[Code execution result: return_code 0]"
+       && contains reply "ce stdout"
+       && contains reply "[Output file: file_ce1]"
+       && contains reply "cite hello");
+    let reply =
+      post_path "xpchatresp" "/v1/chat/completions"
+        {|{"model":"m1","stream":true,"messages":[{"role":"user","content":"code-execution-probe"}]}|}
+    in
+    check "xp responses stream code_execution -> chat annotations"
+      (contains reply "[Code execution result: return_code 0]"
+       && contains reply {|"type":"code_execution_result"|}
+       && contains reply {|"file_id":"file_ce1"|}
        && contains reply {|"content":"Hel"|});
     (* keys add trim/dedup/empty, list effective, remove sync *)
      let reply = cli "keys relay good add ' sk-a ' sk-a '' sk-b" in
