@@ -199076,5 +199076,838 @@ None, None ));
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r556 native=google={\"thoughtSignature\":\"rs556\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs556\"} | Tool_call c556 f {} native=google={\"thoughtSignature\":\"cs556\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D557 Ai_core sixteenth deep boundary remainder
+     (self-select): D556 suggested Ai_core sixteenth
+     or Provider_openai fifteenth; explore measured
+     Ai_core 3060 lines with D484+D519+D520+D522+D525+
+     D528+D531+D534+D537+D540+D543+D545+D548+D551+D554
+     fifteen faces still has a full remainder, so
+     Ai_core sixteenth is taken. Pins new spellings/
+     shapes with 557/1114 values none asserted: token
+     small-big/inf-neginf/nan-nan/neg-sum/nones-sum,
+     visible over-r/zero-zero/neg-none/none-none,
+     tool-result json-string/default-obj/content-number/
+     error-space-null and is-value error-false/json-arr/
+     content-number/file-uri/text-null/type-bool/arr/
+     number/error-string, sanitize f8/ed-9f/c0-af/
+     e0-9f/f4-8f/pair-min/high-pair/nul/del-bs/party
+     and json pair-suffix/low-key/nested-obj, Allow
+     num-str/arr-obj/all-minus-atom/one/inf-neginf/
+     collection-special/bool-atom/str-num, repair
+     trailing-comma/single-quote/high-surrogate/short-
+     unicode-x/tab/bool-trailing, parse-partial octal/
+     num-key/trailing-comma/string-suffix/semicolon/
+     nul-tru-fals-suffix/dot-end/neg-dot/exp-minus/
+     double-zero/backtick/extra-suffix/equals-key/
+     tiny-exp/newline-pad and allow cross gates, merge
+     string-over-obj/arr-over-arr/add-key/null-base/
+     deep-add/when-patch/number-base, cost-matches
+     all-empty/all-true/any-no-facts/not-no-facts/
+     not-number/gt-inf/equals-string/in-numbers/lt-
+     string-bound/gte-over/lte-over/between, override
+     number-item/string-item/when-miss-fallback/when-
+     empty-first, factor bool-leaf/deep-obj/number-mid/
+     junk-string/empty-path/arr-leaf, estimate cache-
+     over/neg-output/reasoning-under/websearch-557/
+     multiplier-two/audio-seconds/characters-1114k/
+     nan-usage, facts priority557/fast557/ttl-1114m/
+     ctx-under-cache, trim no-slash/empty, encode
+     question-hash-slash/bang-dollar-amp/space, valid-
+     url https/ws/bad-percent/leading-dash/query/ipv6-
+     port557/port-zero/underscore, query frag-append/
+     bare-question/replace-key/multi-vals, endpoint
+     api-no-slash/query-merge/no-base-slash, normalize
+     assistant-next/pe-assistant/dup-reordered/user-
+     only/pdf-file/ns-swap/user-mid, fold reasoning-
+     text-same/complete-end/partial-ghost/tool-names/
+     end-done/delta-same-id/reasoning-late, secret
+     placeholder-lower/sk557x, auth get-upper/set-same/
+     remove-case/bearer-space/header-empty-name/env-
+     empty-first/env-miss/explicit-none/custom1114/
+     and-then-two-names/or-else-a/src1114/config-token,
+     media kind mpeg-mp4-pdf-csv-svg-wav-caps, detect
+     png/webp/pdf17/mp3/gzip, extension png-mp3-mp4-
+     pdf-svg, filetype upper-jpg/dotfile, data-url
+     png/wav/bad-gif/text-raw, parse-data-url unpadded,
+     is-base64 padded/newline/urlsafe-short, decode-
+     head padded/bad, base64 encode d-de-def-fffe,
+     make abs-path/png-bytes, image wav-url, inline
+     gif-bytes/https-url, is-image png-tiff-mp4-icon,
+     source bytes-png/url-wav/ref-json, asset gif,
+     local https, expires-1114, tool-file https-png,
+     gateway openai/anthropic/google/azure/xai,
+     resolve tail1114/asst/empty-obj, select all-auto/
+     targets-tools-cap557, cache tools-pair/image-sys/
+     manual-tool-message/manual-oob/cap1/hint-24h/
+     drain-cap1/places-auto/openai-ttl/manual-user,
+     partial hi/empty-text/bool-text/set-new/keep,
+     extraction lead-slash/body-text-date/validate-text/
+     answer-types/decode-shapes/response-total/extra-
+     answer/empty-env, compaction id-encrypted/summary-
+     only/bool/replacement-only/object/can-forms/
+     unsupported-trigger/bogus, encoding lower-names/
+     threshold-raw/gzip-headers/zstd-small/none-empty/
+     bad-zstd, route base-no-slash/terminal/stream-
+     finish/generate-finish. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals pinned
+     as-is for muse ruling: see report.md. *)
+  (let module A557 = Ai_core in
+   let module M557 = Ai_core.Media in
+   let module C557 = Ai_core.Cache_policy in
+   let js557 = Json.to_string in
+   let parse557 s557 =
+     match Json.parse s557 with Ok j557 -> j557 | Error _ -> failwith s557
+   in
+   let b557 = string_of_bool in
+   let mjs557 =
+     let rec go557 = function
+       | Message.Null -> "null"
+       | Message.Bool x557 -> string_of_bool x557
+       | Message.Int i557 -> string_of_int i557
+       | Message.Float f557 -> string_of_float f557
+       | Message.String s557 -> "\"" ^ s557 ^ "\""
+       | Message.Array xs557 ->
+           "[" ^ String.concat "," (List.map go557 xs557) ^ "]"
+       | Message.Object fs557 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k557, v557) -> "\"" ^ k557 ^ "\":" ^ go557 v557) fs557)
+           ^ "}"
+     in
+     go557
+   in
+   let fo557 = function None -> "None" | Some f557 -> string_of_float f557 in
+   let hex557 s557 =
+     String.concat ""
+       (List.init (String.length s557)
+          (fun i557 -> Printf.sprintf "%02x" (Char.code s557.[i557])))
+   in
+   let collected557 = ref [] in
+   let p557 _label557 v557 = collected557 := v557 :: !collected557 in
+  (
+  (* token *)
+  p557 "sub small big" (fo557 (A557.subtract_tokens (Some 5.57) (Some 11.14)));
+  p557 "sub inf neginf" (fo557 (A557.subtract_tokens (Some infinity) (Some neg_infinity)));
+  p557 "sub nan" (fo557 (A557.subtract_tokens (Some nan) (Some nan)));
+  p557 "sub tiny" (fo557 (A557.subtract_tokens (Some (-557.)) (Some 1114.)));
+  p557 "sum frac pair" (fo557 (A557.sum_tokens [None; Some (-557.5); Some 0.5]));
+  p557 "sum big" (fo557 (A557.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p557 "sum nones" (fo557 (A557.sum_tokens [None; None]));
+  p557 "sum cancel" (fo557 (A557.sum_tokens [Some 0.557; Some 0.443; Some (-1.)]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p557 "visible neg o" (string_of_float (A557.visible_output_tokens (usage (Some 557.) (Some 1114.))));
+  p557 "visible r half" (string_of_float (A557.visible_output_tokens (usage (Some 0.) (Some 0.))));
+  p557 "visible neg pos r" (string_of_float (A557.visible_output_tokens (usage (Some (-557.)) None)));
+  p557 "visible none r" (string_of_float (A557.visible_output_tokens (usage None None)));
+  (* tool result *)
+  p557 "trv text type" (js557 (A557.tool_result_value ~result_type:"json" (Json.String "s557")));
+  p557 "trv default type" (js557 (A557.tool_result_value (Json.Object [("a557", Json.Bool true)])));
+  p557 "trv empty type" (js557 (A557.tool_result_value ~result_type:"content" (Json.Number "557")));
+  p557 "trv caps error" (js557 (A557.tool_result_value ~result_type:"error " Json.Null));
+  List.iter (fun s -> p557 ("is_trv2 "^s) (b557 (A557.is_tool_result_value (parse557 s))))
+    [{|{"type":"error","value":false}|}; {|{"type":"json","value":[557]}|};
+     {|{"type":"content","value":557}|}; {|{"type":"content","value":[{"type":"file","uri":"u557"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|[1,2]|}; {|557|}; {|"error"|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p557 ("san2 "^l) (hex557 (A557.sanitize_surrogates s)))
+    [("f8","\xf8\x88\x98\xa0");("ed 9f trunc","\xed\x9f");("c0 af","\xc0\xaf");
+     ("e0 9f","\xe0\x9f\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high pair","a\xed\xa0\x80\xed\xa0\x80b");
+     ("nul","x\x00y");("del bs","\x7f\x08");("party","\xf0\x9f\x8e\x89")];
+  p557 "sanjson str top" (js557 (A557.sanitize_json (Json.String "\xed\xa0\x80\xed\b0\x80x557")));
+  p557 "sanjson key surrogate" (js557 (A557.sanitize_json (Json.Object [("k\xed\xb0\x80",Json.Number "1114")])));
+  p557 "sanjson nested arr" (js557 (A557.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b557",Json.Array [Json.Object [("c557",Json.String "\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p557 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A557.Allow.num lor A557.Allow.str) (A557.Allow.arr lor A557.Allow.obj) (A557.Allow.all land lnot A557.Allow.atom) 1 (A557.Allow.infinity lor A557.Allow.neg_infinity) (A557.Allow.collection land A557.Allow.special) (A557.Allow.bool lor A557.Allow.atom) (A557.Allow.str land A557.Allow.num));
+  (* repair *)
+  List.iter (fun s -> p557 ("repair2 "^String.escaped s) (String.escaped (A557.repair_json s)))
+    [{|{"e":557,}|}; "{'f':1114}"; {|"\ud800"|}; {|"\u557x"|}; "\"a\tb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js557 (match allow with None -> A557.parse_partial s | Some a -> A557.parse_partial ~allow:a s)
+    with A557.Partial_json m -> "Partial:"^m | A557.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p557 ("pp2 "^String.escaped s) (pp s))
+    ["0o557"; "{557:1114}"; {|{"a":557,}|}; "\"x557\"y"; "[557;1114]"; "nul557"; "tru557"; "fals557";
+     "[557.]"; "-.557"; "557e-"; "00557"; "`s557`"; "[557,1114]extra"; {|{"a"=557}|};
+     "[557e-999]"; "\n [ 557 , 1114 ] \n"];
+  p557 "pp allow num str2" (pp ~allow:A557.Allow.num "557");
+  p557 "pp allow str num2" (pp ~allow:A557.Allow.str "\"s557\"");
+  p557 "pp allow arr obj2" (pp ~allow:A557.Allow.arr "[557]");
+  p557 "pp allow obj arr2" (pp ~allow:A557.Allow.obj {|{"a":557}|});
+  p557 "pp allow inf neg2" (pp ~allow:A557.Allow.infinity "Infinity");
+  p557 "pp allow neginf pos2" (pp ~allow:A557.Allow.neg_infinity "-Infinity");
+  p557 "pp allow zero arr2" (pp ~allow:0 "557");
+  p557 "pp allow atom arr2" (pp ~allow:A557.Allow.atom "true");
+  (* merge *)
+  p557 "merge patch scalar over obj" (js557 (A557.merge_json (parse557 {|{"a":{"b":557,"c":1114}}|}) (parse557 {|{"a":"s557"}|})));
+  p557 "merge arr over arr" (js557 (A557.merge_json (parse557 {|{"a":[557,1114]}|}) (parse557 {|{"a":[1114]}|})));
+  p557 "merge empty obj patch" (js557 (A557.merge_json (parse557 {|{"a":557,"b":1114}|}) (parse557 {|{"c":557}|})));
+  p557 "merge null base" (js557 (A557.merge_json Json.Null (parse557 {|{"a":557}|})));
+  p557 "merge deep keep sibling" (js557 (A557.merge_json (parse557 {|{"a":{"b":{"d":557},"c":1114}}|}) (parse557 {|{"a":{"b":{"f":1114}}}|})));
+  p557 "merge when in patch only" (js557 (A557.merge_json (parse557 {|{"when":{"x":557},"a":557}|}) (parse557 {|{"when":{"y":1114},"a":1114}|})));
+  p557 "merge num base obj patch" (js557 (A557.merge_json (Json.Number "557") (parse557 {|{"a":557}|})));
+  (* cost_matches *)
+  let cm w facts = match A557.cost_matches (parse557 w) facts with None -> "None" | Some v -> b557 v in
+  p557 "cm any empty2" (cm {|{"all":[]}|} []);
+  p557 "cm all both true" (cm {|{"all":[{"x":{"equals":557}},{"y":{"equals":1114}}]}|} [("x",A557.Fact_number 557.);("y",A557.Fact_number 1114.)]);
+  p557 "cm any missing fact" (cm {|{"any":[{"x":{"equals":557}},{"y":{"equals":1114}}]}|} []);
+  p557 "cm not missing" (cm {|{"not":{"x":{"equals":557}}}|} []);
+  p557 "cm not scalar" (cm {|{"not":557}|} []);
+  p557 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A557.Fact_number 557.)]);
+  p557 "cm equals num vs str" (cm {|{"x":{"equals":"s557"}}|} [("x",A557.Fact_string "s557")]);
+  p557 "cm in nums" (cm {|{"x":{"in":[557,1114]}}|} [("x",A557.Fact_number 1114.)]);
+  p557 "cm lt str bound" (cm {|{"x":{"lt":"1114"}}|} [("x",A557.Fact_number 557.)]);
+  p557 "cm gte eq bound" (cm {|{"x":{"gte":557}}|} [("x",A557.Fact_number 557.000001)]);
+  p557 "cm lte over" (cm {|{"x":{"lte":1114}}|} [("x",A557.Fact_number 1114.5)]);
+  p557 "cm unknown key cond" (cm {|{"x":{"between":557}}|} [("x",A557.Fact_number 1114.)]);
+  (* override/factor *)
+  p557 "override overrides null" (js557 (A557.cost_override (parse557 {|{"price":557,"overrides":[557]}|}) []));
+  p557 "override string item" (js557 (A557.cost_override (parse557 {|{"price":557,"overrides":["s557"]}|}) []));
+  p557 "override no when match" (js557 (A557.cost_override (parse557 {|{"price":557,"overrides":[{"when":{"x":{"equals":557}},"price":1114},{"price":1671}]}|}) []));
+  p557 "override when missing fact" (js557 (A557.cost_override (parse557 {|{"price":557,"overrides":[{"when":{},"price":1114},{"price":1671}]}|}) []));
+  let cf f path = string_of_float (A557.cost_factor_at (parse557 f) path) in
+  p557 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p557 "cf deep num" (cf {|{"a":{"b":{"c":1114}}}|} ["a";"b";"c"]);
+  p557 "cf scalar mid path" (cf {|{"a":557}|} ["a";"b"]);
+  p557 "cf numeric string" (cf {|{"a":"557x"}|} ["a"]);
+  p557 "cf empty path obj" (cf {|{"a":557}|} []);
+  p557 "cf arr leaf" (cf {|{"a":[557,1114]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A557.estimate_cost (parse557 cost) u facts) in
+  let u = A557.empty_cost_usage in
+  p557 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":250000}}}}|}
+    {u with input_tokens=Some 557.; cache_read_input_tokens=Some 1114.} []);
+  p557 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-557.)} []);
+  p557 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1114.; reasoning_tokens=Some 557.} []);
+  p557 "est websearch zero" (est {|{"webSearch":{"price":557}}|} {u with web_searches=Some 557.} []);
+  p557 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":2}},"factor":2.0},{"factor":557}]}|}
+    {u with input_tokens=Some 557.} [("x",A557.Fact_number 2.)]);
+  p557 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":557}}}|} {u with media=[("audio","input",[("seconds",557.)])]} []);
+  p557 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1114000.; input_tokens=Some 557.} []);
+  p557 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A557.Fact_string s->s|A557.Fact_number n->string_of_float n|A557.Fact_bool x->b557 x))
+    (A557.cost_facts ~usage:usg ~body:(parse557 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p557 "facts tier string" (facts {|{"service_tier":"priority557","speed":"fast557"}|} Turn.empty_usage None);
+  p557 "facts ttl 1h val" (facts {|{}|} Turn.empty_usage (Some "1114m"));
+  p557 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1114.; cacheReadInputTokens=Some 557.} None);
+  p557 "trim no slash" (String.escaped (A557.trim_base_url "http://h557"));
+  p557 "trim empty" (String.escaped (A557.trim_base_url ""));
+  p557 "encode reserved" (A557.encode_uri_component "a?b#c/d");
+  p557 "encode tilde bang" (A557.encode_uri_component "!$&'()*+,;=");
+  p557 "encode space pct" (A557.encode_uri_component "557 1114");
+  List.iter (fun s -> p557 ("valid2 "^s) (b557 (A557.valid_url s)))
+    ["https://h557"; "ws://h/x557"; "http://h/%zz"; "http://-h557";
+     "https://h/p?q=557"; "http://[::1]:557"; "http://h:0"; "http://h_557/"];
+  p557 "query append second" (A557.apply_query "http://h/p?x=557#frag" [("z",["557"])]);
+  p557 "query empty val" (A557.apply_query "http://h/p?" [("b",["1114"])]);
+  p557 "query dup keys list" (A557.apply_query "http://h/p?a=557&b=0" [("a",["1114"])]);
+  p557 "query multi vals2" (A557.apply_query "http://h/p" [("a",["557";"1114"]);("b",[])]);
+  p557 "render slash path" (match A557.endpoint_render ~base_url:"http://h/api" ~path:"/v557" () with Ok s->s|Error e->e);
+  p557 "render query list" (match A557.endpoint_render ~base_url:"http://h" ~path:"/v557?x=1114" ~query:[("a",["557"]);("b",["1114"])] () with Ok s->s|Error e->e);
+  p557 "render no base path" (match A557.endpoint_render ~path:"/v557" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A557.history_message = { role; content } in
+  let call id name ns pe = A557.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A557.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A557.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A557.History_text t -> "text:"^t | A557.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A557.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js557 r.result | A557.History_file j -> "file:"^js557 j) m.content)^"]") msgs) in
+  let txt v = parse557 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p557 "norm call result same msg" (show (A557.normalize_tool_history [msg "assistant" [call "c557" "f557" None false];
+    msg "tool" [res "c557" "f557" None false (txt "ok557")]; msg "assistant" [A557.History_text "next557"]]));
+  p557 "norm pe call only" (show (A557.normalize_tool_history [msg "assistant" [call "557" "h557" None true]]));
+  p557 "norm dup result" (show (A557.normalize_tool_history [msg "assistant" [call "1114" "g" None false; call "557" "f" None false];
+    msg "tool" [res "557" "f" None false (txt "a557"); res "557" "f" None false (txt "dup557")]]));
+  p557 "norm system only" (show (A557.normalize_tool_history [msg "user" [A557.History_text "sys557"]]));
+  p557 "norm file part" (show (A557.normalize_tool_history [msg "user" [A557.History_file (parse557 {|{"uri":"u1114","mime":"application/pdf"}|})]]));
+  p557 "norm ns mismatch" (show (A557.normalize_tool_history [msg "assistant" [call "557" "f" (Some "b557") false];
+    msg "tool" [res "557" "f" (Some "a557") false (txt "x557")]]));
+  p557 "norm assistant mid" (show (A557.normalize_tool_history [msg "user" [A557.History_text "mid557"]; msg "tool" [res "557" "f" None false (txt "x557")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A557.Fold_text t -> "T:"^t.text | A557.Fold_reasoning r -> "R:"^r.text
+    | A557.Fold_tool_call c -> "C:"^c.id^":"^c.name | A557.Fold_tool_result r -> "Res:"^r.id
+    | A557.Fold_compaction c -> "Comp:"^c.provider) (A557.fold_content st)) in
+  let fold evs = let st = A557.fold_empty () in List.iter (fun e -> ignore (A557.fold_reduce st e)) evs; st in
+  p557 "fold reasoning text same id" (showfold (fold [Turn.Reasoning_delta{id="557";text="x557";native=None};
+    Turn.Text_delta{id="557";text="y557";native=None}; Turn.Reasoning_delta{id="557";text="z557";native=None}]));
+  p557 "fold complete stop" (match A557.fold_complete (fold [Turn.Text_delta{id="1";text="hi557";native=None};
+    Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=Some "end557"};usage=None;native=None}]) with Some _ -> "some" | None -> "none");
+  p557 "fold partial reasoning" (match A557.partial_of_fold (fold [Turn.Reasoning_delta{id="557";text="ghost557";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p557 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t557a";name="g557";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t557b";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A557.fold_tool_call) -> c.id) (A557.fold_tool_calls st)));
+  p557 "fold end text replace" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "done557";native=None}]));
+  p557 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin557";native=None}; Turn.Text_delta{id="557";text="c557";native=None}]));
+  p557 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1114";text=Some "late557";native=None}]));
+  (* secret/auth *)
+  let module Au557 = A557.Auth in
+  p557 "secret placeholder2" (b557 (A557.Secret.is_placeholder (A557.Secret.make "placeholder")) ^ b557 (A557.Secret.is_placeholder (A557.Secret.make "sk557x"))
+    ^ A557.Secret.to_string (A557.Secret.make "sk-557real") ^ js557 (A557.Secret.to_json (A557.Secret.make "sk-557real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au557.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p557 "auth get header exact" (match Au557.get_header [("X-A","557");("x-a","1114")] "X-A" with Some v -> v | None -> "none");
+  p557 "auth set replace dup" (hdrs (Au557.set_header [("X-A","557");("x-a","1114")] "x-a" "557"));
+  p557 "auth remove exact" (hdrs (Au557.remove_header [("X-A","557");("X-B","1114")] "x-a"));
+  p557 "auth bearer value" (apply (Au557.bearer " ") []);
+  p557 "auth header empty name" (apply (Au557.header "" "v557") []);
+  p557 "auth api_key env first" (apply (Au557.from_authentication ~env:(fun n -> if n="K1" then Some "" else Some "v557") (Au557.api_key ["K1";"K2"]) None) []);
+  p557 "auth api_key env none" (apply (Au557.from_authentication ~env:(fun _ -> None) (Au557.api_key ["K1114"]) None) []);
+  p557 "auth api_key explicit none" (apply (Au557.from_authentication ~env:(fun _ -> Some "env557") (Au557.api_key ["K"]) (Some None)) []);
+  p557 "auth custom error" (apply (Au557.custom (fun _ -> Error (Au557.missing "custom1114"))) [("a557","b557")]);
+  p557 "auth and_then both ok" (apply (Au557.and_then (Au557.header "a557" "557") (Au557.header "b557" "1114")) []);
+  p557 "auth or_else second" (apply (Au557.or_else (Au557.custom (fun _ -> Error (Au557.missing "first557"))) (Au557.header "a" "1114")) []);
+  p557 "auth to_ai_error named" (let (t,m) = Au557.to_ai_error (Au557.missing "src-1114") in t^":"^m);
+  p557 "auth config env set" (apply (Au557.credential_bearer (Au557.config ~env:(fun _ -> Some "tok557") "K557")) []);
+  (* media *)
+  p557 "kind forms4" (String.concat "," (List.map M557.kind_of ["audio/mpeg";"video/mp4";"application/pdf";"text/csv";"image/svg+xml";"AUDIO/WAV"]));
+  List.iter (fun (l,s) -> p557 ("detect2 "^l) (match M557.detect_media_type s with Some t -> t | None -> "none"))
+    [("png sig","\x89PNG\r\n\x1a\n");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf17","%PDF-1.7");
+     ("mp3 id3","ID3\x03\x00");("gzip sig","\x1f\x8b\x08\x00")];
+  List.iter (fun s -> p557 ("ext2 "^s) (match M557.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p557 "filetype upper ext" (match M557.file_media_type "junk557" "photo557.JPG" with Some t -> t | None -> "none");
+  p557 "filetype dotfile" (match M557.file_media_type "junk557" ".hidden557" with Some t -> t | None -> "none");
+  let asset a = a.M557.media_type ^ "|" ^ (match a.M557.source with M557.Bytes r -> "bytes:"^hex557 r.data | M557.Base64 r -> "b64:"^r.data | M557.Url r -> "url:"^r.url | M557.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M557.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p557 ("dataurl4 "^s) (tryasset (fun () -> M557.from_data_url s)))
+    ["data:image/png;base64,iVBORw=="; "data:audio/wav;base64,UklGRg==";
+     "data:image/gif;base64,@@@"; "data:text/plain,hello557"];
+  p557 "parse data url b64" (match M557.parse_data_url "data:image/png;base64,QQ" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p557 ("isb64d "^String.escaped s) (b557 (M557.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QUJD\nRA=="; "-_8"];
+  List.iter (fun s -> p557 ("decodeheadd "^String.escaped s) (hex557 (M557.base64_decode_head s)))
+    ["QUJD"; "QQ=="; "QUE="; "@@@@"];
+  p557 "b64 encode3" (String.concat "," (List.map M557.base64_encode ["d"; "de"; "def"; "\xff\xfe"]));
+  p557 "make string url" (tryasset (fun () -> M557.make (M557.String_input "/abs/path557.png")));
+  p557 "make bytes png" (tryasset (fun () -> M557.make (M557.Bytes_input "\x89PNG557")));
+  p557 "image data url" (tryasset (fun () -> M557.image (M557.String_input "https://h/x557.wav")));
+  p557 "inline bytes2" (match M557.inline (M557.bytes ~media_type:"image/gif" "GIF89a") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p557 "inline url" (match M557.inline (M557.url ~media_type:"image/png" "https://h/x557.png") with Some _ -> "some" | None -> "none");
+  p557 "is_image forms2" (String.concat "," (List.map (fun mt -> b557 (M557.is_image_asset (M557.url ~media_type:mt "http://h")))
+    ["image/png";"image/tiff";"video/mp4";"image/x-icon"]));
+  p557 "source b64 json" (js557 (M557.source_to_json (M557.Bytes {data="hi557";media_type="image/png"})));
+  p557 "source ref json" (js557 (M557.source_to_json (M557.Url {url="https://h/z1114.wav";media_type=Some "audio/wav";expires_at=Some 1114.5})));
+  p557 "source of json ref" (match M557.source_of_json (parse557 {|{"type":"ref","provider":"p557","id":"i557"}|}) with Some s -> js557 (M557.source_to_json s) | None -> "none");
+  p557 "asset json plain" (js557 (M557.asset_to_json (M557.bytes ~media_type:"image/gif" "hi557")));
+  p557 "local https ok" (match M557.local_file_rejection (M557.url "https://h/x557.png") with Some m -> m | None -> "none");
+  p557 "expires set" (fo557 (M557.expires_at (M557.url ~expires_at:1114. "https://h/x")));
+  p557 "from tool file https" (asset (M557.from_tool_file ~uri:"https://h/x557.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C557.No_explicit -> "none" | C557.Explicit_all -> "all" | C557.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p557 ("gateway4 "^s) (expl (C557.gateway_cache s)))
+    ["openai/gpt-557"; "anthropic/claude-557"; "google/gemini-557"; "azure/gpt-557"; "xai/grok-557"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C557.r_tools r.C557.r_system
+    (match r.C557.r_messages with None -> "none" | Some C557.Latest_user_message -> "user" | Some C557.Latest_assistant -> "asst" | Some (C557.Tail n) -> "tail"^string_of_int n) in
+  p557 "resolve object tail" (resolved (C557.resolve (Some (C557.Object {tools=Some true;system=None;messages=Some (Some (C557.Tail 1114));ttl=Some "1h"}))));
+  p557 "resolve object none-msg" (resolved (C557.resolve (Some (C557.Object {tools=None;system=Some true;messages=Some (Some C557.Latest_assistant);ttl=None}))));
+  p557 "resolve empty obj" (resolved (C557.resolve (Some (C557.Object {tools=None;system=None;messages=None;ttl=Some "5m"}))));
+  p557 "select no-explicit auto" (resolved (C557.select_policy C557.Explicit_all (Some C557.Auto)));
+  p557 "select targets auto2" (resolved (C557.select_policy (C557.Explicit_targets {targets=["tools"];max_breakpoints=Some 557}) None));
+  let part kind cache : C557.part = { kind; cache } in
+  let hint ttl : C557.hint = { ttl } in
+  let req tools system messages cache explicit : C557.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p557:C557.part) = p557.kind^(match p557.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C557.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C557.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C557.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C557.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C557.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C557.messages)^"]" in
+  let msgc role kinds : C557.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p557 "cache auto tools sys" (showreq (C557.apply (req [C557.Tool{name="a557";cache=None};C557.Tool{name="b557";cache=None}]
+    [part "image" None] [msgc "assistant" ["text"]; msgc "user" ["image";"text"]] (Some C557.Auto) C557.Explicit_all)));
+  p557 "cache manual tool hint2" (showreq (C557.with_manual (req [] [part "text" None] [msgc "user" ["text"]] None C557.Explicit_all)
+    {C557.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p557 "cache manual mixed oob" (showreq (C557.with_manual (req [] [] [] None C557.Explicit_all)
+    {C557.tool_hints=[(557,hint None)];system_hints=[(-1,hint None)];message_hints=[((557,0),hint None)]}));
+  p557 "breakpoints cap0" (let bp = C557.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C557.max_breakpoints);
+  p557 "cache control hint5m" (let bp = C557.new_breakpoints () in
+    match C557.cache_control bp (Some (hint (Some "24h"))) with Some j -> mjs557 j | None -> "none");
+  p557 "cache control drain" (let bp = C557.new_breakpoints ~cap:1 () in
+    let first = C557.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C557.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p557 "places none policy" (b557 (C557.places_markers (req [] [] [] (Some C557.Auto) C557.Explicit_all)));
+  p557 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs557 v) (C557.openai_ttl_fields C557.No_explicit (Some (C557.Object {tools=None;system=None;messages=None;ttl=Some "24h"})))));
+  p557 "manual of applied2" (let r = C557.apply (req [] [part "text" None] [msgc "user" ["text";"image"]] (Some C557.Auto) C557.Explicit_all) in
+    let m = C557.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p557 "partial to json2" (js557 (A557.partial_to_json {A557.text="hi557"}));
+  p557 "partial of json text" (match A557.partial_of_json (parse557 {|{"text":"","extra":"x557"}|}) with Some x -> x.text | None -> "none");
+  p557 "partial of json scalar" (match A557.partial_of_json (parse557 {|{"text":true}|}) with Some x -> x.text | None -> "none");
+  p557 "with partial set" (let e = {A557.reason_tag="Y557";message="m557";partial=Some {A557.text=""}} in
+    match (A557.with_partial e (Some {A557.text="new557"})).partial with Some x -> x.text | None -> "none");
+  p557 "with partial keep" (let e = {A557.reason_tag="Y557";message="m557";partial=Some {A557.text="keep557"}} in
+    match (A557.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E557 = A557.Extraction in
+  p557 "ext consts2" (E557.route_name ^ "|" ^ E557.provider ^ "|" ^ string_of_int (List.length E557.answer_types));
+  p557 "ext endpoint plain" (E557.endpoint_path "a/b/c557" ^ "|" ^ E557.endpoint_path "/lead557");
+  p557 "ext body plain" (js557 (E557.body ~model_id:"m557" ~input:"" ~fields:[("f557", parse557 {|{"type":"text"}|});("g557", parse557 {|{"type":"date"}|})] ()));
+  p557 "ext validate bogus" (match E557.validate_fields [("f557", parse557 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p557 "ext is answer3" (String.concat "," (List.map (fun t -> b557 (E557.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E557.decode_answer t (parse557 s) with Ok j -> js557 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p557 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"ok557"}|}); ("number",{|{"value":557.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":["a557"]}|});
+     ("estimate",{|{"value":557}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E557.decode_response ~fields (parse557 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js557 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo557 u.inputTokens^"/"^fo557 u.outputTokens^"/"^fo557 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p557 "ext resp two fields" (resp [("f",parse557 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"a557"},"g":{"value":"b557"}},"usage":{"inputTokens":557,"outputTokens":1114,"totalTokens":1671}}}|});
+  p557 "ext resp extra answer" (resp [("f",parse557 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"a557"},"g":{"value":"b557"}}}}|});
+  p557 "ext resp empty env" (resp [("f",parse557 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp557 = A557.Compaction in
+  p557 "comp part full" (match Cp557.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q557");("id",Message.String "id557");("encrypted",Message.String "enc557")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p557 "comp part summary only2" (match Cp557.part_of_json (Message.Object [("provider",Message.String "p557");("summary",Message.String "sum557")]) with
+    Some c -> c.provider | None -> "none");
+  p557 "comp part null" (match Cp557.part_of_json (Message.Bool false) with
+    Some _ -> "some" | None -> "none");
+  p557 "comp resp with usage" (match Cp557.response_of_json (Message.Object [("replacement",Message.Array [Message.String "x557"])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b557 (u <> None) | None -> "none");
+  p557 "comp resp scalar" (match Cp557.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p557 "comp can forms2" (String.concat "," (List.map (fun m -> b557 (Cp557.can_compact ?mechanism:m Cp557.no_compact_api))
+    [Some "trigger"; Some "Endpoint"; Some ""]));
+  p557 "comp unsupported trigger2" (match Cp557.unsupported_compaction ~provider:"p557" ~route:"r557" ~mechanism:"trigger" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p557 "comp unsupported endpoint2" (match Cp557.unsupported_compaction ~provider:"p557" ~route:"r557" ~mechanism:"bogus557" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re557 = A557.Request_encoding in
+  p557 "enc of valid2" (String.concat "," (List.map (fun s -> match Re557.of_string s with Some e -> Re557.to_string e | None -> "none")
+    ["gzip";"zstd";"deflate";"none"]));
+  p557 "enc threshold2" (string_of_int Re557.fast_gzip_threshold);
+  p557 "enc headers gzip" (let (hs, body) = Re557.headers ~encoding:Re557.Gzip "hi557" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p557 "enc compress small" (match Re557.compress "x557" (Some Re557.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p557 "enc compress none enc" (match Re557.compress "" (Some Re557.None_encoding) with Some _ -> "some" | None -> "none");
+  p557 "enc decompress plain" (match Re557.decompress Re557.Zstd "not-zstd557" with Some s -> s | None -> "none");
+  (* route *)
+  let module R557 = A557.Route_adapter in
+  let proto : (Json.t, string, int) R557.protocol = { id="p1114";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R557.http ~name:"n557" ~kind:"k557" ~protocol:proto ~path:"/v557" in
+  let model = { R557.id="m557"; provider="prov557"; api } in
+  let reqh = R557.request ~model:{model with api=R557.with_base_url api "http://h/base557"} ~prompt:"yo557" in
+  p557 "route compile slash" (match R557.compile reqh with Ok pr -> pr.url ^ " " ^ js557 pr.body | Error e -> e.message);
+  p557 "route terminal ok" (match R557.require_terminal ~route:"r557"
+      [Turn.Text_delta{id="1";text="yo557";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p557 "route terminal no finish" (match R557.require_terminal ~route:"r557" [Turn.Text_delta{id="1";text="lone557";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p557 "route stream empty" (match R557.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p557 "route generate finish2" (match R557.generate ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all557 = List.rev !collected557 in
+   let slice557 a557 b557 =
+     List.filteri (fun i557 _ -> i557 >= a557 && i557 < b557) all557
+   in
+   check "D557 1 token sub sum"
+     (slice557 0 8 =
+      [
+        "0.";
+        "inf";
+        "nan";
+        "0.";
+        "-557.";
+        "-inf";
+        "None";
+        "0." ])
+   ;
+   check "D557 2 visible tool-result"
+     (slice557 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":\"s557\"}";
+        "{\"type\":\"json\",\"value\":{\"a557\":true}}";
+        "{\"type\":\"content\",\"value\":557}";
+        "{\"type\":\"error \",\"value\":null}" ])
+   ;
+   check "D557 3 is-value sanitize"
+     (slice557 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D557 4 sanitize json allow repair"
+     (slice557 24 32 =
+      [
+        "false";
+        "f88898a0";
+        "ed9f";
+        "c0af";
+        "e09f80";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D557 5 repair parse-partial"
+     (slice557 32 40 =
+      [
+        "780079";
+        "7f08";
+        "f09f8e89";
+        "\"\239\191\189\237\\b0\128x557\"";
+        "{\"k\239\191\189\":1114}";
+        "{\"a\":[{\"b557\":[{\"c557\":\"\239\191\189\"}]}]}";
+        "3 12 12 1 384 0 499 0";
+        "{\\\"e\\\":557,}" ])
+   ;
+   check "D557 6 parse-partial shapes"
+     (slice557 40 48 =
+      [
+        "{'f':1114}";
+        "\\\"\\\\ud800\\\"";
+        "\\\"\\\\u557x\\\"";
+        "\\\"a\\\\u0009b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "{}";
+        "{\"a\":557}" ])
+   ;
+   check "D557 7 parse-partial allow merge"
+     (slice557 48 56 =
+      [
+        "\"x557\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "557" ])
+   ;
+   check "D557 8 merge cost-matches"
+     (slice557 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[557,1114]";
+        "{\"a\":557}";
+        "[557e-999]";
+        "[557,1114]";
+        "557";
+        "\"s557\"" ])
+   ;
+   check "D557 9 cost-matches ops"
+     (slice557 64 72 =
+      [
+        "[557]";
+        "{\"a\":557}";
+        "Infinity";
+        "-Infinity";
+        "557";
+        "true";
+        "{\"a\":\"s557\"}";
+        "{\"a\":[1114]}" ])
+   ;
+   check "D557 10 override factor"
+     (slice557 72 80 =
+      [
+        "{\"a\":557,\"b\":1114,\"c\":557}";
+        "{\"a\":557}";
+        "{\"a\":{\"b\":{\"d\":557,\"f\":1114},\"c\":1114}}";
+        "{\"when\":{\"x\":557},\"a\":1114}";
+        "{\"a\":557}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D557 11 factor estimate"
+     (slice557 80 88 =
+      [
+        "None";
+        "false";
+        "false";
+        "true";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D557 12 estimate facts trim encode"
+     (slice557 88 96 =
+      [
+        "false";
+        "{\"price\":557,\"overrides\":[557]}";
+        "{\"price\":557,\"overrides\":[\"s557\"]}";
+        "{\"price\":557,\"overrides\":[{\"when\":{\"x\":{\"equals\":557}},\"price\":1114},{\"price\":1671}]}";
+        "{\"price\":1114,\"overrides\":[{\"when\":{},\"price\":1114},{\"price\":1671}],\"when\":{}}";
+        "1.";
+        "1114.";
+        "557." ])
+   ;
+   check "D557 13 encode valid-url"
+     (slice557 96 104 =
+      [
+        "1.";
+        "557.";
+        "1.";
+        "278.5";
+        "0.";
+        "1114.";
+        "310.249";
+        "1114." ])
+   ;
+   check "D557 14 valid-url query endpoint"
+     (slice557 104 112 =
+      [
+        "310249.";
+        "1114.";
+        "nan";
+        "serviceTier=priority557,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1114m,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1114.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h557";
+        "" ])
+   ;
+   check "D557 15 endpoint normalize"
+     (slice557 112 120 =
+      [
+        "a%3Fb%23c%2Fd";
+        "!%24%26'()*%2B%2C%3B%3D";
+        "557%201114";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D557 16 normalize fold"
+     (slice557 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=557#frag&z=557";
+        "http://h/p?b=1114";
+        "http://h/p?a=1114&b=0";
+        "http://h/p?a=557&a=1114";
+        "http://h/api/v557" ])
+   ;
+   check "D557 17 fold secret auth"
+     (slice557 128 136 =
+      [
+        "http://h/v557?x=1114&a=557&b=1114";
+        "InvalidRequest: Invalid request URL: /v557";
+        "assistant:[call:c557/f557] | tool:[res:c557/f557={\"type\":\"text\",\"value\":\"ok557\"}] | assistant:[text:next557]";
+        "assistant:[call:557/h557]";
+        "assistant:[call:1114/g,call:557/f] | tool:[res:557/f={\"type\":\"text\",\"value\":\"a557\"},res:557/f={\"type\":\"text\",\"value\":\"dup557\"}] | tool:[res:1114/g={\"type\":\"error\",\"value\":\"Tool result missing\"}]";
+        "user:[text:sys557]";
+        "user:[file:{\"uri\":\"u1114\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:557/f] | tool:[res:557/f={\"type\":\"text\",\"value\":\"x557\"}]" ])
+   ;
+   check "D557 18 auth headers api-key"
+     (slice557 136 144 =
+      [
+        "user:[text:mid557] | tool:[res:557/f={\"type\":\"text\",\"value\":\"x557\"}]";
+        "R:x557z557,T:y557";
+        "some";
+        "None";
+        "t557a,t557b";
+        "T:done557";
+        "T:fin557,T:c557";
+        "R:r,R:late557" ])
+   ;
+   check "D557 19 auth custom media kind"
+     (slice557 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "557";
+        "x-a=557";
+        "X-B=1114";
+        "Ok authorization=Bearer  ";
+        "Ok =v557";
+        "Ok authorization=Bearer v557";
+        "Err K1114:K1114 is not set" ])
+   ;
+   check "D557 20 media detect extension"
+     (slice557 152 160 =
+      [
+        "Ok ";
+        "Err custom1114:Missing auth credential: custom1114";
+        "Ok a557=557,b557=1114";
+        "Ok a=1114";
+        "Authentication:Missing auth credential: src-1114";
+        "Ok authorization=Bearer tok557";
+        "audio,video,document,document,image,audio";
+        "image/png" ])
+   ;
+   check "D557 21 media data-url base64"
+     (slice557 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "audio/mpeg";
+        "none";
+        "png";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D557 22 base64 make inline"
+     (slice557 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "none";
+        "image/png|b64:iVBORw==";
+        "audio/wav|b64:UklGRg==";
+        "image/gif|b64:@@@";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ" ])
+   ;
+   check "D557 23 inline source asset"
+     (slice557 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "414243";
+        "41";
+        "4141" ])
+   ;
+   check "D557 24 asset gateway resolve"
+     (slice557 184 192 =
+      [
+        "";
+        "ZA==,ZGU=,ZGVm,//4=";
+        "Invalid:Media strings must be base64, a data URL or an http(s) URL; read files with ai.file";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x557.wav";
+        "image/gif|R0lGODlh|data:image/gif;base64,R0lGODlh";
+        "none";
+        "true,true,false,true" ])
+   ;
+   check "D557 25 resolve select cache"
+     (slice557 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"aGk1NTc=\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z1114.wav\",\"mediaType\":\"audio/wav\",\"expiresAt\":1114.5}";
+        "{\"type\":\"ref\",\"provider\":\"p557\",\"id\":\"i557\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"aGk1NTc=\",\"mediaType\":\"image/gif\"}}";
+        "none";
+        "1114.";
+        "image/png|url:https://h/x557.png";
+        "none" ])
+   ;
+   check "D557 26 cache manual breakpoints"
+     (slice557 200 208 =
+      [
+        "all";
+        "none";
+        "none";
+        "none";
+        "true true tail1114";
+        "true true asst";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D557 27 breakpoints places partial"
+     (slice557 208 216 =
+      [
+        "true false none";
+        "tools[a557,b557*] sys[image*] msgs[assistant:text,user:image+text*]";
+        "tools[] sys[text] msgs[user:text*]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"24h\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D557 28 partial extraction"
+     (slice557 216 224 =
+      [
+        "prompt_cache_retention=\"24h\"";
+        "0 1 1";
+        "{\"text\":\"hi557\"}";
+        "";
+        "none";
+        "new557";
+        "keep557";
+        "Cloudflare Run|cloudflare-workers-ai|9" ])
+   ;
+   check "D557 29 extraction decode response"
+     (slice557 224 232 =
+      [
+        "/a/b/c557|//lead557";
+        "{\"model\":\"m557\",\"state\":\"\",\"fields\":{\"f557\":{\"type\":\"text\"},\"g557\":{\"type\":\"date\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"ok557\"}";
+        "{\"value\":557.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[\"a557\"]}" ])
+   ;
+   check "D557 30 compaction encoding"
+     (slice557 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"a557\"} usage=None/None/None";
+        "f={\"value\":\"a557\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q557/id557";
+        "none";
+        "none" ])
+   ;
+   check "D557 31 encoding route"
+     (slice557 240 248 =
+      [
+        "1/false";
+        "none";
+        "false,false,false";
+        "Unsupported/compact.trigger/p557/r557 does not support trigger compaction";
+        "Unknown compaction mechanism: bogus557";
+        "gzip,zstd,none,none";
+        "2097152";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D557 32 route terminal stream"
+     (slice557 248 256 =
+      [
+        "17";
+        "none";
+        "none";
+        "http://h/base557/v557 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=0" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
