@@ -198,6 +198,8 @@ class H(http.server.BaseHTTPRequestHandler):
             wf_probe='web-fetch-probe' in raw.decode('utf-8','ignore')
             ce_block={'type':'code_execution_tool_result','tool_use_id':'srvtoolu_6','content':{'type':'code_execution_result','stdout':'ce stdout','stderr':'ce warning','return_code':0,'content':[{'type':'code_execution_output','file_id':'file_ce1'}]}}
             ce_probe='code-execution-probe' in raw.decode('utf-8','ignore')
+            ts_block={'type':'tool_search_tool_result','tool_use_id':'srvtoolu_12','content':{'type':'tool_search_tool_search_result','tool_references':[{'type':'tool_reference','tool_name':'get_weather'},{'type':'tool_reference','tool_name':'search_docs'}]}}
+            ts_probe='tool-search-probe' in raw.decode('utf-8','ignore')
             open(%S,'w').write(json.dumps({'path':self.path,'req':req,'xkey':self.headers.get('x-api-key')}))
             if self.path.endswith('/messages'):
                 self.reply(200,json.dumps({'id':'msg_c','type':'message','role':'assistant','model':req.get('model'),'content':[{'type':'text','text':'native claude'}],'stop_reason':'end_turn','usage':{'input_tokens':3,'output_tokens':2}}).encode())
@@ -216,6 +218,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 if st_probe: evs.insert(5,{'type':'response.output_item.done','output_index':2,'item':st_block})
                 if wf_probe: evs.insert(5,{'type':'response.output_item.done','output_index':2,'item':wf_block})
                 if ce_probe: evs.insert(5,{'type':'response.output_item.done','output_index':2,'item':ce_block})
+                if ts_probe: evs.insert(5,{'type':'response.output_item.done','output_index':2,'item':ts_block})
                 body=(''.join('data: '+json.dumps(e)+'\n\n' for e in evs)+'data: [DONE]\n\n').encode()
                 self.send_response(200); self.send_header('Content-Type','text/event-stream'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
             else:
@@ -228,6 +231,8 @@ class H(http.server.BaseHTTPRequestHandler):
                     d=json.loads(body); d['output'][1]['content'].append(wf_block); body=json.dumps(d).encode()
                 if ce_probe:
                     d=json.loads(body); d['output'][1]['content'].append(ce_block); body=json.dumps(d).encode()
+                if ts_probe:
+                    d=json.loads(body); d['output'][1]['content'].append(ts_block); body=json.dumps(d).encode()
                 self.reply(200,body)
         elif self.path.startswith('/xpant'):
             req=json.loads(raw or b'{}')
@@ -249,6 +254,10 @@ class H(http.server.BaseHTTPRequestHandler):
             ce_err_block={'type':'code_execution_tool_result','tool_use_id':'srvtoolu_7','content':{'type':'code_execution_tool_result_error','error_code':'execution_time_exceeded'}}
             ce_probe='code-execution-probe' in raw.decode('utf-8','ignore')
             ce_err_probe='code-execution-error-probe' in raw.decode('utf-8','ignore')
+            ts_block={'type':'tool_search_tool_result','tool_use_id':'srvtoolu_12','content':{'type':'tool_search_tool_search_result','tool_references':[{'type':'tool_reference','tool_name':'get_weather'},{'type':'tool_reference','tool_name':'search_docs'}]}}
+            ts_err_block={'type':'tool_search_tool_result','tool_use_id':'srvtoolu_13','content':{'type':'tool_search_tool_result_error','error_code':'tool_search_unavailable'}}
+            ts_probe='tool-search-probe' in raw.decode('utf-8','ignore')
+            ts_err_probe='tool-search-error-probe' in raw.decode('utf-8','ignore')
             if req.get('stream'):
                 evs=[('message_start',{'type':'message_start','message':{'id':'msg_a','model':'ant-model','usage':{'input_tokens':30,'output_tokens':0}}}),
                  ('content_block_delta',{'type':'content_block_delta','index':0,'delta':{'type':'thinking_delta','thinking':'ant think'}}),
@@ -266,6 +275,8 @@ class H(http.server.BaseHTTPRequestHandler):
                     evs.insert(5,('content_block_start',{'type':'content_block_start','index':3,'content_block':wf_block}))
                 if ce_probe:
                     evs.insert(5,('content_block_start',{'type':'content_block_start','index':3,'content_block':ce_block}))
+                if ts_probe:
+                    evs.insert(5,('content_block_start',{'type':'content_block_start','index':3,'content_block':ts_block}))
                 if st_probe:
                     evs[5:5]=[('content_block_start',{'type':'content_block_start','index':3,'content_block':{'type':'server_tool_use','id':'srvtoolu_1','name':'web_search','input':{}}}),('content_block_delta',{'type':'content_block_delta','index':3,'delta':{'type':'input_json_delta','partial_json':'{"query":"ocaml docs","options":{"limit":3,'}}),('content_block_delta',{'type':'content_block_delta','index':3,'delta':{'type':'input_json_delta','partial_json':'"safe":true}}'}}),('content_block_stop',{'type':'content_block_stop','index':3})]
                 body=(''.join('event: '+k+'\ndata: '+json.dumps(e)+'\n\n' for k,e in evs)).encode()
@@ -280,6 +291,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 if wf_err_probe: content.insert(2,wf_err_block)
                 if ce_probe: content.insert(2,ce_block)
                 if ce_err_probe: content.insert(2,ce_err_block)
+                if ts_probe: content.insert(2,ts_block)
+                if ts_err_probe: content.insert(2,ts_err_block)
                 body=json.dumps({'id':'msg_a','type':'message','role':'assistant','model':'ant-model','content':content,'stop_reason':'tool_use','usage':{'input_tokens':30,'output_tokens':8,'cache_read_input_tokens':5,'cache_creation_input_tokens':1}}).encode()
                 self.reply(200,body)
         elif self.path.startswith('/xpgem'):
@@ -327,10 +340,12 @@ class H(http.server.BaseHTTPRequestHandler):
             wf_probe='web-fetch-probe' in raw.decode('utf-8','ignore')
             ce_block={'type':'code_execution_tool_result','tool_use_id':'srvtoolu_6','content':{'type':'code_execution_result','stdout':'ce stdout','stderr':'ce warning','return_code':0,'content':[{'type':'code_execution_output','file_id':'file_ce1'}]}}
             ce_probe='code-execution-probe' in raw.decode('utf-8','ignore')
+            ts_block={'type':'tool_search_tool_result','tool_use_id':'srvtoolu_12','content':{'type':'tool_search_tool_search_result','tool_references':[{'type':'tool_reference','tool_name':'get_weather'},{'type':'tool_reference','tool_name':'search_docs'}]}}
+            ts_probe='tool-search-probe' in raw.decode('utf-8','ignore')
             if req.get('stream'):
                 chunks=[
                  {'model':'chat-model','choices':[{'index':0,'delta':{'content':'cite hello'},'finish_reason':None}]},
-                 {'model':'chat-model','choices':[{'index':0,'delta':({'content':[st_block]} if st_probe else ({'content':[ce_block]} if ce_probe else ({'content':[wf_block]} if wf_probe else ({'content':[ws_block]} if ws_probe else ({'content':[sr_block]} if sr_probe else {'annotations':cite}))))),'finish_reason':'stop'}]},
+                 {'model':'chat-model','choices':[{'index':0,'delta':({'content':[st_block]} if st_probe else ({'content':[ts_block]} if ts_probe else ({'content':[ce_block]} if ce_probe else ({'content':[wf_block]} if wf_probe else ({'content':[ws_block]} if ws_probe else ({'content':[sr_block]} if sr_probe else {'annotations':cite})))))),'finish_reason':'stop'}]},
                  {'model':'chat-model','choices':[],'usage':{'prompt_tokens':10,'completion_tokens':3}}]
                 body=(''.join('data: '+json.dumps(c)+'\n\n' for c in chunks)+'data: [DONE]\n\n').encode()
                 self.send_response(200)
@@ -339,7 +354,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(body); self.wfile.flush()
             else:
-                message={'role':'assistant','content':([{'type':'text','text':'cite hello'},st_block] if st_probe else ([{'type':'text','text':'cite hello'},ce_block] if ce_probe else ([{'type':'text','text':'cite hello'},wf_block] if wf_probe else ([{'type':'text','text':'cite hello'},ws_block] if ws_probe else ([{'type':'text','text':'cite hello'},sr_block] if sr_probe else 'cite hello'))))),'annotations':([] if (sr_probe or ws_probe or st_probe or wf_probe or ce_probe) else cite)}
+                message={'role':'assistant','content':([{'type':'text','text':'cite hello'},st_block] if st_probe else ([{'type':'text','text':'cite hello'},ts_block] if ts_probe else ([{'type':'text','text':'cite hello'},ce_block] if ce_probe else ([{'type':'text','text':'cite hello'},wf_block] if wf_probe else ([{'type':'text','text':'cite hello'},ws_block] if ws_probe else ([{'type':'text','text':'cite hello'},sr_block] if sr_probe else 'cite hello')))))),'annotations':([] if (sr_probe or ws_probe or st_probe or wf_probe or ce_probe or ts_probe) else cite)}
                 body=json.dumps({'id':'chatc','model':'chat-model','choices':[{'index':0,'message':message,'finish_reason':'stop'}],'usage':{'prompt_tokens':10,'completion_tokens':3}}).encode()
                 self.reply(200,body)
         elif self.path.startswith('/a2cchat'):
@@ -3540,9 +3555,7 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
        + stdout/stderr part carrying the content object
        verbatim as an annotation, Gemini reads it out
        visibly with every field shown, and result/stream
-       blocks surface text + annotations. Other server
-       tool results (tool_search / ...) are not carried
-       yet *)
+       blocks surface text + annotations *)
     let ce_block =
       {|{"type":"code_execution_tool_result","tool_use_id":"srvtoolu_6","cache_control":{"type":"ephemeral"},"content":{"type":"code_execution_result","stdout":"ce stdout","stderr":"ce warning","return_code":0,"content":[{"type":"code_execution_output","file_id":"file_ce1"}]}}|}
     in
@@ -3913,6 +3926,323 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
        && contains reply {|"type":"code_execution_result"|}
        && contains reply {|"file_id":"file_ce1"|}
        && contains reply {|"content":"Hel"|});
+
+    (* Anthropic tool_search_tool_result blocks: content
+       (tool_search_tool_search_result {tool_references:
+       [{type:tool_reference, tool_name}]} or one
+       tool_search_tool_result_error {error_code}) rides
+       verbatim, the Anthropic emit restores
+       tool_use_id/content natively (also inside
+       tool_result), Chat/Responses flatten to a tool-name
+       line carrying the content object verbatim as an
+       annotation, Gemini reads the tool names out
+       visibly, and result/stream blocks surface text +
+       annotations. Other server tool results are not
+       carried yet *)
+    let ts_block =
+      {|{"type":"tool_search_tool_result","tool_use_id":"srvtoolu_12","cache_control":{"type":"ephemeral"},"content":{"type":"tool_search_tool_search_result","tool_references":[{"type":"tool_reference","tool_name":"get_weather"},{"type":"tool_reference","tool_name":"search_docs"}]}}|}
+    in
+    let ts_error_block =
+      {|{"type":"tool_search_tool_result","tool_use_id":"srvtoolu_13","content":{"type":"tool_search_tool_result_error","error_code":"tool_search_unavailable"}}|}
+    in
+    let anthropic_ts =
+      {|{"model":"m1","max_tokens":64,"messages":[{"role":"user","content":"find tools"},{"role":"assistant","content":[{"type":"text","text":"searching"},|}
+      ^ ts_block
+      ^ {|,{"type":"text","text":"use them"}]}]}|}
+    in
+    let reply = post_path "a2c1" "/v1/messages" anthropic_ts in
+    check "xp tool_search_tool_result -> chat annotations"
+      (contains (a2c_capture ())
+         "[Tool search result: get_weather, search_docs]"
+       && contains (a2c_capture ()) {|"annotations": [|}
+       && contains (a2c_capture ())
+            {|"type": "tool_search_tool_search_result"|}
+       && contains (a2c_capture ())
+            {|"type": "tool_reference"|}
+       && contains (a2c_capture ())
+            {|"tool_name": "get_weather"|}
+       && contains (a2c_capture ())
+            {|"tool_name": "search_docs"|}
+       && not (contains (a2c_capture ())
+                 {|"type": "tool_search_tool_result"|})
+       && contains reply "hello text");
+    let reply = post_path "xpchatresp" "/v1/messages" anthropic_ts in
+    check "xp tool_search_tool_result -> responses annotations"
+      (contains (xp_capture ()) {|"type": "input_text"|}
+       && contains (xp_capture ())
+            "[Tool search result: get_weather, search_docs]"
+       && contains (xp_capture ()) {|"annotations": [|}
+       && contains (xp_capture ())
+            {|"type": "tool_search_tool_search_result"|}
+       && contains (xp_capture ())
+            {|"tool_name": "search_docs"|}
+       && not (contains (xp_capture ())
+                 {|"type": "tool_search_tool_result"|})
+       && contains reply "resp hello");
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":[|}
+        ^ ts_block
+        ^ {|,{"type":"text","text":"use them"}]}]}|})
+    in
+    check "xp tool_search_tool_result -> anthropic native"
+      (contains (xp_capture ())
+         {|"type": "tool_search_tool_result"|}
+       && contains (xp_capture ())
+            {|"tool_use_id": "srvtoolu_12"|}
+       && contains (xp_capture ())
+            {|"type": "tool_search_tool_search_result"|}
+       && contains (xp_capture ())
+            {|"type": "tool_reference"|}
+       && contains (xp_capture ())
+            {|"tool_name": "get_weather"|}
+       && contains (xp_capture ())
+            {|"tool_name": "search_docs"|}
+       && contains (xp_capture ()) {|"cache_control"|}
+       && not (contains (xp_capture ()) {|"annotations"|})
+       && contains reply "ant hello");
+    let reply = post_path "xpgem1" "/v1/messages" anthropic_ts in
+    check "xp tool_search_tool_result -> gemini visible"
+      (contains (xp_capture ())
+         "[Tool search result: get_weather, search_docs]"
+       && not (contains (xp_capture ()) {|"annotations"|})
+       && contains reply "gem hello");
+    (* unknown fields stay visible on gemini, verbatim in
+       the annotation on chat *)
+    let ts_extra_block =
+      {|{"type":"tool_search_tool_result","tool_use_id":"srvtoolu_14","content":{"type":"tool_search_tool_search_result","note":"ts-note","tool_references":[{"type":"tool_reference","tool_name":"get_weather","rank":1}]}}|}
+    in
+    let reply =
+      post_path "xpgem1" "/v1/messages"
+        ({|{"model":"m1","max_tokens":64,"messages":[{"role":"assistant","content":[|}
+        ^ ts_extra_block ^ {|]}]}|})
+    in
+    check "xp tool_search unknown fields -> gemini visible"
+      (contains (xp_capture ())
+         "[Tool search result: get_weather]"
+       && contains (xp_capture ()) "note:"
+       && contains (xp_capture ()) "ts-note"
+       && contains (xp_capture ()) {|\"rank\":1|}
+       && contains reply "gem hello");
+    (* error shape on each wire *)
+    let anthropic_ts_error =
+      {|{"model":"m1","max_tokens":64,"messages":[{"role":"assistant","content":[|}
+      ^ ts_error_block ^ {|]}]}|}
+    in
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":[|}
+        ^ ts_error_block ^ {|]}]}|})
+    in
+    check "xp tool_search error -> anthropic native restore"
+      (contains (xp_capture ())
+         {|"type": "tool_search_tool_result"|}
+       && contains (xp_capture ())
+            {|"tool_use_id": "srvtoolu_13"|}
+       && contains (xp_capture ())
+            {|"type": "tool_search_tool_result_error"|}
+       && contains (xp_capture ())
+            {|"error_code": "tool_search_unavailable"|}
+       && contains reply "ant hello");
+    let reply = post_path "a2c1" "/v1/messages" anthropic_ts_error in
+    check "xp tool_search error -> chat visible + annotation"
+      (contains (a2c_capture ())
+         "[Tool search error: tool_search_unavailable]"
+       && contains (a2c_capture ())
+            {|"type": "tool_search_tool_result_error"|}
+       && contains (a2c_capture ())
+            {|"error_code": "tool_search_unavailable"|}
+       && contains reply "hello text");
+    let reply =
+      post_path "xpchatresp" "/v1/messages" anthropic_ts_error
+    in
+    check "xp tool_search error -> responses visible + ann."
+      (contains (xp_capture ())
+         "[Tool search error: tool_search_unavailable]"
+       && contains (xp_capture ())
+            {|"type": "tool_search_tool_result_error"|}
+       && contains reply "resp hello");
+    let reply =
+      post_path "xpgem1" "/v1/messages" anthropic_ts_error
+    in
+    check "xp tool_search error -> gemini visible"
+      (contains (xp_capture ())
+         "[Tool search error: tool_search_unavailable]"
+       && not (contains (xp_capture ()) {|"annotations"|})
+       && contains reply "gem hello");
+    (* tool_result-nested tool_search_tool_result *)
+    let anthropic_tool_ts =
+      {|{"model":"m1","max_tokens":64,"messages":[{"role":"user","content":"find"},{"role":"assistant","content":[{"type":"tool_use","id":"toolu_ts","name":"find","input":{}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_ts","content":[|}
+      ^ ts_block ^ {|]}]}]}|}
+    in
+    let reply =
+      post_path "xpchatresp" "/v1/messages" anthropic_tool_ts
+    in
+    check "xp tool-result tool_search -> responses annotations"
+      (contains (xp_capture ()) {|"type": "function_call_output"|}
+       && contains (xp_capture ())
+            "[Tool search result: get_weather, search_docs]"
+       && contains (xp_capture ()) {|"annotations": [|}
+       && contains (xp_capture ())
+            {|"tool_name": "search_docs"|}
+       && contains reply "resp hello");
+    let reply = post_path "a2c1" "/v1/messages" anthropic_tool_ts in
+    check "xp tool-result tool_search -> chat visible"
+      (contains (a2c_capture ()) {|"role": "tool"|}
+       && contains (a2c_capture ())
+            "[Tool search result: get_weather, search_docs]"
+       && contains reply "hello text");
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":"find"},{"role":"assistant","content":null,"tool_calls":[{"id":"call_ts","type":"function","function":{"name":"find","arguments":"{}"}}]},{"role":"tool","tool_call_id":"call_ts","content":[|}
+        ^ ts_block ^ {|]}]}|})
+    in
+    check "xp tool-result tool_search -> anthropic native"
+      (contains (xp_capture ()) {|"type": "tool_result"|}
+       && contains (xp_capture ())
+            {|"type": "tool_search_tool_result"|}
+       && contains (xp_capture ())
+            {|"tool_use_id": "srvtoolu_12"|}
+       && contains (xp_capture ())
+            {|"tool_name": "get_weather"|}
+       && contains reply "ant hello");
+    (* content absent still restores, no invented fields *)
+    let empty_ts_block =
+      {|{"type":"tool_search_tool_result","tool_use_id":"srvtoolu_0"}|}
+    in
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":[|}
+        ^ empty_ts_block ^ {|]}]}|})
+    in
+    check "xp empty tool_search -> anthropic native restore"
+      (contains (xp_capture ())
+         {|"type": "tool_search_tool_result"|}
+       && contains (xp_capture ())
+            {|"tool_use_id": "srvtoolu_0"|}
+       && not (contains (xp_capture ()) {|"tool_references"|})
+       && not (contains (xp_capture ()) {|"content": { |})
+       && contains reply "ant hello");
+    (* empty tool_references still surfaces, annotation kept *)
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"messages":[{"role":"assistant","content":[{"type":"tool_search_tool_result","tool_use_id":"srvtoolu_15","content":{"type":"tool_search_tool_search_result","tool_references":[]}}]}]}|}
+    in
+    check "xp empty tool_references -> chat visible + annotation"
+      (contains (a2c_capture ()) "[Tool search result]"
+       && contains (a2c_capture ())
+            {|"type": "tool_search_tool_search_result"|}
+       && contains reply "hello text");
+    (* tolerated Responses inbound top-level item *)
+    let reply =
+      post_path "xpant1" "/v1/responses"
+        ({|{"model":"m1","input":[|} ^ ts_block ^ {|]}|})
+    in
+    check "xp responses item tool_search -> anthropic native"
+      (contains (xp_capture ())
+         {|"type": "tool_search_tool_result"|}
+       && contains (xp_capture ())
+            {|"tool_use_id": "srvtoolu_12"|}
+       && contains (xp_capture ())
+            {|"tool_name": "search_docs"|}
+       && contains reply "ant hello");
+    (* result path: upstream tool_search_tool_result block
+       surfaces tool-name line + content object as
+       annotation / visible *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":"tool-search-probe"}]}|}
+    in
+    check "xp anthropic result tool_search -> chat annotations"
+      (contains reply
+         "[Tool search result: get_weather, search_docs]"
+       && contains reply {|"type":"tool_search_tool_search_result"|}
+       && contains reply {|"tool_name":"get_weather"|}
+       && contains reply {|"tool_name":"search_docs"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpant1" "/v1/responses"
+        {|{"model":"m1","input":"tool-search-probe"}|}
+    in
+    check "xp anthropic result tool_search -> responses ann."
+      (contains reply
+         "[Tool search result: get_weather, search_docs]"
+       && contains reply {|"annotations":[{|}
+       && contains reply {|"type":"tool_search_tool_search_result"|}
+       && contains reply {|"tool_name":"search_docs"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":"tool-search-error-probe"}]}|}
+    in
+    check "xp anthropic result tool_search error -> chat"
+      (contains reply
+         "[Tool search error: tool_search_unavailable]"
+       && contains reply
+            {|"type":"tool_search_tool_result_error"|}
+       && contains reply
+            {|"error_code":"tool_search_unavailable"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "a2ccite1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"messages":[{"role":"user","content":"tool-search-probe"}]}|}
+    in
+    check "xp chat result tool_search -> anthropic visible"
+      (contains reply
+         "[Tool search result: get_weather, search_docs]"
+       && contains reply "cite hello");
+    let reply =
+      post_path "xpchatresp" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":"tool-search-probe"}]}|}
+    in
+    check "xp responses result tool_search -> chat annotations"
+      (contains reply
+         "[Tool search result: get_weather, search_docs]"
+       && contains reply {|"type":"tool_search_tool_search_result"|}
+       && contains reply {|"tool_name":"search_docs"|}
+       && contains reply "resp hello");
+    (* stream path: content_block_start
+       tool_search_tool_result / chat delta part /
+       responses output_item.done *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","stream":true,"messages":[{"role":"user","content":"tool-search-probe"}]}|}
+    in
+    check "xp anthropic stream tool_search -> chat annotations"
+      (contains reply
+         "[Tool search result: get_weather, search_docs]"
+       && contains reply
+            {|"annotations":[{"type":"tool_search_tool_search_result"|}
+       && contains reply {|"tool_name":"search_docs"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpant1" "/v1/responses"
+        {|{"model":"m1","stream":true,"input":"tool-search-probe"}|}
+    in
+    check "xp anthropic stream tool_search -> responses ann."
+      (contains reply "response.output_text.annotation.added"
+       && contains reply {|"type":"tool_search_tool_search_result"|}
+       && contains reply {|"tool_name":"search_docs"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "a2ccite1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"stream":true,"messages":[{"role":"user","content":"tool-search-probe"}]}|}
+    in
+    check "xp chat stream tool_search -> anthropic visible"
+      (contains reply
+         "[Tool search result: get_weather, search_docs]"
+       && contains reply "cite hello");
+    let reply =
+      post_path "xpchatresp" "/v1/chat/completions"
+        {|{"model":"m1","stream":true,"messages":[{"role":"user","content":"tool-search-probe"}]}|}
+    in
+    check "xp responses stream tool_search -> chat annotations"
+      (contains reply
+         "[Tool search result: get_weather, search_docs]"
+       && contains reply {|"type":"tool_search_tool_search_result"|}
+       && contains reply {|"tool_name":"search_docs"|}
+       && contains reply {|"content":"Hel"|});
+
     (* keys add trim/dedup/empty, list effective, remove sync *)
      let reply = cli "keys relay good add ' sk-a ' sk-a '' sk-b" in
      check "keys add dedup trim" (contains reply "key pool now 3");
