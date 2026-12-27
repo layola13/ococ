@@ -160967,4 +160967,638 @@ None, None ));
           && cols A506.next_session_columns
              = "id:R,project_id:R,workspace_id:N,parent_id:N,fork_session_id:N,fork_boundary:N,slug:R,directory:R,path:N,title:N,version:R,share_url:N,summary_additions:N,summary_deletions:N,summary_files:N,summary_diffs:N,metadata:N,cost:R,tokens_input:R,tokens_output:R,tokens_reasoning:R,tokens_cache_read:R,tokens_cache_write:R,revert:N,permission:N,agent:N,model:N,time_created:R,time_updated:R,time_compacting:N,time_archived:N,time_suspended:N")))
 ;
+  (* D507 Provider_bedrock second deep boundary remainder
+     (self-select): D485 pinned ids/urls, encode/sha/hmac, region/
+     bearer/auth, split_url/uri_encode/canonical_query/sign,
+     remove_empty, media hoist/formats, document_name, tool
+     choice, nova2/claude_at_least, effort routing, fit budget,
+     classify, crc/frame, frame_to_json, base64, finish reason,
+     usage, Vertex and one lower_message/cache gate check. This
+     face pins what D485 never asserted: body lowering whole
+     (default cachePoint, system blank filtering, inferenceConfig
+     presence rules, thinking enabled/adaptive/disabled and
+     effort-auto-adaptive, nova2 high dropping maxTokens,
+     thinking block_binding model/capability/overlay gates,
+     toolConfig choices, serviceTier/guardrail/outputConfig/
+     requestMetadata), lower_tool_spec and truncate_name,
+     project_mistral_tool_ids, cache_supported/cache_ttl_1h/
+     cache_point_block/abstract_message and body cache policies,
+     lower_messages merging and assistant/tool-result lowering,
+     the stream parser (text/reasoning/signature/redacted/tool
+     sequences, exception and malformed stops, unknown events,
+     include_raw, finish promotion and idempotence),
+     parse_event_stream end to end, and sigv4_headers.
+     codemode skipped. Explore-first against the verbatim
+     25-module closure (explore.out 159 lines).
+     Residuals pinned as-is for muse ruling: a default request
+     already emits cachePoint blocks (explicit-all default) on
+     supported Claude models with no cache policy set; system
+     blank entries are dropped but each kept entry gets its own
+     cachePoint; thinking budget 5000 with maxTokens 2000 fits
+     to 1024; nova2 effort high silently drops maxTokens;
+     block_binding appears for claude-sonnet-5-1/opus-5-1 but
+     not bare claude-5-1, and a capability override forces it
+     onto claude-sonnet-4-5; None_choice omits toolChoice while
+     keeping toolConfig, and a tool_choice with no tools emits
+     no toolConfig at all; requestMetadata keeps duplicate and
+     empty keys verbatim and an empty list emits {}; mistral
+     projection hashes long and short ids to 9 chars while a
+     valid 9-char id is kept, and tool results follow the same
+     mapping; cache_supported is false for the undated
+     claude-3-5-sonnet and claude-3-opus but true for the dated
+     5m releases, whose 1h ttl is silently dropped from
+     cachePoint; an empty assistant message lowers to nothing;
+     parser empty text/reasoning deltas emit nothing and do not
+     open a block, a tool delta without start is dropped, bad
+     tool input JSON becomes Tool_input_error with the raw text,
+     an end_turn stop after tool calls promotes finish to
+     tool-calls, finish_events is idempotent, and a messageStop
+     with no stopReason finishes unknown with raw empty; an
+     exception frame carrying only :event-type (no
+     :exception-type) is silently dropped by parse_event_stream. *)
+  (let module A507 = Provider_bedrock in
+   let js507 = Provider_openai.json_to_string in
+   let tool507 name desc =
+     Provider_openai.make_tool ~name ~description:desc
+       ~input_schema:(Message.Object [ ("type", Message.String "object") ])
+       ()
+   in
+   let req507 ?(model = "anthropic.claude-sonnet-4-5") msgs =
+     A507.default_request ~model msgs
+   in
+   let body507 r = js507 (A507.body r) in
+   let call507 id =
+     { Provider_openai.id; name = "f"; input = Message.Object [];
+       native = None }
+   in
+   let show507 = function
+     | Turn.Text_start { id; _ } -> "Text_start " ^ id
+     | Turn.Text_delta { id; text; _ } -> "Text_delta " ^ id ^ " " ^ text
+     | Turn.Text_end { id; _ } -> "Text_end " ^ id
+     | Turn.Reasoning_start { id; _ } -> "Reasoning_start " ^ id
+     | Turn.Reasoning_delta { id; text; _ } ->
+         "Reasoning_delta " ^ id ^ " " ^ text
+     | Turn.Reasoning_end { id; native; _ } ->
+         "Reasoning_end " ^ id ^ " native="
+         ^ (match native with
+            | None -> "-"
+            | Some pairs ->
+                String.concat ","
+                  (List.map (fun (k, v) -> k ^ ":" ^ js507 v) pairs))
+     | Turn.Tool_input_start { id; name; _ } -> "Tool_start " ^ id ^ " " ^ name
+     | Turn.Tool_input_delta { id; text; _ } -> "Tool_delta " ^ id ^ " " ^ text
+     | Turn.Tool_input_end { id; name; _ } -> "Tool_end " ^ id ^ " " ^ name
+     | Turn.Tool_input_error { id; name; raw; _ } ->
+         "Tool_error " ^ id ^ " " ^ name ^ " raw=" ^ raw
+     | Turn.Tool_call { id; name; input; _ } ->
+         "Tool_call " ^ id ^ " " ^ name ^ " " ^ js507 input
+     | Turn.Finish { finish; usage; _ } ->
+         "Finish " ^ Turn.finish_reason_to_string finish.Turn.reason
+         ^ " raw=" ^ Option.value finish.Turn.raw ~default:"-"
+         ^ " usage="
+         ^ (match usage with
+            | None -> "-"
+            | Some u ->
+                Printf.sprintf "in=%s out=%s tot=%s"
+                  (match u.Turn.inputTokens with
+                   | Some f -> string_of_float f
+                   | None -> "-")
+                  (match u.Turn.outputTokens with
+                   | Some f -> string_of_float f
+                   | None -> "-")
+                  (match u.Turn.totalTokens with
+                   | Some f -> string_of_float f
+                   | None -> "-"))
+     | Turn.Raw j -> "Raw " ^ js507 j
+     | _ -> "Other"
+   in
+   let run507 ?include_raw events =
+     let parser = A507.create_parser ?include_raw () in
+     let steps =
+       List.map
+         (fun e ->
+           match A507.step parser (Stream.Json.parse e) with
+           | Ok evs ->
+               "Ok [" ^ String.concat "; " (List.map show507 evs) ^ "]"
+           | Error err ->
+               "Error " ^ err.Provider_openai.message ^ " problem="
+               ^ err.Provider_openai.problem)
+         events
+     in
+     let finish1 =
+       "finish="
+       ^ String.concat "; " (List.map show507 (A507.finish_events parser))
+     in
+     let finish2 =
+       "finish2="
+       ^ String.concat "; " (List.map show507 (A507.finish_events parser))
+     in
+     steps @ [ finish1; finish2 ]
+   in
+   check "D507 body default system blanks"
+     (body507 (req507 [ A507.User "hi" ])
+      = {|{"modelId":"anthropic.claude-sonnet-4-5","messages":[{"role":"user","content":[{"text":"hi"},{"cachePoint":{"type":"default"}}]}]}|}
+      && body507 (req507 [])
+         = {|{"modelId":"anthropic.claude-sonnet-4-5","messages":[]}|}
+      && body507
+           { (req507 [ A507.User "hi" ]) with
+             A507.system = [ "  "; "sys1"; ""; "sys2" ] }
+         = {|{"modelId":"anthropic.claude-sonnet-4-5","messages":[{"role":"user","content":[{"text":"hi"},{"cachePoint":{"type":"default"}}]}],"system":[{"text":"sys1"},{"cachePoint":{"type":"default"}},{"text":"sys2"},{"cachePoint":{"type":"default"}}]}|});
+   check "D507 body inference presence"
+     (body507
+        { (req507 [ A507.User "hi" ]) with
+          A507.max_tokens = Some 100; temperature = Some 0.5;
+          top_p = Some 0.9; stop_sequences = Some [ "END"; "" ] }
+      = {|{"modelId":"anthropic.claude-sonnet-4-5","messages":[{"role":"user","content":[{"text":"hi"},{"cachePoint":{"type":"default"}}]}],"inferenceConfig":{"maxTokens":100,"temperature":0.5,"topP":0.9,"stopSequences":["END",""]}}|}
+      && body507
+           { (req507 [ A507.User "hi" ]) with
+             A507.stop_sequences = Some [] }
+         = body507 (req507 [ A507.User "hi" ])
+      && body507
+           { (req507 [ A507.User "hi" ]) with A507.temperature = Some 0. }
+         = {|{"modelId":"anthropic.claude-sonnet-4-5","messages":[{"role":"user","content":[{"text":"hi"},{"cachePoint":{"type":"default"}}]}],"inferenceConfig":{"temperature":0.0}}|});
+   check "D507 body thinking variants"
+     (body507
+        { (req507 [ A507.User "hi" ]) with
+          A507.top_k = Some 40; max_tokens = Some 2000;
+          options =
+            { A507.default_options with
+              thinking = Some (A507.Thinking_enabled 5000) } }
+      = {|{"modelId":"anthropic.claude-sonnet-4-5","messages":[{"role":"user","content":[{"text":"hi"},{"cachePoint":{"type":"default"}}]}],"inferenceConfig":{"maxTokens":2000},"additionalModelRequestFields":{"top_k":40,"thinking":{"type":"enabled","budget_tokens":1024}}}|}
+      && body507
+           { (req507 [ A507.User "hi" ]) with
+             options =
+               { A507.default_options with
+                 thinking =
+                   Some (A507.Thinking_adaptive (Some "summarized")) } }
+         = {|{"modelId":"anthropic.claude-sonnet-4-5","messages":[{"role":"user","content":[{"text":"hi"},{"cachePoint":{"type":"default"}}]}],"additionalModelRequestFields":{"thinking":{"type":"adaptive","display":"summarized"}}}|}
+      && body507
+           { (req507 [ A507.User "hi" ]) with
+             options =
+               { A507.default_options with
+                 thinking = Some (A507.Thinking_adaptive None) } }
+         = {|{"modelId":"anthropic.claude-sonnet-4-5","messages":[{"role":"user","content":[{"text":"hi"},{"cachePoint":{"type":"default"}}]}],"additionalModelRequestFields":{"thinking":{"type":"adaptive"}}}|}
+      && body507
+           { (req507 [ A507.User "hi" ]) with
+             options =
+               { A507.default_options with
+                 thinking = Some A507.Thinking_disabled } }
+         = {|{"modelId":"anthropic.claude-sonnet-4-5","messages":[{"role":"user","content":[{"text":"hi"},{"cachePoint":{"type":"default"}}]}],"additionalModelRequestFields":{"thinking":{"type":"disabled"}}}|});
+   check "D507 body effort routing"
+     (body507
+        { (req507 ~model:"anthropic.claude-sonnet-4-6" [ A507.User "hi" ])
+          with
+          options = { A507.default_options with effort = Some "high" } }
+      = {|{"modelId":"anthropic.claude-sonnet-4-6","messages":[{"role":"user","content":[{"text":"hi"},{"cachePoint":{"type":"default"}}]}],"additionalModelRequestFields":{"thinking":{"type":"adaptive"},"output_config":{"effort":"high"}}}|}
+      && body507
+           { (req507 [ A507.User "hi" ]) with
+             options = { A507.default_options with effort = Some "low" } }
+         = {|{"modelId":"anthropic.claude-sonnet-4-5","messages":[{"role":"user","content":[{"text":"hi"},{"cachePoint":{"type":"default"}}]}],"additionalModelRequestFields":{"output_config":{"effort":"low"}}}|}
+      && body507
+           { (req507 ~model:"openai.gpt-oss-120b" [ A507.User "hi" ]) with
+             options = { A507.default_options with effort = Some "medium" } }
+         = {|{"modelId":"openai.gpt-oss-120b","messages":[{"role":"user","content":[{"text":"hi"}]}],"additionalModelRequestFields":{"reasoning_effort":"medium"}}|}
+      && body507
+           { (req507 ~model:"xai.grok" [ A507.User "hi" ]) with
+             options = { A507.default_options with effort = Some "low" } }
+         = {|{"modelId":"xai.grok","messages":[{"role":"user","content":[{"text":"hi"}]}],"additionalModelRequestFields":{"reasoning":{"effort":"low"}}}|}
+      && body507
+           { (req507 ~model:"meta.llama3" [ A507.User "hi" ]) with
+             options = { A507.default_options with effort = Some "high" } }
+         = {|{"modelId":"meta.llama3","messages":[{"role":"user","content":[{"text":"hi"}]}],"additionalModelRequestFields":{"reasoningConfig":{"type":"enabled","maxReasoningEffort":"high"}}}|});
+   check "D507 body nova2 max drop"
+     (body507
+        { (req507 ~model:"amazon.nova-2-lite" [ A507.User "hi" ]) with
+          A507.max_tokens = Some 100;
+          options = { A507.default_options with effort = Some "high" } }
+      = {|{"modelId":"amazon.nova-2-lite","messages":[{"role":"user","content":[{"text":"hi"}]}],"additionalModelRequestFields":{"reasoningConfig":{"type":"enabled","maxReasoningEffort":"high"}}}|}
+      && body507
+           { (req507 ~model:"amazon.nova-2-lite" [ A507.User "hi" ]) with
+             A507.max_tokens = Some 100;
+             options = { A507.default_options with effort = Some "low" } }
+         = {|{"modelId":"amazon.nova-2-lite","messages":[{"role":"user","content":[{"text":"hi"}]}],"inferenceConfig":{"maxTokens":100},"additionalModelRequestFields":{"reasoningConfig":{"type":"enabled","maxReasoningEffort":"low"}}}|});
+   check "D507 body block binding gates"
+     (body507 (req507 ~model:"anthropic.claude-sonnet-5-1" [ A507.User "hi" ])
+      = {|{"modelId":"anthropic.claude-sonnet-5-1","messages":[{"role":"user","content":[{"text":"hi"},{"cachePoint":{"type":"default"}}]}],"additionalModelRequestFields":{"thinking":{"type":"adaptive","block_binding":{"prefix_mismatch_behavior":"drop_block"}},"anthropic_beta":["thinking-binding-controls-2026-08-01"]}}|}
+      && body507 (req507 ~model:"anthropic.claude-5-1" [ A507.User "hi" ])
+         = {|{"modelId":"anthropic.claude-5-1","messages":[{"role":"user","content":[{"text":"hi"},{"cachePoint":{"type":"default"}}]}]}|}
+      && body507
+           (req507 ~model:"anthropic.claude-opus-5-1-20260101"
+              [ A507.User "hi" ])
+         = {|{"modelId":"anthropic.claude-opus-5-1-20260101","messages":[{"role":"user","content":[{"text":"hi"},{"cachePoint":{"type":"default"}}]}],"additionalModelRequestFields":{"thinking":{"type":"adaptive","block_binding":{"prefix_mismatch_behavior":"drop_block"}},"anthropic_beta":["thinking-binding-controls-2026-08-01"]}}|}
+      && body507
+           { (req507 [ A507.User "hi" ]) with
+             options =
+               { A507.default_options with
+                 block_binding_capability = Some true } }
+         = {|{"modelId":"anthropic.claude-sonnet-4-5","messages":[{"role":"user","content":[{"text":"hi"},{"cachePoint":{"type":"default"}}]}],"additionalModelRequestFields":{"thinking":{"type":"adaptive","block_binding":{"prefix_mismatch_behavior":"drop_block"}},"anthropic_beta":["thinking-binding-controls-2026-08-01"]}}|}
+      && body507
+           { (req507 ~model:"anthropic.claude-sonnet-5-1" [ A507.User "hi" ])
+             with
+             options =
+               { A507.default_options with
+                 block_binding_capability = Some false } }
+         = {|{"modelId":"anthropic.claude-sonnet-5-1","messages":[{"role":"user","content":[{"text":"hi"},{"cachePoint":{"type":"default"}}]}]}|}
+      && body507
+           { (req507 ~model:"anthropic.claude-sonnet-5-1" [ A507.User "hi" ])
+             with
+             options =
+               { A507.default_options with
+                 body_thinking_type = Some "disabled" } }
+         = {|{"modelId":"anthropic.claude-sonnet-5-1","messages":[{"role":"user","content":[{"text":"hi"},{"cachePoint":{"type":"default"}}]}]}|}
+      && body507
+           { (req507 ~model:"anthropic.claude-sonnet-5-1" [ A507.User "hi" ])
+             with
+             options =
+               { A507.default_options with
+                 body_thinking_type = Some "between_tools" } }
+         = {|{"modelId":"anthropic.claude-sonnet-5-1","messages":[{"role":"user","content":[{"text":"hi"},{"cachePoint":{"type":"default"}}]}]}|}
+      && body507
+           { (req507 ~model:"anthropic.claude-sonnet-5-1" [ A507.User "hi" ])
+             with
+             options =
+               { A507.default_options with
+                 thinking = Some A507.Thinking_disabled } }
+         = {|{"modelId":"anthropic.claude-sonnet-5-1","messages":[{"role":"user","content":[{"text":"hi"},{"cachePoint":{"type":"default"}}]}],"additionalModelRequestFields":{"thinking":{"type":"disabled"}}}|});
+   check "D507 body tool config choices"
+     (body507
+        { (req507 [ A507.User "hi" ]) with
+          A507.tools = [ tool507 "f" "does f"; tool507 "g" "  " ];
+          tool_choice = Some A507.Auto }
+      = {|{"modelId":"anthropic.claude-sonnet-4-5","messages":[{"role":"user","content":[{"text":"hi"},{"cachePoint":{"type":"default"}}]}],"toolConfig":{"tools":[{"toolSpec":{"name":"f","description":"does f","inputSchema":{"json":{"type":"object"}}}},{"toolSpec":{"name":"g","inputSchema":{"json":{"type":"object"}}}},{"cachePoint":{"type":"default"}}],"toolChoice":{"auto":{}}}}|}
+      && body507
+           { (req507 [ A507.User "hi" ]) with
+             A507.tools = [ tool507 "f" "" ];
+             tool_choice = Some A507.None_choice }
+         = {|{"modelId":"anthropic.claude-sonnet-4-5","messages":[{"role":"user","content":[{"text":"hi"},{"cachePoint":{"type":"default"}}]}],"toolConfig":{"tools":[{"toolSpec":{"name":"f","inputSchema":{"json":{"type":"object"}}}},{"cachePoint":{"type":"default"}}]}}|}
+      && body507
+           { (req507 [ A507.User "hi" ]) with
+             A507.tools = [ tool507 "f" "" ];
+             tool_choice = Some A507.Required }
+         = {|{"modelId":"anthropic.claude-sonnet-4-5","messages":[{"role":"user","content":[{"text":"hi"},{"cachePoint":{"type":"default"}}]}],"toolConfig":{"tools":[{"toolSpec":{"name":"f","inputSchema":{"json":{"type":"object"}}}},{"cachePoint":{"type":"default"}}],"toolChoice":{"any":{}}}}|}
+      && body507
+           { (req507 [ A507.User "hi" ]) with
+             A507.tools = [ tool507 "f" "" ];
+             tool_choice = Some (A507.Tool "f") }
+         = {|{"modelId":"anthropic.claude-sonnet-4-5","messages":[{"role":"user","content":[{"text":"hi"},{"cachePoint":{"type":"default"}}]}],"toolConfig":{"tools":[{"toolSpec":{"name":"f","inputSchema":{"json":{"type":"object"}}}},{"cachePoint":{"type":"default"}}],"toolChoice":{"tool":{"name":"f"}}}}|}
+      && body507
+           { (req507 [ A507.User "hi" ]) with
+             A507.tool_choice = Some A507.Auto }
+         = body507 (req507 [ A507.User "hi" ])
+      && js507 (A507.lower_tool_spec (tool507 "f" " \t "))
+         = {|{"toolSpec":{"name":"f","inputSchema":{"json":{"type":"object"}}}}|}
+      && js507 (A507.lower_tool_spec (tool507 "f" "  hi  "))
+         = {|{"toolSpec":{"name":"f","description":"  hi  ","inputSchema":{"json":{"type":"object"}}}}|}
+      && String.length (A507.truncate_name (String.make 64 'a')) = 64
+      && String.length (A507.truncate_name (String.make 65 'a')) = 64
+      && A507.truncate_name "" = "");
+   check "D507 body tier guardrail output metadata"
+     (body507
+        { (req507 [ A507.User "hi" ]) with
+          options =
+            { A507.default_options with
+              service_tier = Some "priority";
+              guardrail = Some ("gid", "3", Some "enabled", None);
+              output_format =
+                Some
+                  ( "json_schema",
+                    Message.Object [ ("type", Message.String "object") ],
+                    Some "schema1", None );
+              request_metadata =
+                Some [ ("k1", "v1"); ("k1", "v2"); ("", "empty") ] } }
+      = {|{"modelId":"anthropic.claude-sonnet-4-5","messages":[{"role":"user","content":[{"text":"hi"},{"cachePoint":{"type":"default"}}]}],"serviceTier":{"type":"priority"},"guardrailConfig":{"guardrailIdentifier":"gid","guardrailVersion":"3","trace":"enabled"},"outputConfig":{"textFormat":{"type":"json_schema","structure":{"jsonSchema":{"name":"schema1","schema":"{\"type\":\"object\"}"}}}},"requestMetadata":{"k1":"v1","k1":"v2","":"empty"}}|}
+      && body507
+           { (req507 [ A507.User "hi" ]) with
+             options =
+               { A507.default_options with
+                 guardrail = Some ("", "", None, Some "async");
+                 output_format =
+                   Some ("json_schema", Message.Null, None, Some "d");
+                 request_metadata = Some [] } }
+         = {|{"modelId":"anthropic.claude-sonnet-4-5","messages":[{"role":"user","content":[{"text":"hi"},{"cachePoint":{"type":"default"}}]}],"guardrailConfig":{"guardrailIdentifier":"","guardrailVersion":"","streamProcessingMode":"async"},"outputConfig":{"textFormat":{"type":"json_schema","structure":{"jsonSchema":{"description":"d","schema":"null"}}}},"requestMetadata":{}}|});
+   check "D507 mistral tool id projection"
+     (let msgs =
+        [ A507.Assistant
+            { text = "t"; reasoning = None; signature = None;
+              redacted = None;
+              tool_calls =
+                [ call507 "valid1234"; call507 "a-very-long-tool-call-id";
+                  call507 "short" ] };
+          A507.Tool_result
+            { id = "a-very-long-tool-call-id"; content = "r"; json = None;
+              is_error = false };
+          A507.Tool_result
+            { id = "valid1234"; content = "r2"; json = None;
+              is_error = true };
+          A507.User "hi" ]
+      in
+      let show ms =
+        String.concat " | "
+          (List.map
+             (function
+               | A507.Assistant { tool_calls; _ } ->
+                   "A["
+                   ^ String.concat ","
+                       (List.map
+                          (fun (c : Provider_openai.tool_call) -> c.id)
+                          tool_calls)
+                   ^ "]"
+               | A507.Tool_result { id; _ } -> "TR " ^ id
+               | A507.User t -> "U " ^ t
+               | _ -> "?")
+             ms)
+      in
+      show (A507.project_mistral_tool_ids "mistral.mistral-large" msgs)
+      = "A[valid1234,m60pty6aw,sl1s3aim7] | TR m60pty6aw | TR valid1234 | U hi"
+      && show (A507.project_mistral_tool_ids "anthropic.claude" msgs)
+         = "A[valid1234,a-very-long-tool-call-id,short] | TR a-very-long-tool-call-id | TR valid1234 | U hi"
+      && body507 (req507 ~model:"mistral.mistral-large" msgs)
+         = {|{"modelId":"mistral.mistral-large","messages":[{"role":"assistant","content":[{"text":"t"},{"toolUse":{"toolUseId":"valid1234","name":"f","input":{}}},{"toolUse":{"toolUseId":"m60pty6aw","name":"f","input":{}}},{"toolUse":{"toolUseId":"sl1s3aim7","name":"f","input":{}}}]},{"role":"user","content":[{"toolResult":{"toolUseId":"m60pty6aw","content":[{"text":"r"}],"status":"success"}},{"toolResult":{"toolUseId":"valid1234","content":[{"text":"r2"}],"status":"error"}},{"text":"hi"}]}]}|});
+   check "D507 cache supported matrix"
+     (List.map
+        (fun m ->
+          let r = req507 ~model:m [] in
+          (A507.cache_supported r, A507.cache_ttl_1h r))
+        [ "anthropic.claude-3-5-sonnet-20241022-v2:0";
+          "anthropic.claude-3-7-sonnet-20250219-v1:0";
+          "anthropic.claude-3-opus"; "anthropic.claude-instant";
+          "anthropic.claude-v2"; "anthropic.claude-sonnet-4-5";
+          "meta.llama"; "anthropic.claude-3-5-sonnet" ]
+      = [ (true, false); (true, false); (false, true); (false, true);
+          (false, true); (true, true); (false, true); (false, true) ]
+      && A507.cache_supported
+           { (req507 ~model:"meta.llama" []) with
+             A507.cache_explicit =
+               Some
+                 (A507.Cache.Explicit_targets
+                    { targets = [ "tools" ]; max_breakpoints = None }) });
+   check "D507 cache point block"
+     (let bp = A507.Cache.new_breakpoints () in
+      let show_opt = function None -> "None" | Some j -> js507 j in
+      let hint ttl = Some { A507.Cache.ttl } in
+      show_opt
+        (A507.cache_point_block
+           (req507 ~model:"anthropic.claude-3-5-sonnet-20241022-v2:0" [])
+           bp (hint (Some "1h")))
+      = {|{"cachePoint":{"type":"default"}}|}
+      && show_opt
+           (A507.cache_point_block (req507 []) bp (hint (Some "1h")))
+         = {|{"cachePoint":{"type":"default","ttl":"1h"}}|}
+      && show_opt
+           (A507.cache_point_block (req507 []) bp (hint (Some "5m")))
+         = {|{"cachePoint":{"type":"default","ttl":"5m"}}|}
+      && show_opt (A507.cache_point_block (req507 []) bp (hint None))
+         = {|{"cachePoint":{"type":"default"}}|}
+      && show_opt (A507.cache_point_block (req507 []) bp None) = "None"
+      && show_opt
+           (A507.cache_point_block (req507 ~model:"meta.llama" []) bp
+              (hint None))
+         = "None");
+   check "D507 abstract message shapes"
+     (let show m =
+        let a = A507.abstract_message m in
+        a.A507.Cache.role ^ "["
+        ^ String.concat ","
+            (List.map (fun (pt : A507.Cache.part) -> pt.kind) a.A507.Cache.content)
+        ^ "] marker=" ^ string_of_bool a.A507.Cache.marker
+      in
+      List.map show
+        [ A507.System "s"; A507.User "u";
+          A507.User_content [ Ai_core.Content_part.Text "t" ];
+          A507.Assistant
+            { text = " "; reasoning = None; signature = None;
+              redacted = None; tool_calls = [] };
+          A507.Assistant
+            { text = "t"; reasoning = Some "r"; signature = None;
+              redacted = None; tool_calls = [ call507 "x" ] };
+          A507.Assistant
+            { text = ""; reasoning = None; signature = Some "s";
+              redacted = None; tool_calls = [] };
+          A507.Tool_result
+            { id = "i"; content = "c"; json = None; is_error = false } ]
+      = [ "system[text] marker=false"; "user[text] marker=false";
+          "user[text] marker=false"; "assistant[] marker=false";
+          "assistant[reasoning,text,tool-call] marker=false";
+          "assistant[reasoning] marker=false";
+          "tool[tool-result] marker=false" ]);
+   check "D507 body cache policies"
+     (body507
+        { (req507 [ A507.User "hi" ]) with
+          A507.system = [ "sys" ]; tools = [ tool507 "f" "" ];
+          cache = Some A507.Cache.Auto }
+      = {|{"modelId":"anthropic.claude-sonnet-4-5","messages":[{"role":"user","content":[{"text":"hi"},{"cachePoint":{"type":"default"}}]}],"system":[{"text":"sys"},{"cachePoint":{"type":"default"}}],"toolConfig":{"tools":[{"toolSpec":{"name":"f","inputSchema":{"json":{"type":"object"}}}},{"cachePoint":{"type":"default"}}]}}|}
+      && body507
+           { (req507 [ A507.User "hi" ]) with
+             A507.system = [ "sys" ]; cache = Some A507.Cache.None_policy }
+         = {|{"modelId":"anthropic.claude-sonnet-4-5","messages":[{"role":"user","content":[{"text":"hi"}]}],"system":[{"text":"sys"}]}|}
+      && body507
+           { (req507 ~model:"meta.llama" [ A507.User "hi" ]) with
+             A507.system = [ "sys" ]; cache = Some A507.Cache.Auto }
+         = {|{"modelId":"meta.llama","messages":[{"role":"user","content":[{"text":"hi"}]}],"system":[{"text":"sys"}]}|});
+   check "D507 lower messages merging"
+     (let lm ms = String.concat " | " (List.map js507 (A507.lower_messages ms)) in
+      lm [ A507.User "a"; A507.User "b" ]
+      = {|{"role":"user","content":[{"text":"a"},{"text":"b"}]}|}
+      && lm
+           [ A507.User "a";
+             A507.Assistant
+               { text = "t"; reasoning = None; signature = None;
+                 redacted = None; tool_calls = [] };
+             A507.User "b" ]
+         = {|{"role":"user","content":[{"text":"a"}]} | {"role":"assistant","content":[{"text":"t"}]} | {"role":"user","content":[{"text":"b"}]}|}
+      && lm [ A507.System "s"; A507.User "a" ]
+         = {|{"role":"user","content":[{"text":"<system-update>\ns\n</system-update>"},{"text":"a"}]}|}
+      && lm [ A507.User "a"; A507.User "  "; A507.User "b" ]
+         = {|{"role":"user","content":[{"text":"a"},{"text":"b"}]}|}
+      && lm
+           [ A507.Tool_result
+               { id = "i1"; content = "res"; json = None; is_error = false } ]
+         = {|{"role":"user","content":[{"toolResult":{"toolUseId":"i1","content":[{"text":"res"}],"status":"success"}}]}|}
+      && lm
+           [ A507.Tool_result
+               { id = "i1"; content = "res";
+                 json = Some (Message.Object [ ("x", Message.Int 1) ]);
+                 is_error = true } ]
+         = {|{"role":"user","content":[{"toolResult":{"toolUseId":"i1","content":[{"json":{"x":1}}],"status":"error"}}]}|}
+      && lm
+           [ A507.Assistant
+               { text = "t"; reasoning = Some "think";
+                 signature = Some "sig"; redacted = None;
+                 tool_calls = [ call507 "c1" ] } ]
+         = {|{"role":"assistant","content":[{"reasoningContent":{"reasoningText":{"text":"think","signature":"sig"}}},{"text":"t"},{"toolUse":{"toolUseId":"c1","name":"f","input":{}}}]}|}
+      && lm
+           [ A507.Assistant
+               { text = ""; reasoning = None; signature = None;
+                 redacted = Some "aGVsbG8="; tool_calls = [] } ]
+         = {|{"role":"assistant","content":[{"reasoningContent":{"redactedContent":"aGVsbG8="}}]}|}
+      && lm
+           [ A507.Assistant
+               { text = ""; reasoning = None; signature = None;
+                 redacted = None; tool_calls = [] } ]
+         = ""
+      && lm
+           [ A507.User_content
+               [ Ai_core.Content_part.Text "t1";
+                 Ai_core.Content_part.Text "t2" ] ]
+         = {|{"role":"user","content":[{"text":"t1"},{"text":"t2"}]}|});
+   check "D507 parser text sequence"
+     (run507
+        [ {|{"contentBlockDelta":{"contentBlockIndex":0,"delta":{"text":"Hel"}}}|};
+          {|{"contentBlockDelta":{"contentBlockIndex":0,"delta":{"text":"lo"}}}|};
+          {|{"contentBlockDelta":{"contentBlockIndex":0,"delta":{"text":""}}}|};
+          {|{"contentBlockStop":{"contentBlockIndex":0}}|};
+          {|{"messageStop":{"stopReason":"end_turn"}}|};
+          {|{"metadata":{"usage":{"inputTokens":10,"outputTokens":5,"totalTokens":15}}}|} ]
+      = [ "Ok [Text_start text-0; Text_delta text-0 Hel]";
+          "Ok [Text_delta text-0 lo]"; "Ok []"; "Ok [Text_end text-0]";
+          "Ok []"; "Ok []";
+          "finish=Finish stop raw=end_turn usage=in=10. out=5. tot=15.";
+          "finish2=" ]);
+   check "D507 parser reasoning variants"
+     (run507
+        [ {|{"contentBlockDelta":{"contentBlockIndex":1,"delta":{"reasoningContent":{"text":"th"}}}}|};
+          {|{"contentBlockDelta":{"contentBlockIndex":1,"delta":{"reasoningContent":{"signature":"sig1"}}}}|};
+          {|{"contentBlockStop":{"contentBlockIndex":1}}|};
+          {|{"messageStop":{"stopReason":"max_tokens"}}|} ]
+      = [ "Ok [Reasoning_start reasoning-1; Reasoning_delta reasoning-1 th]";
+          "Ok []";
+          {|Ok [Reasoning_end reasoning-1 native=bedrock:{"signature":"sig1"}]|};
+          "Ok []"; "finish=Finish length raw=max_tokens usage=-";
+          "finish2=" ]
+      && run507
+           [ {|{"contentBlockDelta":{"contentBlockIndex":0,"delta":{"reasoningContent":{"redactedContent":"aGVs"}}}}|};
+             {|{"contentBlockDelta":{"contentBlockIndex":0,"delta":{"reasoningContent":{"redactedContent":"bG8="}}}}|};
+             {|{"contentBlockStop":{"contentBlockIndex":0}}|} ]
+         = [ "Ok [Reasoning_start reasoning-0]"; "Ok []";
+             {|Ok [Reasoning_end reasoning-0 native=bedrock:{"redactedData":"aGVsbG8="}]|};
+             "finish="; "finish2=" ]
+      && run507
+           [ {|{"contentBlockDelta":{"contentBlockIndex":0,"delta":{"reasoningContent":{"redactedContent":"!!!"}}}}|} ]
+         = [ "Error Bedrock Converse reasoningContent.redactedContent contains invalid base64 data problem=unknown";
+             "finish="; "finish2=" ]
+      && run507
+           [ {|{"contentBlockDelta":{"contentBlockIndex":0,"delta":{"reasoningContent":{}}}}|};
+             {|{"contentBlockStop":{"contentBlockIndex":0}}|} ]
+         = [ "Ok []"; "Ok []"; "finish="; "finish2=" ]);
+   check "D507 parser tool sequences"
+     (run507
+        [ {|{"contentBlockStart":{"contentBlockIndex":2,"start":{"toolUse":{"toolUseId":"t1","name":"f"}}}}|};
+          {|{"contentBlockDelta":{"contentBlockIndex":2,"delta":{"toolUse":{"input":"{\"x\":"}}}}|};
+          {|{"contentBlockDelta":{"contentBlockIndex":2,"delta":{"toolUse":{"input":"1}"}}}}|};
+          {|{"contentBlockStop":{"contentBlockIndex":2}}|};
+          {|{"messageStop":{"stopReason":"end_turn"}}|} ]
+      = [ "Ok [Tool_start t1 f]"; {|Ok [Tool_delta t1 {"x":]|};
+          "Ok [Tool_delta t1 1}]";
+          {|Ok [Tool_end t1 f; Tool_call t1 f {"x":1}]|}; "Ok []";
+          "finish=Finish tool-calls raw=end_turn usage=-"; "finish2=" ]
+      && run507
+           [ {|{"contentBlockStart":{"contentBlockIndex":0,"start":{"toolUse":{"toolUseId":"t1","name":"f"}}}}|};
+             {|{"contentBlockStop":{"contentBlockIndex":0}}|} ]
+         = [ "Ok [Tool_start t1 f]"; "Ok [Tool_end t1 f; Tool_call t1 f {}]";
+             "finish="; "finish2=" ]
+      && run507
+           [ {|{"contentBlockStart":{"contentBlockIndex":0,"start":{"toolUse":{"toolUseId":"t1","name":"f"}}}}|};
+             {|{"contentBlockDelta":{"contentBlockIndex":0,"delta":{"toolUse":{"input":"{oops"}}}}|};
+             {|{"contentBlockStop":{"contentBlockIndex":0}}|} ]
+         = [ "Ok [Tool_start t1 f]"; "Ok [Tool_delta t1 {oops]";
+             "Ok [Tool_end t1 f; Tool_error t1 f raw={oops]"; "finish=";
+             "finish2=" ]
+      && run507
+           [ {|{"contentBlockDelta":{"contentBlockIndex":9,"delta":{"toolUse":{"input":"{}"}}}}|};
+             {|{"contentBlockStop":{"contentBlockIndex":9}}|} ]
+         = [ "Ok []"; "Ok []"; "finish="; "finish2=" ]
+      && run507
+           [ {|{"contentBlockStart":{"contentBlockIndex":0,"start":{"text":{}}}}|};
+             {|{"contentBlockStart":{}}|} ]
+         = [ "Ok []"; "Ok []"; "finish="; "finish2=" ]);
+   check "D507 parser exception and unknown"
+     (run507
+        [ {|{"exception":{"type":"ThrottlingException","details":{"message":"slow down","originalStatusCode":429}}}|} ]
+      = [ "Error slow down problem=rate-limit"; "finish="; "finish2=" ]
+      && run507
+           [ {|{"exception":{"type":"X","details":{"originalMessage":"orig"}}}|} ]
+         = [ "Error orig problem=unknown"; "finish="; "finish2=" ]
+      && run507 [ {|{"exception":{}}|} ]
+         = [ "Error Bedrock Converse stream error problem=unknown";
+             "finish="; "finish2=" ]
+      && run507 [ {|{"messageStop":{"stopReason":"malformed_tool_use"}}|} ]
+         = [ "Error Bedrock Converse stopped with malformed_tool_use problem=unknown";
+             "finish="; "finish2=" ]
+      && run507
+           [ {|{"messageStart":{"role":"assistant"}}|}; {|{}|};
+             {|{"metadata":{}}|}; {|{"messageStop":{}}|} ]
+         = [ "Ok []"; "Ok []"; "Ok []"; "Ok []";
+             "finish=Finish unknown raw= usage=-"; "finish2=" ]
+      && run507
+           [ {|{"contentBlockDelta":{"contentBlockIndex":0,"delta":{"text":"hi"}}}|} ]
+         = [ "Ok [Text_start text-0; Text_delta text-0 hi]"; "finish=";
+             "finish2=" ]);
+   check "D507 parser include raw"
+     (run507 ~include_raw:true
+        [ {|{"contentBlockDelta":{"contentBlockIndex":0,"delta":{"text":"hi"}}}|};
+          {|{"messageStop":{"stopReason":"tool_use"}}|} ]
+      = [ {|Ok [Raw {"contentBlockDelta":{"contentBlockIndex":0,"delta":{"text":"hi"}}}; Text_start text-0; Text_delta text-0 hi]|};
+          {|Ok [Raw {"messageStop":{"stopReason":"tool_use"}}]|};
+          "finish=Finish tool-calls raw=tool_use usage=-"; "finish2=" ]);
+   check "D507 parse event stream"
+     (let frame et payload =
+        A507.encode_frame
+          ~headers:[ (":message-type", "event"); (":event-type", et) ]
+          payload
+      in
+      let show_stream bytes =
+        match A507.parse_event_stream bytes with
+        | Ok evs -> "Ok " ^ String.concat "; " (List.map show507 evs)
+        | Error e ->
+            "Error " ^ e.Provider_openai.message ^ " "
+            ^ e.Provider_openai.problem
+      in
+      show_stream
+        (frame "contentBlockDelta"
+           {|{"contentBlockIndex":0,"delta":{"text":"hi"}}|}
+         ^ frame "contentBlockStop" {|{"contentBlockIndex":0}|}
+         ^ frame "messageStop" {|{"stopReason":"end_turn"}|})
+      = "Ok Text_start text-0; Text_delta text-0 hi; Text_end text-0; Finish stop raw=end_turn usage=-"
+      && show_stream "" = "Ok "
+      && show_stream
+           (A507.encode_frame
+              ~headers:
+                [ (":message-type", "exception");
+                  (":event-type", "ThrottlingException") ]
+              {|{"message":"slow","originalStatusCode":429}|})
+         = "Ok "
+      && show_stream
+           (A507.encode_frame
+              ~headers:
+                [ (":message-type", "exception");
+                  (":exception-type", "ThrottlingException") ]
+              {|{"message":"slow","originalStatusCode":429}|})
+         = "Error slow rate-limit"
+      && show_stream
+           (A507.encode_frame
+              ~headers:
+                [ (":message-type", "error"); (":error-code", "E1");
+                  (":error-message", "boom") ]
+              "payload")
+         = "Error E1: boom invalid-output"
+      && show_stream (frame "contentBlockDelta" "notjson")
+         = "Error Failed to parse Bedrock Converse event-stream payload invalid-output"
+      && show_stream "garbage"
+         = "Error Incomplete Bedrock Converse event-stream frame: 7 buffered bytes remain at end of stream incomplete-stream");
+   check "D507 sigv4 headers"
+     (let creds : A507.credentials =
+        { region = "us-east-1"; access_key_id = "AKID";
+          secret_access_key = "secret"; session_token = Some "tok" }
+      in
+      A507.sigv4_headers
+        ~url:
+          "https://bedrock-runtime.us-east-1.amazonaws.com/model/x/converse-stream"
+        ~body:"{}" ~credentials:creds ~datetime:"20261227T010000Z" ()
+      = [ ( "authorization",
+            "AWS4-HMAC-SHA256 Credential=AKID/20261227/us-east-1/bedrock/aws4_request, SignedHeaders=content-type;host;x-amz-date;x-amz-security-token, Signature=1ac8e108743d1a371d2abb4188125706ed75383d53e7e62ab87ba79d0f4e9af1" );
+          ("content-type", "application/json");
+          ("host", "bedrock-runtime.us-east-1.amazonaws.com");
+          ("x-amz-date", "20261227T010000Z");
+          ("x-amz-security-token", "tok") ]))
+;
   print_endline "test_serve_slice_a ok"
