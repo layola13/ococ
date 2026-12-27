@@ -289,6 +289,18 @@ let () =
   check "vercel-ai-gateway responses package"
     (RR.route_of_package "@opencode/ai/providers/vercel-ai-gateway/responses"
      = Some RR.Openai_responses);
+  (* providers/digitalocean.ts / minimax.ts / moonshot.ts /
+     openrouter.ts: the /responses shape is OpenResponses. *)
+  List.iter
+    (fun package ->
+      check ("responses package " ^ package)
+        (RR.route_of_package package = Some RR.Openai_responses))
+    [
+      "@opencode/ai/providers/digitalocean/responses";
+      "@opencode/ai/providers/minimax/responses";
+      "@opencode/ai/providers/moonshot/responses";
+      "@opencode/ai/providers/openrouter/responses";
+    ];
   (* Declared provider bases (zai.ts / zai-coding-plan.ts /
      vercel-ai-gateway.ts) apply when settings carry no baseURL. *)
   check "zai default base"
@@ -569,6 +581,22 @@ let () =
             ~package:"@opencode/ai/providers/cloudflare-ai-gateway"
             ~settings:(obj [ ("apiKey", str "cf-key") ])
             [ make_model ~provider_id:"cfg-missing" ~id:"llama-x" () ];
+          make_snapshot ~id:"do-resp"
+            ~package:"@opencode/ai/providers/digitalocean/responses"
+            ~settings:(obj [ ("apiKey", str "do-key") ])
+            [ make_model ~provider_id:"do-resp" ~id:"llama-x" () ];
+          make_snapshot ~id:"minimax-resp"
+            ~package:"@opencode/ai/providers/minimax/responses"
+            ~settings:(obj [ ("apiKey", str "minimax-key") ])
+            [ make_model ~provider_id:"minimax-resp" ~id:"minimax-x" () ];
+          make_snapshot ~id:"moonshot-resp"
+            ~package:"@opencode/ai/providers/moonshot/responses"
+            ~settings:(obj [ ("apiKey", str "moonshot-key") ])
+            [ make_model ~provider_id:"moonshot-resp" ~id:"kimi-x" () ];
+          make_snapshot ~id:"openrouter-resp"
+            ~package:"@opencode/ai/providers/openrouter/responses"
+            ~settings:(obj [ ("apiKey", str "openrouter-key") ])
+            [ make_model ~provider_id:"openrouter-resp" ~id:"gpt-x" () ];
         ]
       in
       let env = [ ("HOME", "/nonexistent-par70-home") ] in
@@ -616,6 +644,26 @@ let () =
       check "vertex express url"
         (express.url
          = "https://aiplatform.eu.rep.googleapis.com/v1beta1/locations/eu/interactions?alt=sse");
+      (* /responses shapes resolve onto each provider's declared
+         base (providers/*.ts) when settings carry no baseURL. *)
+      List.iter
+        (fun (provider_id, id, url) ->
+          let resolved = resolve_ok "responses resolve" provider_id id in
+          check ("responses url " ^ provider_id) (resolved.url = url))
+        [
+          ( "do-resp",
+            "llama-x",
+            "https://inference.do-ai.run/v1/responses" );
+          ( "minimax-resp",
+            "minimax-x",
+            "https://api.minimax.io/v1/responses" );
+          ( "moonshot-resp",
+            "kimi-x",
+            "https://api.moonshot.ai/v1/responses" );
+          ( "openrouter-resp",
+            "gpt-x",
+            "https://openrouter.ai/api/v1/responses" );
+        ];
       (* Cloudflare resolve shapes. *)
       let workers =
         resolve_ok "workers resolve" "cloudflare-workers-ai" "llama-x"

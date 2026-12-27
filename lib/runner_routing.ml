@@ -98,6 +98,14 @@ let route_of_package package =
          OpenResponses. *)
       "@opencode/ai/providers/zai-coding-plan/responses";
       "@opencode/ai/providers/vercel-ai-gateway/responses";
+      (* providers/digitalocean.ts, providers/minimax.ts,
+         providers/moonshot.ts and providers/openrouter.ts: the
+         /responses shape is OpenResponses (bare packages default
+         to Chat/Messages, routed in runner_provider). *)
+      "@opencode/ai/providers/digitalocean/responses";
+      "@opencode/ai/providers/minimax/responses";
+      "@opencode/ai/providers/moonshot/responses";
+      "@opencode/ai/providers/openrouter/responses";
       "aisdk:@ai-sdk/openai";
       "@ai-sdk/openai";
     ]
@@ -803,6 +811,22 @@ let resolve config (request : Session_runner.request) =
                                 package
                                 = "@opencode/ai/providers/vercel-ai-gateway/responses"
                               then Some "https://ai-gateway.vercel.sh/v1"
+                              else if
+                                package
+                                = "@opencode/ai/providers/digitalocean/responses"
+                              then Some "https://inference.do-ai.run/v1"
+                              else if
+                                package
+                                = "@opencode/ai/providers/minimax/responses"
+                              then Some "https://api.minimax.io/v1"
+                              else if
+                                package
+                                = "@opencode/ai/providers/moonshot/responses"
+                              then Some "https://api.moonshot.ai/v1"
+                              else if
+                                package
+                                = "@opencode/ai/providers/openrouter/responses"
+                              then Some "https://openrouter.ai/api/v1"
                               else None);
                            ]
                        in
