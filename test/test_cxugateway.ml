@@ -268,6 +268,7 @@ class H(http.server.BaseHTTPRequestHandler):
             adv_err_block={'type':'advisor_tool_result','tool_use_id':'srvtoolu_18','content':{'type':'advisor_tool_result_error','error_code':'overloaded'}}
             adv_err_probe='advisor-error-probe' in raw.decode('utf-8','ignore')
             mem_probe='memory-result-probe' in raw.decode('utf-8','ignore')
+            bash_probe='bash-result-probe' in raw.decode('utf-8','ignore')
             if req.get('stream'):
                 evs=[('message_start',{'type':'message_start','message':{'id':'msg_a','model':'ant-model','usage':{'input_tokens':30,'output_tokens':0}}}),
                  ('content_block_delta',{'type':'content_block_delta','index':0,'delta':{'type':'thinking_delta','thinking':'ant think'}}),
@@ -293,6 +294,10 @@ class H(http.server.BaseHTTPRequestHandler):
                     evs[4]=('content_block_start',{'type':'content_block_start','index':2,'content_block':{'type':'tool_use','id':'toolu_mem1','name':'memory','input':{}}})
                     evs[5]=('content_block_delta',{'type':'content_block_delta','index':2,'delta':{'type':'input_json_delta','partial_json':'{"command":"view","path":"/memor'}})
                     evs.insert(6,('content_block_delta',{'type':'content_block_delta','index':2,'delta':{'type':'input_json_delta','partial_json':'ies"}'}}))
+                if bash_probe:
+                    evs[4]=('content_block_start',{'type':'content_block_start','index':2,'content_block':{'type':'tool_use','id':'toolu_bash1','name':'bash','input':{}}})
+                    evs[5]=('content_block_delta',{'type':'content_block_delta','index':2,'delta':{'type':'input_json_delta','partial_json':'{"command":"ls '}})
+                    evs.insert(6,('content_block_delta',{'type':'content_block_delta','index':2,'delta':{'type':'input_json_delta','partial_json':'-la"}'}}))
                 if st_probe:
                     evs[5:5]=[('content_block_start',{'type':'content_block_start','index':3,'content_block':{'type':'server_tool_use','id':'srvtoolu_1','name':'web_search','input':{}}}),('content_block_delta',{'type':'content_block_delta','index':3,'delta':{'type':'input_json_delta','partial_json':'{"query":"ocaml docs","options":{"limit":3,'}}),('content_block_delta',{'type':'content_block_delta','index':3,'delta':{'type':'input_json_delta','partial_json':'"safe":true}}'}}),('content_block_stop',{'type':'content_block_stop','index':3})]
                 body=(''.join('event: '+k+'\ndata: '+json.dumps(e)+'\n\n' for k,e in evs)).encode()
@@ -312,6 +317,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 if adv_probe: content.insert(2,adv_block)
                 if adv_err_probe: content.insert(2,adv_err_block)
                 if mem_probe: content[2]={'type':'tool_use','id':'toolu_mem1','name':'memory','input':{'command':'view','path':'/memories'}}
+                if bash_probe: content[2]={'type':'tool_use','id':'toolu_bash1','name':'bash','input':{'command':'ls -la'}}
                 body=json.dumps({'id':'msg_a','type':'message','role':'assistant','model':'ant-model','content':content,'stop_reason':'tool_use','usage':{'input_tokens':30,'output_tokens':8,'cache_read_input_tokens':5,'cache_creation_input_tokens':1}}).encode()
                 self.reply(200,body)
         elif self.path.startswith('/xpgem'):
@@ -382,13 +388,14 @@ class H(http.server.BaseHTTPRequestHandler):
             req=json.loads(raw or b'{}')
             open(%S,'w').write(json.dumps({'path':self.path,'req':req}))
             mem_probe='memory-result-probe' in raw.decode('utf-8','ignore')
+            bash_probe='bash-result-probe' in raw.decode('utf-8','ignore')
             if req.get('stream'):
                 chunks=[
                  {'model':'chat-model','choices':[{'index':0,'delta':{'reasoning_content':'think '},'finish_reason':None}]},
                  {'model':'chat-model','choices':[{'index':0,'delta':{'reasoning':'more','content':'Hel'},'finish_reason':None}]},
                  {'model':'chat-model','choices':[{'index':0,'delta':{'content':'lo'},'finish_reason':None}]},
-                 {'model':'chat-model','choices':[{'index':0,'delta':{'tool_calls':[{'index':0,'id':'call_9','type':'function','function':{'name':('memory' if mem_probe else 'read'),'arguments':('{"command":"create","path":"/memories/notes.txt","file_' if mem_probe else '{"path":')}}]},'finish_reason':None}]},
-                 {'model':'chat-model','choices':[{'index':0,'delta':{'tool_calls':[{'index':0,'function':{'arguments':('text":"remember this"}' if mem_probe else '"y.txt"}')}}]},'finish_reason':'tool_calls'}]},
+                 {'model':'chat-model','choices':[{'index':0,'delta':{'tool_calls':[{'index':0,'id':'call_9','type':'function','function':{'name':('bash' if bash_probe else ('memory' if mem_probe else 'read')),'arguments':('{"command":"pw' if bash_probe else ('{"command":"create","path":"/memories/notes.txt","file_' if mem_probe else '{"path":'))}}]},'finish_reason':None}]},
+                 {'model':'chat-model','choices':[{'index':0,'delta':{'tool_calls':[{'index':0,'function':{'arguments':('d"}' if bash_probe else ('text":"remember this"}' if mem_probe else '"y.txt"}'))}}]},'finish_reason':'tool_calls'}]},
                  {'model':'chat-model','choices':[],'usage':{'prompt_tokens':50,'completion_tokens':7,'prompt_tokens_details':{'cached_tokens':11,'cache_write_tokens':3}}}]
                 body=(''.join('data: '+json.dumps(c)+'\n\n' for c in chunks)+'data: [DONE]\n\n').encode()
                 self.send_response(200)
@@ -398,7 +405,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 for i in range(0,len(body),7):
                     self.wfile.write(body[i:i+7]); self.wfile.flush()
             else:
-                body=json.dumps({'id':'chat1','model':'chat-model','choices':[{'index':0,'message':{'role':'assistant','reasoning_content':'thinking hard','content':'hello text','tool_calls':[{'id':'call_1','type':'function','function':{'name':('memory' if mem_probe else 'read'),'arguments':('{"command":"create","path":"/memories/notes.txt","file_text":"remember this"}' if mem_probe else '{"path": "x.txt"}')}}]},'finish_reason':'tool_calls'}],'usage':{'prompt_tokens':100,'completion_tokens':20,'prompt_tokens_details':{'cached_tokens':30,'cache_write_tokens':5}}}).encode()
+                body=json.dumps({'id':'chat1','model':'chat-model','choices':[{'index':0,'message':{'role':'assistant','reasoning_content':'thinking hard','content':'hello text','tool_calls':[{'id':'call_1','type':'function','function':{'name':('bash' if bash_probe else ('memory' if mem_probe else 'read')),'arguments':('{"command":"pwd"}' if bash_probe else ('{"command":"create","path":"/memories/notes.txt","file_text":"remember this"}' if mem_probe else '{"path": "x.txt"}'))}}]},'finish_reason':'tool_calls'}],'usage':{'prompt_tokens':100,'completion_tokens':20,'prompt_tokens_details':{'cached_tokens':30,'cache_write_tokens':5}}}).encode()
                 self.reply(200,body)
         elif self.path.startswith('/a2cerr'):
             self.reply(400,b'{"error":{"message":"chat boom","code":"bad_chat"}}')
@@ -4808,6 +4815,233 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
        && contains reply "input_json_delta"
        && contains reply {|\"command\":\"create\"|}
        && contains reply "/memories/notes.txt");
+
+
+    (* Anthropic bash tool (type bash_20250124, name
+       bash): client-side, schema-less, no beta header --
+       an ordinary tool_use named bash carrying {command}
+       (or {restart:true} to restart the persistent
+       session) and an ordinary tool_result back. Those
+       blocks ride the generic tool paths; the definition
+       is what must survive: Chat/Responses/Gemini get the
+       equivalent function declaration (command + restart,
+       not empty parameters), the Anthropic emit restores
+       bash_20250124 verbatim (cache_control included), a
+       function declaration matching the synthesised schema
+       is recognised on re-entry, and a custom tool merely
+       named bash is never rewritten *)
+    let bash_schema =
+      {|{"type":"object","properties":{"command":{"type":"string","description":"The bash command to run; required unless restart is true"},"restart":{"type":"boolean","description":"Set to true to restart the bash session"}}}|}
+    in
+    let anthropic_bash =
+      {|{"model":"m1","max_tokens":64,"tools":[{"type":"bash_20250124","name":"bash","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":"list files"},{"role":"assistant","content":[{"type":"tool_use","id":"toolu_bash0","name":"bash","input":{"command":"ls -la"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_bash0","content":"file-a.txt file-b.txt"}]},{"role":"user","content":"continue"}]}|}
+    in
+    let reply = post_path "a2c1" "/v1/messages" anthropic_bash in
+    check "xp bash tool -> chat function declaration"
+      (contains (a2c_capture ()) {|"name": "bash"|}
+       && contains (a2c_capture ()) "persistent bash session"
+       && contains (a2c_capture ()) {|"command"|}
+       && contains (a2c_capture ()) {|"restart"|}
+       && contains (a2c_capture ()) {|"type": "boolean"|}
+       && not (contains (a2c_capture ()) "bash_20250124")
+       && contains (a2c_capture ()) {|\"command\":\"ls -la\"|}
+       && contains (a2c_capture ()) "file-a.txt file-b.txt"
+       && contains reply "hello text");
+    let reply =
+      post_path "xpchatresp" "/v1/messages" anthropic_bash
+    in
+    check "xp bash tool -> responses function declaration"
+      (contains (xp_capture ()) {|"name": "bash"|}
+       && contains (xp_capture ()) "persistent bash session"
+       && contains (xp_capture ()) {|"restart"|}
+       && not (contains (xp_capture ()) "bash_20250124")
+       && contains (xp_capture ()) {|"type": "function_call"|}
+       && contains (xp_capture ()) {|\"command\":\"ls -la\"|}
+       && contains (xp_capture ()) "file-a.txt file-b.txt"
+       && contains reply "resp hello");
+    let reply = post_path "xpgem1" "/v1/messages" anthropic_bash in
+    check "xp bash tool -> gemini function declaration"
+      (contains (xp_capture ()) {|"functionDeclarations"|}
+       && contains (xp_capture ()) {|"name": "bash"|}
+       && contains (xp_capture ()) "persistent bash session"
+       && contains (xp_capture ()) {|"restart"|}
+       && not (contains (xp_capture ()) "bash_20250124")
+       && contains (xp_capture ()) {|"functionCall"|}
+       && contains (xp_capture ()) {|"command": "ls -la"|}
+       && contains (xp_capture ()) {|"functionResponse"|}
+       && contains (xp_capture ()) "file-a.txt file-b.txt"
+       && contains reply "gem hello");
+    (* function form re-entry restores the native
+       definition, history blocks untouched *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","tools":[{"type":"function","function":{"name":"bash","description":"Bash tool","parameters":|}
+        ^ bash_schema
+        ^ {|}}],"messages":[{"role":"user","content":"list files"},{"role":"assistant","content":null,"tool_calls":[{"id":"call_bash0","type":"function","function":{"name":"bash","arguments":"{\"command\":\"ls -la\"}"}}]},{"role":"tool","tool_call_id":"call_bash0","content":"file-a.txt file-b.txt"}]}|})
+    in
+    check "xp bash function -> anthropic native restore"
+      (contains (xp_capture ()) {|"type": "bash_20250124"|}
+       && contains (xp_capture ()) {|"name": "bash"|}
+       && not (contains (xp_capture ()) {|"input_schema"|})
+       && contains (xp_capture ()) {|"type": "tool_use"|}
+       && contains (xp_capture ()) {|"command": "ls -la"|}
+       && contains (xp_capture ()) "file-a.txt file-b.txt"
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpant1" "/v1/responses"
+        ({|{"model":"m1","tools":[{"type":"function","name":"bash","description":"Bash tool","parameters":|}
+        ^ bash_schema
+        ^ {|}],"input":[{"type":"message","role":"user","content":"list files"},{"type":"function_call","call_id":"call_bash0","name":"bash","arguments":"{\"restart\":true}"},{"type":"function_call_output","call_id":"call_bash0","output":"bash session restarted"}]}|})
+    in
+    check "xp bash responses fn -> anthropic native"
+      (contains (xp_capture ()) {|"type": "bash_20250124"|}
+       && not (contains (xp_capture ()) {|"input_schema"|})
+       && contains (xp_capture ()) {|"restart": true|}
+       && contains (xp_capture ()) "bash session restarted"
+       && contains reply "ant hello");
+    (* tolerated Anthropic definition on a Chat request
+       restores verbatim, cache_control included *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"bash_20250124","name":"bash","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":"list files"}]}|}
+    in
+    check "xp bash definition verbatim -> anthropic"
+      (contains (xp_capture ()) {|"type": "bash_20250124"|}
+       && contains (xp_capture ()) {|"cache_control"|}
+       && not (contains (xp_capture ()) {|"input_schema"|})
+       && contains reply "ant hello");
+    (* a custom tool merely named bash keeps its own
+       description/schema on every wire *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"function","function":{"name":"bash","description":"custom shell","parameters":{"type":"object","properties":{"script":{"type":"string"}}}}}],"messages":[{"role":"user","content":"run it"}]}|}
+    in
+    check "xp custom bash tool -> anthropic stays custom"
+      (not (contains (xp_capture ()) "bash_20250124")
+       && contains (xp_capture ()) "custom shell"
+       && contains (xp_capture ()) {|"input_schema"|}
+       && contains (xp_capture ()) {|"script"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"tools":[{"name":"bash","description":"custom shell","input_schema":{"type":"object","properties":{"script":{"type":"string"}}}}],"messages":[{"role":"user","content":"run it"}]}|}
+    in
+    check "xp custom bash tool -> chat stays custom"
+      (contains (a2c_capture ()) "custom shell"
+       && contains (a2c_capture ()) {|"script"|}
+       && not (contains (a2c_capture ()) {|"restart"|})
+       && contains reply "hello text");
+    (* near-miss schema (command only, no restart) is not
+       the synthesised declaration and stays custom *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"function","function":{"name":"bash","description":"run a command","parameters":{"type":"object","properties":{"command":{"type":"string","description":"The bash command to run; required unless restart is true"}}}}}],"messages":[{"role":"user","content":"run it"}]}|}
+    in
+    check "xp near-miss bash schema -> anthropic custom"
+      (not (contains (xp_capture ()) "bash_20250124")
+       && contains (xp_capture ()) {|"input_schema"|}
+       && contains reply "ant hello");
+    (* versioned type under a wrong name is not the bash
+       tool and gets no synthesised declaration *)
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"tools":[{"type":"bash_20250124","name":"shell"}],"messages":[{"role":"user","content":"run it"}]}|}
+    in
+    check "xp bash type wrong name -> chat not synthesised"
+      (contains (a2c_capture ()) {|"name": "shell"|}
+       && not (contains (a2c_capture ()) {|"restart"|})
+       && not (contains (a2c_capture ()) "persistent bash")
+       && contains reply "hello text");
+    (* restart call and error tool_result stay visible *)
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"tools":[{"type":"bash_20250124","name":"bash"}],"messages":[{"role":"assistant","content":[{"type":"tool_use","id":"toolu_bash0","name":"bash","input":{"restart":true}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_bash0","content":"bash session restarted"}]},{"role":"assistant","content":[{"type":"tool_use","id":"toolu_bash1","name":"bash","input":{"command":"frobnicate"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_bash1","is_error":true,"content":"bash: frobnicate: command not found"}]}]}|}
+    in
+    check "xp bash restart+error tool_result -> chat visible"
+      (contains (a2c_capture ()) {|\"restart\":true|}
+       && contains (a2c_capture ()) "bash session restarted"
+       && contains (a2c_capture ())
+            "bash: frobnicate: command not found"
+       && contains reply "hello text");
+    (* empty tools list crosses cleanly, no declaration
+       invented *)
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"tools":[],"messages":[{"role":"user","content":"hi"}]}|}
+    in
+    check "xp empty tools -> chat clean"
+      (not (contains (a2c_capture ()) "persistent bash")
+       && contains reply "hello text");
+    (* nameless / empty-name tool entries are dropped,
+       not crashed on, on both wires *)
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"tools":[{"type":"bash_20250124"},{"name":""}],"messages":[{"role":"user","content":"hi"}]}|}
+    in
+    check "xp nameless tool entries -> chat dropped"
+      (not (contains (a2c_capture ()) "persistent bash")
+       && contains reply "hello text");
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"function","function":{}},{"type":"bash_20250124"}],"messages":[{"role":"user","content":"hi"}]}|}
+    in
+    check "xp nameless tool entries -> anthropic dropped"
+      (not (contains (xp_capture ()) "bash_20250124")
+       && contains reply "ant hello");
+    (* same-protocol Anthropic passthrough is verbatim *)
+    let reply = post_messages "ant1" anthropic_bash in
+    check "xp bash tool anthropic passthrough verbatim"
+      (reply = anthropic_bash);
+    (* result path: upstream bash tool_use surfaces as a
+       bash function call / tool_use with the command
+       object intact *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":"bash-result-probe"}]}|}
+    in
+    check "xp anthropic result bash -> chat tool call"
+      (contains reply {|"name":"bash"|}
+       && contains reply {|\"command\":\"ls -la\"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpant1" "/v1/responses"
+        {|{"model":"m1","input":"bash-result-probe"}|}
+    in
+    check "xp anthropic result bash -> responses call"
+      (contains reply {|"type":"function_call"|}
+       && contains reply {|"name":"bash"|}
+       && contains reply {|\"command\":\"ls -la\"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"messages":[{"role":"user","content":"bash-result-probe"}]}|}
+    in
+    check "xp chat result bash -> anthropic tool_use"
+      (contains reply {|"type":"tool_use"|}
+       && contains reply {|"name":"bash"|}
+       && contains reply {|"command":"pwd"|}
+       && contains reply "hello text");
+    (* stream path: input_json_delta fragments assemble
+       into the bash command on both wires *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","stream":true,"messages":[{"role":"user","content":"bash-result-probe"}]}|}
+    in
+    check "xp anthropic stream bash -> chat fragments"
+      (contains reply {|"name":"bash"|}
+       && contains reply {|\"command\":\"ls |}
+       && contains reply {|-la\"}|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"stream":true,"messages":[{"role":"user","content":"bash-result-probe"}]}|}
+    in
+    check "xp chat stream bash -> anthropic fragments"
+      (contains reply {|"type":"tool_use"|}
+       && contains reply {|"name":"bash"|}
+       && contains reply "input_json_delta"
+       && contains reply {|\"command\":\"pw|}
+       && contains reply {|d\"}|});
 
     (* keys add trim/dedup/empty, list effective, remove sync *)
      let reply = cli "keys relay good add ' sk-a ' sk-a '' sk-b" in

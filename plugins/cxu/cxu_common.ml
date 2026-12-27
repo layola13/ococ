@@ -10431,22 +10431,106 @@ let rec a2c_json_equal left right =
       && List.for_all2 a2c_json_equal left_items right_items
   | _ -> left = right
 
-(* the verbatim Anthropic memory definition a tool entry
-   carries, if any: an Anthropic {type:memory_20250818,
-   name:memory, ...} entry verbatim, or the synthesised
-   function form (name memory with exactly the schema
-   above) restored to the bare Anthropic definition *)
-let a2c_memory_tool_verbatim tool name schema =
-  if name <> "memory" then None
-  else if get_string "type" tool = Some a2c_memory_tool_type
-  then Some tool
-  else if a2c_json_equal schema a2c_memory_function_schema
-  then
-    Some
-      (Json.Object
-         [ ("type", Json.String a2c_memory_tool_type);
-           ("name", Json.String "memory") ])
-  else None
+(* Anthropic bash tool (type bash_20250124, name bash):
+   the same client-tool shape as memory above --
+   schema-less definition {type:bash_20250124, name:bash}
+   (no description or input_schema, no beta header), an
+   ordinary tool_use named bash whose input is {command}
+   (command required unless restarting) or
+   {restart:true} to restart the persistent bash session
+   (working directory, environment variables and running
+   processes are cleared), and an ordinary tool_result
+   back (is_error on failure). Flattening the definition
+   to a bare function named bash with empty parameters
+   leaves a non-Anthropic model unable to emit a command
+   or a restart, so it rides the same canonical form as
+   memory: verbatim Anthropic definition kept, equivalent
+   function declaration below on Chat/Responses/Gemini,
+   exact-schema function recognised on re-entry. A custom
+   tool merely named bash is never rewritten. *)
+let a2c_bash_tool_type = "bash_20250124"
+
+let a2c_bash_function_description =
+  "Bash tool: run shell commands in a persistent bash \
+   session; working directory and environment variables \
+   persist between calls. Provide command to run, or \
+   restart=true to restart the session (working \
+   directory, environment variables and running \
+   processes are cleared)."
+
+let a2c_bash_function_schema =
+  Json.Object
+    [ ("type", Json.String "object");
+      ( "properties",
+        Json.Object
+          [ ( "command",
+              Json.Object
+                [ ("type", Json.String "string");
+                  ( "description",
+                    Json.String
+                      "The bash command to run; required \
+                       unless restart is true" ) ] );
+            ( "restart",
+              Json.Object
+                [ ("type", Json.String "boolean");
+                  ( "description",
+                    Json.String
+                      "Set to true to restart the bash \
+                       session" ) ] ) ] ) ]
+
+(* versioned Anthropic client tools whose definition is
+   schema-less: (type, name, synthesised function
+   description, synthesised function schema) *)
+let a2c_client_tools =
+  [ ( a2c_memory_tool_type,
+      "memory",
+      a2c_memory_function_description,
+      a2c_memory_function_schema );
+    ( a2c_bash_tool_type,
+      "bash",
+      a2c_bash_function_description,
+      a2c_bash_function_schema ) ]
+
+(* the synthesised function declaration for a native
+   client-tool entry {type:<versioned>, name:<name>}, if
+   the entry is one *)
+let a2c_client_tool_function tool name =
+  match get_string "type" tool with
+  | Some type_ ->
+      List.find_map
+        (fun (tool_type, tool_name, description, schema) ->
+          if tool_type = type_ && tool_name = name then
+            Some (description, schema)
+          else None)
+        a2c_client_tools
+  | None -> None
+
+(* the bare native definition for a function declaration
+   matching a synthesised client-tool schema exactly, if
+   any *)
+let a2c_client_tool_native name schema =
+  List.find_map
+    (fun (tool_type, tool_name, _, tool_schema) ->
+      if
+        tool_name = name
+        && a2c_json_equal schema tool_schema
+      then
+        Some
+          (Json.Object
+             [ ("type", Json.String tool_type);
+               ("name", Json.String tool_name) ])
+      else None)
+    a2c_client_tools
+
+(* the verbatim Anthropic client-tool definition a tool
+   entry carries, if any: a native {type:<versioned>,
+   name:<name>, ...} entry verbatim, or the synthesised
+   function form (exact schema match) restored to the
+   bare Anthropic definition *)
+let a2c_client_tool_verbatim tool name schema =
+  match a2c_client_tool_function tool name with
+  | Some _ -> Some tool
+  | None -> a2c_client_tool_native name schema
 
 (* chatToolChoice: a string passes through, a named choice
    becomes a function choice, anything else (Anthropic
@@ -10707,29 +10791,25 @@ let a2c_translate_request body model =
             List.filter_map
               (fun tool ->
                 match get_string "name" tool with
-                | Some name when name <> "" ->
-                    if
-                      name = "memory"
-                      && get_string "type" tool
-                         = Some a2c_memory_tool_type
-                    then
-                      Some
-                        ( name,
-                          a2c_memory_function_description,
-                          a2c_memory_function_schema )
-                    else
-                      let schema =
-                        match get "input_schema" tool with
-                        | Some (Json.Object _ as schema) ->
-                            schema
-                        | _ -> Json.Object []
-                      in
-                      Some
-                        ( name,
-                          Option.value
-                            (get_string "description" tool)
-                            ~default:"",
-                          schema )
+                | Some name when name <> "" -> (
+                    match
+                      a2c_client_tool_function tool name
+                    with
+                    | Some (description, schema) ->
+                        Some (name, description, schema)
+                    | None ->
+                        let schema =
+                          match get "input_schema" tool with
+                          | Some (Json.Object _ as schema) ->
+                              schema
+                          | _ -> Json.Object []
+                        in
+                        Some
+                          ( name,
+                            Option.value
+                              (get_string "description" tool)
+                              ~default:"",
+                            schema ))
                 | _ -> None)
               items
         | _ -> []
@@ -11744,8 +11824,9 @@ type xp_request = {
   xp_instructions : string option;
   xp_messages : a2c_message list;
   (* name, description, schema, verbatim Anthropic
-     memory definition when the entry is the memory
-     tool (see a2c_memory_tool_verbatim) *)
+     client-tool definition when the entry is a
+     versioned client tool (see
+     a2c_client_tool_verbatim) *)
   xp_tools : (string * string * Json.t * Json.t option) list;
   xp_tool_choice : Json.t option;
   xp_stream : bool;
@@ -11799,13 +11880,13 @@ let xp_tool_of_json tool =
             | Some (Json.Object _ as schema) -> schema
             | _ -> Json.Object [])
       in
-      let verbatim = a2c_memory_tool_verbatim tool name schema in
+      let verbatim =
+        a2c_client_tool_verbatim tool name schema
+      in
       let description, schema =
-        match verbatim with
-        | Some _ when get_string "type" tool = Some a2c_memory_tool_type ->
-            ( a2c_memory_function_description,
-              a2c_memory_function_schema )
-        | _ ->
+        match a2c_client_tool_function tool name with
+        | Some (description, schema) -> (description, schema)
+        | None ->
             ( Option.value (get_string "description" fn)
                 ~default:"",
               schema )
@@ -15776,26 +15857,20 @@ let xp_chat_tools chat =
             Option.value (get "function" tool) ~default:tool
           in
           match get_string "name" fn with
-          | Some name ->
-              if
-                name = "memory"
-                && get_string "type" tool
-                   = Some a2c_memory_tool_type
-              then
-                Some
-                  ( name,
-                    Some a2c_memory_function_description,
-                    a2c_memory_function_schema )
-              else
-                Some
-                  ( name,
-                    get_string "description" fn,
-                    Option.value (get "parameters" fn)
-                      ~default:
-                        (Json.Object
-                           [ ("type", Json.String "object");
-                             ( "properties",
-                               Json.Object [] ) ]) )
+          | Some name -> (
+              match a2c_client_tool_function tool name with
+              | Some (description, schema) ->
+                  Some (name, Some description, schema)
+              | None ->
+                  Some
+                    ( name,
+                      get_string "description" fn,
+                      Option.value (get "parameters" fn)
+                        ~default:
+                          (Json.Object
+                             [ ("type", Json.String "object");
+                               ( "properties",
+                                 Json.Object [] ) ]) ))
           | None -> None)
         tools
   | _ -> []
@@ -15881,10 +15956,8 @@ let xp_responses_to_chat record model =
           (fun tool ->
             match get_string "name" tool with
             | Some name ->
-                let memory_tool =
-                  name = "memory"
-                  && get_string "type" tool
-                     = Some a2c_memory_tool_type
+                let client_tool =
+                  a2c_client_tool_function tool name
                 in
                 Some
                   (Json.Object
@@ -15893,10 +15966,10 @@ let xp_responses_to_chat record model =
                          xp_obj
                            [ ("name", xp_str name);
                              ( "description",
-                               if memory_tool then
-                                 xp_str
-                                   a2c_memory_function_description
-                               else
+                               match client_tool with
+                               | Some (description, _) ->
+                                   xp_str description
+                               | None ->
                                  match
                                    get_string "description" tool
                                  with
@@ -15904,9 +15977,9 @@ let xp_responses_to_chat record model =
                                  | None -> None );
                              ( "parameters",
                                Some
-                                 (if memory_tool then
-                                    a2c_memory_function_schema
-                                  else
+                                 (match client_tool with
+                                  | Some (_, schema) -> schema
+                                  | None ->
                                     Option.value
                                       (get "parameters" tool)
                                       ~default:
@@ -16015,15 +16088,9 @@ let xp_chat_to_anthropic chat model =
   let tools =
     List.map
       (fun (name, description, parameters) ->
-        if
-          name = "memory"
-          && a2c_json_equal parameters
-               a2c_memory_function_schema
-        then
-          Json.Object
-            [ ("type", Json.String a2c_memory_tool_type);
-              ("name", Json.String "memory") ]
-        else
+        match a2c_client_tool_native name parameters with
+        | Some definition -> definition
+        | None ->
           xp_obj
             [ ("name", xp_str name);
               ( "description",
