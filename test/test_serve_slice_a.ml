@@ -268974,5 +268974,796 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap643\"}]}";
         "{\"model\":\"m643\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f643\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D644 Provider_gemini forty-fourth deep
+     boundary remainder (self-select): rotation
+     D641 gemini forty-third/D642 ai_core
+     forty-fourth/D643 openai forty-fourth; muse
+     booked D642 and continued D643, D643
+     delivered sent101911.
+     explore measured Provider_gemini 1117 lines
+     with forty-three prior faces still has a
+     full remainder (180/256 values differ from
+     D641 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     forty-fourth is taken. Pins flipped
+     spellings/shapes (644/1288 numerics, gen644
+     flips 215/215 gen574 pairs reverse b->a,
+     opposite D641 direction, same as D638):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D641 spellings.
+     codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M644 = struct
+   module G644 = Provider_gemini let js644 = Provider_openai.json_to_string let obj644 f644 = Message.Object f644
+   let str644 s644 = Message.String s644 let b644 = string_of_bool
+   let asset644 source644 media_type644 : Ai_core.Media.asset = { source = source644; media_type = media_type644 }
+   let url644 url media_type644 = asset644 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type644 let ref644 provider id media_type644 =
+   asset644 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type644 let b64_644 data media_type644 =
+   asset644 (Ai_core.Media.Base64 { data; media_type = media_type644 }) media_type644
+   let bytes644 data media_type644 = asset644 (Ai_core.Media.Bytes { data; media_type = media_type644 })
+   media_type644 let try644 f644 = try js644 (f644 ()) with Failure m644 -> "Failure: " ^ m644
+   let req644 ?(model644 = "gemini-3-pro") msgs644 =
+   G644.default_request ~provider:"google" ~model:model644 msgs644 let contents644 ?model644 msgs644 =
+   js644 (Message.Array (G644.lower_contents (req644 ?model644 msgs644))) let call644 id644 name644 ?signature644
+   ?(input644 = obj644 [ ("a", Message.Int 1) ]) () : G644.tool_call =
+   { id = id644; name = name644; input = input644; signature = signature644 }
+   let asst644 ?(text644 = "") ?text_signature644 ?reasoning644 ?reasoning_signature644 ?(tool_calls644 = []) () =
+   G644.Assistant { text = text644; text_signature = text_signature644;
+   reasoning = reasoning644; reasoning_signature = reasoning_signature644; tool_calls = tool_calls644 }
+   let mcp644 asset644 = Ai_core.Content_part.Media { asset = asset644; filename = None; native = None }
+   let tcp644 t644 = Ai_core.Content_part.Text t644 let tool644 name644 : G644.tool =
+   Provider_openai.make_tool ~name:name644 ~description:("d-" ^ name644)
+   ~input_schema:(obj644 [ ("type", str644 "object") ]) () let err644 (e644 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e644.problem e644.message
+   (match e644.status with None -> "-" | Some i644 -> string_of_int i644) (Option.value e644.code ~default:"-")
+   (Option.value e644.body ~default:"-") (Option.value e644.cause ~default:"-") let native644 = function
+   | None -> "None" | Some l644 -> String.concat "," (List.map (fun (k644, v644) -> k644 ^ "=" ^ js644 v644) l644)
+   let usage644 = function | None -> "None" | Some u644 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u644.Turn.inputTokens with
+   | None -> "-" | Some f644 -> string_of_float f644) (match u644.outputTokens with
+   | None -> "-" | Some f644 -> string_of_float f644) (match u644.nonCachedInputTokens with
+   | None -> "-" | Some f644 -> string_of_float f644) (match u644.cacheReadInputTokens with
+   | None -> "-" | Some f644 -> string_of_float f644) (match u644.reasoningTokens with
+   | None -> "-" | Some f644 -> string_of_float f644) (match u644.totalTokens with
+   | None -> "-" | Some f644 -> string_of_float f644) (match u644.cost_usd with
+   | None -> "-" | Some f644 -> string_of_float f644) (Option.value u644.cost_source ~default:"-")
+   let norm_id644 id644 = if String.length id644 > 5 && String.sub id644 0 5 = "tool_" then "tool_GEN" else id644
+   let ev644 = function | Turn.Text_start t644 -> "Text_start " ^ t644.id | Turn.Text_delta t644 ->
+   "Text_delta " ^ t644.id ^ " " ^ t644.text ^ " native=" ^ native644 t644.native
+   | Turn.Text_end t644 -> "Text_end " ^ t644.id ^ " native=" ^ native644 t644.native
+   | Turn.Reasoning_start t644 -> "Reasoning_start " ^ t644.id | Turn.Reasoning_delta t644 ->
+   "Reasoning_delta " ^ t644.id ^ " " ^ t644.text ^ " native=" ^ native644 t644.native | Turn.Reasoning_end t644 ->
+   "Reasoning_end " ^ t644.id ^ " native=" ^ native644 t644.native | Turn.Tool_call t644 ->
+   "Tool_call " ^ norm_id644 t644.id ^ " " ^ t644.name ^ " " ^ js644 t644.input
+   ^ " native=" ^ native644 t644.native | Turn.Finish t644 ->
+   "Finish " ^ Turn.finish_reason_to_string t644.finish.reason
+   ^ " raw=" ^ Option.value t644.finish.raw ~default:"-" ^ " usage=" ^ usage644 t644.usage
+   ^ " native=" ^ native644 t644.native | Turn.Raw r644 -> "Raw " ^ js644 r644 | _ -> "Other" let evs644 = function
+   | Error e644 -> "Error " ^ err644 e644 | Ok es644 -> Printf.sprintf "Ok[%d] %s" (List.length es644)
+   (String.concat " | " (List.map ev644 es644))
+   let step1_644 payload644 = evs644 (G644.step (G644.create_parser ()) payload644) let seq644 payloads644 =
+   let parser644 = G644.create_parser () in
+   let steps644 = List.map (fun p644 -> evs644 (G644.step parser644 p644)) payloads644 in
+   String.concat " ;; " steps644 ^ " ;; finish: " ^ evs644 (Ok (G644.finish_events parser644))
+   let seqnr644 items644 = let parser644 = G644.create_parser () in let steps644 = List.map (fun item644 ->
+   match item644 with | `S s644 -> evs644 (G644.step parser644 s644)
+   | `N -> "next:" ^ evs644 (Ok (G644.next_request parser644))) items644 in String.concat " ;; " steps644
+   ^ " ;; finish: " ^ evs644 (Ok (G644.finish_events parser644)) let cand644 parts644 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts644 let gen644 r644 =
+   js644 (Option.value (G644.generation_config r644) ~default:Message.Null)
+   let body644 r644 = js644 (G644.body r644) let contains644 needle644 hay644 =
+   let n644 = String.length needle644 and h644 = String.length hay644 in let rec go644 i644 = i644 + n644 <= h644
+   && (String.sub hay644 i644 n644 = needle644 || go644 (i644 + 1)) in go644 0 let collected644 = ref []
+   let p644 _label644 value644 = let buf644 = Buffer.create (String.length value644) in String.iter (function
+   | '\n' -> Buffer.add_string buf644 "\\n" | '\t' -> Buffer.add_string buf644 "\\t"
+   | '\r' -> Buffer.add_string buf644 "\\r" | c644 -> Buffer.add_char buf644 c644) value644;
+   collected644 := Buffer.contents buf644 :: !collected644
+   let () =
+   (* A path consts (8) *)
+   p644 "path slash" (G644.path "m644:x"); p644 "path paren" (G644.path "m644{y}");
+   p644 "path star" (G644.path "m644@x"); p644 "path dquote" (G644.path "m644~q");
+   p644 "path models nested" (G644.path "models/m644/");
+   p644 "consts base sentinel min" (G644.default_base_url ^ "@" ^ string_of_int (G644.min_thinking_budget - 644)
+   ^ "@" ^ G644.skip_thought_signature_validator);
+   p644 "native keys order" (String.concat "|" G644.native_keys);
+   p644 "lower starts edges" (G644.lower "644GeMiNi" ^ " " ^ b644 (G644.starts_with "gemini" "gemini-644")
+   ^ " " ^ b644 (G644.starts_with "g" "") ^ " " ^ b644 (G644.starts_with "g" "g644"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p644 ("routes " ^ m) (b644 (G644.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-644x"; "gemini-2.5-pro644x"; "gemini-2.5_flash-644"; "gemini-2.5@644";
+   "gemini-2.5#644"; "gemini-2.5$644"; "gemini-2.5*644"; "gemini-2.5!644";
+   "gemini-2.5.6440"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash644"; "gemini-644-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r644" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p644 ("omits " ^ m) (b644 (G644.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-644-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-644-flash"; "gemma-5"; "gemini-1288-pro"; " gemini-644";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash644"; "gemini-live-3-flash-644" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p644 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G644.fit_thinking_budget b m)))
+   [ (1288, Some 563); (644, Some 1145); (644, Some 573); (644, Some 563);
+   (16384, None); (16383, None); (-644, Some 1288); (4, Some 644);
+   (644, Some (-644)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p644 "escape quotes" (G644.escape_system_update_text "'644'&");
+   p644 "escape double amp" (G644.escape_system_update_text "&lt;644&gt;");
+   p644 "wrap space only" (String.escaped (G644.wrap_system_update "\t"));
+   p644 "wrap crlf" (String.escaped (G644.wrap_system_update "a644\tb644\t"));
+   p644 "text part sig empty" (js644 (G644.text_part ~signature:"\n" "v644"));
+   p644 "text part empty sig" (js644 (G644.text_part ~signature:"" "x644"));
+   p644 "lower tool schema string" (js644 (G644.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj644 [ ("n644", Message.Int 644) ]) ())));
+   p644 "lower tool schema null" (js644 (G644.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p644 "lower tool schema float" (js644 (G644.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-6.44)) ())));
+   p644 "tool config required" (js644 (G644.lower_tool_config (G644.Function "")));
+   p644 "tool config none" (js644 (G644.lower_tool_config G644.None_choice));
+   p644 "tool config function spaces" (js644 (G644.lower_tool_config G644.Required));
+   p644 "escape unicode lt" (G644.escape_system_update_text "644>\240\159\152\128");
+   p644 "wrap nested tags" (G644.wrap_system_update "</system-update>644<system-update>");
+   p644 "lower tool desc empty" (js644 (G644.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d644" ~input_schema:(obj644 [ ("type", str644 "644") ]) ())));
+   p644 "lower content part text" (js644 (G644.lower_content_part (tcp644 "x644")));
+   (* F media part (16) *)
+   p644 "media video Gs mixed" (try644 (fun () -> G644.media_part (url644 "gs://b644/v644.mov" "video/quicktime")));
+   p644 "media image https url" (try644 (fun () -> G644.media_part (url644 "https://h644/i644.png#644" "image/png")));
+   p644 "media pdf http url" (try644 (fun () -> G644.media_part (url644 "http://h644/a644.flac" "audio/flac")));
+   p644 "media data uri video" (try644 (fun () -> G644.media_part (url644 "data:video/mp4;base64,AA644" "video/mp4")));
+   p644 "media ref google video" (try644 (fun () -> G644.media_part (ref644 "google" "files/644" "video/mp4")));
+   p644 "media bytes wav" (try644 (fun () -> G644.media_part (bytes644 "GIF644" "image/gif")));
+   p644 "media b64 pdf" (try644 (fun () -> G644.media_part (b64_644 "BB644" "application/pdf")));
+   p644 "media url audio mp3" (try644 (fun () -> G644.media_part (url644 "gs://b644/a644.ogg" "audio/ogg")));
+   p644 "media type svg" (try644 (fun () -> G644.media_part (b64_644 "AA644" "image/svg+xml")));
+   p644 "media type empty" (try644 (fun () -> G644.media_part (b64_644 "" "image/png")));
+   p644 "media type slash only" (try644 (fun () -> G644.media_part (b64_644 "AA644" "image/")));
+   p644 "media bytes empty video" (try644 (fun () -> G644.media_part (bytes644 "x644" "audio/wav")));
+   p644 "media ref other provider" (try644 (fun () -> G644.media_part (ref644 "openai" "file-644" "image/png")));
+   p644 "media gs pdf url" (try644 (fun () -> G644.media_part (url644 "gs://b644/d644.txt" "text/plain")));
+   p644 "media b64 webp" (try644 (fun () -> G644.media_part (b64_644 "AA644" "image/webp")));
+   p644 "media video gs query" (try644 (fun () -> G644.media_part (url644 "gs://b644/v644.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p644 "contents system only" (contents644 [ G644.System "s644"; G644.User "u644"; G644.System "t644" ]);
+   p644 "contents user assistant" (contents644 [ G644.User "u644"; asst644 ~text644:"a644" () ]);
+   p644 "contents reasoning sig" (contents644 [ asst644 ~reasoning644:"r644" ~reasoning_signature644:"rs644" () ]);
+   p644 "contents text sig reasoning sig" (contents644 [ asst644 ~text644:"t644" ~text_signature644:"ts644" () ]);
+   p644 "contents user content media only" (contents644
+   [ G644.User_content [ tcp644 "x644"; mcp644 (b64_644 "AA644" "image/png") ] ]);
+   p644 "contents assistant content text only" ((try contents644 [ G644.Assistant_content [ tcp644 "a644"; mcp644 (b64_644 "AA644" "image/png") ] ] with Failure m644 -> "Failure: " ^ m644));
+   p644 "contents result then assistant" (contents644
+   [ G644.User "u644"; G644.Tool_result { id = "c644"; name = "f"; content = "r644" } ]);
+   p644 "contents system user system user" (contents644
+   [ asst644 ~text644:"a644" (); G644.System "s644"; G644.User "u644" ]);
+   p644 "contents reasoning sig only empty" (contents644 [ asst644 ~text644:"" ~reasoning644:"" () ]);
+   p644 "contents empty assistant" (contents644 [ asst644 () ]);
+   p644 "contents user spaces" (contents644 [ G644.User "   " ]);
+   p644 "contents system tab merge" (contents644 [ G644.System "\t644\r" ]);
+   p644 "contents two results diff" (contents644
+   [ G644.Tool_result { id = "c1"; name = "f"; content = "r644" };
+   G644.Tool_result { id = "c2"; name = "g644"; content = "s644" } ]);
+   p644 "contents user content empty" (contents644 [ G644.User_content [ tcp644 "" ] ]);
+   p644 "contents assistant content empty" (contents644 [ G644.Assistant_content [ tcp644 "" ] ]);
+   p644 "contents live3 call keep" (contents644 ~model644:"gemini-3-flash"
+   [ asst644 ~tool_calls644:[ call644 "id644" "f" () ] () ]);
+   p644 "contents gemini2 call omit" (contents644 ~model644:"gemini-2.5-flash"
+   [ asst644 ~tool_calls644:[ call644 "id644" "f" () ] () ]);
+   p644 "contents user emoji" (contents644 [ G644.User "\240\159\152\128644 <x>" ]);
+   p644 "contents system tags" (contents644 [ G644.System " 644 " ]);
+   p644 "contents assistant text spaces" (contents644 [ asst644 ~text644:"\t644\n" () ]);
+   (* H calls results tool content (24) *)
+   p644 "calls four unsigned" (contents644 [ asst644 ~tool_calls644:
+   [ call644 "c1" "a" (); call644 "c2" "b" (); call644 "c3" "c" (); call644 "c4" "d" () ] () ]);
+   p644 "calls signed first only" (contents644 [ asst644 ~tool_calls644:
+   [ call644 "c1" "a" ~signature644:"s644" (); call644 "c2" "b" (); call644 "c3" "c" () ] () ]);
+   p644 "calls signed last only" (contents644 [ asst644 ~tool_calls644:
+   [ call644 "c1" "a" ~signature644:"" (); call644 "c2" "b" ~signature644:"s644" () ] () ]);
+   p644 "call input string" (contents644 [ asst644 ~tool_calls644:[ call644 "c644" "f" ~input644:(str644 "") () ] () ]);
+   p644 "call input int" (contents644 [ asst644 ~tool_calls644:[ call644 "c644" "f" ~input644:(Message.Float 6.44) () ] () ]);
+   p644 "call input bool" (contents644 [ asst644 ~tool_calls644:[ call644 "c644" "f" ~input644:(Message.Bool false) () ] () ]);
+   p644 "call input nested array" (contents644 [ asst644 ~tool_calls644:[ call644 "c644" "f"
+   ~input644:(obj644 [ ("x644", Message.Array [ Message.Int 1288 ]) ]) () ] () ]);
+   p644 "result spaces content" (contents644 [ G644.Tool_result { id = "c644"; name = "f"; content = "" } ]);
+   p644 "result json like" (contents644 [ G644.Tool_result { id = "c644"; name = "f"; content = "[644]" } ]);
+   p644 "results same id diff name" (contents644
+   [ G644.Tool_result { id = "c644"; name = "f"; content = "r644" };
+   G644.Tool_result { id = "c644"; name = "f"; content = "s644" } ]);
+   p644 "tool content media only modern" (contents644 [ G644.Tool_result_content { id = "c644"; name = "f";
+   content = [ tcp644 ""; mcp644 (b64_644 "AA644" "image/png") ] } ]);
+   p644 "tool content legacy text only" (contents644 ~model644:"gemini-2.5-pro"
+   [ G644.Tool_result_content { id = "c644"; name = "f"; content = [ mcp644 (b64_644 "AA644" "image/png"); tcp644 "a644" ] } ]);
+   p644 "pending flush by user" ((try contents644 [ G644.Tool_result_content { id = "c644"; name = "f";
+   content = [ mcp644 (url644 "gs://b644/v644.mov" "video/quicktime") ] }; G644.User "next644" ] with Failure m644 -> "Failure: " ^ m644));
+   p644 "pending flush by result" (contents644 [ G644.Tool_result_content { id = "c644"; name = "f";
+   content = [ mcp644 (b64_644 "AA644" "image/png") ] };
+   G644.Tool_result { id = "c2"; name = "g"; content = "r644" } ]);
+   p644 "result omit gemini2" (contents644 ~model644:"gemini-2-flash"
+   [ G644.Tool_result { id = "c644"; name = "f"; content = "r644" } ]);
+   p644 "result keep gemini3" (contents644 ~model644:"gemini-3-pro"
+   [ G644.Tool_result { id = "c644"; name = "f"; content = "r644" } ]);
+   p644 "call name unicode" (contents644 [ asst644 ~tool_calls644:[ call644 "c644" "f644.g" () ] () ]);
+   p644 "call id spaces" (contents644 [ asst644 ~tool_calls644:[ call644 "" "f644" () ] () ]);
+   p644 "result name empty" (contents644 [ G644.Tool_result { id = ""; name = "f644"; content = "r644" } ]);
+   p644 "tool content three texts" (contents644 [ G644.Tool_result_content { id = "c644"; name = "f";
+   content = [ tcp644 "a644"; tcp644 "b644"; tcp644 "c644" ] } ]);
+   p644 "tool content media text media" (contents644 [ G644.Tool_result_content { id = "c644"; name = "f";
+   content = [ mcp644 (b64_644 "AA644" "image/png"); tcp644 "post644"; mcp644 (b64_644 "BB644" "image/jpeg") ] } ]);
+   p644 "tool content legacy bytes text" ((try contents644 ~model644:"gemini-2.5-flash"
+   [ G644.Tool_result_content { id = "c644"; name = "f"; content =
+   [ mcp644 (bytes644 "x644" "audio/wav"); tcp644 "tail644" ] } ] with Failure m644 -> "Failure: " ^ m644));
+   p644 "tool content modern ref inline" ((try contents644 [ G644.Tool_result_content { id = "c644"; name = "f";
+   content = [ tcp644 "cap644"; mcp644 (ref644 "google" "files/644" "image/png") ] } ] with Failure m644 -> "Failure: " ^ m644));
+   p644 "calls text reasoning calls" (contents644 [ asst644 ~text644:"t644" ~reasoning644:"r644"
+   ~tool_calls644:[ call644 "c1" "a" ~signature644:"s644" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req644 [ G644.User "hi644" ] in
+   p644 "gen temp zero" (gen644 { req0 with temperature = Some 2.644 });
+   p644 "gen temp negative" (gen644 { req0 with temperature = Some 0. });
+   p644 "gen top p one" (gen644 { req0 with top_p = Some 0.644 });
+   p644 "gen top k zero" (gen644 { req0 with top_k = Some 644 });
+   p644 "gen seed negative" (gen644 { req0 with seed = Some 1288 });
+   p644 "gen max zero" (gen644 { req0 with max_tokens = Some (-644) });
+   p644 "gen penalties zero" (gen644 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p644 "gen stop empty list" (gen644 { req0 with stop = Some [] });
+   p644 "gen stop one empty" (gen644 { req0 with stop = Some [ "644" ] });
+   p644 "gen budget zero" (gen644 { req0 with options = { G644.default_options with thinking_config =
+   Some { G644.thinking_budget = Some 644; include_thoughts = Some true; thinking_level = None } } });
+   p644 "gen budget negative" (gen644 { req0 with options = { G644.default_options with thinking_config =
+   Some { G644.thinking_budget = Some 1288; include_thoughts = None; thinking_level = Some "high" } } });
+   p644 "gen include false" (gen644 { req0 with options = { G644.default_options with thinking_config =
+   Some { G644.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium644" } } });
+   p644 "gen level high" (gen644 { req0 with options = { G644.default_options with thinking_config =
+   Some { G644.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH644" } } });
+   p644 "gen level High caps" (gen644 { req0 with options = { G644.default_options with thinking_config =
+   Some { G644.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p644 "gen level empty" (gen644 { req0 with options = { G644.default_options with thinking_config =
+   Some { G644.thinking_budget = None; include_thoughts = None; thinking_level = Some "644" } } });
+   p644 "body cached spaces" (body644 { req0 with options = { G644.default_options with cached_content = Some "" } });
+   p644 "body tier flex" (body644 { req0 with options = { G644.default_options with service_tier = Some "standard644" } });
+   p644 "body tier unknown" (body644 { req0 with options = { G644.default_options with service_tier = Some "" } });
+   p644 "body labels empty key val" (body644 { req0 with options = { G644.default_options with
+   labels = [ ("k644", "v644"); ("k644", "w644") ] } });
+   p644 "body safety array" (body644 { req0 with options = { G644.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 644 ]) } });
+   p644 "body safety null" (body644 { req0 with options = { G644.default_options with
+   safety_settings = Some (str644 "644") } });
+   p644 "body safety int" (body644 { req0 with options = { G644.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p644 "body system one empty" (body644 { req0 with system = [ "s644" ] });
+   p644 "body tools two" (body644 { req0 with tools = [ tool644 "f644" ] });
+   p644 "body choice required no tools" (body644 { req0 with tool_choice = Some G644.Required });
+   p644 "body choice auto tools" (body644 { req0 with tools = [ tool644 "f644"; tool644 "g644" ]; tool_choice = Some G644.None_choice });
+   p644 "body model legacy" (body644 (req644 ~model644:"gemini-644" [ G644.User "hi644" ]));
+   p644 "gen all fields" (gen644 { req0 with max_tokens = Some 644; temperature = Some 6.44;
+   top_p = Some (-0.644); top_k = Some 1288; seed = Some (-1288); stop = Some [ ""; "x644" ] });
+   (* J error of event (16) *)
+   let eoe s = err644 (G644.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p644 "err code 400 plain" (eoe {|{"error":{"message":"ia644","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p644 "err code 401" (eoe {|{"error":{"message":"ua644","code":401,"status":"PERMISSION_DENIED"}}|});
+   p644 "err code 403 plain" (eoe {|{"error":{"message":"pd644","code":403,"status":"PERMISSION_DENIED644"}}|});
+   p644 "err code 429 plain" (eoe {|{"error":{"message":"rl644","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p644 "err code 500 plain" (eoe {|{"error":{"message":"int644","code":501}}|});
+   p644 "err code 502" (eoe {|{"error":{"message":"bg644","code":503}}|});
+   p644 "err code 503 no status" (eoe {|{"error":{"message":"de644","code":504,"status":"UNAVAILABLE"}}|});
+   p644 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc644","code":404}}|});
+   p644 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p644 "err code string numeric" (eoe {|{"error":{"message":"m644","code":"400"}}|});
+   p644 "err code float" (eoe {|{"error":{"message":"m644","code":429.9}}|});
+   p644 "err null fields" (eoe {|{"error":true}|});
+   p644 "err empty object" (eoe {|{"error":null}|});
+   p644 "err details message" (eoe {|{"error":{"message":"m644","code":400,"details":{"x":644}}}|});
+   p644 "err status lowercase" (eoe {|{"error":{"message":"m644","code":400,"status":""}}|});
+   p644 "err top level string" (eoe {|644|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G644.map_finish_reason r tc) in
+   p644 "fin stop no tools" (fin (Some "STOP") true);
+   p644 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p644 "fin safety no tools" (fin (Some "SAFETY") false);
+   p644 "fin recitation" (fin (Some "RECITATION644") false);
+   p644 "fin blocklist" (fin (Some "blocklist") true);
+   p644 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p644 "fin spii" (fin (Some "SPII644") true);
+   p644 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p644 "fin image other" (fin (Some "IMAGE_OTHER644") false);
+   p644 "fin other" (fin (Some "") false);
+   p644 "fin unspecified no tools" (fin None true);
+   p644 "terminal stop" (match G644.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p644 "terminal max tokens" (match G644.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p644 "terminal other" (match G644.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p644 "terminal none" (match G644.terminal_finish_reason (Some "644") with None -> "none" | Some s -> s);
+   p644 "filtered recitation" (b644 (G644.content_filtered (Some "RECITATION")));
+   p644 "filtered blocklist" (b644 (G644.content_filtered (Some "PROHIBITED_CONTENT")));
+   p644 "filtered spii" (b644 (G644.content_filtered (Some "STOP")));
+   p644 "filtered none" (b644 (G644.content_filtered None));
+   p644 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G644.error_finish_reasons)
+   (List.length G644.recoverable_finish_reasons) (List.length G644.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage644 (G644.map_usage (Stream.Json.parse_opt s)) in
+   p644 "usage prompt only" (mu {|{"promptTokenCount":644}|});
+   p644 "usage candidates only" (mu {|{"candidatesTokenCount":644}|});
+   p644 "usage total only" (mu {|{"totalTokenCount":644}|});
+   p644 "usage thoughts only" (mu {|{"thoughtsTokenCount":644}|});
+   p644 "usage cached only" (mu {|{"cachedContentTokenCount":644}|});
+   p644 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":1288}|});
+   p644 "usage negative prompt" (mu {|{"promptTokenCount":-1288,"candidatesTokenCount":-644}|});
+   p644 "usage float counts" (mu {|{"promptTokenCount":644.5,"candidatesTokenCount":1288.5}|});
+   p644 "usage cost string" (mu {|{"cost":"644","promptTokenCount":644}|});
+   p644 "usage empty object" (mu {|{}|});
+   p644 "usage null json" (mu {|{"trafficType":"644","promptTokenCount":1288}|});
+   p644 "usage extra fields" (mu {|{"promptTokenCount":644,"candidatesTokenCount":644,"totalTokenCount":644,"cachedContentTokenCount":1288,"thoughtsTokenCount":1288,"toolUsePromptTokenCount":644,"cost":6.44}|});
+   let cont ss = usage644 (G644.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p644 "continued empty" (cont []);
+   p644 "continued single" (cont [ {|{"candidatesTokenCount":644,"cost":1.644}|} ]);
+   p644 "continued three cost" (cont
+   [ {|{"promptTokenCount":644,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1288,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":644,"candidatesTokenCount":7}|} ]);
+   p644 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":1288,"cachedContentTokenCount":644,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":644,"candidatesTokenCount":2}|} ]);
+   p644 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":1288,"totalTokenCount":644}|}; {|{"thoughtsTokenCount":644,"totalTokenCount":1288}|} ]);
+   p644 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":644,"cost":2.644}|}; {|{"promptTokenCount":1288,"cost":0.644}|} ]);
+   p644 "sum tokens empty" (match G644.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p644 "sum tokens single neg" (match G644.sum_tokens [ Some (-644.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p644 "step text finish same" (seq644
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi644"}]}}]}|} ]);
+   p644 "step call finish same" (seq644
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c644","name":"f","args":{"x":644}}},{"text":"post644"}]}}]}|} ]);
+   p644 "step reasoning only frame" (step1_644 (cand644 {|{"text":"t644","thoughtSignature":"ts644"}|}));
+   p644 "step two calls same frame" (step1_644 (cand644
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":644}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p644 "step thought sig only part" (step1_644 (cand644 {|{"text":"t644","thought":false,"thoughtSignature":"sig644"}|}));
+   p644 "step text empty no thought" (seq644 [ cand644 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p644 "step call args string" (step1_644 (cand644 {|{"functionCall":{"id":"c644","name":"f","args":644}}|}));
+   p644 "step call args int" (step1_644 (cand644 {|{"functionCall":{"id":"c644","name":"f","args":true}}|}));
+   p644 "step call args null" (step1_644 (cand644 {|{"functionCall":{"id":"c644","name":"f","args":"x644"}}|}));
+   p644 "step call args array" (step1_644 (cand644 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p644 "step call id numeric" (step1_644 (cand644 {|{"functionCall":{"id":"c644","args":{}}}|}));
+   p644 "step call name numeric" (step1_644 (cand644 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p644 "step executable code part" (step1_644 (cand644 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK644","output":"644"}}|}));
+   p644 "step inline missing mime" (step1_644 (cand644 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p644 "step inline missing data" (step1_644 (cand644 {|{"inlineData":{"mimeType":644,"data":"AA644"}}|}));
+   p644 "step file data part" (step1_644 (cand644 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b644/v644.mov"}}|}));
+   p644 "step candidate index" (step1_644
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p644 "step finish numeric" (seq644 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p644 "step usage only frame" (seq644 [ {|{"usageMetadata":{"promptTokenCount":644}}|} ]);
+   p644 "step feedback other" (seq644 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p644 "step error code string" (step1_644 {|{"error":{"message":"m644","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p644 "step candidates empty" (seq644 [ {|{"candidates":[]}|} ]);
+   p644 "step candidates null" (seq644 [ {|{"candidates":null}|} ]);
+   p644 "step top array" (step1_644 {|{}|});
+   p644 "step top number" (step1_644 {|"x644"|});
+   p644 "step role MODEL caps" (step1_644 {|{"candidates":[{"content":{"role":"MODEL644","parts":[{"text":"hi644"}]}}]}|});
+   p644 "step text thought false" (step1_644 (cand644 {|{"text":"hi644","thought":false}|}));
+   p644 "step text thought string" (step1_644 (cand644 {|{"functionCall":{"id":"c644","name":"f","args":{}},"thoughtSignature":"cs644"},{"text":"hi644"}|}));
+   (* N seq finish next sse (16) *)
+   p644 "seq text then error" (seq644 [ cand644 {|{"text":"hi644"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p644 "seq call finish max" (seq644 [ cand644 {|{"functionCall":{"id":"c644","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p644 "seq next before any" (seqnr644 [ `S {|{"text":"hi644"}|}; `N ]);
+   p644 "seq next after finish" (seqnr644 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p644 "sse crlf" (evs644 (G644.parse_sse ("data: " ^ cand644 {|{"text":"hi644"}|} ^ "\n")));
+   p644 "sse multiline data" (evs644 (G644.parse_sse ("id: 644\ndata: " ^ cand644 {|{"text":"hi644"}|} ^ "\n\n")));
+   p644 "sse done marker" (evs644 (G644.parse_sse "data: [DONE]\n\n"));
+   p644 "sse empty body" (evs644 (G644.parse_sse ""));
+   p644 "sse include raw error" (evs644 (G644.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m644\",\"code\":500}}\n\n"));
+   p644 "seq two finishes" (seq644 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p644 "seq feedback then finish" (seq644 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p644 "seq usage twice finish" (seq644
+   [ {|{"usageMetadata":{"promptTokenCount":1288,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":644,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p644 "sse custom route valid" (evs644 (G644.parse_sse ~route:"google/generate644"
+   ("data: " ^ cand644 {|{"text":"hi644"}|} ^ "\n\n")));
+   p644 "sse custom metadata key" (evs644 (G644.parse_sse ~metadata_key:"google644"
+   ("data: " ^ cand644 {|{"text":"hi644"}|} ^ "\n\n")));
+   p644 "seq reasoning call sig" (seq644 [ cand644 {|{"functionCall":{"id":"c644","name":"f","args":{}},"thoughtSignature":"cs644"}|};
+   cand644 {|{"text":"r644","thought":true,"thoughtSignature":"rs644"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p644 "finish events empty parser" (evs644 (Ok (G644.next_request (G644.create_parser ()))))
+   end in
+   let all644 = List.rev !M644.collected644 in
+   let slice644 a644 b644 =
+     List.filteri (fun i644 _ -> i644 >= a644 && i644 < b644) all644
+   in
+   check "D644 1 path consts"
+     (slice644 0 8 =
+      [
+        "/models/m644:x:streamGenerateContent?alt=sse";
+        "/models/m644{y}:streamGenerateContent?alt=sse";
+        "/models/m644@x:streamGenerateContent?alt=sse";
+        "/models/m644~q:streamGenerateContent?alt=sse";
+        "/models/models/m644/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-132@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "644gemini true false true" ])
+   ;
+   check "D644 2 legacy suffix punct"
+     (slice644 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D644 3 legacy version caps"
+     (slice644 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D644 4 omits majors"
+     (slice644 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D644 5 omits live gemma"
+     (slice644 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D644 6 fit escape wrap"
+     (slice644 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-644";
+        "4" ])
+   ;
+   check "D644 7 escape tool schema"
+     (slice644 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'644'&amp;";
+        "&amp;lt;644&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na644\\tb644\\t\\n</system-update>" ])
+   ;
+   check "D644 8 tool config media"
+     (slice644 56 64 =
+      [
+        "{\"text\":\"v644\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x644\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n644\":644}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-6.44}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D644 9 media ref bytes"
+     (slice644 64 72 =
+      [
+        "644&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;644&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d644\",\"parametersJsonSchema\":{\"type\":\"644\"}}";
+        "{\"text\":\"x644\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b644/v644.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D644 10 media types gs"
+     (slice644 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/644\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGNjQ0\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB644\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA644\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA644\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDY0NA==\"}}" ])
+   ;
+   check "D644 11 contents system sig"
+     (slice644 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA644\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b644/v644.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns644\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u644\"},{\"text\":\"<system-update>\\nt644\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u644\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a644\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r644\",\"thought\":true,\"thoughtSignature\":\"rs644\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t644\",\"thoughtSignature\":\"ts644\"}]}]" ])
+   ;
+   check "D644 12 contents empty lists"
+     (slice644 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x644\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA644\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a644\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA644\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u644\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c644\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r644\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a644\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns644\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u644\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t644\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D644 13 contents omit emoji"
+     (slice644 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r644\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g644\",\"response\":{\"name\":\"g644\",\"content\":\"s644\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id644\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\128644 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 644 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t644\\n\"}]}]" ])
+   ;
+   check "D644 14 calls signed inputs"
+     (slice644 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s644\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s644\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c644\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c644\",\"name\":\"f\",\"args\":6.44},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c644\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c644\",\"name\":\"f\",\"args\":{\"x644\":[1288]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c644\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D644 15 call inputs results"
+     (slice644 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c644\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[644]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c644\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r644\"}}},{\"functionResponse\":{\"id\":\"c644\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s644\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c644\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA644\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a644\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA644\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c644\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b644/v644.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next644\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c644\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA644\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r644\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r644\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c644\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r644\"}}}]}]" ])
+   ;
+   check "D644 16 tool content pending"
+     (slice644 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c644\",\"name\":\"f644.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f644\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f644\",\"response\":{\"name\":\"f644\",\"content\":\"r644\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c644\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a644\\nb644\\nc644\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c644\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post644\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA644\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB644\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail644\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDY0NA==\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c644\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap644\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/644\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r644\",\"thought\":true},{\"text\":\"t644\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s644\"}]}]" ])
+   ;
+   check "D644 17 result omit keep"
+     (slice644 128 136 =
+      [
+        "{\"temperature\":2.644}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":0.644}";
+        "{\"topK\":644}";
+        "{\"seed\":1288}";
+        "{\"maxOutputTokens\":-644}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D644 18 tool content order"
+     (slice644 136 144 =
+      [
+        "{\"stopSequences\":[\"644\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":644,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1288,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium644\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH644\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"644\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi644\"}]}]}" ])
+   ;
+   check "D644 19 gen temp top seed"
+     (slice644 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi644\"}]}],\"serviceTier\":\"standard644\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi644\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi644\"}]}],\"labels\":{\"k644\":\"v644\",\"k644\":\"w644\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi644\"}]}],\"safetySettings\":[644]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi644\"}]}],\"safetySettings\":\"644\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi644\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi644\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s644\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi644\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f644\",\"description\":\"d-f644\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D644 20 gen budget level body"
+     (slice644 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi644\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi644\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f644\",\"description\":\"d-f644\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g644\",\"description\":\"d-g644\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi644\"}]}]}";
+        "{\"maxOutputTokens\":644,\"temperature\":6.44,\"topP\":-0.644,\"topK\":1288,\"seed\":-1288,\"stopSequences\":[\"\",\"x644\"]}";
+        "problem=invalid-request message=ia644 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia644\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua644 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua644\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd644 status=403 code=PERMISSION_DENIED644 body={\"error\":{\"message\":\"pd644\",\"code\":403,\"status\":\"PERMISSION_DENIED644\"}} cause=-";
+        "problem=rate-limit message=rl644 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl644\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D644 21 body tier labels safety"
+     (slice644 160 168 =
+      [
+        "problem=internal message=int644 status=501 code=- body={\"error\":{\"message\":\"int644\",\"code\":501}} cause=-";
+        "problem=internal message=bg644 status=503 code=- body={\"error\":{\"message\":\"bg644\",\"code\":503}} cause=-";
+        "problem=internal message=de644 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de644\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc644 status=404 code=- body={\"error\":{\"message\":\"cc644\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m644 status=- code=400 body={\"error\":{\"message\":\"m644\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m644 status=429 code=- body={\"error\":{\"message\":\"m644\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D644 22 body system tools choice"
+     (slice644 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m644 status=400 code=- body={\"error\":{\"message\":\"m644\",\"code\":400,\"details\":{\"x\":644}}} cause=-";
+        "problem=invalid-request message=m644 status=400 code= body={\"error\":{\"message\":\"m644\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=644 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D644 23 error codes status"
+     (slice644 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D644 24 error fields top"
+     (slice644 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "644";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D644 25 finish mapping terminal"
+     (slice644 192 200 =
+      [
+        "in=644. out=- noncached=644. cached=- reasoning=- total=644. cost=- src=-";
+        "in=- out=644. noncached=- cached=- reasoning=- total=644. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=644. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=644. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=644. reasoning=- total=- cost=- src=-";
+        "in=1288. out=- noncached=1288. cached=- reasoning=- total=1288. cost=- src=-";
+        "in=-1288. out=-644. noncached=-1288. cached=- reasoning=- total=-1932. cost=- src=-";
+        "in=644.5 out=1288.5 noncached=644.5 cached=- reasoning=- total=1933. cost=- src=-" ])
+   ;
+   check "D644 26 filtered usage single"
+     (slice644 200 208 =
+      [
+        "in=644. out=- noncached=644. cached=- reasoning=- total=644. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=1288. out=- noncached=1288. cached=- reasoning=- total=1288. cost=- src=-";
+        "in=1288. out=1932. noncached=0. cached=1288. reasoning=1288. total=644. cost=6.44 src=provider";
+        "None";
+        "in=- out=644. noncached=- cached=- reasoning=- total=644. cost=1.644 src=provider";
+        "in=644. out=18. noncached=644. cached=- reasoning=- total=662. cost=- src=-";
+        "in=1288. out=3. noncached=644. cached=644. reasoning=- total=1291. cost=- src=-" ])
+   ;
+   check "D644 27 usage combos continued"
+     (slice644 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=1932. total=- cost=- src=-";
+        "in=644. out=- noncached=644. cached=- reasoning=- total=644. cost=3.288 src=provider";
+        "none";
+        "-644.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi644 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c644 f {\"x\":644} native=None | Text_start text-0 | Text_delta text-0 post644 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t644 native=google={\"thoughtSignature\":\"ts644\"}";
+        "Ok[2] Tool_call c1 f {\"y\":644} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D644 28 continued sum parser"
+     (slice644 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t644 native=google={\"thoughtSignature\":\"sig644\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c644 f 644 native=None";
+        "Ok[1] Tool_call c644 f true native=None";
+        "Ok[1] Tool_call c644 f \"x644\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D644 29 parser calls args"
+     (slice644 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":644,\"data\":\"AA644\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=644. out=- noncached=644. cached=- reasoning=- total=644. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D644 30 parser parts candidates"
+     (slice644 232 240 =
+      [
+        "Error problem=rate-limit message=m644 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m644\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi644 native=None";
+        "Ok[3] Tool_call c644 f {} native=google={\"thoughtSignature\":\"cs644\"} | Text_start text-0 | Text_delta text-0 hi644 native=None" ])
+   ;
+   check "D644 31 seq next sse"
+     (slice644 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi644 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c644 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi644 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D644 32 sse seq text finish"
+     (slice644 248 256 =
+      [
+        "Error problem=internal message=m644 status=500 code=- body={\"error\":{\"message\":\"m644\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=644. out=1. noncached=644. cached=- reasoning=- total=645. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi644 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi644 native=None";
+        "Ok[1] Tool_call c644 f {} native=google={\"thoughtSignature\":\"cs644\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r644 native=google={\"thoughtSignature\":\"rs644\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs644\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
