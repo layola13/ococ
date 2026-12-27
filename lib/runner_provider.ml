@@ -5969,6 +5969,12 @@ let prepare_inner config (request : Session_runner.request) =
                 | Openai_chat | Alibaba_chat | Claude_agent -> Provider3_wire.Hosted_chat)
              ~model_id:resolved.model.model_id
              ?sanitizer:(Provider3_wire.sanitizer_of_settings settings)
+             ?protocol_sanitizer:
+               (if
+                  List.mem resolved.model.provider_id
+                    [ "moonshotai"; "moonshotai-cn"; "kimi-for-coding" ]
+                then Some "moonshot"
+                else None)
              (Provider3_wire.hosted_declarations settings overlay))
       in
       let overlay = Provider3_wire.strip_hosted_overlay overlay in

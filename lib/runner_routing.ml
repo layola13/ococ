@@ -2376,6 +2376,43 @@ let strip_overlay_keys overlay keys =
            (List.filter (fun (name, _) -> not (List.mem name keys)) fields))
   | other -> other
 
+(* providers/openrouter.ts responsesProtocol: SharedOptions
+   (models/provider/plugins/debug/user) are nativeKeys merged over
+   the OpenResponses body. Each field is lenient: a wrongly-typed
+   value decodes as absent instead of failing or passing through. *)
+let openrouter_shared_keys = [ "models"; "provider"; "plugins"; "debug"; "user" ]
+
+let openrouter_shared_options settings overlay =
+  let field name =
+    RP.first_some [ RP.json_field name overlay; RP.json_field name settings ]
+  in
+  let valid name = function
+    | Some (Json.Array items) when name = "models" ->
+        if
+          List.for_all
+            (function Json.String _ -> true | _ -> false)
+            items
+        then Some (Json.Array items)
+        else None
+    | Some (Json.Array items) when name = "plugins" ->
+        if
+          List.for_all
+            (function Json.Object _ -> true | _ -> false)
+            items
+        then Some (Json.Array items)
+        else None
+    | Some (Json.Object _ as value) when name = "provider" || name = "debug" ->
+        Some value
+    | Some (Json.String _ as value) when name = "user" -> Some value
+    | _ -> None
+  in
+  List.filter_map
+    (fun name ->
+      Option.map
+        (fun value -> (name, RP.message_json_of_json value))
+        (valid name (field name)))
+    openrouter_shared_keys
+
 let body_of config (request : Session_runner.request) resolved =
   let settings = resolved.settings in
   let overlay = resolved.body_overlay in
@@ -2450,6 +2487,15 @@ let body_of config (request : Session_runner.request) resolved =
          | Bedrock_mantle_chat -> Provider3_wire.Hosted_chat)
       ~model_id:resolved.model.model_id
       ?sanitizer:(Provider3_wire.sanitizer_of_settings settings)
+      ?protocol_sanitizer:
+        (match resolved.route with
+         | Gemini | Vertex_gemini -> Some "gemini"
+         | _ ->
+             if
+               List.mem resolved.model.provider_id
+                 [ "moonshotai"; "moonshotai-cn"; "kimi-for-coding" ]
+             then Some "moonshot"
+             else None)
       hosted_decls
   in
   let hosted_items = RP.hosted_items request in
@@ -3249,6 +3295,9 @@ let body_of config (request : Session_runner.request) resolved =
         Provider3_wire.append_hosted Provider3_wire.Tools_array body
           hosted_tools
   in
+  let openrouter_responses =
+    resolved.package = "@opencode/ai/providers/openrouter/responses"
+  in
   let overlay =
     strip_overlay_keys (strip_hosted_overlay overlay)
       ([
@@ -3259,7 +3308,16 @@ let body_of config (request : Session_runner.request) resolved =
          "thinkingSummaries"; "safetySettings";
        ]
        @ Provider_zai_venice.venice_native_keys
-       @ Provider_google_inter.google_native_keys)
+       @ Provider_google_inter.google_native_keys
+       @ if openrouter_responses then openrouter_shared_keys else [])
+  in
+  let body =
+    if openrouter_responses then
+      List.fold_left
+        (fun body (name, value) -> set_field name value body)
+        body
+        (openrouter_shared_options settings resolved.body_overlay)
+    else body
   in
   let body = RP.apply_body_overlay body overlay in
   let body =

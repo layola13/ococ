@@ -650,6 +650,45 @@ let () =
                    ("baseURL", str (base ^ "/ali/v1")); ("apiKey", str "k");
                  ])
             [ make_model ~provider_id:"alibaba-live" ~id:"alibaba-live-x" () ];
+          (* providers/openrouter.ts responsesProtocol merges
+             SharedOptions over the body; wrongly-typed values are
+             lenient-dropped. *)
+          make_snapshot ~id:"openrouter-live"
+            ~package:"@opencode/ai/providers/openrouter/responses"
+            ~settings:
+              (obj
+                 [
+                   ("baseURL", str (base ^ "/or/v1"));
+                   ("apiKey", str "k");
+                   ("models", Json.Array [ str "openrouter-live-x"; str "fallback-x" ]);
+                   ( "provider",
+                     obj [ ("order", Json.Array [ str "anthropic" ]) ] );
+                   ( "plugins",
+                     Json.Array [ obj [ ("id", str "web") ] ] );
+                   ("debug", obj [ ("echo_upstream_body", Json.Bool true) ]);
+                   ("user", str "user-1");
+                 ])
+            [
+              make_model ~provider_id:"openrouter-live"
+                ~id:"openrouter-live-x" ();
+            ];
+          make_snapshot ~id:"openrouter-invalid"
+            ~package:"@opencode/ai/providers/openrouter/responses"
+            ~settings:
+              (obj
+                 [
+                   ("baseURL", str (base ^ "/or/v1"));
+                   ("apiKey", str "k");
+                   ("models", str "not-an-array");
+                   ("provider", str "not-an-object");
+                   ("plugins", Json.Array [ str "not-an-object" ]);
+                   ("debug", Json.Bool true);
+                   ("user", Json.Number "7");
+                 ])
+            [
+              make_model ~provider_id:"openrouter-invalid"
+                ~id:"openrouter-invalid-x" ();
+            ];
         ]
       in
       let env = [ ("HOME", "/nonexistent-par70-home") ] in
@@ -692,6 +731,8 @@ let () =
           ("moonshot-live", "moonshot-live-x");
           ("zai-live", "zai-live-x");
           ("alibaba-live", "alibaba-live-x");
+          ("openrouter-live", "openrouter-live-x");
+          ("openrouter-invalid", "openrouter-invalid-x");
         ];
       (* Vertex Interactions resolve: OAuth project URL + alt=sse +
          service-tier route header; Express key location URL. *)
@@ -877,4 +918,22 @@ let () =
       check "minimax explicit include"
         (contains explicit_body
            "\"include\":[\"reasoning.encrypted_content\"]");
+      let or_body = body_of "openrouter-live-x" in
+      check "openrouter responses models"
+        (contains or_body "\"models\":[\"openrouter-live-x\",\"fallback-x\"]");
+      check "openrouter responses provider"
+        (contains or_body "\"provider\":{\"order\":[\"anthropic\"]}");
+      check "openrouter responses plugins"
+        (contains or_body "\"plugins\":[{\"id\":\"web\"}]");
+      check "openrouter responses debug"
+        (contains or_body "\"debug\":{\"echo_upstream_body\":true}");
+      check "openrouter responses user"
+        (contains or_body "\"user\":\"user-1\"");
+      let or_invalid = body_of "openrouter-invalid-x" in
+      List.iter
+        (fun key ->
+          check
+            ("openrouter invalid drops " ^ key)
+            (not (contains or_invalid ("\"" ^ key ^ "\":"))))
+        [ "models"; "provider"; "plugins"; "debug"; "user" ];
       print_endline "par70 ok")
