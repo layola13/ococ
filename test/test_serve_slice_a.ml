@@ -189222,5 +189222,799 @@ None, None ));
         "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\",\"safetyRatings\":[]}}"
       ]))
 ;
+  (* D545 Ai_core twelfth deep boundary remainder
+     (self-select): D544 suggested Ai_core twelfth or
+     Provider_openai eleventh; explore measured Ai_core
+     3060 lines with D484+D519+D520+D522+D525+D528+D531+
+     D534+D537+D540+D543 eleven faces and 303 checks
+     still has a full remainder, so Ai_core twelfth is
+     taken. Pins new spellings/shapes none asserted:
+     token neg-part/inf/nan/tiny subtract, frac/big/
+     single-none/zero sum, visible neg-o/r-zero/r-only/
+     equal, tool-result text/default/empty/caps-error
+     and is-value null/extra/reordered/content-string/
+     image-part/numeric-uri/scalar/array/null, sanitize
+     f5/ed-a0-trunc/c0-80/e0-80/f4-90/reversed-pair/
+     gap-pair/del/tab-cr/cjk and json str-top/key/
+     nested, Allow num-bool-null-arr-obj-inf-neginf,
+     repair nested-trailing/single-quote-comma/lone-
+     high/short-unicode/tab/array-trailing, parse-
+     partial hex/extra-brackets/escaped-quote/double-
+     comma/truncated atoms/dot5/plus-dot5/1e/octal/
+     single-quote/no-comma/missing-colon/neg-huge-exp/
+     crlf-pad and allow cross gates, merge scalar-over-
+     obj/arr-over-arr/empty-patch/null-base/deep-keep/
+     when-patch/num-base, cost-matches any-empty/all-
+     true/missing/not-missing/not-scalar/inf-bound/
+     type-mismatch/in-nums/str-bound/gte-eq/lte-over/
+     unknown-op, override null/string-item/no-when/
+     missing-fact, factor bool/deep/scalar-mid/numeric-
+     string/empty-path/arr-leaf, estimate cache-read/
+     zero-usage/neg-reasoning/websearch-zero/multiplier-
+     match/audio-second/characters/nan-usage, facts
+     tier-string/ttl-5m/cache-read-ctx, trim no-slash/
+     empty, encode reserved/tilde-bang/space-pct,
+     valid-url port65536/ws/bad-percent/leading-dash/
+     query-frag/unclosed-ipv6/port-suffix/empty-host,
+     query append/empty-val/dup-keys/multi-vals,
+     endpoint slash-path/query-list/no-base, normalize
+     same-flow/pe-result-only/reversed-results/empty/
+     file-part/ns-mismatch/name-mismatch, fold two-ids/
+     length-complete/partial-text/direct-calls/end-
+     replace/delta-after-end/reasoning-replace, secret
+     placeholder/real, auth get-dup/set-dup/remove/
+     bearer/empty-name/env-first/empty-list/explicit-
+     none/custom-ok/and-then-ok/or-else-first/named-
+     error/config-set, media kind image-text-pdf-font-
+     model-custom, detect gif89/webp/pdf17/id3/png,
+     extension jpeg/svg/mpeg/mp4/pdf, filetype upper/
+     dotfile, data-url jpeg/mpeg/empty-mime/raw,
+     parse-data-url b64, is-base64 padded/unpadded/
+     newline, decode-head forms, base64 encode f-foob/
+     ff, make url/bytes-png, image data-url, inline
+     bytes/url, is-image png-gif-mp4-icon, source b64/
+     ref/of-json-ref, asset plain, local https, expires
+     set, tool-file https, gateway prefixed names,
+     resolve auto/none/absent, select all-none/targets-
+     auto, cache auto tools-sys/manual-tool/oob/cap2/
+     control-5m/drain/places-auto/ttl-absent/manual-of,
+     partial json/text/scalar/set/keep, extraction
+     consts/endpoint/plain-body/validate/is-answer/
+     decode forms/two-fields/extra/empty-env, compaction
+     full/summary-only/null/resp-usage/scalar/can-forms/
+     unsupported trigger-endpoint, encoding gzip-zstd-
+     deflate-none/threshold/headers-gzip/compress-small/
+     none/decompress-plain, route slash-path/terminal-
+     ok/empty/stream-two/generate. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals pinned
+     as-is for muse ruling: see report.md. *)
+  (let module A545 = Ai_core in
+   let module M545 = Ai_core.Media in
+   let module C545 = Ai_core.Cache_policy in
+   let js545 = Json.to_string in
+   let parse545 s545 =
+     match Json.parse s545 with Ok j545 -> j545 | Error _ -> failwith s545
+   in
+   let b545 = string_of_bool in
+   let mjs545 =
+     let rec go545 = function
+       | Message.Null -> "null"
+       | Message.Bool x545 -> string_of_bool x545
+       | Message.Int i545 -> string_of_int i545
+       | Message.Float f545 -> string_of_float f545
+       | Message.String s545 -> "\"" ^ s545 ^ "\""
+       | Message.Array xs545 ->
+           "[" ^ String.concat "," (List.map go545 xs545) ^ "]"
+       | Message.Object fs545 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k545, v545) -> "\"" ^ k545 ^ "\":" ^ go545 v545) fs545)
+           ^ "}"
+     in
+     go545
+   in
+   let fo545 = function None -> "None" | Some f545 -> string_of_float f545 in
+   let hex545 s545 =
+     String.concat ""
+       (List.init (String.length s545)
+          (fun i545 -> Printf.sprintf "%02x" (Char.code s545.[i545])))
+   in
+   let collected545 = ref [] in
+   let p545 _label545 v545 = collected545 := v545 :: !collected545 in
+   (
+  (* token *)
+  p545 "sub neg part" (fo545 (A545.subtract_tokens (Some 1.5) (Some (-2.25))));
+  p545 "sub inf" (fo545 (A545.subtract_tokens (Some infinity) (Some 3.)));
+  p545 "sub nan" (fo545 (A545.subtract_tokens (Some nan) (Some 1.)));
+  p545 "sub tiny" (fo545 (A545.subtract_tokens (Some 0.3) (Some 0.1)));
+  p545 "sum frac pair" (fo545 (A545.sum_tokens [Some 0.1; Some 0.2]));
+  p545 "sum big" (fo545 (A545.sum_tokens [Some 1e15; Some 1.]));
+  p545 "sum single none" (fo545 (A545.sum_tokens [None]));
+  p545 "sum zeros" (fo545 (A545.sum_tokens [Some 0.; Some (-0.)]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p545 "visible neg o" (string_of_float (A545.visible_output_tokens (usage (Some (-4.)) (Some 1.))));
+  p545 "visible r zero" (string_of_float (A545.visible_output_tokens (usage (Some 7.5) (Some 0.))));
+  p545 "visible r only" (string_of_float (A545.visible_output_tokens (usage None (Some 5.))));
+  p545 "visible equal" (string_of_float (A545.visible_output_tokens (usage (Some 3.25) (Some 3.25))));
+  (* tool result *)
+  p545 "trv text type" (js545 (A545.tool_result_value ~result_type:"text" (Json.String "plain")));
+  p545 "trv default type" (js545 (A545.tool_result_value (Json.Bool true)));
+  p545 "trv empty type" (js545 (A545.tool_result_value ~result_type:"" Json.Null));
+  p545 "trv caps error" (js545 (A545.tool_result_value ~result_type:"ERROR" (Json.Number "0")));
+  List.iter (fun s -> p545 ("is_trv2 "^s) (b545 (A545.is_tool_result_value (parse545 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"text","value":"x","extra":1}|};
+     {|{"value":"x","type":"json"}|}; {|{"type":"content","value":"str"}|};
+     {|{"type":"content","value":[{"type":"image","uri":"u"}]}|};
+     {|{"type":"content","value":[{"type":"file","uri":5,"mime":"a/b"}]}|};
+     {|"text"|}; {|[]|}; {|null|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p545 ("san2 "^l) (hex545 (A545.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 80","\xc0\x80");
+     ("e0 80","\xe0\x80\x80");("f4 90","\xf4\x90\x80\x80");
+     ("pair rev","\xed\xb0\x80\xed\xa0\x80");("pair gap","\xed\xa0\x80x\xed\xb0\x80");
+     ("del","x\x7fy");("tab cr","\t\r");("cjk","\xe4\xb8\xad\xe6\x96\x87")];
+  p545 "sanjson str top" (js545 (A545.sanitize_json (Json.String "\xed\xa0\x80")));
+  p545 "sanjson key surrogate" (js545 (A545.sanitize_json (Json.Object [("\xed\xb8\x80",Json.Number "1")])));
+  p545 "sanjson nested arr" (js545 (A545.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b",Json.String "\xed\xaf\xbf")]])])));
+  (* allow *)
+  p545 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" A545.Allow.num A545.Allow.bool A545.Allow.null A545.Allow.arr A545.Allow.obj A545.Allow.infinity A545.Allow.neg_infinity (A545.Allow.all land lnot A545.Allow.num));
+  (* repair *)
+  List.iter (fun s -> p545 ("repair2 "^String.escaped s) (String.escaped (A545.repair_json s)))
+    [{|{"a":[1,2,],}|}; "{'a':'b',}"; {|"\ud83d"|}; {|"\u00"|}; "\"e\tf\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js545 (match allow with None -> A545.parse_partial s | Some a -> A545.parse_partial ~allow:a s)
+    with A545.Partial_json m -> "Partial:"^m | A545.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p545 ("pp2 "^String.escaped s) (pp s))
+    ["0x10"; "[1,2]]"; {|{"a":1}}|}; "\"abc\\\""; "[1,,2]"; "nul"; "tru"; "fals";
+     "[.5]"; "+.5"; "1e"; "0o17"; "'x'"; "[1 2 3]"; {|{"a" 1}|};
+     "[-1e999]"; "\r\n [ 1 , 2 ] \r\n"];
+  p545 "pp allow num str2" (pp ~allow:A545.Allow.num "\"w\"");
+  p545 "pp allow str num2" (pp ~allow:A545.Allow.str "7");
+  p545 "pp allow arr obj2" (pp ~allow:A545.Allow.arr {|{"a":1}|});
+  p545 "pp allow obj arr2" (pp ~allow:A545.Allow.obj "[2]");
+  p545 "pp allow inf neg2" (pp ~allow:A545.Allow.infinity "-Infinity");
+  p545 "pp allow neginf pos2" (pp ~allow:A545.Allow.neg_infinity "Infinity");
+  p545 "pp allow zero arr2" (pp ~allow:0 "[1]");
+  p545 "pp allow atom arr2" (pp ~allow:A545.Allow.atom "[1]");
+  (* merge *)
+  p545 "merge patch scalar over obj" (js545 (A545.merge_json (parse545 {|{"a":{"b":1}}|}) (parse545 {|{"a":"s"}|})));
+  p545 "merge arr over arr" (js545 (A545.merge_json (parse545 {|{"a":[1,2]}|}) (parse545 {|{"a":[3]}|})));
+  p545 "merge empty obj patch" (js545 (A545.merge_json (parse545 {|{"a":1}|}) (Json.Object [])));
+  p545 "merge null base" (js545 (A545.merge_json Json.Null (parse545 {|{"a":1}|})));
+  p545 "merge deep keep sibling" (js545 (A545.merge_json (parse545 {|{"a":{"b":1,"c":2}}|}) (parse545 {|{"a":{"b":9}}|})));
+  p545 "merge when in patch only" (js545 (A545.merge_json (parse545 {|{"a":1}|}) (parse545 {|{"when":{"x":1},"a":2}|})));
+  p545 "merge num base obj patch" (js545 (A545.merge_json (Json.Number "4") (parse545 {|{"a":1}|})));
+  (* cost_matches *)
+  let cm w facts = match A545.cost_matches (parse545 w) facts with None -> "None" | Some v -> b545 v in
+  p545 "cm any empty2" (cm {|{"any":[]}|} []);
+  p545 "cm all both true" (cm {|{"all":[{"x":{"equals":1}},{"y":{"equals":2}}]}|} [("x",A545.Fact_number 1.);("y",A545.Fact_number 2.)]);
+  p545 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1}}]}|} []);
+  p545 "cm not missing" (cm {|{"not":{"x":{"equals":1}}}|} []);
+  p545 "cm not scalar" (cm {|{"not":5}|} []);
+  p545 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A545.Fact_number 9.)]);
+  p545 "cm equals num vs str" (cm {|{"x":{"equals":"1"}}|} [("x",A545.Fact_number 1.)]);
+  p545 "cm in nums" (cm {|{"x":{"in":[1,2]}}|} [("x",A545.Fact_number 2.)]);
+  p545 "cm lt str bound" (cm {|{"x":{"lt":"5"}}|} [("x",A545.Fact_number 1.)]);
+  p545 "cm gte eq bound" (cm {|{"x":{"gte":5}}|} [("x",A545.Fact_number 5.)]);
+  p545 "cm lte over" (cm {|{"x":{"lte":5}}|} [("x",A545.Fact_number 5.000001)]);
+  p545 "cm unknown key cond" (cm {|{"x":{"between":[1,2]}}|} [("x",A545.Fact_number 1.5)]);
+  (* override/factor *)
+  p545 "override overrides null" (js545 (A545.cost_override (parse545 {|{"price":1,"overrides":null}|}) []));
+  p545 "override string item" (js545 (A545.cost_override (parse545 {|{"price":1,"overrides":["x"]}|}) []));
+  p545 "override no when match" (js545 (A545.cost_override (parse545 {|{"price":1,"overrides":[{"price":7}]}|}) []));
+  p545 "override when missing fact" (js545 (A545.cost_override (parse545 {|{"price":1,"overrides":[{"when":{"x":{"equals":1}},"price":7}]}|}) []));
+  let cf f path = string_of_float (A545.cost_factor_at (parse545 f) path) in
+  p545 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p545 "cf deep num" (cf {|{"a":{"b":{"c":2.5}}}|} ["a";"b";"c"]);
+  p545 "cf scalar mid path" (cf {|{"a":2}|} ["a";"b";"c"]);
+  p545 "cf numeric string" (cf {|{"a":"3.5"}|} ["a"]);
+  p545 "cf empty path obj" (cf {|{"a":2}|} []);
+  p545 "cf arr leaf" (cf {|{"a":[9,8]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A545.estimate_cost (parse545 cost) u facts) in
+  let u = A545.empty_cost_usage in
+  p545 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":500000}}}}|}
+    {u with input_tokens=Some 10.; cache_read_input_tokens=Some 4.} []);
+  p545 "est zero usage" (est {|{"text":{"input":{"price":1000000}}}|} u []);
+  p545 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 5.; reasoning_tokens=Some (-2.)} []);
+  p545 "est websearch zero" (est {|{"webSearch":{"price":1000}}|} {u with web_searches=Some 0.} []);
+  p545 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":3}]}|}
+    {u with input_tokens=Some 10.} [("x",A545.Fact_number 1.)]);
+  p545 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":60}}}|} {u with media=[("audio","input",[("seconds",30.)])]} []);
+  p545 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 500.; input_tokens=Some 7.} []);
+  p545 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A545.Fact_string s->s|A545.Fact_number n->string_of_float n|A545.Fact_bool x->b545 x))
+    (A545.cost_facts ~usage:usg ~body:(parse545 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p545 "facts tier string" (facts {|{"service_tier":"priority","speed":"slow"}|} Turn.empty_usage None);
+  p545 "facts ttl 5m val" (facts {|{}|} Turn.empty_usage (Some "5m"));
+  p545 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 50.; cacheReadInputTokens=Some 20.} None);
+  p545 "trim no slash" (String.escaped (A545.trim_base_url "http://h/api"));
+  p545 "trim empty" (String.escaped (A545.trim_base_url ""));
+  p545 "encode reserved" (A545.encode_uri_component "a/b?c#d");
+  p545 "encode tilde bang" (A545.encode_uri_component "~!*()");
+  p545 "encode space pct" (A545.encode_uri_component "a b%c");
+  List.iter (fun s -> p545 ("valid2 "^s) (b545 (A545.valid_url s)))
+    ["http://h:65536"; "ws://h/x"; "http://h/%zz"; "http://-h";
+     "https://h/p?q=1#f"; "http://[::1"; "http://h:80x"; "http:///x"];
+  p545 "query append second" (A545.apply_query "http://h/p?x=1" [("y",["2"])]);
+  p545 "query empty val" (A545.apply_query "http://h/p" [("a",[""])]);
+  p545 "query dup keys list" (A545.apply_query "http://h/p" [("a",["1"]);("a",["2"])]);
+  p545 "query multi vals2" (A545.apply_query "http://h/p" [("a",["1";"2";"3"])]);
+  p545 "render slash path" (match A545.endpoint_render ~base_url:"http://h/api" ~path:"/v1" () with Ok s->s|Error e->e);
+  p545 "render query list" (match A545.endpoint_render ~base_url:"http://h" ~path:"/v1" ~query:[("a",["1"])] () with Ok s->s|Error e->e);
+  p545 "render no base path" (match A545.endpoint_render ~path:"/v1" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A545.history_message = { role; content } in
+  let call id name ns pe = A545.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A545.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A545.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A545.History_text t -> "text:"^t | A545.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A545.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js545 r.result | A545.History_file j -> "file:"^js545 j) m.content)^"]") msgs) in
+  let txt v = parse545 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p545 "norm call result same msg" (show (A545.normalize_tool_history [msg "assistant" [call "1" "f" None false];
+    msg "tool" [res "1" "f" None false (txt "ok")]; msg "user" [A545.History_text "next"]]));
+  p545 "norm pe result only" (show (A545.normalize_tool_history [msg "tool" [res "9" "h" None true (txt "r")]]));
+  p545 "norm two calls one result rev" (show (A545.normalize_tool_history [msg "assistant" [call "1" "f" None false; call "2" "g" None false];
+    msg "tool" [res "2" "g" None false (txt "b"); res "1" "f" None false (txt "a")]]));
+  p545 "norm empty list" (show (A545.normalize_tool_history []));
+  p545 "norm file part" (show (A545.normalize_tool_history [msg "user" [A545.History_file (parse545 {|{"uri":"u"}|})]]));
+  p545 "norm ns mismatch" (show (A545.normalize_tool_history [msg "assistant" [call "1" "f" (Some "a") false];
+    msg "tool" [res "1" "f" (Some "b") false (txt "x")]]));
+  p545 "norm name mismatch" (show (A545.normalize_tool_history [msg "assistant" [call "1" "f" None false];
+    msg "tool" [res "1" "g" None false (txt "x")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A545.Fold_text t -> "T:"^t.text | A545.Fold_reasoning r -> "R:"^r.text
+    | A545.Fold_tool_call c -> "C:"^c.id^":"^c.name | A545.Fold_tool_result r -> "Res:"^r.id
+    | A545.Fold_compaction c -> "Comp:"^c.provider) (A545.fold_content st)) in
+  let fold evs = let st = A545.fold_empty () in List.iter (fun e -> ignore (A545.fold_reduce st e)) evs; st in
+  p545 "fold text two ids" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_delta{id="2";text="b";native=None}; Turn.Text_delta{id="1";text="c";native=None}]));
+  p545 "fold complete length" (match A545.fold_complete (fold [Turn.Text_delta{id="1";text="hi";native=None};
+    Turn.Finish{finish={Turn.reason=Turn.Length;detail=None;raw=Some "length"};usage=None;native=None}]) with Some _ -> "some" | None -> "none");
+  p545 "fold partial text" (match A545.partial_of_fold (fold [Turn.Text_delta{id="1";text="part";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p545 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="1";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="2";name="g";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A545.fold_tool_call) -> c.id) (A545.fold_tool_calls st)));
+  p545 "fold end text replace" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "final";native=None}]));
+  p545 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b";native=None}]));
+  p545 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "done";native=None}]));
+  (* secret/auth *)
+  let module Au545 = A545.Auth in
+  p545 "secret placeholder2" (b545 (A545.Secret.is_placeholder (A545.Secret.make "placeholder")) ^ b545 (A545.Secret.is_placeholder (A545.Secret.make "sk-real"))
+    ^ A545.Secret.to_string (A545.Secret.make "sk-real") ^ js545 (A545.Secret.to_json (A545.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au545.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p545 "auth get header exact" (match Au545.get_header [("X-A","1");("x-a","2")] "X-A" with Some v -> v | None -> "none");
+  p545 "auth set replace dup" (hdrs (Au545.set_header [("X-A","1");("x-a","2")] "X-A" "9"));
+  p545 "auth remove exact" (hdrs (Au545.remove_header [("X-A","1");("X-B","2")] "x-a"));
+  p545 "auth bearer value" (apply (Au545.bearer "tok") []);
+  p545 "auth header empty name" (apply (Au545.header "" "v") []);
+  p545 "auth api_key env first" (apply (Au545.from_authentication ~env:(fun n -> if n="K1" then Some "v1" else Some "v2") (Au545.api_key ["K1";"K2"]) None) []);
+  p545 "auth api_key env empty list" (apply (Au545.from_authentication ~env:(fun _ -> Some "env") (Au545.api_key []) None) []);
+  p545 "auth api_key explicit none" (apply (Au545.from_authentication ~env:(fun _ -> Some "env") (Au545.api_key ["K"]) (Some None)) []);
+  p545 "auth custom ok" (apply (Au545.custom (fun hs -> Ok (("x-c","1") :: hs))) [("a","b")]);
+  p545 "auth and_then both ok" (apply (Au545.and_then (Au545.header "a" "1") (Au545.header "b" "2")) []);
+  p545 "auth or_else first ok" (apply (Au545.or_else (Au545.header "a" "1") (Au545.header "b" "")) []);
+  p545 "auth to_ai_error named" (let (t,m) = Au545.to_ai_error (Au545.missing "src-x") in t^":"^m);
+  p545 "auth config env set" (apply (Au545.credential_bearer (Au545.config ~env:(fun _ -> Some "cfg") "K")) []);
+  (* media *)
+  p545 "kind forms4" (String.concat "," (List.map M545.kind_of ["image/png";"text/plain";"application/pdf";"font/woff2";"model/gltf";"x-custom/thing"]));
+  List.iter (fun (l,s) -> p545 ("detect2 "^l) (match M545.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf1","%PDF-1.7");
+     ("mp3 id3","ID3\x03\x00");("png sig","\x89PNG\r\n\x1a\n")];
+  List.iter (fun s -> p545 ("ext2 "^s) (match M545.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"image/svg+xml";"audio/mpeg";"video/mp4";"application/pdf"];
+  p545 "filetype upper ext" (match M545.file_media_type "junk" "PHOTO.JPG" with Some t -> t | None -> "none");
+  p545 "filetype dotfile" (match M545.file_media_type "junk" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M545.media_type ^ "|" ^ (match a.M545.source with M545.Bytes r -> "bytes:"^hex545 r.data | M545.Base64 r -> "b64:"^r.data | M545.Url r -> "url:"^r.url | M545.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M545.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p545 ("dataurl4 "^s) (tryasset (fun () -> M545.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/"; "data:audio/mpeg;base64,SUQz";
+     "data:;base64,QQ=="; "data:image/png,rawtext"];
+  p545 "parse data url b64" (match M545.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p545 ("isb64d "^String.escaped s) (b545 (M545.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QUJDRA"; "QQ==\n"];
+  List.iter (fun s -> p545 ("decodeheadd "^String.escaped s) (hex545 (M545.base64_decode_head s)))
+    ["QUJD"; "QUE="; "QQ=="; "QUJDRA"];
+  p545 "b64 encode3" (String.concat "," (List.map M545.base64_encode ["f"; "fo"; "foo"; "foob"; "\xff\xff"]));
+  p545 "make string url" (tryasset (fun () -> M545.make (M545.String_input "https://h/x.png")));
+  p545 "make bytes png" (tryasset (fun () -> M545.make (M545.Bytes_input "\x89PNG\r\n\x1a\nrest")));
+  p545 "image data url" (tryasset (fun () -> M545.image (M545.String_input "data:image/gif;base64,R0lGODlh")));
+  p545 "inline bytes2" (match M545.inline (M545.bytes ~media_type:"text/plain" "hi") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p545 "inline url" (match M545.inline (M545.url ~media_type:"image/png" "https://h/x.png") with Some _ -> "some" | None -> "none");
+  p545 "is_image forms2" (String.concat "," (List.map (fun mt -> b545 (M545.is_image_asset (M545.url ~media_type:mt "http://h")))
+    ["image/png";"image/gif";"video/mp4";"image/x-icon"]));
+  p545 "source b64 json" (js545 (M545.source_to_json (M545.Base64 {data="QQ==";media_type="image/png"})));
+  p545 "source ref json" (js545 (M545.source_to_json (M545.Ref {provider="p";id="i1";media_type=Some "image/png"})));
+  p545 "source of json ref" (match M545.source_of_json (parse545 {|{"type":"ref","provider":"p","id":"i1"}|}) with Some s -> js545 (M545.source_to_json s) | None -> "none");
+  p545 "asset json plain" (js545 (M545.asset_to_json (M545.url ~media_type:"image/png" "https://h/x.png")));
+  p545 "local https ok" (match M545.local_file_rejection (M545.url "https://h/x.png") with Some m -> m | None -> "none");
+  p545 "expires set" (fo545 (M545.expires_at (M545.url ~expires_at:42.5 "https://h/x")));
+  p545 "from tool file https" (asset (M545.from_tool_file ~uri:"https://h/x.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C545.No_explicit -> "none" | C545.Explicit_all -> "all" | C545.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p545 ("gateway4 "^s) (expl (C545.gateway_cache s)))
+    ["anthropic/claude-opus-4"; "openai/gpt-5"; "google/gemini-2.5"; "xai/grok-4"; "meta/llama-4"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C545.r_tools r.C545.r_system
+    (match r.C545.r_messages with None -> "none" | Some C545.Latest_user_message -> "user" | Some C545.Latest_assistant -> "asst" | Some (C545.Tail n) -> "tail"^string_of_int n) in
+  p545 "resolve auto2" (resolved (C545.resolve (Some C545.Auto)));
+  p545 "resolve none2" (resolved (C545.resolve (Some C545.None_policy)));
+  p545 "resolve absent" (resolved (C545.resolve None));
+  p545 "select explicit all none" (resolved (C545.select_policy C545.Explicit_all (Some C545.None_policy)));
+  p545 "select targets auto2" (resolved (C545.select_policy (C545.Explicit_targets {targets=["tools"];max_breakpoints=Some 1}) (Some C545.Auto)));
+  let part kind cache : C545.part = { kind; cache } in
+  let hint ttl : C545.hint = { ttl } in
+  let req tools system messages cache explicit : C545.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p545:C545.part) = p545.kind^(match p545.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C545.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C545.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C545.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C545.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C545.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C545.messages)^"]" in
+  let msgc role kinds : C545.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p545 "cache auto tools sys" (showreq (C545.apply (req [C545.Tool{name="a";cache=None};C545.Tool{name="b";cache=None}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C545.Auto) C545.Explicit_all)));
+  p545 "cache manual tool hint2" (showreq (C545.with_manual (req [C545.Tool{name="a";cache=None}] [] [] None C545.Explicit_all)
+    {C545.tool_hints=[(0,hint (Some "5m"))];system_hints=[];message_hints=[]}));
+  p545 "cache manual oob" (showreq (C545.with_manual (req [] [] [] None C545.Explicit_all)
+    {C545.tool_hints=[(5,hint None)];system_hints=[(-1,hint None)];message_hints=[((9,9),hint None)]}));
+  p545 "breakpoints cap2" (let bp = C545.new_breakpoints ~cap:2 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C545.max_breakpoints);
+  p545 "cache control hint5m" (let bp = C545.new_breakpoints () in
+    match C545.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs545 j | None -> "none");
+  p545 "cache control drain" (let bp = C545.new_breakpoints ~cap:1 () in
+    let first = C545.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C545.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p545 "places auto" (b545 (C545.places_markers (req [] [] [] (Some C545.Auto) C545.Explicit_all)));
+  p545 "openai ttl absent" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs545 v) (C545.openai_ttl_fields C545.No_explicit None)));
+  p545 "manual of applied2" (let r = C545.apply (req [C545.Tool{name="a";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C545.Auto) C545.Explicit_all) in
+    let m = C545.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p545 "partial to json2" (js545 (A545.partial_to_json {A545.text="hello"}));
+  p545 "partial of json text" (match A545.partial_of_json (parse545 {|{"text":"hi"}|}) with Some x -> x.text | None -> "none");
+  p545 "partial of json scalar" (match A545.partial_of_json (parse545 {|"hi"|}) with Some x -> x.text | None -> "none");
+  p545 "with partial set" (let e = {A545.reason_tag="X";message="m";partial=None} in
+    match (A545.with_partial e (Some {A545.text="new"})).partial with Some x -> x.text | None -> "none");
+  p545 "with partial keep" (let e = {A545.reason_tag="X";message="m";partial=Some {A545.text="old"}} in
+    match (A545.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E545 = A545.Extraction in
+  p545 "ext consts2" (E545.route_name ^ "|" ^ E545.provider ^ "|" ^ string_of_int (List.length E545.answer_types));
+  p545 "ext endpoint plain" (E545.endpoint_path "model-x" ^ "|" ^ E545.endpoint_path "");
+  p545 "ext body plain" (js545 (E545.body ~model_id:"m3" ~input:"k" ~fields:[("h", parse545 {|{"type":"text"}|})] ()));
+  p545 "ext validate one" (match E545.validate_fields [("f", parse545 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p545 "ext is answer3" (String.concat "," (List.map (fun t -> b545 (E545.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E545.decode_answer t (parse545 s) with Ok j -> js545 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p545 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"hi"}|}); ("number",{|{"value":2.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[1,2]}|});
+     ("estimate",{|{"value":null}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E545.decode_response ~fields (parse545 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js545 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo545 u.inputTokens^"/"^fo545 u.outputTokens^"/"^fo545 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p545 "ext resp two fields" (resp [("f",parse545 {|{"type":"text"}|});("g",parse545 {|{"type":"number"}|})]
+    {|{"result":{"answers":{"f":{"value":"a"},"g":{"value":1}}}}|});
+  p545 "ext resp extra answer" (resp [("f",parse545 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"a"},"z":{"value":"b"}}}}|});
+  p545 "ext resp empty env" (resp [("f",parse545 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp545 = A545.Compaction in
+  p545 "comp part full" (match Cp545.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q");("id",Message.String "i1");("encrypted",Message.String "enc")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p545 "comp part summary only2" (match Cp545.part_of_json (Message.Object [("provider",Message.String "p");("summary",Message.String "s")]) with
+    Some c -> c.provider | None -> "none");
+  p545 "comp part null" (match Cp545.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p545 "comp resp with usage" (match Cp545.response_of_json (Message.Object [("replacement",Message.Array [Message.String "x"]);("usage",Message.Object [("inputTokens",Message.Int 3)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b545 (u <> None) | None -> "none");
+  p545 "comp resp scalar" (match Cp545.response_of_json (Message.Int 3) with
+    Some _ -> "some" | None -> "none");
+  p545 "comp can forms" (String.concat "," (List.map (fun m -> b545 (Cp545.can_compact ?mechanism:m Cp545.no_compact_api))
+    [Some "trigger"; Some "bogus"; Some ""]));
+  p545 "comp unsupported trigger2" (match Cp545.unsupported_compaction ~provider:"p3" ~route:"r3" ~mechanism:"trigger" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p545 "comp unsupported endpoint2" (match Cp545.unsupported_compaction ~provider:"p3" ~route:"r3" ~mechanism:"endpoint" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re545 = A545.Request_encoding in
+  p545 "enc of valid2" (String.concat "," (List.map (fun s -> match Re545.of_string s with Some e -> Re545.to_string e | None -> "none")
+    ["gzip";"zstd";"deflate";"none"]));
+  p545 "enc threshold2" (string_of_int Re545.fast_gzip_threshold);
+  p545 "enc headers gzip" (let (hs, body) = Re545.headers ~encoding:Re545.Gzip "hello" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p545 "enc compress small" (match Re545.compress "abc" (Some Re545.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p545 "enc compress none enc" (match Re545.compress "abc" None with Some _ -> "some" | None -> "none");
+  p545 "enc decompress plain" (match Re545.decompress Re545.None_encoding "plain" with Some s -> s | None -> "none");
+  (* route *)
+  let module R545 = A545.Route_adapter in
+  let proto : (Json.t, string, int) R545.protocol = { id="p";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R545.http ~name:"n3" ~kind:"k3" ~protocol:proto ~path:"/v3" in
+  let model = { R545.id="m3"; provider="prov3"; api } in
+  let reqh = R545.request ~model:{model with api=R545.with_base_url api "http://h"} ~prompt:"yo" in
+  p545 "route compile slash" (match R545.compile reqh with Ok pr -> pr.url ^ " " ^ js545 pr.body | Error e -> e.message);
+  p545 "route terminal ok" (match R545.require_terminal ~route:"r3"
+      [Turn.Text_delta{id="1";text="hi";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p545 "route terminal raw only" (match R545.require_terminal ~route:"r3" [] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p545 "route stream two frames" (match R545.stream ~send:(fun ~url:_ ~body:_ -> "hi\nfinish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p545 "route generate finish2" (match R545.generate ~send:(fun ~url:_ ~body:_ -> "hi\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all545 = List.rev !collected545 in
+   let slice545 a545 b545 =
+     List.filteri (fun i545 _ -> i545 >= a545 && i545 < b545) all545
+   in
+   check "D545 1 sub neg part"
+     (slice545 0 8 =
+      [
+        "3.75";
+        "inf";
+        "nan";
+        "0.2";
+        "0.3";
+        "1e+15";
+        "None";
+        "0." ]);
+   check "D545 2 visible neg o"
+     (slice545 8 16 =
+      [
+        "0.";
+        "7.5";
+        "0.";
+        "0.";
+        "{\"type\":\"text\",\"value\":\"plain\"}";
+        "{\"type\":\"json\",\"value\":true}";
+        "{\"type\":\"\",\"value\":null}";
+        "{\"type\":\"ERROR\",\"value\":0}" ]);
+   check "D545 3 is_trv2 {\"type\":\"error\",\"value\":null}"
+     (slice545 16 24 =
+      [
+        "false";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ]);
+   check "D545 4 is_trv2 null"
+     (slice545 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c080";
+        "e08080";
+        "f4908080";
+        "efbfbdefbfbd";
+        "efbfbd78efbfbd" ]);
+   check "D545 5 san2 del"
+     (slice545 32 40 =
+      [
+        "787f79";
+        "090d";
+        "e4b8ade69687";
+        "\"\xef\xbf\xbd\"";
+        "{\"\xef\xbf\xbd\":1}";
+        "{\"a\":[{\"b\":\"\xef\xbf\xbd\"}]}";
+        "2 32 16 4 8 128 256 509";
+        "{\\\"a\\\":[1,2,],}" ]);
+   check "D545 6 repair2 {'a':'b',}"
+     (slice545 40 48 =
+      [
+        "{'a':'b',}";
+        "\\\"\\\\ud83d\\\"";
+        "\\\"\\\\u00\\\"";
+        "\\\"e\\\\u0009f\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[1,2]";
+        "{\"a\":1}" ]);
+   check "D545 7 pp2 \\\"abc\\\\\\\""
+     (slice545 48 56 =
+      [
+        "\"abc\\\"\"";
+        "[1]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1" ]);
+   check "D545 8 pp2 0o17"
+     (slice545 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "{}";
+        "[-1e999]";
+        "[1,2]";
+        "\"w\"";
+        "7" ]);
+   check "D545 9 pp allow arr obj2"
+     (slice545 64 72 =
+      [
+        "{\"a\":1}";
+        "[2]";
+        "-Infinity";
+        "Infinity";
+        "[1]";
+        "[1]";
+        "{\"a\":\"s\"}";
+        "{\"a\":[3]}" ]);
+   check "D545 10 merge empty obj patch"
+     (slice545 72 80 =
+      [
+        "{\"a\":1}";
+        "{\"a\":1}";
+        "{\"a\":{\"b\":9,\"c\":2}}";
+        "{\"a\":2,\"when\":{\"x\":1}}";
+        "{\"a\":1}";
+        "false";
+        "true";
+        "None" ]);
+   check "D545 11 cm not missing"
+     (slice545 80 88 =
+      [
+        "None";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ]);
+   check "D545 12 cm unknown key cond"
+     (slice545 88 96 =
+      [
+        "false";
+        "{\"price\":1,\"overrides\":null}";
+        "{\"price\":1,\"overrides\":[\"x\"]}";
+        "{\"price\":1,\"overrides\":[{\"price\":7}]}";
+        "{\"price\":1,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":7}]}";
+        "1.";
+        "2.5";
+        "2." ]);
+   check "D545 13 cf numeric string"
+     (slice545 96 104 =
+      [
+        "1.";
+        "2.";
+        "1.";
+        "8.";
+        "0.";
+        "5.";
+        "0.";
+        "20." ]);
+   check "D545 14 est audio seconds unit"
+     (slice545 104 112 =
+      [
+        "1800.";
+        "0.5";
+        "nan";
+        "serviceTier=priority,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=5m,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=50.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h/api";
+        "" ]);
+   check "D545 15 encode reserved"
+     (slice545 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~!*()";
+        "a%20b%25c";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ]);
+   check "D545 16 valid2 http://[::1"
+     (slice545 120 128 =
+      [
+        "true";
+        "true";
+        "false";
+        "http://h/p?x=1&y=2";
+        "http://h/p?a=";
+        "http://h/p?a=2";
+        "http://h/p?a=1&a=2&a=3";
+        "http://h/api/v1" ]);
+   check "D545 17 render query list"
+     (slice545 128 136 =
+      [
+        "http://h/v1?a=1";
+        "InvalidRequest: Invalid request URL: /v1";
+        "assistant:[call:1/f] | tool:[res:1/f={\"type\":\"text\",\"value\":\"ok\"}] | user:[text:next]";
+        "tool:[res:9/h={\"type\":\"text\",\"value\":\"r\"}]";
+        "assistant:[call:1/f,call:2/g] | tool:[res:2/g={\"type\":\"text\",\"value\":\"b\"},res:1/f={\"type\":\"text\",\"value\":\"a\"}]";
+        "";
+        "user:[file:{\"uri\":\"u\"}]";
+        "assistant:[call:1/f] | tool:[res:1/f={\"type\":\"text\",\"value\":\"x\"}]" ]);
+   check "D545 18 norm name mismatch"
+     (slice545 136 144 =
+      [
+        "assistant:[call:1/f] | tool:[res:1/f={\"type\":\"text\",\"value\":\"x\"}]";
+        "T:ac,T:b";
+        "some";
+        "Some:part";
+        "1,2";
+        "T:final";
+        "T:ab";
+        "R:done" ]);
+   check "D545 19 secret placeholder2"
+     (slice545 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1";
+        "x-a=9";
+        "X-B=2";
+        "Ok authorization=Bearer tok";
+        "Ok =v";
+        "Ok authorization=Bearer v1";
+        "Err apiKey:Missing auth credential: apiKey" ]);
+   check "D545 20 auth api_key explicit none"
+     (slice545 152 160 =
+      [
+        "Ok ";
+        "Ok x-c=1,a=b";
+        "Ok a=1,b=2";
+        "Ok a=1";
+        "Authentication:Missing auth credential: src-x";
+        "Ok authorization=Bearer cfg";
+        "image,document,document,other,other,other";
+        "image/gif" ]);
+   check "D545 21 detect2 riff webp"
+     (slice545 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "audio/mpeg";
+        "image/png";
+        "jpg";
+        "none";
+        "mp3";
+        "mp4" ]);
+   check "D545 22 ext2 application/pdf"
+     (slice545 168 176 =
+      [
+        "pdf";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/";
+        "audio/mpeg|b64:SUQz";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ]);
+   check "D545 23 isb64d QQ=="
+     (slice545 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "414243";
+        "4141";
+        "41" ]);
+   check "D545 24 decodeheadd QUJDRA"
+     (slice545 184 192 =
+      [
+        "41424344";
+        "Zg==,Zm8=,Zm9v,Zm9vYg==,//8=";
+        "application/octet-stream|url:https://h/x.png";
+        "image/png|bytes:89504e470d0a1a0a72657374";
+        "image/gif|b64:R0lGODlh";
+        "text/plain|aGk=|data:text/plain;base64,aGk=";
+        "none";
+        "true,true,false,true" ]);
+   check "D545 25 source b64 json"
+     (slice545 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"ref\",\"provider\":\"p\",\"id\":\"i1\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"ref\",\"provider\":\"p\",\"id\":\"i1\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/x.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "42.5";
+        "image/png|url:https://h/x.png";
+        "all" ]);
+   check "D545 26 gateway4 openai/gpt-5"
+     (slice545 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail1";
+        "false false none";
+        "true true tail1";
+        "false false none" ]);
+   check "D545 27 select targets auto2"
+     (slice545 208 216 =
+      [
+        "true false none";
+        "tools[a,b*] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[a*] sys[] msgs[]";
+        "tools[] sys[] msgs[]";
+        "2 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "true" ]);
+   check "D545 28 openai ttl absent"
+     (slice545 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hello\"}";
+        "hi";
+        "none";
+        "new";
+        "old";
+        "Cloudflare Run|cloudflare-workers-ai|9" ]);
+   check "D545 29 ext endpoint plain"
+     (slice545 224 232 =
+      [
+        "/model-x|/";
+        "{\"model\":\"m3\",\"state\":\"k\",\"fields\":{\"h\":{\"type\":\"text\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"hi\"}";
+        "{\"value\":2.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[1,2]}" ]);
+   check "D545 30 ext dec3 estimate {\"value\":null}"
+     (slice545 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"a\"},g={\"value\":1} usage=none";
+        "f={\"value\":\"a\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q/i1";
+        "none";
+        "none" ]);
+   check "D545 31 comp resp with usage"
+     (slice545 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unsupported/compact.trigger/p3/r3 does not support trigger compaction";
+        "compact/p3/r3 does not support explicit compaction";
+        "gzip,zstd,none,none";
+        "2097152";
+        "content-type=application/json,content-encoding=gzip|25" ]);
+   check "D545 32 enc compress small"
+     (slice545 248 256 =
+      [
+        "23";
+        "none";
+        "plain";
+        "http://h/v3 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 2";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
