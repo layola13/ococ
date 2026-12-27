@@ -272139,5 +272139,790 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r647 native=google={\"thoughtSignature\":\"rs647\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs647\"} | Tool_call c647 f {} native=google={\"thoughtSignature\":\"cs647\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D648 Ai_core forty-sixth deep boundary
+     remainder (self-select): rotation D645 Ai_core
+     forty-fifth/D646 Provider_openai forty-fifth/
+     D647 Provider_gemini forty-fifth, next Ai_core
+     forty-sixth; explore measured Ai_core 3060
+     lines with forty-five prior faces still has
+     a full remainder (167/256 values differ from D645
+     after rotation numeric normalization, generic-
+     numeric 149/256), so no fallback. Pins flipped
+     spellings/shapes vs D645 with 648/1296 values
+     (gen648 flips 190/190 gen572 pairs reverse b->a,
+     opposite D645 direction; pair142 forward per
+     D645 state, see gen648.py): token/visible
+     arithmetic edges, tool-result/is-value shapes,
+     sanitize surrogate/overlong, Allow combos,
+     repair, parse-partial and allow cross gates,
+     merge, cost-matches ops, override/factor,
+     estimate, facts/trim/encode/valid-url/query/
+     endpoint, normalize, fold, secret/auth headers,
+     media kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A648 = Ai_core in
+   let module M648 = Ai_core.Media in
+   let module C648 = Ai_core.Cache_policy in
+   let js648 = Json.to_string in
+   let parse648 s648 =
+     match Json.parse s648 with Ok j648 -> j648 | Error _ -> failwith s648
+   in
+   let b648 = string_of_bool in
+   let mjs648 =
+     let rec go648 = function
+       | Message.Null -> "null"
+       | Message.Bool x648 -> string_of_bool x648
+       | Message.Int i648 -> string_of_int i648
+       | Message.Float f648 -> string_of_float f648
+       | Message.String s648 -> "\"" ^ s648 ^ "\""
+       | Message.Array xs648 ->
+           "[" ^ String.concat "," (List.map go648 xs648) ^ "]"
+       | Message.Object fs648 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k648, v648) -> "\"" ^ k648 ^ "\":" ^ go648 v648) fs648)
+           ^ "}"
+     in
+     go648
+   in
+   let fo648 = function None -> "None" | Some f648 -> string_of_float f648 in
+   let hex648 s648 =
+     String.concat ""
+       (List.init (String.length s648)
+          (fun i648 -> Printf.sprintf "%02x" (Char.code s648.[i648])))
+   in
+   let collected648 = ref [] in
+   let p648 _label648 v648 = collected648 := v648 :: !collected648 in
+  (
+  (* token *)
+  p648 "sub zero neg" (fo648 (A648.subtract_tokens (Some (-648.)) (Some 648.)));
+  p648 "sub inf neginf" (fo648 (A648.subtract_tokens (Some infinity) (Some infinity)));
+  p648 "sub nan" (fo648 (A648.subtract_tokens (Some 648.) (Some nan)));
+  p648 "sub tiny" (fo648 (A648.subtract_tokens (Some 648.5) (Some 1296.)));
+  p648 "sum frac pair" (fo648 (A648.sum_tokens [Some 0.648; Some 0.431; Some (-1.)]));
+  p648 "sum big" (fo648 (A648.sum_tokens [Some 1e308; Some (-1e308)]));
+  p648 "sum two none" (fo648 (A648.sum_tokens [None; Some 648.; None]));
+  p648 "sum cancel" (fo648 (A648.sum_tokens [Some (-648.); Some 648.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p648 "visible neg o" (string_of_float (A648.visible_output_tokens (usage (Some 1944.) (Some 648.))));
+  p648 "visible r half" (string_of_float (A648.visible_output_tokens (usage (Some 0.) (Some (-648.)))));
+  p648 "visible neg pos r" (string_of_float (A648.visible_output_tokens (usage None (Some 648.))));
+  p648 "visible none r" (string_of_float (A648.visible_output_tokens (usage (Some (-1296.)) (Some (-648.)))));
+  (* tool result *)
+  p648 "trv text type" (js648 (A648.tool_result_value ~result_type:"json" (Json.Array [])));
+  p648 "trv default type" (js648 (A648.tool_result_value (Json.Object [("a648", Json.Bool true)])));
+  p648 "trv empty type" (js648 (A648.tool_result_value ~result_type:"content" (Json.String "x648")));
+  p648 "trv caps error" (js648 (A648.tool_result_value ~result_type:"Error" (Json.Number "648")));
+  List.iter (fun s -> p648 ("is_trv2 "^s) (b648 (A648.is_tool_result_value (parse648 s))))
+    [{|{"type":"error","value":648}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"648"}|}; {|{"type":"content","value":[{"type":"file","id":"f648"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":648}]}|};
+     {|{"type":648,"value":"x"}|};
+     {|[]|}; {|"x648"|}; {|{"value":648}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p648 ("san2 "^l) (hex648 (A648.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y648\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p648 "sanjson str top" (js648 (A648.sanitize_json (Json.String "\xed\xa0\x80b648")));
+  p648 "sanjson key surrogate" (js648 (A648.sanitize_json (Json.Object [("\xed\xb0\x80k648",Json.Number "1296")])));
+  p648 "sanjson nested arr" (js648 (A648.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b648",Json.Array [Json.Object [("c648",Json.String "648\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p648 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A648.Allow.all land lnot A648.Allow.atom) (A648.Allow.atom land A648.Allow.collection) (A648.Allow.special lor A648.Allow.bool) 648 (A648.Allow.neg_infinity lor A648.Allow.infinity) (A648.Allow.obj land A648.Allow.arr) (A648.Allow.str land A648.Allow.bool) (A648.Allow.num lor A648.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p648 ("repair2 "^String.escaped s) (String.escaped (A648.repair_json s)))
+    [{|{"j":[648,],}|}; "{'k':1296}"; {|"\ud800\udc00"|}; {|"\u648x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js648 (match allow with None -> A648.parse_partial s | Some a -> A648.parse_partial ~allow:a s)
+    with A648.Partial_json m -> "Partial:"^m | A648.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p648 ("pp2 "^String.escaped s) (pp s))
+    ["0b648"; "[648,1296}"; {|{"a":648]|}; "\"x648\"y"; "[648;1296]"; "nul648"; "tru648"; "fals648";
+     "[648.]"; "-.648"; "648e-"; "648."; "\"s648"; "[648,1296,]"; {|{a:648}|};
+     "[648e-999]"; "\n [ 648 ] \n"];
+  p648 "pp allow num str2" (pp ~allow:A648.Allow.num "\"s648\"");
+  p648 "pp allow str num2" (pp ~allow:A648.Allow.str "648");
+  p648 "pp allow arr obj2" (pp ~allow:A648.Allow.arr "true");
+  p648 "pp allow obj arr2" (pp ~allow:A648.Allow.obj "[648]");
+  p648 "pp allow inf neg2" (pp ~allow:A648.Allow.infinity "Infinity");
+  p648 "pp allow neginf pos2" (pp ~allow:A648.Allow.neg_infinity "-Infinity");
+  p648 "pp allow zero arr2" (pp ~allow:0 "648");
+  p648 "pp allow atom arr2" (pp ~allow:A648.Allow.atom "[648]");
+  (* merge *)
+  p648 "merge patch scalar over obj" (js648 (A648.merge_json (parse648 {|{"a":{"b":648,"c":1296}}|}) (parse648 {|{"a":1296}|})));
+  p648 "merge arr over arr" (js648 (A648.merge_json (parse648 {|{"a":[648,1296]}|}) (parse648 {|{"a":[1296]}|})));
+  p648 "merge empty obj patch" (js648 (A648.merge_json (parse648 {|{"a":648,"b":1296}|}) (parse648 {|{"c":1944}|})));
+  p648 "merge null base" (js648 (A648.merge_json (Json.Array [Json.Number "648"]) (parse648 {|{"a":648}|})));
+  p648 "merge deep keep sibling" (js648 (A648.merge_json (parse648 {|{"a":{"b":{"d":648},"c":1296}}|}) (parse648 {|{"a":{"b":{"d":1296}}}|})));
+  p648 "merge when in patch only" (js648 (A648.merge_json (parse648 {|{"a":648}|}) (parse648 {|{"when":{"x":648},"a":1296}|})));
+  p648 "merge num base obj patch" (js648 (A648.merge_json (Json.Number "648") (parse648 {|{"a":648}|})));
+  (* cost_matches *)
+  let cm w facts = match A648.cost_matches (parse648 w) facts with None -> "None" | Some v -> b648 v in
+  p648 "cm any empty2" (cm {|{"all":[]}|} []);
+  p648 "cm all both true" (cm {|{"all":[{"x":{"equals":648}},{"y":{"equals":1296}}]}|} [("x",A648.Fact_number 648.);("y",A648.Fact_number 1296.)]);
+  p648 "cm any missing fact" (cm {|{"any":[{"x":{"equals":648}},{"y":{"equals":1296}}]}|} [("x",A648.Fact_number 648.)]);
+  p648 "cm not missing" (cm {|{"not":{"x":{"equals":648}}}|} []);
+  p648 "cm not scalar" (cm {|{"not":648}|} []);
+  p648 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A648.Fact_number 648.)]);
+  p648 "cm equals num vs str" (cm {|{"x":{"equals":"s648"}}|} [("x",A648.Fact_number 648.)]);
+  p648 "cm in nums" (cm {|{"x":{"in":["a648","b648"]}}|} [("x",A648.Fact_string "c648")]);
+  p648 "cm lt str bound" (cm {|{"x":{"lt":"1296"}}|} [("x",A648.Fact_number 648.)]);
+  p648 "cm gte eq bound" (cm {|{"x":{"gte":1296}}|} [("x",A648.Fact_number 1296.)]);
+  p648 "cm lte over" (cm {|{"x":{"lte":648}}|} [("x",A648.Fact_number 1296.)]);
+  p648 "cm unknown key cond" (cm {|{"x":{"between":648}}|} [("x",A648.Fact_number 1296.)]);
+  (* override/factor *)
+  p648 "override overrides null" (js648 (A648.cost_override (parse648 {|{"price":648,"overrides":"x648"}|}) []));
+  p648 "override string item" (js648 (A648.cost_override (parse648 {|{"price":648,"overrides":[648]}|}) []));
+  p648 "override no when match" (js648 (A648.cost_override (parse648 {|{"price":648,"overrides":[{"price":1296},{"when":{},"price":1944}]}|}) []));
+  p648 "override when missing fact" (js648 (A648.cost_override (parse648 {|{"price":648,"overrides":[{"when":{"x":{"equals":648}},"price":1296},{"price":1944}]}|}) [("x",A648.Fact_number 648.)]));
+  let cf f path = string_of_float (A648.cost_factor_at (parse648 f) path) in
+  p648 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p648 "cf deep num" (cf {|{"a":{"b":1296}}|} ["a";"b";"c"]);
+  p648 "cf scalar mid path" (cf {|{"a":[648]}|} ["a";"b"]);
+  p648 "cf numeric string" (cf {|{"a":"648.5x"}|} ["a"]);
+  p648 "cf empty path obj" (cf {|{"a":648}|} []);
+  p648 "cf arr leaf" (cf {|{"a":[648,1296]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A648.estimate_cost (parse648 cost) u facts) in
+  let u = A648.empty_cost_usage in
+  p648 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1296.; cache_read_input_tokens=Some 648.} []);
+  p648 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-648.)} []);
+  p648 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1296.; reasoning_tokens=Some 648.} []);
+  p648 "est websearch zero" (est {|{"webSearch":{"price":648}}|} {u with web_searches=Some 0.} []);
+  p648 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":648}]}|}
+    {u with input_tokens=Some 648.} [("x",A648.Fact_number 2.)]);
+  p648 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":648}}}|} {u with media=[("audio","input",[("minutes",1296.)])]} []);
+  p648 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1296000.; input_tokens=Some 1296.} []);
+  p648 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A648.Fact_string s->s|A648.Fact_number n->string_of_float n|A648.Fact_bool x->b648 x))
+    (A648.cost_facts ~usage:usg ~body:(parse648 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p648 "facts tier string" (facts {|{"service_tier":"priority648","speed":"slow648"}|} Turn.empty_usage None);
+  p648 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "648h"));
+  p648 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1296.; cacheReadInputTokens=Some 648.} None);
+  p648 "trim no slash" (String.escaped (A648.trim_base_url "http://h648/api"));
+  p648 "trim empty" (String.escaped (A648.trim_base_url ""));
+  p648 "encode reserved" (A648.encode_uri_component "a/b?c#d");
+  p648 "encode tilde bang" (A648.encode_uri_component "~648._-");
+  p648 "encode space pct" (A648.encode_uri_component "x y%z648");
+  List.iter (fun s -> p648 ("valid2 "^s) (b648 (A648.valid_url s)))
+    ["https://h648:443/x"; "ws://h/x648"; "http://h/%zz"; "http://-h648";
+     "https://h/p?648"; "http://[::1]:648"; "http://h:648x"; "http://h..648"];
+  p648 "query append second" (A648.apply_query "http://h/p?x=648#frag" [("z",[""])]);
+  p648 "query empty val" (A648.apply_query "http://h/p" [("b",["v648"])]);
+  p648 "query dup keys list" (A648.apply_query "http://h/p?a=0&a=1" [("a",["648"]);("b",["1296"])]);
+  p648 "query multi vals2" (A648.apply_query "http://h/p" [("a",["648";"1296"]);("b",[])]);
+  p648 "render slash path" (match A648.endpoint_render ~base_url:"http://h/api" ~path:"/v648" () with Ok s->s|Error e->e);
+  p648 "render query list" (match A648.endpoint_render ~base_url:"http://h" ~path:"/v648/" ~query:[("a",["648";"1296"])] () with Ok s->s|Error e->e);
+  p648 "render no base path" (match A648.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A648.history_message = { role; content } in
+  let call id name ns pe = A648.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A648.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A648.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A648.History_text t -> "text:"^t | A648.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A648.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js648 r.result | A648.History_file j -> "file:"^js648 j) m.content)^"]") msgs) in
+  let txt v = parse648 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p648 "norm call result same msg" (show (A648.normalize_tool_history [msg "user" [A648.History_text "first648"]; msg "assistant" [call "c648" "f648" None false];
+    msg "tool" [res "c648" "f648" None false (txt "ok648")]]));
+  p648 "norm pe call only" (show (A648.normalize_tool_history [msg "assistant" [call "648" "h648" None true]; msg "tool" [res "648" "h648" None true (txt "ok648")]]));
+  p648 "norm dup result" (show (A648.normalize_tool_history [msg "assistant" [call "648" "f" None false; call "1296" "g" None false];
+    msg "tool" [res "648" "f" None false (txt "a648"); res "1296" "g" None false (txt "dup648")]]));
+  p648 "norm system only" (show (A648.normalize_tool_history [msg "developer" [A648.History_text "dev648"]]));
+  p648 "norm file part" (show (A648.normalize_tool_history [msg "user" [A648.History_file (parse648 {|{"uri":"u648.pdf","mime":"application/pdf"}|})]]));
+  p648 "norm ns mismatch" (show (A648.normalize_tool_history [msg "assistant" [call "648" "f" (Some "a648") false];
+    msg "tool" [res "648" "f" (Some "b648") false (txt "x648")]]));
+  p648 "norm assistant mid" (show (A648.normalize_tool_history [msg "user" [A648.History_text "mid648"]; msg "tool" [res "648" "f" None false (txt "x648")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A648.Fold_text t -> "T:"^t.text | A648.Fold_reasoning r -> "R:"^r.text
+    | A648.Fold_tool_call c -> "C:"^c.id^":"^c.name | A648.Fold_tool_result r -> "Res:"^r.id
+    | A648.Fold_compaction c -> "Comp:"^c.provider) (A648.fold_content st)) in
+  let fold evs = let st = A648.fold_empty () in List.iter (fun e -> ignore (A648.fold_reduce st e)) evs; st in
+  p648 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="648";text="a648";native=None};
+    Turn.Reasoning_delta{id="648";text="r648";native=None}; Turn.Text_delta{id="648";text="b648";native=None}]));
+  p648 "fold complete stop" (match A648.fold_complete (fold [Turn.Text_delta{id="1";text="yo648";native=None};
+    Turn.Text_delta{id="2";text="more648";native=None}]) with Some _ -> "some" | None -> "none");
+  p648 "fold partial reasoning" (match A648.partial_of_fold (fold [Turn.Text_delta{id="648";text="part648";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p648 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t648a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t648a";name="g648";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A648.fold_tool_call) -> c.id) (A648.fold_tool_calls st)));
+  p648 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost648";native=None}]));
+  p648 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin648";native=None}; Turn.Text_delta{id="1";text="b648";native=None}]));
+  p648 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r648";native=None}]));
+  (* secret/auth *)
+  let module Au648 = A648.Auth in
+  p648 "secret placeholder2" (b648 (A648.Secret.is_placeholder (A648.Secret.make "changeme648")) ^ b648 (A648.Secret.is_placeholder (A648.Secret.make "648"))
+    ^ A648.Secret.to_string (A648.Secret.make "sk-real") ^ js648 (A648.Secret.to_json (A648.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au648.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p648 "auth get header exact" (match Au648.get_header [("X-A","648");("x-a","1296")] "X-A" with Some v -> v | None -> "none");
+  p648 "auth set replace dup" (hdrs (Au648.set_header [("X-A","648");("x-a","1296")] "X-C" "1944"));
+  p648 "auth remove exact" (hdrs (Au648.remove_header [("X-A","648");("X-B","1296")] "X-A"));
+  p648 "auth bearer value" (apply (Au648.bearer " ") []);
+  p648 "auth header empty name" (apply (Au648.header "" "v648") []);
+  p648 "auth api_key env first" (apply (Au648.from_authentication ~env:(fun n -> if n="K1" then Some "v648" else None) (Au648.api_key ["K1";"K2"]) None) []);
+  p648 "auth api_key env none" (apply (Au648.from_authentication ~env:(fun _ -> Some "env648") (Au648.api_key ["K648"]) (Some None)) []);
+  p648 "auth api_key explicit none" (apply (Au648.from_authentication ~env:(fun _ -> Some "env648") (Au648.api_key ["K"]) (Some (Some ""))) []);
+  p648 "auth custom error" (apply (Au648.custom (fun _ -> Error (Au648.missing ""))) [("a648","b648")]);
+  p648 "auth and_then both ok" (apply (Au648.and_then (Au648.header "a" "648") (Au648.header "b" "1296")) []);
+  p648 "auth or_else second" (apply (Au648.or_else (Au648.header "b" "648") (Au648.header "c" "1296")) []);
+  p648 "auth to_ai_error named" (let (t,m) = Au648.to_ai_error (Au648.missing "") in t^":"^m);
+  p648 "auth config env set" (apply (Au648.credential_bearer (Au648.config ~env:(fun _ -> None) "K648")) []);
+  (* media *)
+  p648 "kind forms4" (String.concat "," (List.map M648.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p648 ("detect2 "^l) (match M648.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf648","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p648 ("ext2 "^s) (match M648.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p648 "filetype upper ext" (match M648.file_media_type "junk648" "photo648.JPG" with Some t -> t | None -> "none");
+  p648 "filetype dotfile" (match M648.file_media_type "junk648" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M648.media_type ^ "|" ^ (match a.M648.source with M648.Bytes r -> "bytes:"^hex648 r.data | M648.Base64 r -> "b64:"^r.data | M648.Url r -> "url:"^r.url | M648.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M648.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p648 ("dataurl4 "^s) (tryasset (fun () -> M648.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/648"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi648"];
+  p648 "parse data url b64" (match M648.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p648 ("isb64d "^String.escaped s) (b648 (M648.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p648 ("decodeheadd "^String.escaped s) (hex648 (M648.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p648 "b64 encode3" (String.concat "," (List.map M648.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "648"]));
+  p648 "make string url" (tryasset (fun () -> M648.make (M648.String_input "https://h/x648.png")));
+  p648 "make bytes png" (tryasset (fun () -> M648.make (M648.Bytes_input "\x89PNG648")));
+  p648 "image data url" (tryasset (fun () -> M648.image (M648.String_input "https://h/x648.gif")));
+  p648 "inline bytes2" (match M648.inline (M648.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p648 "inline url" (match M648.inline (M648.url ~media_type:"image/png" "https://h/i648.png") with Some _ -> "some" | None -> "none");
+  p648 "is_image forms2" (String.concat "," (List.map (fun mt -> b648 (M648.is_image_asset (M648.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p648 "source b64 json" (js648 (M648.source_to_json (M648.Bytes {data="";media_type="image/png"})));
+  p648 "source ref json" (js648 (M648.source_to_json (M648.Url {url="https://h/y648.png";media_type=None;expires_at=None})));
+  p648 "source of json ref" (match M648.source_of_json (parse648 {|{"type":"ref","provider":"google","id":"f648"}|}) with Some s -> js648 (M648.source_to_json s) | None -> "none");
+  p648 "asset json plain" (js648 (M648.asset_to_json (M648.url ~media_type:"image/png" "https://h/a648.png")));
+  p648 "local https ok" (match M648.local_file_rejection (M648.url "https://h/x648.png") with Some m -> m | None -> "none");
+  p648 "expires set" (fo648 (M648.expires_at (M648.url "https://h/x")));
+  p648 "from tool file https" (asset (M648.from_tool_file ~uri:"https://h/t648.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C648.No_explicit -> "none" | C648.Explicit_all -> "all" | C648.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p648 ("gateway4 "^s) (expl (C648.gateway_cache s)))
+    ["anthropic/claude-648"; "openai/gpt-648"; "google/gemini-648"; "mistral/x648"; "groq/x648"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C648.r_tools r.C648.r_system
+    (match r.C648.r_messages with None -> "none" | Some C648.Latest_user_message -> "user" | Some C648.Latest_assistant -> "asst" | Some (C648.Tail n) -> "tail"^string_of_int n) in
+  p648 "resolve object tail" (resolved (C648.resolve (Some (C648.Object {tools=Some true;system=Some true;messages=Some (Some (C648.Tail 3));ttl=Some "5m"}))));
+  p648 "resolve object none-msg" (resolved (C648.resolve (Some (C648.Object {tools=Some true;system=Some true;messages=Some (Some C648.Latest_user_message);ttl=Some "1h"}))));
+  p648 "resolve absent" (resolved (C648.resolve (Some (C648.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p648 "select no-explicit auto" (resolved (C648.select_policy C648.Explicit_all None));
+  p648 "select targets auto2" (resolved (C648.select_policy (C648.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C648.part = { kind; cache } in
+  let hint ttl : C648.hint = { ttl } in
+  let req tools system messages cache explicit : C648.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p648:C648.part) = p648.kind^(match p648.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C648.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C648.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C648.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C648.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C648.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C648.messages)^"]" in
+  let msgc role kinds : C648.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p648 "cache auto tools sys" (showreq (C648.apply (req [C648.Namespace{name="ns648";tools=[C648.Tool{name="a648";cache=None}]};C648.Tool{name="b648";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C648.Auto) C648.Explicit_all)));
+  p648 "cache manual tool hint2" (showreq (C648.with_manual (req [C648.Tool{name="t648";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C648.Explicit_all)
+    {C648.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p648 "cache manual mixed oob" (showreq (C648.with_manual (req [] [] [] None C648.Explicit_all)
+    {C648.tool_hints=[(648,hint None)];system_hints=[(-1,hint None)];message_hints=[((648,0),hint None)]}));
+  p648 "breakpoints cap0" (let bp = C648.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C648.max_breakpoints);
+  p648 "cache control hint5m" (let bp = C648.new_breakpoints () in
+    match C648.cache_control bp (Some (hint None)) with Some j -> mjs648 j | None -> "none");
+  p648 "cache control drain" (let bp = C648.new_breakpoints ~cap:1 () in
+    let first = C648.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C648.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p648 "places none policy" (b648 (C648.places_markers (req [] [] [] (Some C648.Auto) C648.Explicit_all)));
+  p648 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs648 v) (C648.openai_ttl_fields C648.Explicit_all (Some (C648.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p648 "manual of applied2" (let r = C648.apply (req [C648.Tool{name="t648";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C648.Auto) C648.Explicit_all) in
+    let m = C648.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p648 "partial to json2" (js648 (A648.partial_to_json {A648.text="hi648"}));
+  p648 "partial of json text" (match A648.partial_of_json (parse648 {|{"text":"","extra":648}|}) with Some x -> x.text | None -> "none");
+  p648 "partial of json scalar" (match A648.partial_of_json (parse648 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p648 "with partial set" (let e = {A648.reason_tag="Y648";message="m648";partial=None} in
+    match (A648.with_partial e (Some {A648.text="new648"})).partial with Some x -> x.text | None -> "none");
+  p648 "with partial keep" (let e = {A648.reason_tag="Y648";message="m648";partial=Some {A648.text="old648"}} in
+    match (A648.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E648 = A648.Extraction in
+  p648 "ext consts2" (E648.provider ^ "|" ^ E648.route_name ^ "|" ^ string_of_int (List.length E648.answer_types));
+  p648 "ext endpoint plain" (E648.endpoint_path "a/b/c648" ^ "|" ^ E648.endpoint_path "/");
+  p648 "ext body plain" (js648 (E648.body ~model_id:"m648" ~input:"input648" ~fields:[("h648", parse648 {|{"type":"text"}|});("i648", parse648 {|{"type":"list"}|})] ()));
+  p648 "ext validate bogus" (match E648.validate_fields [("f648", parse648 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p648 "ext is answer3" (String.concat "," (List.map (fun t -> b648 (E648.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E648.decode_answer t (parse648 s) with Ok j -> js648 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p648 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x648"}|}); ("number",{|{"value":648.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[648]}|});
+     ("estimate",{|{"value":648}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E648.decode_response ~fields (parse648 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js648 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo648 u.inputTokens^"/"^fo648 u.outputTokens^"/"^fo648 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p648 "ext resp two fields" (resp [("f",parse648 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b648"}},"usage":{"inputTokens":648,"outputTokens":1296,"totalTokens":1944}}}|});
+  p648 "ext resp extra answer" (resp [("f",parse648 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x648"}}}}|});
+  p648 "ext resp empty env" (resp [("f",parse648 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp648 = A648.Compaction in
+  p648 "comp part full" (match Cp648.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q648");("id",Message.String "i648");("encrypted",Message.String "enc648")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p648 "comp part summary only2" (match Cp648.part_of_json (Message.Object [("provider",Message.String "p648")]) with
+    Some c -> c.provider | None -> "none");
+  p648 "comp part null" (match Cp648.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p648 "comp resp with usage" (match Cp648.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 1296)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b648 (u <> None) | None -> "none");
+  p648 "comp resp scalar" (match Cp648.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p648 "comp can forms2" (String.concat "," (List.map (fun m -> b648 (Cp648.can_compact ?mechanism:m Cp648.no_compact_api))
+    [Some "trigger"; Some "auto648"; None]));
+  p648 "comp unsupported trigger2" (match Cp648.unsupported_compaction ~provider:"p648" ~route:"r648" ~mechanism:"trigger648" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p648 "comp unsupported endpoint2" (match Cp648.unsupported_compaction ~provider:"p648" ~route:"r648" ~mechanism:"auto648" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re648 = A648.Request_encoding in
+  p648 "enc of valid2" (String.concat "," (List.map (fun s -> match Re648.of_string s with Some e -> Re648.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none648"]));
+  p648 "enc threshold2" (string_of_int (Re648.fast_gzip_threshold mod 648));
+  p648 "enc headers gzip" (let (hs, body) = Re648.headers ~encoding:Re648.Gzip "hi648" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p648 "enc compress small" (match Re648.compress "x648" (Some Re648.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p648 "enc compress none enc" (match Re648.compress "" (Some Re648.None_encoding) with Some _ -> "some" | None -> "none");
+  p648 "enc decompress plain" (match Re648.decompress Re648.Zstd "not-zstd648" with Some s -> s | None -> "none");
+  (* route *)
+  let module R648 = A648.Route_adapter in
+  let proto : (Json.t, string, int) R648.protocol = { id="p1296";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R648.http ~name:"n648" ~kind:"k648" ~protocol:proto ~path:"/v648/" in
+  let model = { R648.id="m648"; provider="prov648"; api } in
+  let reqh = R648.request ~model:{model with api=R648.with_base_url api "http://h"} ~prompt:"yo648" in
+  p648 "route compile slash" (match R648.compile reqh with Ok pr -> pr.url ^ " " ^ js648 pr.body | Error e -> e.message);
+  p648 "route terminal ok" (match R648.require_terminal ~route:"r648"
+      [Turn.Text_delta{id="1";text="only648";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p648 "route terminal no finish" (match R648.require_terminal ~route:"r648"
+      [Turn.Text_delta{id="1";text="hi648";native=None}; Turn.Text_delta{id="2";text="more648";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p648 "route stream empty" (match R648.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p648 "route generate finish2" (match R648.generate ~send:(fun ~url:_ ~body:_ -> "x648\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all648 = List.rev !collected648 in
+   let slice648 a648 b648 =
+     List.filteri (fun i648 _ -> i648 >= a648 && i648 < b648) all648
+   in
+   check "D648 1 token sub sum"
+     (slice648 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.079";
+        "0.";
+        "648.";
+        "0.5" ])
+   ;
+   check "D648 2 visible tool-result"
+     (slice648 8 16 =
+      [
+        "1296.";
+        "648.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a648\":true}}";
+        "{\"type\":\"content\",\"value\":\"x648\"}";
+        "{\"type\":\"Error\",\"value\":648}" ])
+   ;
+   check "D648 3 is-value sanitize"
+     (slice648 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D648 4 sanitize json allow repair"
+     (slice648 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D648 5 repair parse-partial"
+     (slice648 32 40 =
+      [
+        "79363438090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b648\"";
+        "{\"\239\191\189k648\":1296}";
+        "{\"a\":[{\"b648\":[{\"c648\":\"648\239\191\189\"}]}]}";
+        "12 0 496 648 384 0 0 10";
+        "{\\\"j\\\":[648,],}" ])
+   ;
+   check "D648 6 parse-partial shapes"
+     (slice648 40 48 =
+      [
+        "{'k':1296}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u648x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[648,1296]";
+        "{\"a\":648}" ])
+   ;
+   check "D648 7 parse-partial allow merge"
+     (slice648 48 56 =
+      [
+        "\"x648\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "648" ])
+   ;
+   check "D648 8 merge cost-matches"
+     (slice648 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s648\"";
+        "[648,1296]";
+        "{}";
+        "[648e-999]";
+        "[648]";
+        "\"s648\"";
+        "648" ])
+   ;
+   check "D648 9 cost-matches ops"
+     (slice648 64 72 =
+      [
+        "true";
+        "[648]";
+        "Infinity";
+        "-Infinity";
+        "648";
+        "[648]";
+        "{\"a\":1296}";
+        "{\"a\":[1296]}" ])
+   ;
+   check "D648 10 override factor"
+     (slice648 72 80 =
+      [
+        "{\"a\":648,\"b\":1296,\"c\":1944}";
+        "{\"a\":648}";
+        "{\"a\":{\"b\":{\"d\":1296},\"c\":1296}}";
+        "{\"a\":1296,\"when\":{\"x\":648}}";
+        "{\"a\":648}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D648 11 factor estimate"
+     (slice648 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D648 12 estimate facts trim encode"
+     (slice648 88 96 =
+      [
+        "false";
+        "{\"price\":648,\"overrides\":\"x648\"}";
+        "{\"price\":648,\"overrides\":[648]}";
+        "{\"price\":1944,\"overrides\":[{\"price\":1296},{\"when\":{},\"price\":1944}],\"when\":{}}";
+        "{\"price\":1296,\"overrides\":[{\"when\":{\"x\":{\"equals\":648}},\"price\":1296},{\"price\":1944}],\"when\":{\"x\":{\"equals\":648}}}";
+        "1.";
+        "1296.";
+        "1." ])
+   ;
+   check "D648 13 encode valid-url"
+     (slice648 96 104 =
+      [
+        "1.";
+        "648.";
+        "1.";
+        "648.";
+        "0.";
+        "1296.";
+        "0.";
+        "648." ])
+   ;
+   check "D648 14 valid-url query endpoint"
+     (slice648 104 112 =
+      [
+        "0.";
+        "1296.";
+        "nan";
+        "serviceTier=priority648,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=648h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1296.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h648/api";
+        "" ])
+   ;
+   check "D648 15 endpoint normalize"
+     (slice648 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~648._-";
+        "x%20y%25z648";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D648 16 normalize fold"
+     (slice648 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=648#frag&z=";
+        "http://h/p?b=v648";
+        "http://h/p?a=648&b=1296";
+        "http://h/p?a=648&a=1296";
+        "http://h/api/v648" ])
+   ;
+   check "D648 17 fold secret auth"
+     (slice648 128 136 =
+      [
+        "http://h/v648/?a=648&a=1296";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first648] | assistant:[call:c648/f648] | tool:[res:c648/f648={\"type\":\"text\",\"value\":\"ok648\"}]";
+        "assistant:[call:648/h648] | tool:[res:648/h648={\"type\":\"text\",\"value\":\"ok648\"}]";
+        "assistant:[call:648/f,call:1296/g] | tool:[res:648/f={\"type\":\"text\",\"value\":\"a648\"},res:1296/g={\"type\":\"text\",\"value\":\"dup648\"}]";
+        "developer:[text:dev648]";
+        "user:[file:{\"uri\":\"u648.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:648/f] | tool:[res:648/f={\"type\":\"text\",\"value\":\"x648\"}]" ])
+   ;
+   check "D648 18 auth headers api-key"
+     (slice648 136 144 =
+      [
+        "user:[text:mid648] | tool:[res:648/f={\"type\":\"text\",\"value\":\"x648\"}]";
+        "T:a648b648,R:r648";
+        "none";
+        "Some:part648";
+        "t648a,t648a";
+        "T:ghost648";
+        "T:fin648b648";
+        "R:r648" ])
+   ;
+   check "D648 19 auth custom media kind"
+     (slice648 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "648";
+        "X-A=648,x-a=1296,x-c=1944";
+        "X-B=1296";
+        "Ok authorization=Bearer  ";
+        "Ok =v648";
+        "Ok authorization=Bearer v648";
+        "Ok " ])
+   ;
+   check "D648 20 media detect extension"
+     (slice648 152 160 =
+      [
+        "Ok authorization=Bearer env648";
+        "Err :Missing auth credential: ";
+        "Ok a=648,b=1296";
+        "Ok b=648";
+        "Authentication:Missing auth credential: ";
+        "Err K648:K648 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D648 21 media data-url base64"
+     (slice648 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D648 22 base64 make inline"
+     (slice648 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/648";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D648 23 inline source asset"
+     (slice648 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D648 24 asset gateway resolve"
+     (slice648 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,NjQ4";
+        "application/octet-stream|url:https://h/x648.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x648.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D648 25 resolve select cache"
+     (slice648 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y648.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f648\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a648.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t648.png";
+        "all" ])
+   ;
+   check "D648 26 cache manual breakpoints"
+     (slice648 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D648 27 breakpoints places partial"
+     (slice648 208 216 =
+      [
+        "true false none";
+        "tools[ns648(1),b648*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t648*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D648 28 partial extraction"
+     (slice648 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi648\"}";
+        "";
+        "none";
+        "new648";
+        "old648";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D648 29 extraction decode response"
+     (slice648 224 232 =
+      [
+        "/a/b/c648|//";
+        "{\"model\":\"m648\",\"state\":\"input648\",\"fields\":{\"h648\":{\"type\":\"text\"},\"i648\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x648\"}";
+        "{\"value\":648.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[648]}" ])
+   ;
+   check "D648 30 compaction encoding"
+     (slice648 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b648\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q648/i648";
+        "none";
+        "none" ])
+   ;
+   check "D648 31 encoding route"
+     (slice648 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger648";
+        "Unknown compaction mechanism: auto648";
+        "gzip,zstd,none,none";
+        "224";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D648 32 route terminal stream"
+     (slice648 248 256 =
+      [
+        "17";
+        "none";
+        "none";
+        "http://h/v648/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
