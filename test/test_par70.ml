@@ -336,6 +336,45 @@ let () =
     (RP.default_base_url RP.Openai_chat
        "@opencode/ai/providers/openai-compatible" "custom"
      = None);
+  (* Provider package auth env aliases (providers/*.ts) beyond
+     the models.dev snapshot list; credential_env_names keeps
+     the known list over the catalog list. *)
+  List.iter
+    (fun (provider, catalog, expected) ->
+      check ("credential env " ^ provider)
+        (Provider_env.credential_env_names provider catalog = expected))
+    [
+      ( "digitalocean",
+        [ "DIGITALOCEAN_ACCESS_TOKEN" ],
+        [
+          "DIGITALOCEAN_ACCESS_TOKEN";
+          "DIGITALOCEAN_API_KEY";
+          "DO_INFERENCE_API_KEY";
+        ] );
+      ( "moonshotai",
+        [ "MOONSHOT_API_KEY" ],
+        [ "MOONSHOT_API_KEY"; "MOONSHOTAI_API_KEY" ] );
+      ( "moonshotai-cn",
+        [ "MOONSHOT_API_KEY" ],
+        [ "MOONSHOT_API_KEY"; "MOONSHOTAI_API_KEY" ] );
+      ( "togetherai",
+        [ "TOGETHER_API_KEY" ],
+        [ "TOGETHER_API_KEY"; "TOGETHER_AI_API_KEY" ] );
+      ( "vercel",
+        [ "AI_GATEWAY_API_KEY" ],
+        [ "AI_GATEWAY_API_KEY"; "VERCEL_OIDC_TOKEN" ] );
+      ("zai", [ "ZHIPU_API_KEY" ], [ "ZAI_API_KEY"; "ZHIPU_API_KEY" ]);
+      ( "zai-coding-plan",
+        [ "ZHIPU_API_KEY" ],
+        [ "ZAI_API_KEY"; "ZHIPU_API_KEY" ] );
+      ("fireworks-ai", [ "FIREWORKS_API_KEY" ], [ "FIREWORKS_API_KEY" ]);
+      ("minimax", [ "MINIMAX_API_KEY" ], [ "MINIMAX_API_KEY" ]);
+      ("baseten", [ "BASETEN_API_KEY" ], [ "BASETEN_API_KEY" ]);
+      ("cerebras", [ "CEREBRAS_API_KEY" ], [ "CEREBRAS_API_KEY" ]);
+      ("deepinfra", [ "DEEPINFRA_API_KEY" ], [ "DEEPINFRA_API_KEY" ]);
+      (* Unknown providers keep the catalog list unchanged. *)
+      ("custom-provider", [ "CUSTOM_API_KEY" ], [ "CUSTOM_API_KEY" ]);
+    ];
   check "google interactions package"
     (RR.route_of_package "@opencode/ai/providers/google/interactions"
      = Some RR.Google_interactions);
