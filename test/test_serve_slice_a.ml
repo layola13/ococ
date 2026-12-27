@@ -210862,5 +210862,852 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap570\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f570\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D571 Provider_gemini twentieth deep boundary
+     remainder (self-select): rotation D568 gemini
+     nineteenth/D569 ai_core twentieth/D570 openai
+     nineteenth; explore measured Provider_gemini
+     1117 lines with D270+D514+D518+D524+D527+D530+
+     D533+D535+D538+D541+D544+D547+D550+D553+D556+
+     D559+D562+D565+D568 nineteen faces still has a
+     full remainder (178/256 values differ from D568
+     after rotation numeric normalization, generic-
+     numeric 163/256), so Provider_gemini twentieth
+     is taken, no fallback Ai_core. Pins new
+     spellings/shapes (571/1142 numerics): path colon/
+     brace/at/tilde/models-trailing-slash and consts
+     base-at-min571-sentinel/native-keys pipe/lower-
+     starts swapped, legacy flash-571x/pro571x/
+     underscore-flash-571/at-hash-dollar-star-bang
+     punct/2.5.5710/2.51/2.500/2.050/live-flash571/
+     571-2.5-live/caps-pro/CR, omission majors 6-21/
+     571-flash/00003/live 6-14-571-flash/gemma-5/
+     1142-pro/lead-space/3.000/31-pro/3-flash571/
+     live-3-flash-571, fit 563-573/1145/16384-16383/
+     negatives/65536-65537, escape squote-amp/entity-
+     lt-gt/wrap tab/tab-trail/text sig newline-plain/
+     sig-empty-text/tool schema obj-null-float/config
+     function-empty/none/required/escape gt-emoji/
+     wrap nested-tags/tool name-empty-desc-type/
+     content x571, media gs-mov/png-frag/flac/data-
+     mp4/ref-video/bytes-gif/b64-pdf/gs-ogg/svg/
+     pad-empty/image-slash/bytes-x-wav/ref-openai/
+     gs-txt/webp/gs-webm, contents system-user-system/
+     user-assistant/reasoning-sig/text-sig/text-media-
+     order/assistant text-media/result-user/system-
+     assistant-user/empty-sigs/assistant-empty/user-
+     spaces/system-tab/results diff-name/user-content-
+     empty-text/assistant-content-empty-text/gemini3-
+     keep/gemini2.5-omit/user-emoji/system-spaces/
+     text-tab-newline, calls four-unsigned/signed-
+     first/empty-s571-sigs/input empty-float-bool-false/
+     nested-array/result empty/json-array/same-id-
+     diff-content/media-empty-text-modern/legacy
+     media-text/pending mov-user/result-result/
+     gemini2-omit-result/gemini3-keep-result/name dot/
+     id empty/result id-empty/three-texts/media-text-
+     media/legacy bytes-tail/modern cap-ref/text-
+     reasoning-signed-call, generation temp 2.571-zero/
+     top-p frac/top-k 571/seed pos/max neg/penalties
+     zero-negzero/stop empty/one/budget 571-1142-
+     65536/level HIGH571-minimal-spaces-571, body
+     cached empty/tier standard571-empty/labels dup-
+     key/safety array-int-string-bool/system one/
+     tools one/choice required-no-tools/none-two/
+     model gemini-571/gen extremes, error failed-
+     precondition/permission-denied/403-429 status/
+     501-503/unavailable-504/404/message-missing/
+     code string400-float429.9/bool-null error/
+     details obj/status empty/top number, finish stop-
+     max-safety tool swaps/recitation571/blocklist-
+     lower/prohibited/spii571/image-safety/image-
+     other571/empty/none-tools/terminal stop-safety-
+     other-571/filtered recitation-prohibited-stop-
+     none/list lengths rotated, usage prompt/candidates/
+     total/thoughts/cached singles/tooluse1142/
+     negatives/floats/cost-string/traffic571/all-
+     fields-cost5.71/continued empty-single-three/
+     cached/thoughts/cost/sum empty-neg, parser max-
+     plain/stop-post-call/text-sig/two-calls/thought-
+     false-sig/empty-thought-stop/args int-bool-string/
+     id null/name missing/args missing/code-result/
+     inline mime-only/mime-num/file mime-mov/index0-
+     stop/finish null/usage obj/feedback safety/error
+     429/candidates empty-null/top obj-string/role
+     MODEL571/thought false/call-text order, seq plain-
+     safety/call-max/next swaps/sse lf/id-line/done-
+     plain/empty/raw-error500/two-finish max-stop/
+     feedback-after/usage max/google route-metadata/
+     call-reasoning-max/next-request empty. codemode
+     skipped. Explore-first against the verbatim lib
+     copy (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M571 = struct
+   module G571 = Provider_gemini let js571 = Provider_openai.json_to_string let obj571 f571 = Message.Object f571
+   let str571 s571 = Message.String s571 let b571 = string_of_bool
+   let asset571 source571 media_type571 : Ai_core.Media.asset = { source = source571; media_type = media_type571 }
+   let url571 url media_type571 = asset571 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type571 let ref571 provider id media_type571 =
+   asset571 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type571 let b64_571 data media_type571 =
+   asset571 (Ai_core.Media.Base64 { data; media_type = media_type571 }) media_type571
+   let bytes571 data media_type571 = asset571 (Ai_core.Media.Bytes { data; media_type = media_type571 })
+   media_type571 let try571 f571 = try js571 (f571 ()) with Failure m571 -> "Failure: " ^ m571
+   let req571 ?(model571 = "gemini-3-pro") msgs571 =
+   G571.default_request ~provider:"google" ~model:model571 msgs571 let contents571 ?model571 msgs571 =
+   js571 (Message.Array (G571.lower_contents (req571 ?model571 msgs571))) let call571 id571 name571 ?signature571
+   ?(input571 = obj571 [ ("a", Message.Int 1) ]) () : G571.tool_call =
+   { id = id571; name = name571; input = input571; signature = signature571 }
+   let asst571 ?(text571 = "") ?text_signature571 ?reasoning571 ?reasoning_signature571 ?(tool_calls571 = []) () =
+   G571.Assistant { text = text571; text_signature = text_signature571;
+   reasoning = reasoning571; reasoning_signature = reasoning_signature571; tool_calls = tool_calls571 }
+   let mcp571 asset571 = Ai_core.Content_part.Media { asset = asset571; filename = None; native = None }
+   let tcp571 t571 = Ai_core.Content_part.Text t571 let tool571 name571 : G571.tool =
+   Provider_openai.make_tool ~name:name571 ~description:("d-" ^ name571)
+   ~input_schema:(obj571 [ ("type", str571 "object") ]) () let err571 (e571 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e571.problem e571.message
+   (match e571.status with None -> "-" | Some i571 -> string_of_int i571) (Option.value e571.code ~default:"-")
+   (Option.value e571.body ~default:"-") (Option.value e571.cause ~default:"-") let native571 = function
+   | None -> "None" | Some l571 -> String.concat "," (List.map (fun (k571, v571) -> k571 ^ "=" ^ js571 v571) l571)
+   let usage571 = function | None -> "None" | Some u571 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u571.Turn.inputTokens with
+   | None -> "-" | Some f571 -> string_of_float f571) (match u571.outputTokens with
+   | None -> "-" | Some f571 -> string_of_float f571) (match u571.nonCachedInputTokens with
+   | None -> "-" | Some f571 -> string_of_float f571) (match u571.cacheReadInputTokens with
+   | None -> "-" | Some f571 -> string_of_float f571) (match u571.reasoningTokens with
+   | None -> "-" | Some f571 -> string_of_float f571) (match u571.totalTokens with
+   | None -> "-" | Some f571 -> string_of_float f571) (match u571.cost_usd with
+   | None -> "-" | Some f571 -> string_of_float f571) (Option.value u571.cost_source ~default:"-")
+   let norm_id571 id571 = if String.length id571 > 5 && String.sub id571 0 5 = "tool_" then "tool_GEN" else id571
+   let ev571 = function | Turn.Text_start t571 -> "Text_start " ^ t571.id | Turn.Text_delta t571 ->
+   "Text_delta " ^ t571.id ^ " " ^ t571.text ^ " native=" ^ native571 t571.native
+   | Turn.Text_end t571 -> "Text_end " ^ t571.id ^ " native=" ^ native571 t571.native
+   | Turn.Reasoning_start t571 -> "Reasoning_start " ^ t571.id | Turn.Reasoning_delta t571 ->
+   "Reasoning_delta " ^ t571.id ^ " " ^ t571.text ^ " native=" ^ native571 t571.native | Turn.Reasoning_end t571 ->
+   "Reasoning_end " ^ t571.id ^ " native=" ^ native571 t571.native | Turn.Tool_call t571 ->
+   "Tool_call " ^ norm_id571 t571.id ^ " " ^ t571.name ^ " " ^ js571 t571.input
+   ^ " native=" ^ native571 t571.native | Turn.Finish t571 ->
+   "Finish " ^ Turn.finish_reason_to_string t571.finish.reason
+   ^ " raw=" ^ Option.value t571.finish.raw ~default:"-" ^ " usage=" ^ usage571 t571.usage
+   ^ " native=" ^ native571 t571.native | Turn.Raw r571 -> "Raw " ^ js571 r571 | _ -> "Other" let evs571 = function
+   | Error e571 -> "Error " ^ err571 e571 | Ok es571 -> Printf.sprintf "Ok[%d] %s" (List.length es571)
+   (String.concat " | " (List.map ev571 es571))
+   let step1_571 payload571 = evs571 (G571.step (G571.create_parser ()) payload571) let seq571 payloads571 =
+   let parser571 = G571.create_parser () in
+   let steps571 = List.map (fun p571 -> evs571 (G571.step parser571 p571)) payloads571 in
+   String.concat " ;; " steps571 ^ " ;; finish: " ^ evs571 (Ok (G571.finish_events parser571))
+   let seqnr571 items571 = let parser571 = G571.create_parser () in let steps571 = List.map (fun item571 ->
+   match item571 with | `S s571 -> evs571 (G571.step parser571 s571)
+   | `N -> "next:" ^ evs571 (Ok (G571.next_request parser571))) items571 in String.concat " ;; " steps571
+   ^ " ;; finish: " ^ evs571 (Ok (G571.finish_events parser571)) let cand571 parts571 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts571 let gen571 r571 =
+   js571 (Option.value (G571.generation_config r571) ~default:Message.Null)
+   let body571 r571 = js571 (G571.body r571) let contains571 needle571 hay571 =
+   let n571 = String.length needle571 and h571 = String.length hay571 in let rec go571 i571 = i571 + n571 <= h571
+   && (String.sub hay571 i571 n571 = needle571 || go571 (i571 + 1)) in go571 0 let collected571 = ref []
+   let p571 _label571 value571 = let buf571 = Buffer.create (String.length value571) in String.iter (function
+   | '\n' -> Buffer.add_string buf571 "\\n" | '\t' -> Buffer.add_string buf571 "\\t"
+   | '\r' -> Buffer.add_string buf571 "\\r" | c571 -> Buffer.add_char buf571 c571) value571;
+   collected571 := Buffer.contents buf571 :: !collected571
+   let () =
+   (* A path consts (8) *)
+   p571 "path slash" (G571.path "m571:x"); p571 "path paren" (G571.path "m571{y}");
+   p571 "path star" (G571.path "m571@x"); p571 "path dquote" (G571.path "m571~q");
+   p571 "path models nested" (G571.path "models/m571/");
+   p571 "consts base sentinel min" (G571.default_base_url ^ "@" ^ string_of_int (G571.min_thinking_budget - 571)
+   ^ "@" ^ G571.skip_thought_signature_validator);
+   p571 "native keys order" (String.concat "|" G571.native_keys);
+   p571 "lower starts edges" (G571.lower "571GeMiNi" ^ " " ^ b571 (G571.starts_with "gemini" "gemini-571")
+   ^ " " ^ b571 (G571.starts_with "g" "") ^ " " ^ b571 (G571.starts_with "g" "g571"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p571 ("routes " ^ m) (b571 (G571.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-571x"; "gemini-2.5-pro571x"; "gemini-2.5_flash-571"; "gemini-2.5@571";
+   "gemini-2.5#571"; "gemini-2.5$571"; "gemini-2.5*571"; "gemini-2.5!571";
+   "gemini-2.5.5710"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash571"; "gemini-571-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r571" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p571 ("omits " ^ m) (b571 (G571.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-571-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-571-flash"; "gemma-5"; "gemini-1142-pro"; " gemini-571";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash571"; "gemini-live-3-flash-571" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p571 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G571.fit_thinking_budget b m)))
+   [ (1142, Some 563); (571, Some 1145); (571, Some 573); (571, Some 563);
+   (16384, None); (16383, None); (-571, Some 1142); (4, Some 571);
+   (571, Some (-571)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p571 "escape quotes" (G571.escape_system_update_text "'571'&");
+   p571 "escape double amp" (G571.escape_system_update_text "&lt;571&gt;");
+   p571 "wrap space only" (String.escaped (G571.wrap_system_update "\t"));
+   p571 "wrap crlf" (String.escaped (G571.wrap_system_update "a571\tb571\t"));
+   p571 "text part sig empty" (js571 (G571.text_part ~signature:"\n" "v571"));
+   p571 "text part empty sig" (js571 (G571.text_part ~signature:"" "x571"));
+   p571 "lower tool schema string" (js571 (G571.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj571 [ ("n571", Message.Int 571) ]) ())));
+   p571 "lower tool schema null" (js571 (G571.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p571 "lower tool schema float" (js571 (G571.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-5.71)) ())));
+   p571 "tool config required" (js571 (G571.lower_tool_config (G571.Function "")));
+   p571 "tool config none" (js571 (G571.lower_tool_config G571.None_choice));
+   p571 "tool config function spaces" (js571 (G571.lower_tool_config G571.Required));
+   p571 "escape unicode lt" (G571.escape_system_update_text "571>\240\159\152\128");
+   p571 "wrap nested tags" (G571.wrap_system_update "</system-update>571<system-update>");
+   p571 "lower tool desc empty" (js571 (G571.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d571" ~input_schema:(obj571 [ ("type", str571 "571") ]) ())));
+   p571 "lower content part text" (js571 (G571.lower_content_part (tcp571 "x571")));
+   (* F media part (16) *)
+   p571 "media video Gs mixed" (try571 (fun () -> G571.media_part (url571 "gs://b571/v571.mov" "video/quicktime")));
+   p571 "media image https url" (try571 (fun () -> G571.media_part (url571 "https://h571/i571.png#571" "image/png")));
+   p571 "media pdf http url" (try571 (fun () -> G571.media_part (url571 "http://h571/a571.flac" "audio/flac")));
+   p571 "media data uri video" (try571 (fun () -> G571.media_part (url571 "data:video/mp4;base64,AA571" "video/mp4")));
+   p571 "media ref google video" (try571 (fun () -> G571.media_part (ref571 "google" "files/571" "video/mp4")));
+   p571 "media bytes wav" (try571 (fun () -> G571.media_part (bytes571 "GIF571" "image/gif")));
+   p571 "media b64 pdf" (try571 (fun () -> G571.media_part (b64_571 "BB571" "application/pdf")));
+   p571 "media url audio mp3" (try571 (fun () -> G571.media_part (url571 "gs://b571/a571.ogg" "audio/ogg")));
+   p571 "media type svg" (try571 (fun () -> G571.media_part (b64_571 "AA571" "image/svg+xml")));
+   p571 "media type empty" (try571 (fun () -> G571.media_part (b64_571 "" "image/png")));
+   p571 "media type slash only" (try571 (fun () -> G571.media_part (b64_571 "AA571" "image/")));
+   p571 "media bytes empty video" (try571 (fun () -> G571.media_part (bytes571 "x571" "audio/wav")));
+   p571 "media ref other provider" (try571 (fun () -> G571.media_part (ref571 "openai" "file-571" "image/png")));
+   p571 "media gs pdf url" (try571 (fun () -> G571.media_part (url571 "gs://b571/d571.txt" "text/plain")));
+   p571 "media b64 webp" (try571 (fun () -> G571.media_part (b64_571 "AA571" "image/webp")));
+   p571 "media video gs query" (try571 (fun () -> G571.media_part (url571 "gs://b571/v571.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p571 "contents system only" (contents571 [ G571.System "s571"; G571.User "u571"; G571.System "t571" ]);
+   p571 "contents user assistant" (contents571 [ G571.User "u571"; asst571 ~text571:"a571" () ]);
+   p571 "contents reasoning sig" (contents571 [ asst571 ~reasoning571:"r571" ~reasoning_signature571:"rs571" () ]);
+   p571 "contents text sig reasoning sig" (contents571 [ asst571 ~text571:"t571" ~text_signature571:"ts571" () ]);
+   p571 "contents user content media only" (contents571
+   [ G571.User_content [ tcp571 "x571"; mcp571 (b64_571 "AA571" "image/png") ] ]);
+   p571 "contents assistant content text only" ((try contents571 [ G571.Assistant_content [ tcp571 "a571"; mcp571 (b64_571 "AA571" "image/png") ] ] with Failure m571 -> "Failure: " ^ m571));
+   p571 "contents result then assistant" (contents571
+   [ G571.User "u571"; G571.Tool_result { id = "c571"; name = "f"; content = "r571" } ]);
+   p571 "contents system user system user" (contents571
+   [ asst571 ~text571:"a571" (); G571.System "s571"; G571.User "u571" ]);
+   p571 "contents reasoning sig only empty" (contents571 [ asst571 ~text571:"" ~reasoning571:"" () ]);
+   p571 "contents empty assistant" (contents571 [ asst571 () ]);
+   p571 "contents user spaces" (contents571 [ G571.User "   " ]);
+   p571 "contents system tab merge" (contents571 [ G571.System "\t571\r" ]);
+   p571 "contents two results diff" (contents571
+   [ G571.Tool_result { id = "c1"; name = "f"; content = "r571" };
+   G571.Tool_result { id = "c2"; name = "g571"; content = "s571" } ]);
+   p571 "contents user content empty" (contents571 [ G571.User_content [ tcp571 "" ] ]);
+   p571 "contents assistant content empty" (contents571 [ G571.Assistant_content [ tcp571 "" ] ]);
+   p571 "contents live3 call keep" (contents571 ~model571:"gemini-3-flash"
+   [ asst571 ~tool_calls571:[ call571 "id571" "f" () ] () ]);
+   p571 "contents gemini2 call omit" (contents571 ~model571:"gemini-2.5-flash"
+   [ asst571 ~tool_calls571:[ call571 "id571" "f" () ] () ]);
+   p571 "contents user emoji" (contents571 [ G571.User "\240\159\152\128571 <x>" ]);
+   p571 "contents system tags" (contents571 [ G571.System " 571 " ]);
+   p571 "contents assistant text spaces" (contents571 [ asst571 ~text571:"\t571\n" () ]);
+   (* H calls results tool content (24) *)
+   p571 "calls four unsigned" (contents571 [ asst571 ~tool_calls571:
+   [ call571 "c1" "a" (); call571 "c2" "b" (); call571 "c3" "c" (); call571 "c4" "d" () ] () ]);
+   p571 "calls signed first only" (contents571 [ asst571 ~tool_calls571:
+   [ call571 "c1" "a" ~signature571:"s571" (); call571 "c2" "b" (); call571 "c3" "c" () ] () ]);
+   p571 "calls signed last only" (contents571 [ asst571 ~tool_calls571:
+   [ call571 "c1" "a" ~signature571:"" (); call571 "c2" "b" ~signature571:"s571" () ] () ]);
+   p571 "call input string" (contents571 [ asst571 ~tool_calls571:[ call571 "c571" "f" ~input571:(str571 "") () ] () ]);
+   p571 "call input int" (contents571 [ asst571 ~tool_calls571:[ call571 "c571" "f" ~input571:(Message.Float 5.71) () ] () ]);
+   p571 "call input bool" (contents571 [ asst571 ~tool_calls571:[ call571 "c571" "f" ~input571:(Message.Bool false) () ] () ]);
+   p571 "call input nested array" (contents571 [ asst571 ~tool_calls571:[ call571 "c571" "f"
+   ~input571:(obj571 [ ("x571", Message.Array [ Message.Int 1142 ]) ]) () ] () ]);
+   p571 "result spaces content" (contents571 [ G571.Tool_result { id = "c571"; name = "f"; content = "" } ]);
+   p571 "result json like" (contents571 [ G571.Tool_result { id = "c571"; name = "f"; content = "[571]" } ]);
+   p571 "results same id diff name" (contents571
+   [ G571.Tool_result { id = "c571"; name = "f"; content = "r571" };
+   G571.Tool_result { id = "c571"; name = "f"; content = "s571" } ]);
+   p571 "tool content media only modern" (contents571 [ G571.Tool_result_content { id = "c571"; name = "f";
+   content = [ tcp571 ""; mcp571 (b64_571 "AA571" "image/png") ] } ]);
+   p571 "tool content legacy text only" (contents571 ~model571:"gemini-2.5-pro"
+   [ G571.Tool_result_content { id = "c571"; name = "f"; content = [ mcp571 (b64_571 "AA571" "image/png"); tcp571 "a571" ] } ]);
+   p571 "pending flush by user" ((try contents571 [ G571.Tool_result_content { id = "c571"; name = "f";
+   content = [ mcp571 (url571 "gs://b571/v571.mov" "video/quicktime") ] }; G571.User "next571" ] with Failure m571 -> "Failure: " ^ m571));
+   p571 "pending flush by result" (contents571 [ G571.Tool_result_content { id = "c571"; name = "f";
+   content = [ mcp571 (b64_571 "AA571" "image/png") ] };
+   G571.Tool_result { id = "c2"; name = "g"; content = "r571" } ]);
+   p571 "result omit gemini2" (contents571 ~model571:"gemini-2-flash"
+   [ G571.Tool_result { id = "c571"; name = "f"; content = "r571" } ]);
+   p571 "result keep gemini3" (contents571 ~model571:"gemini-3-pro"
+   [ G571.Tool_result { id = "c571"; name = "f"; content = "r571" } ]);
+   p571 "call name unicode" (contents571 [ asst571 ~tool_calls571:[ call571 "c571" "f571.g" () ] () ]);
+   p571 "call id spaces" (contents571 [ asst571 ~tool_calls571:[ call571 "" "f571" () ] () ]);
+   p571 "result name empty" (contents571 [ G571.Tool_result { id = ""; name = "f571"; content = "r571" } ]);
+   p571 "tool content three texts" (contents571 [ G571.Tool_result_content { id = "c571"; name = "f";
+   content = [ tcp571 "a571"; tcp571 "b571"; tcp571 "c571" ] } ]);
+   p571 "tool content media text media" (contents571 [ G571.Tool_result_content { id = "c571"; name = "f";
+   content = [ mcp571 (b64_571 "AA571" "image/png"); tcp571 "post571"; mcp571 (b64_571 "BB571" "image/jpeg") ] } ]);
+   p571 "tool content legacy bytes text" ((try contents571 ~model571:"gemini-2.5-flash"
+   [ G571.Tool_result_content { id = "c571"; name = "f"; content =
+   [ mcp571 (bytes571 "x571" "audio/wav"); tcp571 "tail571" ] } ] with Failure m571 -> "Failure: " ^ m571));
+   p571 "tool content modern ref inline" ((try contents571 [ G571.Tool_result_content { id = "c571"; name = "f";
+   content = [ tcp571 "cap571"; mcp571 (ref571 "google" "files/571" "image/png") ] } ] with Failure m571 -> "Failure: " ^ m571));
+   p571 "calls text reasoning calls" (contents571 [ asst571 ~text571:"t571" ~reasoning571:"r571"
+   ~tool_calls571:[ call571 "c1" "a" ~signature571:"s571" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req571 [ G571.User "hi571" ] in
+   p571 "gen temp zero" (gen571 { req0 with temperature = Some 2.571 });
+   p571 "gen temp negative" (gen571 { req0 with temperature = Some 0. });
+   p571 "gen top p one" (gen571 { req0 with top_p = Some 0.571 });
+   p571 "gen top k zero" (gen571 { req0 with top_k = Some 571 });
+   p571 "gen seed negative" (gen571 { req0 with seed = Some 1142 });
+   p571 "gen max zero" (gen571 { req0 with max_tokens = Some (-571) });
+   p571 "gen penalties zero" (gen571 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p571 "gen stop empty list" (gen571 { req0 with stop = Some [] });
+   p571 "gen stop one empty" (gen571 { req0 with stop = Some [ "571" ] });
+   p571 "gen budget zero" (gen571 { req0 with options = { G571.default_options with thinking_config =
+   Some { G571.thinking_budget = Some 571; include_thoughts = Some true; thinking_level = None } } });
+   p571 "gen budget negative" (gen571 { req0 with options = { G571.default_options with thinking_config =
+   Some { G571.thinking_budget = Some 1142; include_thoughts = None; thinking_level = Some "high" } } });
+   p571 "gen include false" (gen571 { req0 with options = { G571.default_options with thinking_config =
+   Some { G571.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium571" } } });
+   p571 "gen level high" (gen571 { req0 with options = { G571.default_options with thinking_config =
+   Some { G571.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH571" } } });
+   p571 "gen level High caps" (gen571 { req0 with options = { G571.default_options with thinking_config =
+   Some { G571.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p571 "gen level empty" (gen571 { req0 with options = { G571.default_options with thinking_config =
+   Some { G571.thinking_budget = None; include_thoughts = None; thinking_level = Some "571" } } });
+   p571 "body cached spaces" (body571 { req0 with options = { G571.default_options with cached_content = Some "" } });
+   p571 "body tier flex" (body571 { req0 with options = { G571.default_options with service_tier = Some "standard571" } });
+   p571 "body tier unknown" (body571 { req0 with options = { G571.default_options with service_tier = Some "" } });
+   p571 "body labels empty key val" (body571 { req0 with options = { G571.default_options with
+   labels = [ ("k571", "v571"); ("k571", "w571") ] } });
+   p571 "body safety array" (body571 { req0 with options = { G571.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 571 ]) } });
+   p571 "body safety null" (body571 { req0 with options = { G571.default_options with
+   safety_settings = Some (str571 "571") } });
+   p571 "body safety int" (body571 { req0 with options = { G571.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p571 "body system one empty" (body571 { req0 with system = [ "s571" ] });
+   p571 "body tools two" (body571 { req0 with tools = [ tool571 "f571" ] });
+   p571 "body choice required no tools" (body571 { req0 with tool_choice = Some G571.Required });
+   p571 "body choice auto tools" (body571 { req0 with tools = [ tool571 "f571"; tool571 "g571" ]; tool_choice = Some G571.None_choice });
+   p571 "body model legacy" (body571 (req571 ~model571:"gemini-571" [ G571.User "hi571" ]));
+   p571 "gen all fields" (gen571 { req0 with max_tokens = Some 571; temperature = Some 5.71;
+   top_p = Some (-0.571); top_k = Some 1142; seed = Some (-1142); stop = Some [ ""; "x571" ] });
+   (* J error of event (16) *)
+   let eoe s = err571 (G571.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p571 "err code 400 plain" (eoe {|{"error":{"message":"ia571","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p571 "err code 401" (eoe {|{"error":{"message":"ua571","code":401,"status":"PERMISSION_DENIED"}}|});
+   p571 "err code 403 plain" (eoe {|{"error":{"message":"pd571","code":403,"status":"PERMISSION_DENIED571"}}|});
+   p571 "err code 429 plain" (eoe {|{"error":{"message":"rl571","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p571 "err code 500 plain" (eoe {|{"error":{"message":"int571","code":501}}|});
+   p571 "err code 502" (eoe {|{"error":{"message":"bg571","code":503}}|});
+   p571 "err code 503 no status" (eoe {|{"error":{"message":"de571","code":504,"status":"UNAVAILABLE"}}|});
+   p571 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc571","code":404}}|});
+   p571 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p571 "err code string numeric" (eoe {|{"error":{"message":"m571","code":"400"}}|});
+   p571 "err code float" (eoe {|{"error":{"message":"m571","code":429.9}}|});
+   p571 "err null fields" (eoe {|{"error":true}|});
+   p571 "err empty object" (eoe {|{"error":null}|});
+   p571 "err details message" (eoe {|{"error":{"message":"m571","code":400,"details":{"x":571}}}|});
+   p571 "err status lowercase" (eoe {|{"error":{"message":"m571","code":400,"status":""}}|});
+   p571 "err top level string" (eoe {|571|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G571.map_finish_reason r tc) in
+   p571 "fin stop no tools" (fin (Some "STOP") true);
+   p571 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p571 "fin safety no tools" (fin (Some "SAFETY") false);
+   p571 "fin recitation" (fin (Some "RECITATION571") false);
+   p571 "fin blocklist" (fin (Some "blocklist") true);
+   p571 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p571 "fin spii" (fin (Some "SPII571") true);
+   p571 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p571 "fin image other" (fin (Some "IMAGE_OTHER571") false);
+   p571 "fin other" (fin (Some "") false);
+   p571 "fin unspecified no tools" (fin None true);
+   p571 "terminal stop" (match G571.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p571 "terminal max tokens" (match G571.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p571 "terminal other" (match G571.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p571 "terminal none" (match G571.terminal_finish_reason (Some "571") with None -> "none" | Some s -> s);
+   p571 "filtered recitation" (b571 (G571.content_filtered (Some "RECITATION")));
+   p571 "filtered blocklist" (b571 (G571.content_filtered (Some "PROHIBITED_CONTENT")));
+   p571 "filtered spii" (b571 (G571.content_filtered (Some "STOP")));
+   p571 "filtered none" (b571 (G571.content_filtered None));
+   p571 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G571.error_finish_reasons)
+   (List.length G571.recoverable_finish_reasons) (List.length G571.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage571 (G571.map_usage (Stream.Json.parse_opt s)) in
+   p571 "usage prompt only" (mu {|{"promptTokenCount":571}|});
+   p571 "usage candidates only" (mu {|{"candidatesTokenCount":571}|});
+   p571 "usage total only" (mu {|{"totalTokenCount":571}|});
+   p571 "usage thoughts only" (mu {|{"thoughtsTokenCount":571}|});
+   p571 "usage cached only" (mu {|{"cachedContentTokenCount":571}|});
+   p571 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":1142}|});
+   p571 "usage negative prompt" (mu {|{"promptTokenCount":-1142,"candidatesTokenCount":-571}|});
+   p571 "usage float counts" (mu {|{"promptTokenCount":571.5,"candidatesTokenCount":1142.5}|});
+   p571 "usage cost string" (mu {|{"cost":"571","promptTokenCount":571}|});
+   p571 "usage empty object" (mu {|{}|});
+   p571 "usage null json" (mu {|{"trafficType":"571","promptTokenCount":1142}|});
+   p571 "usage extra fields" (mu {|{"promptTokenCount":571,"candidatesTokenCount":571,"totalTokenCount":571,"cachedContentTokenCount":1142,"thoughtsTokenCount":1142,"toolUsePromptTokenCount":571,"cost":5.71}|});
+   let cont ss = usage571 (G571.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p571 "continued empty" (cont []);
+   p571 "continued single" (cont [ {|{"candidatesTokenCount":571,"cost":1.571}|} ]);
+   p571 "continued three cost" (cont
+   [ {|{"promptTokenCount":571,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1142,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":571,"candidatesTokenCount":7}|} ]);
+   p571 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":1142,"cachedContentTokenCount":571,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":571,"candidatesTokenCount":2}|} ]);
+   p571 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":1142,"totalTokenCount":571}|}; {|{"thoughtsTokenCount":571,"totalTokenCount":1142}|} ]);
+   p571 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":571,"cost":2.571}|}; {|{"promptTokenCount":1142,"cost":0.571}|} ]);
+   p571 "sum tokens empty" (match G571.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p571 "sum tokens single neg" (match G571.sum_tokens [ Some (-571.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p571 "step text finish same" (seq571
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi571"}]}}]}|} ]);
+   p571 "step call finish same" (seq571
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c571","name":"f","args":{"x":571}}},{"text":"post571"}]}}]}|} ]);
+   p571 "step reasoning only frame" (step1_571 (cand571 {|{"text":"t571","thoughtSignature":"ts571"}|}));
+   p571 "step two calls same frame" (step1_571 (cand571
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":571}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p571 "step thought sig only part" (step1_571 (cand571 {|{"text":"t571","thought":false,"thoughtSignature":"sig571"}|}));
+   p571 "step text empty no thought" (seq571 [ cand571 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p571 "step call args string" (step1_571 (cand571 {|{"functionCall":{"id":"c571","name":"f","args":571}}|}));
+   p571 "step call args int" (step1_571 (cand571 {|{"functionCall":{"id":"c571","name":"f","args":true}}|}));
+   p571 "step call args null" (step1_571 (cand571 {|{"functionCall":{"id":"c571","name":"f","args":"x571"}}|}));
+   p571 "step call args array" (step1_571 (cand571 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p571 "step call id numeric" (step1_571 (cand571 {|{"functionCall":{"id":"c571","args":{}}}|}));
+   p571 "step call name numeric" (step1_571 (cand571 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p571 "step executable code part" (step1_571 (cand571 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK571","output":"571"}}|}));
+   p571 "step inline missing mime" (step1_571 (cand571 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p571 "step inline missing data" (step1_571 (cand571 {|{"inlineData":{"mimeType":571,"data":"AA571"}}|}));
+   p571 "step file data part" (step1_571 (cand571 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b571/v571.mov"}}|}));
+   p571 "step candidate index" (step1_571
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p571 "step finish numeric" (seq571 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p571 "step usage only frame" (seq571 [ {|{"usageMetadata":{"promptTokenCount":571}}|} ]);
+   p571 "step feedback other" (seq571 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p571 "step error code string" (step1_571 {|{"error":{"message":"m571","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p571 "step candidates empty" (seq571 [ {|{"candidates":[]}|} ]);
+   p571 "step candidates null" (seq571 [ {|{"candidates":null}|} ]);
+   p571 "step top array" (step1_571 {|{}|});
+   p571 "step top number" (step1_571 {|"x571"|});
+   p571 "step role MODEL caps" (step1_571 {|{"candidates":[{"content":{"role":"MODEL571","parts":[{"text":"hi571"}]}}]}|});
+   p571 "step text thought false" (step1_571 (cand571 {|{"text":"hi571","thought":false}|}));
+   p571 "step text thought string" (step1_571 (cand571 {|{"functionCall":{"id":"c571","name":"f","args":{}},"thoughtSignature":"cs571"},{"text":"hi571"}|}));
+   (* N seq finish next sse (16) *)
+   p571 "seq text then error" (seq571 [ cand571 {|{"text":"hi571"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p571 "seq call finish max" (seq571 [ cand571 {|{"functionCall":{"id":"c571","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p571 "seq next before any" (seqnr571 [ `S {|{"text":"hi571"}|}; `N ]);
+   p571 "seq next after finish" (seqnr571 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p571 "sse crlf" (evs571 (G571.parse_sse ("data: " ^ cand571 {|{"text":"hi571"}|} ^ "\n")));
+   p571 "sse multiline data" (evs571 (G571.parse_sse ("id: 571\ndata: " ^ cand571 {|{"text":"hi571"}|} ^ "\n\n")));
+   p571 "sse done marker" (evs571 (G571.parse_sse "data: [DONE]\n\n"));
+   p571 "sse empty body" (evs571 (G571.parse_sse ""));
+   p571 "sse include raw error" (evs571 (G571.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m571\",\"code\":500}}\n\n"));
+   p571 "seq two finishes" (seq571 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p571 "seq feedback then finish" (seq571 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p571 "seq usage twice finish" (seq571
+   [ {|{"usageMetadata":{"promptTokenCount":1142,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":571,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p571 "sse custom route valid" (evs571 (G571.parse_sse ~route:"google/generate571"
+   ("data: " ^ cand571 {|{"text":"hi571"}|} ^ "\n\n")));
+   p571 "sse custom metadata key" (evs571 (G571.parse_sse ~metadata_key:"google571"
+   ("data: " ^ cand571 {|{"text":"hi571"}|} ^ "\n\n")));
+   p571 "seq reasoning call sig" (seq571 [ cand571 {|{"functionCall":{"id":"c571","name":"f","args":{}},"thoughtSignature":"cs571"}|};
+   cand571 {|{"text":"r571","thought":true,"thoughtSignature":"rs571"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p571 "finish events empty parser" (evs571 (Ok (G571.next_request (G571.create_parser ()))))
+   end in
+   let all571 = List.rev !M571.collected571 in
+   let slice571 a571 b571 =
+     List.filteri (fun i571 _ -> i571 >= a571 && i571 < b571) all571
+   in
+   check "D571 1 path consts"
+     (slice571 0 8 =
+      [
+        "/models/m571:x:streamGenerateContent?alt=sse";
+        "/models/m571{y}:streamGenerateContent?alt=sse";
+        "/models/m571@x:streamGenerateContent?alt=sse";
+        "/models/m571~q:streamGenerateContent?alt=sse";
+        "/models/models/m571/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-59@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "571gemini true false true" ])
+   ;
+   check "D571 2 legacy suffix punct"
+     (slice571 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D571 3 legacy version caps"
+     (slice571 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D571 4 omits majors"
+     (slice571 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D571 5 omits live gemma"
+     (slice571 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D571 6 fit escape wrap"
+     (slice571 40 48 =
+      [
+        "512";
+        "571";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-571";
+        "4" ])
+   ;
+   check "D571 7 escape tool schema"
+     (slice571 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'571'&amp;";
+        "&amp;lt;571&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na571\\tb571\\t\\n</system-update>" ])
+   ;
+   check "D571 8 tool config media"
+     (slice571 56 64 =
+      [
+        "{\"text\":\"v571\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x571\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n571\":571}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-5.71}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D571 9 media ref bytes"
+     (slice571 64 72 =
+      [
+        "571&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;571&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d571\",\"parametersJsonSchema\":{\"type\":\"571\"}}";
+        "{\"text\":\"x571\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b571/v571.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D571 10 media types gs"
+     (slice571 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/571\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGNTcx\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB571\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA571\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA571\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDU3MQ==\"}}" ])
+   ;
+   check "D571 11 contents system sig"
+     (slice571 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA571\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b571/v571.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns571\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u571\"},{\"text\":\"<system-update>\\nt571\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u571\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a571\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r571\",\"thought\":true,\"thoughtSignature\":\"rs571\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t571\",\"thoughtSignature\":\"ts571\"}]}]" ])
+   ;
+   check "D571 12 contents empty lists"
+     (slice571 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x571\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA571\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a571\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA571\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u571\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c571\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r571\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a571\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns571\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u571\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t571\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D571 13 contents omit emoji"
+     (slice571 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r571\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g571\",\"response\":{\"name\":\"g571\",\"content\":\"s571\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id571\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\128571 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 571 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t571\\n\"}]}]" ])
+   ;
+   check "D571 14 calls signed inputs"
+     (slice571 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s571\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s571\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c571\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c571\",\"name\":\"f\",\"args\":5.71},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c571\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c571\",\"name\":\"f\",\"args\":{\"x571\":[1142]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c571\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D571 15 call inputs results"
+     (slice571 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c571\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[571]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c571\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r571\"}}},{\"functionResponse\":{\"id\":\"c571\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s571\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c571\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA571\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a571\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA571\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c571\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b571/v571.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next571\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c571\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA571\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r571\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r571\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c571\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r571\"}}}]}]" ])
+   ;
+   check "D571 16 tool content pending"
+     (slice571 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c571\",\"name\":\"f571.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f571\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f571\",\"response\":{\"name\":\"f571\",\"content\":\"r571\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c571\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a571\\nb571\\nc571\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c571\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post571\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA571\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB571\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail571\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDU3MQ==\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c571\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap571\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/571\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r571\",\"thought\":true},{\"text\":\"t571\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s571\"}]}]" ])
+   ;
+   check "D571 17 result omit keep"
+     (slice571 128 136 =
+      [
+        "{\"temperature\":2.571}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":0.571}";
+        "{\"topK\":571}";
+        "{\"seed\":1142}";
+        "{\"maxOutputTokens\":-571}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D571 18 tool content order"
+     (slice571 136 144 =
+      [
+        "{\"stopSequences\":[\"571\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":571,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1142,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium571\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH571\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"571\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi571\"}]}]}" ])
+   ;
+   check "D571 19 gen temp top seed"
+     (slice571 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi571\"}]}],\"serviceTier\":\"standard571\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi571\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi571\"}]}],\"labels\":{\"k571\":\"v571\",\"k571\":\"w571\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi571\"}]}],\"safetySettings\":[571]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi571\"}]}],\"safetySettings\":\"571\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi571\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi571\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s571\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi571\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f571\",\"description\":\"d-f571\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D571 20 gen budget level body"
+     (slice571 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi571\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi571\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f571\",\"description\":\"d-f571\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g571\",\"description\":\"d-g571\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi571\"}]}]}";
+        "{\"maxOutputTokens\":571,\"temperature\":5.71,\"topP\":-0.571,\"topK\":1142,\"seed\":-1142,\"stopSequences\":[\"\",\"x571\"]}";
+        "problem=invalid-request message=ia571 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia571\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua571 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua571\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd571 status=403 code=PERMISSION_DENIED571 body={\"error\":{\"message\":\"pd571\",\"code\":403,\"status\":\"PERMISSION_DENIED571\"}} cause=-";
+        "problem=rate-limit message=rl571 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl571\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D571 21 body tier labels safety"
+     (slice571 160 168 =
+      [
+        "problem=internal message=int571 status=501 code=- body={\"error\":{\"message\":\"int571\",\"code\":501}} cause=-";
+        "problem=internal message=bg571 status=503 code=- body={\"error\":{\"message\":\"bg571\",\"code\":503}} cause=-";
+        "problem=internal message=de571 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de571\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc571 status=404 code=- body={\"error\":{\"message\":\"cc571\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m571 status=- code=400 body={\"error\":{\"message\":\"m571\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m571 status=429 code=- body={\"error\":{\"message\":\"m571\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D571 22 body system tools choice"
+     (slice571 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m571 status=400 code=- body={\"error\":{\"message\":\"m571\",\"code\":400,\"details\":{\"x\":571}}} cause=-";
+        "problem=invalid-request message=m571 status=400 code= body={\"error\":{\"message\":\"m571\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=571 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D571 23 error codes status"
+     (slice571 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D571 24 error fields top"
+     (slice571 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "571";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D571 25 finish mapping terminal"
+     (slice571 192 200 =
+      [
+        "in=571. out=- noncached=571. cached=- reasoning=- total=571. cost=- src=-";
+        "in=- out=571. noncached=- cached=- reasoning=- total=571. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=571. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=571. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=571. reasoning=- total=- cost=- src=-";
+        "in=1142. out=- noncached=1142. cached=- reasoning=- total=1142. cost=- src=-";
+        "in=-1142. out=-571. noncached=-1142. cached=- reasoning=- total=-1713. cost=- src=-";
+        "in=571.5 out=1142.5 noncached=571.5 cached=- reasoning=- total=1714. cost=- src=-" ])
+   ;
+   check "D571 26 filtered usage single"
+     (slice571 200 208 =
+      [
+        "in=571. out=- noncached=571. cached=- reasoning=- total=571. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=1142. out=- noncached=1142. cached=- reasoning=- total=1142. cost=- src=-";
+        "in=1142. out=1713. noncached=0. cached=1142. reasoning=1142. total=571. cost=5.71 src=provider";
+        "None";
+        "in=- out=571. noncached=- cached=- reasoning=- total=571. cost=1.571 src=provider";
+        "in=571. out=18. noncached=571. cached=- reasoning=- total=589. cost=- src=-";
+        "in=1142. out=3. noncached=571. cached=571. reasoning=- total=1145. cost=- src=-" ])
+   ;
+   check "D571 27 usage combos continued"
+     (slice571 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=1713. total=- cost=- src=-";
+        "in=571. out=- noncached=571. cached=- reasoning=- total=571. cost=3.142 src=provider";
+        "none";
+        "-571.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi571 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c571 f {\"x\":571} native=None | Text_start text-0 | Text_delta text-0 post571 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t571 native=google={\"thoughtSignature\":\"ts571\"}";
+        "Ok[2] Tool_call c1 f {\"y\":571} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D571 28 continued sum parser"
+     (slice571 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t571 native=google={\"thoughtSignature\":\"sig571\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c571 f 571 native=None";
+        "Ok[1] Tool_call c571 f true native=None";
+        "Ok[1] Tool_call c571 f \"x571\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D571 29 parser calls args"
+     (slice571 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":571,\"data\":\"AA571\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=571. out=- noncached=571. cached=- reasoning=- total=571. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D571 30 parser parts candidates"
+     (slice571 232 240 =
+      [
+        "Error problem=rate-limit message=m571 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m571\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi571 native=None";
+        "Ok[3] Tool_call c571 f {} native=google={\"thoughtSignature\":\"cs571\"} | Text_start text-0 | Text_delta text-0 hi571 native=None" ])
+   ;
+   check "D571 31 seq next sse"
+     (slice571 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi571 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c571 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi571 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D571 32 sse seq text finish"
+     (slice571 248 256 =
+      [
+        "Error problem=internal message=m571 status=500 code=- body={\"error\":{\"message\":\"m571\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=571. out=1. noncached=571. cached=- reasoning=- total=572. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi571 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi571 native=None";
+        "Ok[1] Tool_call c571 f {} native=google={\"thoughtSignature\":\"cs571\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r571 native=google={\"thoughtSignature\":\"rs571\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs571\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
