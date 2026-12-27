@@ -212,6 +212,9 @@ class H(http.server.BaseHTTPRequestHandler):
         elif self.path.startswith('/xpant'):
             req=json.loads(raw or b'{}')
             open(%S,'w').write(json.dumps({'path':self.path,'req':req}))
+            sr_cite={'type':'search_result_location','cited_text':'found spec','source':'https://example.test/search-spec','title':'Search Spec','search_result_index':0,'start_block_index':0,'end_block_index':1}
+            sr_block={'type':'search_result','source':'https://example.test/search-spec','title':'Search Spec','content':[{'type':'text','text':'found spec','citations':[sr_cite]}]}
+            sr_probe='search-result-probe' in raw.decode('utf-8','ignore')
             if req.get('stream'):
                 evs=[('message_start',{'type':'message_start','message':{'id':'msg_a','model':'ant-model','usage':{'input_tokens':30,'output_tokens':0}}}),
                  ('content_block_delta',{'type':'content_block_delta','index':0,'delta':{'type':'thinking_delta','thinking':'ant think'}}),
@@ -221,10 +224,14 @@ class H(http.server.BaseHTTPRequestHandler):
                  ('content_block_delta',{'type':'content_block_delta','index':2,'delta':{'type':'input_json_delta','partial_json':'{"path":"a.txt"}'}}),
                  ('message_delta',{'type':'message_delta','delta':{'stop_reason':'tool_use'},'usage':{'input_tokens':30,'output_tokens':8,'cache_read_input_tokens':5}}),
                  ('message_stop',{'type':'message_stop'})]
+                if sr_probe:
+                    evs.insert(5,('content_block_start',{'type':'content_block_start','index':3,'content_block':sr_block}))
                 body=(''.join('event: '+k+'\ndata: '+json.dumps(e)+'\n\n' for k,e in evs)).encode()
                 self.send_response(200); self.send_header('Content-Type','text/event-stream'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
             else:
-                body=json.dumps({'id':'msg_a','type':'message','role':'assistant','model':'ant-model','content':[{'type':'thinking','thinking':'ant think','signature':'s'},{'type':'text','text':'ant hello','citations':[{'type':'char_location','cited_text':'spec','document_index':0,'document_title':'Spec Doc','start_char_index':0,'end_char_index':4,'file_id':None}]},{'type':'tool_use','id':'toolu_a','name':'read','input':{'path':'a.txt'}}],'stop_reason':'tool_use','usage':{'input_tokens':30,'output_tokens':8,'cache_read_input_tokens':5,'cache_creation_input_tokens':1}}).encode()
+                content=[{'type':'thinking','thinking':'ant think','signature':'s'},{'type':'text','text':'ant hello','citations':[{'type':'char_location','cited_text':'spec','document_index':0,'document_title':'Spec Doc','start_char_index':0,'end_char_index':4,'file_id':None}]},{'type':'tool_use','id':'toolu_a','name':'read','input':{'path':'a.txt'}}]
+                if sr_probe: content.insert(2,sr_block)
+                body=json.dumps({'id':'msg_a','type':'message','role':'assistant','model':'ant-model','content':content,'stop_reason':'tool_use','usage':{'input_tokens':30,'output_tokens':8,'cache_read_input_tokens':5,'cache_creation_input_tokens':1}}).encode()
                 self.reply(200,body)
         elif self.path.startswith('/xpgem'):
             req=json.loads(raw or b'{}')
@@ -260,10 +267,13 @@ class H(http.server.BaseHTTPRequestHandler):
         elif self.path.startswith('/a2ccite'):
             req=json.loads(raw or b'{}')
             cite=[{'type':'char_location','cited_text':'spec','document_index':0,'document_title':'Spec Doc','start_char_index':0,'end_char_index':4,'file_id':None},{'type':'url_citation','url':'https://example.test/spec','title':'Spec Doc','start_index':0,'end_index':4}]
+            sr_cite={'type':'search_result_location','cited_text':'found spec','source':'https://example.test/search-spec','title':'Search Spec','search_result_index':0,'start_block_index':0,'end_block_index':1}
+            sr_block={'type':'search_result','source':'https://example.test/search-spec','title':'Search Spec','content':[{'type':'text','text':'found spec','citations':[sr_cite]}]}
+            sr_probe='search-result-probe' in raw.decode('utf-8','ignore')
             if req.get('stream'):
                 chunks=[
                  {'model':'chat-model','choices':[{'index':0,'delta':{'content':'cite hello'},'finish_reason':None}]},
-                 {'model':'chat-model','choices':[{'index':0,'delta':{'annotations':cite},'finish_reason':'stop'}]},
+                 {'model':'chat-model','choices':[{'index':0,'delta':({'content':[sr_block]} if sr_probe else {'annotations':cite}),'finish_reason':'stop'}]},
                  {'model':'chat-model','choices':[],'usage':{'prompt_tokens':10,'completion_tokens':3}}]
                 body=(''.join('data: '+json.dumps(c)+'\n\n' for c in chunks)+'data: [DONE]\n\n').encode()
                 self.send_response(200)
@@ -272,7 +282,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(body); self.wfile.flush()
             else:
-                body=json.dumps({'id':'chatc','model':'chat-model','choices':[{'index':0,'message':{'role':'assistant','content':'cite hello','annotations':cite},'finish_reason':'stop'}],'usage':{'prompt_tokens':10,'completion_tokens':3}}).encode()
+                message={'role':'assistant','content':([{'type':'text','text':'cite hello'},sr_block] if sr_probe else 'cite hello'),'annotations':([] if sr_probe else cite)}
+                body=json.dumps({'id':'chatc','model':'chat-model','choices':[{'index':0,'message':message,'finish_reason':'stop'}],'usage':{'prompt_tokens':10,'completion_tokens':3}}).encode()
                 self.reply(200,body)
         elif self.path.startswith('/a2cchat'):
             req=json.loads(raw or b'{}')
@@ -2337,6 +2348,220 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
       (contains reply "gem hello"
        && not (contains reply "[Source:")
        && contains reply "event: message_stop");
+    (* Anthropic search_result blocks: nested text-block
+       citations canonicalize like text annotations, the
+       Anthropic emit restores source/title/content
+       natively (also inside tool_result), Chat/Responses
+       flatten to header + nested text parts carrying the
+       citations as annotations, Gemini reads them out as
+       visible source lines, and result/stream search
+       blocks surface text + annotations *)
+    let search_citation =
+      {|{"type":"search_result_location","cited_text":"found spec","source":"https://example.test/search-spec","title":"Search Spec","search_result_index":0,"start_block_index":0,"end_block_index":1}|}
+    in
+    let search_block =
+      {|{"type":"search_result","source":"https://example.test/search-spec","title":"Search Spec","cache_control":{"type":"ephemeral"},"content":[{"type":"text","text":"found spec","citations":[|}
+      ^ search_citation
+      ^ {|]},{"type":"text","text":"second chunk","citations":[|}
+      ^ web_citation ^ {|]}]}|}
+    in
+    let anthropic_search =
+      {|{"model":"m1","max_tokens":64,"messages":[{"role":"user","content":[|}
+      ^ search_block
+      ^ {|,{"type":"text","text":"use it"}]}]}|}
+    in
+    let reply = post_path "a2c1" "/v1/messages" anthropic_search in
+    check "xp search_result -> chat annotations"
+      (contains (a2c_capture ())
+         "[Source: Search Spec (https://example.test/search-spec)]"
+       && contains (a2c_capture ()) "found spec"
+       && contains (a2c_capture ()) "second chunk"
+       && contains (a2c_capture ()) {|"annotations": [|}
+       && contains (a2c_capture ())
+            {|"type": "search_result_location"|}
+       && contains (a2c_capture ()) {|"search_result_index": 0|}
+       && contains (a2c_capture ())
+            {|"type": "web_search_result_location"|}
+       && not (contains (a2c_capture ())
+                 {|"type": "search_result"|})
+       && contains reply "hello text");
+    let reply =
+      post_path "xpchatresp" "/v1/messages" anthropic_search
+    in
+    check "xp search_result -> responses annotations"
+      (contains (xp_capture ()) {|"type": "input_text"|}
+       && contains (xp_capture ())
+            "[Source: Search Spec (https://example.test/search-spec)]"
+       && contains (xp_capture ()) {|"annotations": [|}
+       && contains (xp_capture ())
+            {|"type": "search_result_location"|}
+       && contains (xp_capture ()) {|"end_block_index": 1|}
+       && not (contains (xp_capture ())
+                 {|"type": "search_result"|})
+       && contains reply "resp hello");
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":[|}
+        ^ search_block
+        ^ {|,{"type":"text","text":"use it"}]}]}|})
+    in
+    check "xp search_result -> anthropic native restore"
+      (contains (xp_capture ()) {|"type": "search_result"|}
+       && contains (xp_capture ())
+            {|"source": "https://example.test/search-spec"|}
+       && contains (xp_capture ()) {|"title": "Search Spec"|}
+       && contains (xp_capture ()) "found spec"
+       && contains (xp_capture ()) "second chunk"
+       && contains (xp_capture ()) {|"citations": [|}
+       && contains (xp_capture ())
+            {|"type": "search_result_location"|}
+       && contains (xp_capture ())
+            {|"type": "web_search_result_location"|}
+       && contains (xp_capture ()) {|"cache_control"|}
+       && not (contains (xp_capture ()) {|"annotations"|})
+       && contains reply "ant hello");
+    let reply = post_path "xpgem1" "/v1/messages" anthropic_search in
+    check "xp search_result -> gemini visible citation"
+      (contains (xp_capture ())
+         "[Source: Search Spec (https://example.test/search-spec)]"
+       && contains (xp_capture ()) "found spec"
+       && contains (xp_capture ())
+            "[Source: Web Spec (https://example.test/web)]"
+       && not (contains (xp_capture ()) {|"citations"|})
+       && not (contains (xp_capture ()) {|"annotations"|})
+       && contains reply "gem hello");
+    (* tool_result-nested search_result *)
+    let anthropic_tool_search =
+      {|{"model":"m1","max_tokens":64,"messages":[{"role":"user","content":"search"},{"role":"assistant","content":[{"type":"tool_use","id":"toolu_sr","name":"search","input":{}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_sr","content":[|}
+      ^ search_block ^ {|]}]}]}|}
+    in
+    let reply =
+      post_path "xpchatresp" "/v1/messages" anthropic_tool_search
+    in
+    check "xp tool-result search_result -> responses annotations"
+      (contains (xp_capture ()) {|"type": "function_call_output"|}
+       && contains (xp_capture ())
+            "[Source: Search Spec (https://example.test/search-spec)]"
+       && contains (xp_capture ()) "found spec"
+       && contains (xp_capture ()) {|"annotations": [|}
+       && contains (xp_capture ())
+            {|"type": "search_result_location"|}
+       && contains reply "resp hello");
+    let reply =
+      post_path "a2c1" "/v1/messages" anthropic_tool_search
+    in
+    check "xp tool-result search_result -> chat visible"
+      (contains (a2c_capture ()) {|"role": "tool"|}
+       && contains (a2c_capture ())
+            "[Source: Search Spec (https://example.test/search-spec)]"
+       && contains (a2c_capture ()) "found spec"
+       && contains (a2c_capture ()) "[Source: Search Spec]"
+       && contains reply "hello text");
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":"search"},{"role":"assistant","content":null,"tool_calls":[{"id":"call_sr","type":"function","function":{"name":"search","arguments":"{}"}}]},{"role":"tool","tool_call_id":"call_sr","content":[|}
+        ^ search_block ^ {|]}]}|})
+    in
+    check "xp tool-result search_result -> anthropic native"
+      (contains (xp_capture ()) {|"type": "tool_result"|}
+       && contains (xp_capture ()) {|"type": "search_result"|}
+       && contains (xp_capture ())
+            {|"source": "https://example.test/search-spec"|}
+       && contains (xp_capture ()) {|"citations": [|}
+       && contains (xp_capture ())
+            {|"type": "search_result_location"|}
+       && contains reply "ant hello");
+    (* a search_result without nested citations still
+       restores its structure, and flattens without an
+       annotations key *)
+    let bare_search_block =
+      {|{"type":"search_result","source":"https://example.test/bare","title":"Bare Result","content":[{"type":"text","text":"bare chunk"}]}|}
+    in
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":[|}
+        ^ bare_search_block ^ {|]}]}|})
+    in
+    check "xp bare search_result -> anthropic native restore"
+      (contains (xp_capture ()) {|"type": "search_result"|}
+       && contains (xp_capture ()) {|"title": "Bare Result"|}
+       && contains (xp_capture ()) "bare chunk"
+       && not (contains (xp_capture ()) {|"citations"|})
+       && contains reply "ant hello");
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        ({|{"model":"m1","max_tokens":64,"messages":[{"role":"user","content":[|}
+        ^ bare_search_block ^ {|]}]}|})
+    in
+    check "xp bare search_result -> chat no annotations key"
+      (contains (a2c_capture ())
+         "[Source: Bare Result (https://example.test/bare)]"
+       && contains (a2c_capture ()) "bare chunk"
+       && not (contains (a2c_capture ()) {|"annotations"|})
+       && contains reply "hello text");
+    (* result path: upstream search_result block surfaces
+       nested text + citations as annotations / native *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":"search-result-probe"}]}|}
+    in
+    check "xp anthropic result search_result -> chat annotations"
+      (contains reply "found spec"
+       && contains reply
+            {|"type":"search_result_location"|}
+       && contains reply {|"search_result_index":0|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpant1" "/v1/responses"
+        {|{"model":"m1","input":"search-result-probe"}|}
+    in
+    check "xp anthropic result search_result -> responses annotations"
+      (contains reply "found spec"
+       && contains reply {|"annotations":[{|}
+       && contains reply
+            {|"type":"search_result_location"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "a2ccite1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"messages":[{"role":"user","content":"search-result-probe"}]}|}
+    in
+    check "xp chat result search_result -> anthropic native"
+      (contains reply "found spec"
+       && contains reply
+            {|"citations":[{"type":"search_result_location"|}
+       && contains reply {|"title":"Search Spec"|}
+       && contains reply "cite hello");
+    (* stream path: content_block_start search_result /
+       chat delta search_result part *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","stream":true,"messages":[{"role":"user","content":"search-result-probe"}]}|}
+    in
+    check "xp anthropic stream search_result -> chat annotations"
+      (contains reply "found spec"
+       && contains reply
+            {|"annotations":[{"type":"search_result_location"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpant1" "/v1/responses"
+        {|{"model":"m1","stream":true,"input":"search-result-probe"}|}
+    in
+    check "xp anthropic stream search_result -> responses annotation"
+      (contains reply "response.output_text.annotation.added"
+       && contains reply
+            {|"type":"search_result_location"|}
+       && contains reply "found spec"
+       && contains reply "ant hello");
+    let reply =
+      post_path "a2ccite1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"stream":true,"messages":[{"role":"user","content":"search-result-probe"}]}|}
+    in
+    check "xp chat stream search_result -> anthropic citations_delta"
+      (contains reply {|"type":"citations_delta"|}
+       && contains reply
+            {|"type":"search_result_location"|}
+       && contains reply "found spec"
+       && contains reply "cite hello");
     (* keys add trim/dedup/empty, list effective, remove sync *)
      let reply = cli "keys relay good add ' sk-a ' sk-a '' sk-b" in
      check "keys add dedup trim" (contains reply "key pool now 3");
