@@ -194,6 +194,8 @@ class H(http.server.BaseHTTPRequestHandler):
             ws_probe='web-search-probe' in raw.decode('utf-8','ignore')
             st_block={'type':'server_tool_use','id':'srvtoolu_1','name':'web_search','input':{'query':'ocaml docs','options':{'limit':3,'safe':True}}}
             st_probe='server-tool-probe' in raw.decode('utf-8','ignore')
+            wf_block={'type':'web_fetch_tool_result','tool_use_id':'srvtoolu_3','content':{'type':'web_fetch_result','url':'https://example.test/fetch-one','retrieved_at':'2026-12-02T03:04:05Z','content':{'type':'document','title':'Fetch One','context':'fetched page context','citations':{'enabled':True},'source':{'type':'text','media_type':'text/plain','data':'fetched page body'}}}}
+            wf_probe='web-fetch-probe' in raw.decode('utf-8','ignore')
             open(%S,'w').write(json.dumps({'path':self.path,'req':req,'xkey':self.headers.get('x-api-key')}))
             if self.path.endswith('/messages'):
                 self.reply(200,json.dumps({'id':'msg_c','type':'message','role':'assistant','model':req.get('model'),'content':[{'type':'text','text':'native claude'}],'stop_reason':'end_turn','usage':{'input_tokens':3,'output_tokens':2}}).encode())
@@ -210,6 +212,7 @@ class H(http.server.BaseHTTPRequestHandler):
                  {'type':'response.completed','response':{'id':'r1','model':'resp-model','status':'completed','output':[{'type':'function_call','call_id':'call_r','name':'read','arguments':'{"path":"z.txt"}'}],'usage':{'input_tokens':40,'output_tokens':9,'input_tokens_details':{'cached_tokens':10,'cache_write_tokens':2}}}}]
                 if ws_probe: evs.insert(5,{'type':'response.output_item.done','output_index':2,'item':ws_block})
                 if st_probe: evs.insert(5,{'type':'response.output_item.done','output_index':2,'item':st_block})
+                if wf_probe: evs.insert(5,{'type':'response.output_item.done','output_index':2,'item':wf_block})
                 body=(''.join('data: '+json.dumps(e)+'\n\n' for e in evs)+'data: [DONE]\n\n').encode()
                 self.send_response(200); self.send_header('Content-Type','text/event-stream'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
             else:
@@ -218,6 +221,8 @@ class H(http.server.BaseHTTPRequestHandler):
                     d=json.loads(body); d['output'][1]['content'].append(ws_block); body=json.dumps(d).encode()
                 if st_probe:
                     d=json.loads(body); d['output'][1]['content'].append(st_block); body=json.dumps(d).encode()
+                if wf_probe:
+                    d=json.loads(body); d['output'][1]['content'].append(wf_block); body=json.dumps(d).encode()
                 self.reply(200,body)
         elif self.path.startswith('/xpant'):
             req=json.loads(raw or b'{}')
@@ -231,6 +236,10 @@ class H(http.server.BaseHTTPRequestHandler):
             ws_err_probe='web-search-error-probe' in raw.decode('utf-8','ignore')
             st_block={'type':'server_tool_use','id':'srvtoolu_1','name':'web_search','input':{'query':'ocaml docs','options':{'limit':3,'safe':True}}}
             st_probe='server-tool-probe' in raw.decode('utf-8','ignore')
+            wf_block={'type':'web_fetch_tool_result','tool_use_id':'srvtoolu_3','content':{'type':'web_fetch_result','url':'https://example.test/fetch-one','retrieved_at':'2026-12-02T03:04:05Z','content':{'type':'document','title':'Fetch One','context':'fetched page context','citations':{'enabled':True},'source':{'type':'text','media_type':'text/plain','data':'fetched page body'}}}}
+            wf_err_block={'type':'web_fetch_tool_result','tool_use_id':'srvtoolu_4','content':{'type':'web_fetch_tool_result_error','error_code':'url_not_accessible'}}
+            wf_probe='web-fetch-probe' in raw.decode('utf-8','ignore')
+            wf_err_probe='web-fetch-error-probe' in raw.decode('utf-8','ignore')
             if req.get('stream'):
                 evs=[('message_start',{'type':'message_start','message':{'id':'msg_a','model':'ant-model','usage':{'input_tokens':30,'output_tokens':0}}}),
                  ('content_block_delta',{'type':'content_block_delta','index':0,'delta':{'type':'thinking_delta','thinking':'ant think'}}),
@@ -244,6 +253,8 @@ class H(http.server.BaseHTTPRequestHandler):
                     evs.insert(5,('content_block_start',{'type':'content_block_start','index':3,'content_block':sr_block}))
                 if ws_probe:
                     evs.insert(5,('content_block_start',{'type':'content_block_start','index':3,'content_block':ws_block}))
+                if wf_probe:
+                    evs.insert(5,('content_block_start',{'type':'content_block_start','index':3,'content_block':wf_block}))
                 if st_probe:
                     evs[5:5]=[('content_block_start',{'type':'content_block_start','index':3,'content_block':{'type':'server_tool_use','id':'srvtoolu_1','name':'web_search','input':{}}}),('content_block_delta',{'type':'content_block_delta','index':3,'delta':{'type':'input_json_delta','partial_json':'{"query":"ocaml docs","options":{"limit":3,'}}),('content_block_delta',{'type':'content_block_delta','index':3,'delta':{'type':'input_json_delta','partial_json':'"safe":true}}'}}),('content_block_stop',{'type':'content_block_stop','index':3})]
                 body=(''.join('event: '+k+'\ndata: '+json.dumps(e)+'\n\n' for k,e in evs)).encode()
@@ -254,6 +265,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 if ws_probe: content.insert(2,ws_block)
                 if ws_err_probe: content.insert(2,ws_err_block)
                 if st_probe: content.insert(2,st_block)
+                if wf_probe: content.insert(2,wf_block)
+                if wf_err_probe: content.insert(2,wf_err_block)
                 body=json.dumps({'id':'msg_a','type':'message','role':'assistant','model':'ant-model','content':content,'stop_reason':'tool_use','usage':{'input_tokens':30,'output_tokens':8,'cache_read_input_tokens':5,'cache_creation_input_tokens':1}}).encode()
                 self.reply(200,body)
         elif self.path.startswith('/xpgem'):
@@ -297,10 +310,12 @@ class H(http.server.BaseHTTPRequestHandler):
             ws_probe='web-search-probe' in raw.decode('utf-8','ignore')
             st_block={'type':'server_tool_use','id':'srvtoolu_1','name':'web_search','input':{'query':'ocaml docs','options':{'limit':3,'safe':True}}}
             st_probe='server-tool-probe' in raw.decode('utf-8','ignore')
+            wf_block={'type':'web_fetch_tool_result','tool_use_id':'srvtoolu_3','content':{'type':'web_fetch_result','url':'https://example.test/fetch-one','retrieved_at':'2026-12-02T03:04:05Z','content':{'type':'document','title':'Fetch One','context':'fetched page context','citations':{'enabled':True},'source':{'type':'text','media_type':'text/plain','data':'fetched page body'}}}}
+            wf_probe='web-fetch-probe' in raw.decode('utf-8','ignore')
             if req.get('stream'):
                 chunks=[
                  {'model':'chat-model','choices':[{'index':0,'delta':{'content':'cite hello'},'finish_reason':None}]},
-                 {'model':'chat-model','choices':[{'index':0,'delta':({'content':[st_block]} if st_probe else ({'content':[ws_block]} if ws_probe else ({'content':[sr_block]} if sr_probe else {'annotations':cite}))),'finish_reason':'stop'}]},
+                 {'model':'chat-model','choices':[{'index':0,'delta':({'content':[st_block]} if st_probe else ({'content':[wf_block]} if wf_probe else ({'content':[ws_block]} if ws_probe else ({'content':[sr_block]} if sr_probe else {'annotations':cite})))),'finish_reason':'stop'}]},
                  {'model':'chat-model','choices':[],'usage':{'prompt_tokens':10,'completion_tokens':3}}]
                 body=(''.join('data: '+json.dumps(c)+'\n\n' for c in chunks)+'data: [DONE]\n\n').encode()
                 self.send_response(200)
@@ -309,7 +324,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(body); self.wfile.flush()
             else:
-                message={'role':'assistant','content':([{'type':'text','text':'cite hello'},st_block] if st_probe else ([{'type':'text','text':'cite hello'},ws_block] if ws_probe else ([{'type':'text','text':'cite hello'},sr_block] if sr_probe else 'cite hello'))),'annotations':([] if (sr_probe or ws_probe or st_probe) else cite)}
+                message={'role':'assistant','content':([{'type':'text','text':'cite hello'},st_block] if st_probe else ([{'type':'text','text':'cite hello'},wf_block] if wf_probe else ([{'type':'text','text':'cite hello'},ws_block] if ws_probe else ([{'type':'text','text':'cite hello'},sr_block] if sr_probe else 'cite hello')))),'annotations':([] if (sr_probe or ws_probe or st_probe or wf_probe) else cite)}
                 body=json.dumps({'id':'chatc','model':'chat-model','choices':[{'index':0,'message':message,'finish_reason':'stop'}],'usage':{'prompt_tokens':10,'completion_tokens':3}}).encode()
                 self.reply(200,body)
         elif self.path.startswith('/a2cchat'):
@@ -3168,6 +3183,333 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
       (contains reply "[Server tool use: web_search {"
        && contains reply {|"type":"server_tool_use"|}
        && contains reply {|"query":"ocaml docs"|}
+       && contains reply {|"content":"Hel"|});
+    (* Anthropic web_fetch_tool_result blocks: content
+       (web_fetch_result {url, retrieved_at, content:
+       document block} or error object) rides verbatim, the
+       Anthropic emit restores tool_use_id/content natively
+       (also inside tool_result), Chat/Responses flatten to
+       a source-line + fetched-text part carrying the
+       content object verbatim as an annotation, Gemini
+       reads it out visibly with retrieved_at and the
+       document context/citations/source shown, and
+       result/stream fetch blocks surface text +
+       annotations. Other server tool results
+       (code_execution / ...) are not carried yet *)
+    let fetch_block =
+      {|{"type":"web_fetch_tool_result","tool_use_id":"srvtoolu_3","cache_control":{"type":"ephemeral"},"content":{"type":"web_fetch_result","url":"https://example.test/fetch-one","retrieved_at":"2026-12-02T03:04:05Z","content":{"type":"document","title":"Fetch One","context":"fetched page context","citations":{"enabled":true},"source":{"type":"text","media_type":"text/plain","data":"fetched page body"}}}}|}
+    in
+    let fetch_error_block =
+      {|{"type":"web_fetch_tool_result","tool_use_id":"srvtoolu_4","content":{"type":"web_fetch_tool_result_error","error_code":"url_not_accessible"}}|}
+    in
+    let anthropic_fetch =
+      {|{"model":"m1","max_tokens":64,"messages":[{"role":"user","content":"fetch it"},{"role":"assistant","content":[{"type":"text","text":"fetching"},|}
+      ^ fetch_block
+      ^ {|,{"type":"text","text":"use it"}]}]}|}
+    in
+    let reply = post_path "a2c1" "/v1/messages" anthropic_fetch in
+    check "xp web_fetch_tool_result -> chat annotations"
+      (contains (a2c_capture ())
+         "[Source: Fetch One (https://example.test/fetch-one)]"
+       && contains (a2c_capture ()) "fetched page context"
+       && contains (a2c_capture ()) "fetched page body"
+       && contains (a2c_capture ()) {|"annotations": [|}
+       && contains (a2c_capture ())
+            {|"type": "web_fetch_result"|}
+       && contains (a2c_capture ())
+            {|"retrieved_at": "2026-12-02T03:04:05Z"|}
+       && contains (a2c_capture ()) {|"title": "Fetch One"|}
+       && contains (a2c_capture ()) {|"enabled": true|}
+       && contains (a2c_capture ())
+            {|"data": "fetched page body"|}
+       && not (contains (a2c_capture ())
+                 {|"type": "web_fetch_tool_result"|})
+       && contains reply "hello text");
+    let reply =
+      post_path "xpchatresp" "/v1/messages" anthropic_fetch
+    in
+    check "xp web_fetch_tool_result -> responses annotations"
+      (contains (xp_capture ()) {|"type": "input_text"|}
+       && contains (xp_capture ())
+            "[Source: Fetch One (https://example.test/fetch-one)]"
+       && contains (xp_capture ()) "fetched page body"
+       && contains (xp_capture ()) {|"annotations": [|}
+       && contains (xp_capture ())
+            {|"type": "web_fetch_result"|}
+       && contains (xp_capture ())
+            {|"retrieved_at": "2026-12-02T03:04:05Z"|}
+       && not (contains (xp_capture ())
+                 {|"type": "web_fetch_tool_result"|})
+       && contains reply "resp hello");
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":[|}
+        ^ fetch_block
+        ^ {|,{"type":"text","text":"use it"}]}]}|})
+    in
+    check "xp web_fetch_tool_result -> anthropic native restore"
+      (contains (xp_capture ())
+         {|"type": "web_fetch_tool_result"|}
+       && contains (xp_capture ())
+            {|"tool_use_id": "srvtoolu_3"|}
+       && contains (xp_capture ())
+            {|"type": "web_fetch_result"|}
+       && contains (xp_capture ())
+            {|"url": "https://example.test/fetch-one"|}
+       && contains (xp_capture ())
+            {|"retrieved_at": "2026-12-02T03:04:05Z"|}
+       && contains (xp_capture ()) {|"type": "document"|}
+       && contains (xp_capture ()) {|"title": "Fetch One"|}
+       && contains (xp_capture ())
+            {|"context": "fetched page context"|}
+       && contains (xp_capture ()) {|"enabled": true|}
+       && contains (xp_capture ())
+            {|"data": "fetched page body"|}
+       && contains (xp_capture ()) {|"cache_control"|}
+       && not (contains (xp_capture ()) {|"annotations"|})
+       && contains reply "ant hello");
+    let reply = post_path "xpgem1" "/v1/messages" anthropic_fetch in
+    check "xp web_fetch_tool_result -> gemini visible"
+      (contains (xp_capture ())
+         "[Source: Fetch One (https://example.test/fetch-one), retrieved_at: 2026-12-02T03:04:05Z]"
+       && contains (xp_capture ()) "fetched page context"
+       && contains (xp_capture ()) "fetched page body"
+       && contains (xp_capture ()) "citations:"
+       && contains (xp_capture ()) "\\\"enabled\\\":true"
+       && contains (xp_capture ())
+            "source: text, media_type: text/plain"
+       && not (contains (xp_capture ()) {|"annotations"|})
+       && contains reply "gem hello");
+    (* error shape on each wire *)
+    let anthropic_fetch_error =
+      {|{"model":"m1","max_tokens":64,"messages":[{"role":"assistant","content":[|}
+      ^ fetch_error_block ^ {|]}]}|}
+    in
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":[|}
+        ^ fetch_error_block ^ {|]}]}|})
+    in
+    check "xp web_fetch error -> anthropic native restore"
+      (contains (xp_capture ())
+         {|"type": "web_fetch_tool_result"|}
+       && contains (xp_capture ())
+            {|"tool_use_id": "srvtoolu_4"|}
+       && contains (xp_capture ())
+            {|"type": "web_fetch_tool_result_error"|}
+       && contains (xp_capture ())
+            {|"error_code": "url_not_accessible"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "a2c1" "/v1/messages" anthropic_fetch_error
+    in
+    check "xp web_fetch error -> chat visible + annotation"
+      (contains (a2c_capture ())
+         "[Web fetch error: url_not_accessible]"
+       && contains (a2c_capture ())
+            {|"type": "web_fetch_tool_result_error"|}
+       && contains (a2c_capture ())
+            {|"error_code": "url_not_accessible"|}
+       && contains reply "hello text");
+    let reply =
+      post_path "xpgem1" "/v1/messages" anthropic_fetch_error
+    in
+    check "xp web_fetch error -> gemini visible"
+      (contains (xp_capture ())
+         "[Web fetch error: url_not_accessible]"
+       && not (contains (xp_capture ()) {|"annotations"|})
+       && contains reply "gem hello");
+    (* tool_result-nested web_fetch_tool_result *)
+    let anthropic_tool_fetch =
+      {|{"model":"m1","max_tokens":64,"messages":[{"role":"user","content":"fetch"},{"role":"assistant","content":[{"type":"tool_use","id":"toolu_wf","name":"fetch","input":{}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_wf","content":[|}
+      ^ fetch_block ^ {|]}]}]}|}
+    in
+    let reply =
+      post_path "xpchatresp" "/v1/messages" anthropic_tool_fetch
+    in
+    check "xp tool-result web_fetch -> responses annotations"
+      (contains (xp_capture ()) {|"type": "function_call_output"|}
+       && contains (xp_capture ())
+            "[Source: Fetch One (https://example.test/fetch-one)]"
+       && contains (xp_capture ()) "fetched page body"
+       && contains (xp_capture ()) {|"annotations": [|}
+       && contains (xp_capture ())
+            {|"retrieved_at": "2026-12-02T03:04:05Z"|}
+       && contains reply "resp hello");
+    let reply =
+      post_path "a2c1" "/v1/messages" anthropic_tool_fetch
+    in
+    check "xp tool-result web_fetch -> chat visible"
+      (contains (a2c_capture ()) {|"role": "tool"|}
+       && contains (a2c_capture ())
+            "[Source: Fetch One (https://example.test/fetch-one)"
+       && contains (a2c_capture ()) "retrieved_at: 2026-12-02"
+       && contains (a2c_capture ()) "fetched page body"
+       && contains reply "hello text");
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":"fetch"},{"role":"assistant","content":null,"tool_calls":[{"id":"call_wf","type":"function","function":{"name":"fetch","arguments":"{}"}}]},{"role":"tool","tool_call_id":"call_wf","content":[|}
+        ^ fetch_block ^ {|]}]}|})
+    in
+    check "xp tool-result web_fetch -> anthropic native"
+      (contains (xp_capture ()) {|"type": "tool_result"|}
+       && contains (xp_capture ())
+            {|"type": "web_fetch_tool_result"|}
+       && contains (xp_capture ())
+            {|"tool_use_id": "srvtoolu_3"|}
+       && contains (xp_capture ())
+            {|"retrieved_at": "2026-12-02T03:04:05Z"|}
+       && contains reply "ant hello");
+    (* content absent still restores, no invented fields *)
+    let empty_fetch_block =
+      {|{"type":"web_fetch_tool_result","tool_use_id":"srvtoolu_0"}|}
+    in
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":[|}
+        ^ empty_fetch_block ^ {|]}]}|})
+    in
+    check "xp empty web_fetch -> anthropic native restore"
+      (contains (xp_capture ())
+         {|"type": "web_fetch_tool_result"|}
+       && contains (xp_capture ())
+            {|"tool_use_id": "srvtoolu_0"|}
+       && not (contains (xp_capture ()) {|"retrieved_at"|})
+       && not (contains (xp_capture ()) {|"content": { |})
+       && contains reply "ant hello");
+    (* base64 document source: data rides verbatim visible *)
+    let pdf_fetch_block =
+      {|{"type":"web_fetch_tool_result","tool_use_id":"srvtoolu_5","content":{"type":"web_fetch_result","url":"https://example.test/fetch.pdf","retrieved_at":"2026-12-02T03:04:05Z","content":{"type":"document","title":"Fetch PDF","source":{"type":"base64","media_type":"application/pdf","data":"JVBERi0="}}}}|}
+    in
+    let reply =
+      post_path "xpgem1" "/v1/messages"
+        ({|{"model":"m1","max_tokens":64,"messages":[{"role":"assistant","content":[|}
+        ^ pdf_fetch_block ^ {|]}]}|})
+    in
+    check "xp web_fetch base64 document -> gemini visible"
+      (contains (xp_capture ())
+         "[Source: Fetch PDF (https://example.test/fetch.pdf), retrieved_at: 2026-12-02T03:04:05Z]"
+       && contains (xp_capture ())
+            "source: base64, media_type: application/pdf, data: JVBERi0="
+       && contains reply "gem hello");
+    (* tolerated Responses inbound top-level item *)
+    let reply =
+      post_path "xpant1" "/v1/responses"
+        ({|{"model":"m1","input":[|} ^ fetch_block ^ {|]}|})
+    in
+    check "xp responses item web_fetch -> anthropic native"
+      (contains (xp_capture ())
+         {|"type": "web_fetch_tool_result"|}
+       && contains (xp_capture ())
+            {|"tool_use_id": "srvtoolu_3"|}
+       && contains (xp_capture ())
+            {|"retrieved_at": "2026-12-02T03:04:05Z"|}
+       && contains reply "ant hello");
+    (* result path: upstream web_fetch_tool_result block
+       surfaces source line + fetched text + content object
+       as annotation / visible *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":"web-fetch-probe"}]}|}
+    in
+    check "xp anthropic result web_fetch -> chat annotations"
+      (contains reply
+         "[Source: Fetch One (https://example.test/fetch-one)]"
+       && contains reply "fetched page body"
+       && contains reply {|"type":"web_fetch_result"|}
+       && contains reply
+            {|"retrieved_at":"2026-12-02T03:04:05Z"|}
+       && contains reply {|"data":"fetched page body"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpant1" "/v1/responses"
+        {|{"model":"m1","input":"web-fetch-probe"}|}
+    in
+    check "xp anthropic result web_fetch -> responses annotations"
+      (contains reply
+         "[Source: Fetch One (https://example.test/fetch-one)]"
+       && contains reply {|"annotations":[{|}
+       && contains reply {|"type":"web_fetch_result"|}
+       && contains reply
+            {|"retrieved_at":"2026-12-02T03:04:05Z"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":"web-fetch-error-probe"}]}|}
+    in
+    check "xp anthropic result web_fetch error -> chat visible"
+      (contains reply "[Web fetch error: url_not_accessible]"
+       && contains reply
+            {|"type":"web_fetch_tool_result_error"|}
+       && contains reply {|"error_code":"url_not_accessible"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "a2ccite1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"messages":[{"role":"user","content":"web-fetch-probe"}]}|}
+    in
+    check "xp chat result web_fetch -> anthropic visible"
+      (contains reply
+         "[Source: Fetch One (https://example.test/fetch-one)"
+       && contains reply "retrieved_at: 2026-12-02"
+       && contains reply "fetched page body"
+       && contains reply "cite hello");
+    let reply =
+      post_path "xpchatresp" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":"web-fetch-probe"}]}|}
+    in
+    check "xp responses result web_fetch -> chat annotations"
+      (contains reply
+         "[Source: Fetch One (https://example.test/fetch-one)]"
+       && contains reply {|"type":"web_fetch_result"|}
+       && contains reply
+            {|"retrieved_at":"2026-12-02T03:04:05Z"|}
+       && contains reply "resp hello");
+    (* stream path: content_block_start
+       web_fetch_tool_result / chat delta part / responses
+       output_item.done *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","stream":true,"messages":[{"role":"user","content":"web-fetch-probe"}]}|}
+    in
+    check "xp anthropic stream web_fetch -> chat annotations"
+      (contains reply
+         "[Source: Fetch One (https://example.test/fetch-one)]"
+       && contains reply
+            {|"annotations":[{"type":"web_fetch_result"|}
+       && contains reply
+            {|"retrieved_at":"2026-12-02T03:04:05Z"|}
+       && contains reply "fetched page body"
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpant1" "/v1/responses"
+        {|{"model":"m1","stream":true,"input":"web-fetch-probe"}|}
+    in
+    check "xp anthropic stream web_fetch -> responses annotation"
+      (contains reply "response.output_text.annotation.added"
+       && contains reply {|"type":"web_fetch_result"|}
+       && contains reply
+            {|"retrieved_at":"2026-12-02T03:04:05Z"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "a2ccite1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"stream":true,"messages":[{"role":"user","content":"web-fetch-probe"}]}|}
+    in
+    check "xp chat stream web_fetch -> anthropic visible"
+      (contains reply
+         "[Source: Fetch One (https://example.test/fetch-one)"
+       && contains reply "retrieved_at: 2026-12-02"
+       && contains reply "fetched page body"
+       && contains reply "cite hello");
+    let reply =
+      post_path "xpchatresp" "/v1/chat/completions"
+        {|{"model":"m1","stream":true,"messages":[{"role":"user","content":"web-fetch-probe"}]}|}
+    in
+    check "xp responses stream web_fetch -> chat annotations"
+      (contains reply
+         "[Source: Fetch One (https://example.test/fetch-one)]"
+       && contains reply {|"type":"web_fetch_result"|}
+       && contains reply
+            {|"retrieved_at":"2026-12-02T03:04:05Z"|}
        && contains reply {|"content":"Hel"|});
     (* keys add trim/dedup/empty, list effective, remove sync *)
      let reply = cli "keys relay good add ' sk-a ' sk-a '' sk-b" in
