@@ -172049,4 +172049,643 @@ None, None ));
            (A522.cost_override
               (parse522 {|{"price":2,"overrides":{"price":9}}|}) [])
          = {|{"price":2,"overrides":{"price":9}}|}));
+  (* D523 Provider_openai fourth deep boundary remainder
+     (self-select): Provider_gemini (1117 lines) has D270 plus
+     D514 plus D518 with 62 checks, while 2004-line
+     Provider_openai has D489 plus D516 plus D521 with 70, so
+     Provider_openai fourth remainder is thicker per line
+     (70/2004 against 62/1117). Pins what none asserted:
+     duplicate-key first-wins in field helpers and opt_field
+     appending a second copy, int_field truncation and
+     nan/inf/huge collapsing to 0, json_to_string inf/nan/-0/
+     large/small float spellings, message_of_json accepting
+     OCaml float syntax (+3, 0x10, 1_000, inf, empty to 0.0),
+     json_of_message %g spellings and inf roundtrip,
+     native_header skipping a non-string header and empty
+     string winning over a duplicate, audio_format empty and
+     case-sensitive subtypes, wrap_system_update double-escaping
+     an existing entity and passing quotes/backslash/tab,
+     lower_user_content marker on empty first text and empty
+     parts, assistant empty reasoning emitted under both keys,
+     duplicate tool-call ids with inf arguments, tool-result
+     empty-text newline join, cached assistant empty text with
+     calls becoming a marked text part instead of null,
+     has_tool_history/contains_sub degenerates, detection
+     no-trim and substring host matching on lookalike hosts,
+     explicit derivation precedence and lookalike subdomain,
+     split_system/abstract_message degenerates, body duplicate
+     metadata keys, empty stop/metadata, seed 0, nan/inf/-0
+     sampling options and zero/negative max_tokens emitted
+     verbatim, system-update merge after assistant/tool/first/
+     double/user_content, classify headers without status,
+     duplicate header case-folding, raw-body code beating the
+     supplied code, with_http status retention, map_usage
+     duplicate keys, scalar top level yielding an empty usage,
+     scalar details fallback, cached over input clamping,
+     nan propagation, negative cost with copilot billing,
+     sum_tokens inf pair and -0, reasoning duplicate keys and
+     non-object detail items, parser duplicate choices/content/
+     finish_reason first-wins, error duplicate message and bool
+     code, non-array tool_calls ignored, float/negative tool
+     index truncation and sort order, id/name change ignored,
+     arguments buffered before identity, content plus refusal
+     in one delta and event order, usage and error after
+     finish, DONE twice then text reopening, scalar delta and
+     choice, and SSE CRLF/comment/no-space/multiline framing
+     with a space-padded DONE rejected. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 82 lines). Residuals pinned for muse
+     ruling: duplicate keys are silently first-wins here
+     (assoc_opt), unlike Json.parse last-wins; detection and
+     explicit derivation match substrings, so lookalike hosts
+     api.openai.com.evil.example and
+     inference.do-ai.run.evil.example qualify, and provider ids
+     are not trimmed; body emits bare nan/inf sampling values
+     and duplicate metadata keys, which is not valid JSON;
+     message_of_json accepts OCaml float spellings and maps an
+     empty number to 0.0; int_field maps nan/inf/huge to 0;
+     map_usage of a scalar returns Some empty usage rather
+     than None; a second DONE emits a second Finish and text
+     after DONE reopens the stream; usage arriving after the
+     finish reason is still adopted. *)
+  (let module P523 = Provider_openai in
+   let js523 = P523.json_to_string in
+   let obj523 fields523 = Message.Object fields523 in
+   let str523 s523 = Message.String s523 in
+   let so523 = function None -> "None" | Some s523 -> "Some " ^ s523 in
+   let fo523 = function
+     | None -> "None"
+     | Some f523 -> "Some " ^ string_of_float f523
+   in
+   let io523 = function
+     | None -> "None"
+     | Some i523 -> "Some " ^ string_of_int i523
+   in
+   let req523 ?(provider523 = "openai") ?(base_url523 = "")
+       ?(model523 = "m523") msgs523 =
+     { (P523.default_request ~provider:provider523 ~model:model523 msgs523)
+       with P523.base_url = base_url523 }
+   in
+   let err523 (e523 : P523.error) =
+     Printf.sprintf
+       "problem=%s message=%s status=%s code=%s body=%s http=%s retry=%s \
+        cause=%s"
+       e523.problem e523.message (io523 e523.status) (so523 e523.code)
+       (so523 e523.body)
+       (match e523.http with
+        | None -> "None"
+        | Some h523 ->
+            h523.Provider_error.url ^ "/"
+            ^ string_of_int h523.status ^ "/"
+            ^ String.concat ","
+                (List.map (fun (k523, v523) -> k523 ^ "=" ^ v523) h523.headers))
+       (io523 e523.retry_after_ms) (so523 e523.cause)
+   in
+   let ev523 = function
+     | Turn.Text_start t523 -> "Text_start " ^ t523.id
+     | Turn.Text_delta t523 -> "Text_delta " ^ t523.id ^ " " ^ t523.text
+     | Turn.Text_end t523 -> "Text_end " ^ t523.id
+     | Turn.Reasoning_start t523 -> "Reasoning_start " ^ t523.id
+     | Turn.Reasoning_delta t523 ->
+         "Reasoning_delta " ^ t523.id ^ " " ^ t523.text
+     | Turn.Reasoning_end t523 -> "Reasoning_end " ^ t523.id
+     | Turn.Tool_input_start t523 ->
+         "Tool_input_start " ^ t523.id ^ " " ^ t523.name
+     | Turn.Tool_input_delta t523 ->
+         "Tool_input_delta " ^ t523.id ^ " " ^ t523.name ^ " " ^ t523.text
+     | Turn.Tool_input_end t523 ->
+         "Tool_input_end " ^ t523.id ^ " " ^ t523.name
+     | Turn.Tool_input_error t523 ->
+         "Tool_input_error " ^ t523.id ^ " " ^ t523.name ^ " raw=" ^ t523.raw
+     | Turn.Tool_call t523 ->
+         "Tool_call " ^ t523.id ^ " " ^ t523.name ^ " " ^ js523 t523.input
+     | Turn.Finish t523 ->
+         "Finish " ^ Turn.finish_reason_to_string t523.finish.Turn.reason
+         ^ " raw=" ^ Option.value t523.finish.Turn.raw ~default:"-"
+         ^ " usage="
+         ^ (match t523.usage with
+            | None -> "None"
+            | Some u523 -> (
+                match u523.Turn.totalTokens with
+                | Some f523 -> string_of_float f523
+                | None -> "u-"))
+     | e523 -> Turn.event_type e523
+   in
+   let evs523 = function
+     | Ok l523 ->
+         "Ok[" ^ string_of_int (List.length l523) ^ "] "
+         ^ String.concat " | " (List.map ev523 l523)
+     | Error e523 -> "Error " ^ err523 e523
+   in
+   let seq523 payloads523 =
+     let q523 = P523.create_parser () in
+     String.concat " ;; "
+       (List.map (fun x523 -> evs523 (P523.step q523 x523)) payloads523)
+   in
+   let usage523 = function
+     | None -> "None"
+     | Some (u523 : Turn.usage) ->
+         Printf.sprintf
+           "in=%s out=%s nonc=%s cr=%s cw=%s reas=%s tot=%s cost=%s src=%s"
+           (fo523 u523.inputTokens) (fo523 u523.outputTokens)
+           (fo523 u523.nonCachedInputTokens)
+           (fo523 u523.cacheReadInputTokens)
+           (fo523 u523.cacheWriteInputTokens) (fo523 u523.reasoningTokens)
+           (fo523 u523.totalTokens) (fo523 u523.cost_usd)
+           (so523 u523.cost_source)
+   in
+   let asst523 ?(text523 = "") ?reasoning523 ?(calls523 = []) () =
+     P523.Assistant
+       { text = text523; reasoning = reasoning523; reasoning_parts = [];
+         tool_calls = calls523 }
+   in
+   let call523 id523 name523 input523 : P523.tool_call =
+     { id = id523; name = name523; input = input523; native = None }
+   in
+   check "D523 dup keys field opt"
+     (let dup523 =
+        obj523
+          [ ("a", str523 "first"); ("a", str523 "second");
+            ("n", Message.Int 1); ("n", Message.Int 2) ]
+      in
+      so523 (P523.string_field "a" dup523) = "Some first"
+      && io523 (P523.int_field "n" dup523) = "Some 1"
+      && js523 dup523 = {|{"a":"first","a":"second","n":1,"n":2}|}
+      && js523 (obj523 [ ("a", Message.Array []); ("a", obj523 []) ])
+         = {|{"a":[],"a":{}}|}
+      && js523
+           (obj523
+              (P523.opt_field "a" (Some (str523 "new"))
+                 [ ("a", str523 "old") ]))
+         = {|{"a":"old","a":"new"}|});
+   check "D523 int field degenerates"
+     (List.map
+        (fun f523 -> io523 (P523.int_field "n" (obj523 [ ("n", Message.Float f523) ])))
+        [ 1.9; -1.9; nan; infinity; neg_infinity; 1e30 ]
+      = [ "Some 1"; "Some -1"; "Some 0"; "Some 0"; "Some 0"; "Some 0" ]
+      && so523 (Option.map js523 (P523.field "a" (Message.Array []))) = "None"
+      && so523 (P523.string_field "a" (str523 "x")) = "None"
+      && fo523 (P523.float_field "a" (obj523 [ ("a", Message.Bool true) ]))
+         = "None");
+   check "D523 json floats spelling"
+     (List.map (fun f523 -> js523 (Message.Float f523))
+        [ infinity; neg_infinity; nan; -0.; 1e20; 1e-7; 123456789.123; 2.5 ]
+      = [ "inf"; "-inf"; "nan"; "-0.0"; "100000000000000000000.0"; "1e-07";
+          "1.23457e+08"; "2.5" ]);
+   check "D523 message of json numbers"
+     (List.map
+        (fun n523 -> js523 (P523.message_of_json (Json.Number n523)))
+        [ "1e999"; "+3"; "0x10"; ""; " 3"; "3."; ".5";
+          "99999999999999999999999"; "-0"; "1_000"; "inf"; "nan" ]
+      = [ "inf"; "3"; "16"; "0.0"; "3.0"; "3.0"; "0.5";
+          "99999999999999991611392.0"; "0"; "1000"; "inf"; "nan" ]);
+   check "D523 json of message floats"
+     (List.map
+        (fun f523 ->
+          match P523.json_of_message (Message.Float f523) with
+          | Json.Number n523 -> n523
+          | _ -> "?")
+        [ infinity; nan; -0.; 1e20; 0.1 ]
+      = [ "inf"; "nan"; "-0"; "1e+20"; "0.1" ]
+      && js523 (P523.message_of_json (P523.json_of_message (Message.Float infinity)))
+         = "inf");
+   check "D523 native header shapes"
+     (so523
+        (Option.map Json.to_string
+           (P523.native_header
+              (Some
+                 [ ("k", obj523 [ ("header", Message.Int 1) ]);
+                   ("k2", obj523 [ ("header", str523 "h2") ]) ])))
+      = {|Some "h2"|}
+      && so523
+           (Option.map Json.to_string
+              (P523.native_header
+                 (Some
+                    [ ( "k",
+                        obj523
+                          [ ("header", str523 ""); ("header", str523 "second") ] )
+                    ])))
+         = {|Some ""|}
+      && so523
+           (Option.map Json.to_string
+              (P523.native_header (Some [ ("k", str523 "x") ])))
+         = "None");
+   check "D523 audio format degenerates"
+     (List.map P523.audio_format
+        [ "/mp3"; "audio/"; ""; "AUDIO/MP3"; "audio/x-"; "audio/xx-mp3";
+          "audio/mpeg;codecs=1"; "x-mpeg"; "audio/vnd.wave" ]
+      = [ "mp3"; ""; ""; "MP3"; ""; "xx-mp3"; "mpeg;codecs=1"; "mp3"; "wav" ]);
+   check "D523 wrap system update escapes"
+     (P523.wrap_system_update "a\"b\\c &amp; <x> 'q'\t"
+      = "<system-update>\na\"b\\c &amp;amp; &lt;x&gt; 'q'\t\n</system-update>");
+   check "D523 lower user content marker"
+     (let marker523 = obj523 [ ("type", str523 "ephemeral") ] in
+      js523 (P523.lower_user_content (Some marker523) []) = "[]"
+      && js523
+           (P523.lower_user_content (Some marker523)
+              [ Ai_core.Content_part.Text ""; Ai_core.Content_part.Text "b" ])
+         = {|[{"type":"text","text":"","cache_control":{"type":"ephemeral"}},{"type":"text","text":"b"}]|}
+      && js523
+           (P523.lower_user_content None
+              [ Ai_core.Content_part.Text ""; Ai_core.Content_part.Text "" ])
+         = {|""|});
+   check "D523 assistant empty reasoning dup calls"
+     (js523 (P523.lower_message (asst523 ~text523:"t" ~reasoning523:"" ()))
+      = {|{"role":"assistant","content":"t","reasoning_content":""}|}
+      && js523
+           (P523.lower_message ~groq:true
+              (asst523 ~text523:"t" ~reasoning523:"" ()))
+         = {|{"role":"assistant","content":"t","reasoning":""}|}
+      && js523
+           (P523.lower_message
+              (asst523
+                 ~calls523:
+                   [ call523 "c" "f" (Message.Float infinity);
+                     call523 "c" "g"
+                       (obj523 [ ("a", Message.Int 1); ("a", Message.Int 2) ]) ]
+                 ()))
+         = {|{"role":"assistant","content":null,"tool_calls":[{"id":"c","type":"function","function":{"name":"f","arguments":"inf"}},{"id":"c","type":"function","function":{"name":"g","arguments":"{\"a\":1,\"a\":2}"}}]}|});
+   check "D523 tool result cached shapes"
+     (let marker523 = obj523 [ ("type", str523 "ephemeral") ] in
+      js523
+        (P523.lower_message
+           (P523.Tool_result_content
+              { id = "c";
+                content =
+                  [ Ai_core.Content_part.Text ""; Ai_core.Content_part.Text "" ] }))
+      = {|{"role":"tool","tool_call_id":"c","content":"\n"}|}
+      && js523
+           (P523.lower_message (P523.Tool_result_content { id = "c"; content = [] }))
+         = {|{"role":"tool","tool_call_id":"c","content":""}|}
+      && js523
+           (P523.lower_message_cached (Some marker523)
+              (asst523 ~calls523:[ call523 "c" "f" (obj523 []) ] ()))
+         = {|{"role":"assistant","content":[{"type":"text","text":"","cache_control":{"type":"ephemeral"}}],"tool_calls":[{"id":"c","type":"function","function":{"name":"f","arguments":"{}"}}]}|}
+      && js523
+           (P523.lower_message_cached (Some marker523)
+              (P523.Tool_result { id = "c"; content = "x" }))
+         = {|{"role":"tool","tool_call_id":"c","content":[{"type":"text","text":"x","cache_control":{"type":"ephemeral"}}]}|}
+      && js523
+           (P523.lower_message_cached (Some marker523) (P523.System_update "a<b"))
+         = {|{"role":"user","content":[{"type":"text","text":"<system-update>\na&lt;b\n</system-update>","cache_control":{"type":"ephemeral"}}]}|});
+   check "D523 history contains degenerates"
+     (List.map
+        (fun ms523 -> string_of_bool (P523.has_tool_history ms523))
+        [ [ P523.Assistant_content [] ]; [ P523.Effort_update None ];
+          [ P523.Tool_result { id = ""; content = "" } ]; [ asst523 () ];
+          [ P523.System "s" ] ]
+      = [ "false"; "false"; "true"; "false"; "false" ]
+      && List.map string_of_bool
+           [ P523.contains_sub "" "a"; P523.contains_sub "aaa" "aa";
+             P523.contains_sub "ab" "abc"; P523.contains_sub "" "" ]
+         = [ "false"; "true"; "false"; "true" ]);
+   check "D523 detection trim lookalike"
+     (let det523 r523 =
+        P523.max_tokens_field r523 ^ ","
+        ^ string_of_bool (P523.supports_store r523) ^ ","
+        ^ string_of_bool (P523.supports_strict_mode r523)
+      in
+      det523 (req523 ~provider523:" OpenAI " [])
+      = "max_completion_tokens,false,true"
+      && det523
+           (req523 ~provider523:"x"
+              ~base_url523:"https://api.openai.com.evil.example/v1" [])
+         = "max_completion_tokens,true,true"
+      && det523 (req523 ~provider523:"deepseek " [])
+         = "max_completion_tokens,false,true"
+      && det523
+           (req523 ~provider523:"x"
+              ~base_url523:"https://foo.openai.azure.com.evil.example" [])
+         = "max_completion_tokens,true,true"
+      && det523 (req523 ~provider523:"alibaba-cn" [])
+         = "max_completion_tokens,false,true"
+      && det523
+           (req523 ~provider523:"x" ~base_url523:"HTTPS://API.DEEPSEEK.COM/v1" [])
+         = "max_tokens,false,true");
+   check "D523 explicit precedence lookalike"
+     (let expl523 r523 =
+        match P523.explicit_of_request r523 with
+        | Ai_core.Cache_policy.No_explicit -> "none"
+        | Ai_core.Cache_policy.Explicit_all -> "all"
+        | Ai_core.Cache_policy.Explicit_targets t523 ->
+            "targets:" ^ String.concat "+" t523.targets
+      in
+      List.map expl523
+        [ { (req523 ~provider523:"digitalocean" ~model523:"qwen-x" []) with
+            P523.cache_explicit = Some Ai_core.Cache_policy.No_explicit };
+          req523 ~provider523:"openrouter" ~model523:"qwen-x" [];
+          req523 ~provider523:"alibaba" ~model523:"qwen" [];
+          req523 ~provider523:"alibaba" ~model523:"qwe" [];
+          req523 ~provider523:"x"
+            ~base_url523:"https://inference.do-ai.run.evil.example" [];
+          req523 ~provider523:"ALIBABA" ~model523:"QWEN" [] ]
+      = [ "none"; "none"; "targets:system+messages"; "none"; "all";
+          "targets:system+messages" ]);
+   check "D523 split abstract degenerates"
+     (let split523 ms523 =
+        let s523, i523, r523 = P523.split_system ms523 in
+        String.concat "+" s523 ^ "/" ^ string_of_int i523 ^ "/"
+        ^ string_of_int (List.length r523)
+      in
+      let abst523 m523 =
+        let a523 = P523.abstract_message m523 in
+        a523.Ai_core.Cache_policy.role ^ ":"
+        ^ String.concat "+"
+            (List.map
+               (fun (x523 : Ai_core.Cache_policy.part) -> x523.kind)
+               a523.content)
+      in
+      List.map split523
+        [ [ P523.System "a"; P523.System_update "u"; P523.System "b" ];
+          [ P523.System "a"; P523.System "b" ]; [];
+          [ P523.User "u"; P523.System "b" ] ]
+      = [ "a/1/2"; "a+b/2/0"; "/0/0"; "/0/2" ]
+      && List.map abst523
+           [ asst523 ~reasoning523:"" (); P523.User_content [];
+             P523.Effort_update None;
+             asst523 ~text523:"t" ~reasoning523:"r"
+               ~calls523:[ call523 "c" "f" (obj523 []) ] () ]
+         = [ "assistant:reasoning"; "user:"; "system:effort";
+             "assistant:reasoning+text+tool-call" ]);
+   check "D523 body meta stop seed floats"
+     (js523
+        (P523.body
+           { (req523 [ P523.User "u" ]) with
+             P523.metadata = Some [ ("a", "1"); ("a", "2") ];
+             stop = Some []; seed = Some 0 })
+      = {|{"model":"m523","messages":[{"role":"user","content":"u"}],"stream":true,"stream_options":{"include_usage":true},"seed":0,"stop":[],"store":false,"metadata":{"a":"1","a":"2"}}|}
+      && js523
+           (P523.body
+              { (req523 [ P523.User "u" ]) with P523.metadata = Some [] })
+         = {|{"model":"m523","messages":[{"role":"user","content":"u"}],"stream":true,"stream_options":{"include_usage":true},"store":false,"metadata":{}}|}
+      && js523
+           (P523.body
+              { (req523 [ P523.User "u" ]) with
+                P523.temperature = Some nan; top_p = Some infinity;
+                frequency_penalty = Some (-0.); presence_penalty = Some 1e20;
+                max_tokens = Some (-1) })
+         = {|{"model":"m523","messages":[{"role":"user","content":"u"}],"stream":true,"stream_options":{"include_usage":true},"max_completion_tokens":-1,"temperature":nan,"top_p":inf,"frequency_penalty":-0.0,"presence_penalty":100000000000000000000.0,"store":false}|}
+      && js523
+           (P523.body
+              { (req523 [ P523.User "u" ]) with P523.max_tokens = Some 0 })
+         = {|{"model":"m523","messages":[{"role":"user","content":"u"}],"stream":true,"stream_options":{"include_usage":true},"max_completion_tokens":0,"store":false}|});
+   check "D523 body update merge positions"
+     (js523 (P523.body (req523 [ asst523 ~text523:"a" (); P523.System_update "u" ]))
+      = {|{"model":"m523","messages":[{"role":"assistant","content":"a"},{"role":"user","content":"<system-update>\nu\n</system-update>"}],"stream":true,"stream_options":{"include_usage":true},"store":false}|}
+      && js523
+           (P523.body
+              (req523
+                 [ P523.Tool_result { id = "c"; content = "x" };
+                   P523.System_update "u" ]))
+         = {|{"model":"m523","messages":[{"role":"tool","tool_call_id":"c","content":"x"},{"role":"user","content":"<system-update>\nu\n</system-update>"}],"tools":[],"stream":true,"stream_options":{"include_usage":true},"store":false}|}
+      && js523
+           (P523.body
+              (req523
+                 [ P523.User "a"; P523.System_update "u1";
+                   P523.System_update "u2" ]))
+         = {|{"model":"m523","messages":[{"role":"user","content":"a\n<system-update>\nu1\n</system-update>\n<system-update>\nu2\n</system-update>"}],"stream":true,"stream_options":{"include_usage":true},"store":false}|}
+      && js523 (P523.body (req523 [ P523.System_update "u"; P523.User "a" ]))
+         = {|{"model":"m523","messages":[{"role":"user","content":"<system-update>\nu\n</system-update>"},{"role":"user","content":"a"}],"stream":true,"stream_options":{"include_usage":true},"store":false}|}
+      && js523
+           (P523.body
+              (req523
+                 [ P523.User_content
+                     [ Ai_core.Content_part.Text "a";
+                       Ai_core.Content_part.Text "b" ];
+                   P523.System_update "u" ]))
+         = {|{"model":"m523","messages":[{"role":"user","content":"ab\n<system-update>\nu\n</system-update>"}],"stream":true,"stream_options":{"include_usage":true},"store":false}|});
+   check "D523 classify with_http shapes"
+     (err523 (P523.classify ~message:"boom" ~headers:[ ("X-A", "1") ] ())
+      = "problem=unknown message=boom status=None code=None body=None \
+         http=None retry=None cause=None"
+      && err523 (P523.classify ~message:"boom" ~status:500 ())
+         = "problem=internal message=boom status=Some 500 code=None body=None \
+            http=None retry=None cause=None"
+      && err523
+           (P523.classify ~message:"boom" ~status:429 ~url:"u"
+              ~headers:[ ("Retry-After", "1"); ("retry-after", "2") ]
+              ~retry_after_ms:7 ())
+         = "problem=rate-limit message=boom status=Some 429 code=None \
+            body=None http=u/429/retry-after=1,retry-after=2 retry=Some 7 \
+            cause=None"
+      && err523
+           (P523.classify ~message:"boom" ~code:"supplied"
+              ~raw_body:{|{"error":{"code":"rawcode"}}|} ())
+         = {|problem=unknown message=boom status=None code=Some rawcode body=Some {"error":{"code":"rawcode"}} http=None retry=None cause=None|}
+      && err523
+           (P523.with_http
+              (P523.classify ~message:"boom" ~status:500
+                 ~headers:[ ("A", "1") ] ~url:"u1" ())
+              ~url:"u2" ~status:429 ~headers:[ ("B", "2"); ("b", "3") ])
+         = "problem=internal message=boom status=Some 500 code=None body=None \
+            http=u2/429/b=2,b=3 retry=None cause=None"
+      && err523 (P523.framing_error "")
+         = "problem=invalid-output message= status=None code=None body=None \
+            http=None retry=None cause=None");
+   check "D523 usage dup scalar details"
+     (usage523
+        (P523.map_usage
+           (Some
+              (obj523
+                 [ ("prompt_tokens", Message.Int 10);
+                   ("prompt_tokens", Message.Int 99);
+                   ("completion_tokens", Message.Int 5) ])))
+      = "in=Some 10. out=Some 5. nonc=Some 10. cr=None cw=None reas=None \
+         tot=Some 15. cost=None src=None"
+      && usage523
+           (P523.map_usage
+              (Some
+                 (obj523
+                    [ ("prompt_tokens", Message.Int 100);
+                      ("prompt_tokens_details", str523 "x");
+                      ("cached_tokens", Message.Int 30);
+                      ("completion_tokens", Message.Int 5) ])))
+         = "in=Some 100. out=Some 5. nonc=Some 70. cr=Some 30. cw=None \
+            reas=None tot=Some 105. cost=None src=None"
+      && usage523 (P523.map_usage (Some (str523 "x")))
+         = "in=None out=None nonc=None cr=None cw=None reas=None tot=None \
+            cost=None src=None"
+      && usage523 (P523.map_usage (Some (Message.Array [])))
+         = "in=None out=None nonc=None cr=None cw=None reas=None tot=None \
+            cost=None src=None");
+   check "D523 usage negative nan cost sum"
+     (usage523
+        (P523.map_usage
+           (Some
+              (obj523
+                 [ ("prompt_tokens", str523 "10");
+                   ("completion_tokens", Message.Float (-3.));
+                   ("total_tokens", Message.Float infinity) ])))
+      = "in=None out=Some -3. nonc=None cr=None cw=None reas=None tot=Some \
+         inf cost=None src=None"
+      && usage523
+           (P523.map_usage
+              (Some
+                 (obj523
+                    [ ("prompt_tokens", Message.Int 10);
+                      ("cached_tokens", Message.Int 30);
+                      ("completion_tokens", Message.Int 5) ])))
+         = "in=Some 10. out=Some 5. nonc=Some 0. cr=Some 30. cw=None \
+            reas=None tot=Some 15. cost=None src=None"
+      && usage523
+           (P523.map_usage
+              (Some
+                 (obj523
+                    [ ("prompt_tokens", Message.Float nan);
+                      ("completion_tokens", Message.Float nan) ])))
+         = "in=Some nan out=Some nan nonc=Some nan cr=None cw=None reas=None \
+            tot=Some nan cost=None src=None"
+      && usage523
+           (P523.map_usage
+              (Some
+                 (obj523
+                    [ ("prompt_tokens", Message.Int 1);
+                      ("cost", Message.Float (-2.));
+                      ( "copilot_usage",
+                        obj523 [ ("total_nano_aiu", Message.Int 5000000000) ] )
+                    ])))
+         = "in=Some 1. out=None nonc=Some 1. cr=None cw=None reas=None \
+            tot=Some 1. cost=Some 0.05 src=Some provider"
+      && (match P523.sum_tokens [ Some infinity; Some neg_infinity ] with
+          | Some f523 -> Float.is_nan f523
+          | None -> false)
+      && List.map fo523
+           [ P523.sum_tokens [ Some (-0.) ]; P523.sum_tokens [ None; None ] ]
+         = [ "Some 0."; "None" ]);
+   check "D523 reasoning dup detail items"
+     ((match
+         P523.reasoning_delta
+           (obj523 [ ("reasoning", str523 "first"); ("reasoning", str523 "second") ])
+       with
+       | Some (k523, v523) -> k523 ^ "=" ^ v523
+       | None -> "None")
+      = "reasoning=first"
+      && so523
+           (P523.reasoning_detail_text ~hide_summary:false
+              (obj523
+                 [ ( "reasoning_details",
+                     Message.Array
+                       [ obj523
+                           [ ("type", str523 "reasoning.text");
+                             ("type", str523 "bogus"); ("text", str523 "hi") ] ]
+                   ) ]))
+         = "Some hi"
+      && so523
+           (P523.reasoning_detail_text ~hide_summary:false
+              (obj523
+                 [ ( "reasoning_details",
+                     Message.Array
+                       [ str523 "x"; Message.Int 1;
+                         obj523
+                           [ ("type", str523 "summary"); ("summary", str523 "") ];
+                         obj523
+                           [ ("type", str523 "reasoning.text");
+                             ("text", str523 "t") ] ] ) ]))
+         = "Some t");
+   check "D523 parser dup keys error bool"
+     (seq523
+        [ {|{"choices":[{"delta":{"content":"first"},"finish_reason":"stop"}],"choices":[{"delta":{"content":"second"},"finish_reason":"length"}]}|};
+          "[DONE]" ]
+      = "Ok[2] Text_start text-0 | Text_delta text-0 first ;; Ok[2] Text_end \
+         text-0 | Finish stop raw=stop usage=None"
+      && seq523
+           [ {|{"choices":[{"delta":{"content":"first","content":"second"},"finish_reason":"stop"}]}|};
+             "[DONE]" ]
+         = "Ok[2] Text_start text-0 | Text_delta text-0 first ;; Ok[2] \
+            Text_end text-0 | Finish stop raw=stop usage=None"
+      && seq523 [ {|{"error":{"message":"m1","message":"m2","code":true}}|} ]
+         = {|Error problem=unknown message=m1 status=None code=None body=Some {"error":{"message":"m1","message":"m2","code":true}} http=None retry=None cause=None|}
+      && seq523
+           [ {|{"choices":[{"delta":{},"finish_reason":"stop","finish_reason":"length"}]}|};
+             "[DONE]" ]
+         = "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None"
+      && seq523
+           [ {|{"choices":[{"delta":{"tool_calls":{"id":"c"}},"finish_reason":"stop"}]}|};
+             "[DONE]" ]
+         = "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None");
+   check "D523 parser tool index identity buffer"
+     (seq523
+        [ {|{"choices":[{"delta":{"tool_calls":[{"index":1.9,"id":"c1","function":{"name":"f","arguments":"{}"}},{"index":-2,"id":"c2","function":{"name":"g","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}|};
+          "[DONE]" ]
+      = "Ok[4] Tool_input_start c1 f | Tool_input_delta c1 f {} | \
+         Tool_input_start c2 g | Tool_input_delta c2 g {} ;; Ok[5] \
+         Tool_input_end c2 g | Tool_call c2 g {} | Tool_input_end c1 f | \
+         Tool_call c1 f {} | Finish tool-calls raw=tool_calls usage=None"
+      && seq523
+           [ {|{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"f","arguments":"{"}}]}}]}|};
+             {|{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c2","function":{"name":"g","arguments":"}"}}]},"finish_reason":"tool_calls"}]}|};
+             "[DONE]" ]
+         = "Ok[2] Tool_input_start c1 f | Tool_input_delta c1 f { ;; Ok[1] \
+            Tool_input_delta c1 f } ;; Ok[3] Tool_input_end c1 f | Tool_call \
+            c1 f {} | Finish tool-calls raw=tool_calls usage=None"
+      && seq523
+           [ {|{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"a\":"}}]}}]}|};
+             {|{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"f","arguments":"1}"}}]},"finish_reason":"tool_calls"}]}|};
+             "[DONE]" ]
+         = {|Ok[0]  ;; Ok[2] Tool_input_start c1 f | Tool_input_delta c1 f 1} ;; Ok[3] Tool_input_end c1 f | Tool_call c1 f {"a":1} | Finish tool-calls raw=tool_calls usage=None|});
+   check "D523 parser content refusal order"
+     (seq523
+        [ {|{"choices":[{"delta":{"content":"hi","refusal":"no"},"finish_reason":"stop"}]}|};
+          "[DONE]" ]
+      = "Ok[3] Text_start text-0 | Text_delta text-0 hi | Text_delta text-0 \
+         no ;; Ok[2] Text_end text-0 | Finish content-filter raw=refusal \
+         usage=None"
+      && seq523
+           [ {|{"choices":[{"delta":{"refusal":""},"finish_reason":"stop"}]}|};
+             "[DONE]" ]
+         = "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None"
+      && seq523
+           [ {|{"choices":[{"delta":{"refusal":"no","content":"hi","reasoning":"think"},"finish_reason":"stop"}]}|};
+             "[DONE]" ]
+         = "Ok[5] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 \
+            think | Text_start text-0 | Text_delta text-0 hi | Text_delta \
+            text-0 no ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | \
+            Finish content-filter raw=refusal usage=None");
+   check "D523 parser after finish done twice"
+     (seq523
+        [ {|{"choices":[{"delta":{"content":"hi"},"finish_reason":"stop"}]}|};
+          {|{"choices":[],"usage":{"prompt_tokens":3,"completion_tokens":4}}|};
+          "[DONE]" ]
+      = "Ok[2] Text_start text-0 | Text_delta text-0 hi ;; Ok[0]  ;; Ok[2] \
+         Text_end text-0 | Finish stop raw=stop usage=7."
+      && seq523
+           [ {|{"choices":[{"delta":{"content":"hi"},"finish_reason":"stop"}]}|};
+             {|{"error":{"message":"late","code":500}}|} ]
+         = {|Ok[2] Text_start text-0 | Text_delta text-0 hi ;; Error problem=internal message=late status=Some 500 code=None body=Some {"error":{"message":"late","code":500}} http=None retry=None cause=None|}
+      && seq523
+           [ {|{"choices":[{"delta":{"content":"hi"},"finish_reason":"stop"}]}|};
+             "[DONE]"; "[DONE]";
+             {|{"choices":[{"delta":{"content":"more"},"finish_reason":"stop"}]}|} ]
+         = "Ok[2] Text_start text-0 | Text_delta text-0 hi ;; Ok[2] Text_end \
+            text-0 | Finish stop raw=stop usage=None ;; Ok[1] Finish stop \
+            raw=stop usage=None ;; Ok[2] Text_start text-0 | Text_delta \
+            text-0 more"
+      && seq523
+           [ {|{"choices":[{"delta":"x","finish_reason":"stop"}]}|}; "[DONE]" ]
+         = "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None"
+      && seq523 [ {|{"choices":["x"]}|}; "[DONE]" ]
+         = "Ok[0]  ;; Error problem=incomplete-stream message=OpenAI Chat \
+            stream ended without finish_reason status=None code=None \
+            body=None http=None retry=None cause=None");
+   check "D523 sse framing shapes"
+     (evs523
+        (P523.parse_sse
+           "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\r\n\r\ndata: [DONE]\r\n\r\n")
+      = "Ok[4] Text_start text-0 | Text_delta text-0 hi | Text_end text-0 | \
+         Finish stop raw=stop usage=None"
+      && evs523
+           (P523.parse_sse
+              ": ping\ndata:{\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+         = "Ok[4] Text_start text-0 | Text_delta text-0 hi | Text_end text-0 \
+            | Finish stop raw=stop usage=None"
+      && evs523
+           (P523.parse_sse
+              "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata:  [DONE] \n\n")
+         = "Error problem=unknown message=Invalid openai-chat stream event \
+            status=None code=None body=None http=None retry=None cause=None"
+      && evs523
+           (P523.parse_sse
+              "data: {\"choices\":[{\"delta\":{\"content\":\ndata: \"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+         = "Ok[4] Text_start text-0 | Text_delta text-0 hi | Text_end text-0 \
+            | Finish stop raw=stop usage=None"));
   print_endline "test_serve_slice_a ok"
