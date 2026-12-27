@@ -7542,6 +7542,21 @@ type a2c_part =
      dropped; tool_use_id has no non-Anthropic spelling *)
   | A2c_web_search_result of
       string option * Json.t option * Json.t option
+  (* server tool use: id, name, cache_control, input
+     verbatim (nested object untouched). Anthropic spells
+     it {type:server_tool_use, id, name, input} before the
+     matching *_tool_result block (web_search /
+     web_fetch / code_execution / ...); it is not a
+     client tool call, so it never joins a2c_tool_calls
+     (no repair pairing, no upstream re-execution). The
+     Anthropic emit restores it natively, Chat/Responses
+     flatten it to a visible text part carrying the whole
+     block verbatim as an annotation (id/name/input all
+     survive), Gemini and plain-text wires read it out
+     as a visible line with id and input shown *)
+  | A2c_server_tool_use of
+      string option * string option * Json.t option
+      * Json.t option
 
 type a2c_tool_call = {
   a2c_id : string;
@@ -7709,13 +7724,87 @@ let a2c_web_search_result_annotations content =
   | Some error -> [ error ]
   | None -> a2c_web_search_result_items content
 
+(* server_tool_use helpers over the verbatim canonical
+   id/name/input *)
+
+(* plain line for structured wires; id rides the
+   annotation, name and the verbatim input stay visible *)
+let a2c_server_tool_use_plain_text id name input =
+  let name = Option.value name ~default:"" in
+  let input =
+    match input with
+    | Some input -> Json.to_string input
+    | None -> ""
+  in
+  match (name, input, id) with
+  | "", "", Some id -> "[Server tool use: " ^ id ^ "]"
+  | "", "", None -> "[Server tool use]"
+  | "", input, _ -> "[Server tool use: " ^ input ^ "]"
+  | name, "", _ -> "[Server tool use: " ^ name ^ "]"
+  | name, input, _ ->
+      "[Server tool use: " ^ name ^ " " ^ input ^ "]"
+
+(* visible form for wires without an annotation spelling:
+   the id is shown too, so nothing is dropped *)
+let a2c_server_tool_use_visible_text id name input =
+  match (name, id) with
+  | Some name, Some id when name <> "" && id <> "" ->
+      let input =
+        match input with
+        | Some input -> " " ^ Json.to_string input
+        | None -> ""
+      in
+      "[Server tool use: " ^ name ^ " (" ^ id ^ ")" ^ input
+      ^ "]"
+  | _ -> a2c_server_tool_use_plain_text id name input
+
+(* the block verbatim as a canonical annotation:
+   id/name/input untouched, nested input included *)
+let a2c_server_tool_use_annotation id name input =
+  Json.Object
+    ([ ("type", Json.String "server_tool_use") ]
+    @ (match id with
+       | Some id -> [ ("id", Json.String id) ]
+       | None -> [])
+    @ (match name with
+       | Some name -> [ ("name", Json.String name) ]
+       | None -> [])
+    @
+    match input with
+    | Some input -> [ ("input", input) ]
+    | None -> [])
+
+(* Anthropic wire server_tool_use block: id/name/input
+   restore verbatim *)
+let a2c_anthropic_server_tool_use_block id name cache input =
+  match a2c_server_tool_use_annotation id name input with
+  | Json.Object fields ->
+      Json.Object
+        (fields
+        @
+        match cache with
+        | Some cache -> [ ("cache_control", cache) ]
+        | None -> [])
+  | other -> other
+
+(* parse an Anthropic server_tool_use block (also nested
+   in tool_result content, and tolerated on
+   Chat/Responses parts/items): id/name/input verbatim *)
+let a2c_server_tool_use_of_json item cache =
+  let id = get_string "id" item in
+  let name = get_string "name" item in
+  let input = get "input" item in
+  if id = None && name = None && input = None then None
+  else Some (A2c_server_tool_use (id, name, cache, input))
+
 (* every annotation/citation on a content-part array,
    verbatim, in part order (result parse); search_result
    blocks nest their citations on the inner text blocks
    (and tool_result nests whole blocks), so recurse into
    those content arrays instead of dropping them;
    web_search_tool_result contributes its result objects
-   (or error object) verbatim *)
+   (or error object) verbatim, server_tool_use the whole
+   block verbatim (id/name/input) *)
 let rec a2c_annotations_of_item item =
   a2c_annotations_of item
   @
@@ -7727,6 +7816,7 @@ let rec a2c_annotations_of_item item =
       | _ -> [])
   | Some "web_search_tool_result" ->
       a2c_web_search_result_annotations (get "content" item)
+  | Some "server_tool_use" -> [ item ]
   | _ -> []
 
 let a2c_annotations_of_parts = function
@@ -7799,29 +7889,36 @@ let a2c_annotation_citation_base annotation =
    encrypted_content, which have no visible-citation
    spelling; append them rather than dropping silently *)
 let a2c_annotation_citation annotation =
-  let base = a2c_annotation_citation_base annotation in
-  let extras =
-    List.filter_map
-      (fun name ->
-        match get name annotation with
-        | Some (Json.String value) when value <> "" ->
-            Some (name ^ ": " ^ value)
-        | Some (Json.Number value) ->
-            Some (name ^ ": " ^ value)
-        | _ -> None)
-      [ "page_age"; "encrypted_content" ]
-  in
-  match extras with
-  | [] -> base
+  match get_string "type" annotation with
+  | Some "server_tool_use" ->
+      a2c_server_tool_use_visible_text
+        (get_string "id" annotation)
+        (get_string "name" annotation)
+        (get "input" annotation)
   | _ ->
-      let stem =
-        if
-          String.length base > 0
-          && base.[String.length base - 1] = ']'
-        then String.sub base 0 (String.length base - 1)
-        else base
+      let base = a2c_annotation_citation_base annotation in
+      let extras =
+        List.filter_map
+          (fun name ->
+            match get name annotation with
+            | Some (Json.String value) when value <> "" ->
+                Some (name ^ ": " ^ value)
+            | Some (Json.Number value) ->
+                Some (name ^ ": " ^ value)
+            | _ -> None)
+          [ "page_age"; "encrypted_content" ]
       in
-      stem ^ ", " ^ String.concat ", " extras ^ "]"
+      match extras with
+      | [] -> base
+      | _ ->
+          let stem =
+            if
+              String.length base > 0
+              && base.[String.length base - 1] = ']'
+            then String.sub base 0 (String.length base - 1)
+            else base
+          in
+          stem ^ ", " ^ String.concat ", " extras ^ "]"
 
 let a2c_text_with_citations text annotations =
   match annotations with
@@ -8212,6 +8309,42 @@ let a2c_expand_web_search_results messages =
             message.a2c_parts })
     messages
 
+(* wires without a server_tool_use spelling (Chat /
+   Responses) carry it expanded: one visible A2c_text
+   with the whole block verbatim as its annotation,
+   cache_control on the text part *)
+let a2c_expand_server_tool_uses messages =
+  List.map
+    (fun message ->
+      { message with
+        a2c_parts =
+          List.map
+            (function
+              | A2c_server_tool_use (id, name, cache, input) ->
+                  A2c_text
+                    ( a2c_server_tool_use_plain_text id name
+                        input,
+                      cache,
+                      [ a2c_server_tool_use_annotation id name
+                          input ] )
+              | part -> part)
+            message.a2c_parts })
+    messages
+
+(* Responses wire block for a canonical server_tool_use,
+   mirroring the web_search_tool_result annotations rule *)
+let a2c_server_tool_use_responses_blocks text_type id name
+    input =
+  [ Json.Object
+      ([ ("type", Json.String text_type);
+         ( "text",
+           Json.String
+             (a2c_server_tool_use_plain_text id name input) ) ]
+      @ [ ( "annotations",
+            Json.Array
+              [ a2c_server_tool_use_annotation id name input ]
+          ) ]) ]
+
 let a2c_content_text parts =
   String.concat "\n"
     (List.map
@@ -8228,7 +8361,9 @@ let a2c_content_text parts =
                (fun citations -> citations)
                source title nested
          | A2c_web_search_result (_, _, content) ->
-             a2c_web_search_result_visible_text content)
+             a2c_web_search_result_visible_text content
+         | A2c_server_tool_use (id, name, _, input) ->
+             a2c_server_tool_use_visible_text id name input)
        parts)
 
 (* result/stream text of a content value; a search_result
@@ -8236,7 +8371,9 @@ let a2c_content_text parts =
    citations ride annotations separately), a
    web_search_tool_result part its source/error lines (its
    result objects ride annotations separately), a
-   tool_result part its inner content *)
+   server_tool_use part its plain line (the block rides
+   annotations separately), a tool_result part its inner
+   content *)
 let rec a2c_content_value_text = function
   | Some (Json.String text) -> text
   | Some (Json.Array items) ->
@@ -8255,6 +8392,11 @@ let rec a2c_content_value_text = function
              | Some "web_search_tool_result" ->
                  a2c_web_search_result_plain_text
                    (get "content" item)
+             | Some "server_tool_use" ->
+                 a2c_server_tool_use_plain_text
+                   (get_string "id" item)
+                   (get_string "name" item)
+                   (get "input" item)
              | Some "tool_result" ->
                  a2c_content_value_text (get "content" item)
              | _ ->
@@ -8623,6 +8765,8 @@ let a2c_parse_content value =
                 a2c_search_result_of_json item cache
               else if kind = Some "web_search_tool_result" then
                 a2c_web_search_result_of_json item cache
+              else if kind = Some "server_tool_use" then
+                a2c_server_tool_use_of_json item cache
               else if
                 List.mem kind
                   [ Some "document"; Some "file";
@@ -8980,7 +9124,8 @@ let a2c_translate_request body model =
                   ( "document" | "input_audio" | "audio"
                   | "audio_url" | "video_url" | "input_video"
                   | "video" | "refusal" | "search_result"
-                  | "web_search_tool_result" ) ->
+                  | "web_search_tool_result"
+                  | "server_tool_use" ) ->
                   let parsed =
                     a2c_parse_content (Some (Json.Array [ part ]))
                   in
@@ -9050,10 +9195,11 @@ let a2c_translate_request body model =
         else messages
       in
       let messages =
-        a2c_expand_web_search_results
-          (a2c_expand_search_results
-             (a2c_expand_document_context
-                (a2c_repair_tool_pairs messages)))
+        a2c_expand_server_tool_uses
+          (a2c_expand_web_search_results
+             (a2c_expand_search_results
+                (a2c_expand_document_context
+                   (a2c_repair_tool_pairs messages))))
       in
       let tools =
         match get "tools" record with
@@ -9145,7 +9291,8 @@ let a2c_translate_request body model =
                   | A2c_document (url, filename, _, _, _) ->
                       Some (a2c_chat_file_block url filename)
                   | A2c_text _ | A2c_refusal _ | A2c_search_result _
-                  | A2c_web_search_result _ -> None)
+                  | A2c_web_search_result _
+                  | A2c_server_tool_use _ -> None)
                 message.a2c_parts
             in
             if media <> [] then
@@ -9165,8 +9312,8 @@ let a2c_translate_request body model =
                       message.a2c_role = "assistant"
                   | A2c_text (_, _, annotations) ->
                       annotations <> []
-                  | A2c_search_result _ | A2c_web_search_result _ ->
-                      true)
+                  | A2c_search_result _ | A2c_web_search_result _
+                  | A2c_server_tool_use _ -> true)
                 message.a2c_parts
             in
             let content =
@@ -9208,7 +9355,15 @@ let a2c_translate_request body model =
                                 content)
                              cache
                              (a2c_web_search_result_annotations
-                                content))
+                                content)
+                       | A2c_server_tool_use
+                           (id, name, cache, input) ->
+                           a2c_chat_text_block
+                             (a2c_server_tool_use_plain_text id
+                                name input)
+                             cache
+                             [ a2c_server_tool_use_annotation id
+                                 name input ])
                      message.a2c_parts)
               else
                 match message.a2c_parts with
@@ -10170,7 +10325,8 @@ let xp_parse_anthropic record model =
               | "input_audio" | "audio" | "audio_url"
               | "video_url" | "input_video" | "video"
               | "refusal" | "search_result"
-              | "web_search_tool_result" ) ->
+              | "web_search_tool_result" | "server_tool_use" )
+              ->
               let parsed =
                 a2c_parse_content (Some (Json.Array [ part ]))
               in
@@ -10366,6 +10522,11 @@ let xp_parse_responses record model =
                    a2c_tool_calls = [] }
                  :: !messages
            | Some "reasoning" -> ()
+           | Some "server_tool_use" ->
+               push "assistant"
+                 (xp_parts_of_content
+                    (Some (Json.Array [ item ])))
+                 []
            | _ ->
                let role =
                  match get_string "role" item with
@@ -10420,9 +10581,10 @@ let xp_emit_chat req =
   let req =
     { req with
       xp_messages =
-        a2c_expand_web_search_results
-          (a2c_expand_search_results
-             (a2c_expand_document_context req.xp_messages)) }
+        a2c_expand_server_tool_uses
+          (a2c_expand_web_search_results
+             (a2c_expand_search_results
+                (a2c_expand_document_context req.xp_messages))) }
   in
   let messages = ref [] in
   (match req.xp_instructions with
@@ -10466,7 +10628,8 @@ let xp_emit_chat req =
               | A2c_document (url, filename, _, _, _) ->
                   Some (a2c_chat_file_block url filename)
               | A2c_text _ | A2c_refusal _ | A2c_search_result _
-              | A2c_web_search_result _ -> None)
+              | A2c_web_search_result _ | A2c_server_tool_use _
+                -> None)
             message.a2c_parts
         in
         if media <> [] then
@@ -10484,8 +10647,8 @@ let xp_emit_chat req =
               | A2c_refusal _ -> message.a2c_role = "assistant"
               | A2c_text (_, _, annotations) ->
                   annotations <> []
-              | A2c_search_result _ | A2c_web_search_result _ ->
-                  true)
+              | A2c_search_result _ | A2c_web_search_result _
+              | A2c_server_tool_use _ -> true)
             message.a2c_parts
         in
         let content =
@@ -10523,7 +10686,14 @@ let xp_emit_chat req =
                          (a2c_web_search_result_plain_text content)
                          None
                          (a2c_web_search_result_annotations
-                            content))
+                            content)
+                   | A2c_server_tool_use (id, name, _, input) ->
+                       a2c_chat_text_block
+                         (a2c_server_tool_use_plain_text id name
+                            input)
+                         None
+                         [ a2c_server_tool_use_annotation id name
+                             input ])
                  message.a2c_parts)
           else
             Json.String (a2c_content_text message.a2c_parts)
@@ -10635,9 +10805,10 @@ let xp_emit_responses req =
   let req =
     { req with
       xp_messages =
-        a2c_expand_web_search_results
-          (a2c_expand_search_results
-             (a2c_expand_document_context req.xp_messages)) }
+        a2c_expand_server_tool_uses
+          (a2c_expand_web_search_results
+             (a2c_expand_search_results
+                (a2c_expand_document_context req.xp_messages))) }
   in
   let input = ref [] in
   List.iter
@@ -10664,7 +10835,8 @@ let xp_emit_responses req =
               | A2c_document (url, filename, _, _, _) ->
                   Some (xp_responses_file_block url filename)
               | A2c_text _ | A2c_refusal _ | A2c_search_result _
-              | A2c_web_search_result _ -> None)
+              | A2c_web_search_result _ | A2c_server_tool_use _
+                -> None)
             message.a2c_parts
         in
         let annotated =
@@ -10676,6 +10848,7 @@ let xp_emit_responses req =
                   a2c_search_result_citations nested <> []
               | A2c_web_search_result (_, _, content) ->
                   a2c_web_search_result_annotations content <> []
+              | A2c_server_tool_use _ -> true
               | _ -> false)
             message.a2c_parts
         in
@@ -10704,6 +10877,9 @@ let xp_emit_responses req =
                    | A2c_web_search_result (_, _, content) ->
                        a2c_web_search_result_responses_blocks
                          "input_text" content
+                   | A2c_server_tool_use (id, name, _, input) ->
+                       a2c_server_tool_use_responses_blocks
+                         "input_text" id name input
                    | A2c_image (url, _) ->
                        [ Json.Object
                            [ ("type", Json.String "input_image");
@@ -10835,7 +11011,18 @@ let xp_emit_responses req =
                                    else []
                                | annotations ->
                                    [ ( "annotations",
-                                       Json.Array annotations ) ]))
+                                       Json.Array annotations ) ])
+                         | A2c_server_tool_use (id, name, _, input) ->
+                             Json.Object
+                               [ ("type", Json.String text_type);
+                                 ( "text",
+                                   Json.String
+                                     (a2c_server_tool_use_plain_text
+                                        id name input) );
+                                 ( "annotations",
+                                   Json.Array
+                                     [ a2c_server_tool_use_annotation
+                                         id name input ] ) ])
                        message.a2c_parts) ) ]
             :: !input
         end;
@@ -11006,8 +11193,8 @@ let xp_emit_anthropic req =
               (function
                 | A2c_text (_, _, annotations) ->
                     annotations <> []
-                | A2c_search_result _ | A2c_web_search_result _ ->
-                    true
+                | A2c_search_result _ | A2c_web_search_result _
+                | A2c_server_tool_use _ -> true
                 | _ -> false)
               message.a2c_parts
           in
@@ -11047,7 +11234,10 @@ let xp_emit_anthropic req =
                    | A2c_web_search_result
                        (tool_use_id, cache, content) ->
                        a2c_anthropic_web_search_result_block
-                         tool_use_id cache content)
+                         tool_use_id cache content
+                   | A2c_server_tool_use (id, name, cache, input) ->
+                       a2c_anthropic_server_tool_use_block id name
+                         cache input)
                  message.a2c_parts)
           else
             let images =
@@ -11062,7 +11252,8 @@ let xp_emit_anthropic req =
                            cache context citations)
                   | A2c_audio _ | A2c_video _ | A2c_text _
                   | A2c_refusal _ | A2c_search_result _
-                  | A2c_web_search_result _ -> None)
+                  | A2c_web_search_result _
+                  | A2c_server_tool_use _ -> None)
                 message.a2c_parts
             in
             if images = [] then
@@ -11122,7 +11313,10 @@ let xp_emit_anthropic req =
               | A2c_web_search_result (tool_use_id, cache, content)
                 ->
                   a2c_anthropic_web_search_result_block tool_use_id
-                    cache content)
+                    cache content
+              | A2c_server_tool_use (id, name, cache, input) ->
+                  a2c_anthropic_server_tool_use_block id name cache
+                    input)
             message.a2c_parts
           @ List.map
               (fun call ->
@@ -11331,7 +11525,8 @@ let xp_emit_gemini req =
               | A2c_document (url, _, _, _, _) ->
                   Some (xp_gemini_document_part url)
               | A2c_text _ | A2c_refusal _ | A2c_search_result _
-              | A2c_web_search_result _ -> None)
+              | A2c_web_search_result _ | A2c_server_tool_use _
+                -> None)
             message.a2c_parts
         in
         (* tool-result citations stay visible inside the
@@ -11405,7 +11600,13 @@ let xp_emit_gemini req =
                   if text = "" then None
                   else
                     Some
-                      (Json.Object [ ("text", Json.String text) ]))
+                      (Json.Object [ ("text", Json.String text) ])
+              | A2c_server_tool_use (id, name, _, input) ->
+                  let text =
+                    a2c_server_tool_use_visible_text id name input
+                  in
+                  Some
+                    (Json.Object [ ("text", Json.String text) ]))
             message.a2c_parts
           @ List.map
               (fun call ->
@@ -11633,7 +11834,8 @@ let xp_result_of_responses record fallback tool_names =
                         if
                           List.mem (get_string "type" part)
                             [ Some "search_result";
-                              Some "web_search_tool_result" ]
+                              Some "web_search_tool_result";
+                              Some "server_tool_use" ]
                         then
                           Buffer.add_string text
                             (a2c_content_value_text
@@ -11644,7 +11846,9 @@ let xp_result_of_responses record fallback tool_names =
                           | None -> ())
                       parts
                 | _ -> ())
-           | Some ("search_result" | "web_search_tool_result") ->
+           | Some
+               ( "search_result" | "web_search_tool_result"
+               | "server_tool_use" ) ->
                annotations :=
                  !annotations
                  @ a2c_annotations_of_item item;
@@ -11742,7 +11946,9 @@ let xp_result_of_anthropic record fallback tool_names =
                (match get_string "text" block with
                 | Some t -> Buffer.add_string text t
                 | None -> ())
-           | Some ("search_result" | "web_search_tool_result") ->
+           | Some
+               ( "search_result" | "web_search_tool_result"
+               | "server_tool_use" ) ->
                Buffer.add_string text
                  (a2c_content_value_text
                     (Some (Json.Array [ block ])))
@@ -12097,7 +12303,27 @@ type xp_event =
   | Xp_meta of xp_result
   | Xp_error of string
 
-let xp_events_of_chunk target record tool_names next_tool =
+(* a completed streamed server_tool_use block (start
+   id/name/input plus accumulated input_json_delta
+   fragments; a non-empty fragment stream is the real
+   input, the start input is usually {}): plain line
+   text plus the whole block verbatim as an annotation,
+   never a client tool call *)
+let xp_server_tool_events (_index, id, name, start_input, partial)
+    =
+  let input =
+    if partial = "" then start_input
+    else
+      match Json.parse partial with
+      | Ok input -> Some input
+      | Error _ -> Some (Json.String partial)
+  in
+  [ Xp_text (a2c_server_tool_use_plain_text id name input);
+    Xp_annotations
+      [ a2c_server_tool_use_annotation id name input ] ]
+
+let xp_events_of_chunk target record tool_names next_tool
+    server_tools =
   if a2c_truthy (get "error" record) then
     [ Xp_error (a2c_upstream_error_message record) ]
   else
@@ -12138,7 +12364,9 @@ let xp_events_of_chunk target record tool_names next_tool =
               Option.value (get "item" record) ~default:Json.Null
             in
             match get_string "type" item with
-            | Some ("search_result" | "web_search_tool_result") ->
+            | Some
+                ( "search_result" | "web_search_tool_result"
+                | "server_tool_use" ) ->
                 (match
                    a2c_content_value_text
                      (Some (Json.Array [ item ]))
@@ -12157,7 +12385,8 @@ let xp_events_of_chunk target record tool_names next_tool =
                         (fun part ->
                           List.mem (get_string "type" part)
                             [ Some "search_result";
-                              Some "web_search_tool_result" ])
+                              Some "web_search_tool_result";
+                              Some "server_tool_use" ])
                         parts
                   | _ -> []
                 in
@@ -12241,6 +12470,28 @@ let xp_events_of_chunk target record tool_names next_tool =
                 (match a2c_annotations_of_item block with
                  | [] -> []
                  | annotations -> [ Xp_annotations annotations ])
+            | Some "server_tool_use" ->
+                (* input arrives as input_json_delta
+                   fragments; hold the block until
+                   content_block_stop (or stream finish)
+                   instead of emitting an empty input or a
+                   bogus client tool call *)
+                let index =
+                  int_of_float
+                    (Option.value
+                       (a2c_field_number "index" record)
+                       ~default:0.0)
+                in
+                server_tools :=
+                  ( index,
+                    get_string "id" block,
+                    get_string "name" block,
+                    get "input" block,
+                    "" )
+                  :: List.filter
+                       (fun (i, _, _, _, _) -> i <> index)
+                       !server_tools;
+                []
             | _ -> [])
         | Some "content_block_delta" -> (
             let delta =
@@ -12266,12 +12517,47 @@ let xp_events_of_chunk target record tool_names next_tool =
                        (a2c_field_number "index" record)
                        ~default:0.0)
                 in
-                [ Xp_tool
-                    ( index, None, None,
-                      Option.value
-                        (get_string "partial_json" delta)
-                        ~default:"" ) ]
+                let partial =
+                  Option.value
+                    (get_string "partial_json" delta)
+                    ~default:""
+                in
+                if
+                  List.exists
+                    (fun (i, _, _, _, _) -> i = index)
+                    !server_tools
+                then begin
+                  server_tools :=
+                    List.map
+                      (fun ((i, id, name, input, acc) as entry) ->
+                        if i = index then
+                          (i, id, name, input, acc ^ partial)
+                        else entry)
+                      !server_tools;
+                  []
+                end
+                else
+                  [ Xp_tool (index, None, None, partial) ]
             | _ -> [])
+        | Some "content_block_stop" ->
+            let index =
+              int_of_float
+                (Option.value
+                   (a2c_field_number "index" record)
+                   ~default:0.0)
+            in
+            (match
+               List.find_opt
+                 (fun (i, _, _, _, _) -> i = index)
+                 !server_tools
+             with
+             | Some entry ->
+                 server_tools :=
+                   List.filter
+                     (fun (i, _, _, _, _) -> i <> index)
+                     !server_tools;
+                 xp_server_tool_events entry
+             | None -> [])
         | Some "message_delta" ->
             let delta =
               Option.value (get "delta" record) ~default:Json.Null
@@ -12475,6 +12761,10 @@ type xp_stream = {
   mutable xp_reasoning_acc : string;
   mutable xp_tools_acc :
     (int * string option * string option * string) list;
+  mutable xp_server_tools_acc :
+    (int * string option * string option * Json.t option
+    * string)
+    list;
   mutable xp_meta : xp_result option;
   mutable xp_resp_started : bool;
 }
@@ -12495,6 +12785,7 @@ let xp_stream_create inbound target model tool_names =
       xp_failed = false; xp_text_acc = "";
       xp_annotations_acc = [];
       xp_reasoning_acc = ""; xp_tools_acc = [];
+      xp_server_tools_acc = [];
       xp_meta = None; xp_resp_started = false }
   in
   let start =
@@ -12827,11 +13118,13 @@ let xp_stream_dispatch state data =
           else record
         in
         let next_tool = ref state.xp_next_tool in
+        let server_tools = ref state.xp_server_tools_acc in
         let events =
           xp_events_of_chunk state.xp_target record
-            state.xp_tool_names next_tool
+            state.xp_tool_names next_tool server_tools
         in
         state.xp_next_tool <- !next_tool;
+        state.xp_server_tools_acc <- !server_tools;
         (* Gemini stream chunks repeat citationMetadata
            cumulatively; a Gemini citation source already
            emitted (or repeated inside one chunk) must not
@@ -12903,6 +13196,20 @@ let xp_stream_finish state =
   let flushed = xp_stream_flush_frame state in
   if state.xp_failed then flushed
   else
+    (* a server_tool_use block whose content_block_stop
+       never arrived still surfaces, before the finish
+       events, instead of vanishing *)
+    let pending =
+      let entries = List.rev state.xp_server_tools_acc in
+      state.xp_server_tools_acc <- [];
+      String.concat ""
+        (List.concat_map
+           (fun entry ->
+             List.map (xp_emit_event state)
+               (xp_server_tool_events entry))
+           entries)
+    in
+    let flushed = flushed ^ pending in
     match state.xp_inbound with
     | "anthropic" -> (
         match state.xp_a2c with

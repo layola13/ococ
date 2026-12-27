@@ -192,6 +192,8 @@ class H(http.server.BaseHTTPRequestHandler):
             req=json.loads(raw or b'{}')
             ws_block={'type':'web_search_tool_result','tool_use_id':'srvtoolu_1','content':[{'type':'web_search_result','url':'https://example.test/web-one','title':'Web One','encrypted_content':'enc-web-1','page_age':'2026-12-01'},{'type':'web_search_result','url':'https://example.test/web-two','title':'Web Two','encrypted_content':'enc-web-2','page_age':None}]}
             ws_probe='web-search-probe' in raw.decode('utf-8','ignore')
+            st_block={'type':'server_tool_use','id':'srvtoolu_1','name':'web_search','input':{'query':'ocaml docs','options':{'limit':3,'safe':True}}}
+            st_probe='server-tool-probe' in raw.decode('utf-8','ignore')
             open(%S,'w').write(json.dumps({'path':self.path,'req':req,'xkey':self.headers.get('x-api-key')}))
             if self.path.endswith('/messages'):
                 self.reply(200,json.dumps({'id':'msg_c','type':'message','role':'assistant','model':req.get('model'),'content':[{'type':'text','text':'native claude'}],'stop_reason':'end_turn','usage':{'input_tokens':3,'output_tokens':2}}).encode())
@@ -207,12 +209,15 @@ class H(http.server.BaseHTTPRequestHandler):
                  {'type':'response.function_call_arguments.delta','output_index':1,'item_id':'fc1','delta':'"z.txt"}'},
                  {'type':'response.completed','response':{'id':'r1','model':'resp-model','status':'completed','output':[{'type':'function_call','call_id':'call_r','name':'read','arguments':'{"path":"z.txt"}'}],'usage':{'input_tokens':40,'output_tokens':9,'input_tokens_details':{'cached_tokens':10,'cache_write_tokens':2}}}}]
                 if ws_probe: evs.insert(5,{'type':'response.output_item.done','output_index':2,'item':ws_block})
+                if st_probe: evs.insert(5,{'type':'response.output_item.done','output_index':2,'item':st_block})
                 body=(''.join('data: '+json.dumps(e)+'\n\n' for e in evs)+'data: [DONE]\n\n').encode()
                 self.send_response(200); self.send_header('Content-Type','text/event-stream'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
             else:
                 body=json.dumps({'id':'r1','model':'resp-model','status':'completed','output':[{'type':'reasoning','summary':[{'type':'summary_text','text':'resp think'}]},{'type':'message','content':[{'type':'output_text','text':'resp hello','annotations':[{'type':'char_location','cited_text':'spec','document_index':0,'document_title':'Spec Doc','start_char_index':0,'end_char_index':4,'file_id':None},{'type':'url_citation','url':'https://example.test/spec','title':'Spec Doc','start_index':0,'end_index':4}]}]},{'type':'function_call','call_id':'call_r','name':'read','arguments':'{"path":"z.txt"}'}],'usage':{'input_tokens':40,'output_tokens':9,'input_tokens_details':{'cached_tokens':10,'cache_write_tokens':2}}}).encode()
                 if ws_probe:
                     d=json.loads(body); d['output'][1]['content'].append(ws_block); body=json.dumps(d).encode()
+                if st_probe:
+                    d=json.loads(body); d['output'][1]['content'].append(st_block); body=json.dumps(d).encode()
                 self.reply(200,body)
         elif self.path.startswith('/xpant'):
             req=json.loads(raw or b'{}')
@@ -224,6 +229,8 @@ class H(http.server.BaseHTTPRequestHandler):
             ws_err_block={'type':'web_search_tool_result','tool_use_id':'srvtoolu_2','content':{'type':'web_search_tool_result_error','error_code':'max_uses_exceeded'}}
             ws_probe='web-search-probe' in raw.decode('utf-8','ignore')
             ws_err_probe='web-search-error-probe' in raw.decode('utf-8','ignore')
+            st_block={'type':'server_tool_use','id':'srvtoolu_1','name':'web_search','input':{'query':'ocaml docs','options':{'limit':3,'safe':True}}}
+            st_probe='server-tool-probe' in raw.decode('utf-8','ignore')
             if req.get('stream'):
                 evs=[('message_start',{'type':'message_start','message':{'id':'msg_a','model':'ant-model','usage':{'input_tokens':30,'output_tokens':0}}}),
                  ('content_block_delta',{'type':'content_block_delta','index':0,'delta':{'type':'thinking_delta','thinking':'ant think'}}),
@@ -237,6 +244,8 @@ class H(http.server.BaseHTTPRequestHandler):
                     evs.insert(5,('content_block_start',{'type':'content_block_start','index':3,'content_block':sr_block}))
                 if ws_probe:
                     evs.insert(5,('content_block_start',{'type':'content_block_start','index':3,'content_block':ws_block}))
+                if st_probe:
+                    evs[5:5]=[('content_block_start',{'type':'content_block_start','index':3,'content_block':{'type':'server_tool_use','id':'srvtoolu_1','name':'web_search','input':{}}}),('content_block_delta',{'type':'content_block_delta','index':3,'delta':{'type':'input_json_delta','partial_json':'{"query":"ocaml docs","options":{"limit":3,'}}),('content_block_delta',{'type':'content_block_delta','index':3,'delta':{'type':'input_json_delta','partial_json':'"safe":true}}'}}),('content_block_stop',{'type':'content_block_stop','index':3})]
                 body=(''.join('event: '+k+'\ndata: '+json.dumps(e)+'\n\n' for k,e in evs)).encode()
                 self.send_response(200); self.send_header('Content-Type','text/event-stream'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
             else:
@@ -244,6 +253,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 if sr_probe: content.insert(2,sr_block)
                 if ws_probe: content.insert(2,ws_block)
                 if ws_err_probe: content.insert(2,ws_err_block)
+                if st_probe: content.insert(2,st_block)
                 body=json.dumps({'id':'msg_a','type':'message','role':'assistant','model':'ant-model','content':content,'stop_reason':'tool_use','usage':{'input_tokens':30,'output_tokens':8,'cache_read_input_tokens':5,'cache_creation_input_tokens':1}}).encode()
                 self.reply(200,body)
         elif self.path.startswith('/xpgem'):
@@ -285,10 +295,12 @@ class H(http.server.BaseHTTPRequestHandler):
             sr_probe='search-result-probe' in raw.decode('utf-8','ignore')
             ws_block={'type':'web_search_tool_result','tool_use_id':'srvtoolu_1','content':[{'type':'web_search_result','url':'https://example.test/web-one','title':'Web One','encrypted_content':'enc-web-1','page_age':'2026-12-01'},{'type':'web_search_result','url':'https://example.test/web-two','title':'Web Two','encrypted_content':'enc-web-2','page_age':None}]}
             ws_probe='web-search-probe' in raw.decode('utf-8','ignore')
+            st_block={'type':'server_tool_use','id':'srvtoolu_1','name':'web_search','input':{'query':'ocaml docs','options':{'limit':3,'safe':True}}}
+            st_probe='server-tool-probe' in raw.decode('utf-8','ignore')
             if req.get('stream'):
                 chunks=[
                  {'model':'chat-model','choices':[{'index':0,'delta':{'content':'cite hello'},'finish_reason':None}]},
-                 {'model':'chat-model','choices':[{'index':0,'delta':({'content':[ws_block]} if ws_probe else ({'content':[sr_block]} if sr_probe else {'annotations':cite})),'finish_reason':'stop'}]},
+                 {'model':'chat-model','choices':[{'index':0,'delta':({'content':[st_block]} if st_probe else ({'content':[ws_block]} if ws_probe else ({'content':[sr_block]} if sr_probe else {'annotations':cite}))),'finish_reason':'stop'}]},
                  {'model':'chat-model','choices':[],'usage':{'prompt_tokens':10,'completion_tokens':3}}]
                 body=(''.join('data: '+json.dumps(c)+'\n\n' for c in chunks)+'data: [DONE]\n\n').encode()
                 self.send_response(200)
@@ -297,7 +309,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(body); self.wfile.flush()
             else:
-                message={'role':'assistant','content':([{'type':'text','text':'cite hello'},ws_block] if ws_probe else ([{'type':'text','text':'cite hello'},sr_block] if sr_probe else 'cite hello')),'annotations':([] if (sr_probe or ws_probe) else cite)}
+                message={'role':'assistant','content':([{'type':'text','text':'cite hello'},st_block] if st_probe else ([{'type':'text','text':'cite hello'},ws_block] if ws_probe else ([{'type':'text','text':'cite hello'},sr_block] if sr_probe else 'cite hello'))),'annotations':([] if (sr_probe or ws_probe or st_probe) else cite)}
                 body=json.dumps({'id':'chatc','model':'chat-model','choices':[{'index':0,'message':message,'finish_reason':'stop'}],'usage':{'prompt_tokens':10,'completion_tokens':3}}).encode()
                 self.reply(200,body)
         elif self.path.startswith('/a2cchat'):
@@ -2866,6 +2878,296 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
          "[Source: Web One (https://example.test/web-one)]"
        && contains reply {|"type":"web_search_result"|}
        && contains reply {|"encrypted_content":"enc-web-1"|}
+       && contains reply {|"content":"Hel"|});
+    (* Anthropic server_tool_use blocks: id/name/input
+       (nested object) ride verbatim, the Anthropic emit
+       restores them natively (also inside tool_result),
+       Chat/Responses flatten to a visible text part
+       carrying the whole block verbatim as an annotation,
+       Gemini reads them out as a visible line with id and
+       input shown, and result/stream server blocks
+       surface text + annotation (streamed input_json_delta
+       fragments assemble, never a client tool call) *)
+    let server_block =
+      {|{"type":"server_tool_use","id":"srvtoolu_1","name":"web_search","cache_control":{"type":"ephemeral"},"input":{"query":"ocaml docs","options":{"limit":3,"safe":true}}}|}
+    in
+    let code_block =
+      {|{"type":"server_tool_use","id":"srvtoolu_9","name":"code_execution","cache_control":{"type":"ephemeral"},"input":{"code":"print(1)","env":{"lang":"python"},"timeout":30}}|}
+    in
+    let anthropic_server =
+      {|{"model":"m1","max_tokens":64,"messages":[{"role":"user","content":"search it"},{"role":"assistant","content":[{"type":"text","text":"searching"},|}
+      ^ server_block
+      ^ {|,{"type":"text","text":"use it"}]}]}|}
+    in
+    let reply = post_path "a2c1" "/v1/messages" anthropic_server in
+    check "xp server_tool_use -> chat annotations"
+      (contains (a2c_capture ()) "[Server tool use: web_search {"
+       && contains (a2c_capture ()) {|"annotations": [|}
+       && contains (a2c_capture ())
+            {|"type": "server_tool_use"|}
+       && contains (a2c_capture ()) {|"id": "srvtoolu_1"|}
+       && contains (a2c_capture ()) {|"name": "web_search"|}
+       && contains (a2c_capture ()) {|"query": "ocaml docs"|}
+       && contains (a2c_capture ()) {|"limit": 3|}
+       && contains (a2c_capture ()) {|"safe": true|}
+       && contains (a2c_capture ()) {|"cache_control"|}
+       && not (contains (a2c_capture ()) {|"tool_calls"|})
+       && contains reply "hello text");
+    let reply =
+      post_path "xpchatresp" "/v1/messages" anthropic_server
+    in
+    check "xp server_tool_use -> responses annotations"
+      (contains (xp_capture ()) {|"type": "output_text"|}
+       && contains (xp_capture ()) "[Server tool use: web_search {"
+       && contains (xp_capture ()) {|"annotations": [|}
+       && contains (xp_capture ())
+            {|"type": "server_tool_use"|}
+       && contains (xp_capture ()) {|"id": "srvtoolu_1"|}
+       && contains (xp_capture ()) {|"query": "ocaml docs"|}
+       && contains (xp_capture ()) {|"limit": 3|}
+       && not (contains (xp_capture ())
+                 {|"type": "function_call"|})
+       && contains reply "resp hello");
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":[|}
+        ^ code_block
+        ^ {|,{"type":"text","text":"use it"}]}]}|})
+    in
+    check "xp server_tool_use -> anthropic native restore"
+      (contains (xp_capture ())
+         {|"type": "server_tool_use"|}
+       && contains (xp_capture ()) {|"id": "srvtoolu_9"|}
+       && contains (xp_capture ())
+            {|"name": "code_execution"|}
+       && contains (xp_capture ()) {|"code": "print(1)"|}
+       && contains (xp_capture ()) {|"lang": "python"|}
+       && contains (xp_capture ()) {|"timeout": 30|}
+       && contains (xp_capture ()) {|"cache_control"|}
+       && not (contains (xp_capture ()) {|"annotations"|})
+       && not (contains (xp_capture ()) {|"type": "tool_use"|})
+       && contains reply "ant hello");
+    let reply = post_path "xpgem1" "/v1/messages" anthropic_server in
+    check "xp server_tool_use -> gemini visible"
+      (contains (xp_capture ())
+         "[Server tool use: web_search (srvtoolu_1) {"
+       && contains (xp_capture ()) "ocaml docs"
+       && contains (xp_capture ()) "limit"
+       && not (contains (xp_capture ()) {|"annotations"|})
+       && not (contains (xp_capture ()) "functionCall")
+       && contains reply "gem hello");
+    (* tolerated Responses inbound shapes: top-level item
+       and message content part *)
+    let reply =
+      post_path "xpant1" "/v1/responses"
+        ({|{"model":"m1","input":[|} ^ server_block ^ {|]}|})
+    in
+    check "xp responses item server_tool_use -> anthropic native"
+      (contains (xp_capture ())
+         {|"type": "server_tool_use"|}
+       && contains (xp_capture ()) {|"id": "srvtoolu_1"|}
+       && contains (xp_capture ()) {|"query": "ocaml docs"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "a2c1" "/v1/responses"
+        ({|{"model":"m1","input":[{"role":"assistant","content":[|}
+        ^ server_block ^ {|]}]}|})
+    in
+    check "xp responses part server_tool_use -> chat annotations"
+      (contains (a2c_capture ()) "[Server tool use: web_search {"
+       && contains (a2c_capture ())
+            {|"type": "server_tool_use"|}
+       && contains (a2c_capture ()) {|"query": "ocaml docs"|}
+       && contains reply "hello text");
+    (* tool_result-nested server_tool_use *)
+    let anthropic_tool_server =
+      {|{"model":"m1","max_tokens":64,"messages":[{"role":"user","content":"search"},{"role":"assistant","content":[{"type":"tool_use","id":"toolu_st","name":"search","input":{}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_st","content":[|}
+      ^ server_block ^ {|]}]}]}|}
+    in
+    let reply =
+      post_path "xpchatresp" "/v1/messages" anthropic_tool_server
+    in
+    check "xp tool-result server_tool_use -> responses annotations"
+      (contains (xp_capture ()) {|"type": "function_call_output"|}
+       && contains (xp_capture ()) "[Server tool use: web_search {"
+       && contains (xp_capture ()) {|"annotations": [|}
+       && contains (xp_capture ())
+            {|"type": "server_tool_use"|}
+       && contains (xp_capture ()) {|"query": "ocaml docs"|}
+       && contains reply "resp hello");
+    let reply =
+      post_path "a2c1" "/v1/messages" anthropic_tool_server
+    in
+    check "xp tool-result server_tool_use -> chat visible"
+      (contains (a2c_capture ()) {|"role": "tool"|}
+       && contains (a2c_capture ())
+            "[Server tool use: web_search (srvtoolu_1) {"
+       && contains (a2c_capture ()) "ocaml docs"
+       && contains reply "hello text");
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":"search"},{"role":"assistant","content":null,"tool_calls":[{"id":"call_st","type":"function","function":{"name":"search","arguments":"{}"}}]},{"role":"tool","tool_call_id":"call_st","content":[|}
+        ^ server_block ^ {|]}]}|})
+    in
+    check "xp tool-result server_tool_use -> anthropic native"
+      (contains (xp_capture ()) {|"type": "tool_result"|}
+       && contains (xp_capture ())
+            {|"type": "server_tool_use"|}
+       && contains (xp_capture ()) {|"id": "srvtoolu_1"|}
+       && contains (xp_capture ()) {|"query": "ocaml docs"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpgem1" "/v1/messages" anthropic_tool_server
+    in
+    check "xp tool-result server_tool_use -> gemini visible"
+      (contains (xp_capture ()) "functionResponse"
+       && contains (xp_capture ())
+            "[Server tool use: web_search (srvtoolu_1) {"
+       && contains (xp_capture ()) "ocaml docs"
+       && contains reply "gem hello");
+    (* minimal block: name only, no invented id/input *)
+    let minimal_block =
+      {|{"type":"server_tool_use","name":"web_fetch"}|}
+    in
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":[|}
+        ^ minimal_block ^ {|]}]}|})
+    in
+    check "xp minimal server_tool_use -> anthropic native restore"
+      (contains (xp_capture ())
+         {|"type": "server_tool_use"|}
+       && contains (xp_capture ()) {|"name": "web_fetch"|}
+       && not (contains (xp_capture ()) {|"input":|})
+       && not (contains (xp_capture ()) {|"id":|})
+       && contains reply "ant hello");
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        ({|{"model":"m1","max_tokens":64,"messages":[{"role":"assistant","content":[|}
+        ^ minimal_block ^ {|]}]}|})
+    in
+    check "xp minimal server_tool_use -> chat annotation"
+      (contains (a2c_capture ()) "[Server tool use: web_fetch]"
+       && contains (a2c_capture ())
+            {|"type": "server_tool_use"|}
+       && not (contains (a2c_capture ()) {|"input":|})
+       && contains reply "hello text");
+    (* server_tool_use paired with its web_search_tool_result *)
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        ({|{"model":"m1","max_tokens":64,"messages":[{"role":"assistant","content":[|}
+        ^ server_block ^ "," ^ web_block ^ {|]}]}|})
+    in
+    check "xp server_tool_use + web result -> chat annotations"
+      (contains (a2c_capture ()) "[Server tool use: web_search {"
+       && contains (a2c_capture ())
+            {|"type": "server_tool_use"|}
+       && contains (a2c_capture ())
+            "[Source: Web One (https://example.test/web-one)]"
+       && contains (a2c_capture ())
+            {|"type": "web_search_result"|}
+       && contains (a2c_capture ())
+            {|"encrypted_content": "enc-web-1"|}
+       && contains reply "hello text");
+    let reply =
+      post_path "xpchatresp" "/v1/messages"
+        ({|{"model":"m1","max_tokens":64,"messages":[{"role":"assistant","content":[|}
+        ^ code_block ^ {|]}]}|})
+    in
+    check "xp code_execution server_tool_use -> responses"
+      (contains (xp_capture ()) "[Server tool use: code_execution {"
+       && contains (xp_capture ())
+            {|"name": "code_execution"|}
+       && contains (xp_capture ()) {|"code": "print(1)"|}
+       && contains (xp_capture ()) {|"lang": "python"|}
+       && contains (xp_capture ()) {|"timeout": 30|}
+       && contains reply "resp hello");
+    (* result path: upstream server_tool_use block surfaces
+       plain line + whole block as annotation / visible *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":"server-tool-probe"}]}|}
+    in
+    check "xp anthropic result server_tool_use -> chat annotations"
+      (contains reply "[Server tool use: web_search {"
+       && contains reply {|"type":"server_tool_use"|}
+       && contains reply {|"id":"srvtoolu_1"|}
+       && contains reply {|"query":"ocaml docs"|}
+       && contains reply {|"limit":3|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpant1" "/v1/responses"
+        {|{"model":"m1","input":"server-tool-probe"}|}
+    in
+    check "xp anthropic result server_tool_use -> responses"
+      (contains reply "[Server tool use: web_search {"
+       && contains reply {|"annotations":[{|}
+       && contains reply {|"type":"server_tool_use"|}
+       && contains reply {|"query":"ocaml docs"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "a2ccite1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"messages":[{"role":"user","content":"server-tool-probe"}]}|}
+    in
+    check "xp chat result server_tool_use -> anthropic visible"
+      (contains reply
+         "[Server tool use: web_search (srvtoolu_1) {"
+       && contains reply "ocaml docs"
+       && contains reply "limit"
+       && contains reply "cite hello");
+    let reply =
+      post_path "xpchatresp" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":"server-tool-probe"}]}|}
+    in
+    check "xp responses result server_tool_use -> chat annotations"
+      (contains reply "[Server tool use: web_search {"
+       && contains reply {|"type":"server_tool_use"|}
+       && contains reply {|"query":"ocaml docs"|}
+       && contains reply "resp hello");
+    (* stream path: anthropic content_block_start +
+       input_json_delta fragments + stop / chat delta part /
+       responses output_item.done *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","stream":true,"messages":[{"role":"user","content":"server-tool-probe"}]}|}
+    in
+    check "xp anthropic stream server_tool_use -> chat annotations"
+      (contains reply "[Server tool use: web_search {"
+       && contains reply
+            {|"annotations":[{"type":"server_tool_use"|}
+       && contains reply {|"id":"srvtoolu_1"|}
+       && contains reply {|"query":"ocaml docs"|}
+       && contains reply {|"limit":3|}
+       && contains reply {|"safe":true|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpant1" "/v1/responses"
+        {|{"model":"m1","stream":true,"input":"server-tool-probe"}|}
+    in
+    check "xp anthropic stream server_tool_use -> responses"
+      (contains reply "response.output_text.annotation.added"
+       && contains reply {|"type":"server_tool_use"|}
+       && contains reply {|"query":"ocaml docs"|}
+       && contains reply {|"limit":3|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "a2ccite1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"stream":true,"messages":[{"role":"user","content":"server-tool-probe"}]}|}
+    in
+    check "xp chat stream server_tool_use -> anthropic visible"
+      (contains reply
+         "[Server tool use: web_search (srvtoolu_1) {"
+       && contains reply "ocaml docs"
+       && contains reply "limit"
+       && contains reply "cite hello");
+    let reply =
+      post_path "xpchatresp" "/v1/chat/completions"
+        {|{"model":"m1","stream":true,"messages":[{"role":"user","content":"server-tool-probe"}]}|}
+    in
+    check "xp responses stream server_tool_use -> chat annotations"
+      (contains reply "[Server tool use: web_search {"
+       && contains reply {|"type":"server_tool_use"|}
+       && contains reply {|"query":"ocaml docs"|}
        && contains reply {|"content":"Hel"|});
     (* keys add trim/dedup/empty, list effective, remove sync *)
      let reply = cli "keys relay good add ' sk-a ' sk-a '' sk-b" in
