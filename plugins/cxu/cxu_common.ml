@@ -11290,6 +11290,342 @@ let a2c_advisor_native schema =
       | _ -> None)
   | _ -> None
 
+(* Anthropic web search tool (types web_search_20250305,
+   web_search_20260209 with dynamic filtering and
+   web_search_20260318 with response inclusion control,
+   name web_search): a server tool needing no beta
+   header upstream. The definition carries optional
+   max_uses (searches per turn), allowed_domains /
+   blocked_domains (bare domains, not both),
+   user_location ({type:approximate, city, region,
+   country, timezone}) and allowed_callers on every
+   version (20260209 and later default it to the code
+   execution caller, direct calls opt back in with
+   ["direct"]), response_inclusion (full by default,
+   excluded drops consumed result pairs) on
+   web_search_20260318, plus the generic tool properties
+   cache_control, defer_loading and strict; there is no
+   description or input_schema, the executor emits a
+   server_tool_use named web_search with input {query},
+   and the answer returns as a web_search_tool_result.
+   Those blocks already ride the server-tool paths
+   above. What does not survive a protocol crossing on
+   its own is the definition: flattening it to a bare
+   function named web_search drops the version and
+   every configuration field, and flattening a function
+   named web_search back to a custom Anthropic tool
+   loses the web search semantics upstream. It therefore
+   rides the same canonical form as the advisor tool,
+   with the one difference that the call itself takes
+   an argument: the synthesised schema's required query
+   property is the real call input and its description
+   carries the exact definition version, while the
+   remaining properties carry the definition
+   configuration exactly -- max_uses as
+   minimum=maximum, the domain and caller arrays and
+   the user_location object as single-value enums,
+   response_inclusion as a single-value enum -- marked
+   as configuration, not call input. The Anthropic emit
+   restores the verbatim definition (cache_control and
+   the other generic fields included); a function
+   declaration matching that shape exactly is recognised
+   on re-entry and restored natively at the version the
+   query description carries, with its configuration. A
+   custom tool merely named web_search, a near-miss
+   schema, and an unknown version marker are never
+   rewritten. Generic fields, unknown fields and
+   malformed configuration values survive only the
+   verbatim path, not a function round trip. *)
+let a2c_web_search_tool_types =
+  [ "web_search_20250305"; "web_search_20260209";
+    "web_search_20260318" ]
+
+let a2c_web_search_query_description type_ =
+  "Search query (Anthropic " ^ type_ ^ ")"
+
+let a2c_web_search_max_uses_description =
+  "Maximum web searches in a single turn (Anthropic \
+   web_search); definition configuration, not call input"
+
+let a2c_web_search_allowed_domains_description =
+  "Only include results from these domains (Anthropic \
+   web_search); definition configuration, not call input"
+
+let a2c_web_search_blocked_domains_description =
+  "Never include results from these domains (Anthropic \
+   web_search); definition configuration, not call input"
+
+let a2c_web_search_user_location_description =
+  "Approximate user location for localised results \
+   (Anthropic web_search); definition configuration, \
+   not call input"
+
+let a2c_web_search_allowed_callers_description =
+  "Callers allowed to invoke web search (Anthropic \
+   web_search); definition configuration, not call input"
+
+let a2c_web_search_response_inclusion_description =
+  "Response inclusion for consumed search results \
+   (Anthropic web_search); definition configuration, \
+   not call input"
+
+(* a string-array definition field, exact entries kept *)
+let a2c_web_search_string_array tool field =
+  match get field tool with
+  | Some (Json.Array items)
+    when List.for_all
+           (function Json.String _ -> true | _ -> false)
+           items ->
+      Some items
+  | _ -> None
+
+let a2c_web_search_array_config_property description items =
+  Json.Object
+    [ ("type", Json.String "array");
+      ("description", Json.String description);
+      ( "items",
+        Json.Object [ ("type", Json.String "string") ] );
+      ("enum", Json.Array [ Json.Array items ]) ]
+
+let a2c_web_search_object_config_property description value =
+  Json.Object
+    [ ("type", Json.String "object");
+      ("description", Json.String description);
+      ("enum", Json.Array [ value ]) ]
+
+(* the synthesised function declaration for a native web
+   search definition *)
+let a2c_web_search_function tool type_ =
+  let array_property field description =
+    match a2c_web_search_string_array tool field with
+    | Some items ->
+        [ ( field,
+            a2c_web_search_array_config_property description
+              items ) ]
+    | None -> []
+  in
+  let properties =
+    [ ( "query",
+        Json.Object
+          [ ("type", Json.String "string");
+            ( "description",
+              Json.String
+                (a2c_web_search_query_description type_) ) ]
+      ) ]
+    @ (match
+         a2c_advisor_exact_int (get "max_uses" tool)
+       with
+       | Some max_uses ->
+           [ ( "max_uses",
+               a2c_advisor_int_config_property
+                 a2c_web_search_max_uses_description max_uses
+             ) ]
+       | None -> [])
+    @ array_property "allowed_domains"
+        a2c_web_search_allowed_domains_description
+    @ array_property "blocked_domains"
+        a2c_web_search_blocked_domains_description
+    @ (match get "user_location" tool with
+       | Some (Json.Object _ as location) ->
+           [ ( "user_location",
+               a2c_web_search_object_config_property
+                 a2c_web_search_user_location_description
+                 location ) ]
+       | _ -> [])
+    @ array_property "allowed_callers"
+        a2c_web_search_allowed_callers_description
+    @
+    match get_string "response_inclusion" tool with
+    | Some inclusion when inclusion <> "" ->
+        [ ( "response_inclusion",
+            a2c_advisor_string_config_property
+              a2c_web_search_response_inclusion_description
+              inclusion ) ]
+    | _ -> []
+  in
+  let description =
+    "Search the web for current information beyond the \
+     knowledge cutoff and cite sources. Call with a \
+     query string only; the other schema properties are \
+     definition configuration (Anthropic " ^ type_
+    ^ "), not call input."
+  in
+  ( description,
+    Json.Object
+      [ ("type", Json.String "object");
+        ("properties", Json.Object properties);
+        ("required", Json.Array [ Json.String "query" ]) ]
+  )
+
+(* the string array a synthesised array configuration
+   property carries, if it has exactly the synthesised
+   shape *)
+let a2c_web_search_array_config property description =
+  match property with
+  | Json.Object fields
+    when a2c_advisor_fields_exact fields
+           [ "type"; "description"; "items"; "enum" ]
+         && get_string "type" property = Some "array"
+         && get_string "description" property
+            = Some description
+         && get "items" property
+            = Some
+                (Json.Object
+                   [ ("type", Json.String "string") ]) -> (
+      match get "enum" property with
+      | Some (Json.Array [ Json.Array items ])
+        when List.for_all
+               (function
+                 | Json.String _ -> true | _ -> false)
+               items ->
+          Some items
+      | _ -> None)
+  | _ -> None
+
+(* the object a synthesised object configuration
+   property carries, if it has exactly the synthesised
+   shape *)
+let a2c_web_search_object_config property description =
+  match property with
+  | Json.Object fields
+    when a2c_advisor_fields_exact fields
+           [ "type"; "description"; "enum" ]
+         && get_string "type" property = Some "object"
+         && get_string "description" property
+            = Some description -> (
+      match get "enum" property with
+      | Some (Json.Array [ (Json.Object _ as value) ]) ->
+          Some value
+      | _ -> None)
+  | _ -> None
+
+(* the native web search definition for a function
+   declaration matching the synthesised web search
+   schema shape exactly, version marker included, if
+   any *)
+let a2c_web_search_native schema =
+  match schema with
+  | Json.Object fields
+    when a2c_advisor_fields_exact fields
+           [ "type"; "properties"; "required" ]
+         && get_string "type" schema = Some "object"
+         && get "required" schema
+            = Some (Json.Array [ Json.String "query" ]) -> (
+      match get "properties" schema with
+      | Some (Json.Object properties)
+        when properties <> []
+             && List.length properties
+                = List.length
+                    (List.sort_uniq compare
+                       (List.map fst properties))
+             && List.for_all
+                  (fun (name, _) ->
+                    List.mem name
+                      [ "query"; "max_uses";
+                        "allowed_domains"; "blocked_domains";
+                        "user_location"; "allowed_callers";
+                        "response_inclusion" ])
+                  properties ->
+          let type_ =
+            match List.assoc_opt "query" properties with
+            | Some (Json.Object query_fields as query)
+              when a2c_advisor_fields_exact query_fields
+                     [ "type"; "description" ]
+                   && get_string "type" query
+                      = Some "string" ->
+                List.find_opt
+                  (fun type_ ->
+                    get_string "description" query
+                    = Some
+                        (a2c_web_search_query_description
+                           type_))
+                  a2c_web_search_tool_types
+            | _ -> None
+          in
+          let optional name parse =
+            match List.assoc_opt name properties with
+            | None -> Some None
+            | Some property ->
+                Option.map
+                  (fun value -> Some value)
+                  (parse property)
+          in
+          let max_uses =
+            optional "max_uses" (fun property ->
+                a2c_advisor_int_config property
+                  a2c_web_search_max_uses_description)
+          in
+          let allowed_domains =
+            optional "allowed_domains" (fun property ->
+                a2c_web_search_array_config property
+                  a2c_web_search_allowed_domains_description)
+          in
+          let blocked_domains =
+            optional "blocked_domains" (fun property ->
+                a2c_web_search_array_config property
+                  a2c_web_search_blocked_domains_description)
+          in
+          let user_location =
+            optional "user_location" (fun property ->
+                a2c_web_search_object_config property
+                  a2c_web_search_user_location_description)
+          in
+          let allowed_callers =
+            optional "allowed_callers" (fun property ->
+                a2c_web_search_array_config property
+                  a2c_web_search_allowed_callers_description)
+          in
+          let response_inclusion =
+            optional "response_inclusion" (fun property ->
+                a2c_advisor_string_config property
+                  a2c_web_search_response_inclusion_description)
+          in
+          (match
+             ( type_, max_uses, allowed_domains,
+               blocked_domains, user_location,
+               allowed_callers, response_inclusion )
+           with
+           | ( Some type_, Some max_uses,
+               Some allowed_domains, Some blocked_domains,
+               Some user_location, Some allowed_callers,
+               Some response_inclusion ) ->
+               Some
+                 (Json.Object
+                    ([ ("type", Json.String type_);
+                       ("name", Json.String "web_search") ]
+                    @ (match max_uses with
+                       | Some max_uses ->
+                           [ ("max_uses", num_int max_uses) ]
+                       | None -> [])
+                    @ (match allowed_domains with
+                       | Some domains ->
+                           [ ( "allowed_domains",
+                               Json.Array domains ) ]
+                       | None -> [])
+                    @ (match blocked_domains with
+                       | Some domains ->
+                           [ ( "blocked_domains",
+                               Json.Array domains ) ]
+                       | None -> [])
+                    @ (match user_location with
+                       | Some location ->
+                           [ ("user_location", location) ]
+                       | None -> [])
+                    @ (match allowed_callers with
+                       | Some callers ->
+                           [ ( "allowed_callers",
+                               Json.Array callers ) ]
+                       | None -> [])
+                    @
+                    match response_inclusion with
+                    | Some inclusion ->
+                        [ ( "response_inclusion",
+                            Json.String inclusion ) ]
+                    | None -> []))
+           | _ -> None)
+      | _ -> None)
+  | _ -> None
+
 (* versioned Anthropic client tools whose definition is
    schema-less: (type, name, synthesised function
    description, synthesised function schema) *)
@@ -11320,14 +11656,19 @@ let a2c_client_tools =
    ride the description, since a function declaration
    has no definition fields for them, a
    computer_20251124 entry selects the zoom schema
-   exactly when enable_zoom is true, and an advisor
-   entry synthesises its per-definition schema above *)
+   exactly when enable_zoom is true, and advisor and
+   web search entries synthesise their per-definition
+   schemas above *)
 let a2c_client_tool_function tool name =
   match get_string "type" tool with
   | Some type_
     when type_ = a2c_advisor_tool_type && name = "advisor"
     ->
       Some (a2c_advisor_function tool)
+  | Some type_
+    when List.mem type_ a2c_web_search_tool_types
+         && name = "web_search" ->
+      Some (a2c_web_search_function tool type_)
   | Some type_ ->
       let candidates =
         List.filter
@@ -11376,12 +11717,14 @@ let a2c_client_tool_function tool name =
    if any: the bare definition, except computer, whose
    required display fields are restored from the
    description geometry (and whose zoom schema must
-   agree with enable_zoom), and advisor, whose
-   configuration is restored from the schema properties
-   *)
+   agree with enable_zoom), and advisor and web search,
+   whose configuration is restored from the schema
+   properties *)
 let a2c_client_tool_native name description schema =
   match
     if name = "advisor" then a2c_advisor_native schema
+    else if name = "web_search" then
+      a2c_web_search_native schema
     else None
   with
   | Some _ as native -> native

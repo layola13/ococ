@@ -5438,6 +5438,259 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
     check "xp advisor anthropic passthrough verbatim"
       (reply = anthropic_advisor);
 
+    (* Anthropic web search tool (types
+       web_search_20250305 / web_search_20260209 /
+       web_search_20260318, name web_search): a server
+       tool, no beta header. Optional max_uses,
+       allowed_domains / blocked_domains (not both),
+       user_location {type:approximate, city, region,
+       country, timezone} and allowed_callers on every
+       version (20260209+ defaults it to the code
+       execution caller for dynamic filtering),
+       response_inclusion on 20260318, plus the generic
+       cache_control / defer_loading / strict; no
+       description or input_schema, the call is a
+       server_tool_use named web_search with input
+       {query} and the answer returns as
+       web_search_tool_result (covered above). Flattening
+       the definition to a bare function named web_search
+       drops the version and every configuration field,
+       so it rides the canonical form: verbatim
+       definition kept, Chat/Responses/Gemini get a
+       function declaration whose required query property
+       is the real call input (its description carries
+       the exact version) and whose remaining properties
+       carry the definition configuration exactly
+       (max_uses as minimum=maximum, the domain/caller
+       arrays and the user_location object as
+       single-value enums, response_inclusion as a
+       single-value enum), and a function declaration
+       matching that shape exactly is recognised on
+       re-entry and restored natively. A custom tool
+       merely named web_search and near-miss schemas are
+       never rewritten *)
+    let web_search_schema =
+      {|{"type":"object","properties":{"query":{"type":"string","description":"Search query (Anthropic web_search_20260318)"},"max_uses":{"type":"integer","description":"Maximum web searches in a single turn (Anthropic web_search); definition configuration, not call input","minimum":5,"maximum":5},"allowed_domains":{"type":"array","description":"Only include results from these domains (Anthropic web_search); definition configuration, not call input","items":{"type":"string"},"enum":[["example.com","trusteddomain.org/blog"]]},"user_location":{"type":"object","description":"Approximate user location for localised results (Anthropic web_search); definition configuration, not call input","enum":[{"type":"approximate","city":"San Francisco","region":"California","country":"US","timezone":"America/Los_Angeles"}]},"allowed_callers":{"type":"array","description":"Callers allowed to invoke web search (Anthropic web_search); definition configuration, not call input","items":{"type":"string"},"enum":[["direct"]]},"response_inclusion":{"type":"string","description":"Response inclusion for consumed search results (Anthropic web_search); definition configuration, not call input","enum":["excluded"]}},"required":["query"]}|}
+    in
+    let anthropic_web_search =
+      {|{"model":"m1","max_tokens":64,"tools":[{"type":"web_search_20260318","name":"web_search","max_uses":5,"allowed_domains":["example.com","trusteddomain.org/blog"],"user_location":{"type":"approximate","city":"San Francisco","region":"California","country":"US","timezone":"America/Los_Angeles"},"allowed_callers":["direct"],"response_inclusion":"excluded","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":"search it"},{"role":"assistant","content":[{"type":"server_tool_use","id":"srvtoolu_ws","name":"web_search","input":{"query":"ocaml docs"}},{"type":"web_search_tool_result","tool_use_id":"srvtoolu_ws","content":[{"type":"web_search_result","url":"https://example.com/a","title":"Example A","encrypted_content":"enc1","page_age":"2026-01-01"}]}]},{"role":"user","content":"continue"}]}|}
+    in
+    let reply =
+      post_path "a2c1" "/v1/messages" anthropic_web_search
+    in
+    check "xp web search tool -> chat function declaration"
+      (contains (a2c_capture ()) {|"name": "web_search"|}
+       && contains (a2c_capture ()) "Search the web"
+       && contains (a2c_capture ())
+            "Call with a query string only"
+       && contains (a2c_capture ())
+            "Search query (Anthropic web_search_20260318)"
+       && contains (a2c_capture ()) {|"required": [|}
+       && contains (a2c_capture ()) {|"max_uses"|}
+       && contains (a2c_capture ()) {|"minimum": 5|}
+       && contains (a2c_capture ()) {|"allowed_domains"|}
+       && contains (a2c_capture ()) "trusteddomain.org/blog"
+       && contains (a2c_capture ()) {|"user_location"|}
+       && contains (a2c_capture ()) "America/Los_Angeles"
+       && contains (a2c_capture ()) {|"allowed_callers"|}
+       && contains (a2c_capture ()) {|"response_inclusion"|}
+       && contains (a2c_capture ()) {|"excluded"|}
+       && not
+            (contains (a2c_capture ())
+               {|"type": "web_search_20260318"|})
+       && contains (a2c_capture ()) "ocaml docs"
+       && contains (a2c_capture ()) "Example A"
+       && contains reply "hello text");
+    let reply =
+      post_path "xpchatresp" "/v1/messages"
+        anthropic_web_search
+    in
+    check "xp web search tool -> responses declaration"
+      (contains (xp_capture ()) {|"name": "web_search"|}
+       && contains (xp_capture ()) "Search the web"
+       && contains (xp_capture ())
+            "Call with a query string only"
+       && contains (xp_capture ()) {|"max_uses"|}
+       && contains (xp_capture ()) {|"allowed_domains"|}
+       && contains (xp_capture ()) {|"user_location"|}
+       && contains (xp_capture ()) {|"response_inclusion"|}
+       && not
+            (contains (xp_capture ())
+               {|"type": "web_search_20260318"|})
+       && contains (xp_capture ()) "ocaml docs"
+       && contains (xp_capture ()) "Example A"
+       && contains reply "resp hello");
+    let reply =
+      post_path "xpgem1" "/v1/messages" anthropic_web_search
+    in
+    check "xp web search tool -> gemini declaration"
+      (contains (xp_capture ()) {|"functionDeclarations"|}
+       && contains (xp_capture ()) {|"name": "web_search"|}
+       && contains (xp_capture ()) "Search the web"
+       && contains (xp_capture ())
+            "Call with a query string only"
+       && contains (xp_capture ()) {|"max_uses"|}
+       && contains (xp_capture ()) {|"allowed_domains"|}
+       && contains (xp_capture ()) {|"user_location"|}
+       && contains (xp_capture ()) {|"response_inclusion"|}
+       && not
+            (contains (xp_capture ())
+               {|"type": "web_search_20260318"|})
+       && contains (xp_capture ()) "ocaml docs"
+       && contains (xp_capture ()) "Example A"
+       && contains reply "gem hello");
+    (* streaming request carries the same declaration *)
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"stream":true,"tools":[{"type":"web_search_20250305","name":"web_search","max_uses":2}],"messages":[{"role":"user","content":"search it"}]}|}
+    in
+    check "xp web search tool -> chat stream declaration"
+      (contains (a2c_capture ()) {|"name": "web_search"|}
+       && contains (a2c_capture ())
+            "Search query (Anthropic web_search_20250305)"
+       && contains (a2c_capture ()) {|"minimum": 2|}
+       && contains reply "event: message_start");
+    (* function form re-entry restores the native
+       definition with version and every configuration
+       field; the call itself carries only the query *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","tools":[{"type":"function","function":{"name":"web_search","description":"Web search tool","parameters":|}
+        ^ web_search_schema
+        ^ {|}}],"messages":[{"role":"user","content":"search it"},{"role":"assistant","content":null,"tool_calls":[{"id":"call_ws0","type":"function","function":{"name":"web_search","arguments":"{\"query\":\"ocaml docs\"}"}}]},{"role":"tool","tool_call_id":"call_ws0","content":"Example A https://example.com/a"}]}|})
+    in
+    check "xp web search fn -> anthropic native restore"
+      (contains (xp_capture ())
+         {|"type": "web_search_20260318"|}
+       && contains (xp_capture ()) {|"name": "web_search"|}
+       && contains (xp_capture ()) {|"max_uses": 5|}
+       && contains (xp_capture ()) {|"allowed_domains": [|}
+       && contains (xp_capture ()) "trusteddomain.org/blog"
+       && contains (xp_capture ()) {|"user_location": {|}
+       && contains (xp_capture ()) {|"city": "San Francisco"|}
+       && contains (xp_capture ())
+            {|"timezone": "America/Los_Angeles"|}
+       && contains (xp_capture ()) {|"allowed_callers": [|}
+       && contains (xp_capture ())
+            {|"response_inclusion": "excluded"|}
+       && not (contains (xp_capture ()) {|"input_schema"|})
+       && contains (xp_capture ()) {|"query": "ocaml docs"|}
+       && contains (xp_capture ()) "Example A"
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpant1" "/v1/responses"
+        ({|{"model":"m1","tools":[{"type":"function","name":"web_search","description":"Web search tool","parameters":|}
+        ^ web_search_schema
+        ^ {|}],"input":[{"type":"message","role":"user","content":"search it"},{"type":"function_call","call_id":"call_ws0","name":"web_search","arguments":"{\"query\":\"ocaml docs\"}"},{"type":"function_call_output","call_id":"call_ws0","output":"Example A https://example.com/a"}]}|})
+    in
+    check "xp web search responses fn -> anthropic native"
+      (contains (xp_capture ())
+         {|"type": "web_search_20260318"|}
+       && contains (xp_capture ()) {|"max_uses": 5|}
+       && contains (xp_capture ()) "trusteddomain.org/blog"
+       && contains (xp_capture ())
+            {|"response_inclusion": "excluded"|}
+       && not (contains (xp_capture ()) {|"input_schema"|})
+       && contains (xp_capture ()) {|"query": "ocaml docs"|}
+       && contains (xp_capture ()) "Example A"
+       && contains reply "ant hello");
+    (* tolerated Anthropic definition on a Chat request
+       restores verbatim, generic fields included *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"web_search_20250305","name":"web_search","blocked_domains":["untrustedsource.com"],"cache_control":{"type":"ephemeral"},"defer_loading":true,"strict":true}],"messages":[{"role":"user","content":"search it"}]}|}
+    in
+    check "xp web search definition verbatim -> anthropic"
+      (contains (xp_capture ())
+         {|"type": "web_search_20250305"|}
+       && contains (xp_capture ()) {|"blocked_domains": [|}
+       && contains (xp_capture ()) "untrustedsource.com"
+       && contains (xp_capture ()) {|"cache_control"|}
+       && contains (xp_capture ()) {|"defer_loading": true|}
+       && contains (xp_capture ()) {|"strict": true|}
+       && not (contains (xp_capture ()) {|"input_schema"|})
+       && contains reply "ant hello");
+    (* query-only schema restores the minimal definition
+       at the version the query description carries, no
+       invented configuration *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"function","function":{"name":"web_search","description":"Web search tool","parameters":{"type":"object","properties":{"query":{"type":"string","description":"Search query (Anthropic web_search_20260209)"}},"required":["query"]}}}],"messages":[{"role":"user","content":"search it"}]}|}
+    in
+    check "xp web search query-only fn -> anthropic minimal"
+      (contains (xp_capture ())
+         {|"type": "web_search_20260209"|}
+       && not (contains (xp_capture ()) {|"max_uses"|})
+       && not (contains (xp_capture ()) {|"allowed_domains"|})
+       && not (contains (xp_capture ()) {|"user_location"|})
+       && not (contains (xp_capture ()) {|"input_schema"|})
+       && contains reply "ant hello");
+    (* a custom tool merely named web_search keeps its
+       own description/schema on every wire *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"function","function":{"name":"web_search","description":"custom search","parameters":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}}}],"messages":[{"role":"user","content":"search it"}]}|}
+    in
+    check "xp custom web_search tool -> anthropic custom"
+      (not (contains (xp_capture ()) "web_search_202")
+       && contains (xp_capture ()) "custom search"
+       && contains (xp_capture ()) {|"input_schema"|}
+       && contains (xp_capture ()) {|"query"|}
+       && contains reply "ant hello");
+    (* near-miss schema (exact query marker plus an extra
+       call-input property) is not the synthesised
+       declaration and stays custom *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"function","function":{"name":"web_search","description":"Web search tool","parameters":{"type":"object","properties":{"query":{"type":"string","description":"Search query (Anthropic web_search_20250305)"},"limit":{"type":"integer"}},"required":["query"]}}}],"messages":[{"role":"user","content":"search it"}]}|}
+    in
+    check "xp near-miss web search schema -> custom"
+      (not
+         (contains (xp_capture ())
+            {|"type": "web_search_20250305"|})
+       && contains (xp_capture ()) {|"input_schema"|}
+       && contains reply "ant hello");
+    (* synthesised shape without the required query is
+       not recognised either *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"function","function":{"name":"web_search","description":"Web search tool","parameters":{"type":"object","properties":{"query":{"type":"string","description":"Search query (Anthropic web_search_20250305)"}}}}}],"messages":[{"role":"user","content":"search it"}]}|}
+    in
+    check "xp web search schema w/o required -> custom"
+      (not
+         (contains (xp_capture ())
+            {|"type": "web_search_20250305"|})
+       && contains (xp_capture ()) {|"input_schema"|}
+       && contains reply "ant hello");
+    (* unknown version marker is not recognised *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"function","function":{"name":"web_search","description":"Web search tool","parameters":{"type":"object","properties":{"query":{"type":"string","description":"Search query (Anthropic web_search_20250101)"}},"required":["query"]}}}],"messages":[{"role":"user","content":"search it"}]}|}
+    in
+    check "xp web search unknown version -> custom"
+      (not
+         (contains (xp_capture ())
+            {|"type": "web_search_20250101"|})
+       && contains (xp_capture ()) {|"input_schema"|}
+       && contains reply "ant hello");
+    (* versioned type under a wrong name is not the web
+       search tool and gets no synthesised declaration *)
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"tools":[{"type":"web_search_20250305","name":"search_web","max_uses":2}],"messages":[{"role":"user","content":"search it"}]}|}
+    in
+    check "xp web search wrong name -> not synthesised"
+      (contains (a2c_capture ()) {|"name": "search_web"|}
+       && not
+            (contains (a2c_capture ())
+               "Call with a query string only")
+       && not (contains (a2c_capture ()) "Search the web")
+       && contains reply "hello text");
+    (* same-protocol Anthropic passthrough is verbatim *)
+    let reply = post_messages "ant1" anthropic_web_search in
+    check "xp web search anthropic passthrough verbatim"
+      (reply = anthropic_web_search);
+
     (* Anthropic text editor tool: client-side, schema-less
        definitions {type:text_editor_<date>, name:...}. The
        20241022/20250124 versions are named
