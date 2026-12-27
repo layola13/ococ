@@ -214251,5 +214251,786 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r574 native=google={\"thoughtSignature\":\"rs574\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs574\"} | Tool_call c574 f {} native=google={\"thoughtSignature\":\"cs574\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D575 Ai_core twenty-second deep boundary remainder
+     (self-select): rotation D575 Ai_core twenty-first/
+     D573 Provider_openai twentieth/D574 Provider_
+     gemini twenty-first, next Ai_core twenty-second;
+     explore measured Ai_core 3060 lines with twenty-one
+     prior faces still has a full remainder (166/256
+     values differ from D575 after rotation numeric
+     normalization, generic-numeric 149/256), so no
+     fallback. Pins flipped spellings/shapes vs D575
+     with 575/1150 values none asserted: token/visible
+     arithmetic edges, tool-result/is-value shapes,
+     sanitize surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge, cost-
+     matches ops, override/factor, estimate, facts/trim/
+     encode/valid-url/query/endpoint, normalize, fold,
+     secret/auth headers, media kind/detect/data-url/
+     base64/make/inline/source/asset, gateway/cache
+     resolve/select/manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route terminal/
+     stream. codemode skipped. Explore-first against
+     the verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse ruling:
+     see report.md. *)
+  (let module A575 = Ai_core in
+   let module M575 = Ai_core.Media in
+   let module C575 = Ai_core.Cache_policy in
+   let js575 = Json.to_string in
+   let parse575 s575 =
+     match Json.parse s575 with Ok j575 -> j575 | Error _ -> failwith s575
+   in
+   let b575 = string_of_bool in
+   let mjs575 =
+     let rec go575 = function
+       | Message.Null -> "null"
+       | Message.Bool x575 -> string_of_bool x575
+       | Message.Int i575 -> string_of_int i575
+       | Message.Float f575 -> string_of_float f575
+       | Message.String s575 -> "\"" ^ s575 ^ "\""
+       | Message.Array xs575 ->
+           "[" ^ String.concat "," (List.map go575 xs575) ^ "]"
+       | Message.Object fs575 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k575, v575) -> "\"" ^ k575 ^ "\":" ^ go575 v575) fs575)
+           ^ "}"
+     in
+     go575
+   in
+   let fo575 = function None -> "None" | Some f575 -> string_of_float f575 in
+   let hex575 s575 =
+     String.concat ""
+       (List.init (String.length s575)
+          (fun i575 -> Printf.sprintf "%02x" (Char.code s575.[i575])))
+   in
+   let collected575 = ref [] in
+   let p575 _label575 v575 = collected575 := v575 :: !collected575 in
+  (
+  (* token *)
+  p575 "sub zero neg" (fo575 (A575.subtract_tokens (Some (-575.)) (Some 575.)));
+  p575 "sub inf neginf" (fo575 (A575.subtract_tokens (Some infinity) (Some infinity)));
+  p575 "sub nan" (fo575 (A575.subtract_tokens (Some 575.) (Some nan)));
+  p575 "sub tiny" (fo575 (A575.subtract_tokens (Some 575.5) (Some 1150.)));
+  p575 "sum frac pair" (fo575 (A575.sum_tokens [Some 0.575; Some 0.431; Some (-1.)]));
+  p575 "sum big" (fo575 (A575.sum_tokens [Some 1e308; Some (-1e308)]));
+  p575 "sum two none" (fo575 (A575.sum_tokens [None; Some 575.; None]));
+  p575 "sum cancel" (fo575 (A575.sum_tokens [Some (-575.); Some 575.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p575 "visible neg o" (string_of_float (A575.visible_output_tokens (usage (Some 1725.) (Some 575.))));
+  p575 "visible r half" (string_of_float (A575.visible_output_tokens (usage (Some 0.) (Some (-575.)))));
+  p575 "visible neg pos r" (string_of_float (A575.visible_output_tokens (usage None (Some 575.))));
+  p575 "visible none r" (string_of_float (A575.visible_output_tokens (usage (Some (-1150.)) (Some (-575.)))));
+  (* tool result *)
+  p575 "trv text type" (js575 (A575.tool_result_value ~result_type:"json" (Json.Array [])));
+  p575 "trv default type" (js575 (A575.tool_result_value (Json.Object [("a575", Json.Bool true)])));
+  p575 "trv empty type" (js575 (A575.tool_result_value ~result_type:"content" (Json.String "x575")));
+  p575 "trv caps error" (js575 (A575.tool_result_value ~result_type:"Error" (Json.Number "575")));
+  List.iter (fun s -> p575 ("is_trv2 "^s) (b575 (A575.is_tool_result_value (parse575 s))))
+    [{|{"type":"error","value":575}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"575"}|}; {|{"type":"content","value":[{"type":"file","id":"f575"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":575}]}|};
+     {|{"type":575,"value":"x"}|};
+     {|[]|}; {|"x575"|}; {|{"value":575}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p575 ("san2 "^l) (hex575 (A575.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y575\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p575 "sanjson str top" (js575 (A575.sanitize_json (Json.String "\xed\xa0\x80b575")));
+  p575 "sanjson key surrogate" (js575 (A575.sanitize_json (Json.Object [("\xed\xb0\x80k575",Json.Number "1150")])));
+  p575 "sanjson nested arr" (js575 (A575.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b575",Json.Array [Json.Object [("c575",Json.String "575\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p575 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A575.Allow.all land lnot A575.Allow.atom) (A575.Allow.atom land A575.Allow.collection) (A575.Allow.special lor A575.Allow.bool) 575 (A575.Allow.neg_infinity lor A575.Allow.infinity) (A575.Allow.obj land A575.Allow.arr) (A575.Allow.str land A575.Allow.bool) (A575.Allow.num lor A575.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p575 ("repair2 "^String.escaped s) (String.escaped (A575.repair_json s)))
+    [{|{"j":[575,],}|}; "{'k':1150}"; {|"\ud800\udc00"|}; {|"\u575x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js575 (match allow with None -> A575.parse_partial s | Some a -> A575.parse_partial ~allow:a s)
+    with A575.Partial_json m -> "Partial:"^m | A575.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p575 ("pp2 "^String.escaped s) (pp s))
+    ["0b575"; "[575,1150}"; {|{"a":575]|}; "\"x575\"y"; "[575;1150]"; "nul575"; "tru575"; "fals575";
+     "[575.]"; "-.575"; "575e-"; "575."; "\"s575"; "[575,1150,]"; {|{a:575}|};
+     "[575e-999]"; "\n [ 575 ] \n"];
+  p575 "pp allow num str2" (pp ~allow:A575.Allow.num "\"s575\"");
+  p575 "pp allow str num2" (pp ~allow:A575.Allow.str "575");
+  p575 "pp allow arr obj2" (pp ~allow:A575.Allow.arr "true");
+  p575 "pp allow obj arr2" (pp ~allow:A575.Allow.obj "[575]");
+  p575 "pp allow inf neg2" (pp ~allow:A575.Allow.infinity "Infinity");
+  p575 "pp allow neginf pos2" (pp ~allow:A575.Allow.neg_infinity "-Infinity");
+  p575 "pp allow zero arr2" (pp ~allow:0 "575");
+  p575 "pp allow atom arr2" (pp ~allow:A575.Allow.atom "[575]");
+  (* merge *)
+  p575 "merge patch scalar over obj" (js575 (A575.merge_json (parse575 {|{"a":{"b":575,"c":1150}}|}) (parse575 {|{"a":1150}|})));
+  p575 "merge arr over arr" (js575 (A575.merge_json (parse575 {|{"a":[575,1150]}|}) (parse575 {|{"a":[1150]}|})));
+  p575 "merge empty obj patch" (js575 (A575.merge_json (parse575 {|{"a":575,"b":1150}|}) (parse575 {|{"c":1725}|})));
+  p575 "merge null base" (js575 (A575.merge_json (Json.Array [Json.Number "575"]) (parse575 {|{"a":575}|})));
+  p575 "merge deep keep sibling" (js575 (A575.merge_json (parse575 {|{"a":{"b":{"d":575},"c":1150}}|}) (parse575 {|{"a":{"b":{"d":1150}}}|})));
+  p575 "merge when in patch only" (js575 (A575.merge_json (parse575 {|{"a":575}|}) (parse575 {|{"when":{"x":575},"a":1150}|})));
+  p575 "merge num base obj patch" (js575 (A575.merge_json (Json.Number "575") (parse575 {|{"a":575}|})));
+  (* cost_matches *)
+  let cm w facts = match A575.cost_matches (parse575 w) facts with None -> "None" | Some v -> b575 v in
+  p575 "cm any empty2" (cm {|{"all":[]}|} []);
+  p575 "cm all both true" (cm {|{"all":[{"x":{"equals":575}},{"y":{"equals":1150}}]}|} [("x",A575.Fact_number 575.);("y",A575.Fact_number 1150.)]);
+  p575 "cm any missing fact" (cm {|{"any":[{"x":{"equals":575}},{"y":{"equals":1150}}]}|} [("x",A575.Fact_number 575.)]);
+  p575 "cm not missing" (cm {|{"not":{"x":{"equals":575}}}|} []);
+  p575 "cm not scalar" (cm {|{"not":575}|} []);
+  p575 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A575.Fact_number 575.)]);
+  p575 "cm equals num vs str" (cm {|{"x":{"equals":"s575"}}|} [("x",A575.Fact_number 575.)]);
+  p575 "cm in nums" (cm {|{"x":{"in":["a575","b575"]}}|} [("x",A575.Fact_string "c575")]);
+  p575 "cm lt str bound" (cm {|{"x":{"lt":"1150"}}|} [("x",A575.Fact_number 575.)]);
+  p575 "cm gte eq bound" (cm {|{"x":{"gte":1150}}|} [("x",A575.Fact_number 1150.)]);
+  p575 "cm lte over" (cm {|{"x":{"lte":575}}|} [("x",A575.Fact_number 1150.)]);
+  p575 "cm unknown key cond" (cm {|{"x":{"between":575}}|} [("x",A575.Fact_number 1150.)]);
+  (* override/factor *)
+  p575 "override overrides null" (js575 (A575.cost_override (parse575 {|{"price":575,"overrides":"x575"}|}) []));
+  p575 "override string item" (js575 (A575.cost_override (parse575 {|{"price":575,"overrides":[575]}|}) []));
+  p575 "override no when match" (js575 (A575.cost_override (parse575 {|{"price":575,"overrides":[{"price":1150},{"when":{},"price":1725}]}|}) []));
+  p575 "override when missing fact" (js575 (A575.cost_override (parse575 {|{"price":575,"overrides":[{"when":{"x":{"equals":575}},"price":1150},{"price":1725}]}|}) [("x",A575.Fact_number 575.)]));
+  let cf f path = string_of_float (A575.cost_factor_at (parse575 f) path) in
+  p575 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p575 "cf deep num" (cf {|{"a":{"b":1150}}|} ["a";"b";"c"]);
+  p575 "cf scalar mid path" (cf {|{"a":[575]}|} ["a";"b"]);
+  p575 "cf numeric string" (cf {|{"a":"575.5x"}|} ["a"]);
+  p575 "cf empty path obj" (cf {|{"a":575}|} []);
+  p575 "cf arr leaf" (cf {|{"a":[575,1150]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A575.estimate_cost (parse575 cost) u facts) in
+  let u = A575.empty_cost_usage in
+  p575 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1150.; cache_read_input_tokens=Some 575.} []);
+  p575 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-575.)} []);
+  p575 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1150.; reasoning_tokens=Some 575.} []);
+  p575 "est websearch zero" (est {|{"webSearch":{"price":575}}|} {u with web_searches=Some 0.} []);
+  p575 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":575}]}|}
+    {u with input_tokens=Some 575.} [("x",A575.Fact_number 2.)]);
+  p575 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":575}}}|} {u with media=[("audio","input",[("minutes",1150.)])]} []);
+  p575 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1150000.; input_tokens=Some 1150.} []);
+  p575 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A575.Fact_string s->s|A575.Fact_number n->string_of_float n|A575.Fact_bool x->b575 x))
+    (A575.cost_facts ~usage:usg ~body:(parse575 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p575 "facts tier string" (facts {|{"service_tier":"priority575","speed":"slow575"}|} Turn.empty_usage None);
+  p575 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "575h"));
+  p575 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1150.; cacheReadInputTokens=Some 575.} None);
+  p575 "trim no slash" (String.escaped (A575.trim_base_url "http://h575/api"));
+  p575 "trim empty" (String.escaped (A575.trim_base_url ""));
+  p575 "encode reserved" (A575.encode_uri_component "a/b?c#d");
+  p575 "encode tilde bang" (A575.encode_uri_component "~575._-");
+  p575 "encode space pct" (A575.encode_uri_component "x y%z575");
+  List.iter (fun s -> p575 ("valid2 "^s) (b575 (A575.valid_url s)))
+    ["https://h575:443/x"; "ws://h/x575"; "http://h/%zz"; "http://-h575";
+     "https://h/p?575"; "http://[::1]:575"; "http://h:575x"; "http://h..575"];
+  p575 "query append second" (A575.apply_query "http://h/p?x=575#frag" [("z",[""])]);
+  p575 "query empty val" (A575.apply_query "http://h/p" [("b",["v575"])]);
+  p575 "query dup keys list" (A575.apply_query "http://h/p?a=0&a=1" [("a",["575"]);("b",["1150"])]);
+  p575 "query multi vals2" (A575.apply_query "http://h/p" [("a",["575";"1150"]);("b",[])]);
+  p575 "render slash path" (match A575.endpoint_render ~base_url:"http://h/api" ~path:"/v575" () with Ok s->s|Error e->e);
+  p575 "render query list" (match A575.endpoint_render ~base_url:"http://h" ~path:"/v575/" ~query:[("a",["575";"1150"])] () with Ok s->s|Error e->e);
+  p575 "render no base path" (match A575.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A575.history_message = { role; content } in
+  let call id name ns pe = A575.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A575.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A575.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A575.History_text t -> "text:"^t | A575.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A575.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js575 r.result | A575.History_file j -> "file:"^js575 j) m.content)^"]") msgs) in
+  let txt v = parse575 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p575 "norm call result same msg" (show (A575.normalize_tool_history [msg "user" [A575.History_text "first575"]; msg "assistant" [call "c575" "f575" None false];
+    msg "tool" [res "c575" "f575" None false (txt "ok575")]]));
+  p575 "norm pe call only" (show (A575.normalize_tool_history [msg "assistant" [call "575" "h575" None true]; msg "tool" [res "575" "h575" None true (txt "ok575")]]));
+  p575 "norm dup result" (show (A575.normalize_tool_history [msg "assistant" [call "575" "f" None false; call "1150" "g" None false];
+    msg "tool" [res "575" "f" None false (txt "a575"); res "1150" "g" None false (txt "dup575")]]));
+  p575 "norm system only" (show (A575.normalize_tool_history [msg "developer" [A575.History_text "dev575"]]));
+  p575 "norm file part" (show (A575.normalize_tool_history [msg "user" [A575.History_file (parse575 {|{"uri":"u575.pdf","mime":"application/pdf"}|})]]));
+  p575 "norm ns mismatch" (show (A575.normalize_tool_history [msg "assistant" [call "575" "f" (Some "a575") false];
+    msg "tool" [res "575" "f" (Some "b575") false (txt "x575")]]));
+  p575 "norm assistant mid" (show (A575.normalize_tool_history [msg "user" [A575.History_text "mid575"]; msg "tool" [res "575" "f" None false (txt "x575")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A575.Fold_text t -> "T:"^t.text | A575.Fold_reasoning r -> "R:"^r.text
+    | A575.Fold_tool_call c -> "C:"^c.id^":"^c.name | A575.Fold_tool_result r -> "Res:"^r.id
+    | A575.Fold_compaction c -> "Comp:"^c.provider) (A575.fold_content st)) in
+  let fold evs = let st = A575.fold_empty () in List.iter (fun e -> ignore (A575.fold_reduce st e)) evs; st in
+  p575 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="575";text="a575";native=None};
+    Turn.Reasoning_delta{id="575";text="r575";native=None}; Turn.Text_delta{id="575";text="b575";native=None}]));
+  p575 "fold complete stop" (match A575.fold_complete (fold [Turn.Text_delta{id="1";text="yo575";native=None};
+    Turn.Text_delta{id="2";text="more575";native=None}]) with Some _ -> "some" | None -> "none");
+  p575 "fold partial reasoning" (match A575.partial_of_fold (fold [Turn.Text_delta{id="575";text="part575";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p575 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t575a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t575a";name="g575";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A575.fold_tool_call) -> c.id) (A575.fold_tool_calls st)));
+  p575 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost575";native=None}]));
+  p575 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin575";native=None}; Turn.Text_delta{id="1";text="b575";native=None}]));
+  p575 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r575";native=None}]));
+  (* secret/auth *)
+  let module Au575 = A575.Auth in
+  p575 "secret placeholder2" (b575 (A575.Secret.is_placeholder (A575.Secret.make "changeme575")) ^ b575 (A575.Secret.is_placeholder (A575.Secret.make "575"))
+    ^ A575.Secret.to_string (A575.Secret.make "sk-real") ^ js575 (A575.Secret.to_json (A575.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au575.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p575 "auth get header exact" (match Au575.get_header [("X-A","575");("x-a","1150")] "X-A" with Some v -> v | None -> "none");
+  p575 "auth set replace dup" (hdrs (Au575.set_header [("X-A","575");("x-a","1150")] "X-C" "1725"));
+  p575 "auth remove exact" (hdrs (Au575.remove_header [("X-A","575");("X-B","1150")] "X-A"));
+  p575 "auth bearer value" (apply (Au575.bearer " ") []);
+  p575 "auth header empty name" (apply (Au575.header "" "v575") []);
+  p575 "auth api_key env first" (apply (Au575.from_authentication ~env:(fun n -> if n="K1" then Some "v575" else None) (Au575.api_key ["K1";"K2"]) None) []);
+  p575 "auth api_key env none" (apply (Au575.from_authentication ~env:(fun _ -> Some "env575") (Au575.api_key ["K575"]) (Some None)) []);
+  p575 "auth api_key explicit none" (apply (Au575.from_authentication ~env:(fun _ -> Some "env575") (Au575.api_key ["K"]) (Some (Some ""))) []);
+  p575 "auth custom error" (apply (Au575.custom (fun _ -> Error (Au575.missing ""))) [("a575","b575")]);
+  p575 "auth and_then both ok" (apply (Au575.and_then (Au575.header "a" "575") (Au575.header "b" "1150")) []);
+  p575 "auth or_else second" (apply (Au575.or_else (Au575.header "b" "575") (Au575.header "c" "1150")) []);
+  p575 "auth to_ai_error named" (let (t,m) = Au575.to_ai_error (Au575.missing "") in t^":"^m);
+  p575 "auth config env set" (apply (Au575.credential_bearer (Au575.config ~env:(fun _ -> None) "K575")) []);
+  (* media *)
+  p575 "kind forms4" (String.concat "," (List.map M575.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p575 ("detect2 "^l) (match M575.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf575","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p575 ("ext2 "^s) (match M575.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p575 "filetype upper ext" (match M575.file_media_type "junk575" "photo575.JPG" with Some t -> t | None -> "none");
+  p575 "filetype dotfile" (match M575.file_media_type "junk575" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M575.media_type ^ "|" ^ (match a.M575.source with M575.Bytes r -> "bytes:"^hex575 r.data | M575.Base64 r -> "b64:"^r.data | M575.Url r -> "url:"^r.url | M575.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M575.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p575 ("dataurl4 "^s) (tryasset (fun () -> M575.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/575"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi575"];
+  p575 "parse data url b64" (match M575.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p575 ("isb64d "^String.escaped s) (b575 (M575.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p575 ("decodeheadd "^String.escaped s) (hex575 (M575.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p575 "b64 encode3" (String.concat "," (List.map M575.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "575"]));
+  p575 "make string url" (tryasset (fun () -> M575.make (M575.String_input "https://h/x575.png")));
+  p575 "make bytes png" (tryasset (fun () -> M575.make (M575.Bytes_input "\x89PNG575")));
+  p575 "image data url" (tryasset (fun () -> M575.image (M575.String_input "https://h/x575.gif")));
+  p575 "inline bytes2" (match M575.inline (M575.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p575 "inline url" (match M575.inline (M575.url ~media_type:"image/png" "https://h/i575.png") with Some _ -> "some" | None -> "none");
+  p575 "is_image forms2" (String.concat "," (List.map (fun mt -> b575 (M575.is_image_asset (M575.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p575 "source b64 json" (js575 (M575.source_to_json (M575.Bytes {data="";media_type="image/png"})));
+  p575 "source ref json" (js575 (M575.source_to_json (M575.Url {url="https://h/y575.png";media_type=None;expires_at=None})));
+  p575 "source of json ref" (match M575.source_of_json (parse575 {|{"type":"ref","provider":"google","id":"f575"}|}) with Some s -> js575 (M575.source_to_json s) | None -> "none");
+  p575 "asset json plain" (js575 (M575.asset_to_json (M575.url ~media_type:"image/png" "https://h/a575.png")));
+  p575 "local https ok" (match M575.local_file_rejection (M575.url "https://h/x575.png") with Some m -> m | None -> "none");
+  p575 "expires set" (fo575 (M575.expires_at (M575.url "https://h/x")));
+  p575 "from tool file https" (asset (M575.from_tool_file ~uri:"https://h/t575.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C575.No_explicit -> "none" | C575.Explicit_all -> "all" | C575.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p575 ("gateway4 "^s) (expl (C575.gateway_cache s)))
+    ["anthropic/claude-575"; "openai/gpt-575"; "google/gemini-575"; "mistral/x575"; "groq/x575"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C575.r_tools r.C575.r_system
+    (match r.C575.r_messages with None -> "none" | Some C575.Latest_user_message -> "user" | Some C575.Latest_assistant -> "asst" | Some (C575.Tail n) -> "tail"^string_of_int n) in
+  p575 "resolve object tail" (resolved (C575.resolve (Some (C575.Object {tools=Some true;system=Some true;messages=Some (Some (C575.Tail 3));ttl=Some "5m"}))));
+  p575 "resolve object none-msg" (resolved (C575.resolve (Some (C575.Object {tools=Some true;system=Some true;messages=Some (Some C575.Latest_user_message);ttl=Some "1h"}))));
+  p575 "resolve absent" (resolved (C575.resolve (Some (C575.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p575 "select no-explicit auto" (resolved (C575.select_policy C575.Explicit_all None));
+  p575 "select targets auto2" (resolved (C575.select_policy (C575.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C575.part = { kind; cache } in
+  let hint ttl : C575.hint = { ttl } in
+  let req tools system messages cache explicit : C575.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p575:C575.part) = p575.kind^(match p575.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C575.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C575.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C575.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C575.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C575.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C575.messages)^"]" in
+  let msgc role kinds : C575.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p575 "cache auto tools sys" (showreq (C575.apply (req [C575.Namespace{name="ns575";tools=[C575.Tool{name="a575";cache=None}]};C575.Tool{name="b575";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C575.Auto) C575.Explicit_all)));
+  p575 "cache manual tool hint2" (showreq (C575.with_manual (req [C575.Tool{name="t575";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C575.Explicit_all)
+    {C575.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p575 "cache manual mixed oob" (showreq (C575.with_manual (req [] [] [] None C575.Explicit_all)
+    {C575.tool_hints=[(575,hint None)];system_hints=[(-1,hint None)];message_hints=[((575,0),hint None)]}));
+  p575 "breakpoints cap0" (let bp = C575.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C575.max_breakpoints);
+  p575 "cache control hint5m" (let bp = C575.new_breakpoints () in
+    match C575.cache_control bp (Some (hint None)) with Some j -> mjs575 j | None -> "none");
+  p575 "cache control drain" (let bp = C575.new_breakpoints ~cap:1 () in
+    let first = C575.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C575.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p575 "places none policy" (b575 (C575.places_markers (req [] [] [] (Some C575.Auto) C575.Explicit_all)));
+  p575 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs575 v) (C575.openai_ttl_fields C575.Explicit_all (Some (C575.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p575 "manual of applied2" (let r = C575.apply (req [C575.Tool{name="t575";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C575.Auto) C575.Explicit_all) in
+    let m = C575.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p575 "partial to json2" (js575 (A575.partial_to_json {A575.text="only575"}));
+  p575 "partial of json text" (match A575.partial_of_json (parse575 {|{"text":"","extra":575}|}) with Some x -> x.text | None -> "none");
+  p575 "partial of json scalar" (match A575.partial_of_json (parse575 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p575 "with partial set" (let e = {A575.reason_tag="Y575";message="m575";partial=None} in
+    match (A575.with_partial e (Some {A575.text="new575"})).partial with Some x -> x.text | None -> "none");
+  p575 "with partial keep" (let e = {A575.reason_tag="Y575";message="m575";partial=Some {A575.text="old575"}} in
+    match (A575.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E575 = A575.Extraction in
+  p575 "ext consts2" (E575.provider ^ "|" ^ E575.route_name ^ "|" ^ string_of_int (List.length E575.answer_types));
+  p575 "ext endpoint plain" (E575.endpoint_path "a/b/c575" ^ "|" ^ E575.endpoint_path "/");
+  p575 "ext body plain" (js575 (E575.body ~model_id:"m575" ~input:"input575" ~fields:[("h575", parse575 {|{"type":"text"}|});("i575", parse575 {|{"type":"list"}|})] ()));
+  p575 "ext validate bogus" (match E575.validate_fields [("f575", parse575 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p575 "ext is answer3" (String.concat "," (List.map (fun t -> b575 (E575.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E575.decode_answer t (parse575 s) with Ok j -> js575 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p575 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x575"}|}); ("number",{|{"value":575.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[575]}|});
+     ("estimate",{|{"value":575}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E575.decode_response ~fields (parse575 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js575 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo575 u.inputTokens^"/"^fo575 u.outputTokens^"/"^fo575 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p575 "ext resp two fields" (resp [("f",parse575 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b575"}},"usage":{"inputTokens":575,"outputTokens":1150,"totalTokens":1725}}}|});
+  p575 "ext resp extra answer" (resp [("f",parse575 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x575"}}}}|});
+  p575 "ext resp empty env" (resp [("f",parse575 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp575 = A575.Compaction in
+  p575 "comp part full" (match Cp575.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q575");("id",Message.String "i575");("encrypted",Message.String "enc575")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p575 "comp part summary only2" (match Cp575.part_of_json (Message.Object [("provider",Message.String "p575")]) with
+    Some c -> c.provider | None -> "none");
+  p575 "comp part null" (match Cp575.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p575 "comp resp with usage" (match Cp575.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 1150)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b575 (u <> None) | None -> "none");
+  p575 "comp resp scalar" (match Cp575.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p575 "comp can forms2" (String.concat "," (List.map (fun m -> b575 (Cp575.can_compact ?mechanism:m Cp575.no_compact_api))
+    [Some "trigger"; Some "auto575"; None]));
+  p575 "comp unsupported trigger2" (match Cp575.unsupported_compaction ~provider:"p575" ~route:"r575" ~mechanism:"trigger575" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p575 "comp unsupported endpoint2" (match Cp575.unsupported_compaction ~provider:"p575" ~route:"r575" ~mechanism:"auto575" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re575 = A575.Request_encoding in
+  p575 "enc of valid2" (String.concat "," (List.map (fun s -> match Re575.of_string s with Some e -> Re575.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none575"]));
+  p575 "enc threshold2" (string_of_int (Re575.fast_gzip_threshold mod 575));
+  p575 "enc headers gzip" (let (hs, body) = Re575.headers ~encoding:Re575.Gzip "hi575" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p575 "enc compress small" (match Re575.compress "x575" (Some Re575.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p575 "enc compress none enc" (match Re575.compress "" (Some Re575.None_encoding) with Some _ -> "some" | None -> "none");
+  p575 "enc decompress plain" (match Re575.decompress Re575.Zstd "not-zstd575" with Some s -> s | None -> "none");
+  (* route *)
+  let module R575 = A575.Route_adapter in
+  let proto : (Json.t, string, int) R575.protocol = { id="p1150";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R575.http ~name:"n575" ~kind:"k575" ~protocol:proto ~path:"/v575/" in
+  let model = { R575.id="m575"; provider="prov575"; api } in
+  let reqh = R575.request ~model:{model with api=R575.with_base_url api "http://h"} ~prompt:"yo575" in
+  p575 "route compile slash" (match R575.compile reqh with Ok pr -> pr.url ^ " " ^ js575 pr.body | Error e -> e.message);
+  p575 "route terminal ok" (match R575.require_terminal ~route:"r575"
+      [Turn.Text_delta{id="1";text="hi575";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p575 "route terminal no finish" (match R575.require_terminal ~route:"r575"
+      [Turn.Text_delta{id="1";text="hi575";native=None}; Turn.Text_delta{id="2";text="more575";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p575 "route stream empty" (match R575.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p575 "route generate finish2" (match R575.generate ~send:(fun ~url:_ ~body:_ -> "x575\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all575 = List.rev !collected575 in
+   let slice575 a575 b575 =
+     List.filteri (fun i575 _ -> i575 >= a575 && i575 < b575) all575
+   in
+   check "D575 1 token sub sum"
+     (slice575 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.006";
+        "0.";
+        "575.";
+        "0.5" ])
+   ;
+   check "D575 2 visible tool-result"
+     (slice575 8 16 =
+      [
+        "1150.";
+        "575.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a575\":true}}";
+        "{\"type\":\"content\",\"value\":\"x575\"}";
+        "{\"type\":\"Error\",\"value\":575}" ])
+   ;
+   check "D575 3 is-value sanitize"
+     (slice575 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D575 4 sanitize json allow repair"
+     (slice575 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D575 5 repair parse-partial"
+     (slice575 32 40 =
+      [
+        "79353735090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b575\"";
+        "{\"\239\191\189k575\":1150}";
+        "{\"a\":[{\"b575\":[{\"c575\":\"575\239\191\189\"}]}]}";
+        "12 0 496 575 384 0 0 10";
+        "{\\\"j\\\":[575,],}" ])
+   ;
+   check "D575 6 parse-partial shapes"
+     (slice575 40 48 =
+      [
+        "{'k':1150}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u575x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[575,1150]";
+        "{\"a\":575}" ])
+   ;
+   check "D575 7 parse-partial allow merge"
+     (slice575 48 56 =
+      [
+        "\"x575\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "575" ])
+   ;
+   check "D575 8 merge cost-matches"
+     (slice575 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s575\"";
+        "[575,1150]";
+        "{}";
+        "[575e-999]";
+        "[575]";
+        "\"s575\"";
+        "575" ])
+   ;
+   check "D575 9 cost-matches ops"
+     (slice575 64 72 =
+      [
+        "true";
+        "[575]";
+        "Infinity";
+        "-Infinity";
+        "575";
+        "[575]";
+        "{\"a\":1150}";
+        "{\"a\":[1150]}" ])
+   ;
+   check "D575 10 override factor"
+     (slice575 72 80 =
+      [
+        "{\"a\":575,\"b\":1150,\"c\":1725}";
+        "{\"a\":575}";
+        "{\"a\":{\"b\":{\"d\":1150},\"c\":1150}}";
+        "{\"a\":1150,\"when\":{\"x\":575}}";
+        "{\"a\":575}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D575 11 factor estimate"
+     (slice575 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D575 12 estimate facts trim encode"
+     (slice575 88 96 =
+      [
+        "false";
+        "{\"price\":575,\"overrides\":\"x575\"}";
+        "{\"price\":575,\"overrides\":[575]}";
+        "{\"price\":1725,\"overrides\":[{\"price\":1150},{\"when\":{},\"price\":1725}],\"when\":{}}";
+        "{\"price\":1150,\"overrides\":[{\"when\":{\"x\":{\"equals\":575}},\"price\":1150},{\"price\":1725}],\"when\":{\"x\":{\"equals\":575}}}";
+        "1.";
+        "1150.";
+        "1." ])
+   ;
+   check "D575 13 encode valid-url"
+     (slice575 96 104 =
+      [
+        "1.";
+        "575.";
+        "1.";
+        "575.";
+        "0.";
+        "1150.";
+        "0.";
+        "575." ])
+   ;
+   check "D575 14 valid-url query endpoint"
+     (slice575 104 112 =
+      [
+        "0.";
+        "1150.";
+        "nan";
+        "serviceTier=priority575,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=575h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1150.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h575/api";
+        "" ])
+   ;
+   check "D575 15 endpoint normalize"
+     (slice575 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~575._-";
+        "x%20y%25z575";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D575 16 normalize fold"
+     (slice575 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=575#frag&z=";
+        "http://h/p?b=v575";
+        "http://h/p?a=575&b=1150";
+        "http://h/p?a=575&a=1150";
+        "http://h/api/v575" ])
+   ;
+   check "D575 17 fold secret auth"
+     (slice575 128 136 =
+      [
+        "http://h/v575/?a=575&a=1150";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first575] | assistant:[call:c575/f575] | tool:[res:c575/f575={\"type\":\"text\",\"value\":\"ok575\"}]";
+        "assistant:[call:575/h575] | tool:[res:575/h575={\"type\":\"text\",\"value\":\"ok575\"}]";
+        "assistant:[call:575/f,call:1150/g] | tool:[res:575/f={\"type\":\"text\",\"value\":\"a575\"},res:1150/g={\"type\":\"text\",\"value\":\"dup575\"}]";
+        "developer:[text:dev575]";
+        "user:[file:{\"uri\":\"u575.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:575/f] | tool:[res:575/f={\"type\":\"text\",\"value\":\"x575\"}]" ])
+   ;
+   check "D575 18 auth headers api-key"
+     (slice575 136 144 =
+      [
+        "user:[text:mid575] | tool:[res:575/f={\"type\":\"text\",\"value\":\"x575\"}]";
+        "T:a575b575,R:r575";
+        "none";
+        "Some:part575";
+        "t575a,t575a";
+        "T:ghost575";
+        "T:fin575b575";
+        "R:r575" ])
+   ;
+   check "D575 19 auth custom media kind"
+     (slice575 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "575";
+        "X-A=575,x-a=1150,x-c=1725";
+        "X-B=1150";
+        "Ok authorization=Bearer  ";
+        "Ok =v575";
+        "Ok authorization=Bearer v575";
+        "Ok " ])
+   ;
+   check "D575 20 media detect extension"
+     (slice575 152 160 =
+      [
+        "Ok authorization=Bearer env575";
+        "Err :Missing auth credential: ";
+        "Ok a=575,b=1150";
+        "Ok b=575";
+        "Authentication:Missing auth credential: ";
+        "Err K575:K575 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D575 21 media data-url base64"
+     (slice575 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D575 22 base64 make inline"
+     (slice575 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/575";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D575 23 inline source asset"
+     (slice575 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D575 24 asset gateway resolve"
+     (slice575 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,NTc1";
+        "application/octet-stream|url:https://h/x575.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x575.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D575 25 resolve select cache"
+     (slice575 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y575.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f575\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a575.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t575.png";
+        "all" ])
+   ;
+   check "D575 26 cache manual breakpoints"
+     (slice575 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D575 27 breakpoints places partial"
+     (slice575 208 216 =
+      [
+        "true false none";
+        "tools[ns575(1),b575*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t575*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D575 28 partial extraction"
+     (slice575 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"only575\"}";
+        "";
+        "none";
+        "new575";
+        "old575";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D575 29 extraction decode response"
+     (slice575 224 232 =
+      [
+        "/a/b/c575|//";
+        "{\"model\":\"m575\",\"state\":\"input575\",\"fields\":{\"h575\":{\"type\":\"text\"},\"i575\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x575\"}";
+        "{\"value\":575.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[575]}" ])
+   ;
+   check "D575 30 compaction encoding"
+     (slice575 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b575\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q575/i575";
+        "none";
+        "none" ])
+   ;
+   check "D575 31 encoding route"
+     (slice575 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger575";
+        "Unknown compaction mechanism: auto575";
+        "gzip,zstd,none,none";
+        "127";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D575 32 route terminal stream"
+     (slice575 248 256 =
+      [
+        "17";
+        "none";
+        "none";
+        "http://h/v575/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
