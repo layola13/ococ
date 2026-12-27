@@ -13970,6 +13970,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                   "fetchAvailableModels"
                 || Filename.check_suffix rest_path
                      "loadCodeAssist"
+                || Filename.check_suffix rest_path "onboardUser"
               in
               let is_models =
                 rest_path = "/v1/models" || rest_path = "/models"
@@ -14010,6 +14011,18 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                   "/responses/compact"
               in
               if
+                is_code_assist_models && meth <> "POST"
+              then begin
+                (* Code Assist fixture routes are POST-only
+                   v1internal methods in the reference shape *)
+                log_status := Some 405;
+                send_all sock
+                  "HTTP/1.1 405 Method Not Allowed\r\nAllow: \
+                   POST\r\nContent-Type: \
+                   application/json\r\nContent-Length: 0\r\n\
+                   Connection: close\r\n\r\n"
+              end
+              else if
                 is_models && not is_code_assist_models
                 && meth <> "GET" && meth <> "HEAD"
               then begin
@@ -14157,6 +14170,42 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                     let body =
                       if
                         Filename.check_suffix rest_path
+                          "onboardUser"
+                      then
+                        (* onboarding completes immediately:
+                           long-running operation already done,
+                           carrying the fixture project/tier so
+                           the client proceeds to model fetch *)
+                        Json.to_string
+                          (Json.Object
+                             [
+                               ( "name",
+                                 Json.String
+                                   "operations/cxu-relay-onboard" );
+                               ("done", Json.Bool true);
+                               ( "response",
+                                 Json.Object
+                                   [
+                                     ( "cloudaicompanionProject",
+                                       Json.Object
+                                         [ ( "id",
+                                             Json.String
+                                               "cxu-relay" );
+                                           ( "name",
+                                             Json.String
+                                               "cxu-relay" ) ] );
+                                     ( "currentTier",
+                                       Json.Object
+                                         [ ( "id",
+                                             Json.String
+                                               "free-tier" );
+                                           ( "name",
+                                             Json.String
+                                               "Antigravity" ) ] );
+                                   ] );
+                             ])
+                      else if
+                        Filename.check_suffix rest_path
                           "loadCodeAssist"
                       then
                         Json.to_string
@@ -14166,16 +14215,26 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                  Json.Object
                                    [ ("id", Json.String "free-tier");
                                      ( "name",
-                                       Json.String "Antigravity" ) ]
-                               );
+                                       Json.String "Antigravity" );
+                                     ( "description",
+                                       Json.String
+                                         "Antigravity via cxu relay" )
+                                   ] );
                                ( "allowedTiers",
                                  Json.Array
                                    [ Json.Object
                                        [ ( "id",
                                            Json.String "free-tier" );
                                          ( "name",
-                                           Json.String "Antigravity" )
-                                       ] ] );
+                                           Json.String "Antigravity" );
+                                         ( "description",
+                                           Json.String
+                                             "Antigravity via cxu \
+                                              relay" );
+                                         ("isDefault", Json.Bool true);
+                                         ( "userDefinedCloudaicompanionProject",
+                                           Json.Bool false ) ] ] );
+                               ("ineligibleTiers", Json.Array []);
                                ( "cloudaicompanionProject",
                                  Json.String "cxu-relay" );
                                ("gcpManaged", Json.Bool false);
@@ -14234,7 +14293,23 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                 ( "quotaInfo",
                                   Json.Object
                                     [ ( "remainingFraction",
-                                        num_float 1.0 ) ] );
+                                        num_float 1.0 );
+                                      ("isExhausted", Json.Bool false);
+                                      ( "resetTime",
+                                        Json.String
+                                          (let t =
+                                             Unix.gmtime
+                                               (Unix.time ()
+                                               +. 86400.0)
+                                           in
+                                           Printf.sprintf
+                                             "%04d-%02d-%02dT%02d:%02d:%02d.000Z"
+                                             (t.Unix.tm_year + 1900)
+                                             (t.Unix.tm_mon + 1)
+                                             t.Unix.tm_mday
+                                             t.Unix.tm_hour
+                                             t.Unix.tm_min t.Unix.tm_sec)
+                                      ) ] );
                                 ("model", Json.String model);
                                 ( "apiProvider",
                                   Json.String
