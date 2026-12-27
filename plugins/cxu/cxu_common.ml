@@ -15,6 +15,15 @@
    /model like any other provider. Only cxu-* entries are
    touched; the rest of the config is preserved. *)
 
+(* Null device spelling is platform-specific: opening
+   "/dev/null" on native Windows fails (same caliber as
+   lib/platform.ml devnull_path and swarm_common).  Cygwin
+   keeps POSIX paths, so only Win32 maps to NUL. *)
+let devnull_path_for os_type =
+  if os_type = "Win32" then "NUL" else "/dev/null"
+
+let devnull_path = devnull_path_for Sys.os_type
+
 let config_dir () =
   (* Unified host/plugin resolution (lib/platform.ml
      Paths.config): OPENCODE_CONFIG_DIR, then
@@ -90,9 +99,13 @@ let read_file path =
   close_in ic;
   Buffer.contents buf
 
-(* System random source (gateway token, tmp names); falls
-   back to time+pid mixing only if /dev/urandom is absent. *)
-let secure_random_hex bytes =
+(* System random source (gateway token, share salt/iv, tmp
+   names); falls back to Random.self_init mixing only if
+   /dev/urandom is absent (native Windows has no such path;
+   OCaml seeds Random from the OS there).  This is the one
+   random caliber for the whole cxu plugin: cxu_share_common
+   reuses it instead of opening /dev/urandom itself. *)
+let secure_random_bytes bytes =
   let buf = Bytes.create bytes in
   let filled =
     try
@@ -116,10 +129,14 @@ let secure_random_hex bytes =
       Bytes.set buf i (Char.chr (Random.int 256))
     done
   end;
+  Bytes.to_string buf
+
+let secure_random_hex bytes =
+  let raw = secure_random_bytes bytes in
   let hex = Buffer.create (bytes * 2) in
-  Bytes.iter
+  String.iter
     (fun c -> Buffer.add_string hex (Printf.sprintf "%02x" (Char.code c)))
-    buf;
+    raw;
   Buffer.contents hex
 
 let write_file ~perm path text =
@@ -3184,7 +3201,7 @@ let ensure_gateway () =
             0o600
         in
         let devnull =
-          Unix.openfile "/dev/null" [ Unix.O_RDONLY ] 0
+          Unix.openfile devnull_path [ Unix.O_RDONLY ] 0
         in
         ignore
           (Unix.create_process sibling
@@ -5340,7 +5357,7 @@ let upstream_attempt ~timeout ~meth ~url ~headers ~body =
   let stdin_rd, stdin_wr = Unix.pipe () in
   let stdout_rd, stdout_wr = Unix.pipe () in
   let devnull =
-    Unix.openfile "/dev/null" [ Unix.O_WRONLY ] 0
+    Unix.openfile devnull_path [ Unix.O_WRONLY ] 0
   in
   let pid =
     try

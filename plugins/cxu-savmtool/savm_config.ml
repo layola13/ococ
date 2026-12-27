@@ -7,6 +7,17 @@
 
 (* ---------- small helpers ---------- *)
 
+(* Null device spelling is platform-specific: opening
+   "/dev/null" on native Windows fails (same caliber as
+   lib/platform.ml devnull_path and swarm_common).  Only
+   Win32 maps to NUL; Cygwin keeps POSIX paths.  Defined
+   here (the thin config module savm_common includes) so
+   the engine and the config parts share one spelling. *)
+let devnull_path_for os_type =
+  if os_type = "Win32" then "NUL" else "/dev/null"
+
+let devnull_path = devnull_path_for Sys.os_type
+
 let fields_of = function Json.Object fields -> fields | _ -> []
 let get name json = List.assoc_opt name (fields_of json)
 

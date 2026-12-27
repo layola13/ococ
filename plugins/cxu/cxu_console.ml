@@ -145,19 +145,94 @@ let starts_with prefix text =
   String.length text >= String.length prefix
   && String.sub text 0 (String.length prefix) = prefix
 
+(* ---- platform spellings (Win/mac) ----
+
+   Null device: opening "/dev/null" on native Windows fails
+   (same caliber as lib/platform.ml devnull_path and
+   swarm_common); only Win32 maps to NUL, Cygwin keeps
+   POSIX paths.  Shell: native Windows has no /bin/sh, so
+   a shell command line goes through the core platform
+   order (lib/platform.ml Shell.win: pwsh, then powershell,
+   then COMSPEC/cmd.exe; git-bash probing is core-only).
+   The df/uname probes below do not use a shell at all any
+   more (argv direct), and on Win32 they degrade instead
+   of assuming POSIX tools exist. *)
+let devnull_path_for os_type =
+  if os_type = "Win32" then "NUL" else "/dev/null"
+
+let devnull_path = devnull_path_for Sys.os_type
+
+let is_windows = Sys.os_type = "Win32"
+
+let find_in_path prog =
+  match Sys.getenv_opt "PATH" with
+  | None -> None
+  | Some path_env ->
+      let delimiter = if is_windows then ';' else ':' in
+      let suffixes = if is_windows then [ ".exe"; "" ] else [ "" ] in
+      String.split_on_char delimiter path_env
+      |> List.find_map (fun dir ->
+             let dir = if dir = "" then "." else dir in
+             List.find_map
+               (fun suffix ->
+                 let candidate =
+                   Filename.concat dir (prog ^ suffix)
+                 in
+                 if Sys.file_exists candidate then Some candidate
+                 else None)
+               suffixes)
+
+(* Pure shell choice for tests: [find] resolves a program
+   name in PATH, [comspec] is the COMSPEC value if any. *)
+let shell_argv_for ~os_type ~comspec ~find command =
+  if os_type = "Win32" then
+    match find "pwsh" with
+    | Some pwsh -> [| pwsh; "-NoProfile"; "-Command"; command |]
+    | None -> (
+        match find "powershell" with
+        | Some powershell ->
+            [| powershell; "-NoProfile"; "-Command"; command |]
+        | None ->
+            let cmd =
+              match comspec with
+              | Some value when value <> "" -> value
+              | _ -> "cmd.exe"
+            in
+            [| cmd; "/C"; command |])
+  else [| "/bin/sh"; "-c"; command |]
+
+let shell_argv command =
+  shell_argv_for ~os_type:Sys.os_type
+    ~comspec:(Sys.getenv_opt "COMSPEC") ~find:find_in_path
+    command
+
 (* Bounded capture: df on a hung mount (or any wedged helper)
-   must not freeze the console panel forever. *)
-let run_capture command =
+   must not freeze the console panel forever.  argv direct,
+   no shell: stdin and stderr go to the null device (the
+   old shell form spelled that 2>/dev/null, which is not a
+   path native Windows or cmd/PowerShell understand). *)
+let run_capture_argv prog args =
   try
     let read_fd, write_fd = Unix.pipe () in
-    let devnull = Unix.openfile "/dev/null" [ Unix.O_RDONLY ] 0 in
+    let devnull = Unix.openfile devnull_path [ Unix.O_RDONLY ] 0 in
+    let devnull_err =
+      Unix.openfile devnull_path [ Unix.O_WRONLY ] 0
+    in
     let pid =
-      Unix.create_process "/bin/sh"
-        [| "/bin/sh"; "-c"; command |]
-        devnull write_fd write_fd
+      try
+        Unix.create_process prog
+          (Array.of_list (prog :: args))
+          devnull write_fd devnull_err
+      with error ->
+        Unix.close read_fd;
+        Unix.close write_fd;
+        Unix.close devnull;
+        Unix.close devnull_err;
+        raise error
     in
     Unix.close write_fd;
     Unix.close devnull;
+    Unix.close devnull_err;
     let buf = Buffer.create 1024 in
     let chunk = Bytes.create 4096 in
     let deadline = Unix.gettimeofday () +. 5.0 in
@@ -189,10 +264,14 @@ let run_capture command =
     trim (Buffer.contents buf)
   with Unix.Unix_error _ -> ""
 
-let shell_quote value =
-  "'"
-  ^ String.concat "'\\''" (String.split_on_char '\'' value)
-  ^ "'"
+(* Shell command-line capture, kept for callers that really
+   have a command line: the shell itself is chosen per
+   platform (see shell_argv_for), never a hard-coded
+   /bin/sh on Win32. *)
+let run_capture command =
+  let argv = shell_argv command in
+  run_capture_argv argv.(0)
+    (Array.to_list argv |> List.tl)
 
 (* ---- CPU ---- *)
 
@@ -231,7 +310,17 @@ let cpu_snapshot () =
 
 let cpu_model_and_cores () =
   match read_file_opt "/proc/cpuinfo" with
-  | None -> ("CPU", 1)
+  | None ->
+      (* no /proc/cpuinfo on macOS / native Windows: core
+         count from NUMBER_OF_PROCESSORS when present *)
+      let cores =
+        match Sys.getenv_opt "NUMBER_OF_PROCESSORS" with
+        | Some value ->
+            Option.value (int_of_string_opt (trim value))
+              ~default:1
+        | None -> 1
+      in
+      ("CPU", max 1 cores)
   | Some text ->
       let model = ref None in
       let cores = ref 0 in
@@ -302,11 +391,16 @@ let meminfo () =
 let mem_get table key =
   Option.value (Hashtbl.find_opt table key) ~default:0L
 
-(* ---- disk (df -Pk <path>, like the ssh probe) ---- *)
+(* ---- disk (df -Pk <path>, like the ssh probe) ----
 
+   df is a POSIX tool: on native Windows there is no df to
+   run, so the disk row degrades to zeros (mount = the
+   probed path) instead of failing the panel.  macOS df
+   supports -Pk, so only Win32 degrades. *)
 let disk_of path =
   let output =
-    run_capture ("df -Pk " ^ shell_quote path ^ " 2>/dev/null")
+    if is_windows then ""
+    else run_capture_argv "df" [ "-Pk"; path ]
   in
   match lines_of output with
   | _header :: row :: _ -> (
@@ -348,22 +442,50 @@ let hostname () =
   with Unix.Unix_error _ -> "unknown"
 
 let platform () =
-  if Sys.file_exists "/proc/stat" then "linux"
-  else
-    match Sys.os_type with
-    | "Win32" -> "win32"
-    | "Cygwin" -> "win32"
-    | other -> String.lowercase_ascii other
+  match Sys.os_type with
+  | "Win32" -> "win32"
+  | "Cygwin" -> "win32"
+  | _ ->
+      if Sys.file_exists "/proc/stat" then "linux"
+      else String.lowercase_ascii Sys.os_type
+
+(* PROCESSOR_ARCHITECTURE spelling -> node arch spelling
+   (lib/platform.ml arch_of_machine caliber).  Pure. *)
+let arch_of_processor_architecture value =
+  match String.uppercase_ascii (trim value) with
+  | "AMD64" -> "x64"
+  | "ARM64" -> "arm64"
+  | "X86" -> "ia32"
+  | "IA64" -> "ia64"
+  | other -> String.lowercase_ascii other
 
 let arch () =
   match Sys.getenv_opt "CXU_CONSOLE_ARCH" with
   | Some value when value <> "" -> value
   | _ ->
-      let value = run_capture "uname -m 2>/dev/null" in
-      if value = "" then "unknown" else value
+      if is_windows then
+        (* no uname on native Windows; WOW64 reports the
+           real architecture in PROCESSOR_ARCHITEW6432 *)
+        match
+          ( Sys.getenv_opt "PROCESSOR_ARCHITEW6432",
+            Sys.getenv_opt "PROCESSOR_ARCHITECTURE" )
+        with
+        | Some value, _ when value <> "" ->
+            arch_of_processor_architecture value
+        | _, Some value when value <> "" ->
+            arch_of_processor_architecture value
+        | _ -> "unknown"
+      else
+        let value = run_capture_argv "uname" [ "-m" ] in
+        if value = "" then "unknown" else value
 
 let uptime_sec () =
-  match read_file_opt "/proc/uptime" with
+  (* /proc/uptime is Linux-only; macOS and native Windows
+     degrade to 0 rather than probing a path that cannot
+     exist there *)
+  if is_windows then 0
+  else
+    match read_file_opt "/proc/uptime" with
   | Some text -> (
       match String.split_on_char ' ' (trim text) with
       | first :: _ ->

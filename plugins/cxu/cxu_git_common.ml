@@ -15,6 +15,19 @@
    (the window.confirm equivalent). No hooks: never touches
    the system prompt or tool surface. *)
 
+(* Null device spelling is platform-specific: opening
+   "/dev/null" on native Windows fails (same caliber as
+   lib/platform.ml devnull_path and swarm_common).  Only
+   Win32 maps to NUL; Cygwin keeps POSIX paths.  The same
+   spelling is what Windows git itself uses as DEV_NULL
+   ("nul"), so it is also the diff --no-index argument
+   below: a literal "/dev/null" argument is not the null
+   device to native Windows git. *)
+let devnull_path_for os_type =
+  if os_type = "Win32" then "NUL" else "/dev/null"
+
+let devnull_path = devnull_path_for Sys.os_type
+
 let cwd_override = ref None
 
 let cwd () =
@@ -42,7 +55,7 @@ let read_file path =
        with End_of_file -> ());
       Buffer.contents buf)
 
-(* Every git child gets /dev/null stdin (never the plugin
+(* Every git child gets null-device stdin (never the plugin
    protocol stream: a credential prompt or pager reading it
    would eat host messages), prompt suppression in the
    environment, and a hard timeout with kill. *)
@@ -85,7 +98,7 @@ let run_git ~dir args =
             Unix.openfile err_file [ Unix.O_WRONLY; Unix.O_TRUNC ] 0o600
           in
           err_fd := Some err;
-          let null = Unix.openfile "/dev/null" [ Unix.O_RDONLY ] 0 in
+          let null = Unix.openfile devnull_path [ Unix.O_RDONLY ] 0 in
           null_fd := Some null;
           let suppressed =
             [
@@ -747,7 +760,7 @@ let read_diff_paths dir paths staged =
                                 "--no-index";
                                 "--binary";
                                 "--";
-                                "/dev/null";
+                                devnull_path;
                                 relative;
                               ]
                           with
