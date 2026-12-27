@@ -167620,4 +167620,753 @@ None, None ));
               [ "data: {\"type\":\"response.completed\",\"response\":{}}\n\n";
                 "data: [DONE]\n\n"; ": comment\n\n"; "data: {bad}\n\n" ])
          = {|Ok[1] Finish stop raw=- usage=None native=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output message=Invalid openai-responses stream event status=- code=- body=-|}));
+  (* D516 Provider_openai second deep boundary remainder
+     (self-select): D489 pinned constants, json floats, field
+     helpers, audio_format, wrap, assistant/media lowering basics,
+     detection substrings, explicit derivation, body store/tool
+     choice/passthrough/groq/merge/strict/cache basics, finish and
+     usage basics, reasoning delta/details, classify/with_http and
+     SSE text/error/refusal/tool basics. This face pins what it
+     never asserted: empty identity and default_request/opt_field/
+     make_tool degenerates, json string/number conversion
+     degenerates, field-helper nan/inf truncation and native
+     header empties, custom-tool resolution gates, audio/pdf/video
+     media shapes and failures, empty content lowering, cached
+     lowering and media hoisting, detection matrices, explicit
+     override/qwen/gateway shapes, abstract messages and manual
+     cache markers, body option degenerates and ttl fields, tool
+     choice/custom tool lowering, system-update merge targets and
+     groq option shapes, usage fallback chains and billing,
+     classify precedence and http retention, and parser lifecycle,
+     finish/refusal, tool ordering and SSE framing. codemode
+     skipped.
+     Residuals pinned for muse ruling: message_of_json accepts
+     hex/underscore/plus numbers and leading-space floats while a
+     trailing space maps to 0.0 and 1e999 to inf; int_field maps
+     nan, inf and -0.9 all to 0; an uppercase IMAGE/PNG media type
+     still lowers as image and audio/ yields an empty format; a
+     media-only user content spends no cache marker and cached
+     Assistant_content drops the marker; explicit derivation is
+     substring-based (openrouter.ai.evil.com hits the gateway
+     cache); nan/inf/empty body options and empty metadata pass
+     through; async/native tool fields are ignored in chat
+     lowering; a second [DONE] and late error frames still error
+     after finish; refusal under a length finish stays length;
+     tool calls finish in index order, not arrival order; data
+     after [DONE] is ignored. *)
+  (let module P516 = Provider_openai in
+   let js516 = P516.json_to_string in
+   let obj516 fields516 = Message.Object fields516 in
+   let str516 s516 = Message.String s516 in
+   let asset516 source516 media_type516 : Ai_core.Media.asset =
+     { source = source516; media_type = media_type516 } in
+   let url516 url media_type516 =
+     asset516
+       (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+       media_type516 in
+   let ref516 provider id media_type516 =
+     asset516
+       (Ai_core.Media.Ref { provider; id; media_type = None })
+       media_type516 in
+   let bytes516 data media_type516 =
+     asset516 (Ai_core.Media.Bytes { data; media_type = media_type516 })
+       media_type516 in
+   let b64516 data media_type516 =
+     asset516 (Ai_core.Media.Base64 { data; media_type = media_type516 })
+       media_type516 in
+   let try_js516 f516 =
+     try js516 (f516 ()) with Failure m516 -> "Failure: " ^ m516 in
+   let req516 ?(provider516 = "openai") ?(base_url516 = "")
+       ?(model516 = "m516") msgs516 =
+     { (P516.default_request ~provider:provider516 ~model:model516 msgs516)
+       with P516.base_url = base_url516 } in
+   let tool516 ?async_516 ?native516 ?freeform516 name516 =
+     P516.make_tool ~name:name516 ~description:("d-" ^ name516)
+       ~input_schema:(obj516 [ ("type", str516 "object") ])
+       ?async_:async_516 ?native:native516 ?freeform:freeform516 () in
+   let ftool516 ?native516 ?freeform516 name516 =
+     P516.make_tool ~name:name516 ~description:("d-" ^ name516)
+       ~input_schema:
+         (obj516
+            [ ("type", str516 "object");
+              ( "properties",
+                obj516 [ ("input", obj516 [ ("type", str516 "string") ]) ] );
+              ("required", Message.Array [ str516 "input" ]) ])
+       ?native:native516 ?freeform:freeform516 () in
+   let asst516 ?(text516 = "") ?reasoning516 ?(calls516 = []) () =
+     P516.Assistant
+       { text = text516; reasoning = reasoning516; reasoning_parts = [];
+         tool_calls = calls516 } in
+   let call516 ?native516 id516 name516 input516 : P516.tool_call =
+     { id = id516; name = name516; input = input516; native = native516 } in
+   let textp516 t516 = Ai_core.Content_part.Text t516 in
+   let mediap516 a516 =
+     Ai_core.Content_part.Media
+       { asset = a516; filename = None; native = None } in
+   let err516 (e516 : P516.error) =
+     Printf.sprintf
+       "problem=%s message=%s status=%s code=%s retry=%s body=%s cause=%s http=%s"
+       e516.problem e516.message
+       (match e516.status with
+        | None -> "-" | Some i516 -> string_of_int i516)
+       (Option.value e516.code ~default:"-")
+       (match e516.retry_after_ms with
+        | None -> "-" | Some i516 -> string_of_int i516)
+       (Option.value e516.body ~default:"-")
+       (Option.value e516.cause ~default:"-")
+       (match e516.http with
+        | None -> "-"
+        | Some h516 ->
+            h516.Provider_error.url ^ "/" ^ string_of_int h516.status ^ "/"
+            ^ String.concat ","
+                (List.map (fun (k516, v516) -> k516 ^ "=" ^ v516) h516.headers))
+   in
+   let usage516 = function
+     | None -> "None"
+     | Some u516 ->
+         let f516 = function
+           | None -> "-" | Some x516 -> string_of_float x516 in
+         Printf.sprintf
+           "in=%s out=%s noncached=%s cached=%s write=%s reasoning=%s total=%s cost=%s src=%s"
+           (f516 u516.Turn.inputTokens) (f516 u516.outputTokens)
+           (f516 u516.nonCachedInputTokens)
+           (f516 u516.cacheReadInputTokens)
+           (f516 u516.cacheWriteInputTokens) (f516 u516.reasoningTokens)
+           (f516 u516.totalTokens) (f516 u516.cost_usd)
+           (Option.value u516.cost_source ~default:"-") in
+   let ev516 = function
+     | Turn.Text_start t516 -> "Text_start " ^ t516.id
+     | Turn.Text_delta t516 -> "Text_delta " ^ t516.id ^ " " ^ t516.text
+     | Turn.Text_end t516 -> "Text_end " ^ t516.id
+     | Turn.Reasoning_start t516 -> "Reasoning_start " ^ t516.id
+     | Turn.Reasoning_delta t516 ->
+         "Reasoning_delta " ^ t516.id ^ " " ^ t516.text
+     | Turn.Reasoning_end t516 -> "Reasoning_end " ^ t516.id
+     | Turn.Tool_input_start t516 ->
+         "Tool_input_start " ^ t516.id ^ " " ^ t516.name
+     | Turn.Tool_input_delta t516 ->
+         "Tool_input_delta " ^ t516.id ^ " " ^ t516.name ^ " " ^ t516.text
+     | Turn.Tool_input_end t516 ->
+         "Tool_input_end " ^ t516.id ^ " " ^ t516.name
+     | Turn.Tool_input_error t516 ->
+         "Tool_input_error " ^ t516.id ^ " " ^ t516.name ^ " raw=" ^ t516.raw
+     | Turn.Tool_call t516 ->
+         "Tool_call " ^ t516.id ^ " " ^ t516.name ^ " " ^ js516 t516.input
+         ^ " native="
+         ^ (match t516.native with
+            | None -> "-"
+            | Some l516 ->
+                String.concat ","
+                  (List.map (fun (k516, v516) -> k516 ^ "=" ^ js516 v516) l516))
+     | Turn.Finish t516 ->
+         "Finish " ^ Turn.finish_reason_to_string t516.finish.reason
+         ^ " raw=" ^ Option.value t516.finish.raw ~default:"-"
+         ^ " usage=" ^ usage516 t516.usage
+     | Turn.Raw r516 -> "Raw " ^ js516 r516
+     | _ -> "Other" in
+   let evs516 = function
+     | Error e516 -> "Error " ^ err516 e516
+     | Ok es516 ->
+         Printf.sprintf "Ok[%d] %s" (List.length es516)
+           (String.concat " | " (List.map ev516 es516)) in
+   let seq516 ?require516 ?raw516 ?custom516 payloads516 =
+     let q516 =
+       P516.create_parser ?require_finish_reason:require516
+         ?include_raw:raw516 ?custom_tools:custom516 () in
+     String.concat " ;; "
+       (List.map (fun x516 -> evs516 (P516.step q516 x516)) payloads516) in
+   let sse516 ?require516 ?raw516 body516 =
+     evs516
+       (P516.parse_sse ?require_finish_reason:require516
+          ?include_raw:raw516 body516) in
+   check "D516 identity default opt make"
+     (let d516 = P516.default_request ~provider:"" ~model:"" [] in
+      Printf.sprintf
+        "%s,%s,%s prov=%S model=%S base=%S stream_usage=%b groq=%b tools=%d msgs=%d choice=%s cache_writer=%s freeform=%d"
+        P516.adapter P516.default_base_url P516.path d516.provider d516.model
+        d516.base_url d516.stream_usage d516.groq
+        (List.length d516.tools) (List.length d516.messages)
+        (match d516.tool_choice with None -> "-" | Some _ -> "some")
+        (match d516.cache_marker_writer with
+         | None -> "-" | Some b516 -> string_of_bool b516)
+        (List.length d516.freeform_formats)
+      = {|openai-chat,https://api.openai.com/v1,/chat/completions prov="" model="" base="" stream_usage=true groq=false tools=0 msgs=0 choice=- cache_writer=- freeform=0|}
+      && js516
+           (obj516
+              (P516.opt_field "a" (Some (Message.Int 1))
+                 (P516.opt_field "a" None [ ("a", Message.Int 0) ])))
+         = {|{"a":0,"a":1}|}
+      && (let t516 = tool516 "f" in
+          Printf.sprintf "async=%s native=%s freeform=%s desc=%s"
+            (match t516.async_ with
+             | None -> "-" | Some b516 -> string_of_bool b516)
+            (match t516.native with None -> "-" | Some _ -> "some")
+            (match t516.freeform with None -> "-" | Some _ -> "some")
+            t516.description)
+         = "async=- native=- freeform=- desc=d-f"
+      && (let t516 = tool516 ~async_516:false ~native516:(obj516 []) "g" in
+          Printf.sprintf "async=%s native=%s"
+            (match t516.async_ with
+             | None -> "-" | Some b516 -> string_of_bool b516)
+            (match t516.native with
+             | None -> "-" | Some v516 -> js516 v516))
+         = "async=false native={}");
+   check "D516 json string conversion degenerates"
+     (String.concat " | "
+        (List.map js516
+           [ Message.Float (-0.); Message.Float neg_infinity;
+             Message.Float 1e15; Message.Float 123456789.123;
+             Message.Float 0.00001; Message.String "a\nb\t\001";
+             obj516 [ ("k", Message.Int 1); ("k", Message.Int 2) ];
+             Message.Array []; obj516 [] ])
+      = {|-0.0 | -inf | 1000000000000000.0 | 1.23457e+08 | 1e-05 | "a\nb\t\u0001" | {"k":1,"k":2} | [] | {}|});
+   check "D516 json number conversion degenerates"
+     (String.concat " | "
+        (List.map (fun j516 -> js516 (P516.message_of_json j516))
+           [ Json.Number "0x10"; Json.Number "1_000"; Json.Number "+5";
+             Json.Number "1."; Json.Number ".5"; Json.Number "";
+             Json.Number " 7"; Json.Number "7 "; Json.Number "1e999";
+             Json.Number "-1e999";
+             Json.Object [ ("a", Json.Number "2.0") ] ])
+      = {|16 | 1000 | 5 | 1.0 | 0.5 | 0.0 | 7.0 | 0.0 | inf | -inf | {"a":2.0}|}
+      && String.concat " | "
+           (List.map
+              (fun j516 ->
+                match P516.json_of_message j516 with
+                | Json.Number n516 -> n516 | _ -> "?")
+              [ Message.Float (-0.); Message.Float neg_infinity;
+                Message.Float 1e15; Message.Int 0 ])
+         = "-0 | -inf | 1e+15 | 0");
+   check "D516 field helpers native header"
+     (String.concat " | "
+        [ (match
+             P516.string_field "a"
+               (obj516 [ ("a", str516 "x"); ("a", str516 "y") ])
+           with Some s516 -> s516 | None -> "-");
+          (match P516.string_field "a" (Message.Array []) with
+           | Some s516 -> s516 | None -> "-");
+          (match
+             P516.float_field "a" (obj516 [ ("a", Message.Bool true) ])
+           with Some f516 -> string_of_float f516 | None -> "-");
+          (match P516.int_field "a" (obj516 [ ("a", Message.Float nan) ]) with
+           | Some i516 -> string_of_int i516 | None -> "-");
+          (match
+             P516.int_field "a" (obj516 [ ("a", Message.Float infinity) ])
+           with Some i516 -> string_of_int i516 | None -> "-");
+          (match
+             P516.int_field "a" (obj516 [ ("a", Message.Float (-0.9)) ])
+           with Some i516 -> string_of_int i516 | None -> "-");
+          (match P516.field "a" Message.Null with
+           | Some v516 -> js516 v516 | None -> "-") ]
+      = "x | - | - | 0 | 0 | 0 | -"
+      && String.concat " | "
+           [ (match P516.native_header (Some []) with
+              | Some j516 -> Json.to_string j516 | None -> "-");
+             (match
+                P516.native_header
+                  (Some [ ("k", obj516 [ ("header", str516 "") ]) ])
+              with Some j516 -> Json.to_string j516 | None -> "-");
+             (match
+                P516.native_header
+                  (Some
+                     [ ("k", obj516 [ ("header", Message.Null) ]);
+                       ("k2", str516 "x") ])
+              with Some j516 -> Json.to_string j516 | None -> "-") ]
+         = {|- | "" | -|});
+   check "D516 custom tools resolution"
+     (String.concat ","
+        (List.map
+           (fun (n516, c516) -> n516 ^ ":" ^ c516.Ai_freeform.field)
+           (P516.custom_tools
+              [ ftool516 ~freeform516:(Ai_freeform.Text (Some "input")) "a";
+                ftool516
+                  ~freeform516:
+                    (Ai_freeform.Lark
+                       { grammar = "start: x"; field = Some "input" })
+                  "b";
+                ftool516 ~freeform516:(Ai_freeform.Text (Some "input"))
+                  ~native516:(obj516 []) "c";
+                tool516 "d" ]
+              [ "text"; "lark" ]))
+      = "a:input,b:input"
+      && String.concat ","
+           (List.map fst
+              (P516.custom_tools
+                 [ ftool516 ~freeform516:(Ai_freeform.Text (Some "input")) "a" ]
+                 [ "lark" ]))
+         = ""
+      && String.concat ","
+           (List.map
+              (fun (n516, c516) -> n516 ^ ":" ^ c516.Ai_freeform.field)
+              (P516.custom_tools
+                 [ ftool516 ~freeform516:(Ai_freeform.Text None) "a" ]
+                 [ "text" ]))
+         = "a:input"
+      && String.concat ","
+           (List.map fst
+              (P516.custom_tools
+                 [ ftool516
+                     ~freeform516:(Ai_freeform.Text (Some "missing")) "a" ]
+                 [ "text" ]))
+         = "");
+   check "D516 audio media shapes"
+     (String.concat " | "
+        (List.map try_js516
+           [ (fun () ->
+               P516.lower_media_part
+                 (url516 "https://x/a.mp3" "audio/mpeg") None);
+             (fun () ->
+               P516.lower_media_part
+                 (bytes516 "abc" "audio/mpeg; codecs=opus") None);
+             (fun () ->
+               P516.lower_media_part (b64516 "YWJj" "audio/x-mpeg") None);
+             (fun () ->
+               P516.lower_media_part
+                 (url516 "https://x/d.pdf" "application/pdf") (Some ""));
+             (fun () ->
+               P516.lower_media_part
+                 (bytes516 "abc" "application/pdf") (Some ""));
+             (fun () ->
+               P516.lower_media_part (ref516 "p" "i" "video/mp4") None);
+             (fun () ->
+               P516.lower_media_part (url516 "https://x/i" "IMAGE/PNG") None);
+             (fun () ->
+               P516.lower_media_part (bytes516 "abc" "image/png") None);
+             (fun () ->
+               P516.lower_media_part (bytes516 "abc" "audio/") None) ])
+      = {|Failure: OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first | {"type":"input_audio","input_audio":{"data":"YWJj","format":"mp3"}} | {"type":"input_audio","input_audio":{"data":"YWJj","format":"mp3"}} | Failure: OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first | {"type":"file","file":{"filename":"","file_data":"data:application/pdf;base64,YWJj"}} | Failure: OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first | {"type":"image_url","image_url":{"url":"https://x/i"}} | {"type":"image_url","image_url":{"url":"data:image/png;base64,YWJj"}} | {"type":"input_audio","input_audio":{"data":"YWJj","format":""}}|});
+   check "D516 lower content empties"
+     (String.concat " | "
+        (List.map
+           (fun m516 -> try_js516 (fun () -> P516.lower_message m516))
+           [ P516.User_content [ textp516 ""; textp516 "a"; textp516 "" ];
+             P516.Assistant_content [];
+             P516.Assistant_content
+               [ textp516 "a"; textp516 ""; textp516 "b" ];
+             P516.Tool_result_content
+               { id = "i";
+                 content = [ textp516 "a"; textp516 ""; textp516 "b" ] };
+             asst516 ~text516:"" ~reasoning516:"" ();
+             asst516
+               ~calls516:
+                 [ call516 "c1" "f" (str516 "scalar");
+                   call516 "c2" "f" Message.Null;
+                   call516 "c3" "f" (Message.Array [ Message.Int 1 ]) ]
+               ();
+             P516.System "";
+             P516.Tool_result { id = ""; content = "" } ])
+      = {|{"role":"user","content":"a"} | {"role":"assistant","content":""} | {"role":"assistant","content":"ab"} | {"role":"tool","tool_call_id":"i","content":"a\n\nb"} | {"role":"assistant","content":"","reasoning_content":""} | {"role":"assistant","content":null,"tool_calls":[{"id":"c1","type":"function","function":{"name":"f","arguments":"\"scalar\""}},{"id":"c2","type":"function","function":{"name":"f","arguments":"null"}},{"id":"c3","type":"function","function":{"name":"f","arguments":"[1]"}}]} | {"role":"system","content":""} | {"role":"tool","tool_call_id":"","content":""}|});
+   check "D516 lower cached hoist"
+     (let marker516 = Some (obj516 [ ("type", str516 "ephemeral") ]) in
+      String.concat " | "
+        [ js516
+            (P516.lower_user_content marker516
+               [ mediap516 (url516 "https://x/i" "image/png") ]);
+          try_js516
+            (fun () ->
+              P516.lower_message_cached marker516
+                (P516.Assistant_content [ textp516 "hi" ]));
+          try_js516
+            (fun () ->
+              P516.lower_message_cached marker516
+                (P516.Effort_update (Some "high")));
+          js516
+            (P516.lower_message_cached marker516
+               (P516.Tool_result { id = "i"; content = "c" }));
+          js516
+            (Message.Array
+               (P516.lower_messages_cached marker516
+                  (P516.Tool_result_content
+                     { id = "i";
+                       content =
+                         [ textp516 "t";
+                           mediap516 (url516 "https://x/i" "image/png") ] })));
+          js516
+            (Message.Array
+               (P516.lower_messages_cached None
+                  (P516.Tool_result_content
+                     { id = "i";
+                       content =
+                         [ mediap516 (url516 "https://x/i" "image/png") ] })));
+          js516 (P516.text_content "" marker516);
+          js516 (P516.text_content "x" None) ]
+      = {|[{"type":"image_url","image_url":{"url":"https://x/i"}}] | {"role":"assistant","content":"hi"} | Failure: OpenAI Chat does not support effort updates | {"role":"tool","tool_call_id":"i","content":[{"type":"text","text":"c","cache_control":{"type":"ephemeral"}}]} | [{"role":"tool","tool_call_id":"i","content":[{"type":"text","text":"t","cache_control":{"type":"ephemeral"}}]},{"role":"user","content":[{"type":"image_url","image_url":{"url":"https://x/i"}}]}] | [{"role":"tool","tool_call_id":"i","content":""},{"role":"user","content":[{"type":"image_url","image_url":{"url":"https://x/i"}}]}] | [{"type":"text","text":"","cache_control":{"type":"ephemeral"}}] | "x"|});
+   check "D516 detection matrices"
+     (String.concat " | "
+        [ String.concat ","
+            (List.map
+               (fun pr516 ->
+                 pr516 ^ ":"
+                 ^ P516.max_tokens_field (req516 ~provider516:pr516 []))
+               [ "zai-coding-plan"; "cohere"; "cloudflare-workers-ai";
+                 "cerebras"; "chutes"; ""; "OPENAI"; "deepseekx" ]);
+          String.concat ","
+            (List.map
+               (fun (pr516, u516) ->
+                 pr516 ^ "/" ^ u516 ^ ":"
+                 ^ string_of_bool
+                     (P516.supports_store
+                        (req516 ~provider516:pr516 ~base_url516:u516 [])))
+               [ ("azure", "");
+                 ("x", "https://a.cognitiveservices.azure.com/");
+                 ("x", "https://a.services.ai.azure.com/");
+                 ("x", "https://api.openai.com.evil.com/"); ("", "") ]);
+          String.concat ","
+            (List.map
+               (fun pr516 ->
+                 pr516 ^ ":"
+                 ^ string_of_bool
+                     (P516.supports_strict_mode (req516 ~provider516:pr516 [])))
+               [ "moonshotai-cn"; "alibaba"; "togetherai";
+                 "cloudflare-ai-gateway"; "zai"; "openai"; "" ]);
+          string_of_bool
+            (P516.has_tool_history
+               [ asst516 ~calls516:[ call516 "c" "f" (obj516 []) ] () ])
+          ^ ","
+          ^ string_of_bool
+              (P516.has_tool_history
+                 [ P516.Tool_result_content { id = "i"; content = [] } ])
+          ^ "," ^ string_of_bool (P516.has_tool_history []) ]
+      = {|zai-coding-plan:max_tokens,cohere:max_tokens,cloudflare-workers-ai:max_tokens,cerebras:max_tokens,chutes:max_tokens,:max_completion_tokens,OPENAI:max_completion_tokens,deepseekx:max_completion_tokens | azure/:true,x/https://a.cognitiveservices.azure.com/:true,x/https://a.services.ai.azure.com/:true,x/https://api.openai.com.evil.com/:true,/:false | moonshotai-cn:false,alibaba:false,togetherai:false,cloudflare-ai-gateway:false,zai:false,openai:true,:true | true,true,false|});
+   check "D516 explicit abstract cache markers"
+     (let expl516 r516 =
+        match P516.explicit_of_request r516 with
+        | Ai_core.Cache_policy.No_explicit -> "none"
+        | Ai_core.Cache_policy.Explicit_all -> "all"
+        | Ai_core.Cache_policy.Explicit_targets t516 ->
+            "targets:" ^ String.concat "+" t516.targets ^ "/"
+            ^ (match t516.max_breakpoints with
+               | None -> "-" | Some i516 -> string_of_int i516) in
+      String.concat " | "
+        [ expl516
+            { (req516 ~provider516:"digitalocean" []) with
+              P516.cache_explicit = Some Ai_core.Cache_policy.No_explicit };
+          expl516 (req516 ~provider516:"alibaba" ~model516:"qwen" []);
+          expl516 (req516 ~provider516:"alibaba" ~model516:"qwe" []);
+          expl516 (req516 ~provider516:"ALIBABA" ~model516:"QWENx" []);
+          expl516
+            (req516 ~provider516:"x"
+               ~base_url516:"https://openrouter.ai.evil.com/"
+               ~model516:"anthropic/claude" []);
+          expl516
+            (req516 ~provider516:"openrouter" ~model516:"~anthropic/claude" []);
+          expl516
+            (req516 ~provider516:"openrouter" ~model516:"google/gemini" []) ]
+      = "none | targets:system+messages/- | none | targets:system+messages/- | all | all | none"
+      && (let abs516 m516 =
+            let a516 = P516.abstract_message m516 in
+            a516.Ai_core.Cache_policy.role ^ ":"
+            ^ String.concat "+"
+                (List.map
+                   (fun (x516 : Ai_core.Cache_policy.part) -> x516.kind)
+                   a516.content) in
+          String.concat " | "
+            (List.map abs516
+               [ P516.System "s"; P516.System_update "s"; P516.User "u";
+                 P516.User_content
+                   [ textp516 "a";
+                     mediap516 (url516 "https://x" "image/png") ];
+                 asst516 ~text516:"t" ~reasoning516:"r"
+                   ~calls516:[ call516 "c" "f" (obj516 []) ] ();
+                 asst516 ();
+                 P516.Assistant_content [ textp516 "a" ];
+                 P516.Assistant_compaction
+                   { provider = "p"; id = None; encrypted = None;
+                     text = None };
+                 P516.Tool_result { id = "i"; content = "c" } ]))
+         = "system:text | user:text | user:text | user:text+media | assistant:reasoning+text+tool-call | assistant: | assistant:text | assistant:compaction | tool:tool-result"
+      && (let markers516 r516 =
+            let mm516, tm516 = P516.cache_markers r516 in
+            String.concat ","
+              (List.map
+                 (fun (i516, m516) ->
+                   string_of_int i516 ^ ":"
+                   ^ (match m516 with None -> "-" | Some v516 -> js516 v516))
+                 mm516)
+            ^ " tools="
+            ^ String.concat ","
+                (List.map
+                   (function None -> "-" | Some v516 -> js516 v516)
+                   tm516) in
+          String.concat " | "
+            [ markers516 (req516 [ P516.User "u" ]);
+              markers516
+                { (req516 ~provider516:"digitalocean"
+                     [ P516.System "s"; P516.User "u" ])
+                  with P516.cache = Some Ai_core.Cache_policy.Auto;
+                  tools = [ tool516 "f" ] };
+              markers516
+                { (req516 [ P516.User "u" ]) with
+                  P516.cache_marker_writer = Some true;
+                  cache_manual =
+                    { Ai_core.Cache_policy.empty_manual with
+                      message_hints =
+                        [ ((0, 0), { Ai_core.Cache_policy.ttl = None }) ] } };
+              markers516
+                { (req516 [ P516.System "s"; P516.User "u" ]) with
+                  P516.cache_marker_writer = Some true;
+                  cache_manual =
+                    { Ai_core.Cache_policy.empty_manual with
+                      system_hints =
+                        [ (0, { Ai_core.Cache_policy.ttl = Some "1h" }) ];
+                      message_hints =
+                        [ ((0, 0), { Ai_core.Cache_policy.ttl = None });
+                          ((1, 0), { Ai_core.Cache_policy.ttl = None }) ] } } ])
+         = {| tools= | 0:{"type":"ephemeral"},1:{"type":"ephemeral"} tools={"type":"ephemeral"} | 0:{"type":"ephemeral"} tools= | 0:{"type":"ephemeral","ttl":"1h"},1:{"type":"ephemeral"} tools=|});
+   check "D516 body options degenerates"
+     (try_js516
+        (fun () ->
+          P516.body
+            { (req516 [ P516.User "hi" ]) with
+              P516.max_tokens = Some 0; temperature = Some infinity;
+              top_p = Some neg_infinity; frequency_penalty = Some (-2.);
+              presence_penalty = Some 2.; seed = Some (-1);
+              stop = Some [ ""; "END"; "END" ]; reasoning_effort = Some "";
+              store = Some true; prompt_cache_key = Some "";
+              verbosity = Some ""; service_tier = Some ""; metadata = Some [];
+              safety_identifier = Some "" })
+      = {|{"model":"m516","messages":[{"role":"user","content":"hi"}],"stream":true,"stream_options":{"include_usage":true},"max_completion_tokens":0,"temperature":inf,"top_p":-inf,"frequency_penalty":-2.0,"presence_penalty":2.0,"seed":-1,"stop":["","END","END"],"reasoning_effort":"","store":true,"prompt_cache_key":"","verbosity":"","service_tier":"","metadata":{},"safety_identifier":""}|}
+      && String.concat " | "
+           (List.map
+              (fun r516 -> try_js516 (fun () -> P516.body r516))
+              [ { (req516 [ P516.User "hi" ]) with
+                  P516.cache =
+                    Some
+                      (Ai_core.Cache_policy.Object
+                         { tools = None; system = None; messages = None;
+                           ttl = Some "24h" }) };
+                { (req516 [ P516.User "hi" ]) with
+                  P516.cache =
+                    Some
+                      (Ai_core.Cache_policy.Object
+                         { tools = None; system = None; messages = None;
+                           ttl = Some "1h" }) };
+                { (req516 ~provider516:"digitalocean" [ P516.User "hi" ]) with
+                  P516.cache =
+                    Some
+                      (Ai_core.Cache_policy.Object
+                         { tools = None; system = None; messages = None;
+                           ttl = Some "24h" }) } ])
+         = {|{"model":"m516","messages":[{"role":"user","content":"hi"}],"stream":true,"stream_options":{"include_usage":true},"store":false,"prompt_cache_retention":"24h"} | {"model":"m516","messages":[{"role":"user","content":"hi"}],"stream":true,"stream_options":{"include_usage":true},"store":false,"prompt_cache_options":{"ttl":"1h"}} | {"model":"m516","messages":[{"role":"user","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral","ttl":"24h"}}]}],"stream":true,"stream_options":{"include_usage":true}}|});
+   check "D516 body tools choice custom"
+     (String.concat " | "
+        (List.map
+           (fun r516 -> try_js516 (fun () -> P516.body r516))
+           [ { (req516 [ P516.User "hi" ]) with
+               P516.tools = [ tool516 "f" ];
+               tool_choice = Some P516.None_choice;
+               parallel_tool_calls = Some false };
+             { (req516 [ P516.User "hi" ]) with
+               P516.tools = [ tool516 "f" ];
+               tool_choice = Some P516.Required };
+             { (req516 [ P516.User "hi" ]) with
+               P516.tools = [ tool516 "f"; tool516 "f" ];
+               tool_choice = Some (P516.Function "f") };
+             { (req516 [ P516.User "hi" ]) with
+               P516.tools =
+                 [ tool516 ~async_516:true
+                     ~native516:
+                       (obj516
+                          [ ( "openai",
+                              obj516 [ ("type", str516 "web_search") ] ) ])
+                     "f" ] };
+             { (req516
+                  [ asst516 ~calls516:[ call516 "c" "f" (obj516 []) ] () ])
+               with P516.tool_choice = Some P516.Auto };
+             { (req516 [ P516.User "hi" ]) with
+               P516.tools =
+                 [ ftool516 ~freeform516:(Ai_freeform.Text (Some "input")) "f" ];
+               freeform_formats = [ "text" ];
+               tool_choice = Some (P516.Function "f") };
+             { (req516 [ P516.User "hi" ]) with
+               P516.tools =
+                 [ ftool516
+                     ~freeform516:
+                       (Ai_freeform.Lark
+                          { grammar = "start: x"; field = Some "input" })
+                     "f" ];
+               freeform_formats = [ "lark" ] };
+             { (req516
+                  [ asst516
+                      ~calls516:
+                        [ call516 "c1" "f"
+                            (obj516 [ ("input", str516 "raw text") ]) ]
+                      () ])
+               with
+               P516.tools =
+                 [ ftool516 ~freeform516:(Ai_freeform.Text (Some "input")) "f" ];
+               freeform_formats = [ "text" ] } ])
+      = {|{"model":"m516","messages":[{"role":"user","content":"hi"}],"tools":[{"type":"function","function":{"name":"f","description":"d-f","parameters":{"type":"object"},"strict":false}}],"tool_choice":"none","stream":true,"stream_options":{"include_usage":true},"store":false,"parallel_tool_calls":false} | {"model":"m516","messages":[{"role":"user","content":"hi"}],"tools":[{"type":"function","function":{"name":"f","description":"d-f","parameters":{"type":"object"},"strict":false}}],"tool_choice":"required","stream":true,"stream_options":{"include_usage":true},"store":false} | {"model":"m516","messages":[{"role":"user","content":"hi"}],"tools":[{"type":"function","function":{"name":"f","description":"d-f","parameters":{"type":"object"},"strict":false}},{"type":"function","function":{"name":"f","description":"d-f","parameters":{"type":"object"},"strict":false}}],"tool_choice":{"type":"function","function":{"name":"f"}},"stream":true,"stream_options":{"include_usage":true},"store":false} | {"model":"m516","messages":[{"role":"user","content":"hi"}],"tools":[{"type":"function","function":{"name":"f","description":"d-f","parameters":{"type":"object"},"strict":false}}],"stream":true,"stream_options":{"include_usage":true},"store":false} | {"model":"m516","messages":[{"role":"assistant","content":null,"tool_calls":[{"id":"c","type":"function","function":{"name":"f","arguments":"{}"}}]}],"tools":[],"stream":true,"stream_options":{"include_usage":true},"store":false} | {"model":"m516","messages":[{"role":"user","content":"hi"}],"tools":[{"type":"custom","custom":{"name":"f","description":"d-f","format":{"type":"text"}}}],"tool_choice":{"type":"custom","custom":{"name":"f"}},"stream":true,"stream_options":{"include_usage":true},"store":false} | {"model":"m516","messages":[{"role":"user","content":"hi"}],"tools":[{"type":"custom","custom":{"name":"f","description":"d-f","format":{"type":"grammar","grammar":{"syntax":"lark","definition":"start: x"}}}}],"stream":true,"stream_options":{"include_usage":true},"store":false} | {"model":"m516","messages":[{"role":"assistant","content":null,"tool_calls":[{"id":"c1","type":"custom","custom":{"name":"f","input":"raw text"}}]}],"tools":[{"type":"custom","custom":{"name":"f","description":"d-f","format":{"type":"text"}}}],"stream":true,"stream_options":{"include_usage":true},"store":false}|});
+   check "D516 body merge groq"
+     (String.concat " | "
+        (List.map
+           (fun msgs516 ->
+             try_js516 (fun () -> P516.body (req516 msgs516)))
+           [ [ P516.User_content [ textp516 "u1" ];
+               P516.System_update "note" ];
+             [ P516.Tool_result { id = "i"; content = "c" };
+               P516.System_update "note" ];
+             [ P516.User "u1"; P516.System_update "n1";
+               P516.System_update "n2" ];
+             [ P516.System "sys"; P516.System_update "note"; P516.User "u" ];
+             [ P516.User_content
+                 [ mediap516 (url516 "https://x/i" "image/png") ];
+               P516.System_update "note" ] ])
+      = {|{"model":"m516","messages":[{"role":"user","content":"u1\n<system-update>\nnote\n</system-update>"}],"stream":true,"stream_options":{"include_usage":true},"store":false} | {"model":"m516","messages":[{"role":"tool","tool_call_id":"i","content":"c"},{"role":"user","content":"<system-update>\nnote\n</system-update>"}],"tools":[],"stream":true,"stream_options":{"include_usage":true},"store":false} | {"model":"m516","messages":[{"role":"user","content":"u1\n<system-update>\nn1\n</system-update>\n<system-update>\nn2\n</system-update>"}],"stream":true,"stream_options":{"include_usage":true},"store":false} | {"model":"m516","messages":[{"role":"system","content":"sys"},{"role":"user","content":"<system-update>\nnote\n</system-update>"},{"role":"user","content":"u"}],"stream":true,"stream_options":{"include_usage":true},"store":false} | {"model":"m516","messages":[{"role":"user","content":[{"type":"image_url","image_url":{"url":"https://x/i"}},{"type":"text","text":"<system-update>\nnote\n</system-update>"}]}],"stream":true,"stream_options":{"include_usage":true},"store":false}|}
+      && String.concat " | "
+           (List.map
+              (fun r516 -> try_js516 (fun () -> P516.body r516))
+              [ { (req516 ~provider516:"groq" ~model516:"llama"
+                     [ P516.User "hi" ])
+                  with P516.groq = true; reasoning_format = Some "";
+                  include_reasoning = Some true; user = Some "" };
+                { (req516 ~provider516:"groq" ~model516:"GPT-OSS-x"
+                     [ P516.User "hi" ])
+                  with P516.groq = true };
+                { (req516 [ P516.User "hi" ]) with
+                  P516.reasoning_format = Some "parsed";
+                  include_reasoning = Some true; user = Some "u1" };
+                { (req516 ~provider516:"groq"
+                     [ asst516 ~text516:"t" ~reasoning516:"r" () ])
+                  with P516.groq = true } ])
+         = {|{"model":"llama","messages":[{"role":"user","content":"hi"}],"stream":true,"stream_options":{"include_usage":true},"reasoning_format":"","include_reasoning":true,"user":""} | {"model":"GPT-OSS-x","messages":[{"role":"user","content":"hi"}],"stream":true,"stream_options":{"include_usage":true}} | {"model":"m516","messages":[{"role":"user","content":"hi"}],"stream":true,"stream_options":{"include_usage":true},"store":false} | {"model":"m516","messages":[{"role":"assistant","content":"t","reasoning":"r"}],"stream":true,"stream_options":{"include_usage":true},"reasoning_format":"parsed"}|});
+   check "D516 usage fallback cost"
+     (let uobj516 fields516 = Some (obj516 fields516) in
+      String.concat " | "
+        (List.map
+           (fun j516 -> usage516 (P516.map_usage j516))
+           [ uobj516
+               [ ("prompt_tokens", Message.Int 100);
+                 ("prompt_cache_hit_tokens", Message.Int 10) ];
+             uobj516
+               [ ("prompt_tokens", Message.Int 100);
+                 ("cached_tokens", Message.Int 20) ];
+             uobj516
+               [ ("prompt_tokens", Message.Int 100);
+                 ("cache_read_input_tokens", Message.Int 30) ];
+             uobj516
+               [ ("prompt_tokens", Message.Int 100);
+                 ( "prompt_tokens_details",
+                   obj516 [ ("cached_tokens", str516 "x") ] );
+                 ("prompt_cache_hit_tokens", Message.Int 10) ];
+             uobj516
+               [ ("prompt_tokens", Message.Int 100);
+                 ("cache_created_input_tokens", Message.Int 5) ];
+             uobj516
+               [ ("prompt_tokens", Message.Int 100);
+                 ("prompt_tokens_details", str516 "junk");
+                 ("cache_created_input_tokens", Message.Int 5) ];
+             uobj516
+               [ ("completion_tokens", Message.Int 20);
+                 ("reasoning_tokens", Message.Int 3) ];
+             uobj516
+               [ ("prompt_tokens", Message.Int 100);
+                 ("completion_tokens", Message.Int 20);
+                 ("total_tokens", Message.Int 0) ] ])
+      = "in=100. out=- noncached=90. cached=10. write=- reasoning=- total=100. cost=- src=- | in=100. out=- noncached=80. cached=20. write=- reasoning=- total=100. cost=- src=- | in=100. out=- noncached=70. cached=30. write=- reasoning=- total=100. cost=- src=- | in=100. out=- noncached=90. cached=10. write=- reasoning=- total=100. cost=- src=- | in=100. out=- noncached=95. cached=- write=5. reasoning=- total=100. cost=- src=- | in=100. out=- noncached=95. cached=- write=5. reasoning=- total=100. cost=- src=- | in=- out=20. noncached=- cached=- write=- reasoning=3. total=20. cost=- src=- | in=100. out=20. noncached=100. cached=- write=- reasoning=- total=0. cost=- src=-"
+      && String.concat " | "
+           (List.map
+              (fun j516 -> usage516 (P516.map_usage j516))
+              [ uobj516
+                  [ ("prompt_tokens", Message.Int 10);
+                    ("cost", Message.Float 0.5) ];
+                uobj516
+                  [ ("prompt_tokens", Message.Int 10);
+                    ( "copilot_usage",
+                      obj516
+                        [ ("total_nano_aiu", Message.Int 2000000000) ] ) ];
+                uobj516
+                  [ ("prompt_tokens", Message.Float 10.5);
+                    ("completion_tokens", Message.Float 2.5);
+                    ( "prompt_tokens_details",
+                      obj516
+                        [ ("cached_tokens", Message.Int 4);
+                          ("cache_write_tokens", Message.Int 3) ] ) ];
+                Some (Message.Array []); Some (str516 "junk") ])
+         = "in=10. out=- noncached=10. cached=- write=- reasoning=- total=10. cost=0.5 src=provider | in=10. out=- noncached=10. cached=- write=- reasoning=- total=10. cost=0.02 src=provider | in=10.5 out=2.5 noncached=3.5 cached=4. write=3. reasoning=- total=13. cost=- src=- | in=- out=- noncached=- cached=- write=- reasoning=- total=- cost=- src=- | in=- out=- noncached=- cached=- write=- reasoning=- total=- cost=- src=-");
+   check "D516 classify with_http framing"
+     (String.concat " | "
+        (List.map err516
+           [ P516.classify ~message:"boom" ~status:500 ~code:"caller"
+               ~raw_body:{|{"error":{"code":"inner"}}|} ();
+             P516.classify ~message:"slow" ~status:429 ~retry_after_ms:1500
+               ();
+             P516.classify ~message:"x" ~headers:[ ("X-A", "1") ] ();
+             P516.classify ~message:"x" ~status:500 ();
+             P516.classify ~message:"x" ~cause:"decode" ();
+             P516.with_http (P516.classify ~message:"x" ()) ~url:"http://u"
+               ~status:503 ~headers:[ ("Retry-After", "5") ];
+             P516.framing_error "bad" ])
+      = {|problem=internal message=boom status=500 code=inner retry=- body={"error":{"code":"inner"}} cause=- http=- | problem=rate-limit message=slow status=429 code=- retry=1500 body=- cause=- http=- | problem=unknown message=x status=- code=- retry=- body=- cause=- http=- | problem=internal message=x status=500 code=- retry=- body=- cause=- http=- | problem=unknown message=x status=- code=- retry=- body=- cause=decode http=- | problem=unknown message=x status=503 code=- retry=- body=- cause=- http=http://u/503/retry-after=5 | problem=invalid-output message=bad status=- code=- retry=- body=- cause=- http=-|});
+   check "D516 parser lifecycle finish tools sse"
+     (String.concat " ;; "
+        (List.map seq516
+           [ [ "[DONE]"; "[DONE]" ];
+             [ {|{"choices":[{"delta":{"content":"hi"},"finish_reason":"stop"}]}|};
+               {|{"error":{"message":"late","code":500}}|}; "[DONE]" ];
+             [ {|{"choices":[{"delta":{"content":"a"}},{"delta":{"content":"b"},"finish_reason":"stop"}]}|};
+               "[DONE]" ];
+             [ {|{"choices":[{"finish_reason":"stop"}]}|}; "[DONE]" ];
+             [ {|{"choices":[{"delta":"junk","finish_reason":"stop"}]}|};
+               "[DONE]" ];
+             [ {|{"choices":[{"delta":{},"finish_reason":42}]}|}; "[DONE]" ];
+             [ {|{"choices":[{"delta":{},"finish_reason":"stop","native_finish_reason":42}]}|};
+               "[DONE]" ];
+             [ {|{"error":null,"choices":[{"delta":{"content":"hi"},"finish_reason":"stop"}]}|};
+               "[DONE]" ];
+             [ {|{"error":{"message":"m","code":true}}|} ];
+             [ {|{"choices":[{"delta":{"refusal":""},"finish_reason":"stop"}]}|};
+               "[DONE]" ] ])
+      = {|Error problem=incomplete-stream message=OpenAI Chat stream ended without finish_reason status=- code=- retry=- body=- cause=- http=- ;; Error problem=incomplete-stream message=OpenAI Chat stream ended without finish_reason status=- code=- retry=- body=- cause=- http=- ;; Ok[2] Text_start text-0 | Text_delta text-0 hi ;; Error problem=internal message=late status=500 code=- retry=- body={"error":{"message":"late","code":500}} cause=- http=- ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Error problem=incomplete-stream message=OpenAI Chat stream ended without finish_reason status=- code=- retry=- body=- cause=- http=- ;; Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; Ok[0]  ;; Error problem=incomplete-stream message=OpenAI Chat stream ended without finish_reason status=- code=- retry=- body=- cause=- http=- ;; Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; Ok[2] Text_start text-0 | Text_delta text-0 hi ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown message=m status=- code=- retry=- body={"error":{"message":"m","code":true}} cause=- http=- ;; Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None|}
+      && String.concat " ;; "
+           (List.map seq516
+              [ [ {|{"choices":[{"delta":{"refusal":"no"},"finish_reason":"length"}]}|};
+                  "[DONE]" ];
+                [ {|{"choices":[{"delta":{"content":"hi","refusal":"no"},"finish_reason":"stop"}]}|};
+                  "[DONE]" ];
+                [ {|{"choices":[{"delta":{"reasoning_content":"think"}}]}|};
+                  {|{"choices":[{"delta":{"content":"hi"},"finish_reason":"stop"}]}|};
+                  "[DONE]" ];
+                [ {|{"usage":{"prompt_tokens":10,"completion_tokens":2},"choices":[]}|};
+                  {|{"usage":{"prompt_tokens":1,"completion_tokens":1},"choices":[{"delta":{},"finish_reason":"stop"}]}|};
+                  "[DONE]" ];
+                [ {|{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"f","arguments":"{}"}}]},"finish_reason":"content_filter"}]}|};
+                  "[DONE]" ] ])
+         = {|Ok[2] Text_start text-0 | Text_delta text-0 no ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; Ok[3] Text_start text-0 | Text_delta text-0 hi | Text_delta text-0 no ;; Ok[2] Text_end text-0 | Finish content-filter raw=refusal usage=None ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 think ;; Ok[2] Text_start text-0 | Text_delta text-0 hi ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; Ok[0]  ;; Ok[0]  ;; Ok[1] Finish stop raw=stop usage=in=1. out=1. noncached=1. cached=- write=- reasoning=- total=2. cost=- src=- ;; Ok[2] Tool_input_start c1 f | Tool_input_delta c1 f {} ;; Ok[1] Finish content-filter raw=content_filter usage=None|}
+      && String.concat " ;; "
+           (List.map seq516
+              [ [ {|{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"f","arguments":"{\"a\":1.50,\"b\":1e3,\"c\":null}"}}]},"finish_reason":"tool_calls"}]}|};
+                  "[DONE]" ];
+                [ {|{"choices":[{"delta":{"tool_calls":[{"index":1,"id":"c2","function":{"name":"g","arguments":"{}"}},{"index":0,"id":"c1","function":{"name":"f","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}|};
+                  "[DONE]" ];
+                [ {|{"choices":[{"delta":{"tool_calls":[{"id":"c1","function":{"name":"f","arguments":"{}"}},{"id":"c2","function":{"name":"g","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}|};
+                  "[DONE]" ];
+                [ {|{"choices":[{"delta":{"tool_calls":"junk"},"finish_reason":"stop"}]}|};
+                  "[DONE]" ];
+                [ {|{"choices":[{"delta":{"tool_calls":[42]},"finish_reason":"stop"}]}|};
+                  "[DONE]" ] ])
+         = {|Ok[2] Tool_input_start c1 f | Tool_input_delta c1 f {"a":1.50,"b":1e3,"c":null} ;; Ok[3] Tool_input_end c1 f | Tool_call c1 f {"a":1.5,"b":1000.0,"c":null} native=- | Finish tool-calls raw=tool_calls usage=None ;; Ok[4] Tool_input_start c2 g | Tool_input_delta c2 g {} | Tool_input_start c1 f | Tool_input_delta c1 f {} ;; Ok[5] Tool_input_end c1 f | Tool_call c1 f {} native=- | Tool_input_end c2 g | Tool_call c2 g {} native=- | Finish tool-calls raw=tool_calls usage=None ;; Ok[4] Tool_input_start c1 f | Tool_input_delta c1 f {} | Tool_input_start c2 g | Tool_input_delta c2 g {} ;; Ok[5] Tool_input_end c1 f | Tool_call c1 f {} native=- | Tool_input_end c2 g | Tool_call c2 g {} native=- | Finish tool-calls raw=tool_calls usage=None ;; Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; Ok[0]  ;; Error problem=invalid-output message=OpenAI Chat tool call delta is missing id or name status=- code=- retry=- body=- cause=- http=-|}
+      && (let customs516 =
+            P516.custom_tools
+              [ ftool516 ~freeform516:(Ai_freeform.Text (Some "input")) "f" ]
+              [ "text" ] in
+          seq516 ~custom516:customs516
+            [ {|{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","custom":{"name":"f","input":"raw "}}]},"finish_reason":null}]}|};
+              {|{"choices":[{"delta":{"tool_calls":[{"index":0,"custom":{"input":"text"}}]},"finish_reason":"tool_calls"}]}|};
+              "[DONE]" ])
+         = {|Ok[2] Tool_input_start c1 f | Tool_input_delta c1 f {"input":"raw  ;; Ok[1] Tool_input_delta c1 f text ;; Ok[4] Tool_input_delta c1 f "} | Tool_input_end c1 f | Tool_call c1 f {"input":"raw text"} native=- | Finish tool-calls raw=tool_calls usage=None|}
+      && String.concat " ;; "
+           (List.map sse516
+              [ "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\r\n\r\ndata: [DONE]\r\n\r\n";
+                ": comment\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+                "data:{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata:[DONE]\n\n";
+                "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"late\"}}]}\n\n";
+                "event: message\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n" ])
+         = "Ok[4] Text_start text-0 | Text_delta text-0 hi | Text_end text-0 | Finish stop raw=stop usage=None ;; Ok[1] Finish stop raw=stop usage=None ;; Ok[1] Finish stop raw=stop usage=None ;; Ok[1] Finish stop raw=stop usage=None ;; Ok[1] Finish stop raw=stop usage=None"
+      && String.concat " ;; "
+           [ sse516 ~raw516:true "data: {oops}\n\n";
+             seq516 ~raw516:true
+               [ {|{"error":{"message":"m","code":"x"}}|} ];
+             seq516 ~require516:false [ "[DONE]" ] ]
+         = {|Error problem=unknown message=Invalid openai-chat stream event status=- code=- retry=- body=- cause=- http=- ;; Error problem=unknown message=m status=- code=x retry=- body={"error":{"message":"m","code":"x"}} cause=- http=- ;; Ok[1] Finish stop raw=- usage=None|}));
   print_endline "test_serve_slice_a ok"
