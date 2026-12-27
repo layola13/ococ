@@ -271350,5 +271350,794 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap646\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m646\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f646\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D647 Provider_gemini forty-fifth deep
+     boundary remainder (self-select): rotation
+     D644 gemini forty-fourth/D645 ai_core
+     forty-fifth/D646 openai forty-fifth; D646
+     delivered sent101937 awaiting booking.
+     explore measured Provider_gemini 1117 lines
+     with forty-four prior faces still has a
+     full remainder (180/256 values differ from
+     D644 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     forty-fifth is taken. Pins flipped
+     spellings/shapes (647/1294 numerics, gen647
+     flips 215/215 gen574 pairs forward a->b,
+     opposite D644 direction, same as D641):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D644 spellings.
+     codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M647 = struct
+   module G647 = Provider_gemini let js647 = Provider_openai.json_to_string let obj647 f647 = Message.Object f647
+   let str647 s647 = Message.String s647 let b647 = string_of_bool
+   let asset647 source647 media_type647 : Ai_core.Media.asset = { source = source647; media_type = media_type647 }
+   let url647 url media_type647 = asset647 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type647 let ref647 provider id media_type647 =
+   asset647 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type647 let b64_647 data media_type647 =
+   asset647 (Ai_core.Media.Base64 { data; media_type = media_type647 }) media_type647
+   let bytes647 data media_type647 = asset647 (Ai_core.Media.Bytes { data; media_type = media_type647 })
+   media_type647 let try647 f647 = try js647 (f647 ()) with Failure m647 -> "Failure: " ^ m647
+   let req647 ?(model647 = "gemini-3-pro") msgs647 =
+   G647.default_request ~provider:"google" ~model:model647 msgs647 let contents647 ?model647 msgs647 =
+   js647 (Message.Array (G647.lower_contents (req647 ?model647 msgs647))) let call647 id647 name647 ?signature647
+   ?(input647 = obj647 [ ("a", Message.Int 1) ]) () : G647.tool_call =
+   { id = id647; name = name647; input = input647; signature = signature647 }
+   let asst647 ?(text647 = "") ?text_signature647 ?reasoning647 ?reasoning_signature647 ?(tool_calls647 = []) () =
+   G647.Assistant { text = text647; text_signature = text_signature647;
+   reasoning = reasoning647; reasoning_signature = reasoning_signature647; tool_calls = tool_calls647 }
+   let mcp647 asset647 = Ai_core.Content_part.Media { asset = asset647; filename = None; native = None }
+   let tcp647 t647 = Ai_core.Content_part.Text t647 let tool647 name647 : G647.tool =
+   Provider_openai.make_tool ~name:name647 ~description:("d-" ^ name647)
+   ~input_schema:(obj647 [ ("type", str647 "object") ]) () let err647 (e647 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e647.problem e647.message
+   (match e647.status with None -> "-" | Some i647 -> string_of_int i647) (Option.value e647.code ~default:"-")
+   (Option.value e647.body ~default:"-") (Option.value e647.cause ~default:"-") let native647 = function
+   | None -> "None" | Some l647 -> String.concat "," (List.map (fun (k647, v647) -> k647 ^ "=" ^ js647 v647) l647)
+   let usage647 = function | None -> "None" | Some u647 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u647.Turn.inputTokens with
+   | None -> "-" | Some f647 -> string_of_float f647) (match u647.outputTokens with
+   | None -> "-" | Some f647 -> string_of_float f647) (match u647.nonCachedInputTokens with
+   | None -> "-" | Some f647 -> string_of_float f647) (match u647.cacheReadInputTokens with
+   | None -> "-" | Some f647 -> string_of_float f647) (match u647.reasoningTokens with
+   | None -> "-" | Some f647 -> string_of_float f647) (match u647.totalTokens with
+   | None -> "-" | Some f647 -> string_of_float f647) (match u647.cost_usd with
+   | None -> "-" | Some f647 -> string_of_float f647) (Option.value u647.cost_source ~default:"-")
+   let norm_id647 id647 = if String.length id647 > 5 && String.sub id647 0 5 = "tool_" then "tool_GEN" else id647
+   let ev647 = function | Turn.Text_start t647 -> "Text_start " ^ t647.id | Turn.Text_delta t647 ->
+   "Text_delta " ^ t647.id ^ " " ^ t647.text ^ " native=" ^ native647 t647.native
+   | Turn.Text_end t647 -> "Text_end " ^ t647.id ^ " native=" ^ native647 t647.native
+   | Turn.Reasoning_start t647 -> "Reasoning_start " ^ t647.id | Turn.Reasoning_delta t647 ->
+   "Reasoning_delta " ^ t647.id ^ " " ^ t647.text ^ " native=" ^ native647 t647.native | Turn.Reasoning_end t647 ->
+   "Reasoning_end " ^ t647.id ^ " native=" ^ native647 t647.native | Turn.Tool_call t647 ->
+   "Tool_call " ^ norm_id647 t647.id ^ " " ^ t647.name ^ " " ^ js647 t647.input
+   ^ " native=" ^ native647 t647.native | Turn.Finish t647 ->
+   "Finish " ^ Turn.finish_reason_to_string t647.finish.reason
+   ^ " raw=" ^ Option.value t647.finish.raw ~default:"-" ^ " usage=" ^ usage647 t647.usage
+   ^ " native=" ^ native647 t647.native | Turn.Raw r647 -> "Raw " ^ js647 r647 | _ -> "Other" let evs647 = function
+   | Error e647 -> "Error " ^ err647 e647 | Ok es647 -> Printf.sprintf "Ok[%d] %s" (List.length es647)
+   (String.concat " | " (List.map ev647 es647))
+   let step1_647 payload647 = evs647 (G647.step (G647.create_parser ()) payload647) let seq647 payloads647 =
+   let parser647 = G647.create_parser () in
+   let steps647 = List.map (fun p647 -> evs647 (G647.step parser647 p647)) payloads647 in
+   String.concat " ;; " steps647 ^ " ;; finish: " ^ evs647 (Ok (G647.finish_events parser647))
+   let seqnr647 items647 = let parser647 = G647.create_parser () in let steps647 = List.map (fun item647 ->
+   match item647 with | `S s647 -> evs647 (G647.step parser647 s647)
+   | `N -> "next:" ^ evs647 (Ok (G647.next_request parser647))) items647 in String.concat " ;; " steps647
+   ^ " ;; finish: " ^ evs647 (Ok (G647.finish_events parser647)) let cand647 parts647 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts647 let gen647 r647 =
+   js647 (Option.value (G647.generation_config r647) ~default:Message.Null)
+   let body647 r647 = js647 (G647.body r647) let contains647 needle647 hay647 =
+   let n647 = String.length needle647 and h647 = String.length hay647 in let rec go647 i647 = i647 + n647 <= h647
+   && (String.sub hay647 i647 n647 = needle647 || go647 (i647 + 1)) in go647 0 let collected647 = ref []
+   let p647 _label647 value647 = let buf647 = Buffer.create (String.length value647) in String.iter (function
+   | '\n' -> Buffer.add_string buf647 "\\n" | '\t' -> Buffer.add_string buf647 "\\t"
+   | '\r' -> Buffer.add_string buf647 "\\r" | c647 -> Buffer.add_char buf647 c647) value647;
+   collected647 := Buffer.contents buf647 :: !collected647
+   let () =
+   (* A path consts (8) *)
+   p647 "path slash" (G647.path "m647;x"); p647 "path paren" (G647.path "m647(y)");
+   p647 "path star" (G647.path "m647&x"); p647 "path dquote" (G647.path "m647%q");
+   p647 "path models nested" (G647.path "models//m647");
+   p647 "consts base sentinel min" (G647.skip_thought_signature_validator ^ "|" ^ string_of_int (G647.min_thinking_budget + 1294)
+   ^ "|" ^ G647.default_base_url);
+   p647 "native keys order" (String.concat ";" (List.rev G647.native_keys));
+   p647 "lower starts edges" (G647.lower "GeMiNi647" ^ " " ^ b647 (G647.starts_with "gemini-647" "gemini")
+   ^ " " ^ b647 (G647.starts_with "" "") ^ " " ^ b647 (G647.starts_with "g647" "g647x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p647 ("routes " ^ m) (b647 (G647.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.647"; "gemini-2.5-pro-647x"; "gemini-2.5-flash_647"; "gemini-2.5;647";
+   "gemini-2.5,647"; "gemini-2.5(647)"; "gemini-2.5[647]"; "gemini-2.5<647>";
+   "gemini-2.5.6471"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash647"; "gemini-live647-2.5"; "Gemini-2.5-Pro647"; "gemini-2.5\t647" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p647 ("omits " ^ m) (b647 (G647.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-647x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-647-pro"; "gemma-6"; "gemini-1294"; "gemini-647 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro647"; "gemini-live-3-pro-647" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p647 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G647.fit_thinking_budget b m)))
+   [ (1294, Some 647); (647, Some 1294); (647, Some 576); (647, Some 566);
+   (32768, None); (32767, None); (-647, Some 647); (5, Some 647);
+   (647, Some (-1294)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p647 "escape quotes" (G647.escape_system_update_text "\"647\"&<>");
+   p647 "escape double amp" (G647.escape_system_update_text "&quot;647&quot;");
+   p647 "wrap space only" (String.escaped (G647.wrap_system_update " \t "));
+   p647 "wrap crlf" (String.escaped (G647.wrap_system_update "\ra647\nb647"));
+   p647 "text part sig empty" (js647 (G647.text_part ~signature:" " "v647 "));
+   p647 "text part empty sig" (js647 (G647.text_part ~signature:"s647" ""));
+   p647 "lower tool schema string" (js647 (G647.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str647 "647" ]) ())));
+   p647 "lower tool schema null" (js647 (G647.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p647 "lower tool schema float" (js647 (G647.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str647 "647") ())));
+   p647 "tool config required" (js647 (G647.lower_tool_config (G647.Function "f647 ")));
+   p647 "tool config none" (js647 (G647.lower_tool_config G647.Auto));
+   p647 "tool config function spaces" (js647 (G647.lower_tool_config (G647.Function " f647")));
+   p647 "escape unicode lt" (G647.escape_system_update_text "\240\159\152\128&647");
+   p647 "wrap nested tags" (G647.wrap_system_update "<<647>>");
+   p647 "lower tool desc empty" (js647 (G647.lower_tool
+   (Provider_openai.make_tool ~name:"f647" ~description:"" ~input_schema:(obj647 [ ("type", str647 "string647") ]) ())));
+   p647 "lower content part text" (js647 (G647.lower_content_part (tcp647 " ")));
+   (* F media part (16) *)
+   p647 "media video Gs mixed" (try647 (fun () -> G647.media_part (url647 "gs://b647/v647.avi" "video/x-msvideo")));
+   p647 "media image https url" (try647 (fun () -> G647.media_part (url647 "https://h647/i647.gif?x=647" "image/gif")));
+   p647 "media pdf http url" (try647 (fun () -> G647.media_part (url647 "http://h647/a647.wav" "audio/wav")));
+   p647 "media data uri video" (try647 (fun () -> G647.media_part (url647 "data:audio/mpeg;base64,AA647" "audio/mpeg")));
+   p647 "media ref google video" (try647 (fun () -> G647.media_part (ref647 "google" "files/647" "image/png")));
+   p647 "media bytes wav" (try647 (fun () -> G647.media_part (bytes647 "\137PNG647" "image/png")));
+   p647 "media b64 pdf" (try647 (fun () -> G647.media_part (b64_647 "AA647" "application/json")));
+   p647 "media url audio mp3" (try647 (fun () -> G647.media_part (url647 "gs://b647/a647.mp3" "audio/mpeg")));
+   p647 "media type svg" (try647 (fun () -> G647.media_part (b64_647 "AA647" "image/bmp")));
+   p647 "media type empty" (try647 (fun () -> G647.media_part (b64_647 "====" "image/png")));
+   p647 "media type slash only" (try647 (fun () -> G647.media_part (b64_647 "AA647" "/png")));
+   p647 "media bytes empty video" (try647 (fun () -> G647.media_part (bytes647 "" "audio/ogg")));
+   p647 "media ref other provider" (try647 (fun () -> G647.media_part (ref647 "anthropic" "file-647" "application/pdf")));
+   p647 "media gs pdf url" (try647 (fun () -> G647.media_part (url647 "gs://b647/d647.csv" "text/csv")));
+   p647 "media b64 webp" (try647 (fun () -> G647.media_part (b64_647 "AA647" "image/x-icon")));
+   p647 "media video gs query" (try647 (fun () -> G647.media_part (url647 "gs://b647/v647.mp4?x=647#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p647 "contents system only" (contents647 [ G647.System "s647"; G647.System "t647"; G647.System "u647" ]);
+   p647 "contents user assistant" (contents647 [ G647.User "u647"; G647.User "v647" ]);
+   p647 "contents reasoning sig" (contents647 [ asst647 ~reasoning647:"r647" () ]);
+   p647 "contents text sig reasoning sig" (contents647 [ asst647 ~text647:"t647" ~reasoning647:"r647" () ]);
+   p647 "contents user content media only" (contents647
+   [ G647.User_content [ mcp647 (b64_647 "AA647" "image/png"); tcp647 "x647" ] ]);
+   p647 "contents assistant content text only" ((try contents647 [ G647.Assistant_content [ mcp647 (b64_647 "AA647" "image/png") ] ] with Failure m647 -> "Failure: " ^ m647));
+   p647 "contents result then assistant" (contents647
+   [ G647.Tool_result { id = "c647"; name = "f"; content = "r647" }; asst647 ~text647:"a647" () ]);
+   p647 "contents system user system user" (contents647
+   [ G647.System "s647"; asst647 ~text647:"a647" (); G647.System "t647" ]);
+   p647 "contents reasoning sig only empty" (contents647 [ asst647 ~text_signature647:"ts647" ~reasoning_signature647:"rs647" () ]);
+   p647 "contents empty assistant" (contents647 [ G647.User "" ]);
+   p647 "contents user spaces" (contents647 [ G647.System "" ]);
+   p647 "contents system tab merge" (contents647 [ G647.User "\r647\t" ]);
+   p647 "contents two results diff" (contents647
+   [ G647.Tool_result { id = "c1"; name = "f"; content = "r647" };
+   G647.Tool_result { id = "c2"; name = "f"; content = "s647" } ]);
+   p647 "contents user content empty" (contents647 [ G647.User_content [] ]);
+   p647 "contents assistant content empty" (contents647 [ G647.Assistant_content [] ]);
+   p647 "contents live3 call keep" (contents647 ~model647:"gemini-4-pro"
+   [ asst647 ~tool_calls647:[ call647 "id647" "f" () ] () ]);
+   p647 "contents gemini2 call omit" (contents647 ~model647:"gemini-2-flash"
+   [ asst647 ~tool_calls647:[ call647 "id647" "f" () ] () ]);
+   p647 "contents user emoji" (contents647 [ G647.System "\240\159\152\128647 & \"q\"" ]);
+   p647 "contents system tags" (contents647 [ G647.User " 647 " ]);
+   p647 "contents assistant text spaces" (contents647 [ asst647 ~reasoning647:"\n647\t" () ]);
+   (* H calls results tool content (24) *)
+   p647 "calls four unsigned" (contents647 [ asst647 ~tool_calls647:
+   [ call647 "c1" "a" ~signature647:"s1" (); call647 "c2" "b" ~signature647:"s2" () ] () ]);
+   p647 "calls signed first only" (contents647 [ asst647 ~tool_calls647:
+   [ call647 "c1" "a" (); call647 "c2" "b" (); call647 "c3" "c" ~signature647:"s647" () ] () ]);
+   p647 "calls signed last only" (contents647 [ asst647 ~tool_calls647:
+   [ call647 "c1" "a" ~signature647:" " (); call647 "c2" "b" ~signature647:"\t" () ] () ]);
+   p647 "call input string" (contents647 [ asst647 ~tool_calls647:[ call647 "c647" "f" ~input647:(str647 "647") () ] () ]);
+   p647 "call input int" (contents647 [ asst647 ~tool_calls647:[ call647 "c647" "f" ~input647:(Message.Int 647) () ] () ]);
+   p647 "call input bool" (contents647 [ asst647 ~tool_calls647:[ call647 "c647" "f" ~input647:(Message.Bool true) () ] () ]);
+   p647 "call input nested array" (contents647 [ asst647 ~tool_calls647:[ call647 "c647" "f"
+   ~input647:(Message.Array [ Message.Int 647; str647 "x647" ]) () ] () ]);
+   p647 "result spaces content" (contents647 [ G647.Tool_result { id = "c647"; name = "f"; content = " " } ]);
+   p647 "result json like" (contents647 [ G647.Tool_result { id = "c647"; name = "f"; content = "{\"x\":647}" } ]);
+   p647 "results same id diff name" (contents647
+   [ G647.Tool_result { id = "c647"; name = "f"; content = "r647" };
+   G647.Tool_result { id = "c647"; name = "g"; content = "r647" } ]);
+   p647 "tool content media only modern" (contents647 [ G647.Tool_result_content { id = "c647"; name = "f";
+   content = [ mcp647 (b64_647 "AA647" "image/png") ] } ]);
+   p647 "tool content legacy text only" (contents647 ~model647:"gemini-2.5-pro"
+   [ G647.Tool_result_content { id = "c647"; name = "f"; content = [ tcp647 "a647"; mcp647 (b64_647 "AA647" "image/png") ] } ]);
+   p647 "pending flush by user" ((try contents647 [ G647.Tool_result_content { id = "c647"; name = "f";
+   content = [ mcp647 (url647 "gs://b647/v647.mp4" "video/mp4") ] }; asst647 ~text647:"next647" () ] with Failure m647 -> "Failure: " ^ m647));
+   p647 "pending flush by result" (contents647 [ G647.Tool_result_content { id = "c647"; name = "f";
+   content = [ mcp647 (b64_647 "AA647" "image/png") ] };
+   G647.User "u647" ]);
+   p647 "result omit gemini2" (contents647 ~model647:"gemini-2.5-flash"
+   [ G647.Tool_result { id = "c647"; name = "f"; content = "r647" } ]);
+   p647 "result keep gemini3" (contents647 ~model647:"gemini-4-pro"
+   [ G647.Tool_result { id = "c647"; name = "f"; content = "r647" } ]);
+   p647 "call name unicode" (contents647 [ asst647 ~tool_calls647:[ call647 "c647" "f647/g" () ] () ]);
+   p647 "call id spaces" (contents647 [ asst647 ~tool_calls647:[ call647 " c647 " "f647" () ] () ]);
+   p647 "result name empty" (contents647 [ G647.Tool_result { id = "c647"; name = ""; content = "r647" } ]);
+   p647 "tool content three texts" (contents647 [ G647.Tool_result_content { id = "c647"; name = "f";
+   content = [ mcp647 (b64_647 "AA647" "image/png"); mcp647 (b64_647 "BB647" "image/jpeg") ] } ]);
+   p647 "tool content media text media" (contents647 [ G647.Tool_result_content { id = "c647"; name = "f";
+   content = [ tcp647 "pre647"; mcp647 (b64_647 "AA647" "image/png") ] } ]);
+   p647 "tool content legacy bytes text" ((try contents647 ~model647:"gemini-2.5-flash"
+   [ G647.Tool_result_content { id = "c647"; name = "f"; content =
+   [ tcp647 "head647"; mcp647 (url647 "gs://b647/a647.mp3" "audio/mpeg") ] } ] with Failure m647 -> "Failure: " ^ m647));
+   p647 "tool content modern ref inline" ((try contents647 [ G647.Tool_result_content { id = "c647"; name = "f";
+   content = [ mcp647 (ref647 "google" "files/647" "image/png"); tcp647 "cap647" ] } ] with Failure m647 -> "Failure: " ^ m647));
+   p647 "calls text reasoning calls" (contents647 [ asst647 ~text647:"t647"
+   ~tool_calls647:[ call647 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req647 [ G647.User "hi647" ] in
+   p647 "gen temp zero" (gen647 { req0 with temperature = Some 0.647 });
+   p647 "gen temp negative" (gen647 { req0 with temperature = Some (-1.) });
+   p647 "gen top p one" (gen647 { req0 with top_p = Some 1. });
+   p647 "gen top k zero" (gen647 { req0 with top_k = Some 0 });
+   p647 "gen seed negative" (gen647 { req0 with seed = Some (-647) });
+   p647 "gen max zero" (gen647 { req0 with max_tokens = Some 0 });
+   p647 "gen penalties zero" (gen647 { req0 with frequency_penalty = Some (-0.647); presence_penalty = Some 0.647 });
+   p647 "gen stop empty list" (gen647 { req0 with stop = Some [ ""; "" ] });
+   p647 "gen stop one empty" (gen647 { req0 with stop = Some [ "a647"; "a647"; "b647" ] });
+   p647 "gen budget zero" (gen647 { req0 with options = { G647.default_options with thinking_config =
+   Some { G647.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p647 "gen budget negative" (gen647 { req0 with options = { G647.default_options with thinking_config =
+   Some { G647.thinking_budget = Some (-647); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p647 "gen include false" (gen647 { req0 with options = { G647.default_options with thinking_config =
+   Some { G647.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p647 "gen level high" (gen647 { req0 with options = { G647.default_options with thinking_config =
+   Some { G647.thinking_budget = None; include_thoughts = None; thinking_level = Some "low647" } } });
+   p647 "gen level High caps" (gen647 { req0 with options = { G647.default_options with thinking_config =
+   Some { G647.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p647 "gen level empty" (gen647 { req0 with options = { G647.default_options with thinking_config =
+   Some { G647.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p647 "body cached spaces" (body647 { req0 with options = { G647.default_options with cached_content = Some "cachedContents/abc647" } });
+   p647 "body tier flex" (body647 { req0 with options = { G647.default_options with service_tier = Some "flex647" } });
+   p647 "body tier unknown" (body647 { req0 with options = { G647.default_options with service_tier = Some "priority" } });
+   p647 "body labels empty key val" (body647 { req0 with options = { G647.default_options with
+   labels = [ ("", "v647"); ("k647", "") ] } });
+   p647 "body safety array" (body647 { req0 with options = { G647.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p647 "body safety null" (body647 { req0 with options = { G647.default_options with
+   safety_settings = Some Message.Null } });
+   p647 "body safety int" (body647 { req0 with options = { G647.default_options with
+   safety_settings = Some (Message.Int 647) } });
+   p647 "body system one empty" (body647 { req0 with system = [ ""; "" ] });
+   p647 "body tools two" (body647 { req0 with tools = [ tool647 "f647"; tool647 "g647" ] });
+   p647 "body choice required no tools" (body647 { req0 with tool_choice = Some G647.Auto });
+   p647 "body choice auto tools" (body647 { req0 with tools = [ tool647 "f647" ]; tool_choice = Some (G647.Function "f647") });
+   p647 "body model legacy" (body647 (req647 ~model647:"gemini-2.0-flash" [ G647.User "hi647" ]));
+   p647 "gen all fields" (gen647 { req0 with max_tokens = Some 1294; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 647; stop = Some [ "x647" ] });
+   (* J error of event (16) *)
+   let eoe s = err647 (G647.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p647 "err code 400 plain" (eoe {|{"error":{"message":"ia647","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p647 "err code 401" (eoe {|{"error":{"message":"ua647","code":401,"status":"UNAUTHENTICATED"}}|});
+   p647 "err code 403 plain" (eoe {|{"error":{"message":"pd647","code":403}}|});
+   p647 "err code 429 plain" (eoe {|{"error":{"message":"rl647","code":429}}|});
+   p647 "err code 500 plain" (eoe {|{"error":{"message":"int647","code":500}}|});
+   p647 "err code 502" (eoe {|{"error":{"message":"bg647","code":502}}|});
+   p647 "err code 503 no status" (eoe {|{"error":{"message":"de647","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p647 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc647","code":499}}|});
+   p647 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p647 "err code string numeric" (eoe {|{"error":{"message":"m647","code":"429"}}|});
+   p647 "err code float" (eoe {|{"error":{"message":"m647","code":400.5}}|});
+   p647 "err null fields" (eoe {|{"error":[]}|});
+   p647 "err empty object" (eoe {|{"error":647}|});
+   p647 "err details message" (eoe {|{"error":{"message":"m647","code":400,"details":[{"x":647}]}}|});
+   p647 "err status lowercase" (eoe {|{"error":{"message":"m647","code":400,"status":"invalid_argument"}}|});
+   p647 "err top level string" (eoe {|"e647"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G647.map_finish_reason r tc) in
+   p647 "fin stop no tools" (fin (Some "STOP") false);
+   p647 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p647 "fin safety no tools" (fin (Some "SAFETY") true);
+   p647 "fin recitation" (fin (Some "RECITATION") false);
+   p647 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p647 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p647 "fin spii" (fin (Some "SPII") false);
+   p647 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p647 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p647 "fin other" (fin (Some "OTHER") false);
+   p647 "fin unspecified no tools" (fin None false);
+   p647 "terminal stop" (match G647.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p647 "terminal max tokens" (match G647.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p647 "terminal other" (match G647.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p647 "terminal none" (match G647.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p647 "filtered recitation" (b647 (G647.content_filtered (Some "IMAGE_SAFETY")));
+   p647 "filtered blocklist" (b647 (G647.content_filtered (Some "SPII")));
+   p647 "filtered spii" (b647 (G647.content_filtered (Some "BLOCKLIST")));
+   p647 "filtered none" (b647 (G647.content_filtered (Some "MAX_TOKENS")));
+   p647 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G647.content_filter_reasons)
+   (List.length G647.error_finish_reasons) (List.length G647.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage647 (G647.map_usage (Stream.Json.parse_opt s)) in
+   p647 "usage prompt only" (mu {|{"promptTokenCount":1294,"candidatesTokenCount":647}|});
+   p647 "usage candidates only" (mu {|{"candidatesTokenCount":1294,"thoughtsTokenCount":647}|});
+   p647 "usage total only" (mu {|{"totalTokenCount":1294,"promptTokenCount":647}|});
+   p647 "usage thoughts only" (mu {|{"promptTokenCount":647,"cachedContentTokenCount":1294,"thoughtsTokenCount":647}|});
+   p647 "usage cached only" (mu {|{"toolUsePromptTokenCount":647,"thoughtsTokenCount":647,"candidatesTokenCount":647}|});
+   p647 "usage tooluse only" (mu {|{"promptTokenCount":-647,"candidatesTokenCount":647}|});
+   p647 "usage negative prompt" (mu {|{"totalTokenCount":647.9,"promptTokenCount":1294.5}|});
+   p647 "usage float counts" (mu {|{"promptTokenCount":647,"cost":647}|});
+   p647 "usage cost string" (mu {|{"trafficType":"ON_DEMAND647","promptTokenCount":647}|});
+   p647 "usage empty object" (mu {|null|});
+   p647 "usage null json" (mu {|{"promptTokenCount":647,"candidatesTokenCount":647,"totalTokenCount":1294,"cachedContentTokenCount":647,"thoughtsTokenCount":647,"toolUsePromptTokenCount":647,"cost":0.647}|});
+   p647 "usage extra fields" (mu {|{"candidatesTokenCount":647,"totalTokenCount":647}|});
+   let cont ss = usage647 (G647.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p647 "continued empty" (cont [ {|{"candidatesTokenCount":647,"cost":1.647}|} ]);
+   p647 "continued single" (cont [ {|{"promptTokenCount":647,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1294,"candidatesTokenCount":6}|}; {|{"promptTokenCount":647,"candidatesTokenCount":7}|} ]);
+   p647 "continued three cost" (cont
+   [ {|{"promptTokenCount":647,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p647 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":647,"totalTokenCount":1294}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":647}|} ]);
+   p647 "continued cached sum" (cont
+   [ {|{"promptTokenCount":647,"cost":0.647}|}; {|{"promptTokenCount":1294,"cost":0.444}|} ]);
+   p647 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":647}|}; {|{"candidatesTokenCount":1294}|} ]);
+   p647 "sum tokens empty" (match G647.sum_tokens [ Some 1294.; Some (-647.) ] with None -> "none" | Some f -> string_of_float f);
+   p647 "sum tokens single neg" (match G647.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p647 "step text finish same" (seq647
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi647","thought":true}]}}]}|} ]);
+   p647 "step call finish same" (seq647
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre647"},{"functionCall":{"id":"c647","name":"f","args":{"x":647}}}]}}]}|} ]);
+   p647 "step reasoning only frame" (step1_647 (cand647 {|{"thoughtSignature":"ts647"}|}));
+   p647 "step two calls same frame" (step1_647 (cand647
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":647}}}|}));
+   p647 "step thought sig only part" (step1_647 (cand647 {|{"text":"t647","thought":true,"thoughtSignature":"sig647"}|}));
+   p647 "step text empty no thought" (seq647 [ cand647 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p647 "step call args string" (step1_647 (cand647 {|{"functionCall":{"id":"c647","name":"f","args":"647"}}|}));
+   p647 "step call args int" (step1_647 (cand647 {|{"functionCall":{"id":"c647","name":"f","args":[647]}}|}));
+   p647 "step call args null" (step1_647 (cand647 {|{"functionCall":{"id":"c647","name":"f","args":null}}|}));
+   p647 "step call args array" (step1_647 (cand647 {|{"functionCall":{"id":647,"name":"f","args":{}}}|}));
+   p647 "step call id numeric" (step1_647 (cand647 {|{"functionCall":{"id":"c647","name":647,"args":{}}}|}));
+   p647 "step call name numeric" (step1_647 (cand647 {|{"functionCall":{"id":"c647","name":"f"}}|}));
+   p647 "step executable code part" (step1_647 (cand647 {|{"executableCode":{"language":"PYTHON","code":"x=647"}}|}));
+   p647 "step inline missing mime" (step1_647 (cand647 {|{"inlineData":{"data":"AA647"}}|}));
+   p647 "step inline missing data" (step1_647 (cand647 {|{"inlineData":{"mimeType":"image/png","data":647}}|}));
+   p647 "step file data part" (step1_647 (cand647 {|{"fileData":{"fileUri":"gs://b647/v647.mp4"}}|}));
+   p647 "step candidate index" (step1_647
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p647 "step finish numeric" (seq647 [ {|{"candidates":[{"finishReason":647}]}|} ]);
+   p647 "step usage only frame" (seq647 [ {|{"usageMetadata":"u647"}|} ]);
+   p647 "step feedback other" (seq647 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p647 "step error code string" (step1_647 {|{"error":{"message":"m647","code":503,"status":"UNAVAILABLE"}}|});
+   p647 "step candidates empty" (seq647 [ {|{"candidates":[{}]}|} ]);
+   p647 "step candidates null" (seq647 [ {|{"candidates":[647]}|} ]);
+   p647 "step top array" (step1_647 {|[]|});
+   p647 "step top number" (step1_647 {|647|});
+   p647 "step role MODEL caps" (step1_647 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi647"}]}}]}|});
+   p647 "step text thought false" (step1_647 (cand647 {|{"text":"hi647","thought":"true"}|}));
+   p647 "step text thought string" (step1_647 (cand647 {|{"text":"hi647"},{"functionCall":{"id":"c647","name":"f","args":{}},"thoughtSignature":"cs647"}|}));
+   (* N seq finish next sse (16) *)
+   p647 "seq text then error" (seq647 [ cand647 {|{"text":"hi647","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p647 "seq call finish max" (seq647 [ cand647 {|{"functionCall":{"id":"c647","name":"f","args":{}}}|};
+   {|{"error":{"message":"m647","code":500}}|} ]);
+   p647 "seq next before any" (seqnr647 [ `N; `S {|{"text":"hi647"}|}; `N ]);
+   p647 "seq next after finish" (seqnr647 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late647"}|} ]);
+   p647 "sse crlf" (evs647 (G647.parse_sse ("data: " ^ cand647 {|{"text":"hi647"}|} ^ "\r\n\r\n")));
+   p647 "sse multiline data" (evs647 (G647.parse_sse ("event: message647\ndata: " ^ cand647 {|{"text":"hi647"}|} ^ "\n\n")));
+   p647 "sse done marker" (evs647 (G647.parse_sse "data: [DONE] \n\n"));
+   p647 "sse empty body" (evs647 (G647.parse_sse ": only647\n\n"));
+   p647 "sse include raw error" (evs647 (G647.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m647\",\"code\":503}}\n\n"));
+   p647 "seq two finishes" (seq647 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p647 "seq feedback then finish" (seq647 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p647 "seq usage twice finish" (seq647
+   [ {|{"usageMetadata":{"promptTokenCount":647,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":1294,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p647 "sse custom route valid" (evs647 (G647.parse_sse ~route:"vertex/generate647"
+   ("data: " ^ cand647 {|{"text":"hi647"}|} ^ "\n\n")));
+   p647 "sse custom metadata key" (evs647 (G647.parse_sse ~metadata_key:"vertex647"
+   ("data: " ^ cand647 {|{"text":"hi647"}|} ^ "\n\n")));
+   p647 "seq reasoning call sig" (seq647 [ cand647 {|{"text":"r647","thought":true,"thoughtSignature":"rs647"}|};
+   cand647 {|{"functionCall":{"id":"c647","name":"f","args":{}},"thoughtSignature":"cs647"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p647 "finish events empty parser" (evs647 (Ok (G647.finish_events (G647.create_parser ()))))
+   end in
+   let all647 = List.rev !M647.collected647 in
+   let slice647 a647 b647 =
+     List.filteri (fun i647 _ -> i647 >= a647 && i647 < b647) all647
+   in
+   check "D647 1 path consts"
+     (slice647 0 8 =
+      [
+        "/models/m647;x:streamGenerateContent?alt=sse";
+        "/models/m647(y):streamGenerateContent?alt=sse";
+        "/models/m647&x:streamGenerateContent?alt=sse";
+        "/models/m647%q:streamGenerateContent?alt=sse";
+        "/models/models//m647:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|1806|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini647 false true true" ])
+   ;
+   check "D647 2 legacy suffix punct"
+     (slice647 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D647 3 legacy version caps"
+     (slice647 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D647 4 omits majors"
+     (slice647 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D647 5 omits live gemma"
+     (slice647 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D647 6 fit escape wrap"
+     (slice647 40 48 =
+      [
+        "512";
+        "647";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-647";
+        "5" ])
+   ;
+   check "D647 7 escape tool schema"
+     (slice647 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"647\"&amp;&lt;&gt;";
+        "&amp;quot;647&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra647\\nb647\\n</system-update>" ])
+   ;
+   check "D647 8 tool config media"
+     (slice647 56 64 =
+      [
+        "{\"text\":\"v647 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s647\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"647\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"647\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f647 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f647\"]}}" ])
+   ;
+   check "D647 9 media ref bytes"
+     (slice647 64 72 =
+      [
+        "\240\159\152\128&amp;647";
+        "<system-update>\\n&lt;&lt;647&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f647\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string647\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b647/v647.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D647 10 media types gs"
+     (slice647 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/647\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzY0Nw==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA647\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA647\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA647\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D647 11 contents system sig"
+     (slice647 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA647\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b647/v647.mp4?x=647#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns647\\n</system-update>\"},{\"text\":\"<system-update>\\nt647\\n</system-update>\"},{\"text\":\"<system-update>\\nu647\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u647\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v647\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r647\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r647\",\"thought\":true},{\"text\":\"t647\"}]}]" ])
+   ;
+   check "D647 12 contents empty lists"
+     (slice647 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA647\"}},{\"text\":\"x647\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA647\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c647\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r647\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a647\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns647\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a647\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt647\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r647\\t\"}]}]" ])
+   ;
+   check "D647 13 contents omit emoji"
+     (slice647 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r647\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s647\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id647\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\128647 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 647 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n647\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D647 14 calls signed inputs"
+     (slice647 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s647\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c647\",\"name\":\"f\",\"args\":\"647\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c647\",\"name\":\"f\",\"args\":647},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c647\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c647\",\"name\":\"f\",\"args\":[647,\"x647\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c647\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D647 15 call inputs results"
+     (slice647 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c647\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":647}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c647\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r647\"}}},{\"functionResponse\":{\"id\":\"c647\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r647\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c647\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA647\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a647\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA647\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c647\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b647/v647.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next647\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c647\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA647\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u647\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r647\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c647\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r647\"}}}]}]" ])
+   ;
+   check "D647 16 tool content pending"
+     (slice647 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c647\",\"name\":\"f647/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c647 \",\"name\":\"f647\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c647\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r647\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c647\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA647\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB647\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c647\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre647\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA647\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c647\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap647\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/647\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t647\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D647 17 result omit keep"
+     (slice647 128 136 =
+      [
+        "{\"temperature\":0.647}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-647}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-0.647,\"presencePenalty\":0.647}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D647 18 tool content order"
+     (slice647 136 144 =
+      [
+        "{\"stopSequences\":[\"a647\",\"a647\",\"b647\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-647,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low647\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc647\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi647\"}]}]}" ])
+   ;
+   check "D647 19 gen temp top seed"
+     (slice647 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi647\"}]}],\"serviceTier\":\"flex647\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi647\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi647\"}]}],\"labels\":{\"\":\"v647\",\"k647\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi647\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi647\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi647\"}]}],\"safetySettings\":647}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi647\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi647\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f647\",\"description\":\"d-f647\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g647\",\"description\":\"d-g647\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D647 20 gen budget level body"
+     (slice647 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi647\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi647\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f647\",\"description\":\"d-f647\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f647\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi647\"}]}]}";
+        "{\"maxOutputTokens\":1294,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":647,\"stopSequences\":[\"x647\"]}";
+        "problem=invalid-request message=ia647 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia647\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua647 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua647\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd647 status=403 code=- body={\"error\":{\"message\":\"pd647\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl647 status=429 code=- body={\"error\":{\"message\":\"rl647\",\"code\":429}} cause=-" ])
+   ;
+   check "D647 21 body tier labels safety"
+     (slice647 160 168 =
+      [
+        "problem=internal message=int647 status=500 code=- body={\"error\":{\"message\":\"int647\",\"code\":500}} cause=-";
+        "problem=internal message=bg647 status=502 code=- body={\"error\":{\"message\":\"bg647\",\"code\":502}} cause=-";
+        "problem=internal message=de647 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de647\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc647 status=499 code=- body={\"error\":{\"message\":\"cc647\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m647 status=- code=429 body={\"error\":{\"message\":\"m647\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m647 status=400 code=- body={\"error\":{\"message\":\"m647\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D647 22 body system tools choice"
+     (slice647 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":647} cause=-";
+        "problem=invalid-request message=m647 status=400 code=- body={\"error\":{\"message\":\"m647\",\"code\":400,\"details\":[{\"x\":647}]}} cause=-";
+        "problem=invalid-request message=m647 status=400 code=invalid_argument body={\"error\":{\"message\":\"m647\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e647\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D647 23 error codes status"
+     (slice647 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D647 24 error fields top"
+     (slice647 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D647 25 finish mapping terminal"
+     (slice647 192 200 =
+      [
+        "in=1294. out=647. noncached=1294. cached=- reasoning=- total=1941. cost=- src=-";
+        "in=- out=1941. noncached=- cached=- reasoning=647. total=1941. cost=- src=-";
+        "in=647. out=- noncached=647. cached=- reasoning=- total=1294. cost=- src=-";
+        "in=647. out=- noncached=0. cached=1294. reasoning=647. total=647. cost=- src=-";
+        "in=647. out=1294. noncached=647. cached=- reasoning=647. total=1941. cost=- src=-";
+        "in=-647. out=647. noncached=-647. cached=- reasoning=- total=0. cost=- src=-";
+        "in=1294.5 out=- noncached=1294.5 cached=- reasoning=- total=647.9 cost=- src=-";
+        "in=647. out=- noncached=647. cached=- reasoning=- total=647. cost=647. src=provider" ])
+   ;
+   check "D647 26 filtered usage single"
+     (slice647 200 208 =
+      [
+        "in=647. out=- noncached=647. cached=- reasoning=- total=647. cost=- src=-";
+        "None";
+        "in=1294. out=1294. noncached=647. cached=647. reasoning=647. total=1294. cost=0.647 src=provider";
+        "in=- out=647. noncached=- cached=- reasoning=- total=647. cost=- src=-";
+        "in=- out=647. noncached=- cached=- reasoning=- total=647. cost=1.647 src=provider";
+        "in=647. out=18. noncached=647. cached=- reasoning=- total=665. cost=- src=-";
+        "in=647. out=3. noncached=547. cached=100. reasoning=- total=650. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=697. total=- cost=- src=-" ])
+   ;
+   check "D647 27 usage combos continued"
+     (slice647 208 216 =
+      [
+        "in=647. out=- noncached=647. cached=- reasoning=- total=647. cost=1.091 src=provider";
+        "in=- out=1941. noncached=- cached=- reasoning=- total=1941. cost=- src=-";
+        "647.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi647 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre647 native=None | Text_end text-0 native=None | Tool_call c647 f {\"x\":647} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":647} native=None" ])
+   ;
+   check "D647 28 continued sum parser"
+     (slice647 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t647 native=google={\"thoughtSignature\":\"sig647\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c647 f \"647\" native=None";
+        "Ok[1] Tool_call c647 f [647] native=None";
+        "Ok[1] Tool_call c647 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c647 f {} native=None" ])
+   ;
+   check "D647 29 parser calls args"
+     (slice647 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA647\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":647}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D647 30 parser parts candidates"
+     (slice647 232 240 =
+      [
+        "Error problem=internal message=m647 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m647\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi647 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi647 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi647 native=None | Text_end text-0 native=None | Tool_call c647 f {} native=google={\"thoughtSignature\":\"cs647\"}" ])
+   ;
+   check "D647 31 seq next sse"
+     (slice647 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi647 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c647 f {} native=None ;; Error problem=internal message=m647 status=500 code=- body={\"error\":{\"message\":\"m647\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi647 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi647 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D647 32 sse seq text finish"
+     (slice647 248 256 =
+      [
+        "Error problem=internal message=m647 status=503 code=- body={\"error\":{\"message\":\"m647\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=1294. out=2. noncached=1294. cached=- reasoning=- total=1296. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi647 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi647 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r647 native=google={\"thoughtSignature\":\"rs647\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs647\"} | Tool_call c647 f {} native=google={\"thoughtSignature\":\"cs647\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
