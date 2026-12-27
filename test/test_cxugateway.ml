@@ -199,6 +199,7 @@ class H(http.server.BaseHTTPRequestHandler):
                  {'type':'response.reasoning_summary_text.delta','delta':'think '},
                  {'type':'response.output_text.delta','delta':'Hel'},
                  {'type':'response.output_text.delta','delta':'lo'},
+                 {'type':'response.output_text.annotation.added','annotation_index':0,'content_index':0,'output_index':0,'annotation':{'type':'char_location','cited_text':'spec','document_index':0,'document_title':'Spec Doc','start_char_index':0,'end_char_index':4,'file_id':None}},
                  {'type':'response.output_item.added','output_index':1,'item':{'type':'function_call','call_id':'call_r','name':'read','arguments':''}},
                  {'type':'response.function_call_arguments.delta','output_index':1,'item_id':'fc1','delta':'{"path":'},
                  {'type':'response.function_call_arguments.delta','output_index':1,'item_id':'fc1','delta':'"z.txt"}'},
@@ -206,7 +207,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 body=(''.join('data: '+json.dumps(e)+'\n\n' for e in evs)+'data: [DONE]\n\n').encode()
                 self.send_response(200); self.send_header('Content-Type','text/event-stream'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
             else:
-                body=json.dumps({'id':'r1','model':'resp-model','status':'completed','output':[{'type':'reasoning','summary':[{'type':'summary_text','text':'resp think'}]},{'type':'message','content':[{'type':'output_text','text':'resp hello'}]},{'type':'function_call','call_id':'call_r','name':'read','arguments':'{"path":"z.txt"}'}],'usage':{'input_tokens':40,'output_tokens':9,'input_tokens_details':{'cached_tokens':10,'cache_write_tokens':2}}}).encode()
+                body=json.dumps({'id':'r1','model':'resp-model','status':'completed','output':[{'type':'reasoning','summary':[{'type':'summary_text','text':'resp think'}]},{'type':'message','content':[{'type':'output_text','text':'resp hello','annotations':[{'type':'char_location','cited_text':'spec','document_index':0,'document_title':'Spec Doc','start_char_index':0,'end_char_index':4,'file_id':None},{'type':'url_citation','url':'https://example.test/spec','title':'Spec Doc','start_index':0,'end_index':4}]}]},{'type':'function_call','call_id':'call_r','name':'read','arguments':'{"path":"z.txt"}'}],'usage':{'input_tokens':40,'output_tokens':9,'input_tokens_details':{'cached_tokens':10,'cache_write_tokens':2}}}).encode()
                 self.reply(200,body)
         elif self.path.startswith('/xpant'):
             req=json.loads(raw or b'{}')
@@ -215,6 +216,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 evs=[('message_start',{'type':'message_start','message':{'id':'msg_a','model':'ant-model','usage':{'input_tokens':30,'output_tokens':0}}}),
                  ('content_block_delta',{'type':'content_block_delta','index':0,'delta':{'type':'thinking_delta','thinking':'ant think'}}),
                  ('content_block_delta',{'type':'content_block_delta','index':1,'delta':{'type':'text_delta','text':'ant hello'}}),
+                 ('content_block_delta',{'type':'content_block_delta','index':1,'delta':{'type':'citations_delta','citation':{'type':'char_location','cited_text':'spec','document_index':0,'document_title':'Spec Doc','start_char_index':0,'end_char_index':4,'file_id':None}}}),
                  ('content_block_start',{'type':'content_block_start','index':2,'content_block':{'type':'tool_use','id':'toolu_a','name':'read','input':{}}}),
                  ('content_block_delta',{'type':'content_block_delta','index':2,'delta':{'type':'input_json_delta','partial_json':'{"path":"a.txt"}'}}),
                  ('message_delta',{'type':'message_delta','delta':{'stop_reason':'tool_use'},'usage':{'input_tokens':30,'output_tokens':8,'cache_read_input_tokens':5}}),
@@ -222,7 +224,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 body=(''.join('event: '+k+'\ndata: '+json.dumps(e)+'\n\n' for k,e in evs)).encode()
                 self.send_response(200); self.send_header('Content-Type','text/event-stream'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
             else:
-                body=json.dumps({'id':'msg_a','type':'message','role':'assistant','model':'ant-model','content':[{'type':'thinking','thinking':'ant think','signature':'s'},{'type':'text','text':'ant hello'},{'type':'tool_use','id':'toolu_a','name':'read','input':{'path':'a.txt'}}],'stop_reason':'tool_use','usage':{'input_tokens':30,'output_tokens':8,'cache_read_input_tokens':5,'cache_creation_input_tokens':1}}).encode()
+                body=json.dumps({'id':'msg_a','type':'message','role':'assistant','model':'ant-model','content':[{'type':'thinking','thinking':'ant think','signature':'s'},{'type':'text','text':'ant hello','citations':[{'type':'char_location','cited_text':'spec','document_index':0,'document_title':'Spec Doc','start_char_index':0,'end_char_index':4,'file_id':None}]},{'type':'tool_use','id':'toolu_a','name':'read','input':{'path':'a.txt'}}],'stop_reason':'tool_use','usage':{'input_tokens':30,'output_tokens':8,'cache_read_input_tokens':5,'cache_creation_input_tokens':1}}).encode()
                 self.reply(200,body)
         elif self.path.startswith('/xpgem'):
             req=json.loads(raw or b'{}')
@@ -236,6 +238,23 @@ class H(http.server.BaseHTTPRequestHandler):
                 body=json.dumps({'modelVersion':'gem-model','candidates':[{'content':{'parts':[{'text':'gem think','thought':True},{'text':'gem hello'},{'functionCall':{'id':'call_g','name':'read','args':{'path':'g.txt'}}}]},'finishReason':'STOP'}],'usageMetadata':{'promptTokenCount':20,'candidatesTokenCount':6,'cachedContentTokenCount':4}}).encode()
                 self.reply(200,body)
 
+        elif self.path.startswith('/a2ccite'):
+            req=json.loads(raw or b'{}')
+            cite=[{'type':'char_location','cited_text':'spec','document_index':0,'document_title':'Spec Doc','start_char_index':0,'end_char_index':4,'file_id':None},{'type':'url_citation','url':'https://example.test/spec','title':'Spec Doc','start_index':0,'end_index':4}]
+            if req.get('stream'):
+                chunks=[
+                 {'model':'chat-model','choices':[{'index':0,'delta':{'content':'cite hello'},'finish_reason':None}]},
+                 {'model':'chat-model','choices':[{'index':0,'delta':{'annotations':cite},'finish_reason':'stop'}]},
+                 {'model':'chat-model','choices':[],'usage':{'prompt_tokens':10,'completion_tokens':3}}]
+                body=(''.join('data: '+json.dumps(c)+'\n\n' for c in chunks)+'data: [DONE]\n\n').encode()
+                self.send_response(200)
+                self.send_header('Content-Type','text/event-stream')
+                self.send_header('Content-Length',str(len(body)))
+                self.end_headers()
+                self.wfile.write(body); self.wfile.flush()
+            else:
+                body=json.dumps({'id':'chatc','model':'chat-model','choices':[{'index':0,'message':{'role':'assistant','content':'cite hello','annotations':cite},'finish_reason':'stop'}],'usage':{'prompt_tokens':10,'completion_tokens':3}}).encode()
+                self.reply(200,body)
         elif self.path.startswith('/a2cchat'):
             req=json.loads(raw or b'{}')
             open(%S,'w').write(json.dumps({'path':self.path,'req':req}))
@@ -330,7 +349,7 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
   in
   let store =
     Printf.sprintf
-      {|{"providers":[{"id":"relay","name":"relay","baseUrl":"http://127.0.0.1:%d/good","apiKey":"sk-test","quotaUsd":null,"usedQuotaUsd":0,"modelRates":[{"model":"m1","inputUsdPerMillion":2,"cachedInputUsdPerMillion":0,"cacheWriteUsdPerMillion":0,"outputUsdPerMillion":2}],"capabilityCatalog":{"data":[{"model_name":"catm","supported_endpoint_types":["openai"]},{"model_name":"catbad","supported_endpoint_types":["anthropic"]}]},"groups":[%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s]},{"id":"gemprov","name":"gemprov","baseUrl":"http://127.0.0.1:%d/gemnative/v1","apiKey":"sk-native","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":false,"defaultModel":"gemini-3-pro-image-preview","protocols":["geminiGenerateContent"],"defaultProtocol":"geminiGenerateContent"},"groups":[{"id":"gemnative","name":"gemnative","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["gemini-3-pro-image-preview"],"responseProtocol":"gemini","authType":"inherit","credentialMode":"group","keys":["sk-native"]}]},{"id":"oaiprov","name":"oaiprov","baseUrl":"http://127.0.0.1:%d/echo","apiKey":"sk-oai","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":true,"defaultModel":"gemini-3-pro-image-preview","protocols":["openaiImages","openaiImageEdits"],"defaultProtocol":"openaiImages"},"groups":[{"id":"oaiimg","name":"oaiimg","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["gemini-3-pro-image-preview"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-oai"]}]},{"id":"asyncprov","name":"asyncprov","baseUrl":"http://127.0.0.1:%d/echo","apiKey":"sk-oai","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":true,"defaultModel":"nano_banana_2","protocols":["openaiImages"],"defaultProtocol":"openaiImages"},"groups":[{"id":"oainano","name":"oainano","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["nano_banana_2"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-oai"]}]},{"id":"deepprov","name":"deepprov","baseUrl":"http://127.0.0.1:%d/asyncvid","apiKey":"sk-async","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":false,"defaultModel":"img-async-x","protocols":["deepkeyAsyncVideos"],"defaultProtocol":"deepkeyAsyncVideos"},"groups":[{"id":"deepimg","name":"deepimg","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["img-async-x"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-async"]}]}]}|}
+      {|{"providers":[{"id":"relay","name":"relay","baseUrl":"http://127.0.0.1:%d/good","apiKey":"sk-test","quotaUsd":null,"usedQuotaUsd":0,"modelRates":[{"model":"m1","inputUsdPerMillion":2,"cachedInputUsdPerMillion":0,"cacheWriteUsdPerMillion":0,"outputUsdPerMillion":2}],"capabilityCatalog":{"data":[{"model_name":"catm","supported_endpoint_types":["openai"]},{"model_name":"catbad","supported_endpoint_types":["anthropic"]}]},"groups":[%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s]},{"id":"gemprov","name":"gemprov","baseUrl":"http://127.0.0.1:%d/gemnative/v1","apiKey":"sk-native","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":false,"defaultModel":"gemini-3-pro-image-preview","protocols":["geminiGenerateContent"],"defaultProtocol":"geminiGenerateContent"},"groups":[{"id":"gemnative","name":"gemnative","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["gemini-3-pro-image-preview"],"responseProtocol":"gemini","authType":"inherit","credentialMode":"group","keys":["sk-native"]}]},{"id":"oaiprov","name":"oaiprov","baseUrl":"http://127.0.0.1:%d/echo","apiKey":"sk-oai","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":true,"defaultModel":"gemini-3-pro-image-preview","protocols":["openaiImages","openaiImageEdits"],"defaultProtocol":"openaiImages"},"groups":[{"id":"oaiimg","name":"oaiimg","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["gemini-3-pro-image-preview"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-oai"]}]},{"id":"asyncprov","name":"asyncprov","baseUrl":"http://127.0.0.1:%d/echo","apiKey":"sk-oai","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":true,"defaultModel":"nano_banana_2","protocols":["openaiImages"],"defaultProtocol":"openaiImages"},"groups":[{"id":"oainano","name":"oainano","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["nano_banana_2"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-oai"]}]},{"id":"deepprov","name":"deepprov","baseUrl":"http://127.0.0.1:%d/asyncvid","apiKey":"sk-async","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":false,"defaultModel":"img-async-x","protocols":["deepkeyAsyncVideos"],"defaultProtocol":"deepkeyAsyncVideos"},"groups":[{"id":"deepimg","name":"deepimg","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["img-async-x"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-async"]}]}]}|}
       upstream_port
       (group "main" "/bad"
          {|,"enableFallback":true,"fallbackGroupName":"good"|})
@@ -396,6 +415,7 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
       (group "xpgem1" "/xpgem" {|,"responseProtocol":"gemini"|})
       (group "xpchatresp" "/xpresp"
          {|,"responseProtocol":"openai-response"|})
+      (group "a2ccite1" "/a2ccite" "")
       upstream_port upstream_port upstream_port upstream_port
   in
   let store_path = Filename.concat config "cxu.json" in
@@ -1895,6 +1915,218 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
        && contains (a2c_capture ())
             "[Source: Spec Doc (https://example.test/spec)]"
        && contains reply "hello text");
+    (* Anthropic native citations: text-block citations
+       array parses verbatim into canonical annotations,
+       restores natively on the Anthropic emit, rides
+       Chat/Responses annotations, and reads out as a
+       visible source line on Gemini; mixed native +
+       url_citation keeps both spellings *)
+    let native_citation =
+      {|{"type":"char_location","cited_text":"spec","document_index":0,"document_title":"Spec Doc","start_char_index":0,"end_char_index":4,"file_id":null}|}
+    in
+    let web_citation =
+      {|{"type":"web_search_result_location","cited_text":"web spec","encrypted_index":"enc123","title":"Web Spec","url":"https://example.test/web"}|}
+    in
+    let anthropic_cited =
+      {|{"model":"m1","max_tokens":64,"messages":[{"role":"user","content":"cite it"},{"role":"assistant","content":[{"type":"text","text":"see spec","citations":[|}
+      ^ native_citation ^ "," ^ web_citation
+      ^ {|]}]},{"role":"user","content":"ok"}]}|}
+    in
+    let reply = post_path "a2c1" "/v1/messages" anthropic_cited in
+    check "xp anthropic citations -> chat annotations verbatim"
+      (contains (a2c_capture ()) {|"annotations": [|}
+       && contains (a2c_capture ())
+            {|"type": "char_location"|}
+       && contains (a2c_capture ())
+            {|"document_title": "Spec Doc"|}
+       && contains (a2c_capture ()) {|"cited_text": "spec"|}
+       && contains (a2c_capture ())
+            {|"start_char_index": 0|}
+       && contains (a2c_capture ())
+            {|"type": "web_search_result_location"|}
+       && contains (a2c_capture ())
+            {|"encrypted_index": "enc123"|}
+       && not (contains (a2c_capture ()) {|"citations":|})
+       && contains reply "hello text");
+    let reply =
+      post_path "xpchatresp" "/v1/messages" anthropic_cited
+    in
+    check "xp anthropic citations -> responses annotations"
+      (contains (xp_capture ()) {|"annotations": [|}
+       && contains (xp_capture ())
+            {|"type": "char_location"|}
+       && contains (xp_capture ())
+            {|"document_title": "Spec Doc"|}
+       && contains (xp_capture ())
+            {|"encrypted_index": "enc123"|}
+       && contains reply "resp hello");
+    let reply = post_path "xpgem1" "/v1/messages" anthropic_cited in
+    check "xp anthropic citations -> gemini visible citation"
+      (contains (xp_capture ()) "[Source: Spec Doc]"
+       && contains (xp_capture ())
+            "[Source: Web Spec (https://example.test/web)]"
+       && not (contains (xp_capture ()) {|"citations"|})
+       && not (contains (xp_capture ()) "encrypted_index")
+       && contains reply "gem hello");
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":"cite it"},{"role":"assistant","content":[{"type":"text","text":"see spec","annotations":[|}
+        ^ native_citation ^ "," ^ web_citation ^ ","
+        ^ annotation
+        ^ {|]}]},{"role":"user","content":"ok"}]}|})
+    in
+    check "xp mixed citations -> anthropic native + visible"
+      (contains (xp_capture ()) {|"citations": [|}
+       && contains (xp_capture ())
+            {|"type": "char_location"|}
+       && contains (xp_capture ())
+            {|"document_title": "Spec Doc"|}
+       && contains (xp_capture ()) {|"cited_text": "spec"|}
+       && contains (xp_capture ()) {|"end_char_index": 4|}
+       && contains (xp_capture ())
+            {|"type": "web_search_result_location"|}
+       && contains (xp_capture ())
+            {|"encrypted_index": "enc123"|}
+       && contains (xp_capture ())
+            "[Source: Spec Doc (https://example.test/spec)]"
+       && not (contains (xp_capture ()) {|"annotations"|})
+       && not (contains (xp_capture ()) {|"url_citation"|})
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpant1" "/v1/responses"
+        ({|{"model":"m1","input":[{"role":"user","content":[{"type":"input_text","text":"cite it"}]},{"role":"assistant","content":[{"type":"output_text","text":"see spec","annotations":[|}
+        ^ native_citation
+        ^ {|]}]},{"role":"user","content":[{"type":"input_text","text":"ok"}]}]}|})
+    in
+    check "xp responses native citation -> anthropic citations"
+      (contains (xp_capture ()) {|"citations": [|}
+       && contains (xp_capture ())
+            {|"type": "char_location"|}
+       && contains (xp_capture ())
+            {|"document_title": "Spec Doc"|}
+       && not (contains (xp_capture ()) "[Source:")
+       && contains reply "ant hello");
+    let reply = post_path "xpant1" "/v1/messages" anthropic_cited in
+    check "xp anthropic citations same-protocol passthrough"
+      (contains (xp_capture ()) {|"citations": [|}
+       && contains (xp_capture ())
+            {|"document_title": "Spec Doc"|}
+       && contains (xp_capture ())
+            {|"encrypted_index": "enc123"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"plain answer"},{"role":"user","content":"ok"}]}|}
+    in
+    check "xp unannotated -> anthropic no citations key"
+      (not (contains (xp_capture ()) {|"citations"|})
+       && contains reply "ant hello");
+    (* tool-result citations: native shape restores on the
+       Anthropic tool_result text block; the Chat tool wire
+       is text-only, so it reads out as a visible line *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":"search"},{"role":"assistant","content":null,"tool_calls":[{"id":"call_cite","type":"function","function":{"name":"search","arguments":"{}"}}]},{"role":"tool","tool_call_id":"call_cite","content":[{"type":"text","text":"found it","annotations":[|}
+        ^ native_citation ^ "," ^ annotation
+        ^ {|]}]}]}|})
+    in
+    check "xp tool-result citations -> anthropic native"
+      (contains (xp_capture ()) {|"type": "tool_result"|}
+       && contains (xp_capture ()) {|"citations": [|}
+       && contains (xp_capture ())
+            {|"type": "char_location"|}
+       && contains (xp_capture ())
+            {|"document_title": "Spec Doc"|}
+       && contains (xp_capture ())
+            "[Source: Spec Doc (https://example.test/spec)]"
+       && contains reply "ant hello");
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        ({|{"model":"m1","max_tokens":64,"messages":[{"role":"user","content":"search"},{"role":"assistant","content":[{"type":"tool_use","id":"toolu_cite","name":"search","input":{}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_cite","content":[{"type":"text","text":"found it","citations":[|}
+        ^ native_citation
+        ^ {|]}]}]}]}|})
+    in
+    check "xp anthropic tool-result citations -> chat visible"
+      (contains (a2c_capture ()) "found it"
+       && contains (a2c_capture ()) "[Source: Spec Doc]"
+       && contains reply "hello text");
+    (* result path: upstream native citations / annotations
+       survive into the inbound result shape *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":"hi"}]}|}
+    in
+    check "xp anthropic result citations -> chat annotations"
+      (contains reply {|"annotations":[{"type":"char_location"|}
+       && contains reply {|"document_title":"Spec Doc"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpant1" "/v1/responses"
+        {|{"model":"m1","input":"hi"}|}
+    in
+    check "xp anthropic result citations -> responses annotations"
+      (contains reply {|"annotations":[{"type":"char_location"|}
+       && contains reply {|"document_title":"Spec Doc"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpchatresp" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"messages":[{"role":"user","content":"hi"}]}|}
+    in
+    check "xp responses result annotations -> anthropic native"
+      (contains reply {|"citations":[{"type":"char_location"|}
+       && contains reply {|"document_title":"Spec Doc"|}
+       && contains reply
+            "[Source: Spec Doc (https://example.test/spec)]"
+       && contains reply "resp hello");
+    let reply =
+      post_path "a2ccite1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"messages":[{"role":"user","content":"hi"}]}|}
+    in
+    check "xp chat result annotations -> anthropic native"
+      (contains reply {|"citations":[{"type":"char_location"|}
+       && contains reply {|"document_title":"Spec Doc"|}
+       && contains reply
+            "[Source: Spec Doc (https://example.test/spec)]"
+       && contains reply "cite hello");
+    (* stream path: citations_delta / annotation.added /
+       delta annotations cross to each inbound shape *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","stream":true,"messages":[{"role":"user","content":"hi"}]}|}
+    in
+    check "xp anthropic stream citations -> chat delta annotations"
+      (contains reply {|"annotations":[{"type":"char_location"|}
+       && contains reply {|"document_title":"Spec Doc"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpant1" "/v1/responses"
+        {|{"model":"m1","stream":true,"input":"hi"}|}
+    in
+    check "xp anthropic stream citations -> responses annotation"
+      (contains reply "response.output_text.annotation.added"
+       && contains reply {|"type":"char_location"|}
+       && contains reply {|"annotations":[{"type":"char_location"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpchatresp" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"stream":true,"messages":[{"role":"user","content":"hi"}]}|}
+    in
+    check "xp responses stream annotation -> anthropic citations_delta"
+      (contains reply {|"type":"citations_delta"|}
+       && contains reply {|"type":"char_location"|}
+       && contains reply {|"document_title":"Spec Doc"|}
+       && contains reply {|"text":"Hel"|}
+       && contains reply {|"text":"lo"|});
+    let reply =
+      post_path "a2ccite1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"stream":true,"messages":[{"role":"user","content":"hi"}]}|}
+    in
+    check "xp chat stream annotations -> anthropic citations_delta"
+      (contains reply {|"type":"citations_delta"|}
+       && contains reply {|"document_title":"Spec Doc"|}
+       && contains reply
+            "[Source: Spec Doc (https://example.test/spec)]"
+       && contains reply "cite hello");
     (* keys add trim/dedup/empty, list effective, remove sync *)
      let reply = cli "keys relay good add ' sk-a ' sk-a '' sk-b" in
      check "keys add dedup trim" (contains reply "key pool now 3");
