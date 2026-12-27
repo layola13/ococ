@@ -1586,6 +1586,49 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
         && contains (a2c_capture ())
              "data:image/png;base64,aGVsbG8="
         && contains reply "hello text");
+     (* document/PDF blocks survive cross-protocol emit:
+        anthropic document -> chat file part, chat file ->
+        anthropic document, responses input_file -> gemini
+        inlineData, tool-result input_file -> anthropic
+        tool_result document block *)
+     let reply =
+       post_path "a2c1" "/v1/messages"
+         {|{"model":"m1","max_tokens":64,"messages":[{"role":"user","content":[{"type":"text","text":"read this"},{"type":"document","source":{"type":"base64","media_type":"application/pdf","data":"JVBERi0="},"title":"spec.pdf"}]}]}|}
+     in
+     check "xp anthropic document -> chat file"
+       (contains (a2c_capture ()) {|"type": "file"|}
+        && contains (a2c_capture ()) {|"filename": "spec.pdf"|}
+        && contains (a2c_capture ())
+             "data:application/pdf;base64,JVBERi0="
+        && contains reply "hello text");
+     let reply =
+       post_path "xpant1" "/v1/chat/completions"
+         {|{"model":"m1","messages":[{"role":"user","content":[{"type":"text","text":"read"},{"type":"file","file":{"filename":"spec.pdf","file_data":"data:application/pdf;base64,JVBERi0="}}]}]}|}
+     in
+     check "xp chat file -> anthropic document"
+       (contains (xp_capture ()) {|"type": "document"|}
+        && contains (xp_capture ())
+             {|"media_type": "application/pdf"|}
+        && contains (xp_capture ()) {|"data": "JVBERi0="|}
+        && contains (xp_capture ()) {|"title": "spec.pdf"|}
+        && contains reply "ant hello");
+     let reply =
+       post_path "xpgem1" "/v1/responses"
+         {|{"model":"m1","input":[{"role":"user","content":[{"type":"input_text","text":"read"},{"type":"input_file","filename":"spec.pdf","file_data":"data:application/pdf;base64,JVBERi0="}]}]}|}
+     in
+     check "xp responses input_file -> gemini inlineData"
+       (contains (xp_capture ()) {|"mimeType": "application/pdf"|}
+        && contains (xp_capture ()) {|"data": "JVBERi0="|}
+        && contains reply "gem hello");
+     let reply =
+       post_path "xpant1" "/v1/responses"
+         {|{"model":"m1","input":[{"type":"function_call","call_id":"call_doc","name":"read","arguments":"{}"},{"type":"function_call_output","call_id":"call_doc","output":[{"type":"input_text","text":"doc"},{"type":"input_file","filename":"spec.pdf","file_data":"data:application/pdf;base64,JVBERi0="}]}]}|}
+     in
+     check "xp tool document -> anthropic tool_result"
+       (contains (xp_capture ()) {|"type": "tool_result"|}
+        && contains (xp_capture ()) {|"type": "document"|}
+        && contains (xp_capture ()) {|"data": "JVBERi0="|}
+        && contains reply "ant hello");
      (* keys add trim/dedup/empty, list effective, remove sync *)
      let reply = cli "keys relay good add ' sk-a ' sk-a '' sk-b" in
      check "keys add dedup trim" (contains reply "key pool now 3");
