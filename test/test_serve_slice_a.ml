@@ -212543,5 +212543,865 @@ finish") reqh with
         "Provider:The provider response ended unexpectedly.";
         "ok parts=1" ]))
   ;
+  (* D573 Provider_openai twentieth deep boundary
+     remainder (self-select): rotation D570 openai
+     nineteenth/D571 gemini twentieth/D572 ai_core
+     twenty-first; explore measured Provider_openai
+     2004 lines with nineteen prior faces (D489+D516+
+     D521+D523+D526+D529+D532+D536+D539+D542+D546+D549+
+     D552+D555+D558+D561+D564+D567+D570) still has a
+     full remainder (161/256 values differ from D570
+     after rotation numeric normalization, generic-
+     numeric 138/256), so Provider_openai twentieth
+     is taken, no fallback Provider_gemini. Pins new
+     spellings/shapes with 573/1146 values none
+     asserted: consts path-first and 573@Model body,
+     json float 573.375/-0.573/5.73e11/-1.146e14/
+     573.1146/2e-323/5.73e-308/min-normal, message_
+     of_json 57300/+573.5/573E3/573_000_573/573.e2/
+     -.573/573e/573e+/0b101/573_, json_of_message
+     0/-5.73e5/5.73e-7/e/nan/neg-infinity/573.573/
+     neg-huge, opt_field aa573 null and int_field
+     nn573 bool, native header array/str/int/Cap573/
+     nested-str/empty-obj/dup-second/deep-obj, audio
+     opus573/x-opus573/vnd.opus573/Opus573/opus/
+     x-opus/ogg-codecs/audio573/573-slash/space,
+     media jxl573/bmp573/webm573/mov573/ref-mpeg573/
+     ref-gif573/csv573/mpeg-url/aac573/opus-b64,
+     lower_user_content a-b pair/marker-text-first/
+     png-jpeg pair/marker-empty/empty-text/media-
+     after/marker-x/ttl-str, wrap bare-amp/double-
+     quote-amp/quot-entity/CR system/tab user/space
+     update/groq-x/empty-content/h-i pair/custom-
+     grammar, assistant text-reasoning/empty-
+     reasoning/groq-reasoning-only/array-call/obj-
+     call/float-bool calls/custom hi/null/empty-obj
+     input/p-q parts, tool-result x573-r573/space-
+     space/cap-tail/only573/empty-assistant/text-
+     first/compaction encrypted/effort-low573,
+     cached marker-system/none-content/marker-user/
+     marker-a-b/marker-assistant/marker-tool/marker-
+     msgs/none-tool-msgs/none-media/marker-update,
+     has_tool tool-only/call-only/update/media-only/
+     parts-only/user-tool order, contains_sub 55/
+     c573/empty-hay, detection groq573/openrouter573/
+     together573/fireworks573/cerebras573/xai573/
+     perplexity573 and zai/moonshot-cn url, explicit
+     gpt-573/do-m573/claude-573/gpt-mini/qwen3-max/
+     qwq-573/glm-573/gemini-573/claude573, split
+     one-system/update-system-user/user-update/
+     empty-d-user and abstract system/user/tool/
+     assistant-content/effort-none shapes, cache
+     user-only markers/openrouter-order/do two-tools/
+     openrouter body/writer true-auto swap, body
+     max573/temp0.573/top-p0.573/seed573/effort-
+     low573/store-true/parallel-false/metadata-kv/
+     tier-default573/verbosity-low573/stream-usage-
+     true, tools f-only/g-f-required replaced by
+     f-g-required shape variants/function-g573/
+     no-tools-auto/function-none/named-empty/groq-
+     true, msgs system-first/user-update-user/
+     system-update-user/empty-s-user/raw-no-reasoning/
+     gpt-oss-b/groq text-reasoning/tool-user shapes,
+     classify m573/empty-status573/rate-limit-spaces/
+     insufficient-quota402/invalid-api-key-spaces/
+     model-not-found-spaces/retry573/lower-retry-
+     after/context-spaces573, with_http c573-573/
+     d573-neg573, contains_ci ORL/orld573-space/
+     empty-a/xyz-empty, finish STOP/Length/tool-
+     calls/content-filter/function-call/EOS/end-turn/
+     max-tokens/Refusal, sum 573-5.73/neg573-573,
+     usage none/empty-obj/573-573-1146/cached573/
+     reasoning573/float-string/cost0.573, reasoning
+     content-r573/reasoning-key/pair-order/empty-obj
+     and detail text/summary-hide/str-details/other-
+     type, step empty-args/delta-empty/no573/code-c573/
+     garbage573/int-content/null-choices/null-delta/
+     content-first, usage prompt-cached/total1146/
+     raw-on/reasoning-length/eos573/cost5.73, tool
+     index1/args-x573-prefix/e570-g/args-only/int-id/
+     not-json573, SSE id-space/retry-space/DONE-space/
+     empty/require-off/event-space/DONE-no-lf/lf,
+     custom text-grammar/two-tools-grammar/f-empty/
+     grammar-text/g-f-text/hi573-input, tail org-
+     example/array-null-str/late573/cost-prompt1146/
+     length573/ogg-opus573-codecs/media-cap/parallel-
+     false-none. codemode skipped. Explore-first
+     against the verbatim lib copy (probe/explore.out,
+     256 values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module P573 = Provider_openai in
+  let js573 = P573.json_to_string in
+  let obj573 f573 = Message.Object f573 in
+  let str573 s573 = Message.String s573 in
+  let so573 = function None -> "None" | Some s573 -> "Some " ^ s573 in
+  let fo573 = function
+    | None -> "None" | Some f573 -> "Some " ^ string_of_float f573 in
+  let io573 = function
+    | None -> "None" | Some i573 -> "Some " ^ string_of_int i573 in
+  let b573 = string_of_bool in
+  let req573 ?(provider573 = "openai") ?(base_url573 = "")
+      ?(model573 = "m573") msgs573 =
+    { (P573.default_request ~provider:provider573 ~model:model573 msgs573)
+      with P573.base_url = base_url573 } in
+  let err573 (e573 : P573.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e573.problem e573.message (io573 e573.status) (so573 e573.code)
+      (so573 e573.body)
+      (match e573.http with
+       | None -> "None"
+       | Some h573 ->
+           h573.Provider_error.url ^ "/" ^ string_of_int h573.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k573, v573) -> k573 ^ "=" ^ v573) h573.headers))
+      (io573 e573.retry_after_ms) (so573 e573.cause) in
+  let usage573 = function
+    | None -> "None"
+    | Some (u573 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo573 u573.inputTokens) (fo573 u573.outputTokens)
+          (fo573 u573.nonCachedInputTokens) (fo573 u573.cacheReadInputTokens)
+          (fo573 u573.cacheWriteInputTokens) (fo573 u573.reasoningTokens)
+          (fo573 u573.totalTokens) (fo573 u573.cost_usd)
+          (match u573.cost_source with None -> "-" | Some s573 -> s573) in
+  let ev573 = function
+    | Turn.Text_start t573 -> "Text_start " ^ t573.id
+    | Turn.Text_delta t573 -> "Text_delta " ^ t573.id ^ " " ^ t573.text
+    | Turn.Text_end t573 -> "Text_end " ^ t573.id
+    | Turn.Reasoning_start t573 -> "Reasoning_start " ^ t573.id
+    | Turn.Reasoning_delta t573 ->
+        "Reasoning_delta " ^ t573.id ^ " " ^ t573.text
+    | Turn.Reasoning_end t573 -> "Reasoning_end " ^ t573.id
+    | Turn.Tool_input_start t573 -> "Tool_input_start " ^ t573.id ^ " " ^ t573.name
+    | Turn.Tool_input_delta t573 ->
+        "Tool_input_delta " ^ t573.id ^ " " ^ t573.name ^ " " ^ t573.text
+    | Turn.Tool_input_end t573 -> "Tool_input_end " ^ t573.id ^ " " ^ t573.name
+    | Turn.Tool_input_error t573 ->
+        "Tool_input_error " ^ t573.id ^ " " ^ t573.name ^ " raw=" ^ t573.raw
+    | Turn.Tool_call t573 ->
+        "Tool_call " ^ t573.id ^ " " ^ t573.name ^ " " ^ js573 t573.input
+        ^ " pe=" ^ (match t573.providerExecuted with
+                    | None -> "-" | Some x573 -> b573 x573)
+        ^ " nat=" ^ (match t573.native with
+                     | None -> "-" | Some ns573 -> js573 (obj573 ns573))
+    | Turn.Finish t573 ->
+        "Finish " ^ Turn.finish_reason_to_string t573.finish.Turn.reason
+        ^ " raw=" ^ Option.value t573.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage573 t573.usage
+    | Turn.Raw r573 -> "Raw " ^ js573 r573
+    | _ -> "Other" in
+  let evs573 = function
+    | Ok es573 ->
+        "Ok[" ^ string_of_int (List.length es573) ^ "] "
+        ^ String.concat " | " (List.map ev573 es573)
+    | Error e573 -> "Error " ^ err573 e573 in
+  let seq573 ?(require573 = true) ?(raw573 = false) payloads573 =
+    let parser573 =
+      P573.create_parser ~require_finish_reason:require573
+        ~include_raw:raw573 () in
+    let steps573 =
+      List.map (fun p573 -> evs573 (P573.step parser573 p573)) payloads573 in
+    String.concat " ;; " steps573
+    ^ " ;; finish: " ^ evs573 (P573.finish_events parser573) in
+  let sse573 ?(require573 = true) ?(raw573 = false) body573 =
+    evs573
+      (P573.parse_sse ~require_finish_reason:require573 ~include_raw:raw573
+         body573) in
+  let expl573 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t573 ->
+        "targets[" ^ String.concat "," t573.targets ^ "]cap="
+        ^ io573 t573.max_breakpoints in
+  let asset573 source573 mt573 : Ai_core.Media.asset =
+    { source = source573; media_type = mt573 } in
+  let bytes573 mt573 data573 =
+    asset573 (Ai_core.Media.Bytes { data = data573; media_type = mt573 }) mt573 in
+  let b64_573 mt573 data573 =
+    asset573 (Ai_core.Media.Base64 { data = data573; media_type = mt573 }) mt573 in
+  let url573 mt573 u573 =
+    asset573
+      (Ai_core.Media.Url { url = u573; media_type = Some mt573; expires_at = None })
+      mt573 in
+  let ref573 mt573 =
+    asset573
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt573 })
+      mt573 in
+  let try573 f573 = try js573 (f573 ()) with Failure m573 -> "Failure:" ^ m573 in
+  let text573 t573 = Ai_core.Content_part.Text t573 in
+  let med573 ?filename573 a573 =
+    Ai_core.Content_part.Media { asset = a573; filename = filename573; native = None } in
+  let marker573 = Some (obj573 [ ("type", str573 "ephemeral") ]) in
+  let asst573 ?(text573 = "") ?reasoning573 ?(parts573 = []) ?(calls573 = []) () =
+    P573.Assistant
+      { text = text573; reasoning = reasoning573; reasoning_parts = parts573;
+        tool_calls = calls573 } in
+  let call573 id573 name573 input573 : P573.tool_call =
+    { id = id573; name = name573; input = input573; native = None } in
+  let tool573 name573 =
+    P573.make_tool ~name:name573 ~description:"d" ~input_schema:(obj573 []) () in
+  let body573 r573 = try573 (fun () -> P573.body r573) in
+  let schema573 =
+    obj573
+      [ ("type", str573 "object");
+        ("properties", obj573 [ ("input", obj573 [ ("type", str573 "string") ]) ]);
+        ("required", Message.Array [ str573 "input" ]) ] in
+  let ff573 name573 =
+    P573.make_tool ~name:name573 ~description:"d" ~input_schema:schema573
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl573 r573 = expl573 (P573.explicit_of_request r573) in
+  let fr573 r573 =
+    match P573.map_finish_reason r573 with
+    | Ok f573 -> Turn.finish_reason_to_string f573
+    | Error e573 -> "Error:" ^ e573.problem ^ ":" ^ e573.message in
+   let collected573 = ref [] in
+   let p573 _label573 value573 = collected573 := value573 :: !collected573 in
+  (
+  p573 "consts rev" (P573.path ^ "|" ^ P573.default_base_url ^ "|" ^ P573.adapter);
+  p573 "body empty model slash" (body573 (req573 ~model573:"573@Model:573;z=1146" []));
+  p573 "js float 0" (js573 (Message.Float (573.375)));
+  p573 "js float 1" (js573 (Message.Float (-0.573)));
+  p573 "js float 2" (js573 (Message.Float (5.73e11)));
+  p573 "js float 3" (js573 (Message.Float (-1.146e14)));
+  p573 "js float 4" (js573 (Message.Float (573.1146)));
+  p573 "js float 5" (js573 (Message.Float (2e-323)));
+  p573 "js float 6" (js573 (Message.Float (5.73e-308)));
+  p573 "js float 7" (js573 (Message.Float (2.2250738585072014e-308)));
+  p573 "mj '00'" (js573 (P573.message_of_json (Json.Number "57300")));
+  p573 "mj '-00'" (js573 (P573.message_of_json (Json.Number "+573.5")));
+  p573 "mj '+2'" (js573 (P573.message_of_json (Json.Number "573E3")));
+  p573 "mj '007'" (js573 (P573.message_of_json (Json.Number "573_000_573")));
+  p573 "mj '2.'" (js573 (P573.message_of_json (Json.Number "573.e2")));
+  p573 "mj '.25'" (js573 (P573.message_of_json (Json.Number "-.573")));
+  p573 "mj '2e'" (js573 (P573.message_of_json (Json.Number "573e")));
+  p573 "mj '2e-'" (js573 (P573.message_of_json (Json.Number "573e+")));
+  p573 "mj '0x1f'" (js573 (P573.message_of_json (Json.Number "0b101")));
+  p573 "mj '2_000'" (js573 (P573.message_of_json (Json.Number "573_")));
+  p573 "jom 0.2" (Json.to_string (P573.json_of_message (Message.Float (0.))));
+  p573 "jom 2e6" (Json.to_string (P573.json_of_message (Message.Float (-5.73e5))));
+  p573 "jom 2e7" (Json.to_string (P573.json_of_message (Message.Float (5.73e-7))));
+  p573 "jom -2e-7" (Json.to_string (P573.json_of_message (Message.Float (2.718281828459045))));
+  p573 "jom 5.491234573890123" (Json.to_string (P573.json_of_message (Message.Float (nan))));
+  p573 "jom nan" (Json.to_string (P573.json_of_message (Message.Float (neg_infinity))));
+  p573 "jom infinity" (Json.to_string (P573.json_of_message (Message.Float (573.573))));
+  p573 "jom neg_infinity" (Json.to_string (P573.json_of_message (Message.Float (-573573573573573573.))));
+  p573 "field shape" (js573 (obj573 (P573.opt_field "aa573" (Some Message.Null) [("bb573", Message.Int 573)])));
+  p573 "field shape" (io573 (P573.int_field "nn573" (obj573 [("nn573", Message.Bool false)])));
+  p573 "native header" ((match P573.native_header (Some [("a", obj573 [("header", Message.Array [])])]) with None -> "None" | Some j573 -> Json.to_string j573));
+  p573 "native header" ((match P573.native_header (Some [("a", str573 "header")]) with None -> "None" | Some j573 -> Json.to_string j573));
+  p573 "native header" ((match P573.native_header (Some [("a", obj573 [("header", Message.Int 1146)]); ("b", obj573 [("header", Message.Array [str573 "h573"])])]) with None -> "None" | Some j573 -> Json.to_string j573));
+  p573 "native header" ((match P573.native_header (Some [("a", obj573 [("Header", str573 "cap573")])]) with None -> "None" | Some j573 -> Json.to_string j573));
+  p573 "native header" ((match P573.native_header (Some [("a", obj573 [("header", obj573 [("z573", str573 "nested573")])])]) with None -> "None" | Some j573 -> Json.to_string j573));
+  p573 "native header" ((match P573.native_header (Some [("k573", obj573 [("header", obj573 [])])]) with None -> "None" | Some j573 -> Json.to_string j573));
+  p573 "native header" ((match P573.native_header (Some [("a", obj573 [("header", Message.Null); ("header", str573 "second573")])]) with None -> "None" | Some j573 -> Json.to_string j573));
+  p573 "native header" ((match P573.native_header (Some [("header", obj573 [("header", str573 "deep573")])]) with None -> "None" | Some j573 -> Json.to_string j573));
+  p573 "audio audio/aac573" (P573.audio_format "audio/opus573");
+  p573 "audio audio/x-aac573" (P573.audio_format "audio/x-opus573");
+  p573 "audio audio/xx-aac573" (P573.audio_format "audio/vnd.opus573");
+  p573 "audio audio/X-AAC573" (P573.audio_format "Audio/Opus573");
+  p573 "audio aac" (P573.audio_format "opus");
+  p573 "audio x-flac" (P573.audio_format "x-opus");
+  p573 "audio audio/vnd.wave;codecs=573" (P573.audio_format "audio/ogg; codecs=573");
+  p573 "audio audio/" (P573.audio_format "audio573");
+  p573 "audio /" (P573.audio_format "573/");
+  p573 "audio " (P573.audio_format " ");
+  p573 "media" (try573 (fun () -> P573.lower_media_part (bytes573 "image/jxl573" "zz573") None));
+  p573 "media" (try573 (fun () -> P573.lower_media_part (b64_573 "image/bmp573" "Qk0=") (Some "x573.bmp")));
+  p573 "media" (try573 (fun () -> P573.lower_media_part (url573 "video/webm573" "http://v573") None));
+  p573 "media" (try573 (fun () -> P573.lower_media_part (bytes573 "video/mov573" "zz573") None));
+  p573 "media" (try573 (fun () -> P573.lower_media_part (ref573 "audio/mpeg573") None));
+  p573 "media" (try573 (fun () -> P573.lower_media_part (ref573 "image/gif573") (Some "n573.gif")));
+  p573 "media" (try573 (fun () -> P573.lower_media_part (bytes573 "text/csv573" "a,573") None));
+  p573 "media" (try573 (fun () -> P573.lower_media_part (url573 "audio/mpeg" "http://j573") None));
+  p573 "media" (try573 (fun () -> P573.lower_media_part (bytes573 "audio/aac573" "zz573") (Some "a573.aac")));
+  p573 "media" (try573 (fun () -> P573.lower_media_part (b64_573 "audio/opus573" "T2dn") None));
+  p573 "luc" (try573 (fun () -> P573.lower_user_content None [text573 "a573"; text573 "b573"]));
+  p573 "luc" (try573 (fun () -> P573.lower_user_content marker573 [text573 "m573"; med573 (bytes573 "image/png" "zz")]));
+  p573 "luc" (try573 (fun () -> P573.lower_user_content None [med573 (url573 "image/png" "http://i"); med573 (url573 "image/jpeg" "http://j")]));
+  p573 "luc" (try573 (fun () -> P573.lower_user_content marker573 []));
+  p573 "luc" (try573 (fun () -> P573.lower_user_content None [text573 ""]));
+  p573 "luc" (try573 (fun () -> P573.lower_user_content None [med573 (url573 "image/png" "http://i"); text573 "after573"]));
+  p573 "luc" (try573 (fun () -> P573.lower_user_content marker573 [text573 "x573"]));
+  p573 "luc" (try573 (fun () -> P573.lower_user_content (Some (obj573 [("type", str573 "ephemeral"); ("ttl", str573 "573")])) [text573 "b573"]));
+  p573 "wrap lower" (P573.wrap_system_update "&573;");
+  p573 "wrap lower" (P573.wrap_system_update "\"573\" & 'x'");
+  p573 "wrap lower" (P573.wrap_system_update "&quot;573&quot;");
+  p573 "wrap lower" (try573 (fun () -> P573.lower_message (P573.System "\r573")));
+  p573 "wrap lower" (try573 (fun () -> P573.lower_message (P573.User "\t u573 \n")));
+  p573 "wrap lower" (try573 (fun () -> P573.lower_message (P573.System_update "  ")));
+  p573 "wrap lower" (try573 (fun () -> P573.lower_message ~groq:true (P573.System_update "x573")));
+  p573 "wrap lower" (try573 (fun () -> P573.lower_message (P573.User_content [])));
+  p573 "wrap lower" (try573 (fun () -> P573.lower_message (P573.User_content [text573 "h573"; text573 "i573"])));
+  p573 "wrap lower" (try573 (fun () -> P573.lower_message ~custom:(P573.custom_tools [ff573 "f573"] ["grammar573"]) (P573.User "u573")));
+  p573 "assistant" (try573 (fun () -> P573.lower_message (asst573 ~text573:"a573" ~reasoning573:"r573" ())));
+  p573 "assistant" (try573 (fun () -> P573.lower_message (asst573 ~reasoning573:"" ())));
+  p573 "assistant" (try573 (fun () -> P573.lower_message ~groq:true (asst573 ~reasoning573:"r573" ())));
+  p573 "assistant" (try573 (fun () -> P573.lower_message (asst573 ~calls573:[call573 "573" "f573" (Message.Array [Message.Int 573])] ())));
+  p573 "assistant" (try573 (fun () -> P573.lower_message (asst573 ~text573:"t" ~calls573:[call573 "1" "f" (obj573 [("n573", str573 "v573")])] ())));
+  p573 "assistant" (try573 (fun () -> P573.lower_message (asst573 ~calls573:[call573 "1" "f" (Message.Float 5.73); call573 "22" "g" (Message.Bool false)] ())));
+  p573 "assistant" (try573 (fun () -> P573.lower_message ~custom:(P573.custom_tools [ff573 "f573"] ["text"]) (asst573 ~calls573:[call573 "1" "f" (obj573 [("input", str573 "hi573")])] ())));
+  p573 "assistant" (try573 (fun () -> P573.lower_message ~custom:(P573.custom_tools [ff573 "f573"] ["text"]) (asst573 ~calls573:[call573 "1" "f" (obj573 [("input", Message.Null)])] ())));
+  p573 "assistant" (try573 (fun () -> P573.lower_message ~custom:(P573.custom_tools [ff573 "f573"] ["text"]) (asst573 ~calls573:[call573 "1" "g" (obj573 [("input", obj573 [])])] ())));
+  p573 "assistant" (try573 (fun () -> P573.lower_message (asst573 ~parts573:[("p573", None); ("q573", Some [("openai", obj573 [("k573", str573 "v573")])])] ~text573:"t573" ())));
+  p573 "toolcontent" (try573 (fun () -> P573.lower_message (P573.Tool_result {id="x573"; content="r573"})));
+  p573 "toolcontent" (try573 (fun () -> P573.lower_message (P573.Tool_result {id=" "; content=" "})));
+  p573 "toolcontent" (try573 (fun () -> P573.lower_message (P573.Tool_result_content {id="1"; content=[med573 (url573 "image/png" "http://i"); text573 "cap573 tail"]})));
+  p573 "toolcontent" (try573 (fun () -> P573.lower_message (P573.Tool_result_content {id="1"; content=[text573 "only573"]})));
+  p573 "toolcontent" (try573 (fun () -> P573.lower_message (P573.Assistant_content [])));
+  p573 "toolcontent" (try573 (fun () -> P573.lower_message (P573.Assistant_content [text573 "a573"; med573 (url573 "image/png" "http://i")])));
+  p573 "toolcontent" (try573 (fun () -> P573.lower_message (P573.Assistant_compaction {provider="r573"; id=None; encrypted=Some "e573"; text=None})));
+  p573 "toolcontent" (try573 (fun () -> P573.lower_message (P573.Effort_update (Some "low573"))));
+  p573 "cached" (try573 (fun () -> P573.lower_message_cached marker573 (P573.System "s573")));
+  p573 "cached" (try573 (fun () -> P573.lower_message_cached None (P573.User_content [text573 "c573"])));
+  p573 "cached" (try573 (fun () -> P573.lower_message_cached marker573 (P573.User "u573")));
+  p573 "cached" (try573 (fun () -> P573.lower_message_cached marker573 (P573.User_content [text573 "a573"; text573 "b573"])));
+  p573 "cached" (try573 (fun () -> P573.lower_message_cached marker573 (asst573 ~text573:"t573" ~reasoning573:"r573" ())));
+  p573 "cached" (try573 (fun () -> P573.lower_message_cached marker573 (P573.Tool_result {id="1"; content="r573"})));
+  p573 "cached" (js573 (Message.Array (P573.lower_messages_cached marker573 (P573.User "u573"))));
+  p573 "cached" (js573 (Message.Array (P573.lower_messages_cached None (P573.Tool_result_content {id="1"; content=[text573 "a573"; text573 "b573"]}))));
+  p573 "cached" (js573 (Message.Array (P573.lower_messages_cached None (P573.User_content [med573 (url573 "image/png" "http://i")]))));
+  p573 "cached" (try573 (fun () -> P573.lower_message_cached marker573 (P573.System_update "x573")));
+  p573 "has tool" (b573 (P573.has_tool_history [P573.Tool_result {id="1"; content="r573"}]));
+  p573 "has tool" (b573 (P573.has_tool_history [asst573 ~calls573:[call573 "1" "f573" (obj573 [])] ()]));
+  p573 "has tool" (b573 (P573.has_tool_history [P573.System_update "x573"]));
+  p573 "has tool" (b573 (P573.has_tool_history [P573.Assistant_content [med573 (url573 "image/png" "http://i")]]));
+  p573 "has tool" (b573 (P573.has_tool_history [asst573 ~parts573:[("p573", None)] ()]));
+  p573 "has tool" (b573 (P573.has_tool_history [P573.User "u573"; P573.Tool_result_content {id="1"; content=[text573 "r573"]}]));
+  p573 "contains" (b573 (P573.contains_sub "5735" "55"));
+  p573 "contains" (b573 (P573.contains_sub "abc" "c573"));
+  p573 "contains" (b573 (P573.contains_sub "" "573"));
+  p573 "detect" (P573.max_tokens_field (req573 ~provider573:"groq573" ~base_url573:"" []) ^ "/" ^ b573 (P573.supports_store (req573 ~provider573:"groq573" ~base_url573:"" [])) ^ "/" ^ b573 (P573.supports_strict_mode (req573 ~provider573:"groq573" ~base_url573:"" [])));
+  p573 "detect" (P573.max_tokens_field (req573 ~provider573:"openrouter573" ~base_url573:"" []) ^ "/" ^ b573 (P573.supports_store (req573 ~provider573:"openrouter573" ~base_url573:"" [])) ^ "/" ^ b573 (P573.supports_strict_mode (req573 ~provider573:"openrouter573" ~base_url573:"" [])));
+  p573 "detect" (P573.max_tokens_field (req573 ~provider573:"together573" ~base_url573:"" []) ^ "/" ^ b573 (P573.supports_store (req573 ~provider573:"together573" ~base_url573:"" [])) ^ "/" ^ b573 (P573.supports_strict_mode (req573 ~provider573:"together573" ~base_url573:"" [])));
+  p573 "detect" (P573.max_tokens_field (req573 ~provider573:"fireworks573" ~base_url573:"" []) ^ "/" ^ b573 (P573.supports_store (req573 ~provider573:"fireworks573" ~base_url573:"" [])) ^ "/" ^ b573 (P573.supports_strict_mode (req573 ~provider573:"fireworks573" ~base_url573:"" [])));
+  p573 "detect" (P573.max_tokens_field (req573 ~provider573:"cerebras573" ~base_url573:"" []) ^ "/" ^ b573 (P573.supports_store (req573 ~provider573:"cerebras573" ~base_url573:"" [])) ^ "/" ^ b573 (P573.supports_strict_mode (req573 ~provider573:"cerebras573" ~base_url573:"" [])));
+  p573 "detect" (P573.max_tokens_field (req573 ~provider573:"xai573" ~base_url573:"" []) ^ "/" ^ b573 (P573.supports_store (req573 ~provider573:"xai573" ~base_url573:"" [])) ^ "/" ^ b573 (P573.supports_strict_mode (req573 ~provider573:"xai573" ~base_url573:"" [])));
+  p573 "detect" (P573.max_tokens_field (req573 ~provider573:"perplexity573" ~base_url573:"" []) ^ "/" ^ b573 (P573.supports_store (req573 ~provider573:"perplexity573" ~base_url573:"" [])) ^ "/" ^ b573 (P573.supports_strict_mode (req573 ~provider573:"perplexity573" ~base_url573:"" [])));
+  p573 "detect" (P573.max_tokens_field (req573 ~provider573:"x" ~base_url573:"https://api.z.ai/api/paas/v4" []) ^ "/" ^ b573 (P573.supports_store (req573 ~provider573:"x" ~base_url573:"https://api.deepseek.com/v1" [])) ^ "/" ^ b573 (P573.supports_strict_mode (req573 ~provider573:"x" ~base_url573:"https://api.deepseek.com/v1" [])));
+  p573 "detect" (P573.max_tokens_field (req573 ~provider573:"x" ~base_url573:"https://api.moonshot.cn/v1" []) ^ "/" ^ b573 (P573.supports_store (req573 ~provider573:"x" ~base_url573:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b573 (P573.supports_strict_mode (req573 ~provider573:"x" ~base_url573:"https://api.z.ai/api/paas/v4" [])));
+  p573 "explicit" (show_expl573 (req573 ~provider573:"openai" ~base_url573:"" ~model573:"gpt-573" []));
+  p573 "explicit" (show_expl573 (req573 ~provider573:"digitalocean" ~base_url573:"" ~model573:"m573" []));
+  p573 "explicit" (show_expl573 (req573 ~provider573:"openrouter" ~base_url573:"" ~model573:"anthropic/claude-573" []));
+  p573 "explicit" (show_expl573 (req573 ~provider573:"openrouter" ~base_url573:"" ~model573:"openai/gpt-573-mini" []));
+  p573 "explicit" (show_expl573 (req573 ~provider573:"alibaba" ~base_url573:"" ~model573:"qwen3-573-max" []));
+  p573 "explicit" (show_expl573 (req573 ~provider573:"alibaba" ~base_url573:"" ~model573:"qwq-573" []));
+  p573 "explicit" (show_expl573 (req573 ~provider573:"alibaba" ~base_url573:"" ~model573:"glm-573" []));
+  p573 "explicit" (show_expl573 (req573 ~provider573:"x" ~base_url573:"https://openrouter.ai/api/v1" ~model573:"google/gemini-573" []));
+  p573 "explicit" (show_expl573 (req573 ~provider573:"x" ~base_url573:"https://inference.do-ai.run/v1" ~model573:"claude573" []));
+  p573 "split" ((let (s573,o573,r573)=P573.split_system [P573.System "a573"] in String.concat "+" s573 ^ "@" ^ string_of_int o573 ^ "/" ^ string_of_int (List.length r573)));
+  p573 "split" ((let (s573,o573,r573)=P573.split_system [P573.System_update "x573"; P573.System "a573"; P573.User "u"] in String.concat "+" s573 ^ "@" ^ string_of_int o573 ^ "/" ^ string_of_int (List.length r573)));
+  p573 "split" ((let (s573,o573,r573)=P573.split_system [P573.User "u"; P573.System_update "x573"] in String.concat "+" s573 ^ "@" ^ string_of_int o573 ^ "/" ^ string_of_int (List.length r573)));
+  p573 "split" ((let (s573,o573,r573)=P573.split_system [P573.System ""; P573.User "u"; P573.System "d573"] in String.concat "+" s573 ^ "@" ^ string_of_int o573 ^ "/" ^ string_of_int (List.length r573)));
+  p573 "abstract" ((let a573=P573.abstract_message (P573.System "s573") in a573.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt573 -> pt573.Ai_core.Cache_policy.kind) a573.content)));
+  p573 "abstract" ((let a573=P573.abstract_message (P573.User "u573") in a573.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt573 -> pt573.Ai_core.Cache_policy.kind) a573.content)));
+  p573 "abstract" ((let a573=P573.abstract_message (P573.Tool_result {id="1"; content="r573"}) in a573.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt573 -> pt573.Ai_core.Cache_policy.kind) a573.content)));
+  p573 "abstract" ((let a573=P573.abstract_message (P573.Assistant_content [text573 "a573"]) in a573.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt573 -> pt573.Ai_core.Cache_policy.kind) a573.content)));
+  p573 "abstract" ((let a573=P573.abstract_message (P573.Effort_update None) in a573.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt573 -> pt573.Ai_core.Cache_policy.kind) a573.content)));
+  p573 "cache" ((let (mm573,tm573)=P573.cache_markers (req573 [P573.User "u573"]) in string_of_int (List.length mm573) ^ "/" ^ string_of_int (List.length tm573)));
+  p573 "cache" ((let (mm573,tm573)=P573.cache_markers { (req573 ~provider573:"openrouter" [P573.System "s"; P573.User "u"]) with P573.tools=[tool573 "f573"] } in String.concat "," (List.map (fun (i573,m573)->string_of_int i573 ^ "=" ^ (match m573 with None->"-"|Some v573->js573 v573)) mm573) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v573->js573 v573) tm573)));
+  p573 "cache" ((let p573=P573.cache_placement { (req573 ~provider573:"digitalocean" [P573.System "s"; P573.User "u"]) with P573.tools=[tool573 "f573"; tool573 "g573"] } in string_of_int (List.length p573.system_hints) ^ "/" ^ string_of_int (List.length p573.message_hints) ^ "/" ^ string_of_int (List.length p573.tool_hints)));
+  p573 "cache" (body573 { (req573 ~provider573:"openrouter" [P573.System "s"; P573.User "u"]) with P573.tools=[tool573 "f573"] });
+  p573 "cache" (body573 { (req573 [P573.System "s"; P573.User "u"]) with P573.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some true });
+  p573 "cache" (body573 { (req573 [P573.System "s"; P573.User "u"]) with P573.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=None });
+  p573 "body opts" (body573 { (req573 [P573.User "u"]) with P573.max_tokens=Some 573 });
+  p573 "body opts" (body573 { (req573 [P573.User "u"]) with P573.temperature=Some 0.573 });
+  p573 "body opts" (body573 { (req573 [P573.User "u"]) with P573.top_p=Some 0.573; frequency_penalty=Some 0.573; presence_penalty=Some (-0.573) });
+  p573 "body opts" (body573 { (req573 [P573.User "u"]) with P573.seed=Some 573; stop=Some ["b573"] });
+  p573 "body opts" (body573 { (req573 [P573.User "u"]) with P573.reasoning_effort=Some "low573" });
+  p573 "body opts" (body573 { (req573 [P573.User "u"]) with P573.store=Some true });
+  p573 "body opts" (body573 { (req573 [P573.User "u"]) with P573.parallel_tool_calls=Some false });
+  p573 "body opts" (body573 { (req573 [P573.User "u"]) with P573.metadata=Some [("k573","v573")]; safety_identifier=Some "s573"; prompt_cache_key=Some "k573"; service_tier=Some "default573"; verbosity=Some "low573" });
+  p573 "body opts" (body573 { (req573 [P573.User "u"]) with P573.stream_usage=true });
+  p573 "body tools" (body573 { (req573 [P573.User "u"]) with P573.tools=[tool573 "f573"] });
+  p573 "body tools" (body573 { (req573 [P573.User "u"]) with P573.tools=[tool573 "f573"; tool573 "g573"]; tool_choice=Some P573.Auto });
+  p573 "body tools" (body573 { (req573 [P573.User "u"]) with P573.tools=[tool573 "f573"; tool573 "g573"]; tool_choice=Some P573.Required });
+  p573 "body tools" (body573 { (req573 [P573.User "u"]) with P573.tools=[tool573 "f573"]; tool_choice=Some P573.None_choice });
+  p573 "body tools" (body573 { (req573 [P573.User "u"]) with P573.tools=[tool573 "f573"]; tool_choice=Some (P573.Function "g573") });
+  p573 "body tools" (body573 { (req573 [P573.User "u"]) with P573.tool_choice=Some P573.Auto });
+  p573 "body tools" (body573 { (req573 [P573.User "u"]) with P573.tool_choice=Some P573.None_choice });
+  p573 "body tools" (body573 { (req573 [P573.User "u"]) with P573.tools=[P573.make_tool ~name:"" ~description:"" ~input_schema:Message.Null ()] });
+  p573 "body tools" (body573 { (req573 ~provider573:"groq" [P573.User "u"]) with P573.groq=true; tools=[tool573 "f573"] });
+  p573 "body msgs" (body573 (req573 [P573.System "s573"; P573.User "u573"; asst573 ~text573:"a573" (); P573.User "v573"]));
+  p573 "body msgs" (body573 (req573 [P573.User "u"; P573.System_update "x573"; P573.User "v573"]));
+  p573 "body msgs" (body573 (req573 [P573.System "s573"; P573.System_update "x573"; P573.User "u"]));
+  p573 "body msgs" (body573 (req573 [P573.System ""; P573.System "s573"; P573.User "u"]));
+  p573 "body msgs" (body573 { (req573 [P573.User "u"]) with P573.groq=true; reasoning_format=Some "raw"; include_reasoning=Some false; user=Some "u573" });
+  p573 "body msgs" (body573 { (req573 ~model573:"gpt-oss-573b" [P573.User "u"]) with P573.groq=true });
+  p573 "body msgs" (body573 { (req573 [asst573 ~text573:"t573" ~reasoning573:"r573" ()]) with P573.groq=true });
+  p573 "body msgs" (body573 (req573 [P573.Tool_result {id="1"; content="r573"}; P573.User "u573"]));
+  p573 "classify" (err573 (P573.classify ~message:"m573" ()));
+  p573 "classify" (err573 (P573.classify ~message:"" ~status:573 ()));
+  p573 "classify" (err573 (P573.classify ~message:"Rate limit exceeded573" ()));
+  p573 "classify" (err573 (P573.classify ~message:"insufficient quota573" ~status:402 ()));
+  p573 "classify" (err573 (P573.classify ~message:"m" ~status:573 ~code:"invalid api key573" ()));
+  p573 "classify" (err573 (P573.classify ~message:"m" ~status:573 ~code:"model not found573" ()));
+  p573 "classify" (err573 (P573.classify ~message:"m" ~status:573 ~retry_after_ms:573 ()));
+  p573 "classify" (err573 (P573.classify ~message:"m" ~status:573 ~headers:[("retry-after","573")] ~url:"https://api.openai.com/v573" ()));
+  p573 "classify" (err573 (P573.classify ~message:"Context length exceeded573" ~status:573 ()));
+  p573 "http ci" (err573 (P573.with_http (P573.classify ~message:"m573" ()) ~url:"https://c573" ~status:573 ~headers:[]));
+  p573 "http ci" (err573 (P573.with_http (P573.classify ~message:"m573b" ~status:573 ()) ~url:"https://d573" ~status:(-573) ~headers:[("Z573","w")]));
+  p573 "http ci" (b573 (P573.contains_ci "World573" "ORL"));
+  p573 "http ci" (b573 (P573.contains_ci "World573" "orld573 "));
+  p573 "http ci" (b573 (P573.contains_ci "" "a"));
+  p573 "http ci" (b573 (P573.contains_ci "xyz573" ""));
+  p573 "finish stop" (fr573 "STOP");
+  p573 "finish length" (fr573 "Length");
+  p573 "finish tool_calls" (fr573 "tool-calls");
+  p573 "finish content_filter" (fr573 "content-filter");
+  p573 "finish function_call" (fr573 "function-call");
+  p573 "finish eos" (fr573 "EOS");
+  p573 "finish end_turn" (fr573 "end-turn");
+  p573 "finish max_tokens" (fr573 "max-tokens");
+  p573 "finish refusal" (fr573 "Refusal");
+  p573 "usage" (fo573 (P573.sum_tokens [Some 573.; Some 5.73]));
+  p573 "usage" (fo573 (P573.sum_tokens [Some (-573.); Some 573.]));
+  p573 "usage" (usage573 (P573.map_usage None));
+  p573 "usage" (usage573 (P573.map_usage (Some (obj573 []))));
+  p573 "usage" (usage573 (P573.map_usage (Some (obj573 [("prompt_tokens",Message.Int 573);("completion_tokens",Message.Int 573);("total_tokens",Message.Int 1146)]))));
+  p573 "usage" (usage573 (P573.map_usage (Some (obj573 [("prompt_tokens",Message.Int 573);("prompt_tokens_details",obj573 [("cached_tokens",Message.Int 573)])]))));
+  p573 "usage" (usage573 (P573.map_usage (Some (obj573 [("completion_tokens",Message.Int 573);("completion_tokens_details",obj573 [("reasoning_tokens",Message.Int 573)])]))));
+  p573 "usage" (usage573 (P573.map_usage (Some (obj573 [("prompt_tokens",Message.Float 573.9);("completion_tokens",str573 "573")]))));
+  p573 "usage" (usage573 (P573.map_usage (Some (obj573 [("cost",Message.Float 0.573)]))));
+  p573 "reasoning" ((match P573.reasoning_delta (obj573 [("reasoning_content",str573 "r573")]) with None->"None"|Some (k573,t573)->k573^"="^t573));
+  p573 "reasoning" ((match P573.reasoning_delta (obj573 [("reasoning",str573 "r573")]) with None->"None"|Some (k573,t573)->k573^"="^t573));
+  p573 "reasoning" ((match P573.reasoning_delta (obj573 [("reasoning_text",str573 "r573b");("reasoning",str573 "r573")]) with None->"None"|Some (k573,t573)->k573^"="^t573));
+  p573 "reasoning" ((match P573.reasoning_delta (obj573 []) with None->"None"|Some (k573,t573)->k573^"="^t573));
+  p573 "reasoning" (so573 (P573.reasoning_detail_text (obj573 [("reasoning_details",Message.Array [obj573 [("type",str573 "reasoning.text");("text",str573 "T573")]])]) ~hide_summary:false));
+  p573 "reasoning" (so573 (P573.reasoning_detail_text (obj573 [("reasoning_details",Message.Array [obj573 [("type",str573 "summary");("summary",str573 "S573")]])]) ~hide_summary:true));
+  p573 "reasoning" (so573 (P573.reasoning_detail_text (obj573 [("reasoning_details",str573 "x573")]) ~hide_summary:false));
+  p573 "reasoning" (so573 (P573.reasoning_detail_text (obj573 [("reasoning_details",Message.Array [obj573 [("type",str573 "other573")]])]) ~hide_summary:false));
+  p573 "step" (seq573 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"e573\",\"function\":{\"name\":\"g573\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p573 "step" (seq573 ["{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p573 "step" (seq573 ["{\"choices\":[{\"delta\":{\"refusal\":\"no573\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p573 "step" (seq573 ["{\"error\":{\"message\":\"boom573\",\"code\":\"c573\"}}"]);
+  p573 "step" (seq573 ["garbage573"; "{\"choices\":[{\"delta\":{\"content\":\"a573\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p573 "step" (seq573 ["{\"choices\":[{\"delta\":{\"content\":573},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p573 "step" (seq573 ["{\"choices\":null}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p573 "step" (seq573 ["{\"choices\":[{\"delta\":null,\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p573 "step" (seq573 ["{\"choices\":[{\"delta\":{\"content\":\"a573\",\"reasoning_content\":\"r573\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p573 "step usage" (seq573 ["{\"usage\":{\"prompt_tokens\":573,\"prompt_tokens_details\":{\"cached_tokens\":573}}}"; "[DONE]"]);
+  p573 "step usage" (seq573 ["{\"choices\":[{\"delta\":{\"content\":\"a573\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":1146}}"; "[DONE]"]);
+  p573 "step usage" (seq573 ~raw573:true ["{\"choices\":[{\"delta\":{\"content\":\"a573\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p573 "step usage" (seq573 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r573\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p573 "step usage" (seq573 ["{\"choices\":[{\"delta\":{\"content\":\"x573\"},\"finish_reason\":\"eos573\"}]}"; "[DONE]"]);
+  p573 "step usage" (seq573 ["{\"choices\":[{\"delta\":{\"content\":\"a573\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":5.73}}"; "[DONE]"]);
+  p573 "step tools" (seq573 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":1,\"id\":\"d573\",\"function\":{\"name\":\"g573\",\"arguments\":\"{\\\"y\\\":573}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p573 "step tools" (seq573 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c573\",\"function\":{\"name\":\"f573\",\"arguments\":\"{\\\"x573\\\":\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"573\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p573 "step tools" (seq573 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c573\",\"function\":{\"name\":\"f573\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c573\",\"function\":{\"name\":\"f573\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p573 "step tools" (seq573 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c573\",\"function\":{\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p573 "step tools" (seq573 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":573,\"function\":{\"name\":\"f573\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p573 "step tools" (seq573 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c573\",\"function\":{\"name\":\"f573\",\"arguments\":\"not json573\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p573 "sse" (sse573 "id: 573\ndata: {\"choices\":[{\"delta\":{\"content\":\"a573\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p573 "sse" (sse573 "retry: 573\ndata: {\"choices\":[{\"delta\":{\"content\":\"b573\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p573 "sse" (sse573 "data: [DONE] \n\n");
+  p573 "sse" (sse573 "");
+  p573 "sse" (sse573 ~require573:false "data: {\"choices\":[{\"delta\":{\"content\":\"a573\"},\"finish_reason\":\"length\"}]}\n\n");
+  p573 "sse" (sse573 "event: error573\ndata: {\"error\":{\"message\":\"boom573\"}}\n\n");
+  p573 "sse" (sse573 "data: {\"choices\":[{\"delta\":{\"content\":\"a573\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]");
+  p573 "sse" (sse573 "data: {\"choices\":[{\"delta\":{\"content\":\"a573\"}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p573 "custom" (String.concat "," (List.map fst (P573.custom_tools [ff573 "f573"] ["text"; "grammar573"])));
+  p573 "custom" (String.concat "," (List.map fst (P573.custom_tools [ff573 "f573"; ff573 "g573"] ["text"])));
+  p573 "custom" (String.concat "," (List.map fst (P573.custom_tools [ff573 "f573"] [])));
+  p573 "custom" (body573 { (req573 [P573.User "u"]) with P573.tools=[ff573 "f573"]; freeform_formats=["grammar573"; "text"] });
+  p573 "custom" (body573 { (req573 [P573.User "u"]) with P573.tools=[tool573 "g573"; ff573 "f573"]; freeform_formats=["text"] });
+  p573 "custom" (body573 { (req573 [P573.User "u"; asst573 ~calls573:[call573 "c1" "f573" (obj573 [("input",str573 "hi573")])] ()]) with P573.tools=[ff573 "f573"]; freeform_formats=["text"] });
+  p573 "tail" (body573 (req573 ~provider573:"openrouter" ~base_url573:"https://example.org/v573" ~model573:"org573/m573" [P573.User "u"]));
+  p573 "tail" (js573 (Message.Array [Message.Array [Message.Int 573]; Message.Null; str573 "y573"]));
+  p573 "tail" (seq573 ["{\"choices\":[{\"delta\":{\"content\":\"a573\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late573\"}}"]);
+  p573 "tail" (usage573 (P573.map_usage (Some (obj573 [("cost",Message.Float 0.573);("prompt_tokens",Message.Int 1146)]))));
+  p573 "tail" (fr573 "length573");
+  p573 "tail" (P573.audio_format "audio/ogg; codecs=opus573");
+  p573 "tail" (try573 (fun () -> P573.lower_message (P573.User_content [med573 (url573 "image/png" "http://i"); text573 "cap573"])));
+  p573 "tail" (body573 { (req573 [P573.User "u"]) with P573.tools=[tool573 "f573"]; parallel_tool_calls=Some false; tool_choice=Some P573.None_choice })
+   );
+   let all573 = List.rev !collected573 in
+   let slice573 a573 b573 =
+     List.filteri (fun i573 _ -> i573 >= a573 && i573 < b573) all573
+   in
+   check "D573 1 consts rev"
+     (slice573 0 8 =
+      [
+        "/chat/completions|https://api.openai.com/v1|openai-chat";
+        "{\"model\":\"573@Model:573;z=1146\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "573.375";
+        "-0.573";
+        "573000000000.0";
+        "-114600000000000.0";
+        "573.115";
+        "1.97626e-323" ])
+   ;
+   check "D573 2 js float 6"
+     (slice573 8 16 =
+      [
+        "5.73e-308";
+        "2.22507e-308";
+        "57300";
+        "573.5";
+        "573000.0";
+        "573000573";
+        "57300.0";
+        "-0.573" ])
+   ;
+   check "D573 3 mj '2e'"
+     (slice573 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "5";
+        "573";
+        "0";
+        "-573000";
+        "5.73e-07";
+        "2.71828" ])
+   ;
+   check "D573 4 jom 5.491234573890123"
+     (slice573 24 32 =
+      [
+        "nan";
+        "-inf";
+        "573.573";
+        "-5.73574e+17";
+        "{\"bb573\":573,\"aa573\":null}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D573 5 native header"
+     (slice573 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"deep573\"";
+        "opus573";
+        "opus573" ])
+   ;
+   check "D573 6 audio audio/xx-aac573"
+     (slice573 40 48 =
+      [
+        "vnd.opus573";
+        "Opus573";
+        "opus";
+        "opus";
+        "ogg; codecs=573";
+        "audio573";
+        "";
+        " " ])
+   ;
+   check "D573 7 media"
+     (slice573 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/jxl573;base64,eno1NzM=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/bmp573;base64,Qk0=\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v573\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/mov573;base64,eno1NzM=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/csv573";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D573 8 media"
+     (slice573 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno1NzM=\",\"format\":\"aac573\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"T2dn\",\"format\":\"opus573\"}}";
+        "\"a573b573\"";
+        "[{\"type\":\"text\",\"text\":\"m573\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}}]";
+        "[]";
+        "\"\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"after573\"}]" ])
+   ;
+   check "D573 9 luc"
+     (slice573 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"x573\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"text\",\"text\":\"b573\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"573\"}}]";
+        "<system-update>\010&amp;573;\010</system-update>";
+        "<system-update>\010\"573\" &amp; 'x'\010</system-update>";
+        "<system-update>\010&amp;quot;573&amp;quot;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\r573\"}";
+        "{\"role\":\"user\",\"content\":\"\\t u573 \\n\"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n  \\n</system-update>\"}" ])
+   ;
+   check "D573 10 wrap lower"
+     (slice573 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx573\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h573i573\"}";
+        "{\"role\":\"user\",\"content\":\"u573\"}";
+        "{\"role\":\"assistant\",\"content\":\"a573\",\"reasoning_content\":\"r573\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r573\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"573\",\"type\":\"function\",\"function\":{\"name\":\"f573\",\"arguments\":\"[573]\"}}]}" ])
+   ;
+   check "D573 11 assistant"
+     (slice573 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"n573\\\":\\\"v573\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"5.73\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"false\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"hi573\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":null}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":{}}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t573\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"x573\",\"content\":\"r573\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\" \",\"content\":\" \"}" ])
+   ;
+   check "D573 12 toolcontent"
+     (slice573 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap573 tail\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only573\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"s573\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":\"c573\"}" ])
+   ;
+   check "D573 13 cached"
+     (slice573 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u573\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"a573\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"b573\"}]}";
+        "{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"t573\",\"cache_control\":{\"type\":\"ephemeral\"}}],\"reasoning_content\":\"r573\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"r573\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u573\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"a573\\nb573\"}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"<system-update>\\nx573\\n</system-update>\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D573 14 has tool"
+     (slice573 104 112 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false" ])
+   ;
+   check "D573 15 contains"
+     (slice573 112 120 =
+      [
+        "false";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D573 16 detect"
+     (slice573 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_completion_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D573 17 explicit"
+     (slice573 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a573@1/0";
+        "@0/3";
+        "@0/2";
+        "@1/2";
+        "system:text" ])
+   ;
+   check "D573 18 abstract"
+     (slice573 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-";
+        "1/1/1";
+        "{\"model\":\"m573\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f573\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D573 19 cache"
+     (slice573 144 152 =
+      [
+        "{\"model\":\"m573\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m573\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m573\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":573,\"store\":false}";
+        "{\"model\":\"m573\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":0.573,\"store\":false}";
+        "{\"model\":\"m573\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":0.573,\"frequency_penalty\":0.573,\"presence_penalty\":-0.573,\"store\":false}";
+        "{\"model\":\"m573\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":573,\"stop\":[\"b573\"],\"store\":false}";
+        "{\"model\":\"m573\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"low573\",\"store\":false}";
+        "{\"model\":\"m573\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":true}" ])
+   ;
+   check "D573 20 body opts"
+     (slice573 152 160 =
+      [
+        "{\"model\":\"m573\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m573\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"prompt_cache_key\":\"k573\",\"verbosity\":\"low573\",\"service_tier\":\"default573\",\"metadata\":{\"k573\":\"v573\"},\"safety_identifier\":\"s573\"}";
+        "{\"model\":\"m573\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m573\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f573\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m573\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f573\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g573\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m573\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f573\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g573\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m573\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f573\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"g573\", which is not one of the request's tools" ])
+   ;
+   check "D573 21 body tools"
+     (slice573 160 168 =
+      [
+        "{\"model\":\"m573\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m573\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m573\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"\",\"description\":\"\",\"parameters\":null,\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m573\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f573\",\"description\":\"d\",\"parameters\":{}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m573\",\"messages\":[{\"role\":\"system\",\"content\":\"s573\"},{\"role\":\"user\",\"content\":\"u573\"},{\"role\":\"assistant\",\"content\":\"a573\"},{\"role\":\"user\",\"content\":\"v573\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m573\",\"messages\":[{\"role\":\"user\",\"content\":\"u\\n<system-update>\\nx573\\n</system-update>\"},{\"role\":\"user\",\"content\":\"v573\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m573\",\"messages\":[{\"role\":\"system\",\"content\":\"s573\"},{\"role\":\"user\",\"content\":\"<system-update>\\nx573\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m573\",\"messages\":[{\"role\":\"system\",\"content\":\"\"},{\"role\":\"system\",\"content\":\"s573\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D573 22 body msgs"
+     (slice573 168 176 =
+      [
+        "{\"model\":\"m573\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"raw\",\"include_reasoning\":false,\"user\":\"u573\"}";
+        "{\"model\":\"gpt-oss-573b\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m573\",\"messages\":[{\"role\":\"assistant\",\"content\":\"t573\",\"reasoning\":\"r573\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m573\",\"messages\":[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r573\"},{\"role\":\"user\",\"content\":\"u573\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg=m573 status=None code=None body=None http=None retry=None cause=None";
+        "problem=internal msg= status=Some 573 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=Rate limit exceeded573 status=None code=None body=None http=None retry=None cause=None";
+        "problem=quota msg=insufficient quota573 status=Some 402 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D573 23 classify"
+     (slice573 176 184 =
+      [
+        "problem=internal msg=m status=Some 573 code=Some invalid api key573 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 573 code=Some model not found573 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 573 code=None body=None http=None retry=Some 573 cause=None";
+        "problem=internal msg=m status=Some 573 code=None body=None http=https://api.openai.com/v573/573/retry-after=573 retry=None cause=None";
+        "problem=internal msg=Context length exceeded573 status=Some 573 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m573 status=Some 573 code=None body=None http=https://c573/573/ retry=None cause=None";
+        "problem=internal msg=m573b status=Some 573 code=None body=None http=https://d573/-573/z573=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D573 24 http ci"
+     (slice573 184 192 =
+      [
+        "false";
+        "false";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D573 25 finish eos"
+     (slice573 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 578.73";
+        "Some 0.";
+        "None";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-" ])
+   ;
+   check "D573 26 usage"
+     (slice573 200 208 =
+      [
+        "in=Some 573. out=Some 573. nonc=Some 573. cr=None cw=None rs=None tot=Some 1146. cost=None src=-";
+        "in=Some 573. out=None nonc=Some 0. cr=Some 573. cw=None rs=None tot=Some 573. cost=None src=-";
+        "in=None out=Some 573. nonc=None cr=None cw=None rs=Some 573. tot=Some 573. cost=None src=-";
+        "in=Some 573.9 out=None nonc=Some 573.9 cr=None cw=None rs=None tot=Some 573.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.573 src=provider";
+        "reasoning_content=r573";
+        "reasoning=r573";
+        "reasoning=r573" ])
+   ;
+   check "D573 27 reasoning"
+     (slice573 208 216 =
+      [
+        "None";
+        "Some T573";
+        "None";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start e573 g573 | Tool_input_delta e573 g573 {} ;; Ok[3] Tool_input_end e573 g573 | Tool_call e573 g573 {} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 no573 ;; Ok[2] Text_end text-0 | Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D573 28 step"
+     (slice573 216 224 =
+      [
+        "Error problem=unknown msg=boom573 status=None code=Some c573 body=Some {\"error\":{\"message\":\"boom573\",\"code\":\"c573\"}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a573 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r573 | Text_start text-0 | Text_delta text-0 a573 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a573 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1146. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1146. cost=None src=-" ])
+   ;
+   check "D573 29 step usage"
+     (slice573 224 232 =
+      [
+        "Ok[3] Raw {\"choices\":[{\"delta\":{\"content\":\"a573\"},\"finish_reason\":\"stop\"}]} | Text_start text-0 | Text_delta text-0 a573 ;; Ok[3] Raw \"[DONE]\" | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r573 ;; Ok[2] Reasoning_end reasoning-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x573 ;; Ok[2] Text_end text-0 | Finish unknown raw=eos573 usage=None ;; finish: Ok[1] Finish unknown raw=eos573 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a573 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 5.73 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 5.73 src=provider";
+        "Ok[2] Tool_input_start d573 g573 | Tool_input_delta d573 g573 {\"y\":573} ;; Ok[3] Tool_input_end d573 g573 | Tool_call d573 g573 {\"y\":573} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c573 f573 | Tool_input_delta c573 f573 {} | Tool_input_delta c573 f573 {} ;; Ok[3] Tool_input_end c573 f573 | Tool_input_error c573 f573 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D573 30 step tools"
+     (slice573 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c573 f573 | Tool_input_delta c573 f573 not json573 ;; Ok[3] Tool_input_end c573 f573 | Tool_input_error c573 f573 raw=not json573 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a573 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b573 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a573 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom573 status=None code=None body=Some {\"error\":{\"message\":\"boom573\"}} http=None retry=None cause=None" ])
+   ;
+   check "D573 31 sse"
+     (slice573 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a573 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a573 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f573";
+        "f573,g573";
+        "";
+        "{\"model\":\"m573\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f573\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m573\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g573\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"custom\",\"custom\":{\"name\":\"f573\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m573\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f573\",\"input\":\"hi573\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f573\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D573 32 tail"
+     (slice573 248 256 =
+      [
+        "{\"model\":\"org573/m573\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[[573],null,\"y573\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a573 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late573 status=None code=None body=Some {\"error\":{\"message\":\"late573\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=Some 1146. out=None nonc=Some 1146. cr=None cw=None rs=None tot=Some 1146. cost=Some 0.573 src=provider";
+        "unknown";
+        "ogg; codecs=opus573";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap573\"}]}";
+        "{\"model\":\"m573\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f573\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
