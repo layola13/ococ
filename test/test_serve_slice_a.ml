@@ -182295,5 +182295,927 @@ None, None ));
         "ok 2";
         "Provider:The provider response ended unexpectedly.";
         "The provider response ended unexpectedly." ]));
+  (* D538 Provider_gemini ninth deep boundary remainder
+     (self-select): D537 suggested Provider_gemini ninth
+     or Provider_openai ninth; explore measured
+     Provider_gemini 1117 lines with D270+D514+D518+D524+
+     D527+D530+D533+D535 eight faces and 216 checks still
+     has a full remainder, so Provider_gemini ninth is
+     taken. Pins what none asserted: path query/tab and
+     models-prefix/absolute model and consts/native-keys
+     verbatim, legacy routing tab tail and dash/dot tails
+     and near misses, omission dotted/live/leading-zero/
+     spaced/signed majors, fit half edges and zero over
+     negative max, escape quotes/pre-escaped entities and
+     nested wrap tags, empty text signature and tool
+     config function/required/auto, media uppercase
+     https and codec-param video and google video ref,
+     non-google ref and image url rejection messages,
+     base64 audio and bytes pdf inline, empty user/
+     assistant content turns, assistant-content media,
+     system after model content and double system merge,
+     empty reasoning with signature, unsigned-signed-
+     unsigned and empty-signature call sequences, omit
+     ids on gemini-2.5 call and result, tool content
+     text-media-text interleave, legacy pending flushed
+     by assistant and merged with following system,
+     plain/content result merge both orders, generation
+     all-fields order and budget-plus-level fit and
+     negative zero/top-k/seed and empty thinking config,
+     body empty continuation/labels and empty system
+     entries with safety array and function choice and
+     required choice without tools and provider/model
+     absence, error empty object and numeric message and
+     float/string/null/empty shapes, finish map with
+     tools matrix and content-filtered case and lowercase
+     unspecified terminal, usage prompt-only and cached
+     over prompt and tool-use only and explicit zero
+     total and fractional negative and string cost and
+     scalar usage, continued three-way sums and first
+     missing prompt and negative cost sum and null first,
+     thought-false and empty text and null/array/string
+     call args and numeric id/name and invalid call state
+     retention, signature on function-response and
+     inline-thought and unknown parts, candidates object/
+     null shapes and parts-object/finish-numeric and
+     feedback/usage array retention and empty usage
+     overwrite, NO_IMAGE/SAFETY/MAX_TOKENS/STOP frames,
+     prompt-feedback block-only/empty/no-block and finish
+     override and usage-only finish twice, next_request
+     retaining tool-call flag and open text block, block
+     id alternation and text-signature clearing and
+     reasoning-signature retention, error frame after
+     usage and error-finish usage/feedback retention,
+     empty native signature and defaults, SSE no-space
+     data and event lines and empty/invalid/DONE-then-
+     data, missing role and duplicate empty call id and
+     empty labels/stop and missing call args/id and call
+     ending reasoning and empty parser finish and empty
+     tool-content merge. codemode skipped. Explore-first
+     against the verbatim lib copy (probe/explore.out,
+     111 lines, 109 values).
+     Residuals pinned for muse ruling: path embeds query,
+     tab, models prefix and absolute model verbatim;
+     tab after 2.5 does not route legacy while dash/dot
+     tails do; signed/spaced majors do not omit ids;
+     fit of zero over negative max inflates to 512;
+     empty thought signature is emitted; codec-param
+     video mime routes fileData; empty user/assistant
+     content turns are emitted; empty reasoning part is
+     emitted with its signature; empty first signature
+     suppresses the skip sentinel for later unsigned
+     calls; legacy pending media turn absorbs a following
+     system update; thinking budget 4096 over max 100
+     fits to 512 beside a level; empty continuation
+     token and empty label key/value are emitted;
+     required choice without tools is dropped; numeric
+     error message falls back to status, float code
+     truncates, string code leaves status unset, empty
+     status leaks as empty code; lowercase unspecified
+     is terminal; cached over prompt clamps non-cached
+     to 0, explicit zero total wins, fractional negative
+     usage propagates, scalar usage yields all-empty;
+     continued first-missing prompt loses later prompt,
+     negative cost sum drops cost, null first loses
+     prompt; null/array/string call args pass through;
+     invalid call discards its frame events but keeps
+     the opened text block for the next delta; signature
+     on function-response/unknown parts is dropped;
+     non-array candidates/parts and numeric finish are
+     silently Ok; array feedback/usage keep prior values
+     while empty usage object overwrites; NO_IMAGE
+     error frame still finishes with usage; empty
+     blockReason still content-filters; usage-only
+     finish_events repeats the same Finish; next_request
+     keeps tool-call flag and open text block; DONE does
+     not stop later SSE data; duplicate empty call id
+     generates a fresh id. *)
+  (let module G538 = Provider_gemini in
+   let js538 = Provider_openai.json_to_string in
+   let obj538 f538 = Message.Object f538 in
+   let str538 s538 = Message.String s538 in
+   let b538 = string_of_bool in
+   let asset538 source538 media_type538 : Ai_core.Media.asset =
+     { source = source538; media_type = media_type538 } in
+   let url538 url media_type538 =
+     asset538 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+       media_type538 in
+   let ref538 provider id media_type538 =
+     asset538 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type538 in
+   let b64_538 data media_type538 =
+     asset538 (Ai_core.Media.Base64 { data; media_type = media_type538 })
+       media_type538 in
+   let bytes538 data media_type538 =
+     asset538 (Ai_core.Media.Bytes { data; media_type = media_type538 })
+       media_type538 in
+   let try538 f538 = try js538 (f538 ()) with Failure m538 -> "Failure: " ^ m538 in
+   let req538 ?(model538 = "gemini-3-pro") msgs538 =
+     G538.default_request ~provider:"google" ~model:model538 msgs538 in
+   let contents538 ?model538 msgs538 =
+     js538 (Message.Array (G538.lower_contents (req538 ?model538 msgs538))) in
+   let call538 id538 name538 ?signature538
+       ?(input538 = obj538 [ ("a", Message.Int 1) ]) () : G538.tool_call =
+     { id = id538; name = name538; input = input538; signature = signature538 } in
+   let asst538 ?(text538 = "") ?text_signature538 ?reasoning538
+       ?reasoning_signature538 ?(tool_calls538 = []) () =
+     G538.Assistant
+       { text = text538; text_signature = text_signature538;
+         reasoning = reasoning538; reasoning_signature = reasoning_signature538;
+         tool_calls = tool_calls538 } in
+   let mcp538 asset538 =
+     Ai_core.Content_part.Media { asset = asset538; filename = None; native = None } in
+   let tcp538 t538 = Ai_core.Content_part.Text t538 in
+   let tool538 name538 : G538.tool =
+     Provider_openai.make_tool ~name:name538 ~description:("d-" ^ name538)
+       ~input_schema:(obj538 [ ("type", str538 "object") ]) () in
+   let err538 (e538 : Provider_openai.error) =
+     Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s"
+       e538.problem e538.message
+       (match e538.status with None -> "-" | Some i538 -> string_of_int i538)
+       (Option.value e538.code ~default:"-")
+       (Option.value e538.body ~default:"-")
+       (Option.value e538.cause ~default:"-") in
+   let native538 = function
+     | None -> "None"
+     | Some l538 ->
+         String.concat ","
+           (List.map (fun (k538, v538) -> k538 ^ "=" ^ js538 v538) l538) in
+   let usage538 = function
+     | None -> "None"
+     | Some u538 ->
+         Printf.sprintf
+           "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s"
+           (match u538.Turn.inputTokens with
+            | None -> "-" | Some f538 -> string_of_float f538)
+           (match u538.outputTokens with
+            | None -> "-" | Some f538 -> string_of_float f538)
+           (match u538.nonCachedInputTokens with
+            | None -> "-" | Some f538 -> string_of_float f538)
+           (match u538.cacheReadInputTokens with
+            | None -> "-" | Some f538 -> string_of_float f538)
+           (match u538.reasoningTokens with
+            | None -> "-" | Some f538 -> string_of_float f538)
+           (match u538.totalTokens with
+            | None -> "-" | Some f538 -> string_of_float f538)
+           (match u538.cost_usd with
+            | None -> "-" | Some f538 -> string_of_float f538)
+           (Option.value u538.cost_source ~default:"-") in
+   let ev538 = function
+     | Turn.Text_start t538 -> "Text_start " ^ t538.id
+     | Turn.Text_delta t538 ->
+         "Text_delta " ^ t538.id ^ " " ^ t538.text
+         ^ " native=" ^ native538 t538.native
+     | Turn.Text_end t538 -> "Text_end " ^ t538.id ^ " native=" ^ native538 t538.native
+     | Turn.Reasoning_start t538 -> "Reasoning_start " ^ t538.id
+     | Turn.Reasoning_delta t538 ->
+         "Reasoning_delta " ^ t538.id ^ " " ^ t538.text
+         ^ " native=" ^ native538 t538.native
+     | Turn.Reasoning_end t538 ->
+         "Reasoning_end " ^ t538.id ^ " native=" ^ native538 t538.native
+     | Turn.Tool_call t538 ->
+         "Tool_call " ^ t538.id ^ " " ^ t538.name ^ " " ^ js538 t538.input
+         ^ " native=" ^ native538 t538.native
+     | Turn.Finish t538 ->
+         "Finish " ^ Turn.finish_reason_to_string t538.finish.reason
+         ^ " raw=" ^ Option.value t538.finish.raw ~default:"-"
+         ^ " usage=" ^ usage538 t538.usage
+         ^ " native=" ^ native538 t538.native
+     | Turn.Raw r538 -> "Raw " ^ js538 r538
+     | _ -> "Other" in
+   let evs538 = function
+     | Error e538 -> "Error " ^ err538 e538
+     | Ok es538 ->
+         Printf.sprintf "Ok[%d] %s" (List.length es538)
+           (String.concat " | " (List.map ev538 es538)) in
+   let step1_538 payload538 = evs538 (G538.step (G538.create_parser ()) payload538) in
+   let seq538 payloads538 =
+     let parser538 = G538.create_parser () in
+     let steps538 = List.map (fun p538 -> evs538 (G538.step parser538 p538)) payloads538 in
+     String.concat " ;; " steps538
+     ^ " ;; finish: " ^ evs538 (Ok (G538.finish_events parser538)) in
+   let seqnr538 items538 =
+     let parser538 = G538.create_parser () in
+     let steps538 =
+       List.map
+         (fun item538 ->
+           match item538 with
+           | `S s538 -> evs538 (G538.step parser538 s538)
+           | `N -> "next:" ^ evs538 (Ok (G538.next_request parser538)))
+         items538
+     in
+     String.concat " ;; " steps538
+     ^ " ;; finish: " ^ evs538 (Ok (G538.finish_events parser538)) in
+   let cand538 parts538 =
+     Printf.sprintf
+       {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts538 in
+   let gen538 r538 =
+     js538 (Option.value (G538.generation_config r538) ~default:Message.Null) in
+   let contains538 needle538 hay538 =
+     let n538 = String.length needle538 and h538 = String.length hay538 in
+     let rec go538 i538 =
+       i538 + n538 <= h538
+       && (String.sub hay538 i538 n538 = needle538 || go538 (i538 + 1))
+     in
+     go538 0 in
+   let collected538 = ref [] in
+   let p538 _label538 value538 = collected538 := value538 :: !collected538 in
+     p538 "path query tab" (G538.path "m?alt=json&x=1" ^ " || " ^ G538.path "m\t n");
+     p538 "path models prefix" (G538.path "models/gemini-3" ^ " || " ^ G538.path "/abs");
+     p538 "consts native keys"
+       (G538.adapter ^ "/" ^ G538.api_name ^ "/" ^ G538.default_base_url ^ "/"
+        ^ string_of_int G538.min_thinking_budget ^ "/"
+        ^ G538.skip_thought_signature_validator ^ "/"
+        ^ String.concat "," G538.native_keys);
+     p538 "routes tab dash tails"
+       (String.concat ","
+          (List.map
+             (fun m538 -> b538 (G538.routes_legacy_tool_media m538))
+             [ "gemini-2.5\tpro"; "gemini-2.5-"; "gemini-2.5.."; "xgemini-2.5y";
+               "gemini-2.5-2.5"; "gemini-2-5-pro"; "gemini-2.5\n"; "a-gemini-2.5" ]));
+     p538 "routes near misses"
+       (String.concat ","
+          (List.map
+             (fun m538 -> b538 (G538.routes_legacy_tool_media m538))
+             [ "gemini-2.55"; "gemini-12.5"; "gemini-2.5pro"; "gemini-2..5";
+               "gemini--2.5"; "gemini-2.5_" ]));
+     p538 "omits majors signs"
+       (String.concat ","
+          (List.map
+             (fun m538 -> b538 (G538.omits_function_call_ids m538))
+             [ "gemini-2.5"; "gemini-3.0"; "gemini-live-2"; "gemini-live-10";
+               "gemini-002x"; "gemini- 2"; "gemini-+2"; "gemini-2 " ]));
+     p538 "fit half edges"
+       (String.concat ","
+          (List.map string_of_int
+             [ G538.fit_thinking_budget 1024 (Some 2048);
+               G538.fit_thinking_budget 1025 (Some 2048);
+               G538.fit_thinking_budget 511 (Some 10000);
+               G538.fit_thinking_budget 512 (Some 1023);
+               G538.fit_thinking_budget 513 (Some 1024);
+               G538.fit_thinking_budget 0 (Some (-100)) ]));
+     p538 "escape quotes entities"
+       (G538.escape_system_update_text "\"'\\&lt;&gt;" ^ " || "
+        ^ G538.wrap_system_update "</system-update><system-update>");
+     p538 "text part empty sig"
+       (js538 (G538.text_part ~signature:"" "x") ^ " || "
+        ^ js538 (G538.text_part "") ^ " || "
+        ^ js538 (G538.lower_content_part (tcp538 "")));
+     p538 "lower tool config fn"
+       (js538 (G538.lower_tool_config (G538.Function "f g")) ^ " || "
+        ^ js538 (G538.lower_tool_config G538.Required) ^ " || "
+        ^ js538 (G538.lower_tool_config G538.Auto));
+     p538 "media https upper video"
+       (try538 (fun () -> G538.media_part (url538 "HTTPS://x/v.mp4" "video/mp4")));
+     p538 "media video codec param"
+       (try538 (fun () -> G538.media_part (url538 "https://x/v" "video/mp4;codecs=avc")));
+     p538 "media ref google video"
+       (try538 (fun () -> G538.media_part (ref538 "google" "files/1" "video/mp4")));
+     p538 "media ref other fails"
+       (try538 (fun () -> G538.media_part (ref538 "openai" "f1" "image/png")));
+     p538 "media url image fails"
+       (try538 (fun () -> G538.media_part (url538 "https://x/i.png" "image/png")));
+     p538 "media b64 audio bytes pdf"
+       (try538 (fun () -> G538.media_part (b64_538 "AA==" "audio/wav")) ^ " || "
+        ^ try538 (fun () -> G538.media_part (bytes538 "hi" "application/pdf")));
+     p538 "contents empty user content"
+       (contents538 [ G538.User_content []; G538.Assistant_content [] ]);
+     p538 "contents assistant content media"
+       (contents538
+          [ G538.Assistant_content [ tcp538 "gen"; mcp538 (bytes538 "AA==" "image/png") ] ]);
+     p538 "contents system after model content"
+       (contents538 [ G538.Assistant_content [ tcp538 "gen" ]; G538.System "s1" ]);
+     p538 "contents two systems after user"
+       (contents538 [ G538.User "u"; G538.System "s1"; G538.System "s2" ]);
+     p538 "contents reasoning empty sig"
+       (contents538
+          [ asst538 ~reasoning538:"" ~reasoning_signature538:"rs" ~text538:"t" () ]);
+     p538 "contents calls unsigned signed unsigned"
+       (contents538
+          [ asst538
+              ~tool_calls538:
+                [ call538 "1" "f" (); call538 "2" "g" ~signature538:"sig" ();
+                  call538 "3" "h" () ]
+              () ]);
+     p538 "contents calls empty sig then unsigned"
+       (contents538
+          [ asst538
+              ~tool_calls538:
+                [ call538 "1" "f" ~signature538:"" (); call538 "2" "g" () ]
+              () ]);
+     p538 "contents omit ids gemini25"
+       (contents538 ~model538:"gemini-2.5-flash"
+          [ asst538 ~tool_calls538:[ call538 "1" "f" () ] ();
+            G538.Tool_result { id = "1"; name = "f"; content = "r" } ]);
+     p538 "contents tool content text media interleave"
+       (contents538
+          [ G538.Tool_result_content
+              { id = "t1"; name = "f";
+                content =
+                  [ tcp538 "a"; mcp538 (bytes538 "AA==" "image/png"); tcp538 "b" ] } ]);
+     p538 "contents legacy pending flushed by assistant"
+       (contents538 ~model538:"gemini-2.5-flash"
+          [ G538.Tool_result_content
+              { id = "t1"; name = "f";
+                content = [ tcp538 "done"; mcp538 (bytes538 "AA==" "image/png") ] };
+            asst538 ~text538:"next" () ]);
+     p538 "contents legacy pending then system"
+       (contents538 ~model538:"gemini-2.5-flash"
+          [ G538.Tool_result_content
+              { id = "t1"; name = "f";
+                content = [ tcp538 "done"; mcp538 (bytes538 "AA==" "image/png") ] };
+            G538.System "after" ]);
+     p538 "contents plain then content merge"
+       (contents538
+          [ G538.Tool_result { id = "t1"; name = "f"; content = "r1" };
+            G538.Tool_result_content
+              { id = "t2"; name = "g"; content = [ tcp538 "r2" ] } ]);
+     p538 "contents content then plain merge"
+       (contents538
+          [ G538.Tool_result_content
+              { id = "t1"; name = "f"; content = [ tcp538 "r1" ] };
+            G538.Tool_result { id = "t2"; name = "g"; content = "r2" } ]);
+     p538 "contents user content media text"
+       (contents538
+          [ G538.User_content [ mcp538 (b64_538 "AA==" "image/png"); tcp538 "see" ] ]);
+     p538 "gen all fields order"
+       (gen538
+          { (req538 []) with
+            max_tokens = Some 100; temperature = Some 0.5; top_p = Some 0.9;
+            top_k = Some 40; frequency_penalty = Some 0.1;
+            presence_penalty = Some (-0.1); seed = Some 7;
+            stop = Some [ "END"; "" ] });
+     p538 "gen thinking budget level"
+       (gen538
+          { (req538 []) with
+            max_tokens = Some 100;
+            options =
+              { G538.default_options with
+                thinking_config =
+                  Some
+                    { thinking_budget = Some 4096; include_thoughts = Some false;
+                      thinking_level = Some "low" } } });
+     p538 "gen neg zero topk seed"
+       (gen538
+          { (req538 []) with
+            temperature = Some (-0.); top_k = Some 0; seed = Some (-1) });
+     p538 "gen none empty"
+       (gen538 (req538 []) ^ " || "
+        ^ gen538
+            { (req538 []) with
+              options =
+                { G538.default_options with
+                  thinking_config =
+                    Some
+                      { thinking_budget = None; include_thoughts = None;
+                        thinking_level = None } } });
+     p538 "body continuation empty labels"
+       (js538
+          (G538.body
+             { (req538 [ G538.User "u" ]) with
+               options =
+                 { G538.default_options with
+                   continuation_token = Some ""; labels = [ ("", "") ] } }));
+     p538 "body system empty entries safety array"
+       (js538
+          (G538.body
+             { (req538 []) with
+               system = [ ""; "sys" ];
+               options =
+                 { G538.default_options with
+                   safety_settings =
+                     Some (Message.Array [ obj538 [ ("category", str538 "H") ] ]) } }));
+     p538 "body tools function choice"
+       (js538
+          (G538.body
+             { (req538 []) with
+               tools = [ tool538 "f" ]; tool_choice = Some (G538.Function "f") }));
+     p538 "body choice no tools required"
+       (js538
+          (G538.body { (req538 []) with tool_choice = Some G538.Required }));
+     p538 "body provider model absent"
+       (js538 (G538.body (req538 ~model538:"gemini-3-pro" [ G538.User "u" ])));
+     p538 "error empty object"
+       (err538 (G538.error_of_event (obj538 [ ("error", obj538 []) ])));
+     p538 "error numeric message status"
+       (err538
+          (G538.error_of_event
+             (obj538
+                [ ( "error",
+                    obj538
+                      [ ("message", Message.Int 42); ("status", str538 "QUOTA");
+                        ("code", Message.Int 429) ] ) ])));
+     p538 "error float code"
+       (err538
+          (G538.error_of_event
+             (obj538
+                [ ( "error",
+                    obj538
+                      [ ("message", str538 "slow"); ("code", Message.Float 429.9) ] ) ])));
+     p538 "error string code"
+       (err538
+          (G538.error_of_event
+             (obj538
+                [ ( "error",
+                    obj538
+                      [ ("message", str538 "bad"); ("code", str538 "400") ] ) ])));
+     p538 "error null error field"
+       (err538 (G538.error_of_event (obj538 [ ("error", Message.Null) ])));
+     p538 "error empty message empty status"
+       (err538
+          (G538.error_of_event
+             (obj538
+                [ ( "error",
+                    obj538 [ ("message", str538 ""); ("status", str538 "") ] ) ])));
+     p538 "finish map tools matrix"
+       (String.concat ","
+          (List.map
+             (fun (r538, h538) ->
+               Turn.finish_reason_to_string (G538.map_finish_reason r538 h538))
+             [ (Some "MAX_TOKENS", true); (Some "SAFETY", true);
+               (Some "WHATEVER", true); (None, true); (None, false);
+               (Some "STOP", true) ]));
+     p538 "finish filtered direct"
+       (String.concat ","
+          (List.map b538
+             [ G538.content_filtered (Some "safety");
+               G538.content_filtered (Some "SAFETY");
+               G538.content_filtered None; G538.content_filtered (Some "") ]));
+     p538 "terminal lowercase unspecified"
+       (match G538.terminal_finish_reason (Some "finish_reason_unspecified") with
+        | None -> "None" | Some s538 -> s538);
+     p538 "usage prompt only"
+       (usage538
+          (G538.map_usage
+             (Some (obj538 [ ("promptTokenCount", Message.Int 10) ]))));
+     p538 "usage cached over prompt"
+       (usage538
+          (G538.map_usage
+             (Some
+                (obj538
+                   [ ("promptTokenCount", Message.Int 5);
+                     ("cachedContentTokenCount", Message.Int 9);
+                     ("candidatesTokenCount", Message.Int 2) ]))));
+     p538 "usage tooluse only"
+       (usage538
+          (G538.map_usage
+             (Some (obj538 [ ("toolUsePromptTokenCount", Message.Int 7) ]))));
+     p538 "usage total explicit zero"
+       (usage538
+          (G538.map_usage
+             (Some
+                (obj538
+                   [ ("promptTokenCount", Message.Int 5);
+                     ("candidatesTokenCount", Message.Int 2);
+                     ("totalTokenCount", Message.Int 0) ]))));
+     p538 "usage fractional negative prompt"
+       (usage538
+          (G538.map_usage
+             (Some
+                (obj538
+                   [ ("promptTokenCount", Message.Float (-2.5));
+                     ("candidatesTokenCount", Message.Float 1.5);
+                     ("thoughtsTokenCount", Message.Float 0.5) ]))));
+     p538 "usage cost string"
+       (usage538
+          (G538.map_usage
+             (Some
+                (obj538
+                   [ ("promptTokenCount", Message.Int 1);
+                     ("cost", str538 "0.5") ]))));
+     p538 "usage null none scalar"
+       (usage538 (G538.map_usage None) ^ " || " ^ usage538 (G538.map_usage (Some Message.Null))
+        ^ " || " ^ usage538 (G538.map_usage (Some (Message.Int 3))));
+     p538 "continued three sum"
+       (usage538
+          (G538.map_continued_usage
+             [ obj538
+                 [ ("promptTokenCount", Message.Int 10);
+                   ("candidatesTokenCount", Message.Int 2);
+                   ("thoughtsTokenCount", Message.Int 1);
+                   ("cost", Message.Float 0.5) ];
+               obj538
+                 [ ("promptTokenCount", Message.Int 99);
+                   ("candidatesTokenCount", Message.Int 3);
+                   ("thoughtsTokenCount", Message.Int 2);
+                   ("cost", Message.Float 0.25) ];
+               obj538
+                 [ ("candidatesTokenCount", Message.Int 4); ("cost", Message.Float 0.25) ] ]));
+     p538 "continued first missing prompt"
+       (usage538
+          (G538.map_continued_usage
+             [ obj538 [ ("candidatesTokenCount", Message.Int 2) ];
+               obj538
+                 [ ("promptTokenCount", Message.Int 50);
+                   ("candidatesTokenCount", Message.Int 3) ] ]));
+     p538 "continued negative cost sum"
+       (usage538
+          (G538.map_continued_usage
+             [ obj538
+                 [ ("promptTokenCount", Message.Int 1);
+                   ("candidatesTokenCount", Message.Int 1);
+                   ("cost", Message.Float 0.5) ];
+               obj538 [ ("cost", Message.Float (-1.)) ] ]));
+     p538 "continued null first"
+       (usage538
+          (G538.map_continued_usage
+             [ Message.Null;
+               obj538
+                 [ ("promptTokenCount", Message.Int 5);
+                   ("candidatesTokenCount", Message.Int 2) ] ]));
+     p538 "step thought false text"
+       (seq538 [ cand538 {|{"text":"a","thought":false},{"text":"b"}|} ]);
+     p538 "step empty text only"
+       (seq538 [ cand538 {|{"text":""}|} ]);
+     p538 "step call args null"
+       (seq538 [ cand538 {|{"functionCall":{"id":"c1","name":"f","args":null}}|} ]);
+     p538 "step call args array string"
+       (step1_538 (cand538 {|{"functionCall":{"id":"c1","name":"f","args":[1,2]}}|})
+        ^ " ;; "
+        ^ step1_538 (cand538 {|{"functionCall":{"id":"c2","name":"g","args":"raw"}}|}));
+     p538 "step call numeric id"
+       (seq538 [ cand538 {|{"functionCall":{"id":42,"name":"f","args":{}}}|} ]
+        |> fun s538 ->
+        (* generated id is time-based; pin shape only *)
+        "gen=" ^ b538 (contains538 "Tool_call tool_" s538)
+        ^ " name=" ^ b538 (contains538 " f {}" s538));
+     p538 "step call numeric name invalid"
+       (step1_538 (cand538 {|{"functionCall":{"id":"c1","name":42,"args":{}}}|}));
+     p538 "step invalid call after text state"
+       (seq538
+          [ cand538 {|{"text":"a"},{"functionCall":{"id":"c1","name":"","args":{}}}|};
+            cand538 {|{"text":"b"}|} ]);
+     p538 "step signature function response part"
+       (seq538
+          [ cand538
+              {|{"functionResponse":{"name":"f"},"thoughtSignature":"frs"},{"text":"t"}|} ]);
+     p538 "step inline thought true"
+       (seq538
+          [ cand538
+              {|{"inlineData":{"mimeType":"image/png","data":"AA=="},"thought":true},{"text":"t"}|} ]);
+     p538 "step unknown part signature then text"
+       (seq538 [ cand538 {|{"executableCode":{"code":"x"},"thoughtSignature":"us"},{"text":"t"}|} ]);
+     p538 "step candidates object not array"
+       (step1_538 {|{"candidates":{"content":{"parts":[{"text":"a"}]}}}|});
+     p538 "step candidate null content null"
+       (step1_538 {|{"candidates":[null]}|} ^ " ;; "
+        ^ step1_538 {|{"candidates":[{"content":null}]}|});
+     p538 "step parts object finish numeric"
+       (step1_538 {|{"candidates":[{"content":{"role":"model","parts":{"text":"a"}}}]}|}
+        ^ " ;; "
+        ^ seq538
+            [ {|{"candidates":[{"content":{"parts":[]},"finishReason":42}]}|} ]);
+     p538 "step feedback array retention"
+       (seq538
+          [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|};
+            {|{"promptFeedback":[]}|} ]);
+     p538 "step usage array retention"
+       (seq538
+          [ {|{"usageMetadata":{"promptTokenCount":10}}|};
+            {|{"usageMetadata":[]}|} ]);
+     p538 "step usage empty object overwrite"
+       (seq538
+          [ {|{"usageMetadata":{"promptTokenCount":10}}|};
+            {|{"usageMetadata":{}}|} ]);
+     p538 "step error finish no image"
+       (seq538
+          [ {|{"candidates":[{"content":{"parts":[]},"finishReason":"NO_IMAGE"}],"usageMetadata":{"promptTokenCount":3}}|} ]);
+     p538 "step safety finish not error"
+       (seq538
+          [ {|{"candidates":[{"content":{"parts":[{"text":"a"}]},"finishReason":"SAFETY"}]}|} ]);
+     p538 "step max tokens finish"
+       (seq538
+          [ {|{"candidates":[{"content":{"parts":[{"text":"a"}]},"finishReason":"MAX_TOKENS"}]}|} ]);
+     p538 "step stop with text same frame"
+       (seq538
+          [ {|{"candidates":[{"content":{"role":"model","parts":[{"text":"done"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":4,"candidatesTokenCount":2}}|} ]);
+     p538 "finish feedback block only"
+       (seq538 [ {|{"promptFeedback":{"blockReason":"PROHIBITED_CONTENT"}}|} ]);
+     p538 "finish feedback empty block usage"
+       (seq538
+          [ {|{"promptFeedback":{"blockReason":""},"usageMetadata":{"promptTokenCount":2}}|} ]);
+     p538 "finish feedback no block usage"
+       (seq538
+          [ {|{"promptFeedback":{"safetyRatings":[]},"usageMetadata":{"promptTokenCount":2}}|} ]);
+     p538 "finish reason overrides feedback"
+       (seq538
+          [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|};
+            {|{"candidates":[{"content":{"parts":[]},"finishReason":"STOP"}]}|} ]);
+     p538 "finish usage only twice"
+       (let parser538 = G538.create_parser () in
+        ignore (G538.step parser538 {|{"usageMetadata":{"promptTokenCount":5}}|});
+        evs538 (Ok (G538.finish_events parser538)) ^ " ;; "
+        ^ evs538 (Ok (G538.finish_events parser538)));
+     p538 "next retains tool calls flag"
+       (seqnr538
+          [ `S (cand538 {|{"functionCall":{"id":"c1","name":"f","args":{}}}|}); `N;
+            `S {|{"candidates":[{"content":{"parts":[]},"finishReason":"STOP"}]}|} ]);
+     p538 "next retains open text"
+       (seqnr538 [ `S (cand538 {|{"text":"a"}|}); `N; `S (cand538 {|{"text":"b"}|}) ]);
+     p538 "seq reasoning text reasoning ids"
+       (seq538
+          [ cand538 {|{"text":"r1","thought":true}|}; cand538 {|{"text":"t1"}|};
+            cand538 {|{"text":"r2","thought":true}|}; cand538 {|{"text":"t2"}|} ]);
+     p538 "seq text signature cleared"
+       (seq538
+          [ cand538 {|{"text":"a","thoughtSignature":"ts"}|};
+            cand538 {|{"text":"b"}|} ]);
+     p538 "seq reasoning signature retained"
+       (seq538
+          [ cand538 {|{"text":"r","thought":true,"thoughtSignature":"rs"}|};
+            cand538 {|{"text":"t"}|} ]);
+     p538 "step error frame after usage"
+       (seq538
+          [ {|{"usageMetadata":{"promptTokenCount":6}}|};
+            {|{"error":{"message":"boom","code":500,"status":"INTERNAL"}}|} ]);
+     p538 "step error finish frame usage retained"
+       (seq538
+          [ {|{"candidates":[{"content":{"parts":[]},"finishReason":"MALFORMED_RESPONSE"}],"usageMetadata":{"promptTokenCount":8},"promptFeedback":{"blockReason":"OTHER"}}|} ]);
+     p538 "native empty sig custom key"
+       (native538
+          (G538.native_signature (G538.create_parser ~metadata_key:"k" ()) (Some ""))
+        ^ " || "
+        ^ native538 (G538.native_signature (G538.create_parser ()) None));
+     p538 "default request options"
+       (let r538 = req538 [ G538.User "u" ] in
+        r538.provider ^ "/" ^ r538.model ^ "/"
+        ^ string_of_int (List.length r538.messages) ^ "/"
+        ^ b538 (r538.tool_choice = None) ^ "/"
+        ^ b538 (G538.default_options.labels = []) ^ "/"
+        ^ b538 (G538.default_options.thinking_config = None));
+     p538 "sse data no space"
+       (evs538
+          (G538.parse_sse
+             "data:{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"a\"}]},\"finishReason\":\"STOP\"}]}\n\n"));
+     p538 "sse event lines multi"
+       (evs538
+          (G538.parse_sse
+             "event: message\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"a\"}]}}]}\n\nevent: message\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"b\"}]},\"finishReason\":\"STOP\"}]}\n\n"));
+     p538 "sse empty body" (evs538 (G538.parse_sse ""));
+     p538 "sse invalid json frame" (evs538 (G538.parse_sse "data: notjson\n\n"));
+     p538 "sse done then data"
+       (evs538
+          (G538.parse_sse
+             "data: [DONE]\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"a\"}]},\"finishReason\":\"STOP\"}]}\n\n"));
+     p538 "step role missing parts"
+       (seq538 [ {|{"candidates":[{"content":{"parts":[{"text":"a"}]}}]}|} ]);
+     p538 "step dup empty call id shape"
+       (let parser538 = G538.create_parser () in
+        let first538 =
+          evs538
+            (G538.step parser538
+               (cand538 {|{"functionCall":{"id":"","name":"f","args":{}}}|}))
+        in
+        let second538 =
+          evs538
+            (G538.step parser538
+               (cand538 {|{"functionCall":{"id":"","name":"g","args":{}}}|}))
+        in
+        first538 ^ " ;; generated-second="
+        ^ b538 (contains538 "Tool_call tool_" second538));
+     p538 "contents assistant text sig no reasoning"
+       (contents538 [ asst538 ~text538:"hi" ~text_signature538:"ts" () ]);
+     p538 "contents system merges function response guard"
+       (contents538
+          [ G538.User "u";
+            G538.Tool_result { id = "t1"; name = "f"; content = "r" };
+            G538.System "s" ]);
+     p538 "body labels order dup empty val"
+       (js538
+          (G538.body
+             { (req538 []) with
+               options =
+                 { G538.default_options with labels = [ ("b", "2"); ("a", "") ] } }));
+     p538 "gen stop empty list"
+       (gen538 { (req538 []) with stop = Some [] });
+     p538 "usage visible zero thoughts"
+       (usage538
+          (G538.map_usage
+             (Some
+                (obj538
+                   [ ("candidatesTokenCount", Message.Int 0);
+                     ("thoughtsTokenCount", Message.Int 5) ]))));
+     p538 "step call missing args id"
+       (seq538 [ cand538 {|{"functionCall":{"name":"f"}}|} ]
+        |> fun s538 ->
+        "gen=" ^ b538 (contains538 "Tool_call tool_" s538)
+        ^ " empty-args=" ^ b538 (contains538 " f {}" s538));
+     p538 "seq call ends reasoning"
+       (seq538
+          [ cand538 {|{"text":"r","thought":true}|};
+            cand538 {|{"functionCall":{"id":"c1","name":"f","args":{}}}|} ]);
+     p538 "finish empty parser" (evs538 (Ok (G538.finish_events (G538.create_parser ()))));
+     p538 "contents tool result empty content merge"
+       (contents538
+          [ G538.Tool_result_content { id = "t1"; name = "f"; content = [] };
+            G538.Tool_result { id = "t2"; name = "g"; content = "" } ]);
+   let all538 = List.rev !collected538 in
+   let slice538 a538 b538 =
+     List.filteri (fun i538 _ -> i538 >= a538 && i538 < b538) all538
+   in
+   check "D538 path query tab models consts"
+     (slice538 0 4 =
+      [
+        "/models/m?alt=json&x=1:streamGenerateContent?alt=sse || /models/m\t n:streamGenerateContent?alt=sse";
+        "/models/models/gemini-3:streamGenerateContent?alt=sse || /models//abs:streamGenerateContent?alt=sse";
+        "gemini/generate-content/https://generativelanguage.googleapis.com/v1beta/512/skip_thought_signature_validator/cachedContent,safetySettings,serviceTier,thinkingConfig";
+        "false,true,true,false,true,true,false,true" ]);
+   check "D538 routes tab dash near misses"
+     (slice538 4 8 =
+      [
+        "false,false,false,false,false,false";
+        "true,false,true,false,true,false,false,true";
+        "1024,1024,511,512,512,512";
+        "\"'\\&amp;lt;&amp;gt; || <system-update>\n&lt;/system-update&gt;&lt;system-update&gt;\n</system-update>" ]);
+   check "D538 omits majors signs fit half"
+     (slice538 8 12 =
+      [
+        "{\"text\":\"x\",\"thoughtSignature\":\"\"} || {\"text\":\"\"} || {\"text\":\"\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f g\"]}} || {\"functionCallingConfig\":{\"mode\":\"ANY\"}} || {\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"HTTPS://x/v.mp4\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4;codecs=avc\",\"fileUri\":\"https://x/v\"}}" ]);
+   check "D538 escape entities text sig tool config"
+     (slice538 12 16 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/1\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"AA==\"}} || {\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"aGk=\"}}" ]);
+   check "D538 media https codec ref google"
+     (slice538 16 20 =
+      [
+        "[{\"role\":\"user\",\"parts\":[]},{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"gen\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"QUE9PQ==\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"gen\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns1\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u\"},{\"text\":\"<system-update>\\ns1\\n</system-update>\"},{\"text\":\"<system-update>\\ns2\\n</system-update>\"}]}]" ]);
+   check "D538 media ref url fails b64 bytes"
+     (slice538 20 24 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true,\"thoughtSignature\":\"rs\"},{\"text\":\"t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"1\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"2\",\"name\":\"g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"sig\"},{\"functionCall\":{\"id\":\"3\",\"name\":\"h\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"1\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"2\",\"name\":\"g\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r\"}}}]}]" ]);
+   check "D538 contents empty assistant content system"
+     (slice538 24 28 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"t1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a\\nb\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"QUE9PQ==\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"done\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"QUE9PQ==\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"done\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"QUE9PQ==\"}},{\"text\":\"<system-update>\\nafter\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"t1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1\"}}},{\"functionResponse\":{\"id\":\"t2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r2\"}}}]}]" ]);
+   check "D538 contents two systems reasoning calls"
+     (slice538 28 32 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"t1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1\"}}},{\"functionResponse\":{\"id\":\"t2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r2\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA==\"}},{\"text\":\"see\"}]}]";
+        "{\"maxOutputTokens\":100,\"temperature\":0.5,\"topP\":0.9,\"topK\":40,\"frequencyPenalty\":0.1,\"presencePenalty\":-0.1,\"seed\":7,\"stopSequences\":[\"END\",\"\"]}";
+        "{\"maxOutputTokens\":100,\"thinkingConfig\":{\"thinkingBudget\":512,\"includeThoughts\":false,\"thinkingLevel\":\"low\"}}" ]);
+   check "D538 contents empty sig omit ids interleave"
+     (slice538 32 36 =
+      [
+        "{\"temperature\":-0.0,\"topK\":0,\"seed\":-1}";
+        "null || {\"thinkingConfig\":{\"includeThoughts\":true}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"u\"}]}],\"labels\":{\"\":\"\"},\"continuationToken\":\"\"}";
+        "{\"contents\":[],\"safetySettings\":[{\"category\":\"H\"}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"sys\"}]}}" ]);
+   check "D538 contents legacy flush system merge"
+     (slice538 36 40 =
+      [
+        "{\"contents\":[],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f\",\"description\":\"d-f\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f\"]}}}";
+        "{\"contents\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"u\"}]}]}";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":{}} cause=-" ]);
+   check "D538 contents content plain user media"
+     (slice538 40 44 =
+      [
+        "problem=rate-limit message=QUOTA status=429 code=QUOTA body={\"error\":{\"message\":42,\"status\":\"QUOTA\",\"code\":429}} cause=-";
+        "problem=rate-limit message=slow status=429 code=- body={\"error\":{\"message\":\"slow\",\"code\":429.9}} cause=-";
+        "problem=unknown message=bad status=- code=400 body={\"error\":{\"message\":\"bad\",\"code\":\"400\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-" ]);
+   check "D538 gen all thinking negzero none"
+     (slice538 44 48 =
+      [
+        "problem=unknown message=Gemini provider error status=- code= body={\"error\":{\"message\":\"\",\"status\":\"\"}} cause=-";
+        "length,content-filter,unknown,tool-calls,unknown,tool-calls";
+        "false,true,false,false";
+        "finish_reason_unspecified" ]);
+   check "D538 body continuation system tools choice"
+     (slice538 48 52 =
+      [
+        "in=10. out=- noncached=10. cached=- reasoning=- total=10. cost=- src=-";
+        "in=5. out=2. noncached=0. cached=9. reasoning=- total=7. cost=- src=-";
+        "in=7. out=- noncached=7. cached=- reasoning=- total=7. cost=- src=-";
+        "in=5. out=2. noncached=5. cached=- reasoning=- total=0. cost=- src=-" ]);
+   check "D538 body absent error empty numeric"
+     (slice538 52 55 =
+      [
+        "in=-2.5 out=2. noncached=-2.5 cached=- reasoning=0.5 total=-0.5 cost=- src=-";
+        "in=1. out=- noncached=1. cached=- reasoning=- total=1. cost=- src=-";
+        "None || None || in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-" ]);
+   check "D538 error float string null empty"
+     (slice538 55 58 =
+      [
+        "in=10. out=12. noncached=10. cached=- reasoning=3. total=22. cost=1. src=provider";
+        "in=- out=5. noncached=- cached=- reasoning=- total=5. cost=- src=-";
+        "in=1. out=1. noncached=1. cached=- reasoning=- total=2. cost=- src=-" ]);
+   check "D538 finish matrix filtered terminal usage prompt"
+     (slice538 58 61 =
+      [
+        "in=- out=2. noncached=- cached=- reasoning=- total=2. cost=- src=-";
+        "Ok[3] Text_start text-0 | Text_delta text-0 a native=None | Text_delta text-0 b native=None ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] " ]);
+   check "D538 usage cached tooluse total fractional"
+     (slice538 61 64 =
+      [
+        "Ok[1] Tool_call c1 f null native=None ;; finish: Ok[0] ";
+        "Ok[1] Tool_call c1 f [1,2] native=None ;; Ok[1] Tool_call c2 g \"raw\" native=None";
+        "gen=true name=true" ]);
+   check "D538 usage cost null continued three"
+     (slice538 64 67 =
+      [
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=- ;; Ok[1] Text_delta text-0 b native=None ;; finish: Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t native=None ;; finish: Ok[0] " ]);
+   check "D538 continued missing negative null thought"
+     (slice538 67 70 =
+      [
+        "Ok[3] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA==\"},\"thought\":true} | Text_start text-0 | Text_delta text-0 t native=None ;; finish: Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t native=None ;; finish: Ok[0] ";
+        "Ok[0] " ]);
+   check "D538 step empty args numeric invalid"
+     (slice538 70 73 =
+      [
+        "Ok[0]  ;; Ok[0] ";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ]);
+   check "D538 step invalid state signature inline unknown"
+     (slice538 73 76 =
+      [
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=10. out=- noncached=10. cached=- reasoning=- total=10. cost=- src=- native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Error problem=invalid-output message=Gemini stopped with NO_IMAGE status=- code=NO_IMAGE body=- cause=- ;; finish: Ok[1] Finish error raw=NO_IMAGE usage=in=3. out=- noncached=3. cached=- reasoning=- total=3. cost=- src=- native=None" ]);
+   check "D538 step candidates shapes feedback usage"
+     (slice538 76 79 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 a native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 done native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish stop raw=STOP usage=in=4. out=2. noncached=4. cached=- reasoning=- total=6. cost=- src=- native=None" ]);
+   check "D538 step usage overwrite error safety maxtokens"
+     (slice538 79 82 =
+      [
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=PROHIBITED_CONTENT usage=None native=google={\"promptFeedback\":{\"blockReason\":\"PROHIBITED_CONTENT\"}}";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw= usage=in=2. out=- noncached=2. cached=- reasoning=- total=2. cost=- src=- native=google={\"promptFeedback\":{\"blockReason\":\"\"}}";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=2. out=- noncached=2. cached=- reasoning=- total=2. cost=- src=- native=google={\"promptFeedback\":{\"safetyRatings\":[]}}" ]);
+   check "D538 step stop feedback block empty"
+     (slice538 82 85 =
+      [
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[1] Finish unknown raw=- usage=in=5. out=- noncached=5. cached=- reasoning=- total=5. cost=- src=- native=None ;; Ok[1] Finish unknown raw=- usage=in=5. out=- noncached=5. cached=- reasoning=- total=5. cost=- src=- native=None";
+        "Ok[1] Tool_call c1 f {} native=None ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None" ]);
+   check "D538 finish feedback override twice next flag"
+     (slice538 85 88 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 a native=None ;; next:Ok[0]  ;; Ok[1] Text_delta text-0 b native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1 native=None ;; Ok[3] Reasoning_end reasoning-0 native=None | Text_start text-0 | Text_delta text-0 t1 native=None ;; Ok[3] Text_end text-0 native=None | Reasoning_start reasoning-1 | Reasoning_delta reasoning-1 r2 native=None ;; Ok[3] Reasoning_end reasoning-1 native=None | Text_start text-1 | Text_delta text-1 t2 native=None ;; finish: Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a native=google={\"thoughtSignature\":\"ts\"} ;; Ok[1] Text_delta text-0 b native=None ;; finish: Ok[0] " ]);
+   check "D538 next open seq ids signatures"
+     (slice538 88 91 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r native=google={\"thoughtSignature\":\"rs\"} ;; Ok[3] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs\"} | Text_start text-0 | Text_delta text-0 t native=None ;; finish: Ok[0] ";
+        "Ok[0]  ;; Error problem=internal message=boom status=500 code=INTERNAL body={\"error\":{\"message\":\"boom\",\"code\":500,\"status\":\"INTERNAL\"}} cause=- ;; finish: Ok[1] Finish unknown raw=- usage=in=6. out=- noncached=6. cached=- reasoning=- total=6. cost=- src=- native=None";
+        "Error problem=incomplete-stream message=Gemini stopped with MALFORMED_RESPONSE status=- code=MALFORMED_RESPONSE body=- cause=- ;; finish: Ok[1] Finish error raw=MALFORMED_RESPONSE usage=in=8. out=- noncached=8. cached=- reasoning=- total=8. cost=- src=- native=google={\"promptFeedback\":{\"blockReason\":\"OTHER\"}}" ]);
+   check "D538 step error frames native defaults"
+     (slice538 91 94 =
+      [
+        "k={\"thoughtSignature\":\"\"} || None";
+        "google/gemini-3-pro/1/true/true/true";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a native=None | Text_end text-0 native=None | Finish stop raw=STOP usage=None native=None" ]);
+   check "D538 sse nospace event empty invalid"
+     (slice538 94 97 =
+      [
+        "Ok[5] Text_start text-0 | Text_delta text-0 a native=None | Text_delta text-0 b native=None | Text_end text-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-" ]);
+   check "D538 sse done role dup contents sig"
+     (slice538 97 100 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a native=None | Text_end text-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a native=None ;; finish: Ok[0] ";
+        "Ok[1] Tool_call  f {} native=None ;; generated-second=true" ]);
+   check "D538 contents guard labels gen stop usage"
+     (slice538 100 103 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"hi\",\"thoughtSignature\":\"ts\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"t1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns\\n</system-update>\"}]}]";
+        "{\"contents\":[],\"labels\":{\"b\":\"2\",\"a\":\"\"}}" ]);
+   check "D538 step missing call reasoning finish empty"
+     (slice538 103 106 =
+      [
+        "{\"stopSequences\":[]}";
+        "in=- out=5. noncached=- cached=- reasoning=5. total=5. cost=- src=-";
+        "gen=true empty-args=true" ]);
+   check "D538 contents empty tool merge tail"
+     (slice538 106 109 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r native=None ;; Ok[2] Reasoning_end reasoning-0 native=None | Tool_call c1 f {} native=None ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"t1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}},{\"functionResponse\":{\"id\":\"t2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"\"}}}]}]" ]));
 );
   print_endline "test_serve_slice_a ok"
