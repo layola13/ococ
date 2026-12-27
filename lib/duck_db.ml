@@ -9318,8 +9318,22 @@ let parse_segment payload n_cols expected_rows =
    the rows being materialized anyway.  Bounds, check
    order and messages mirror [parse_segment] and the
    cursor cell decoders it uses. *)
-let parse_segment_streamed ?(buf = Bytes.create 0) fd offset
-    payload_len n_cols expected_rows =
+(* Phase 263: callback form.  [on_row row start len]
+   fires per decoded row (payload-relative [start],
+   as in the spans list) so a fold consumer never
+   retains the whole segment's rows plus spans --
+   on the 20k-doc FTS build shape that list was
+   about 6MB live on top of the growing index and
+   a slice of the helper peak.  The checksum is
+   still verified before the first row fires; a
+   decode-corrupt row mid-segment now fires the
+   rows before it first (the collecting form
+   delivered none of the segment), which the FTS
+   streaming sync already self-heals on re-diff.
+   [on_row] must not re-enter a fold on the same
+   snapshot: [buf] is the decode buffer. *)
+let parse_segment_streamed_gen ?(buf = Bytes.create 0) fd
+    offset payload_len n_cols expected_rows on_row =
   let head =
     stream_verify_frame_buf fd offset payload_len buf
   in
@@ -9488,8 +9502,19 @@ let parse_segment_streamed ?(buf = Bytes.create 0) fd offset
   let n = u32 () in
   if n <> expected_rows then
     raise (Corrupt "segment row count mismatch");
-  let rows = ref [] in
-  let spans = ref [] in
+  (* Phase 263: decode closure once per segment,
+     not [List.init]'s per row *)
+  let decode_row =
+    let rec go k =
+      if k = 0 then []
+      else
+        let cell =
+          if compact then cell_compact () else cell_plain ()
+        in
+        cell :: go (k - 1)
+    in
+    fun () -> go n_cols
+  in
   for _ = 1 to n do
     let len =
       if compact then begin
@@ -9502,17 +9527,22 @@ let parse_segment_streamed ?(buf = Bytes.create 0) fd offset
     in
     let start = !cur in
     need len;
-    let row =
-      List.init n_cols (fun _ ->
-          if compact then cell_compact () else cell_plain ())
-    in
+    let row = decode_row () in
     if !cur <> start + len then
       raise (Corrupt "segment row length mismatch");
-    rows := row :: !rows;
-    spans := (start, len) :: !spans
+    on_row row start len
   done;
   if !cur <> payload_len then
-    raise (Corrupt "trailing bytes in segment");
+    raise (Corrupt "trailing bytes in segment")
+
+let parse_segment_streamed ?buf fd offset payload_len n_cols
+    expected_rows =
+  let rows = ref [] in
+  let spans = ref [] in
+  parse_segment_streamed_gen ?buf fd offset payload_len
+    n_cols expected_rows (fun row start len ->
+      rows := row :: !rows;
+      spans := (start, len) :: !spans);
   (List.rev !rows, List.rev !spans)
 
 let materialize_impl t =
@@ -14371,7 +14401,14 @@ let rows_of_entries db t col key entries =
    against [row_count] with [materialize_impl]'s message.
    Raises [Corrupt] / [Unix_error] / [Classified_error];
    callers convert. *)
-let fold_table_rows t init f =
+(* Phase 263: [streaming] delivers each segment row
+   as it decodes (see [parse_segment_streamed_gen])
+   instead of materializing the segment's row list
+   first; order, overlay folding, row-count check
+   and errors are the collecting form's.  Only the
+   FTS streaming sync opts in -- other fold
+   consumers keep the segment-atomic delivery. *)
+let fold_table_rows_gen ~streaming t init f =
   match t.snap with
   | None -> List.fold_left f init (List.rev t.rows)
   | Some st when snap_is_fresh st ->
@@ -14403,38 +14440,59 @@ let fold_table_rows t init f =
           let scan_buf = Bytes.create dir_stream_chunk in
           Array.iteri
             (fun i seg ->
-              let rows, spans =
-                match st.st_cache.(i) with
-                | Some cached -> cached
+              let deliver row start =
+                let offset = seg.seg_offset + 4 + start in
+                (* Phase 221: skip the per-row overlay
+                   hash probe on a clean snapshot. *)
+                match
+                  if Hashtbl.length t.ov_replaced > 0 then
+                    Hashtbl.find_opt t.ov_replaced offset
+                  else None
+                with
+                | Some None -> ()
+                | Some (Some replacement) ->
+                    incr count;
+                    acc := f !acc replacement
                 | None ->
-                    if st.st_format >= 4 then
-                      parse_segment_streamed ~buf:scan_buf fd
-                        seg.seg_offset seg.seg_len
-                        (List.length t.columns) seg.seg_rows
+                    incr count;
+                    acc := f !acc row
+              in
+              match st.st_cache.(i) with
+              | Some (rows, spans) ->
+                  List.iter2
+                    (fun row (start, _len) ->
+                      deliver row start)
+                    rows spans
+              | None ->
+                  if st.st_format >= 4 then
+                    if streaming then
+                      parse_segment_streamed_gen
+                        ~buf:scan_buf fd seg.seg_offset
+                        seg.seg_len (List.length t.columns)
+                        seg.seg_rows
+                        (fun row start _len ->
+                          deliver row start)
                     else
+                      let rows, spans =
+                        parse_segment_streamed ~buf:scan_buf
+                          fd seg.seg_offset seg.seg_len
+                          (List.length t.columns) seg.seg_rows
+                      in
+                      List.iter2
+                        (fun row (start, _len) ->
+                          deliver row start)
+                        rows spans
+                  else
+                    let rows, spans =
                       parse_segment
                         (read_frame_at st.st_format fd
                            seg.seg_offset seg.seg_len)
                         (List.length t.columns) seg.seg_rows
-              in
-              List.iter2
-                (fun row (start, _len) ->
-                  let offset = seg.seg_offset + 4 + start in
-                  (* Phase 221: skip the per-row overlay
-                     hash probe on a clean snapshot. *)
-                  match
-                    if Hashtbl.length t.ov_replaced > 0 then
-                      Hashtbl.find_opt t.ov_replaced offset
-                    else None
-                  with
-                  | Some None -> ()
-                  | Some (Some replacement) ->
-                      incr count;
-                      acc := f !acc replacement
-                  | None ->
-                      incr count;
-                      acc := f !acc row)
-                rows spans)
+                    in
+                    List.iter2
+                      (fun row (start, _len) ->
+                        deliver row start)
+                      rows spans)
             st.st_segments;
           ov_iter t (fun row ->
               incr count;
@@ -14442,6 +14500,9 @@ let fold_table_rows t init f =
           if !count <> t.row_count then
             raise (Corrupt "table row count mismatch");
           !acc)
+
+let fold_table_rows t init f =
+  fold_table_rows_gen ~streaming:false t init f
 
 (* Phase 218 key-filtered twin of [fold_table_rows] for
    the no-index keyed reads: a snapshot segment payload
@@ -15001,6 +15062,17 @@ let fold_rows_classified db table init f =
   | None ->
       Error (classified Other_error ("no such table: " ^ table))
   | Some t -> with_query_classified (fun () -> fold_table_rows t init f)
+
+(* Phase 263: row-at-a-time twin for the FTS
+   streaming sync (see [fold_table_rows_gen]);
+   [f] must not fold the same table re-entrantly. *)
+let fold_rows_streaming_classified db table init f =
+  match find_table db table with
+  | None ->
+      Error (classified Other_error ("no such table: " ^ table))
+  | Some t ->
+      with_query_classified (fun () ->
+          fold_table_rows_gen ~streaming:true t init f)
 
 (* Phase 255: rows at given insertion-order ordinals
    (the [fold_table_rows] order), without retaining
@@ -27162,6 +27234,11 @@ let select_all_classified db a1 =
 (* Phase 218: streaming fold (see [fold_table_rows]). *)
 let fold_rows_classified db a1 a2 a3 =
   with_db_lock db (fun () -> fold_rows_classified db a1 a2 a3)
+
+(* Phase 263: row-at-a-time fold for the FTS sync. *)
+let fold_rows_streaming_classified db a1 a2 a3 =
+  with_db_lock db (fun () ->
+      fold_rows_streaming_classified db a1 a2 a3)
 
 
 (* Phase 255: ordinal row fetch (see above). *)

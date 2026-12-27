@@ -2107,6 +2107,22 @@ let posting_trim cell =
     && Array.length cell.p_buf > cell.p_len + cell.p_len / 4
   then cell.p_buf <- Array.sub cell.p_buf 0 cell.p_len
 
+(* Phase 263: tighter trim for build-shaped
+   syncs, run before the persist encode so the
+   copy transient does not stack on the blob
+   allocation.  The estimate-jump growth
+   ([posting_ensure_build]) deliberately lands
+   about an eighth over final length, under
+   [posting_trim]'s quarter threshold, so
+   without this the overshoot (about 1MB on
+   the 20k-doc shape) stayed resident. *)
+let posting_trim_tight cell =
+  if
+    cell.p_len > 4096
+    && Array.length cell.p_buf
+       > cell.p_len + max 64 (cell.p_len / 16)
+  then cell.p_buf <- Array.sub cell.p_buf 0 cell.p_len
+
 type index = {
   name : string;
   table : string;
@@ -2249,7 +2265,58 @@ type index = {
      the index does not already hold. *)
   mutable cell_cache_tok : string array;
   mutable cell_cache_cell : posting_cell array;
+  (* Phase 263: expected doc count of the current
+     build-shaped sync (0 = unknown), so a big
+     posting cell can jump near its projected
+     final capacity instead of doubling through
+     it (see [posting_ensure_build]). *)
+  mutable build_hint : int;
 }
+
+(* Phase 263: build-shaped posting growth.  A
+   common token's cell doubled 4 -> 131072 ints
+   on the 20k-doc shape: about 176k ints of
+   copy allocation per common token and 41k ints
+   of capacity overshoot retained until the
+   encode trim.  Once a cell is big (>= 1024
+   ints) inside a sync that knows its expected
+   doc count ([build_hint]) and is still short
+   of it, jump to the projected final length
+   ([p_len] scaled by hint / docs so far, plus
+   an eighth) instead of the next doubling.
+   A front-loaded token overshoots until the
+   encode-time [posting_trim]; the number of
+   cells that can cross 1024 ints early is
+   bounded by the posting volume then.  Entry
+   layout and [p_len]/[p_count] semantics are
+   [posting_ensure]'s exactly. *)
+let posting_ensure_build idx cell extra =
+  let need = cell.p_len + extra in
+  let old_cap = Array.length cell.p_buf in
+  if need > old_cap then begin
+    let cap =
+      if
+        idx.build_hint > 1024 && cell.p_len >= 1024
+        && idx.n_docs > 0 && idx.n_docs < idx.build_hint
+      then begin
+        let est =
+          cell.p_len * idx.build_hint / idx.n_docs
+        in
+        max need
+          (max (est + (est / 8)) (old_cap + (old_cap / 4)))
+      end
+      else begin
+        let cap = ref (max 4 old_cap) in
+        while !cap < need do
+          cap := !cap * 2
+        done;
+        !cap
+      end
+    in
+    let grown = Array.make cap 0 in
+    Array.blit cell.p_buf 0 grown 0 cell.p_len;
+    cell.p_buf <- grown
+  end
 
 (* Installed where the lazy decoder lives; the
    default is the materialized-only lookup, so
@@ -2348,84 +2415,113 @@ let rec digest_digits_of_int64 i acc =
   if i < 10L && i > -10L then acc + 1
   else digest_digits_of_int64 (Int64.div i 10L) (acc + 1)
 
+(* Phase 263: top-level digit writers and an
+   int fast path for int64 cells that fit an
+   OCaml int -- the closure-per-call form plus
+   boxed [Int64.div]/[rem] per digit was about
+   60 minor words and most of the ~18ms digest
+   slice per 20k-doc build.  Framing bytes are
+   unchanged (pinned against an independent
+   reconstruction in the phase-263 test,
+   including [Int64.min_int]). *)
+let rec digest_put_int_go bytes at n k =
+  if k > 0 then begin
+    Bytes.unsafe_set bytes (at + k - 1)
+      (Char.chr (0x30 + (n mod 10)));
+    digest_put_int_go bytes at (n / 10) (k - 1)
+  end
+
 let digest_put_int bytes at n =
   let d = digest_digits_of_int n 0 in
-  let rec go n k =
-    if k > 0 then begin
-      Bytes.unsafe_set bytes (at + k - 1)
-        (Char.chr (0x30 + (n mod 10)));
-      go (n / 10) (k - 1)
-    end
-  in
-  go n d;
+  digest_put_int_go bytes at n d;
   at + d
+
+let digest_int64_fits_int i =
+  i > -4611686018427387904L && i < 4611686018427387904L
+
+let digest_digits_of_int64_fast i =
+  if digest_int64_fits_int i then
+    digest_digits_of_int (abs (Int64.to_int i)) 0
+  else digest_digits_of_int64 i 0
+
+let rec digest_put_int64_go bytes at i k =
+  if k > 0 then begin
+    let digit = Int64.rem i 10L in
+    let digit =
+      if digit < 0L then Int64.neg digit else digit
+    in
+    Bytes.unsafe_set bytes (at + k - 1)
+      (Char.chr (0x30 + Int64.to_int digit));
+    digest_put_int64_go bytes at (Int64.div i 10L) (k - 1)
+  end
 
 let digest_put_int64 bytes at i =
-  let at =
-    if i < 0L then begin
+  if digest_int64_fits_int i then begin
+    let n = Int64.to_int i in
+    if n < 0 then begin
       Bytes.unsafe_set bytes at '-';
-      at + 1
+      digest_put_int bytes (at + 1) (-n)
     end
-    else at
-  in
-  let d = digest_digits_of_int64 i 0 in
-  let rec go i k =
-    if k > 0 then begin
-      let digit = Int64.rem i 10L in
-      let digit =
-        if digit < 0L then Int64.neg digit else digit
+    else digest_put_int bytes at n
+  end
+  else begin
+    let at =
+      if i < 0L then begin
+        Bytes.unsafe_set bytes at '-';
+        at + 1
+      end
+      else at
+    in
+    let d = digest_digits_of_int64 i 0 in
+    digest_put_int64_go bytes at i d;
+    at + d
+  end
+
+let rec row_key_framing_size acc = function
+  | [] -> acc
+  | D.Null :: rest -> row_key_framing_size (acc + 2) rest
+  | D.Int i :: rest ->
+      row_key_framing_size
+        (acc + 2 + digest_digits_of_int64_fast i
+         + (if i < 0L then 1 else 0))
+        rest
+  | D.Text s :: rest ->
+      row_key_framing_size
+        (acc + 3
+         + digest_digits_of_int (String.length s) 0
+         + String.length s)
+        rest
+
+let rec row_key_framing_write bytes at = function
+  | [] -> at
+  | D.Null :: rest ->
+      Bytes.unsafe_set bytes at 'N';
+      Bytes.unsafe_set bytes (at + 1) ';';
+      row_key_framing_write bytes (at + 2) rest
+  | D.Int i :: rest ->
+      Bytes.unsafe_set bytes at 'I';
+      let at = digest_put_int64 bytes (at + 1) i in
+      Bytes.unsafe_set bytes at ';';
+      row_key_framing_write bytes (at + 1) rest
+  | D.Text s :: rest ->
+      Bytes.unsafe_set bytes at 'T';
+      let at =
+        digest_put_int bytes (at + 1) (String.length s)
       in
-      Bytes.unsafe_set bytes (at + k - 1)
-        (Char.chr (0x30 + Int64.to_int digit));
-      go (Int64.div i 10L) (k - 1)
-    end
-  in
-  go i d;
-  at + d
+      Bytes.unsafe_set bytes at ':';
+      Bytes.blit_string s 0 bytes (at + 1)
+        (String.length s);
+      let at = at + 1 + String.length s in
+      Bytes.unsafe_set bytes at ';';
+      row_key_framing_write bytes (at + 1) rest
 
 let row_key_digest_gen scratch row =
-  let size =
-    List.fold_left
-      (fun acc -> function
-        | D.Null -> acc + 2
-        | D.Int i ->
-            acc + 2 + digest_digits_of_int64 i 0
-            + (if i < 0L then 1 else 0)
-        | D.Text s ->
-            acc + 3
-            + digest_digits_of_int (String.length s) 0
-            + String.length s)
-      0 row
-  in
+  let size = row_key_framing_size 0 row in
   if Bytes.length !scratch < size then
     scratch :=
       Bytes.create (max size (2 * Bytes.length !scratch));
   let bytes = !scratch in
-  let at = ref 0 in
-  List.iter
-    (function
-      | D.Null ->
-          Bytes.unsafe_set bytes !at 'N';
-          Bytes.unsafe_set bytes (!at + 1) ';';
-          at := !at + 2
-      | D.Int i ->
-          Bytes.unsafe_set bytes !at 'I';
-          at := digest_put_int64 bytes (!at + 1) i;
-          Bytes.unsafe_set bytes !at ';';
-          incr at
-      | D.Text s ->
-          Bytes.unsafe_set bytes !at 'T';
-          at :=
-            digest_put_int bytes (!at + 1)
-              (String.length s);
-          Bytes.unsafe_set bytes !at ':';
-          incr at;
-          Bytes.blit_string s 0 bytes !at
-            (String.length s);
-          at := !at + String.length s;
-          Bytes.unsafe_set bytes !at ';';
-          incr at)
-    row;
+  ignore (row_key_framing_write bytes 0 row);
   Digest.subbytes bytes 0 size
 
 let row_key_base_gen scratch row =
@@ -2871,7 +2967,7 @@ let add_doc_single_col idx did row col_idx =
         let n_pos = idx.build_dcount.(d) in
         let size = 2 + n_pos in
         if cell.p_len + size > Array.length cell.p_buf
-        then posting_ensure cell size;
+        then posting_ensure_build idx cell size;
         let buf = cell.p_buf in
         let base = cell.p_len in
         buf.(base) <- pack_header did size;
@@ -2963,7 +3059,7 @@ let add_doc idx key ord row col_idxs =
             incr term_i;
             let n_pos = List.length !ps_rev in
             let size = 2 + n_pos in
-            posting_ensure cell size;
+            posting_ensure_build idx cell size;
             let buf = cell.p_buf in
             let base = cell.p_len in
             buf.(base) <- pack_header did size;
@@ -3030,7 +3126,7 @@ let add_doc idx key ord row col_idxs =
                 (fun acc (_, ps) -> acc + 1 + List.length ps)
                 1 cols
             in
-            posting_ensure cell size;
+            posting_ensure_build idx cell size;
             let buf = cell.p_buf in
             let base = cell.p_len in
             buf.(base) <- pack_header did size;
@@ -3152,6 +3248,7 @@ let sync_prepare_docs idx =
 
 let sync_index_keyed idx keyed col_idxs =
   sync_prepare_docs idx;
+  idx.build_hint <- max 64 (List.length keyed);
   let live = Hashtbl.create (max 16 (List.length keyed)) in
   List.iter (fun (key, _, _) -> Hashtbl.replace live key ()) keyed;
   let removed =
@@ -3185,6 +3282,10 @@ let sync_index_keyed idx keyed col_idxs =
     idx.last_added <- !added;
     idx.last_removed <- List.length removed
   end;
+  if !added > 1024 then
+    Hashtbl.iter
+      (fun _ cell -> posting_trim_tight cell)
+      idx.postings;
   idx.fingerprint <-
     fingerprint_of idx.table idx.columns idx.tokenizer keyed;
   if
@@ -3252,10 +3353,101 @@ let refresh_docs idx keyed =
 let sync_index_streaming ?(seen_hint = 64) idx db table
     col_idxs =
   sync_prepare_docs idx;
-  (* phase 258: presized by the caller-known row
-     count; growing from 64 rehashed 20k base
-     digests about nine times per build *)
-  let seen_base = Hashtbl.create (max 64 seen_hint) in
+  idx.build_hint <- max 64 seen_hint;
+  (* Phase 263: occurrence counting in an
+     open-addressing arena (16 digest bytes +
+     occ per slot, exact byte compare) instead
+     of a hashtable retaining every row's digest
+     string plus an entry per row -- about
+     280k promoted words and a slice of the
+     build peak on the 20k-doc shape.  Presized
+     by the caller-known row count (phase 258);
+     grows at 3/4 load when the hint was short.
+     Occurrence semantics are the hashtable's
+     exactly: first sighting is occ 0. *)
+  let seen_cap0 =
+    let cap = ref 64 in
+    while !cap < max 64 seen_hint do
+      cap := !cap * 2
+    done;
+    !cap
+  in
+  let seen_arena = ref (Bytes.make (16 * seen_cap0) '\000') in
+  let seen_occ = ref (Array.make seen_cap0 0) in
+  let seen_used = ref (Bytes.make seen_cap0 '\000') in
+  let seen_count = ref 0 in
+  let seen_hash digest =
+    Char.code digest.[0]
+    lor (Char.code digest.[1] lsl 8)
+    lor (Char.code digest.[2] lsl 16)
+    lor (Char.code digest.[3] lsl 24)
+  in
+  let seen_grow () =
+    let old_arena = !seen_arena in
+    let old_occ = !seen_occ in
+    let old_used = !seen_used in
+    let old_cap = Array.length old_occ in
+    let cap = old_cap * 2 in
+    let arena = Bytes.make (16 * cap) '\000' in
+    let occ = Array.make cap 0 in
+    let used = Bytes.make cap '\000' in
+    let mask = cap - 1 in
+    for slot = 0 to old_cap - 1 do
+      if Bytes.unsafe_get old_used slot <> '\000' then begin
+        let off = 16 * slot in
+        let h =
+          Char.code (Bytes.unsafe_get old_arena off)
+          lor
+            (Char.code (Bytes.unsafe_get old_arena (off + 1))
+             lsl 8)
+          lor
+            (Char.code (Bytes.unsafe_get old_arena (off + 2))
+             lsl 16)
+          lor
+            (Char.code (Bytes.unsafe_get old_arena (off + 3))
+             lsl 24)
+        in
+        let rec place s =
+          if Bytes.unsafe_get used s = '\000' then begin
+            Bytes.blit old_arena off arena (16 * s) 16;
+            occ.(s) <- old_occ.(slot);
+            Bytes.unsafe_set used s '\001'
+          end
+          else place ((s + 1) land mask)
+        in
+        place (h land mask)
+      end
+    done;
+    seen_arena := arena;
+    seen_occ := occ;
+    seen_used := used
+  in
+  let seen_occurrence digest =
+    if (!seen_count + 1) * 4 > Array.length !seen_occ * 3
+    then seen_grow ();
+    let mask = Array.length !seen_occ - 1 in
+    let arena_s = Bytes.unsafe_to_string !seen_arena in
+    let rec probe slot =
+      if Bytes.unsafe_get !seen_used slot = '\000' then begin
+        Bytes.blit_string digest 0 !seen_arena (16 * slot)
+          16;
+        Bytes.unsafe_set !seen_used slot '\001';
+        !seen_occ.(slot) <- 1;
+        incr seen_count;
+        0
+      end
+      else if
+        D.token_slice_compare digest arena_s (16 * slot) 16
+        = 0
+      then begin
+        let occ = !seen_occ.(slot) in
+        !seen_occ.(slot) <- occ + 1;
+        occ
+      end
+      else probe ((slot + 1) land mask)
+    in
+    probe (seen_hash digest land mask)
+  in
   let seen_did =
     ref (Bytes.make (max 1 (Array.length idx.docs_by_id)) '\000')
   in
@@ -3293,19 +3485,19 @@ let sync_index_streaming ?(seen_hint = 64) idx db table
   let added = ref 0 in
   let count = ref 0 in
   match
-    D.fold_rows_classified db table () (fun () row ->
+    (* Phase 263: row-at-a-time fold -- the
+       collecting form materialized the whole
+       segment's rows before the first [add_doc]
+       (see [D.fold_rows_streaming_classified]).
+       The callback only digests/indexes the row
+       and never folds re-entrantly. *)
+    D.fold_rows_streaming_classified db table () (fun () row ->
         let digest = row_key_digest_gen key_scratch row in
-        (* phase 259: exception-form finds (no
-           [Some] allocation per row); phase 261:
-           the seen table keys on the 16-byte
-           binary digest and the doc key builds
-           in one allocation; keys and fingerprint
-           bytes are unchanged *)
-        let occ =
-          try Hashtbl.find seen_base digest
-          with Not_found -> 0
-        in
-        Hashtbl.replace seen_base digest (occ + 1);
+        (* phase 261: the doc key builds in one
+           allocation from the binary digest;
+           keys and fingerprint bytes are
+           unchanged *)
+        let occ = seen_occurrence digest in
         let key = key_of_digest digest occ in
         if !fp_pos + 1 + String.length key
            > Bytes.length !fp_bytes
@@ -3397,7 +3589,8 @@ let empty_index ?(docs_hint = 64) ?(postings_hint = 64) name
     build_dcursor = [||];
     build_nt = 0; build_nd = 0; build_nused = 0;
     pending_persist = 0;
-    cell_cache_tok = [||]; cell_cache_cell = [||] }
+    cell_cache_tok = [||]; cell_cache_cell = [||];
+    build_hint = 0 }
 
 (* ---- phase 254 compact sidecar encoding ----
 
@@ -3642,21 +3835,30 @@ let varint_len n =
    zero bytes sort after it).  Long tokens or
    small directories keep [List.sort]: radix
    passes are bounded by the longest token. *)
-let sort_tokens tokens =
-  let n = List.length tokens in
-  let max_len =
-    List.fold_left
-      (fun acc (token, _) ->
-        max acc (String.length token))
-      0 tokens
-  in
-  if n < 4096 || max_len > 32 then
-    List.sort
+(* Phase 263: array form for the encode path --
+   building the token list (cons + tuple per
+   token) plus [Array.of_list]/[Array.to_list]
+   round trips was about 100k minor words of
+   encode transient in the helper.  Order is
+   [sort_tokens]'s exactly. *)
+let sort_token_array tokens =
+  let n = Array.length tokens in
+  let max_len = ref 0 in
+  Array.iter
+    (fun (token, _) ->
+      if String.length token > !max_len then
+        max_len := String.length token)
+    tokens;
+  if n < 4096 || !max_len > 32 then begin
+    Array.sort
       (fun (a, _) (b, _) -> String.compare a b)
-      tokens
+      tokens;
+    tokens
+  end
   else begin
-    let src = ref (Array.of_list tokens) in
-    let dst = ref (Array.make n ("", `Cell (new_posting_cell ""))) in
+    let max_len = !max_len in
+    let src = ref tokens in
+    let dst = ref (Array.make n tokens.(0)) in
     let counts = Array.make 257 0 in
     for depth = max_len - 1 downto 0 do
       Array.fill counts 0 257 0;
@@ -3689,8 +3891,22 @@ let sort_tokens tokens =
       src := !dst;
       dst := tmp
     done;
-    Array.to_list !src
+    !src
   end
+
+let sort_tokens tokens =
+  let n = List.length tokens in
+  let max_len =
+    List.fold_left
+      (fun acc (token, _) ->
+        max acc (String.length token))
+      0 tokens
+  in
+  if n < 4096 || max_len > 32 then
+    List.sort
+      (fun (a, _) (b, _) -> String.compare a b)
+      tokens
+  else Array.to_list (sort_token_array (Array.of_list tokens))
 
 let encode_index_blob idx =
   let lazy_entries =
@@ -3870,17 +4086,31 @@ let encode_index_blob idx =
      pre-255 unsorted directory still decodes (to
      the hashtable form). *)
   let tokens =
-    Hashtbl.fold
-      (fun token cell acc -> (token, `Cell cell) :: acc)
-      idx.postings
-      (List.map
-         (fun (token, off, len) -> (token, `Lazy (off, len)))
-         lazy_entries)
-    |> sort_tokens
+    let n =
+      Hashtbl.length idx.postings + List.length lazy_entries
+    in
+    if n = 0 then [||]
+    else begin
+      let arr =
+        Array.make n ("", `Lazy (0, 0))
+      in
+      let at = ref 0 in
+      Hashtbl.iter
+        (fun token cell ->
+          arr.(!at) <- (token, `Cell cell);
+          incr at)
+        idx.postings;
+      List.iter
+        (fun (token, off, len) ->
+          arr.(!at) <- (token, `Lazy (off, len));
+          incr at)
+        lazy_entries;
+      sort_token_array arr
+    end
   in
   ensure 8;
-  put_varint (List.length tokens);
-  List.iter
+  put_varint (Array.length tokens);
+  Array.iter
     (fun (token, kind) ->
       match kind with
       | `Lazy (offset, len) ->
@@ -5358,6 +5588,21 @@ let ensure_index mgr db name =
                                    && idx.trust_stat <> trust
                                  in
                                  idx.trust_stat <- trust;
+                                 (* Phase 263: a
+                                    build-shaped sync
+                                    trims big-cell
+                                    capacity overshoot
+                                    before persist (see
+                                    [posting_trim_tight]) *)
+                                 if
+                                   changed
+                                   && idx.last_added > 1024
+                                 then
+                                   Hashtbl.iter
+                                     (fun _ cell ->
+                                       posting_trim_tight
+                                         cell)
+                                     idx.postings;
                                  (* Phase 258: a rows-lazy
                                     index (daemon/helper
                                     managers, sidecar-

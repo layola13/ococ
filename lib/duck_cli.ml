@@ -327,18 +327,26 @@ let fts_helper_call (srv : Duck_serve.server) op args =
                          with Unix.Unix_error _ -> ())
                        ());
                   let deadline = Unix.gettimeofday () +. 5.0 in
-                  let rec wait_connect () =
+                  (* Phase 263: poll from 1ms, doubling
+                     to the old 20ms -- the flat 20ms
+                     sleep added up to a full interval
+                     of dead time to the first delegated
+                     op (the fts_create build shape)
+                     while the helper usually binds in
+                     a few ms.  Deadline unchanged. *)
+                  let rec wait_connect delay =
                     match connect () with
                     | Some fd -> Some fd
                     | None ->
                         if Unix.gettimeofday () >= deadline then
                           None
                         else begin
-                          Unix.sleepf 0.02;
-                          wait_connect ()
+                          Unix.sleepf delay;
+                          wait_connect
+                            (min 0.02 (delay *. 2.0))
                         end
                   in
-                  wait_connect ()
+                  wait_connect 0.001
               | exception Unix.Unix_error _ -> None)
         in
         let fd =

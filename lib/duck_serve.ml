@@ -1725,7 +1725,17 @@ let apply_op_attach srv name path read_only =
    ~31.9MB and helper peak ~40.6MB; host-default
    256k/80 create ~276-293ms but tree ~40MB.
    64k/30 is the point where build gains stop
-   paying for themselves in burst RSS. *)
+   paying for themselves in burst RSS.
+   Phase 263: 64k/30 -> 64k/20.  The build
+   allocation cuts (streaming segment fold,
+   seen arena, digest framing, posting growth
+   estimate) moved the tradeoff: at 64k/30 the
+   compacted heap target (live x 1.3) kept the
+   helper steady RSS about 4MB over the phase-
+   262 shape, while 64k/20 measured create
+   ~230-256ms, tree ~27.4MB, helper peak
+   ~28.0-28.2MB on the same shape; 64k/15 and
+   64k/25 peaks were higher in the same A/B. *)
 let fts_gc_bumped = ref false
 
 let maybe_bump_fts_gc op =
@@ -1741,7 +1751,7 @@ let maybe_bump_fts_gc op =
       Gc.set
         { gc with
           Gc.minor_heap_size = 65536;
-          Gc.space_overhead = 30 }
+          Gc.space_overhead = 20 }
   end
 
 (* Phase 257: [fts_create] split into registry

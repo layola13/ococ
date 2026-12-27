@@ -27628,3 +27628,196 @@ main 直答+未提交不可见+attached 排队
 过门精确）。全量 test_duck_* 亲跑
 读数见提交信息（OPENCODE_DUCK_DAEMON=
 off 口径）。TMPDIR 钉 .tmp262 并清理。
+
+## 第二百六十三阶段（2026-12-28，攻 FTS build 与峰值树 RSS；其余守成，保持 PIE）
+
+用户定调：继续完成 Linux 版本，全面超越
+sqlite。本阶段攻 phase262 后仍落后的 FTS
+build（embedded 约 183-212ms、fts_create
+委托约 319-357ms，sqlite FTS5 rebuild 当日
+约 114ms）与峰值树 RSS 约 43.9-45.0MB
+（helper VmHWM 约 38.5MB；进程树稳态约
+27-28MB），其余守成，逐项亲测对比 sqlite
+（WAL + synchronous=FULL 同耐久口径，合成
+20000 行 phase251-262 形、id 索引、body
+FTS），主库 ack 前 fsync 不改（kill-9
+存活测试钉死），落后如实列，不冒充全面
+超越。不触发 CI、不碰真实库。
+
+定层读数（改前本机亲测）：embedded
+build+persist 中位约 185ms，fts_create
+委托中位约 322ms，树约 27.0-27.3MB
+（daemon VmHWM 约 5.7MB + helper VmRSS
+约 21.4MB，helper VmHWM 约 38.1MB，
+峰值树约 43.9MB），churn reload 约
+19.5ms。build 分解（探针，默认 GC）：
+fold-only 约 9ms/1.41M minor words、
++digest 约 27ms、+seen+key 约 43ms、
+tokenize-only 约 21ms、add_doc 直调约
+81ms、sync fresh 约 149ms、encode 约
+10ms、persist 约 20ms。定层：fold 的
+segment 整段行列表（约 6MB live 叠在
+生长中的索引上）是 helper 峰值主项；
+seen hashtable 保留每行 digest 串加条目
+（约 280k promoted words）；digest
+framing 的闭包与 Int64 装箱约 60 minor
+words/行；common token posting buffer
+倍增到 131072 ints（拷贝约 176k ints/
+token、容量超额约 41k ints/token）；
+encode 的 token list 往返约 100k minor
+words；helper spawn 轮询 20ms 粒度给
+首次委托加死时间。sqlite 同机亲测
+（python sqlite3 3.45.1、WAL、
+synchronous=FULL，5 轮，当日机器抖动
+大）：20000 行插入+提交中位约 319-344ms，
+FTS5 create+rebuild+提交两轮中位约
+147ms 与 199ms（全区间 135-238ms；
+phase262 当日约 114ms，跨日不可比、
+只作同轮对照），phrase+bm25
+（"database cache" limit 100）约
+25.3-26.1ms，reopen+count 约 0.3ms，
+进程 VmHWM 约 26.0-26.3MiB。
+
+本阶段修复：
+- 流式 segment fold（lib/duck_db.ml
+  parse_segment_streamed_gen /
+  fold_rows_streaming_classified）：FTS
+  streaming sync 逐行解码交付，不再先
+  物化整段行列表+spans；校验和仍在
+  首行交付前验证，顺序/overlay 折叠/
+  行数校验/错误与收集形一致（测试对
+  segment 形与 overlay 形逐行钉死）。
+  解码中途损坏时先交付已解码行（收集
+  形整段不交付），FTS sync 的 re-diff
+  自愈口径不变。其余 fold 消费者仍用
+  收集形。
+- seen arena（lib/duck_fts.ml
+  sync_index_streaming）：occurrence
+  计数改开放寻址 arena（16 字节 digest
+  + occ/槽，精确字节比较，3/4 负载
+  增长），不再保留每行 digest 串与
+  hashtable 条目；occ 语义与 fingerprint
+  字节不变（短 hint 增长、3000 重复行
+  occ 键全异、fingerprint 与精确 hint
+  一致，测试钉死）。
+- digest framing（lib/duck_fts.ml）：
+  顶层递归写出、Int64 拟合 int 时走
+  int 快路径去装箱；framing 字节不变
+  （独立重构测试钉死，含 Int64.min/max
+  与 ±2^62 边界）。fold+digest minor
+  words 约 2.67M -> 约 1.31M。
+- posting 增长估计（posting_ensure_
+  build + index build_hint）：build 形
+  sync 已知期望 doc 数时，大 cell
+  （>=1024 ints）跳到投影最终长度
+  （p_len 按 hint/已加 doc 缩放 +1/8）
+  而非下一次倍增；build 后 posting_
+  trim_tight 在 persist encode 前收
+  超额（20k 形 posting_len 940000
+  精确、cap 超额约 130k ints，测试
+  钉死；front-loaded token 搜索与
+  sidecar 往返精确）。
+- encode token 数组（sort_token_array）：
+  encode 直接填数组排序迭代，省 token
+  list 往返；排序序与 sort_tokens 一致
+  （20k/重复/前缀/零字节/长 token
+  回退/空，测试钉死）。encode minor
+  words 约 530k -> 约 410k。
+- helper spawn 轮询（lib/duck_cli.ml）：
+  connect 轮询 1ms 起步倍增至 20ms，
+  deadline 不变，省首次委托死时间。
+- helper GC（lib/duck_serve.ml
+  maybe_bump_fts_gc）：64k/30 ->
+  64k/20。分配削减后 64k/30 的
+  compact heap 目标（live x1.3）使
+  helper 稳态 RSS 高约 4MB；64k/20
+  同形 A/B create/树/峰值更优，
+  64k/15 与 64k/25 峰值更高。
+
+逐项对比读数（亲测，中位数/多轮区间，
+合成数据，同机；当日抖动大）：
+- build：embedded build+persist 中位约
+  160-170ms（改前约 185ms）；daemon
+  fts_create 委托中位约 220-260ms
+  （改前约 322ms）。sqlite rebuild+
+  提交同轮两轮中位约 147-199ms：
+  委托形（含 ack fsync）
+  仍慢于 sqlite 中位，此项仍落后，
+  不冒充打平；embedded 无 ack fsync
+  口径不同、不作打平证据。
+- 进程树 RSS：create 委托形 daemon
+  VmHWM 约 5.6-5.8MB + helper VmRSS
+  约 21.7-22.0MB，树约 27.4-27.7MB
+  （改前约 27.0-27.3MB，稳态守成）；
+  helper 峰值 VmHWM 约 28.0-28.4MB
+  （改前约 38.1MB），峰值树约
+  33.7-34.1MB（改前约 43.9MB）。
+  sqlite 进程约 26.0-26.3MiB 不同口径：
+  稳态树接近、峰值树仍高于它，此项
+  仍落后但差距收窄。
+- embedded FTS 首次约 19.8-21.0ms、
+  repeat 约 1.72-1.74ms；sqlite
+  phrase+bm25 约 25.3-26.1ms，继续反超该
+  口径。ryw embedded 约 0.45-0.65ms、
+  daemon 约 1.4-4.5ms（守成，抖动大）；
+  churn reload 约 18.9-21.3ms（守成）；
+  sqlite reopen 约 0.3ms 不同口径仍
+  远低。混合长尾未攻，守成。
+
+仍落后项（不掩盖）：fts_create 委托
+约 0.22-0.26s 仍慢于 sqlite rebuild
+同轮中位约 0.15-0.20s；峰值树 RSS
+约 33.7-34.1MB 仍高于 sqlite 进程
+约 26.0-26.3MiB 口径
+（稳态树约 27.4-27.7MB 接近）；ryw
+搜索 daemon 形仍高于 sqlite 进程内
+增量口径；churn reload 约 20-21ms
+仍远高于 sqlite reopen；混合读 IPC
+常数与 list 长尾、写 ack 长尾仍
+落后；attached-schema qualified/
+attached 读仍排锁（main 已解除）；
+事务/batch/idem 内 fts_create 仍
+进程内 build 峰；checkpoint 尾界
+16x 不变；单写 fsync 界与 sqlite
+FULL 同级、弱耐久 NORMAL 口径远
+快于 duck。真阻塞仍在：真实
+opencode.db 本体差分、Win/mac CI
+实跑未清，先于性能。
+
+未验证/诚实界：真实 opencode.db 本体
+差分未满足（合成数据，未跑模型，未碰
+真实库/真实密钥）；FTS 真实语料同序
+未验、CJK 为超集偏离；Windows/macOS
+真机未验（CI 草案未实跑，本阶段只验
+Linux，流式 fold/seen arena/digest
+快路径/posting 估计/encode 数组/
+spawn 轮询/GC 口径未在 Win/mac
+验证）；真断电耐久未验（kill-9 存活
+本阶段测试钉死，主库 ack 前 fsync
+语义未改）；流式 fold 解码中途损坏
+先交付已解码行、靠 FTS re-diff 自愈，
+其余 fold 消费者未改；sealed main
+FTS 不委托、attached 不委托；
+geopoly 实验性无 oracle；全量
+runtest 未跑（本地只跑 test_duck_*）；
+多机共享同一库文件不支持；不声称
+lion 合并门槛满足，不声称全面超越
+sqlite——build、峰值树 RSS 下降如上
+逐项，build 委托形、峰值树 RSS、
+ryw 进程内口径、reload、混合长尾、
+attached 排锁仍落后。
+
+验证：新增 test_duck_phase263
+（digest framing 边界、sort_token_
+array 对 List.sort、流式 fold 对收集
+fold segment+overlay+未知表、seen
+arena 短 hint 增长/重复 occ/fingerprint、
+front-loaded token、20k posting_len
+精确与 cap 超额界、embedded build/
+首次/repeat/ryw、churn reload 精确、
+fts_create 委托 x3 中位含 helper
+VmHWM/峰值树、kill-9 后 acked create
+与 ryw 行可搜）。全量 test_duck_*
+亲跑读数见提交信息（OPENCODE_DUCK_
+DAEMON=off 口径）。TMPDIR 钉 .tmp263
+并清理。
