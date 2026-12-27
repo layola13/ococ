@@ -277,6 +277,13 @@ let openai_body req =
       let fields =
         List.remove_assoc "model" (List.remove_assoc "input" fields)
       in
+      (* A request dimensions overrides a native/http one whole;
+         without it the native value passes through as given. *)
+      let fields =
+        match req.dimensions with
+        | Some _ -> List.remove_assoc "dimensions" fields
+        | None -> fields
+      in
       Ok
         (obj
            (fields
