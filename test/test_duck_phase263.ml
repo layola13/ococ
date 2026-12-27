@@ -186,7 +186,8 @@ let () =
      the int fast-path boundaries ---- *)
   check "row_key_base framing exact (boundaries)"
     (let expect framing =
-       Digest.to_hex (Digest.string framing)
+       Digest.to_hex
+         (D.lane128_sub framing 0 (String.length framing))
      in
      Duck_fts.row_key_base
        [ D.Text "a"; D.Int 42L; D.Null; D.Text "";

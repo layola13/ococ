@@ -2336,35 +2336,45 @@ let ov_checksum s =
    verification below.  Byte-identical input
    to the checksum [ov_push_ref] stored at
    insert replay. *)
-let ov_checksum_insert_payload t old =
-  let scratch = Bytes.create 16 in
-  let feed_bytes h b off len =
-    ov_checksum_bytes b off len h
-  in
-  let feed_u32 h n =
-    Bytes.set_int32_be scratch 0 (Int32.of_int n);
-    feed_bytes h scratch 0 4
-  in
+(* Phase 264: header state and cell feeding split
+   out so a batch verification computes the header
+   once and reuses one scratch across rows instead
+   of allocating a scratch plus three closures per
+   row.  Byte-identical checksum. *)
+let ov_checksum_feed_u32 scratch h n =
+  Bytes.set_int32_be scratch 0 (Int32.of_int n);
+  ov_checksum_bytes scratch 0 4 h
+
+let ov_checksum_insert_header scratch t =
   let h = ov_checksum_feed ov_checksum_init (Char.code 'I') in
-  let h = feed_u32 h (String.length t.name) in
+  let h = ov_checksum_feed_u32 scratch h (String.length t.name) in
   let h =
-    feed_bytes h (Bytes.unsafe_of_string t.name) 0
-      (String.length t.name)
+    ov_checksum_bytes (Bytes.unsafe_of_string t.name) 0
+      (String.length t.name) h
   in
-  let h = feed_u32 h t.n_columns in
+  ov_checksum_feed_u32 scratch h t.n_columns
+
+let ov_checksum_insert_cells scratch h old =
   List.fold_left
     (fun h -> function
       | Null -> ov_checksum_feed h 0
       | Int i ->
           let h = ov_checksum_feed h 1 in
           Bytes.set_int64_be scratch 0 i;
-          feed_bytes h scratch 0 8
+          ov_checksum_bytes scratch 0 8 h
       | Text s ->
           let h = ov_checksum_feed h 2 in
-          let h = feed_u32 h (String.length s) in
-          feed_bytes h (Bytes.unsafe_of_string s) 0
-            (String.length s))
+          let h =
+            ov_checksum_feed_u32 scratch h (String.length s)
+          in
+          ov_checksum_bytes (Bytes.unsafe_of_string s) 0
+            (String.length s) h)
     h old
+
+let ov_checksum_insert_payload t old =
+  let scratch = Bytes.create 16 in
+  ov_checksum_insert_cells scratch
+    (ov_checksum_insert_header scratch t) old
 
 let ov_set_ref ov i ~offset ~len ~checksum =
   let chunk = ov.ov_ref_chunks.(i / ov_refs_per_chunk) in
@@ -3077,7 +3087,139 @@ let ov_update_by_stable_id ?fd t (is_ref, id) old replacement =
    [false] with nothing mutated, and the caller
    falls back to the sequential path exactly as
    before. *)
+(* Phase 264: replay batch delete of ref rows by
+   sorted merge.  The general path below built two
+   target hash tables plus a seen table and a hits
+   list for a 2000-key delete frame (about 2.9ms
+   of the churn reload, hash inserts and probes
+   dominating); overlay refs are offset-sorted
+   (the binary search in [ov_update_by_stable_id]
+   relies on it), so sorting the targeted ids and
+   walking the refs once verifies and compacts
+   with no hash table at all.  Replay-only
+   ([trust_ref_checksum]): the stored-checksum
+   proof is the phase-262 one, with the header
+   state computed once and one scratch reused.
+   Any missing/duplicate id, a duplicated targeted
+   ref, or a length/checksum mismatch returns
+   [false] with nothing mutated, exactly as the
+   general path; packed actions and live deletes
+   keep the general path. *)
+let ov_batch_delete_refs_sorted t actions =
+  let arr = Array.of_list actions in
+  let n = Array.length arr in
+  Array.sort (fun (a, _) (b, _) -> compare a b) arr;
+  let ov = t.ov_inserted in
+  let duplicate = ref false in
+  for i = 1 to n - 1 do
+    if fst arr.(i) = fst arr.(i - 1) then duplicate := true
+  done;
+  if !duplicate then false
+  else begin
+    let scratch = Bytes.create 16 in
+    let h_header = ov_checksum_insert_header scratch t in
+    let name_len = String.length t.name in
+    let p = ref 0 in
+    let ok = ref true in
+    let prev_targeted = ref (-1) in
+    let i = ref 0 in
+    while !ok && !i < ov.ov_ref_count do
+      let offset, len, checksum = ov_ref_at ov !i in
+      if !p < n && fst arr.(!p) < offset then ok := false
+      else if !p < n && fst arr.(!p) = offset then begin
+        if offset = !prev_targeted then ok := false
+        else begin
+          prev_targeted := offset;
+          let old = snd arr.(!p) in
+          if
+            len
+            <> 9 + name_len + (ov_row_encoded_len old - 4)
+            || ov_checksum_insert_cells scratch h_header old
+               <> checksum
+          then ok := false;
+          incr p
+        end
+      end;
+      incr i
+    done;
+    if not !ok || !p <> n then false
+    else begin
+      if n > 0 then begin
+        let count = ov.ov_ref_count in
+        let dst = ref 0 in
+        let src = ref 0 in
+        let q = ref 0 in
+        let targeted offset =
+          !q < n && fst arr.(!q) = offset
+        in
+        while !src < count do
+          let offset, _, _ = ov_ref_at ov !src in
+          if targeted offset then begin
+            incr q;
+            incr src
+          end
+          else begin
+            let run_start = !src in
+            while
+              !src < count
+              &&
+              let offset, _, _ = ov_ref_at ov !src in
+              not (targeted offset)
+            do
+              incr src
+            done;
+            let run = !src - run_start in
+            if !dst <> run_start then begin
+              let s_ = ref run_start in
+              let d_ = ref !dst in
+              let left = ref run in
+              while !left > 0 do
+                let src_chunk =
+                  ov.ov_ref_chunks.(!s_ / ov_refs_per_chunk)
+                in
+                let src_pos =
+                  (!s_ mod ov_refs_per_chunk) * ov_ref_bytes
+                in
+                let dst_chunk =
+                  ov.ov_ref_chunks.(!d_ / ov_refs_per_chunk)
+                in
+                let dst_pos =
+                  (!d_ mod ov_refs_per_chunk) * ov_ref_bytes
+                in
+                let k =
+                  min !left
+                    (min
+                       (ov_refs_per_chunk
+                        - (!s_ mod ov_refs_per_chunk))
+                       (ov_refs_per_chunk
+                        - (!d_ mod ov_refs_per_chunk)))
+                in
+                Bytes.blit src_chunk src_pos dst_chunk
+                  dst_pos (k * ov_ref_bytes);
+                s_ := !s_ + k;
+                d_ := !d_ + k;
+                left := !left - k
+              done
+            end;
+            dst := !dst + run
+          end
+        done;
+        ov.ov_ref_count <- !dst
+      end;
+      true
+    end
+  end
+
 let ov_batch_delete_stable ?(trust_ref_checksum = false) t actions =
+  if
+    trust_ref_checksum
+    && List.for_all
+         (fun ((is_ref, id), _) -> is_ref && id >= 0)
+         actions
+  then
+    ov_batch_delete_refs_sorted t
+      (List.map (fun ((_, id), old) -> (id, old)) actions)
+  else
   let ov = t.ov_inserted in
   let ref_targets = Hashtbl.create 64 in
   let packed_targets = Hashtbl.create 64 in
@@ -5710,6 +5852,13 @@ external lane64_feed_stub :
 
 let lane64_sub (s : string) (pos : int) (len : int) : int64 =
   lane64_stub s pos len
+
+(* Phase 264: 128-bit lane digest (16 bytes) for
+   FTS doc keys / index fingerprint; see
+   duck_stubs.c.  Callers bounds-check, as with
+   [lane64_sub]. *)
+external lane128_sub : string -> int -> int -> string
+  = "ocaml_duck_lane128"
 
 (* Phase 256: slice memcmp in C (duck_stubs.c) for
    the FTS sidecar directory scan; ordering is
@@ -16195,6 +16344,104 @@ type keyed_prepared = {
    rows for a key, column-count mismatch, cell-bound and
    FK refusals); corrupt/io come from the lazy index/row
    reads underneath. *)
+(* Phase 264: batch prepare over a clean sorted
+   segment.  [keyed_prepare_classified] probed and
+   fetched one key at a time: a 2000-key delete
+   frame replay (or a cold [delete_many_by_key])
+   paid the per-key directory walk, block-view
+   lookup and one-row fetch about 2000 times
+   (about 13ms on the 20k-row shape, against about
+   5ms for the same keys through [lookup_many_by]).
+   On the batch-probe shape (persisted sorted
+   segment, empty overlay, no hash cache) the
+   probe emits straight into the fetch arrays and
+   old rows arrive through the same span-coalesced
+   batch fetches [lookup_many_by] uses; identities
+   are the snapshot offsets the per-key path
+   derives.  Count validation runs in entry order
+   after the probe and before the fetch, so with
+   several faults which one is reported first can
+   differ from sequential prepare (a missing later
+   key before a corrupt earlier row) -- the same
+   latitude batch lookup already takes; messages
+   and kinds are unchanged.  Any other shape
+   returns [None] and the per-key prepare runs
+   exactly as before. *)
+let keyed_prepare_batch_emit db t table col ki entries =
+  let n = List.length entries in
+  if n < 32 then None
+  else
+    let entries_arr = Array.of_list entries in
+    let keys_arr = Array.map fst entries_arr in
+    let counts = Array.make n 0 in
+    let offsets = Array.make n 0 in
+    let p_buf = batch_fetch_buf_create (max 16 n) false in
+    let s_buf = batch_fetch_buf_create (max 16 n) true in
+    let emit ki_ offset len checksum =
+      let ei = counts.(ki_) in
+      counts.(ki_) <- ei + 1;
+      if ei = 0 then offsets.(ki_) <- offset;
+      match checksum with
+      | Chunk64 ->
+          batch_fetch_buf_push p_buf ki_ ei offset len checksum
+      | _ ->
+          batch_fetch_buf_push s_buf ki_ ei offset len checksum
+    in
+    match batch_probe_emit_classified db ki t keys_arr emit with
+    | None -> None
+    | Some (Error e) -> raise (Classified_error e)
+    | Some (Ok ()) ->
+        for i = 0 to n - 1 do
+          if counts.(i) = 0 then
+            raise
+              (Failure
+                 ("keyed update: no row in " ^ table
+                  ^ " for key"))
+          else if counts.(i) > 1 then
+            raise
+              (Failure
+                 ("keyed update: key matches "
+                  ^ string_of_int counts.(i) ^ " rows in "
+                  ^ table ^ " (key column is not unique)"))
+        done;
+        let olds = Array.make n [] in
+        let store ki_ _ei row = olds.(ki_) <- row in
+        if p_buf.fb_len > 0 then begin
+          let order = fetch_order p_buf.fb_offs p_buf.fb_len in
+          let fd = snap_fd_for db t in
+          fetch_packed_batch db fd t col keys_arr store
+            p_buf.fb_offs p_buf.fb_lens p_buf.fb_kis
+            p_buf.fb_eis order
+        end;
+        if s_buf.fb_len > 0 then begin
+          let order = fetch_order s_buf.fb_offs s_buf.fb_len in
+          let fd = snap_fd_for db t in
+          fetch_snap_batch db fd t col keys_arr store
+            s_buf.fb_offs s_buf.fb_lens s_buf.fb_kis
+            s_buf.fb_eis s_buf.fb_checks order s_buf.fb_len
+            (span_adapt_create ()) 0
+        end;
+        Some
+          (List.init n (fun i ->
+               let key, f = entries_arr.(i) in
+               let old = olds.(i) in
+               let new_row =
+                 match f with
+                 | None -> None
+                 | Some f -> Some (f old)
+               in
+               (match new_row with
+                | Some row
+                  when List.length row
+                       <> List.length t.columns ->
+                    raise
+                      (Failure
+                         "keyed update: column count mismatch")
+                | _ -> ());
+               { kp_key = key;
+                 kp_identity = Keyed_offset offsets.(i);
+                 kp_old = old; kp_new = new_row }))
+
 let keyed_prepare_classified db table key_column ~validate_fk entries =
   match find_table db table with
   | None -> Error (classified Other_error ("no such table: " ^ table))
@@ -16230,6 +16477,12 @@ let keyed_prepare_classified db table key_column ~validate_fk entries =
               else
                 try
                   let prepared =
+                    match
+                      keyed_prepare_batch_emit db t table col ki
+                        entries
+                    with
+                    | Some prepared -> prepared
+                    | None ->
                     List.map
                       (fun (key, f) ->
                         let found =
@@ -26217,6 +26470,117 @@ let select_all_qualified db qualified =
   Result.map_error classified_error_to_string
     (select_all_qualified_classified db qualified)
 
+(* Phase 264: mirror the live mount set into a
+   snapshot generation [db] so attached-schema
+   qualified reads can serve from the generation
+   instead of queueing behind the daemon write
+   lock (main-schema qualified reads have since
+   phase 262; attached reads still queued).  Each
+   mirror is a lazy load of the attached file,
+   advanced by journal refresh exactly as the
+   main generation is: outside a transaction every
+   acked attached write is saved to its file
+   before the ack, so the file is the acked state
+   and refresh gives read-your-writes.  Mirrors
+   are read-only in fact whatever the mount mode
+   says -- the snapshot path admits read ops only
+   and a mirror is dropped without flushing.
+   [false] (caller falls back to the locked path,
+   exact errors and semantics there) when a mount
+   file is missing or unreadable as plaintext
+   (a sealed mount: its work file is private to
+   the live mount), or when a cross-file
+   transaction intent/pointer stands beside a
+   mount or the main file: a participant save
+   inside a prepared two-phase commit is not
+   committed state, and [load_classified] would
+   run recovery -- a snapshot read must do
+   neither.  The intent check repeats after the
+   refresh/load, so a commit that starts during
+   the sync is caught before the read serves;
+   one that starts and finishes inside the sync
+   is committed state either way. *)
+let sync_snapshot_attachments db mounts =
+  let pending () =
+    (match db.base_path with
+     | Some path -> txn_recovery_pending path
+     | None -> false)
+    || List.exists
+         (fun m -> txn_recovery_pending m.att_path)
+         mounts
+  in
+  if pending () then false
+  else begin
+    let same_mount a m =
+      String.lowercase_ascii a.a_name
+      = String.lowercase_ascii m.att_name
+      && a.a_path = m.att_path
+      && a.a_read_only = m.att_read_only
+    in
+    (* drop mirrors the live set no longer holds *)
+    let kept, dropped =
+      List.partition
+        (fun a -> List.exists (same_mount a) mounts)
+        db.attachments
+    in
+    List.iter cleanup_attachment dropped;
+    db.attachments <- kept;
+    let ok = ref true in
+    List.iter
+      (fun m ->
+        if !ok then
+          match
+            List.find_opt (fun a -> same_mount a m)
+              db.attachments
+          with
+          | Some a -> (
+              match
+                refresh_snapshot_classified a.a_db m.att_path
+              with
+              | Ok true -> ()
+              | Ok false | Error _ -> (
+                  match load_classified m.att_path with
+                  | Ok fresh ->
+                      cleanup_attachment a;
+                      db.attachments <-
+                        List.map
+                          (fun x ->
+                            if x == a then
+                              { a with a_db = fresh }
+                            else x)
+                          db.attachments
+                  | Error _ ->
+                      cleanup_attachment a;
+                      db.attachments <-
+                        List.filter (fun x -> x != a)
+                          db.attachments;
+                      ok := false))
+          | None -> (
+              match load_classified m.att_path with
+              | Ok fresh ->
+                  db.attachments <-
+                    db.attachments
+                    @ [ { a_name = m.att_name;
+                          a_path = m.att_path;
+                          a_read_only = m.att_read_only;
+                          a_db = fresh; a_flush = None;
+                          a_cleanup = None } ]
+              | Error _ -> ok := false))
+      mounts;
+    !ok && not (pending ())
+  end
+
+(* Phase 264: row count behind a qualified name
+   (main or attached), for the snapshot list gate;
+   [None] when the name does not resolve, whose
+   exact error the locked path owns. *)
+let qualified_table_row_count db qualified =
+  match resolve_qualified db qualified with
+  | Ok (owner, _, table) -> Some (table_row_count owner table)
+  | Error _ -> None
+
+
+
 (* Phase 211: qualified get / replace / delete, completing
    the row face phase 210 left at create/put/list.  Each
    entry resolves [schema.table] to the owning db value
@@ -28413,6 +28777,16 @@ let register_attachment db ~name ~path ~read_only ~attached
 
 let drop_attachments db =
   with_db_lock db (fun () -> drop_attachments db)
+
+
+let sync_snapshot_attachments db mounts =
+  with_db_lock db (fun () ->
+      sync_snapshot_attachments db mounts)
+
+
+let qualified_table_row_count db qualified =
+  with_db_lock db (fun () ->
+      qualified_table_row_count db qualified)
 
 
 let create_table_qualified_classified db a1 a2 =

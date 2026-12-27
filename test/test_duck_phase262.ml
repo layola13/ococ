@@ -237,7 +237,8 @@ let () =
   (* ---- digest framing bytes unchanged ---- *)
   check "row_key_base framing exact"
     (let expect framing =
-       Digest.to_hex (Digest.string framing)
+       Digest.to_hex
+         (D.lane128_sub framing 0 (String.length framing))
      in
      Duck_fts.row_key_base
        [ D.Text "a"; D.Int 42L; D.Null; D.Text "";
@@ -648,8 +649,9 @@ let () =
        ignore (Duck_serve.call c3 "ping" []);
        (* hold the write lock in a transaction on c1:
           main qualified reads answer from the
-          snapshot pool, attached qualified reads
-          queue behind the lock *)
+          snapshot pool; attached qualified reads
+          queued behind the lock until phase 264
+          mirrored mounts into the generation *)
        ignore (Duck_serve.call c1 "begin" [ "immediate" ]);
        ignore
          (Duck_serve.call c1 "row_put"
@@ -684,13 +686,10 @@ let () =
              att_done := true)
            ()
        in
-       Unix.sleepf 0.4;
-       check "qualified attached read queues behind writer"
-         (not !att_done);
-       ignore (Duck_serve.call c1 "commit" []);
-       check "qualified attached read completes after commit"
+       check "qualified attached read bypasses writer lock"
          (wait_until ~timeout_s:3.0 (fun () -> !att_done)
           && !att_ok);
+       ignore (Duck_serve.call c1 "commit" []);
        check "qualified main sees committed txn row"
          (match qget c2 "main.t" "qual262txn" with
           | Ok ("1" :: _) -> true

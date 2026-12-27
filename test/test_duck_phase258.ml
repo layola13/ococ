@@ -287,7 +287,9 @@ let () =
             Buffer.add_string buf s;
             Buffer.add_char buf ';')
       row;
-    Digest.to_hex (Digest.string (Buffer.contents buf))
+    let contents = Buffer.contents buf in
+    Digest.to_hex
+      (D.lane128_sub contents 0 (String.length contents))
   in
   check "row_key_base framing unchanged"
     (List.for_all

@@ -411,6 +411,79 @@ CAMLprim value ocaml_duck_lane64(value buf, value pos,
   CAMLreturn(caml_copy_int64((int64_t)h));
 }
 
+/* Phase 264: 128-bit lane digest for FTS doc
+   keys.  MD5 over each row's framing cost about
+   14ms of a 20k-doc build (the digest slice was
+   mostly MD5, framing about 3ms); doc keys are a
+   cache-internal identity over a trusted local
+   file, not a MAC, and 128 bits keeps accidental
+   collision at the MD5 level.  Two lane64-shaped
+   halves with independent seeds and primes run
+   over the same strided words in one pass; tail
+   words/bytes feed lanes 0 and 4.  Output is 16
+   bytes, big-endian per half, so the hex key and
+   compact sidecar key shapes are unchanged.
+   Portable C99, endian-explicit loads. */
+CAMLprim value ocaml_duck_lane128(value buf, value pos,
+                                  value len) {
+  CAMLparam3(buf, pos, len);
+  const unsigned char *p =
+      (const unsigned char *)Bytes_val(buf) + Long_val(pos);
+  long n = Long_val(len);
+  const uint64_t prime = 0x100000001b3ULL;
+  const uint64_t prime2 = 0xff51afd7ed558ccdULL;
+  uint64_t h0 = 0xcbf29ce484222325ULL;
+  uint64_t h1 = 0x9e3779b97f4a7c15ULL;
+  uint64_t h2 = 0xc2b2ae3d27d4eb4fULL;
+  uint64_t h3 = 0x165667b19e3779f9ULL;
+  uint64_t g0 = 0x84222325cbf29ce4ULL;
+  uint64_t g1 = 0x9fb21c651e98df25ULL;
+  uint64_t g2 = 0x9e3779b185ebca87ULL;
+  uint64_t g3 = 0xc2b2ae3d27d4eb4fULL;
+  long i = 0;
+  while (i + 32 <= n) {
+    uint64_t w0 = duck_load_le64(p + i);
+    uint64_t w1 = duck_load_le64(p + i + 8);
+    uint64_t w2 = duck_load_le64(p + i + 16);
+    uint64_t w3 = duck_load_le64(p + i + 24);
+    h0 = (h0 ^ w0) * prime;
+    h1 = (h1 ^ w1) * prime;
+    h2 = (h2 ^ w2) * prime;
+    h3 = (h3 ^ w3) * prime;
+    g0 = (g0 ^ w0) * prime2;
+    g1 = (g1 ^ w1) * prime2;
+    g2 = (g2 ^ w2) * prime2;
+    g3 = (g3 ^ w3) * prime2;
+    i += 32;
+  }
+  while (i + 8 <= n) {
+    uint64_t w = duck_load_le64(p + i);
+    h0 = (h0 ^ w) * prime;
+    g0 = (g0 ^ w) * prime2;
+    i += 8;
+  }
+  while (i < n) {
+    h0 = (h0 ^ p[i]) * prime;
+    g0 = (g0 ^ p[i]) * prime2;
+    i++;
+  }
+  uint64_t h = (h0 ^ h1) * prime;
+  h = (h ^ h2) * prime;
+  h = (h ^ h3) * prime;
+  h = h ^ (uint64_t)n;
+  uint64_t g = (g0 ^ g1) * prime2;
+  g = (g ^ g2) * prime2;
+  g = (g ^ g3) * prime2;
+  g = g ^ ((uint64_t)n * prime);
+  value out = caml_alloc_string(16);
+  unsigned char *o = (unsigned char *)Bytes_val(out);
+  for (int k = 0; k < 8; k++) {
+    o[k] = (unsigned char)(h >> (56 - 8 * k));
+    o[8 + k] = (unsigned char)(g >> (56 - 8 * k));
+  }
+  CAMLreturn(out);
+}
+
 /* Phase 255: incremental lane64 word feed in C.
    [state] is a 48-byte in-memory block (native
    endian uint64s): h0 h1 h2 h3 pos full_end.

@@ -307,7 +307,12 @@ let sidecar_suffix = ".ftsidx"
    trust fast path.  An old-magic sidecar is
    ignored and rebuilt. *)
 let sidecar_magic = "DUCKFTS6\n"
-let tokenizer_version = "tok3-unicode61rd1-cjkbigram"
+(* phase 264: lane128 doc keys -- the version
+   bump makes a pre-264 sidecar's fingerprint
+   mismatch by construction, so it re-diffs
+   (remove+add under the new keys) instead of
+   being trusted with MD5-era keys *)
+let tokenizer_version = "tok4-unicode61rd1-cjkbigram-lane128"
 let max_sidecar_bytes = 256 * 1024 * 1024
 
 let other message = Error (D.classified D.Other_error message)
@@ -1210,23 +1215,32 @@ let tokenize_ascii_span_fast emit emit_span opts text =
    arrives materialized through [emit].  Emission
    order and token identity are [tokenize_emit]'s
    exactly. *)
-let tokenize_emit_span tokenizer text emit emit_span =
+(* Phase 264: [emit] in the (token, lo, hi) shape
+   the ASCII fast scan already produces, so the
+   build path passes its callback directly instead
+   of allocating a wrapper closure per doc. *)
+let tokenize_emit_span3 tokenizer text emit emit_span =
   match tokenizer with
   | Unicode61 ->
-      tokenize_ascii_span_fast
-        (fun token _lo _hi -> emit token)
-        emit_span default_u61_options text
+      tokenize_ascii_span_fast emit emit_span
+        default_u61_options text
   | Unicode61_opts _ -> (
       match u61_of_tokenizer tokenizer with
       | Some (false, opts)
         when opts.Duck_tokenizer.u61_categories = None
              && opts.Duck_tokenizer.u61_overrides = [] ->
-          tokenize_ascii_span_fast
-            (fun token _lo _hi -> emit token)
-            emit_span opts text
-      | _ -> tokenize_emit tokenizer text emit)
+          tokenize_ascii_span_fast emit emit_span opts text
+      | _ ->
+          tokenize_emit tokenizer text (fun token ->
+              emit token 0 0))
   | Ascii | Trigram _ | Porter ->
-      tokenize_emit tokenizer text emit
+      tokenize_emit tokenizer text (fun token ->
+          emit token 0 0)
+
+let tokenize_emit_span tokenizer text emit emit_span =
+  tokenize_emit_span3 tokenizer text
+    (fun token _lo _hi -> emit token)
+    emit_span
 
 let tokenize_with tokenizer text =
   let tokens = ref [] in
@@ -2302,8 +2316,15 @@ let posting_ensure_build idx cell extra =
         let est =
           cell.p_len * idx.build_hint / idx.n_docs
         in
+        (* phase 264: +1/32, not +1/8 -- the eighth
+           always crossed [posting_trim_tight]'s
+           sixteenth threshold, so every big cell
+           paid a full copy before persist; a
+           thirty-second stays resident (about
+           235KB on the 20k shape) and the trim
+           still catches front-loaded overshoot *)
         max need
-          (max (est + (est / 8)) (old_cap + (old_cap / 4)))
+          (max (est + (est / 32)) (old_cap + (old_cap / 4)))
       end
       else begin
         let cap = ref (max 4 old_cap) in
@@ -2522,7 +2543,9 @@ let row_key_digest_gen scratch row =
       Bytes.create (max size (2 * Bytes.length !scratch));
   let bytes = !scratch in
   ignore (row_key_framing_write bytes 0 row);
-  Digest.subbytes bytes 0 size
+  (* phase 264: lane128 over the same framing
+     bytes (was MD5; see duck_stubs.c) *)
+  D.lane128_sub (Bytes.unsafe_to_string bytes) 0 size
 
 let row_key_base_gen scratch row =
   Digest.to_hex (row_key_digest_gen scratch row)
@@ -2605,7 +2628,9 @@ let fingerprint_of table columns tokenizer keyed =
       Buffer.add_char buf '\x00';
       Buffer.add_string buf key)
     keyed;
-  Digest.to_hex (Digest.string (Buffer.contents buf))
+  let contents = Buffer.contents buf in
+  Digest.to_hex
+    (D.lane128_sub contents 0 (String.length contents))
 
 let cell_text row col_idx =
   match List.nth_opt row col_idx with
@@ -2745,6 +2770,15 @@ let span_eq_token text lo len token =
   String.length token = len
   && span_eq_token_go text lo len token 0
 
+(* Phase 264: a span with no uppercase byte is
+   already folded, so equality with the folded
+   token is a plain memcmp (the C slice compare)
+   instead of the per-byte fold recursion -- the
+   common-token probe on every doc of a build. *)
+let span_eq_token_fold text lo len token has_upper =
+  if has_upper then span_eq_token text lo len token
+  else D.token_slice_compare token text lo len = 0
+
 
 (* Phase 262: single-column grouping helpers at
    top level.  The phase-259 shape defined
@@ -2860,14 +2894,17 @@ let rec build_probe_span idx mask hash text lo len has_upper
         in
         if
           cached <> ""
-          && span_eq_token text lo len cached
+          && span_eq_token_fold text lo len cached has_upper
         then cached
         else materialize_span text lo (lo + len) has_upper
       end
       else materialize_span text lo (lo + len) has_upper
     in
     build_new_distinct idx slot hash token
-  else if span_eq_token text lo len idx.build_dtok.(d) then begin
+  else if
+    span_eq_token_fold text lo len idx.build_dtok.(d)
+      has_upper
+  then begin
     idx.build_dcount.(d) <- idx.build_dcount.(d) + 1;
     d
   end
@@ -2912,10 +2949,14 @@ let add_doc_single_col idx did row col_idx =
          slot table.  [build_toks] is no
          longer stored: positions derive from
          [build_tok_d] alone. *)
-      tokenize_emit_span idx.tokenizer
+      tokenize_emit_span3 idx.tokenizer
         (cell_text row col_idx)
-        (fun token ->
-          build_ensure_tok_d idx;
+        (fun token _lo _hi ->
+          if
+            idx.build_nt >= Array.length idx.build_tok_d
+            || idx.build_nd * 2
+               >= Array.length idx.build_slots
+          then build_ensure_tok_d idx;
           let hash =
             let h = token_hash_of_string token in
             h lxor (h lsr 29)
@@ -2925,7 +2966,11 @@ let add_doc_single_col idx did row col_idx =
             (build_probe_token idx mask hash token
                (hash land mask)))
         (fun text lo hi hash has_upper ->
-          build_ensure_tok_d idx;
+          if
+            idx.build_nt >= Array.length idx.build_tok_d
+            || idx.build_nd * 2
+               >= Array.length idx.build_slots
+          then build_ensure_tok_d idx;
           let hash = hash lxor (hash lsr 29) in
           let mask = Array.length idx.build_slots - 1 in
           build_record idx
@@ -3550,7 +3595,8 @@ let sync_index_streaming ?(seen_hint = 64) idx db table
       end;
       idx.fingerprint <-
         Digest.to_hex
-          (Digest.subbytes !fp_bytes 0 !fp_pos);
+          (D.lane128_sub
+             (Bytes.unsafe_to_string !fp_bytes) 0 !fp_pos);
       if
         idx.next_did > 1024
         && idx.next_did > 4 * (idx.n_docs + 16)
@@ -4043,7 +4089,11 @@ let encode_index_blob idx =
             let occ = ref 0 in
             if kn > 34 && key.[33] = '0' then valid := false;
             if kn - 33 > 18 then valid := false;
-            for i = 33 to kn - 1 do
+            (* phase 264: occ 0 is the build shape;
+               the digit loop below still validates
+               every other form exactly *)
+            for i = (if kn = 34 && key.[33] = '0' then kn else 33)
+                    to kn - 1 do
               let c = key.[i] in
               if c < '0' || c > '9' then valid := false
               else begin

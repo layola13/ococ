@@ -27821,3 +27821,215 @@ VmHWM/峰值树、kill-9 后 acked create
 亲跑读数见提交信息（OPENCODE_DUCK_
 DAEMON=off 口径）。TMPDIR 钉 .tmp263
 并清理。
+
+## 第二百六十四阶段（2026-12-28，攻 build 与 reload/attached；其余守成，保持 PIE）
+
+用户定调：继续完成 Linux 版本，全面超越
+sqlite。本阶段攻 phase263 后仍落后的
+fts_create 委托 build（约 220-260ms，sqlite
+FTS5 rebuild 同日约 103-112ms）、churn
+reload（约 19-21ms）与 attached-schema
+qualified 读排写锁，其余守成，逐项亲测对比
+sqlite（WAL + synchronous=FULL 同耐久口径，
+合成 20000 行 phase251-263 形、id 索引、body
+FTS），主库 ack 前 fsync 不改（kill-9 存活
+测试钉死），落后如实列，不冒充全面超越。
+不触发 CI、不碰真实库。
+
+定层读数（改前本机亲测）：embedded
+build+persist 中位约 175ms，fts_create 委托
+中位约 238ms（220-246ms），churn reload 约
+19.8ms，峰值树约 34.0MB。build 分解（探针）：
+fold 约 8ms/0.93M minor words、fold+digest
+约 25ms（其中 MD5 本身约 14ms/2 万行、
+lane64 同形约 2.5ms）、tokenize 约 21ms、
+add_doc 直调约 73ms、sync fresh 约 109ms/
+2.61M minor words、encode 约 22ms、persist
+约 20ms；helper spawn+load 约 4ms（fresh
+load 本身约 0.22ms，lazy 目录），注册表
+commit fsync 约 14-24ms，helper GC 64k/20 下
+build+persist 约 207ms（默认 GC 约 172ms）。
+reload 分解：fresh load 约 0.22ms，churn
+全在 journal replay——insert2000 尾约 4.0ms、
+delete2000 快照尾约 12.3-13.6ms（逐键 probe+
+fetch，lookup_many 同键约 4.6-5.2ms）、
+ins+del 同键尾约 10.1ms（overlay delete
+apply 约 3.9ms，其中 ov_batch_delete_stable
+hash 表约 2.9ms）。sqlite 同机亲测（python
+sqlite3 3.45.1、WAL、synchronous=FULL）：
+插入+提交中位约 99-105ms，FTS5
+create+rebuild+提交中位约 103-112ms，
+phrase+bm25 约 25.5-26.3ms，reopen+count
+约 0.9ms，进程 VmHWM 约 26.2MiB。
+
+本阶段修复：
+- lane128 doc key（lib/duck_stubs.c
+  ocaml_duck_lane128、lib/duck_db.ml
+  lane128_sub、lib/duck_fts.ml）：doc key 与
+  index fingerprint 的摘要由 MD5 换 128 位
+  双道 lane 摘要（独立种子/素数、同 framing
+  字节、16 字节输出，hex key 与 sidecar
+  compact key 形不变）。doc key 是可信本地
+  文件上的缓存内身份、非 MAC，128 位使偶然
+  碰撞与 MD5 同级。tokenizer_version 升
+  tok4-...-lane128，旧 sidecar fingerprint
+  构造性不匹配、首 sync 以新 key remove+add
+  重差分（trust 路径先行时旧索引照常服务、
+  增量删旧行走不通时全量 sync 收 exact，
+  语义不变）。fold+digest 约 25ms ->
+  约 14ms。
+- build 微削（lib/duck_fts.ml）：无大写 span
+  与折叠 token 的相等走 C memcmp
+  （span_eq_token_fold）；build_ensure_tok_d
+  快检内联进 emit 回调；tokenize_emit_span3
+  去每 doc wrapper 闭包；encode occ 0 快路径；
+  posting 增长估计 +1/8 -> +1/32（不再必然
+  跨 trim_tight 的 1/16 阈值付全拷贝，cap
+  超额约 130k -> 约 47k ints）。sync minor
+  words 约 2.61M -> 约 2.53M。
+- helper GC 旋钮（lib/duck_serve.ml
+  maybe_bump_fts_gc）：OPENCODE_DUCK_FTS_GC_
+  MINOR / _OVERHEAD 可 A/B，默认仍 64k/20；
+  128k/20、96k/20、64k/30、128k/30 实测
+  create 无可靠收益且峰值树高约 1.8MB，
+  不改默认。
+- keyed batch prepare（lib/duck_db.ml
+  keyed_prepare_batch_emit）：>=32 键且干净
+  排序段（空 overlay、无 hash cache）时
+  probe 直入 fetch 数组、旧行走 span 合并
+  batch fetch，身份为快照 offset，与逐键
+  prepare 相同；计数校验在 entry 序、fetch
+  前，多故障时先报哪个可与顺序形不同
+  （batch lookup 同等 latitude），消息/种类
+  不变。其余形回逐键形。delete2000 尾
+  reload 约 12.3ms -> 约 6.0ms，
+  delete_many_by_key 2000 约 13.3ms ->
+  约 5.9-7.5ms。
+- overlay batch delete sorted merge
+  （ov_batch_delete_refs_sorted）：replay 形
+  ref 删除按 id 排序与 offset 序 refs 单趟
+  merge 验证+压实，不建 hash 表；checksum
+  header 状态只算一次、scratch 复用
+  （ov_checksum_insert_header/cells）。
+  缺失/重复/校验不符返回 false 且不改动，
+  与原形相同；packed 与 live 删除仍走原形。
+  churn reload minor words 约 1.31M ->
+  约 1.17M。
+- attached 快照镜像（lib/duck_db.ml
+  sync_snapshot_attachments /
+  qualified_table_row_count，lib/duck_serve.ml
+  mounts 注册表镜像 + snapshot_read）：
+  attached-schema row_get_qualified /
+  row_list_qualified（同 list 行数门）改走
+  快照代：daemon 侧 mounts 镜像在 attach/
+  detach 成功时维护（live 注册表在 db 锁后、
+  commit 持锁 fsync，读它会排回队），快照代
+  把每个 mount 文件 lazy load 并以 journal
+  refresh 推进，acked attached 写
+  read-your-writes、未提交写不可见，与 main
+  快照同口径；mount 文件与 main 同
+  rename-under-read stat 纪律。sealed mount
+  （工作文件私有）、mount 文件缺失/不可读、
+  mount 或 main 旁有跨文件事务 intent/pointer
+  （prepared 两阶段的 participant save 非已
+  提交态，load 还会跑 recovery）一律回退
+  锁路径 exact 语义；intent 在 sync 前后各
+  查一次。未知/畸形 schema 仍锁路径报错。
+  phase262 旧钉「attached 排锁」同步改为
+  旁路。
+
+逐项对比读数（亲测，中位数/多轮区间，
+合成数据，同机；当日抖动大）：
+- build：embedded build+persist 中位约
+  146-153ms（改前约 175ms）；daemon
+  fts_create 委托中位约 183-202ms（改前
+  约 238ms）。sqlite rebuild+提交同轮中位
+  约 103-112ms：委托形（含 ack fsync）
+  仍慢于 sqlite，此项仍落后，不冒充打平；
+  embedded 无 ack fsync 口径不同、不作
+  打平证据。
+- 进程树 RSS：create 委托形 daemon
+  VmHWM 约 5.6-5.8MB + helper VmRSS 约
+  23.0MB，树约 28.6-28.8MB；helper 峰值
+  VmHWM 约 25.8-26.2MB（改前约 28.3MB），
+  峰值树约 31.5-31.9MB（改前约 34.0MB）。
+  sqlite 进程约 26.2MiB 不同口径：峰值树
+  仍高于它，此项仍落后但差距收窄。
+- reload：fresh load 约 0.22ms；delete2000
+  尾约 6.0ms（改前约 12.3ms）；ins+del
+  尾约 9.8-10.3ms；churn reload 约
+  19.2-20.2ms（改前约 19.8ms，overlay
+  insert/delete replay 仍是主体，未打穿）；
+  sqlite reopen 约 0.9ms 不同口径仍远低。
+- attached：qualified attached get daemon
+  中位约 0.10ms；写事务持锁时 attached
+  读旁路返回、未提交 attached 行不可见、
+  commit 后可见（测试钉死），不再排锁。
+  sealed mount 与 intent 待决仍回退锁路径
+  （排锁），stream 形 row_list_qualified_
+  stream 仍锁路径。
+- embedded FTS 首次/repeat、ryw、混合长尾
+  未攻，守成（phase263 形同代码亲测首次
+  约 19.6ms、repeat 约 1.72ms，sqlite
+  phrase+bm25 约 25.5ms，继续反超该口径）。
+
+仍落后项（不掩盖）：fts_create 委托约
+0.18-0.20s 仍慢于 sqlite rebuild 同轮中位
+约 0.10-0.11s；峰值树 RSS 约 31.5-31.9MB
+仍高于 sqlite 进程约 26.2MiB 口径；churn
+reload 约 19-20ms 仍远高于 sqlite reopen；
+ryw 搜索 daemon 形仍高于 sqlite 进程内
+增量口径；混合读 IPC 常数与 list 长尾、
+写 ack 长尾仍落后；sealed mount / intent
+待决 / qualified stream 仍排锁；事务/
+batch/idem 内 fts_create 仍进程内 build
+峰；checkpoint 尾界 16x 不变；单写 fsync
+界与 sqlite FULL 同级、弱耐久 NORMAL
+口径远快于 duck。真阻塞仍在：真实
+opencode.db 本体差分、Win/mac CI 实跑
+未清，先于性能。
+
+未验证/诚实界：真实 opencode.db 本体
+差分未满足（合成数据，未跑模型，未碰
+真实库/真实密钥）；FTS 真实语料同序
+未验、CJK 为超集偏离；Windows/macOS
+真机未验（CI 草案未实跑，本阶段只验
+Linux，lane128 C stub、batch prepare、
+sorted merge、attached 镜像未在 Win/mac
+验证；lane128 为 endian 显式读、便携
+C99）；真断电耐久未验（kill-9 存活本
+阶段测试钉死，主库 ack 前 fsync 语义
+未改）；lane128 摘要非 MAC，doc key
+碰撞靠 128 位偶然界、敌手可构造碰撞
+（MD5 同样已破，本地可信文件界）；旧
+sidecar 首 sync 全量重差分、trust 先行
+时旧 key 索引照常服务至增量删行触发
+全量 sync；attached 镜像只服务 plaintext
+mount，sealed mount/intent 待决/stream
+形回退锁路径，main 快照对两阶段 prepared
+态的既有可见性界不变；geopoly 实验性
+无 oracle；全量 runtest 未跑（本地只跑
+test_duck_*）；多机共享同一库文件不
+支持；不声称 lion 合并门槛满足，不声称
+全面超越 sqlite——build、峰值树 RSS、
+delete 尾 reload 下降与 attached 不排锁
+如上逐项，build 委托形、峰值树 RSS、
+churn reload、ryw 进程内口径、混合长尾
+仍落后。
+
+验证：新增 test_duck_phase264（docs/PIE、
+lane128 形与 framing、build 分解探针、
+embedded build、persist、lookup/delete
+batch、GC 形、commit fsync、尾形 reload
+x4、helper spawn、fts_create 委托 x3 含
+helper VmHWM/峰值树、kill-9 后 acked
+create 与 ryw 行可搜、attached ryw/list/
+未知 schema/未知表/写锁旁路/未提交不可见/
+commit 可见/detach 后错误、batch prepare
+缺失/重复/更新/非唯一键 exact、sync
+mirror plaintext/卸除/sealed 拒绝/intent
+拒绝/清除恢复）。phase258/262/263 的
+row_key 钉同步 lane128，phase262 attached
+钉改旁路。全量 test_duck_* 亲跑读数见
+提交信息（OPENCODE_DUCK_DAEMON=off
+口径）。TMPDIR 钉 .tmp264 并清理。

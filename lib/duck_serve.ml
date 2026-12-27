@@ -504,6 +504,21 @@ type server = {
      the pool list only, never a read. *)
   snap_m : Mutex.t;
   mutable snap_pool : snap_generation list;
+  (* Phase 264: mount registry mirror for snapshot
+     attached reads.  The live registry lives on
+     [srv.db] behind its db lock (a commit holds
+     that lock through fsync, so reading it there
+     would queue the very reads this unqueues);
+     attach/detach success updates this copy under
+     [mounts_m], and a snapshot attached read
+     copies it briefly and mirrors the files into
+     its generation ([D.sync_snapshot_attachments]).
+     Reload re-attaches the same set, so it needs
+     no update; a mount a failed reload dropped
+     fails the mirror sync and the read falls back
+     to the locked path's exact error. *)
+  mounts_m : Mutex.t;
+  mutable mounts : D.attached_database list;
   (* Phase 256: FTS helper process delegation
      (see [fts_helper_call]).  [fts_helper_m]
      serializes helper use (one connection, the
@@ -1747,11 +1762,27 @@ let maybe_bump_fts_gc op =
     fts_gc_bumped := true;
     let gc = Gc.get () in
     if gc.Gc.minor_heap_size <= 4096 && gc.Gc.space_overhead <= 10
-    then
+    then begin
+      (* Phase 264: operator A/B knob for the
+         helper GC point, default unchanged
+         (64k/20, phase 263).  Out-of-range values
+         keep the default. *)
+      let knob name lo hi default =
+        match Sys.getenv_opt name with
+        | Some raw -> (
+            match int_of_string_opt (String.trim raw) with
+            | Some n when n >= lo && n <= hi -> n
+            | _ -> default)
+        | None -> default
+      in
       Gc.set
         { gc with
-          Gc.minor_heap_size = 65536;
-          Gc.space_overhead = 20 }
+          Gc.minor_heap_size =
+            knob "OPENCODE_DUCK_FTS_GC_MINOR" 4096 1048576
+              65536;
+          Gc.space_overhead =
+            knob "OPENCODE_DUCK_FTS_GC_OVERHEAD" 5 200 20 }
+    end
   end
 
 (* Phase 257: [fts_create] split into registry
@@ -2139,14 +2170,50 @@ let apply_op_db srv db op args =
      and qualified row ops, thin over the embedded
      phase-165 entries (see header). *)
   | "attach", [ name; path ] ->
-      apply_op_attach srv name path false
+      let result = apply_op_attach srv name path false in
+      (match result with
+       | Ok _ when db == srv.db ->
+           Mutex.lock srv.mounts_m;
+           srv.mounts <-
+             srv.mounts
+             @ [ { D.att_name = name; D.att_path = path;
+                   D.att_read_only = false } ];
+           Mutex.unlock srv.mounts_m
+       | _ -> ());
+      result
   | "attach", [ name; path; mode ] -> (
       match mode with
-      | "ro" -> apply_op_attach srv name path true
-      | "rw" -> apply_op_attach srv name path false
+      | "ro" | "rw" ->
+          let read_only = mode = "ro" in
+          let result = apply_op_attach srv name path read_only in
+          (match result with
+           | Ok _ when db == srv.db ->
+               Mutex.lock srv.mounts_m;
+               srv.mounts <-
+                 srv.mounts
+                 @ [ { D.att_name = name; D.att_path = path;
+                       D.att_read_only = read_only } ];
+               Mutex.unlock srv.mounts_m
+           | _ -> ());
+          result
       | _ -> other ("bad attach mode (ro|rw): " ^ mode))
   | "detach", [ name ] ->
-      Result.map (fun () -> []) (D.detach_db_classified db ~name)
+      let result =
+        Result.map (fun () -> [])
+          (D.detach_db_classified db ~name)
+      in
+      (match result with
+       | Ok _ when db == srv.db ->
+           Mutex.lock srv.mounts_m;
+           srv.mounts <-
+             List.filter
+               (fun m ->
+                 String.lowercase_ascii m.D.att_name
+                 <> String.lowercase_ascii name)
+               srv.mounts;
+           Mutex.unlock srv.mounts_m
+       | _ -> ());
+      result
   | "attached", [] ->
       let mounts = D.attached_databases db in
       Ok
@@ -3794,11 +3861,9 @@ let is_snapshot_read_op = function
      list would pin a whole table per pool
      generation in daemon RSS; past the gate the
      locked path serves it exactly as before.
-     Attached-schema qualified reads stay locked
-     (the attach registry lives on the live db
-     value, a snapshot load has none; phase 262
-     admits main-schema qualified reads below)
-     and FTS search stays
+     Attached-schema qualified reads joined in
+     phase 264 (mounts mirror, see below) and
+     FTS search stays
      locked (manager sync + sidecar persist are
      keyed to the live db value; a per-generation
      manager would race the shared sidecar). *)
@@ -3811,13 +3876,17 @@ let is_snapshot_read_op = function
      path answers from the live db, and the
      generation refresh gives read-your-writes.
      [snapshot_read] gates on the schema before
-     picking a generation; attached-schema
-     qualified reads, [attached] itself and the
-     qualified stream keep the locked path (the
-     attach registry lives on the live db value,
-     a snapshot load has none).  [row_list_qualified]
-     carries the same row-count gate as
-     [row_list]. *)
+     picking a generation.  Phase 264 admits
+     attached-schema qualified reads too: the
+     server keeps a mounts mirror (the live
+     registry sits behind the db lock, held
+     through commit fsync) and the generation
+     mirrors each mount file; sealed mounts,
+     intent-pending mounts and unknown schemas
+     fall back to the locked path, as do
+     [attached] itself and the qualified stream.
+     [row_list_qualified] carries the same
+     row-count gate as [row_list]. *)
   | "row_get_qualified" | "row_list_qualified" ->
       true
   | _ -> false
@@ -3895,20 +3964,79 @@ let trim_snap_pool srv =
    locked path. *)
 let snapshot_read srv op args =
   if srv.sealed <> None then None
-  else if
-    (op = "row_get_qualified" || op = "row_list_qualified")
-    && (match args with
-        | qualified :: _ ->
-            qualified_main_table qualified = None
-        | [] -> true)
-  then None
   else
+    (* Phase 264: attached-schema qualified reads
+       join the snapshot path.  The schema resolves
+       against the mount registry mirror (brief
+       copy under [mounts_m]); an unknown or
+       malformed schema keeps the locked path's
+       exact error.  Inside the attempt the
+       generation mirrors the mount files
+       ([D.sync_snapshot_attachments]: lazy loads
+       advanced by journal refresh, read-your-writes
+       for acked attached writes, sealed mounts and
+       prepared cross-file commits refused to the
+       locked path), and the mount file gets the
+       same rename-under-read stat discipline as
+       the main file. *)
+    let attached =
+      if op = "row_get_qualified" || op = "row_list_qualified"
+      then
+        match args with
+        | qualified :: _ -> (
+            match String.index_opt qualified '.' with
+            | None ->
+                if qualified = "" then `Fallback else `Main
+            | Some i ->
+                let schema = String.sub qualified 0 i in
+                let table =
+                  String.sub qualified (i + 1)
+                    (String.length qualified - i - 1)
+                in
+                if schema = "" || table = "" then `Fallback
+                else if
+                  String.lowercase_ascii schema = "main"
+                then `Main
+                else begin
+                  Mutex.lock srv.mounts_m;
+                  let mounts = srv.mounts in
+                  Mutex.unlock srv.mounts_m;
+                  match
+                    List.find_opt
+                      (fun m ->
+                        String.lowercase_ascii m.D.att_name
+                        = String.lowercase_ascii schema)
+                      mounts
+                  with
+                  | Some mount -> `Attached (mounts, mount)
+                  | None -> `Fallback
+                end)
+        | [] -> `Fallback
+      else `Main
+    in
+    match attached with
+    | `Fallback -> None
+    | (`Main | `Attached _) as attached ->
     let rec attempt retries =
       match Unix.stat srv.db_path with
       | exception Unix.Unix_error _ -> None
-      | st ->
+      | st -> (
           let ino = st.Unix.st_ino in
           let size = st.Unix.st_size in
+          let mount_stat =
+            match attached with
+            | `Main -> Some None
+            | `Attached (_, mount) -> (
+                match Unix.stat mount.D.att_path with
+                | mst ->
+                    Some
+                      (Some
+                         (mst.Unix.st_ino, mst.Unix.st_size))
+                | exception Unix.Unix_error _ -> None)
+          in
+          match mount_stat with
+          | None -> None
+          | Some mount_stat ->
           (* pick or grow a generation, locked *)
           Mutex.lock srv.snap_m;
           let gen =
@@ -3965,6 +4093,17 @@ let snapshot_read srv op args =
                          | Ok false | Error _ -> fresh ())
                      | None -> fresh ()
                    in
+                   let db =
+                     match (db, attached) with
+                     | Some db, `Attached (mounts, _) ->
+                         if
+                           D.sync_snapshot_attachments db
+                             mounts
+                         then Some db
+                         else None
+                     | db, `Main -> db
+                     | None, `Attached _ -> None
+                   in
                    match db with
                    | None -> None
                    | Some db
@@ -3972,17 +4111,18 @@ let snapshot_read srv op args =
                            || op = "row_list_qualified")
                           && (match args with
                               | [ name ] -> (
-                                  let table =
+                                  let count =
                                     if op = "row_list" then
-                                      Some name
+                                      Some
+                                        (D.table_row_count db
+                                           name)
                                     else
-                                      qualified_main_table
-                                        name
+                                      D.qualified_table_row_count
+                                        db name
                                   in
-                                  match table with
-                                  | Some table ->
-                                      D.table_row_count db
-                                        table
+                                  match count with
+                                  | Some count ->
+                                      count
                                       > snap_row_list_max_rows
                                   | None -> true)
                               | _ -> true) ->
@@ -3998,19 +4138,29 @@ let snapshot_read srv op args =
                                   apply_op_db srv db op args))
                          with _ -> None
                        in
-                       (match Unix.stat srv.db_path with
-                        | st'
-                          when st'.Unix.st_ino = ino
-                               && st'.Unix.st_size >= size ->
-                            result
-                        | _ ->
-                            if retries > 0 then
-                              attempt (retries - 1)
-                            else None
-                        | exception Unix.Unix_error _ ->
-                            if retries > 0 then
-                              attempt (retries - 1)
-                            else None)))
+                       let main_ok =
+                         match Unix.stat srv.db_path with
+                         | st' ->
+                             st'.Unix.st_ino = ino
+                             && st'.Unix.st_size >= size
+                         | exception Unix.Unix_error _ -> false
+                       in
+                       let mount_ok =
+                         match (attached, mount_stat) with
+                         | `Main, _ -> true
+                         | `Attached (_, mount), Some (mino, msize) -> (
+                             match Unix.stat mount.D.att_path with
+                             | mst ->
+                                 mst.Unix.st_ino = mino
+                                 && mst.Unix.st_size >= msize
+                             | exception Unix.Unix_error _ ->
+                                 false)
+                         | `Attached _, None -> false
+                       in
+                       if main_ok && mount_ok then result
+                       else if retries > 0 then
+                         attempt (retries - 1)
+                       else None)))
     in
     attempt 3
 
@@ -5007,6 +5157,7 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
               gc_checkpoint_running = false;
               stat_checkpoint_ms = 0; gc_evict_mark = 0;
               snap_m = Mutex.create (); snap_pool = [];
+              mounts_m = Mutex.create (); mounts = [];
               fts_helper_m = Mutex.create ();
               fts_helper_fd = None; fts_helper_next_id = 1 }
           in
