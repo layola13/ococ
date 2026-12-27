@@ -484,8 +484,8 @@ let () =
     content
   in
   let raw = read_file sidecar in
-  check "sidecar magic DUCKFTS5 (phase215)"
-    (String.length raw >= 9 && String.sub raw 0 9 = "DUCKFTS5\n");
+  check "sidecar magic DUCKFTS6 (phase254)"
+    (String.length raw >= 9 && String.sub raw 0 9 = "DUCKFTS6\n");
   check "sidecar loads (source=sidecar)"
     (match Duck_fts.stats_embedded ~db_path db "docs_fts" with
      | Ok st -> (st.Duck_fts.source = "sidecar"

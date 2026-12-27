@@ -482,6 +482,13 @@ type server = {
      eviction on every commit.  Only the
      single-flight checkpoint thread writes it. *)
   mutable gc_evict_mark : int;
+  (* Phase 254: snapshot-generation read cache --
+     one lazy load of the acked file state,
+     advanced incrementally by journal refresh and
+     guarded by [snap_m].  See [snapshot_read] at
+     dispatch. *)
+  snap_m : Mutex.t;
+  mutable snap_cache : D.db option;
 }
 
 let daemon_idle_timeout_s () =
@@ -1697,9 +1704,15 @@ let maybe_bump_fts_gc op =
           Gc.space_overhead = 20 }
   end
 
-let apply_op srv op args =
+(* Phase 254: [db] is explicit so snapshot-generation
+   reads (see [dispatch]) can run the same op code
+   against a cached lazy load of the acked file state
+   instead of [srv.db].  Write ops are only ever
+   called with [srv.db] under the write lock; the
+   snapshot path admits read ops only, so [srv.dirty]
+   is never touched through a snapshot. *)
+let apply_op_db srv db op args =
   maybe_bump_fts_gc op;
-  let db = srv.db in
   match (op, args) with
   | "ping", [] -> Ok [ "pong" ]
   | "commit_stats", [] ->
@@ -2208,6 +2221,8 @@ let apply_op srv op args =
                   string_of_int (D.table_row_count db name) ])
               tables)
   | _ -> other ("unknown op or wrong arguments: " ^ op)
+
+let apply_op srv op args = apply_op_db srv srv.db op args
 
 let batchable = function
   | "kv_get" | "kv_set" | "kv_delete" | "kv_scan" | "identify"
@@ -3407,6 +3422,117 @@ let group_write srv op args =
    the last acked state before propagating to the
    connection handler, which then drops only that
    connection (rolling its transaction back). *)
+
+(* Phase 254: snapshot-generation reads.  A point
+   read used to queue behind the rw write lock for
+   a whole group-commit fsync (mixed-workload reader
+   p95 19-44ms against sqlite WAL's ~0.2ms, where
+   readers read the last committed WAL snapshot
+   without waiting for the writer).  For plain-main
+   daemons, eligible point reads now run against a
+   cached lazy load of the acked file state -- the
+   file itself is the snapshot generation: journal
+   appends land past the snapshot end and never
+   mutate bytes a loaded generation points into, a
+   torn tail frame drops on load exactly as crash
+   recovery drops it, and a complete frame whose
+   fsync is still in flight is visible the same way
+   a WAL commit frame is visible to a fresh reader
+   before the writer's ack.  An acked write grows
+   the file (or a checkpoint renames over it), so
+   read-your-writes holds by refreshing the cached
+   generation with the appended frames before
+   serving.  A checkpoint rename during
+   a read changes the inode: the result is discarded
+   and retried on the new generation (bounded, then
+   the locked path), so a reader never answers from
+   offsets into a replaced file.  Sealed mains,
+   qualified/attached reads, FTS ops (manager sync
+   is keyed to the live db value), list streams,
+   batch frames and transaction sessions keep the
+   locked path unchanged.  Concurrent snapshot
+   readers share the one cached db value and
+   serialize on its per-db lock, as embedded
+   readers of one db value do. *)
+let is_snapshot_read_op = function
+  | "kv_get" | "kv_scan" | "row_get" | "row_get_many"
+  | "row_exists_many" | "lookup_many" | "list_key_hashes"
+  | "stats" | "lease_get" | "claim_get" ->
+      true
+  | _ -> false
+
+let snapshot_stat_key path =
+  match Unix.stat path with
+  | st ->
+      Some
+        ( st.Unix.st_ino, st.Unix.st_size, st.Unix.st_mtime,
+          st.Unix.st_ctime )
+  | exception Unix.Unix_error _ -> None
+
+(* [Some result] when the snapshot path served the
+   read, [None] to fall back to the locked path.
+   The cached generation advances incrementally
+   ([D.refresh_snapshot_classified] replays only the
+   journal frames appended since it was loaded), so
+   a read after an acked write pays the new frame,
+   not a fresh directory parse and whole-tail
+   replay per generation.  The op itself runs under
+   the generation's per-db lock, so a concurrent
+   refresh cannot advance it mid-op. *)
+let snapshot_read srv op args =
+  if srv.sealed <> None then None
+  else
+    let rec attempt retries =
+      match snapshot_stat_key srv.db_path with
+      | None -> None
+      | Some (ino, size, _, _) ->
+          Mutex.lock srv.snap_m;
+          let generation =
+            Fun.protect
+              ~finally:(fun () -> Mutex.unlock srv.snap_m)
+              (fun () ->
+                let fresh () =
+                  match D.load_classified srv.db_path with
+                  | Ok db ->
+                      srv.snap_cache <- Some db;
+                      Some db
+                  | Error _ ->
+                      srv.snap_cache <- None;
+                      None
+                in
+                match srv.snap_cache with
+                | Some db -> (
+                    match
+                      D.refresh_snapshot_classified db
+                        srv.db_path
+                    with
+                    | Ok true -> Some db
+                    | Ok false | Error _ -> fresh ())
+                | None -> fresh ())
+          in
+          (match generation with
+           | None -> None
+           | Some db ->
+               let result =
+                 try
+                   Some
+                     (D.with_db_lock db (fun () ->
+                          apply_op_db srv db op args))
+                 with _ -> None
+               in
+               (match snapshot_stat_key srv.db_path with
+                | Some (ino', size', _, _)
+                  when ino' = ino && size' >= size ->
+                    result
+                | _ ->
+                    (* renamed/truncated under the read:
+                       discard and retry on the new
+                       generation *)
+                    if retries > 0 then attempt (retries - 1)
+                    else None))
+    in
+    attempt 3
+
 let dispatch srv session op args =
   match (op, args) with
   | "begin", mode -> txn_begin srv session mode
@@ -3500,6 +3626,11 @@ let dispatch srv session op args =
           with exn ->
             ignore (reload srv);
             raise exn)
+  | _ when is_snapshot_read_op op -> (
+      match snapshot_read srv op args with
+      | Some result -> result
+      | None ->
+          with_read srv.rw (fun () -> apply_op srv op args))
   | _ when is_read_op op ->
       with_read srv.rw (fun () -> apply_op srv op args)
   | _ -> apply_op srv op args (* ping: touches no db state *)
@@ -4253,7 +4384,8 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
               stat_gc_apply_ms = 0; stat_gc_commit_ms = 0;
               gc_last_batch = 0;
               gc_checkpoint_running = false;
-              stat_checkpoint_ms = 0; gc_evict_mark = 0 }
+              stat_checkpoint_ms = 0; gc_evict_mark = 0;
+              snap_m = Mutex.create (); snap_cache = None }
           in
           match reload srv with
           | Error _ as e -> e

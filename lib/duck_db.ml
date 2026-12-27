@@ -1862,6 +1862,16 @@ and db = {
      real frames, so a batch save of many ops no longer
      compacts as if it were many frames *)
   mutable journal_base_real_frames : int;
+  (* Phase 254: true only while [load] replays the
+     journal tail into this db value.  Replay inserts
+     maintain the grouped overlay index cache
+     incrementally (each row is already decoded in
+     hand), so the first keyed probe after thousands
+     of replayed inserts does not decode every
+     overlay ref again to build it.  Never persisted;
+     live inserts do not create the cache (bulk
+     import residency stays packed). *)
+  mutable replaying_journal : bool;
   (* phase 150: journal frame payload bytes the most
      recent append streamed piecewise instead of
      materializing whole (0 before any append; an
@@ -3254,7 +3264,7 @@ let open_db () =
     fk_connection_off = false; busy_timeout_ms = -1;
     journal = []; journal_bytes = 0;
     journal_overflow = false; journal_base_frames = 0;
-    journal_base_real_frames = 0;
+    journal_base_real_frames = 0; replaying_journal = false;
     last_append_streamed_bytes = 0;
     load_journal_streamed_bytes = 0;
     load_directory_streamed_bytes = 0;
@@ -3842,6 +3852,50 @@ let index_note_insert ?stable_id db t cells =
                    Some (ov_stamp t, changed, inserted)
              | None -> ki.ki_overlay <- None)
          | Some _, _ -> ki.ki_overlay <- None
+         | None, Some i
+           when db.replaying_journal && t.snap <> None
+                && ov_count t.ov_inserted = 1 -> (
+             (* Phase 254: first replayed insert into an
+                empty overlay -- start the grouped cache
+                now, while the row is decoded in hand,
+                instead of letting the first keyed probe
+                decode every replayed ref to build it.
+                [changed] groups the replacements already
+                replayed; later inserts maintain the
+                cache through the branch above. *)
+             match List.nth_opt cells i with
+             | Some key ->
+                 let changed = Hashtbl.create 64 in
+                 Hashtbl.iter
+                   (fun offset replacement ->
+                     match replacement with
+                     | Some row -> (
+                         match List.nth_opt row i with
+                         | Some k ->
+                             let prev =
+                               Option.value ~default:[]
+                                 (Hashtbl.find_opt changed k)
+                             in
+                             Hashtbl.replace changed k
+                               ((offset, row) :: prev)
+                         | None -> ())
+                     | None -> ())
+                   t.ov_replaced;
+                 Hashtbl.iter
+                   (fun k rows ->
+                     Hashtbl.replace changed k
+                       (List.sort
+                          (fun (a, _) (b, _) -> compare a b)
+                          rows))
+                   changed;
+                 let inserted = Hashtbl.create 64 in
+                 Hashtbl.replace inserted key
+                   [ ( Option.value ~default:(false, -1)
+                         stable_id,
+                       cells ) ];
+                 ki.ki_overlay <-
+                   Some (ov_stamp t, changed, inserted)
+             | None -> ())
          | None, _ -> ());
         match (ki.ki_cache, column_index t.columns ki.ki_column) with
         | Some cache, Some i -> (
@@ -8210,6 +8264,130 @@ let keyed_batch_replay_hook :
     (fun _ _ _ _ ->
       Error (classified Other_error "keyed batch replay not installed"))
 
+(* Phase 254: coalesce consecutive keyed sub-ops inside
+   one 'A' batch frame during replay.  A save carrying
+   2000 single-key deletes journals 2000 one-entry 'E'
+   sub-records; replaying them one by one re-ran
+   keyed prepare + cache maintenance per key (churn
+   reload ~100ms on the 20k shape, the delete half
+   ~45ms of it).  Consecutive 'B'/'E' sub-ops on the
+   same (table, key column) now accumulate into one
+   keyed batch replay: prepare probes each key once
+   against the grouped overlay cache, cache
+   maintenance and the stable-id batch delete run
+   once for the run.  A run flushes before any other
+   op, on a kind/table/column change, and before a
+   key repeats inside the run (sequential replay of
+   update-same-key-twice succeeds; a coalesced
+   duplicate would refuse).  Decode validation and
+   messages mirror [apply_single_op_at]'s 'B'/'E'
+   arms exactly, and a decode failure flushes the
+   pending run first so prior sub-ops land before
+   the error, as sequential replay left them; the
+   frame checksum has already verified before any
+   sub-op applies on every replay path, so batching
+   never applies unverified bytes.  Applied counts
+   stay in sub-op units. *)
+type replay_keyed_run = {
+  rk_kind : char;
+  rk_table : string;
+  rk_key_column : string;
+  rk_seen : (cell, unit) Hashtbl.t;
+  mutable rk_entries_rev : (cell * cell list option) list;
+}
+
+type replay_coalesce = { mutable rc_run : replay_keyed_run option }
+
+let replay_coalesce_create () = { rc_run = None }
+
+let replay_coalesce_flush db rc =
+  match rc.rc_run with
+  | None -> ()
+  | Some run ->
+      rc.rc_run <- None;
+      (match
+         !keyed_batch_replay_hook db run.rk_table
+           run.rk_key_column (List.rev run.rk_entries_rev)
+       with
+       | Ok () -> ()
+       | Error e -> raise (Classified_error e))
+
+(* Decode a 'B'/'E' sub-record to its entries, or
+   [None] for any other op.  Raises exactly as the
+   sequential arms do. *)
+let decode_keyed_sub db payload =
+  if payload = "" || (payload.[0] <> 'B' && payload.[0] <> 'E')
+  then None
+  else begin
+    let cur = { data = payload; pos = 1 } in
+    let name = get_str cur in
+    let key_column = get_str cur in
+    let t =
+      match find_table db name with
+      | Some t -> t
+      | None ->
+          raise (Corrupt ("log op on unknown table: " ^ name))
+    in
+    let n = get_u32 cur in
+    if n > max_rows then
+      raise (Corrupt "keyed batch over row bound");
+    let entries =
+      if payload.[0] = 'B' then
+        List.init n (fun _ ->
+            let key = get_cell cur in
+            let n_cols = get_u32 cur in
+            if n_cols <> List.length t.columns then
+              raise (Corrupt "log row column count mismatch");
+            (key, Some (get_row cur n_cols)))
+      else List.init n (fun _ -> (get_cell cur, None))
+    in
+    if cur.pos <> String.length payload then
+      raise (Corrupt "trailing bytes in log record");
+    Some (payload.[0], name, key_column, entries)
+  end
+
+(* Feed one batch sub-record: keyed sub-ops join the
+   pending run, anything else flushes it and applies
+   through [apply_single].  Returns 1 (sub-op units). *)
+let replay_coalesce_feed db rc ~apply_single ~ref_offset payload =
+  let decoded =
+    try decode_keyed_sub db payload
+    with exn ->
+      replay_coalesce_flush db rc;
+      raise exn
+  in
+  (match decoded with
+   | None ->
+       replay_coalesce_flush db rc;
+       ignore (apply_single db ~ref_offset payload)
+   | Some (kind, name, key_column, entries) ->
+       let joinable =
+         match rc.rc_run with
+         | Some run ->
+             run.rk_kind = kind && run.rk_table = name
+             && run.rk_key_column = key_column
+             && not
+                  (List.exists
+                     (fun (key, _) -> Hashtbl.mem run.rk_seen key)
+                     entries)
+         | None -> false
+       in
+       if not joinable then begin
+         replay_coalesce_flush db rc;
+         rc.rc_run <-
+           Some
+             { rk_kind = kind; rk_table = name;
+               rk_key_column = key_column;
+               rk_seen = Hashtbl.create 64; rk_entries_rev = [] }
+       end;
+       let run = Option.get rc.rc_run in
+       List.iter
+         (fun ((key, _) as entry) ->
+           Hashtbl.replace run.rk_seen key ();
+           run.rk_entries_rev <- entry :: run.rk_entries_rev)
+         entries);
+  1
+
 (* Replay one log op without journaling; impossible ops are
    corruption, not silently skipped.  Returns the number of
    journal ops applied (an 'A' batch frame counts its
@@ -8232,22 +8410,27 @@ let rec apply_op_at db ~ref_offset payload =
     if n < 2 || n > String.length payload then
       raise (Corrupt "batch frame op count out of range");
     let applied = ref 0 in
+    let rc = replay_coalesce_create () in
     for _ = 1 to n do
       let len = get_u32 cur in
       need cur len;
       let sub_offset = cur.pos in
       let sub = String.sub payload cur.pos len in
       cur.pos <- cur.pos + len;
-      if sub = "" || sub.[0] = 'A' then
-        raise (Corrupt "nested or empty batch sub-record");
+      if sub = "" || sub.[0] = 'A' then begin
+        replay_coalesce_flush db rc;
+        raise (Corrupt "nested or empty batch sub-record")
+      end;
       applied :=
         !applied
-        + apply_op_at db
+        + replay_coalesce_feed db rc
+            ~apply_single:apply_single_op_at
             ~ref_offset:
               (Option.map (fun base -> base + sub_offset)
                  ref_offset)
             sub
     done;
+    replay_coalesce_flush db rc;
     if cur.pos <> String.length payload then
       raise (Corrupt "trailing bytes in batch frame");
     !applied
@@ -9218,22 +9401,38 @@ let replay_batch_frame_streamed db fd offset payload_len
     raise (Corrupt "batch frame op count out of range");
   let pos = ref 5 in
   let applied = ref 0 in
+  let rc = replay_coalesce_create () in
   for _ = 1 to n do
-    if !pos + 4 > payload_len then raise (Corrupt "truncated");
+    if !pos + 4 > payload_len then begin
+      replay_coalesce_flush db rc;
+      raise (Corrupt "truncated")
+    end;
     let len =
       u32_of_string (read_exact_at fd (offset + 4 + !pos) 4) 0
     in
-    if len < 0 then raise (Corrupt "length overflow");
+    if len < 0 then begin
+      replay_coalesce_flush db rc;
+      raise (Corrupt "length overflow")
+    end;
     pos := !pos + 4;
-    if !pos + len > payload_len then raise (Corrupt "truncated");
+    if !pos + len > payload_len then begin
+      replay_coalesce_flush db rc;
+      raise (Corrupt "truncated")
+    end;
     let sub_offset = offset + 4 + !pos in
     let sub = read_exact_at fd sub_offset len in
     pos := !pos + len;
-    if sub = "" || sub.[0] = 'A' then
-      raise (Corrupt "nested or empty batch sub-record");
+    if sub = "" || sub.[0] = 'A' then begin
+      replay_coalesce_flush db rc;
+      raise (Corrupt "nested or empty batch sub-record")
+    end;
     applied :=
-      !applied + apply_op_at db ~ref_offset:(Some sub_offset) sub
+      !applied
+      + replay_coalesce_feed db rc
+          ~apply_single:apply_single_op_at
+          ~ref_offset:(Some sub_offset) sub
   done;
+  replay_coalesce_flush db rc;
   if !pos <> payload_len then
     raise (Corrupt "trailing bytes in batch frame");
   db.load_journal_streamed_bytes <-
@@ -9887,6 +10086,7 @@ let deserialize_v34 format fd path file_size =
      absolute.  Batch frames still count toward
      [load_journal_streamed_bytes] as before. *)
   let buffered_tail = format >= 4 in
+  db.replaying_journal <- true;
   if buffered_tail then begin
     let tail_len = file_size - snapshot_end in
     let window = ref "" in
@@ -10044,6 +10244,7 @@ let deserialize_v34 format fd path file_size =
       end
     end
   done;
+  db.replaying_journal <- false;
   db.base_path <- Some path;
   db.base_len <- !pos;
   db.base_ino <- stat_ino path;
@@ -10052,6 +10253,149 @@ let deserialize_v34 format fd path file_size =
   db.base_torn_bytes <- (if !torn then file_size - !pos else 0);
   db.base_format <- format;
   db
+
+(* Phase 254: incremental snapshot refresh.  [db] is a
+   lazy load of [path] kept as a read generation (the
+   daemon snapshot cache); journal frames appended
+   since [db.base_len] are verified and replayed into
+   it in place, so advancing a generation costs the
+   new frames, not a directory parse plus whole-tail
+   replay.  [Ok true] = generation current as of the
+   stat taken here (a torn final frame stops the
+   advance exactly as load drops it, and the next
+   refresh retries it); [Ok false] = not refreshable
+   (renamed/replaced file, shrunk file, legacy
+   format, pending in-memory journal, or growth past
+   the cap -- the caller full-loads instead, which
+   streams); [Error] = a complete frame failed
+   verification, classified as load classifies it.
+   The caller must hold the db lock (the rebound
+   entry below does), so concurrent readers of the
+   generation see whole frames only. *)
+let refresh_snapshot_classified db path =
+  let trailer = frame_trailer_len db.base_format in
+  match Unix.stat path with
+  | exception Unix.Unix_error _ -> Ok false
+  | st ->
+      if
+        db.base_format < 4 || db.base_path <> Some path
+        || db.journal <> [] || db.base_ino <> Some st.Unix.st_ino
+        || st.Unix.st_size < db.base_len
+        || st.Unix.st_size - db.base_len > 4 * 1024 * 1024
+      then Ok false
+      else if st.Unix.st_size = db.base_len then Ok true
+      else begin
+        let start = db.base_len in
+        let growth = st.Unix.st_size - start in
+        match Unix.openfile path [ Unix.O_RDONLY ] 0 with
+        | exception Unix.Unix_error (e, _, _) ->
+            Error
+              (classified Io_error
+                 ("load: " ^ Unix.error_message e))
+        | fd ->
+            Fun.protect
+              ~finally:(fun () -> Unix.close fd)
+              (fun () ->
+                try
+                  let tail = read_exact_at fd start growth in
+                  let rel = ref 0 in
+                  let torn = ref false in
+                  db.replaying_journal <- true;
+                  Fun.protect
+                    ~finally:(fun () ->
+                      db.replaying_journal <- false)
+                    (fun () ->
+                      while (not !torn) && !rel < growth do
+                        if growth - !rel < 4 then torn := true
+                        else begin
+                          let len = u32_of_string tail !rel in
+                          if len < 1 || len > max_record_bytes
+                          then
+                            raise
+                              (Corrupt
+                                 (Printf.sprintf
+                                    "log record length out of \
+                                     range at journal offset %d \
+                                     (file size %d); tail \
+                                     garbage is not \
+                                     auto-dropped, file left \
+                                     untouched"
+                                    (start + !rel)
+                                    st.Unix.st_size));
+                          if growth - !rel < 4 + len + trailer
+                          then torn := true
+                          else begin
+                            let payload =
+                              String.sub tail (!rel + 4) len
+                            in
+                            if
+                              lane64_sub payload 0 len
+                              <> String.get_int64_be tail
+                                   (!rel + 4 + len)
+                            then
+                              raise
+                                (Corrupt
+                                   (Printf.sprintf
+                                      "frame checksum mismatch \
+                                       at journal offset %d \
+                                       (file size %d); tail \
+                                       garbage is not \
+                                       auto-dropped, file left \
+                                       untouched"
+                                      (start + !rel)
+                                      st.Unix.st_size));
+                            db.load_journal_streamed_bytes <-
+                              db.load_journal_streamed_bytes
+                              + len;
+                            let applied =
+                              apply_op_at db
+                                ~ref_offset:
+                                  (Some (start + !rel + 4))
+                                payload
+                            in
+                            db.journal_base_frames <-
+                              db.journal_base_frames + applied;
+                            db.journal_base_real_frames <-
+                              db.journal_base_real_frames + 1;
+                            rel := !rel + 4 + len + trailer
+                          end
+                        end
+                      done);
+                  db.base_len <- start + !rel;
+                  db.base_torn <- !torn;
+                  db.base_torn_bytes <-
+                    (if !torn then growth - !rel else 0);
+                  Ok true
+                with
+                | Classified_error e -> Error e
+                | Corrupt msg ->
+                    Error
+                      (classified Corrupt_file
+                         ("corrupt db file: " ^ msg))
+                | Unix.Unix_error (e, _, _) ->
+                    Error
+                      (classified Io_error
+                         ("load: " ^ Unix.error_message e)))
+      end
+
+(* Phase 254: [Some (ino, size, mtime, ctime)] when
+   this db value provably describes the current bytes
+   of [path]: loaded/saved from it, no pending
+   journal, inode and length still match.  Callers
+   combine it with a zero mutation stamp to prove
+   in-memory rows are the file rows without
+   re-reading them (the FTS sidecar trust path). *)
+let db_file_stat db path =
+  match (db.base_path, db.base_ino, Unix.stat path) with
+  | Some p, Some ino, st
+    when p = path && db.journal = []
+         && ino = st.Unix.st_ino
+         && db.base_len = st.Unix.st_size ->
+      Some
+        ( st.Unix.st_ino, st.Unix.st_size, st.Unix.st_mtime,
+          st.Unix.st_ctime )
+  | _ -> None
+  | exception Unix.Unix_error _ -> None
 
 (* ---- declared key indexes: create / lookup (phase 25) ---- *)
 
@@ -15616,6 +15960,58 @@ let keyed_apply db t col prepared =
          if !stale then db.sm_index <- None);
   keyed_maintain_caches db t pre_stamp prepared
 
+(* Phase 254: de-materialize before a keyed batch.
+   A materialized table's single-key update/delete
+   splices the newest-first row list in O(prefix)
+   (20k-row shape: ~65ms per x100 against ~0.7ms for
+   the same updates on the lazy overlay shape).
+   When the materialized rows are provably exactly
+   the base snapshot rows -- the [evict_tables]
+   conditions: recorded [base_layout] over the
+   current base file, segment row sum equal to the
+   logical count, empty overlay, no pending journal
+   -- the table can go back to lazy-over-snapshot
+   (exactly the state a fresh load leaves) and the
+   keyed batch takes the overlay path, O(1) per key
+   plus the index probe.  This must run before
+   [keyed_prepare_classified] so prepared identities
+   are snapshot offsets, not live rows, and the
+   table's index caches (which may hold [Live_row]
+   entries built while materialized) are dropped so
+   prepare probes the persisted segment / rebuilds
+   from the snapshot shape.  Anything unprovable
+   (insert-folded prefix layout, pending journal,
+   layout over another file) keeps the splice path
+   unchanged.  Observable only through
+   [table_materialized] and residency, like eviction. *)
+let dematerialize_for_keyed db t =
+  match (t.snap, t.base_layout) with
+  | None, Some st
+    when db.journal = [] && not (overlay_nonempty t)
+         && st.st_path <> ""
+         && db.base_path = Some st.st_path
+         && List.length t.rows = t.row_count
+         && Array.fold_left
+              (fun acc seg -> acc + seg.seg_rows)
+              0 st.st_segments
+            = t.row_count ->
+      t.snap <-
+        Some
+          { st with
+            st_cache =
+              Array.make (Array.length st.st_segments) None };
+      t.rows <- [];
+      t.base_layout <- None;
+      if t.name = "session_message" then db.sm_index <- None;
+      List.iter
+        (fun ki ->
+          if ki.ki_table = t.name then begin
+            ki.ki_cache <- None;
+            ki.ki_overlay <- None
+          end)
+        db.indexes
+  | _ -> ()
+
 (* Shared core: [entries] is (key, Some f) for updates,
    (key, None) for deletes.  [journal_it] is false on
    replay (no journal, no change feed, no FK re-check: the
@@ -15630,6 +16026,7 @@ let keyed_batch_classified db table key_column ~journal_it entries =
             (classified Other_error
                ("no such column: " ^ table ^ "." ^ key_column))
       | Some col ->
+          dematerialize_for_keyed db t;
           Result.bind
             (keyed_prepare_classified db table key_column
                ~validate_fk:journal_it entries)
@@ -25844,6 +26241,14 @@ let journal db a1 a2 =
 
 let mutation_stamp db a1 =
   with_db_lock db (fun () -> mutation_stamp db a1)
+
+
+let refresh_snapshot_classified db a1 =
+  with_db_lock db (fun () -> refresh_snapshot_classified db a1)
+
+
+let db_file_stat db a1 =
+  with_db_lock db (fun () -> db_file_stat db a1)
 
 
 let find_table db a1 =

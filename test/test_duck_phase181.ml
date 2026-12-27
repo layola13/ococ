@@ -97,7 +97,10 @@ let () =
   check "read your writes in txn"
     (payload_of (call "kv_get" [ "t1" ]) = [ "1"; "v1" ]);
   check "uncommitted not on disk" (disk_kv db "t1" = None);
-  (* second client: ping flows, read blocks until commit *)
+  (* second client: ping flows; phase 254 snapshot
+     reads answer from the last acked generation
+     during a foreign txn (pre-txn state, no block),
+     then see the commit *)
   let c2 = Duck_serve.connect sock in
   ignore (Duck_serve.call c2 "hello" [ "1" ]);
   check "ping during foreign txn"
@@ -112,12 +115,13 @@ let () =
         reader_done := true)
       ()
   in
-  Unix.sleepf 0.2;
-  check "foreign read blocked during txn" (not !reader_done);
-  check "commit" (kind_of (call "commit" []) = "ok");
   Thread.join reader;
+  check "foreign snapshot read unblocked pre-txn"
+    (!reader_done && !reader_value = [ "0" ]);
+  check "commit" (kind_of (call "commit" []) = "ok");
   check "foreign read sees committed"
-    (!reader_done && !reader_value = [ "1"; "v1" ]);
+    (payload_of (Duck_serve.call c2 "kv_get" [ "t1" ])
+     = [ "1"; "v1" ]);
   check "committed on disk" (disk_kv db "t1" = Some "v1");
   ignore (Duck_serve.call c2 "close" []);
   Duck_serve.close_client c2;

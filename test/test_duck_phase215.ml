@@ -762,8 +762,8 @@ let () =
   let sidecar = db_path ^ ".ftsidx" in
   ignore (search_ids db_path db "bare_fts" "cafe");
   let raw = read_file sidecar in
-  check "sidecar magic DUCKFTS5"
-    (String.length raw >= 9 && String.sub raw 0 9 = "DUCKFTS5\n");
+  check "sidecar magic DUCKFTS6"
+    (String.length raw >= 9 && String.sub raw 0 9 = "DUCKFTS6\n");
   check "sidecar loads (source=sidecar)"
     (match Duck_fts.stats_embedded ~db_path db "bare_fts" with
      | Ok st -> (st.Duck_fts.source = "sidecar"
@@ -896,12 +896,12 @@ let () =
   let legacy_sidecar = legacy_path ^ ".ftsidx" in
   ignore (search_ids legacy_path ldb "legacy_fts" "cafe");
   let lraw = read_file legacy_sidecar in
-  check "legacy sidecar magic DUCKFTS5"
+  check "legacy sidecar magic DUCKFTS6"
     (String.length lraw >= 9
-     && String.sub lraw 0 9 = "DUCKFTS5\n");
+     && String.sub lraw 0 9 = "DUCKFTS6\n");
   write_file legacy_sidecar
-    ("DUCKFTS4\n" ^ String.sub lraw 9 (String.length lraw - 9));
-  check "legacy pre-215 sidecar ignored (source=build)"
+    ("DUCKFTS5\n" ^ String.sub lraw 9 (String.length lraw - 9));
+  check "legacy pre-254 sidecar ignored (source=build)"
     (match
        Duck_fts.stats_embedded ~db_path:legacy_path ldb
          "legacy_fts"

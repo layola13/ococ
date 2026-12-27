@@ -110,8 +110,12 @@ let () =
     alloc_delta;
   check "batch replay streams the exact payload"
     (streamed db = batch1 && batch1 > 2_000_000);
+  (* Phase 254: replay also retains the grouped
+     overlay index built incrementally (~0.3MB at
+     2000 rows), so the bound is 6.6MB -- still far
+     under the old multi-copy replay. *)
   check "batch replay allocates far under the old copies"
-    (alloc_delta < 6_000_000.0);
+    (alloc_delta < 6_600_000.0);
   check "batch replay rows intact"
     (List.length (die (D.select_all db "t")) = 2010
      && lookup_ok db "t" 0 100 && lookup_ok db "t" 10 1000
