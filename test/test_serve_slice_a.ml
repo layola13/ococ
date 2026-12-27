@@ -163800,4 +163800,1010 @@ None, None ));
               ("call_0_dup2", "completed"); ("", "streaming");
               ("", "streaming") ])))
 ;
+  (* D511 Compaction_exec second deep boundary remainder
+     (self-select): D293 pinned manual/auto/overflow/weird
+     execute, empty/unknown/auto-off, template nudge, retry
+     hook refuse/flip/certificate, payload text resend and
+     overflow shrink, stream deltas, compact drain/conflict,
+     wake parked/plan_items, auto due, native basics,
+     model/credential selection, collect lists caps/grandchild,
+     default classify basics, merge_metadata basics,
+     output_cap/persist/clear_media, session swap, summarize
+     raise in drain, reentrant wake, held reuse and idle
+     resume expiry. This face pins what D293 never asserted:
+     merge_metadata duplicate keys, entries_fingerprint and
+     held_index direct, the full default classify list and
+     default_ops remainder, force execute, auto failure
+     replacing the running message, input_id colliding with a
+     user message, held metadata override / error fallback /
+     fingerprint and tail rejection / native cancellation,
+     jobs lists through run_trigger, collect_background
+     unknown-kind/video/shell-shape remainder,
+     collect_subagents busy/title/aut-delegated/codemode and
+     running-first caps, direct_child cycle/missing/deep,
+     retry hook negative override and attempt increments,
+     native media-limit/overflow/retry remainder, overflow
+     trigger on a not-due session, run_trigger raise clearing
+     active, wake unknown, move-head parking, queue delivery,
+     precompute guards, idle_anchor guards, resume without an
+     idle window, precompute keep-existing, append/replace/
+     entries_of/take_held/plan_items direct, previous-summary
+     payload rejection, and no-model credential/limit seams.
+     codemode skipped. Explore-first against the verbatim
+     compaction_exec/compaction/message/session/session_usage/
+     json/tui_util closure plus D293 excerpt/stub seams
+     (explore.out 103 lines).
+     Residuals pinned as-is for muse ruling: merge_metadata
+     keeps duplicate overlay keys verbatim (both survive) while
+     dropping every base copy; execute with input_id equal to
+     an existing user message id replaces that user message
+     with the completed compaction (history shrinks by one);
+     a held result whose metadata carries keepID overrides
+     the held keep_id, a held Error falls back to a fresh
+     summary without marking cancelled, while fingerprint
+     mismatch, oversized tail and native models cancel it;
+     collect_background passes unknown kinds through verbatim,
+     rebuilds video dropping extra fields, keeps a non-string
+     shell command and duplicate kind fields (first kind
+     wins), and drops non-string sessionID/kind; a delegated
+     ses_aut_ child lists as running and a codemode-marked
+     child is excluded unless delegated, titles truncate to
+     122 bytes with ellipsis; direct_child on a parent cycle
+     returns None; a retry hook answering a negative delay on
+     a proposed retry keeps the policy delay, and attempts
+     seen are 2 then 3; native media-limit resends flattened
+     text once and the failed first call usage is billed;
+     overflow on a small not-due session still compacts;
+     run_trigger summarize raise propagates, clears active,
+     and leaves the running message running with only the
+     started event; a move head parks a queued compaction
+     behind it; precompute silently no-ops for auto-off,
+     native, no-model, unknown and below-ceiling sessions and
+     for idle parent/small-token/outstanding/short-ttl
+     anchors; resume with a ready held summary but no idle
+     window returns false and keeps the held entry; a
+     previous completed compaction plus payload-too-large
+     settles cannot-reduce after one call instead of resending
+     text; with no session model credential_id_of is never
+     consulted and limit_of sees the empty model ref. *)
+  let module A511 = Compaction_exec in
+  let model511 : Message.model_ref =
+    { id = "m511"; providerID = "prov511"; variant = None }
+  in
+  let summary511 = "## Objective\n- did things511" in
+  let err511 type_ message : Message.error =
+    { type_; message; status = None; retryAfterMs = None }
+  in
+  let usage511 cost : Session_usage.recorded =
+    { tokens =
+        { input = 10.; output = 2.; reasoning = 1.; cache_read = 3.;
+          cache_write = 4. };
+      cost }
+  in
+  let ev511 = function
+    | A511.Inbox_delivered { inbox_id; _ } -> "delivered:" ^ inbox_id
+    | A511.Compaction_started { reason; input_id; _ } ->
+        "started:" ^ reason ^ ":" ^ Option.value input_id ~default:"-"
+    | A511.Compaction_delta { text; _ } -> "delta:" ^ text
+    | A511.Compaction_ended
+        { reason; summary; cost; native_messages; model; credential_id;
+          tokens; _ } ->
+        "ended:" ^ reason ^ ":sumlen="
+        ^ string_of_int (String.length summary)
+        ^ ":cost="
+        ^ (match cost with Some c -> string_of_float c | None -> "-")
+        ^ ":native="
+        ^ (match native_messages with
+           | Some items -> string_of_int (List.length items)
+           | None -> "-")
+        ^ ":model="
+        ^ (match model with Some m -> m.id | None -> "-")
+        ^ ":cred=" ^ Option.value credential_id ~default:"-"
+        ^ ":tok="
+        ^ (match tokens with Some t -> string_of_float t.input | None -> "-")
+    | A511.Compaction_failed { reason; input_id; error; _ } ->
+        "failed:" ^ reason ^ ":" ^ Option.value input_id ~default:"-" ^ ":"
+        ^ error.type_ ^ ":" ^ error.message
+  in
+  let out511 = function
+    | A511.Completed { summary } ->
+        "completed:sumlen=" ^ string_of_int (String.length summary)
+    | A511.Failed e -> "failed:" ^ e.type_ ^ ":" ^ e.message
+    | A511.Skipped -> "skipped"
+    | A511.Nothing_to_compact -> "nothing"
+  in
+  let setup511 ?(settings = Compaction.default_settings) ?(jobs = false)
+      ?(limit = { Compaction.context = 200_000; input = 0; output = 8_000 })
+      script =
+    let store = Session_store.create_store () in
+    let deep = Session_deep.make_state () in
+    let events = ref [] in
+    let calls = ref [] in
+    let queue = ref script in
+    let summarize ~session_id:_ ~messages =
+      calls := messages :: !calls;
+      match !queue with
+      | [] -> Ok { A511.text = summary511; usage = None }
+      | r :: rest -> queue := rest; r
+    in
+    let ops =
+      { (A511.default_ops ~summarize) with
+        publish = (fun e -> events := ev511 e :: !events);
+        settings; jobs;
+        limit_of = (fun _ -> limit);
+        retry_sleep = (fun _ -> ()) }
+    in
+    let t = A511.create ~deep ~store ~ops in
+    (store, deep, ops, t, events, calls)
+  in
+  let mk511 store id ?parent ?(model = Some model511) ?title ?agent
+      ?metadata texts =
+    let session =
+      match
+        Session_store.create store ~id ?parentID:parent ?model ?title
+          ?agent ?metadata
+          ~location:{ Session.directory = "/tmp"; workspaceID = None } ()
+      with
+      | Ok s -> s
+      | Error _ -> failwith ("D511 create " ^ id)
+    in
+    List.iteri
+      (fun i text ->
+        ignore
+          (Session.add_message session
+             (Message.user ~id:(Printf.sprintf "msg_%s_%d" id i) text)))
+      texts;
+    session
+  in
+  let hist511 session =
+    Session.history session
+    |> List.map (fun m ->
+           Message.id m ^ "/" ^ Message.type_name m
+           ^ (match m with
+              | Message.Compaction { reason; status; base } ->
+                  ":" ^ reason ^ ":"
+                  ^ (match status with
+                     | Message.Compaction_running { summary } ->
+                         "running(" ^ summary ^ ")"
+                     | Message.Compaction_completed c ->
+                         "completed(sumlen="
+                         ^ string_of_int (String.length c.summary)
+                         ^ ",cost="
+                         ^ (match c.cost with
+                            | Some f -> string_of_float f
+                            | None -> "-")
+                         ^ ",model="
+                         ^ (match c.model with
+                            | Some m -> m.id
+                            | None -> "-")
+                         ^ ",cred="
+                         ^ Option.value c.credentialID ~default:"-"
+                         ^ ")"
+                     | Message.Compaction_failed f ->
+                         "failed(" ^ f.error.type_ ^ ",cost="
+                         ^ (match f.cost with
+                            | Some x -> string_of_float x
+                            | None -> "-")
+                         ^ ")")
+                  ^ ":meta="
+                  ^ (match base.metadata with
+                     | None -> "-"
+                     | Some fields ->
+                         fields
+                         |> List.map (fun (k, v) ->
+                                k ^ "="
+                                ^ (match v with
+                                   | Message.String s -> s
+                                   | Message.Array items ->
+                                       "arr"
+                                       ^ string_of_int (List.length items)
+                                   | Message.Int i -> string_of_int i
+                                   | _ -> "?"))
+                         |> String.concat ",")
+              | _ -> ""))
+    |> String.concat " "
+  in
+  let evs511 events = String.concat ";" (List.rev !events) in
+  let perr511 type_ retryable =
+    Error
+      ( Session_runner.provider_error ~retryable (err511 type_ "boom511"),
+        Some (usage511 0.5) )
+  in
+  let big511 n = String.make n 'x' in
+  let anchor511 session id tokens =
+    ignore
+      (Session.add_message session
+         (Message.assistant ~id ~agent:"build" ~model:model511
+            ~time_created:900_000L
+            ~tokens:
+              { input = tokens; output = 10.; reasoning = 0.;
+                cache_read = 0.; cache_write = 0. }
+            [ Message.Text { text = "answer511"; native = None } ]))
+  in
+  check "D511 merge fingerprint held_index"
+    (A511.merge_metadata
+       [ ("a", Message.Int 1); ("a", Message.Int 2); ("b", Message.Int 3) ]
+       [ ("a", Message.Int 9); ("a", Message.Int 8) ]
+     = [ ("b", Message.Int 3); ("a", Message.Int 9); ("a", Message.Int 8) ]
+     && A511.merge_metadata [] [] = []
+     && (let e1 =
+           Compaction.entry_of_message (Message.user ~id:"u1" "hello")
+         in
+         let e2 =
+           Compaction.entry_of_message (Message.user ~id:"u2" "world")
+         in
+         let held : A511.precomputed =
+           { idle = ref None; first_id = Some "u1"; keep_id = "u2";
+             fingerprint = A511.entries_fingerprint [ e1 ];
+             tail_limit = 100; failures = 0; usage = ref [];
+             result = ref None; cancelled = ref false; thread = ref None }
+         in
+         A511.entries_fingerprint [ e1; e2 ]
+         = A511.entries_fingerprint [ e1; e2 ]
+         && A511.entries_fingerprint [ e1; e2 ]
+            <> A511.entries_fingerprint
+                 [ e1;
+                   Compaction.entry_of_message
+                     (Message.user ~id:"u2" "changed") ]
+         && String.length (A511.entries_fingerprint []) = 32
+         && A511.held_index held [ e1; e2 ] = 1
+         && A511.held_index { held with first_id = Some "zz" } [ e1; e2 ]
+            = -1
+         && A511.held_index { held with keep_id = "zz" } [ e1; e2 ] = -1
+         && A511.held_index held
+              [ Compaction.entry_of_message
+                  (Message.user ~id:"u1" "changed");
+                e2 ]
+            = -1
+         && A511.held_index held [] = -1
+         && A511.held_index
+              { held with
+                keep_id = "u1";
+                fingerprint = A511.entries_fingerprint [] }
+              [ e1; e2 ]
+            = 0));
+  check "D511 default classify and ops remainder"
+    (let ops0 =
+       A511.default_ops
+         ~summarize:(fun ~session_id:_ ~messages:_ ->
+           Ok { A511.text = summary511; usage = None })
+     in
+     let cls t =
+       (ops0.classify_error
+          (Session_runner.provider_error (err511 t "x")))
+         .Session_runner.retryable
+     in
+     List.for_all cls
+       [ "rate-limit"; "provider.rate-limit"; "internal";
+         "provider.internal"; "unknown"; "provider.unknown";
+         "incomplete-stream"; "timeout"; "network"; "provider.transport" ]
+     && List.for_all (fun t -> not (cls t))
+          [ "quota"; "auth"; "payload-too-large"; "context-overflow";
+            "media-limit"; "provider.invalid-request" ]
+     && (ops0.classify_error
+           (Session_runner.provider_error ~retryable:true
+              (err511 "quota" "x")))
+          .Session_runner.retryable
+     && ops0.model_of "s" = None
+     && not (ops0.native_of model511)
+     && ops0.cache_ttl_of model511 = None
+     && ops0.credential_id_of model511 = None
+     && ops0.running_background () = []
+     && ops0.system_of "s" = [] && ops0.tools_of "s" = []
+     && ops0.retry_hook ~session_id:"s" ~agent:"a" ~model:model511
+          ~attempt:2 ~error:(err511 "x" "y") ~body:None ~delay_ms:(-7)
+        = Some (-7)
+     && ops0.now_ms () > 0L
+     && Hashtbl.length ops0.output_cap = 0);
+  check "D511 force execute not-due and empty"
+    (let store, _d, ops, _t, events, calls = setup511 [] in
+     let s = mk511 store "ses_force511" [ "hello511" ] in
+     out511
+       (A511.execute ops store ~session_id:"ses_force511" ~reason:"auto"
+          ~input_id:None ~force:true ())
+     = "completed:sumlen=28"
+     && evs511 events
+        = "started:auto:-;ended:auto:sumlen=28:cost=-:native=-:model=m511:\
+           cred=-:tok=-"
+     && List.length !calls = 1
+     && (match Session.history s with
+         | [ _; Message.Compaction { reason; _ } ] -> reason = "auto"
+         | _ -> false)
+     && (let store, _d, ops, _t, events, _c = setup511 [] in
+         let s = mk511 store "ses_fempty511" [] in
+         out511
+           (A511.execute ops store ~session_id:"ses_fempty511"
+              ~reason:"auto" ~input_id:None ~force:true ())
+         = "failed:compaction.unavailable:Nothing to compact yet"
+         && evs511 events
+            = "failed:auto:-:compaction.unavailable:Nothing to compact yet"
+         && (match Session.history s with
+             | [ Message.Compaction { reason; status; base } ] ->
+                 reason = "auto" && base.metadata = None
+                 && (match status with
+                     | Message.Compaction_failed _ -> true
+                     | _ -> false)
+             | _ -> false)));
+  check "D511 auto failure replaces running collide replaces user"
+    (let store, _d, _ops, t, events, _c =
+       setup511 [ perr511 "auth" false ]
+     in
+     let s = mk511 store "ses_af511" [ "hello511" ] in
+     anchor511 s "msg_af511" 210_000.;
+     out511 (A511.auto t ~session_id:"ses_af511")
+     = "failed:provider.auth:boom511"
+     && evs511 events
+        = "started:auto:-;failed:auto:-:provider.auth:boom511"
+     && (match Session.history s with
+         | [ _; _; Message.Compaction { reason; status; base } ] ->
+             reason = "auto" && base.metadata = None
+             && (match status with
+                 | Message.Compaction_failed f -> f.cost = Some 0.5
+                 | _ -> false)
+         | _ -> false)
+     && (let store, _d, ops, _t, events, _c = setup511 [] in
+         let s = mk511 store "ses_coll511" [ "hello511" ] in
+         out511
+           (A511.execute ops store ~session_id:"ses_coll511"
+              ~reason:"manual" ~input_id:(Some "msg_ses_coll511_0") ())
+         = "completed:sumlen=28"
+         && hist511 s
+            = "msg_ses_coll511_0/compaction:manual:completed(sumlen=28,\
+               cost=-,model=m511,cred=-):meta=-"
+         && evs511 events
+            = "ended:manual:sumlen=28:cost=-:native=-:model=m511:cred=-:\
+               tok=-"));
+  check "D511 held override error fingerprint tail native"
+    (let mkheld511 result : A511.precomputed =
+       { idle = ref None; first_id = Some "msg_ses_held511_0";
+         keep_id = "msg_ses_held511_1";
+         fingerprint =
+           A511.entries_fingerprint
+             [ Compaction.entry_of_message
+                 (Message.user ~id:"msg_ses_held511_0" "hello511") ];
+         tail_limit = 100000; failures = 0; usage = ref [ usage511 2. ];
+         result = ref result; cancelled = ref false; thread = ref None }
+     in
+     (let store, _d, ops, _t, events, calls = setup511 [] in
+      let s = mk511 store "ses_held511" [ "hello511"; "world511" ] in
+      let h =
+        mkheld511
+          (Some
+             (Ok
+                { A511.summary = summary511;
+                  metadata =
+                    [ ("keepID", Message.String "override511");
+                      ("extra", Message.Int 7) ] }))
+      in
+      out511
+        (A511.execute ops store ~session_id:"ses_held511" ~reason:"manual"
+           ~input_id:None ~held:h ())
+      = "completed:sumlen=28"
+      && !calls = []
+      && (match Session.history s with
+          | [ _; _; Message.Compaction { base; _ } ] ->
+              base.metadata
+              = Some
+                  [ ("keepID", Message.String "override511");
+                    ("extra", Message.Int 7) ]
+          | _ -> false)
+      && evs511 events
+         = "ended:manual:sumlen=28:cost=2.:native=-:model=m511:cred=-:\
+            tok=10.")
+     && (let store, _d, ops, _t, _e, calls = setup511 [] in
+         let _s = mk511 store "ses_held511" [ "hello511"; "world511" ] in
+         let h =
+           mkheld511 (Some (Error (err511 "compaction.failed" "nope")))
+         in
+         out511
+           (A511.execute ops store ~session_id:"ses_held511"
+              ~reason:"manual" ~input_id:None ~held:h ())
+         = "completed:sumlen=28"
+         && List.length !calls = 1 && not !(h.cancelled))
+     && (let store, _d, ops, _t, _e, calls = setup511 [] in
+         let _s = mk511 store "ses_held511" [ "hello511"; "world511" ] in
+         let h =
+           { (mkheld511
+                (Some (Ok { A511.summary = summary511; metadata = [] })))
+             with
+             fingerprint = "deadbeef" }
+         in
+         out511
+           (A511.execute ops store ~session_id:"ses_held511"
+              ~reason:"manual" ~input_id:None ~held:h ())
+         = "completed:sumlen=28"
+         && List.length !calls = 1 && !(h.cancelled))
+     && (let store, _d, ops, _t, _e, calls = setup511 [] in
+         let _s = mk511 store "ses_held511" [ "hello511"; big511 400000 ] in
+         let h =
+           mkheld511 (Some (Ok { A511.summary = summary511; metadata = [] }))
+         in
+         out511
+           (A511.execute ops store ~session_id:"ses_held511"
+              ~reason:"manual" ~input_id:None ~held:h ())
+         = "completed:sumlen=28"
+         && List.length !calls = 1 && !(h.cancelled))
+     && (let store, _d, ops, _t, _e, _c = setup511 [] in
+         let ops =
+           { ops with
+             native_of = (fun _ -> true);
+             native_compact =
+               (fun ~session_id:_ ~messages:_ ~keep:_ ~budget:_ ->
+                 Ok { A511.native_messages = []; usage = None }) }
+         in
+         let _s = mk511 store "ses_held511" [ "hello511"; "world511" ] in
+         let h =
+           mkheld511 (Some (Ok { A511.summary = summary511; metadata = [] }))
+         in
+         out511
+           (A511.execute ops store ~session_id:"ses_held511"
+              ~reason:"manual" ~input_id:None ~held:h ())
+         = "completed:sumlen=0"
+         && !(h.cancelled)));
+  check "D511 jobs lists through run_trigger"
+    (let store, _d, ops, _t, _e, _c = setup511 ~jobs:true [] in
+     let s = mk511 store "ses_jobs511" [ "hello511" ] in
+     anchor511 s "msg_jobs511" 210_000.;
+     let _kid =
+       mk511 store "ses_kid511" ~parent:"ses_jobs511" ~title:"Kid511" []
+     in
+     let ops =
+       { ops with
+         running_background =
+           (fun () ->
+             [ Message.Object
+                 [ ("kind", Message.String "shell");
+                   ("sessionID", Message.String "ses_jobs511");
+                   ("command", Message.String "ls511") ] ]) }
+     in
+     let t = A511.create ~deep:(Session_deep.make_state ()) ~store ~ops in
+     out511 (A511.auto t ~session_id:"ses_jobs511")
+     = "completed:sumlen=28"
+     && (match Session.history s with
+         | [ _; _; Message.Compaction { base; _ } ] -> (
+             match base.metadata with
+             | Some fields ->
+                 List.map fst fields = [ "subagents"; "background" ]
+             | None -> false)
+         | _ -> false));
+  check "D511 collect_background remainder"
+    (let store, _d, ops, _t, _e, _c = setup511 [] in
+     let _s = mk511 store "ses_bg511" [] in
+     let bg =
+       [ Message.Object
+           [ ("kind", Message.String "weird511");
+             ("sessionID", Message.String "ses_bg511");
+             ("x", Message.Int 3) ];
+         Message.Object
+           [ ("kind", Message.String "video");
+             ("sessionID", Message.String "ses_bg511");
+             ("path", Message.String "/v.mp4");
+             ("extra", Message.String "drop") ];
+         Message.Object
+           [ ("kind", Message.String "shell");
+             ("sessionID", Message.String "ses_bg511");
+             ("command", Message.Int 42) ];
+         Message.Object
+           [ ("kind", Message.String "shell");
+             ("sessionID", Message.Int 1);
+             ("command", Message.String "ls") ];
+         Message.Object
+           [ ("kind", Message.Int 9);
+             ("sessionID", Message.String "ses_bg511") ];
+         Message.Object
+           [ ("kind", Message.String "shell");
+             ("kind", Message.String "video");
+             ("sessionID", Message.String "ses_bg511");
+             ("command", Message.String (big511 201)) ];
+         Message.Object
+           [ ("kind", Message.String "shell");
+             ("sessionID", Message.String "ses_bg511");
+             ("command", Message.String (big511 200)) ] ]
+     in
+     let ops = { ops with running_background = (fun () -> bg) } in
+     let t = A511.create ~deep:(Session_deep.make_state ()) ~store ~ops in
+     (A511.collect_background t "ses_bg511"
+      |> List.map (function
+           | Message.Object fields ->
+               fields
+               |> List.map (fun (k, v) ->
+                      k ^ "="
+                      ^ (match v with
+                         | Message.String s ->
+                             if String.length s > 30 then
+                               "len" ^ string_of_int (String.length s)
+                             else s
+                         | Message.Int i -> string_of_int i
+                         | _ -> "?"))
+               |> String.concat ","
+           | _ -> "?")
+      |> String.concat " | ")
+     = "kind=weird511,sessionID=ses_bg511,x=3 | \
+        kind=video,sessionID=ses_bg511,path=/v.mp4 | \
+        kind=shell,sessionID=ses_bg511,command=42 | \
+        kind=shell,kind=video,sessionID=ses_bg511,command=len202 | \
+        kind=shell,sessionID=ses_bg511,command=len200"
+     && A511.collect_lists t "ses_none511" () = []);
+  check "D511 collect_subagents busy aut codemode caps"
+    (let store, _d, ops, _t, _e, _c = setup511 [] in
+     let _s = mk511 store "ses_sub511" [] in
+     let busy =
+       mk511 store "ses_busy511" ~parent:"ses_sub511" ~title:(big511 200)
+         []
+     in
+     busy.Session.time_busy <- Some 100L;
+     busy.Session.time_idle <- Some 50L;
+     let idle1 = mk511 store "ses_idle511" ~parent:"ses_sub511" [] in
+     idle1.Session.time_busy <- Some 50L;
+     idle1.Session.time_idle <- Some 100L;
+     let _aut = mk511 store "ses_aut_del511" ~parent:"ses_sub511" [] in
+     let _cm =
+       mk511 store "ses_cm511" ~parent:"ses_sub511"
+         ~metadata:
+           [ ( "codemodeAgent",
+               Json.Object
+                 [ ("childID", Json.String "ses_cm511");
+                   ("structured", Json.Bool true) ] ) ]
+         []
+     in
+     let ops =
+       { ops with
+         running_background =
+           (fun () ->
+             [ Message.Object
+                 [ ("kind", Message.String "subagent");
+                   ("childSessionID", Message.String "ses_aut_del511") ] ])
+       }
+     in
+     let t = A511.create ~deep:(Session_deep.make_state ()) ~store ~ops in
+     (A511.collect_subagents t "ses_sub511"
+      |> List.map (function
+           | Message.Object fields ->
+               fields
+               |> List.map (fun (k, v) ->
+                      k ^ "="
+                      ^ (match v with
+                         | Message.String s ->
+                             if String.length s > 30 then
+                               "len" ^ string_of_int (String.length s)
+                             else s
+                         | _ -> "?"))
+               |> String.concat ","
+           | _ -> "?")
+      |> String.concat " | ")
+     = "id=ses_busy511,title=len122,status=running | \
+        id=ses_aut_del511,status=running | id=ses_idle511,status=idle"
+     && (let store, _d, ops, _t, _e, _c = setup511 [] in
+         let _s = mk511 store "ses_caps511" [] in
+         for i = 1 to 12 do
+           ignore
+             (mk511 store
+                (Printf.sprintf "ses_idle%02d_511" i)
+                ~parent:"ses_caps511" [])
+         done;
+         for i = 1 to 3 do
+           let c =
+             mk511 store
+               (Printf.sprintf "ses_run%d_511" i)
+               ~parent:"ses_caps511" []
+           in
+           c.Session.time_busy <- Some 100L
+         done;
+         let t =
+           A511.create ~deep:(Session_deep.make_state ()) ~store ~ops
+         in
+         (A511.collect_subagents t "ses_caps511"
+          |> List.map (function
+               | Message.Object fields -> (
+                   match
+                     ( List.assoc_opt "id" fields,
+                       List.assoc_opt "status" fields )
+                   with
+                   | Some (Message.String id), Some (Message.String st) ->
+                       id ^ ":" ^ st
+                   | _ -> "?")
+               | _ -> "?")
+          |> String.concat ",")
+         = "ses_run1_511:running,ses_run2_511:running,ses_run3_511:running,\
+            ses_idle01_511:idle,ses_idle02_511:idle,ses_idle03_511:idle,\
+            ses_idle04_511:idle,ses_idle05_511:idle,ses_idle06_511:idle,\
+            ses_idle07_511:idle,ses_idle08_511:idle,ses_idle09_511:idle,\
+            ses_idle10_511:idle"));
+  check "D511 direct_child cycle missing deep"
+    (let store, _d, _ops, t, _e, _c = setup511 [] in
+     let _r = mk511 store "ses_root511" [] in
+     let loc = { Session.directory = "/tmp"; workspaceID = None } in
+     ignore
+       (Session_store.put store
+          (Session.create ~parentID:"ses_b511" ~location:loc "ses_a511"));
+     ignore
+       (Session_store.put store
+          (Session.create ~parentID:"ses_a511" ~location:loc "ses_b511"));
+     A511.direct_child t ~from:"ses_a511" ~root:"ses_root511" = None
+     && A511.direct_child t ~from:"ses_ghost511" ~root:"ses_root511" = None
+     && (let _c1 = mk511 store "ses_c1511" ~parent:"ses_root511" [] in
+         let _c2 = mk511 store "ses_c2511" ~parent:"ses_c1511" [] in
+         A511.direct_child t ~from:"ses_c2511" ~root:"ses_root511"
+         = Some "ses_c1511"
+         && A511.direct_child t ~from:"ses_c1511" ~root:"ses_root511"
+            = Some "ses_c1511"));
+  check "D511 retry hook negative attempts"
+    (let store, _d, ops, _t, _e, calls =
+       setup511
+         [ perr511 "rate-limit" true; perr511 "rate-limit" true;
+           Ok { A511.text = summary511; usage = None } ]
+     in
+     let hooks = ref [] in
+     let sleeps = ref [] in
+     let ops =
+       { ops with
+         retry_sleep = (fun ms -> sleeps := ms :: !sleeps);
+         retry_hook =
+           (fun ~session_id:_ ~agent:_ ~model:_ ~attempt ~error:_ ~body:_
+                ~delay_ms ->
+             hooks := (attempt, delay_ms) :: !hooks;
+             Some (-1)) }
+     in
+     let _s = mk511 store "ses_retry511" [ "hello511" ] in
+     out511
+       (A511.execute ops store ~session_id:"ses_retry511" ~reason:"manual"
+          ~input_id:None ())
+     = "completed:sumlen=28"
+     && List.map fst (List.rev !hooks) = [ 2; 3 ]
+     && List.rev !sleeps = List.map snd (List.rev !hooks)
+     && List.length !calls = 3
+     && (let store, _d, ops, _t, _e, calls =
+           setup511
+             [ perr511 "auth" false;
+               Ok { A511.text = summary511; usage = None } ]
+         in
+         let ops =
+           { ops with
+             retry_hook =
+               (fun ~session_id:_ ~agent:_ ~model:_ ~attempt:_ ~error:_
+                    ~body:_ ~delay_ms:_ -> Some (-5)) }
+         in
+         let _s = mk511 store "ses_retry2511" [ "hello511" ] in
+         out511
+           (A511.execute ops store ~session_id:"ses_retry2511"
+              ~reason:"manual" ~input_id:None ())
+         = "failed:provider.auth:boom511"
+         && List.length !calls = 1));
+  check "D511 native media overflow retry remainder"
+    (let native_setup511 script =
+       let store, _d, ops, _t, events, _c = setup511 [] in
+       let ncalls = ref [] in
+       let queue = ref script in
+       let ops =
+         { ops with
+           native_of = (fun _ -> true);
+           native_compact =
+             (fun ~session_id:_ ~messages ~keep ~budget ->
+               ncalls := (List.length messages, keep, budget) :: !ncalls;
+               match !queue with
+               | [] ->
+                   Ok
+                     { A511.native_messages =
+                         [ Message.Object
+                             [ ("role", Message.String "user") ] ];
+                       usage = None }
+               | r :: rest -> queue := rest; r) }
+       in
+       (store, ops, events, ncalls)
+     in
+     (let store, ops, events, ncalls =
+        native_setup511 [ perr511 "media-limit" false ]
+      in
+      let s = mk511 store "ses_nat1511" [ "hello511"; "world511" ] in
+      out511
+        (A511.execute ops store ~session_id:"ses_nat1511" ~reason:"manual"
+           ~input_id:None ())
+      = "completed:sumlen=0"
+      && List.rev !ncalls = [ (2, 15000, 170000); (1, 15000, 170000) ]
+      && evs511 events
+         = "ended:manual:sumlen=0:cost=0.5:native=1:model=m511:cred=-:\
+            tok=10."
+      && (match Session.history s with
+          | [ _; _; Message.Compaction { status; _ } ] -> (
+              match status with
+              | Message.Compaction_completed c -> c.cost = Some 0.5
+              | _ -> false)
+          | _ -> false))
+     && (let store, ops, _e, ncalls =
+           native_setup511
+             (List.init 8 (fun _ -> perr511 "context-overflow" false))
+         in
+         let _s =
+           mk511 store "ses_nat2511" [ big511 8000; big511 8000; "tail" ]
+         in
+         out511
+           (A511.execute ops store ~session_id:"ses_nat2511"
+              ~reason:"manual" ~input_id:None ())
+         = "failed:provider.invalid-request:boom511"
+         && List.length !ncalls = 5)
+     && (let store, ops, _e, ncalls =
+           native_setup511 [ perr511 "rate-limit" true ]
+         in
+         let _s = mk511 store "ses_nat3511" [ "hello511" ] in
+         out511
+           (A511.execute ops store ~session_id:"ses_nat3511"
+              ~reason:"manual" ~input_id:None ())
+         = "completed:sumlen=0"
+         && List.length !ncalls = 2));
+  check "D511 overflow not-due and trigger raise"
+    (let store, _d, _ops, t, events, _c = setup511 [] in
+     let _s = mk511 store "ses_ov511" [ "hello511" ] in
+     out511 (A511.overflow t ~session_id:"ses_ov511")
+     = "completed:sumlen=28"
+     && evs511 events
+        = "started:auto:-;ended:auto:sumlen=28:cost=-:native=-:model=m511:\
+           cred=-:tok=-"
+     && (let store, _d, ops, _t, events, _c = setup511 [] in
+         let ops =
+           { ops with
+             summarize =
+               (fun ~session_id:_ ~messages:_ -> failwith "kaboom511") }
+         in
+         let t =
+           A511.create ~deep:(Session_deep.make_state ()) ~store ~ops
+         in
+         let s = mk511 store "ses_raise511" [ "hello511" ] in
+         anchor511 s "msg_raise511" 210_000.;
+         (try
+            ignore (A511.auto t ~session_id:"ses_raise511");
+            false
+          with Failure m -> m = "kaboom511")
+         && not (A511.is_active t "ses_raise511")
+         && evs511 events = "started:auto:-"
+         && (match Session.history s with
+             | [ _; _; Message.Compaction { status; _ } ] -> (
+                 match status with
+                 | Message.Compaction_running { summary } -> summary = ""
+                 | _ -> false)
+             | _ -> false)));
+  check "D511 wake unknown move head queue delivery"
+    (let store, deep, _ops, t, events, _c = setup511 [] in
+     A511.wake t ~session_id:"ses_ghost511" ();
+     !events = []
+     && (let _s = mk511 store "ses_mv511" [ "hello511" ] in
+         ignore
+           (Session_deep.admit deep ~session_id:"ses_mv511"
+              ~id:"msg_mv511" ~kind:"move" ~payload:(Json.Object [])
+              ~delivery:"steer" ~admitted_after:0);
+         ignore
+           (Session_deep.admit deep ~session_id:"ses_mv511"
+              ~id:"msg_mc511" ~kind:"compaction" ~payload:(Json.Object [])
+              ~delivery:"queue" ~admitted_after:0);
+         A511.wake t ~session_id:"ses_mv511" ();
+         !events = []
+         && List.length (Session_deep.inbox_list deep "ses_mv511") = 2)
+     && (let store, _d, _ops, t, events, _c = setup511 [] in
+         let s = mk511 store "ses_qdel511" [ "hello511"; "world511" ] in
+         (match
+            A511.compact t ~session_id:"ses_qdel511" ~id:"msg_q511"
+              ~delivery:"queue" ()
+          with
+          | Session_deep.Compaction_admitted item -> item.id = "msg_q511"
+          | _ -> false)
+         && evs511 events
+            = "delivered:msg_q511;started:manual:msg_q511;ended:manual:\
+               sumlen=28:cost=-:native=-:model=m511:cred=-:tok=-"
+         && hist511 s
+            = "msg_ses_qdel511_0/user msg_ses_qdel511_1/user \
+               msg_q511/compaction:manual:completed(sumlen=28,cost=-,\
+               model=m511,cred=-):meta=keepID=msg_ses_qdel511_1"));
+  check "D511 precompute guards"
+    ((let store, _d, ops, _t, _e, _c =
+        setup511
+          ~settings:{ Compaction.default_settings with auto = false } []
+      in
+      let s = mk511 store "ses_pc1511" [ big511 2000 ] in
+      anchor511 s "msg_anch511" 210_000.;
+      let t = A511.create ~deep:(Session_deep.make_state ()) ~store ~ops in
+      A511.precompute t ~session_id:"ses_pc1511" ~estimate_total:200_000 ();
+      A511.held t "ses_pc1511" = None)
+     && (let store, _d, ops, _t, _e, _c = setup511 [] in
+         let ops = { ops with native_of = (fun _ -> true) } in
+         let s = mk511 store "ses_pc2511" [ big511 2000 ] in
+         anchor511 s "msg_anch511" 210_000.;
+         let t =
+           A511.create ~deep:(Session_deep.make_state ()) ~store ~ops
+         in
+         A511.precompute t ~session_id:"ses_pc2511" ~estimate_total:200_000
+           ();
+         A511.held t "ses_pc2511" = None)
+     && (let store, _d, _ops, t, _e, _c = setup511 [] in
+         let s = mk511 store "ses_pc3511" ~model:None [ big511 2000 ] in
+         anchor511 s "msg_anch511" 210_000.;
+         A511.precompute t ~session_id:"ses_pc3511" ~estimate_total:200_000
+           ();
+         A511.precompute t ~session_id:"ses_ghost511"
+           ~estimate_total:200_000 ();
+         A511.held t "ses_pc3511" = None
+         && A511.held t "ses_ghost511" = None)
+     && (let store, _d, _ops, t, _e, calls = setup511 [] in
+         let _s = mk511 store "ses_pc4511" [ "small511" ] in
+         A511.precompute t ~session_id:"ses_pc4511" ~estimate_total:10 ();
+         A511.held t "ses_pc4511" = None && !calls = []));
+  check "D511 idle anchor guards resume no window keep"
+    (let idle_setup511 ?parent ?(tokens = 210_000.) ?(bg = []) () =
+       let store, _d, ops, _t, _e, _c = setup511 [] in
+       let ops =
+         { ops with
+           idle_compaction = true;
+           now_ms = (fun () -> 1_000_000L);
+           cache_ttl_of = (fun _ -> Some "1h");
+           running_background = (fun () -> bg) }
+       in
+       let t = A511.create ~deep:(Session_deep.make_state ()) ~store ~ops in
+       (match parent with
+        | Some par -> ignore (mk511 store par [])
+        | None -> ());
+       let s = mk511 store "ses_idle511" ?parent [ big511 2000 ] in
+       anchor511 s "msg_anch511" tokens;
+       t
+     in
+     (let t = idle_setup511 ~parent:"ses_par511" () in
+      A511.precompute t ~session_id:"ses_idle511" ~estimate_total:10
+        ~idle:(1_000_000L, Some "1h") ();
+      A511.held t "ses_idle511" = None)
+     && (let t = idle_setup511 ~tokens:100_000. () in
+         A511.precompute t ~session_id:"ses_idle511" ~estimate_total:10
+           ~idle:(1_000_000L, Some "1h") ();
+         A511.held t "ses_idle511" = None)
+     && (let t =
+           idle_setup511
+             ~bg:
+               [ Message.Object
+                   [ ("kind", Message.String "shell");
+                     ("sessionID", Message.String "ses_idle511") ] ]
+             ()
+         in
+         A511.precompute t ~session_id:"ses_idle511" ~estimate_total:10
+           ~idle:(1_000_000L, Some "1h") ();
+         A511.held t "ses_idle511" = None)
+     && (let t = idle_setup511 () in
+         A511.precompute t ~session_id:"ses_idle511" ~estimate_total:10
+           ~idle:(1_000_000L, Some "5m") ();
+         A511.held t "ses_idle511" = None)
+     && (let store, _d, ops, _t, _e, _c = setup511 [] in
+         let ops =
+           { ops with
+             idle_compaction = true;
+             now_ms = (fun () -> 1_000_000L);
+             cache_ttl_of = (fun _ -> Some "1h") }
+         in
+         let t =
+           A511.create ~deep:(Session_deep.make_state ()) ~store ~ops
+         in
+         let s = mk511 store "ses_res511" [ big511 2000 ] in
+         anchor511 s "msg_anch511" 210_000.;
+         A511.precompute t ~session_id:"ses_res511" ~estimate_total:200_000
+           ();
+         (match A511.held t "ses_res511" with
+          | Some h -> Option.iter Thread.join !(h.thread)
+          | None -> ());
+         A511.held t "ses_res511" <> None
+         && not (A511.resume t ~session_id:"ses_res511")
+         && A511.held t "ses_res511" <> None
+         && not (A511.resume t ~session_id:"ses_ghost511"))
+     && (let store, _d, ops, _t, _e, calls = setup511 [] in
+         let ops =
+           { ops with
+             now_ms = (fun () -> 1_000_000L);
+             cache_ttl_of = (fun _ -> Some "1h") }
+         in
+         let t =
+           A511.create ~deep:(Session_deep.make_state ()) ~store ~ops
+         in
+         let s = mk511 store "ses_keep511" [ big511 2000 ] in
+         anchor511 s "msg_anch511" 210_000.;
+         A511.precompute t ~session_id:"ses_keep511" ~estimate_total:200_000
+           ();
+         (match A511.held t "ses_keep511" with
+          | Some h -> Option.iter Thread.join !(h.thread)
+          | None -> ());
+         A511.precompute t ~session_id:"ses_keep511" ~estimate_total:200_000
+           ();
+         List.length !calls = 1
+         && (match A511.held t "ses_keep511" with
+             | Some h -> h.failures = 0
+             | None -> false)));
+  check "D511 direct append replace entries take plan"
+    (let store, _d, _ops, t, _e, _c = setup511 [] in
+     let s = mk511 store "ses_direct511" [ "hello511" ] in
+     let m =
+       A511.append_compaction s ~id:"msg_d511" ~reason:"manual"
+         ~metadata:None (Message.Compaction_running { summary = "" })
+     in
+     hist511 s
+     = "msg_ses_direct511_0/user msg_d511/compaction:manual:running():\
+        meta=-"
+     && (A511.replace_compaction s
+           (match m with
+            | Message.Compaction c ->
+                Message.Compaction
+                  { c with
+                    status =
+                      Message.Compaction_running { summary = "half511" } }
+            | _ -> m);
+         hist511 s
+         = "msg_ses_direct511_0/user msg_d511/compaction:manual:\
+            running(half511):meta=-")
+     && (A511.entries_of s |> List.map Compaction.entry_id)
+        = [ "msg_ses_direct511_0"; "msg_d511" ]
+     && A511.take_held t "ses_direct511" = None
+     && A511.plan_items t "ses_ghost511" = []
+     && not (A511.is_active t "ses_direct511"));
+  check "D511 previous payload cannot reduce nomodel seams"
+    (let store, _d, ops, _t, _e, calls =
+       setup511
+         [ perr511 "payload-too-large" false;
+           Ok { A511.text = summary511; usage = None } ]
+     in
+     let s = mk511 store "ses_lead511" [ "hello511" ] in
+     ignore
+       (Session.add_message s
+          (Message.Compaction
+             { base =
+                 { Message.id = "msg_prev511";
+                   metadata =
+                     Some [ ("keepID", Message.String "msg_ses_lead511_0") ];
+                   time_created = 1L };
+               reason = "manual";
+               status =
+                 Message.Compaction_completed
+                   { model = Some model511; credentialID = None;
+                     native_messages = None; native_extra = [];
+                     summary = summary511; cost = None; tokens = None } }));
+     ignore
+       (Session.add_message s (Message.user ~id:"msg_after511" "after511"));
+     out511
+       (A511.execute ops store ~session_id:"ses_lead511" ~reason:"manual"
+          ~input_id:None ())
+     = "failed:compaction.failed:The compaction request cannot be reduced \
+        further without losing the latest exchange or checkpoint"
+     && List.length !calls = 1
+     && List.map List.length (List.rev !calls) = [ 3 ]
+     && (let store, _d, ops, _t, _e, _c = setup511 [] in
+         let cred_calls = ref 0 in
+         let limit_seen = ref "" in
+         let ops =
+           { ops with
+             credential_id_of =
+               (fun _ -> incr cred_calls; Some "cred511");
+             limit_of =
+               (fun m ->
+                 limit_seen := m.id ^ "/" ^ m.providerID;
+                 { Compaction.context = 200_000; input = 0; output = 8_000 })
+           }
+         in
+         let _s = mk511 store "ses_nomodel511" ~model:None [ "hello511" ] in
+         out511
+           (A511.execute ops store ~session_id:"ses_nomodel511"
+              ~reason:"manual" ~input_id:None ())
+         = "completed:sumlen=28"
+         && !cred_calls = 0 && !limit_seen = "/"));
+  check "D511 output cap with system tools"
+    (let store, _d, ops, _t, _e, _c = setup511 [] in
+     let cap_seen = ref (-1) in
+     let ops =
+       { ops with
+         system_of = (fun _ -> [ "sys511" ]);
+         tools_of = (fun _ -> [ "tool511" ]);
+         summarize =
+           (fun ~session_id ~messages:_ ->
+             cap_seen :=
+               Option.value (Hashtbl.find_opt ops.output_cap session_id)
+                 ~default:(-2);
+             Ok { A511.text = summary511; usage = None }) }
+     in
+     let _s = mk511 store "ses_cap511" [ "hello511" ] in
+     out511
+       (A511.execute ops store ~session_id:"ses_cap511" ~reason:"manual"
+          ~input_id:None ())
+     = "completed:sumlen=28"
+     && !cap_seen = 8000
+     && not (Hashtbl.mem ops.output_cap "ses_cap511"))
+;
   print_endline "test_serve_slice_a ok"
