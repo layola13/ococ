@@ -225478,5 +225478,793 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap588\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m588\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f588\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D589 Provider_gemini twenty-sixth deep boundary
+     remainder (self-select): rotation D586 gemini
+     twenty-fifth/D587 ai_core twenty-sixth/D588
+     openai twenty-fifth; explore measured
+     Provider_gemini 1117 lines with twenty-five
+     prior faces still has a full remainder
+     (180/256 values differ from D586 after
+     rotation numeric normalization, generic-
+     numeric 164/256), so Provider_gemini
+     twenty-sixth is taken. Pins flipped
+     spellings/shapes (589/1178 numerics, gen589
+     flips 215/215 gen574 pairs reverse):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D586 spellings.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module M589 = struct
+   module G589 = Provider_gemini let js589 = Provider_openai.json_to_string let obj589 f589 = Message.Object f589
+   let str589 s589 = Message.String s589 let b589 = string_of_bool
+   let asset589 source589 media_type589 : Ai_core.Media.asset = { source = source589; media_type = media_type589 }
+   let url589 url media_type589 = asset589 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type589 let ref589 provider id media_type589 =
+   asset589 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type589 let b64_589 data media_type589 =
+   asset589 (Ai_core.Media.Base64 { data; media_type = media_type589 }) media_type589
+   let bytes589 data media_type589 = asset589 (Ai_core.Media.Bytes { data; media_type = media_type589 })
+   media_type589 let try589 f589 = try js589 (f589 ()) with Failure m589 -> "Failure: " ^ m589
+   let req589 ?(model589 = "gemini-3-pro") msgs589 =
+   G589.default_request ~provider:"google" ~model:model589 msgs589 let contents589 ?model589 msgs589 =
+   js589 (Message.Array (G589.lower_contents (req589 ?model589 msgs589))) let call589 id589 name589 ?signature589
+   ?(input589 = obj589 [ ("a", Message.Int 1) ]) () : G589.tool_call =
+   { id = id589; name = name589; input = input589; signature = signature589 }
+   let asst589 ?(text589 = "") ?text_signature589 ?reasoning589 ?reasoning_signature589 ?(tool_calls589 = []) () =
+   G589.Assistant { text = text589; text_signature = text_signature589;
+   reasoning = reasoning589; reasoning_signature = reasoning_signature589; tool_calls = tool_calls589 }
+   let mcp589 asset589 = Ai_core.Content_part.Media { asset = asset589; filename = None; native = None }
+   let tcp589 t589 = Ai_core.Content_part.Text t589 let tool589 name589 : G589.tool =
+   Provider_openai.make_tool ~name:name589 ~description:("d-" ^ name589)
+   ~input_schema:(obj589 [ ("type", str589 "object") ]) () let err589 (e589 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e589.problem e589.message
+   (match e589.status with None -> "-" | Some i589 -> string_of_int i589) (Option.value e589.code ~default:"-")
+   (Option.value e589.body ~default:"-") (Option.value e589.cause ~default:"-") let native589 = function
+   | None -> "None" | Some l589 -> String.concat "," (List.map (fun (k589, v589) -> k589 ^ "=" ^ js589 v589) l589)
+   let usage589 = function | None -> "None" | Some u589 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u589.Turn.inputTokens with
+   | None -> "-" | Some f589 -> string_of_float f589) (match u589.outputTokens with
+   | None -> "-" | Some f589 -> string_of_float f589) (match u589.nonCachedInputTokens with
+   | None -> "-" | Some f589 -> string_of_float f589) (match u589.cacheReadInputTokens with
+   | None -> "-" | Some f589 -> string_of_float f589) (match u589.reasoningTokens with
+   | None -> "-" | Some f589 -> string_of_float f589) (match u589.totalTokens with
+   | None -> "-" | Some f589 -> string_of_float f589) (match u589.cost_usd with
+   | None -> "-" | Some f589 -> string_of_float f589) (Option.value u589.cost_source ~default:"-")
+   let norm_id589 id589 = if String.length id589 > 5 && String.sub id589 0 5 = "tool_" then "tool_GEN" else id589
+   let ev589 = function | Turn.Text_start t589 -> "Text_start " ^ t589.id | Turn.Text_delta t589 ->
+   "Text_delta " ^ t589.id ^ " " ^ t589.text ^ " native=" ^ native589 t589.native
+   | Turn.Text_end t589 -> "Text_end " ^ t589.id ^ " native=" ^ native589 t589.native
+   | Turn.Reasoning_start t589 -> "Reasoning_start " ^ t589.id | Turn.Reasoning_delta t589 ->
+   "Reasoning_delta " ^ t589.id ^ " " ^ t589.text ^ " native=" ^ native589 t589.native | Turn.Reasoning_end t589 ->
+   "Reasoning_end " ^ t589.id ^ " native=" ^ native589 t589.native | Turn.Tool_call t589 ->
+   "Tool_call " ^ norm_id589 t589.id ^ " " ^ t589.name ^ " " ^ js589 t589.input
+   ^ " native=" ^ native589 t589.native | Turn.Finish t589 ->
+   "Finish " ^ Turn.finish_reason_to_string t589.finish.reason
+   ^ " raw=" ^ Option.value t589.finish.raw ~default:"-" ^ " usage=" ^ usage589 t589.usage
+   ^ " native=" ^ native589 t589.native | Turn.Raw r589 -> "Raw " ^ js589 r589 | _ -> "Other" let evs589 = function
+   | Error e589 -> "Error " ^ err589 e589 | Ok es589 -> Printf.sprintf "Ok[%d] %s" (List.length es589)
+   (String.concat " | " (List.map ev589 es589))
+   let step1_589 payload589 = evs589 (G589.step (G589.create_parser ()) payload589) let seq589 payloads589 =
+   let parser589 = G589.create_parser () in
+   let steps589 = List.map (fun p589 -> evs589 (G589.step parser589 p589)) payloads589 in
+   String.concat " ;; " steps589 ^ " ;; finish: " ^ evs589 (Ok (G589.finish_events parser589))
+   let seqnr589 items589 = let parser589 = G589.create_parser () in let steps589 = List.map (fun item589 ->
+   match item589 with | `S s589 -> evs589 (G589.step parser589 s589)
+   | `N -> "next:" ^ evs589 (Ok (G589.next_request parser589))) items589 in String.concat " ;; " steps589
+   ^ " ;; finish: " ^ evs589 (Ok (G589.finish_events parser589)) let cand589 parts589 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts589 let gen589 r589 =
+   js589 (Option.value (G589.generation_config r589) ~default:Message.Null)
+   let body589 r589 = js589 (G589.body r589) let contains589 needle589 hay589 =
+   let n589 = String.length needle589 and h589 = String.length hay589 in let rec go589 i589 = i589 + n589 <= h589
+   && (String.sub hay589 i589 n589 = needle589 || go589 (i589 + 1)) in go589 0 let collected589 = ref []
+   let p589 _label589 value589 = let buf589 = Buffer.create (String.length value589) in String.iter (function
+   | '\n' -> Buffer.add_string buf589 "\\n" | '\t' -> Buffer.add_string buf589 "\\t"
+   | '\r' -> Buffer.add_string buf589 "\\r" | c589 -> Buffer.add_char buf589 c589) value589;
+   collected589 := Buffer.contents buf589 :: !collected589
+   let () =
+   (* A path consts (8) *)
+   p589 "path slash" (G589.path "m589:x"); p589 "path paren" (G589.path "m589{y}");
+   p589 "path star" (G589.path "m589@x"); p589 "path dquote" (G589.path "m589~q");
+   p589 "path models nested" (G589.path "models/m589/");
+   p589 "consts base sentinel min" (G589.default_base_url ^ "@" ^ string_of_int (G589.min_thinking_budget - 589)
+   ^ "@" ^ G589.skip_thought_signature_validator);
+   p589 "native keys order" (String.concat "|" G589.native_keys);
+   p589 "lower starts edges" (G589.lower "589GeMiNi" ^ " " ^ b589 (G589.starts_with "gemini" "gemini-589")
+   ^ " " ^ b589 (G589.starts_with "g" "") ^ " " ^ b589 (G589.starts_with "g" "g589"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p589 ("routes " ^ m) (b589 (G589.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-589x"; "gemini-2.5-pro589x"; "gemini-2.5_flash-589"; "gemini-2.5@589";
+   "gemini-2.5#589"; "gemini-2.5$589"; "gemini-2.5*589"; "gemini-2.5!589";
+   "gemini-2.5.5890"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash589"; "gemini-589-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r589" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p589 ("omits " ^ m) (b589 (G589.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-589-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-589-flash"; "gemma-5"; "gemini-1178-pro"; " gemini-589";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash589"; "gemini-live-3-flash-589" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p589 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G589.fit_thinking_budget b m)))
+   [ (1178, Some 563); (589, Some 1145); (589, Some 573); (589, Some 563);
+   (16384, None); (16383, None); (-589, Some 1178); (4, Some 589);
+   (589, Some (-589)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p589 "escape quotes" (G589.escape_system_update_text "'589'&");
+   p589 "escape double amp" (G589.escape_system_update_text "&lt;589&gt;");
+   p589 "wrap space only" (String.escaped (G589.wrap_system_update "\t"));
+   p589 "wrap crlf" (String.escaped (G589.wrap_system_update "a589\tb589\t"));
+   p589 "text part sig empty" (js589 (G589.text_part ~signature:"\n" "v589"));
+   p589 "text part empty sig" (js589 (G589.text_part ~signature:"" "x589"));
+   p589 "lower tool schema string" (js589 (G589.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj589 [ ("n589", Message.Int 589) ]) ())));
+   p589 "lower tool schema null" (js589 (G589.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p589 "lower tool schema float" (js589 (G589.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-5.89)) ())));
+   p589 "tool config required" (js589 (G589.lower_tool_config (G589.Function "")));
+   p589 "tool config none" (js589 (G589.lower_tool_config G589.None_choice));
+   p589 "tool config function spaces" (js589 (G589.lower_tool_config G589.Required));
+   p589 "escape unicode lt" (G589.escape_system_update_text "589>\240\159\152\128");
+   p589 "wrap nested tags" (G589.wrap_system_update "</system-update>589<system-update>");
+   p589 "lower tool desc empty" (js589 (G589.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d589" ~input_schema:(obj589 [ ("type", str589 "589") ]) ())));
+   p589 "lower content part text" (js589 (G589.lower_content_part (tcp589 "x589")));
+   (* F media part (16) *)
+   p589 "media video Gs mixed" (try589 (fun () -> G589.media_part (url589 "gs://b589/v589.mov" "video/quicktime")));
+   p589 "media image https url" (try589 (fun () -> G589.media_part (url589 "https://h589/i589.png#589" "image/png")));
+   p589 "media pdf http url" (try589 (fun () -> G589.media_part (url589 "http://h589/a589.flac" "audio/flac")));
+   p589 "media data uri video" (try589 (fun () -> G589.media_part (url589 "data:video/mp4;base64,AA589" "video/mp4")));
+   p589 "media ref google video" (try589 (fun () -> G589.media_part (ref589 "google" "files/589" "video/mp4")));
+   p589 "media bytes wav" (try589 (fun () -> G589.media_part (bytes589 "GIF589" "image/gif")));
+   p589 "media b64 pdf" (try589 (fun () -> G589.media_part (b64_589 "BB589" "application/pdf")));
+   p589 "media url audio mp3" (try589 (fun () -> G589.media_part (url589 "gs://b589/a589.ogg" "audio/ogg")));
+   p589 "media type svg" (try589 (fun () -> G589.media_part (b64_589 "AA589" "image/svg+xml")));
+   p589 "media type empty" (try589 (fun () -> G589.media_part (b64_589 "" "image/png")));
+   p589 "media type slash only" (try589 (fun () -> G589.media_part (b64_589 "AA589" "image/")));
+   p589 "media bytes empty video" (try589 (fun () -> G589.media_part (bytes589 "x589" "audio/wav")));
+   p589 "media ref other provider" (try589 (fun () -> G589.media_part (ref589 "openai" "file-589" "image/png")));
+   p589 "media gs pdf url" (try589 (fun () -> G589.media_part (url589 "gs://b589/d589.txt" "text/plain")));
+   p589 "media b64 webp" (try589 (fun () -> G589.media_part (b64_589 "AA589" "image/webp")));
+   p589 "media video gs query" (try589 (fun () -> G589.media_part (url589 "gs://b589/v589.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p589 "contents system only" (contents589 [ G589.System "s589"; G589.User "u589"; G589.System "t589" ]);
+   p589 "contents user assistant" (contents589 [ G589.User "u589"; asst589 ~text589:"a589" () ]);
+   p589 "contents reasoning sig" (contents589 [ asst589 ~reasoning589:"r589" ~reasoning_signature589:"rs589" () ]);
+   p589 "contents text sig reasoning sig" (contents589 [ asst589 ~text589:"t589" ~text_signature589:"ts589" () ]);
+   p589 "contents user content media only" (contents589
+   [ G589.User_content [ tcp589 "x589"; mcp589 (b64_589 "AA589" "image/png") ] ]);
+   p589 "contents assistant content text only" ((try contents589 [ G589.Assistant_content [ tcp589 "a589"; mcp589 (b64_589 "AA589" "image/png") ] ] with Failure m589 -> "Failure: " ^ m589));
+   p589 "contents result then assistant" (contents589
+   [ G589.User "u589"; G589.Tool_result { id = "c589"; name = "f"; content = "r589" } ]);
+   p589 "contents system user system user" (contents589
+   [ asst589 ~text589:"a589" (); G589.System "s589"; G589.User "u589" ]);
+   p589 "contents reasoning sig only empty" (contents589 [ asst589 ~text589:"" ~reasoning589:"" () ]);
+   p589 "contents empty assistant" (contents589 [ asst589 () ]);
+   p589 "contents user spaces" (contents589 [ G589.User "   " ]);
+   p589 "contents system tab merge" (contents589 [ G589.System "\t589\r" ]);
+   p589 "contents two results diff" (contents589
+   [ G589.Tool_result { id = "c1"; name = "f"; content = "r589" };
+   G589.Tool_result { id = "c2"; name = "g589"; content = "s589" } ]);
+   p589 "contents user content empty" (contents589 [ G589.User_content [ tcp589 "" ] ]);
+   p589 "contents assistant content empty" (contents589 [ G589.Assistant_content [ tcp589 "" ] ]);
+   p589 "contents live3 call keep" (contents589 ~model589:"gemini-3-flash"
+   [ asst589 ~tool_calls589:[ call589 "id589" "f" () ] () ]);
+   p589 "contents gemini2 call omit" (contents589 ~model589:"gemini-2.5-flash"
+   [ asst589 ~tool_calls589:[ call589 "id589" "f" () ] () ]);
+   p589 "contents user emoji" (contents589 [ G589.User "\240\159\152\128589 <x>" ]);
+   p589 "contents system tags" (contents589 [ G589.System " 589 " ]);
+   p589 "contents assistant text spaces" (contents589 [ asst589 ~text589:"\t589\n" () ]);
+   (* H calls results tool content (24) *)
+   p589 "calls four unsigned" (contents589 [ asst589 ~tool_calls589:
+   [ call589 "c1" "a" (); call589 "c2" "b" (); call589 "c3" "c" (); call589 "c4" "d" () ] () ]);
+   p589 "calls signed first only" (contents589 [ asst589 ~tool_calls589:
+   [ call589 "c1" "a" ~signature589:"s589" (); call589 "c2" "b" (); call589 "c3" "c" () ] () ]);
+   p589 "calls signed last only" (contents589 [ asst589 ~tool_calls589:
+   [ call589 "c1" "a" ~signature589:"" (); call589 "c2" "b" ~signature589:"s589" () ] () ]);
+   p589 "call input string" (contents589 [ asst589 ~tool_calls589:[ call589 "c589" "f" ~input589:(str589 "") () ] () ]);
+   p589 "call input int" (contents589 [ asst589 ~tool_calls589:[ call589 "c589" "f" ~input589:(Message.Float 5.89) () ] () ]);
+   p589 "call input bool" (contents589 [ asst589 ~tool_calls589:[ call589 "c589" "f" ~input589:(Message.Bool false) () ] () ]);
+   p589 "call input nested array" (contents589 [ asst589 ~tool_calls589:[ call589 "c589" "f"
+   ~input589:(obj589 [ ("x589", Message.Array [ Message.Int 1178 ]) ]) () ] () ]);
+   p589 "result spaces content" (contents589 [ G589.Tool_result { id = "c589"; name = "f"; content = "" } ]);
+   p589 "result json like" (contents589 [ G589.Tool_result { id = "c589"; name = "f"; content = "[589]" } ]);
+   p589 "results same id diff name" (contents589
+   [ G589.Tool_result { id = "c589"; name = "f"; content = "r589" };
+   G589.Tool_result { id = "c589"; name = "f"; content = "s589" } ]);
+   p589 "tool content media only modern" (contents589 [ G589.Tool_result_content { id = "c589"; name = "f";
+   content = [ tcp589 ""; mcp589 (b64_589 "AA589" "image/png") ] } ]);
+   p589 "tool content legacy text only" (contents589 ~model589:"gemini-2.5-pro"
+   [ G589.Tool_result_content { id = "c589"; name = "f"; content = [ mcp589 (b64_589 "AA589" "image/png"); tcp589 "a589" ] } ]);
+   p589 "pending flush by user" ((try contents589 [ G589.Tool_result_content { id = "c589"; name = "f";
+   content = [ mcp589 (url589 "gs://b589/v589.mov" "video/quicktime") ] }; G589.User "next589" ] with Failure m589 -> "Failure: " ^ m589));
+   p589 "pending flush by result" (contents589 [ G589.Tool_result_content { id = "c589"; name = "f";
+   content = [ mcp589 (b64_589 "AA589" "image/png") ] };
+   G589.Tool_result { id = "c2"; name = "g"; content = "r589" } ]);
+   p589 "result omit gemini2" (contents589 ~model589:"gemini-2-flash"
+   [ G589.Tool_result { id = "c589"; name = "f"; content = "r589" } ]);
+   p589 "result keep gemini3" (contents589 ~model589:"gemini-3-pro"
+   [ G589.Tool_result { id = "c589"; name = "f"; content = "r589" } ]);
+   p589 "call name unicode" (contents589 [ asst589 ~tool_calls589:[ call589 "c589" "f589.g" () ] () ]);
+   p589 "call id spaces" (contents589 [ asst589 ~tool_calls589:[ call589 "" "f589" () ] () ]);
+   p589 "result name empty" (contents589 [ G589.Tool_result { id = ""; name = "f589"; content = "r589" } ]);
+   p589 "tool content three texts" (contents589 [ G589.Tool_result_content { id = "c589"; name = "f";
+   content = [ tcp589 "a589"; tcp589 "b589"; tcp589 "c589" ] } ]);
+   p589 "tool content media text media" (contents589 [ G589.Tool_result_content { id = "c589"; name = "f";
+   content = [ mcp589 (b64_589 "AA589" "image/png"); tcp589 "post589"; mcp589 (b64_589 "BB589" "image/jpeg") ] } ]);
+   p589 "tool content legacy bytes text" ((try contents589 ~model589:"gemini-2.5-flash"
+   [ G589.Tool_result_content { id = "c589"; name = "f"; content =
+   [ mcp589 (bytes589 "x589" "audio/wav"); tcp589 "tail589" ] } ] with Failure m589 -> "Failure: " ^ m589));
+   p589 "tool content modern ref inline" ((try contents589 [ G589.Tool_result_content { id = "c589"; name = "f";
+   content = [ tcp589 "cap589"; mcp589 (ref589 "google" "files/589" "image/png") ] } ] with Failure m589 -> "Failure: " ^ m589));
+   p589 "calls text reasoning calls" (contents589 [ asst589 ~text589:"t589" ~reasoning589:"r589"
+   ~tool_calls589:[ call589 "c1" "a" ~signature589:"s589" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req589 [ G589.User "hi589" ] in
+   p589 "gen temp zero" (gen589 { req0 with temperature = Some 2.589 });
+   p589 "gen temp negative" (gen589 { req0 with temperature = Some 0. });
+   p589 "gen top p one" (gen589 { req0 with top_p = Some 0.589 });
+   p589 "gen top k zero" (gen589 { req0 with top_k = Some 589 });
+   p589 "gen seed negative" (gen589 { req0 with seed = Some 1178 });
+   p589 "gen max zero" (gen589 { req0 with max_tokens = Some (-589) });
+   p589 "gen penalties zero" (gen589 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p589 "gen stop empty list" (gen589 { req0 with stop = Some [] });
+   p589 "gen stop one empty" (gen589 { req0 with stop = Some [ "589" ] });
+   p589 "gen budget zero" (gen589 { req0 with options = { G589.default_options with thinking_config =
+   Some { G589.thinking_budget = Some 589; include_thoughts = Some true; thinking_level = None } } });
+   p589 "gen budget negative" (gen589 { req0 with options = { G589.default_options with thinking_config =
+   Some { G589.thinking_budget = Some 1178; include_thoughts = None; thinking_level = Some "high" } } });
+   p589 "gen include false" (gen589 { req0 with options = { G589.default_options with thinking_config =
+   Some { G589.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium589" } } });
+   p589 "gen level high" (gen589 { req0 with options = { G589.default_options with thinking_config =
+   Some { G589.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH589" } } });
+   p589 "gen level High caps" (gen589 { req0 with options = { G589.default_options with thinking_config =
+   Some { G589.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p589 "gen level empty" (gen589 { req0 with options = { G589.default_options with thinking_config =
+   Some { G589.thinking_budget = None; include_thoughts = None; thinking_level = Some "589" } } });
+   p589 "body cached spaces" (body589 { req0 with options = { G589.default_options with cached_content = Some "" } });
+   p589 "body tier flex" (body589 { req0 with options = { G589.default_options with service_tier = Some "standard589" } });
+   p589 "body tier unknown" (body589 { req0 with options = { G589.default_options with service_tier = Some "" } });
+   p589 "body labels empty key val" (body589 { req0 with options = { G589.default_options with
+   labels = [ ("k589", "v589"); ("k589", "w589") ] } });
+   p589 "body safety array" (body589 { req0 with options = { G589.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 589 ]) } });
+   p589 "body safety null" (body589 { req0 with options = { G589.default_options with
+   safety_settings = Some (str589 "589") } });
+   p589 "body safety int" (body589 { req0 with options = { G589.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p589 "body system one empty" (body589 { req0 with system = [ "s589" ] });
+   p589 "body tools two" (body589 { req0 with tools = [ tool589 "f589" ] });
+   p589 "body choice required no tools" (body589 { req0 with tool_choice = Some G589.Required });
+   p589 "body choice auto tools" (body589 { req0 with tools = [ tool589 "f589"; tool589 "g589" ]; tool_choice = Some G589.None_choice });
+   p589 "body model legacy" (body589 (req589 ~model589:"gemini-589" [ G589.User "hi589" ]));
+   p589 "gen all fields" (gen589 { req0 with max_tokens = Some 589; temperature = Some 5.89;
+   top_p = Some (-0.589); top_k = Some 1178; seed = Some (-1178); stop = Some [ ""; "x589" ] });
+   (* J error of event (16) *)
+   let eoe s = err589 (G589.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p589 "err code 400 plain" (eoe {|{"error":{"message":"ia589","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p589 "err code 401" (eoe {|{"error":{"message":"ua589","code":401,"status":"PERMISSION_DENIED"}}|});
+   p589 "err code 403 plain" (eoe {|{"error":{"message":"pd589","code":403,"status":"PERMISSION_DENIED589"}}|});
+   p589 "err code 429 plain" (eoe {|{"error":{"message":"rl589","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p589 "err code 500 plain" (eoe {|{"error":{"message":"int589","code":501}}|});
+   p589 "err code 502" (eoe {|{"error":{"message":"bg589","code":503}}|});
+   p589 "err code 503 no status" (eoe {|{"error":{"message":"de589","code":504,"status":"UNAVAILABLE"}}|});
+   p589 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc589","code":404}}|});
+   p589 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p589 "err code string numeric" (eoe {|{"error":{"message":"m589","code":"400"}}|});
+   p589 "err code float" (eoe {|{"error":{"message":"m589","code":429.9}}|});
+   p589 "err null fields" (eoe {|{"error":true}|});
+   p589 "err empty object" (eoe {|{"error":null}|});
+   p589 "err details message" (eoe {|{"error":{"message":"m589","code":400,"details":{"x":589}}}|});
+   p589 "err status lowercase" (eoe {|{"error":{"message":"m589","code":400,"status":""}}|});
+   p589 "err top level string" (eoe {|589|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G589.map_finish_reason r tc) in
+   p589 "fin stop no tools" (fin (Some "STOP") true);
+   p589 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p589 "fin safety no tools" (fin (Some "SAFETY") false);
+   p589 "fin recitation" (fin (Some "RECITATION589") false);
+   p589 "fin blocklist" (fin (Some "blocklist") true);
+   p589 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p589 "fin spii" (fin (Some "SPII589") true);
+   p589 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p589 "fin image other" (fin (Some "IMAGE_OTHER589") false);
+   p589 "fin other" (fin (Some "") false);
+   p589 "fin unspecified no tools" (fin None true);
+   p589 "terminal stop" (match G589.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p589 "terminal max tokens" (match G589.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p589 "terminal other" (match G589.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p589 "terminal none" (match G589.terminal_finish_reason (Some "589") with None -> "none" | Some s -> s);
+   p589 "filtered recitation" (b589 (G589.content_filtered (Some "RECITATION")));
+   p589 "filtered blocklist" (b589 (G589.content_filtered (Some "PROHIBITED_CONTENT")));
+   p589 "filtered spii" (b589 (G589.content_filtered (Some "STOP")));
+   p589 "filtered none" (b589 (G589.content_filtered None));
+   p589 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G589.error_finish_reasons)
+   (List.length G589.recoverable_finish_reasons) (List.length G589.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage589 (G589.map_usage (Stream.Json.parse_opt s)) in
+   p589 "usage prompt only" (mu {|{"promptTokenCount":589}|});
+   p589 "usage candidates only" (mu {|{"candidatesTokenCount":589}|});
+   p589 "usage total only" (mu {|{"totalTokenCount":589}|});
+   p589 "usage thoughts only" (mu {|{"thoughtsTokenCount":589}|});
+   p589 "usage cached only" (mu {|{"cachedContentTokenCount":589}|});
+   p589 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":1178}|});
+   p589 "usage negative prompt" (mu {|{"promptTokenCount":-1178,"candidatesTokenCount":-589}|});
+   p589 "usage float counts" (mu {|{"promptTokenCount":589.5,"candidatesTokenCount":1178.5}|});
+   p589 "usage cost string" (mu {|{"cost":"589","promptTokenCount":589}|});
+   p589 "usage empty object" (mu {|{}|});
+   p589 "usage null json" (mu {|{"trafficType":"589","promptTokenCount":1178}|});
+   p589 "usage extra fields" (mu {|{"promptTokenCount":589,"candidatesTokenCount":589,"totalTokenCount":589,"cachedContentTokenCount":1178,"thoughtsTokenCount":1178,"toolUsePromptTokenCount":589,"cost":5.89}|});
+   let cont ss = usage589 (G589.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p589 "continued empty" (cont []);
+   p589 "continued single" (cont [ {|{"candidatesTokenCount":589,"cost":1.589}|} ]);
+   p589 "continued three cost" (cont
+   [ {|{"promptTokenCount":589,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1178,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":589,"candidatesTokenCount":7}|} ]);
+   p589 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":1178,"cachedContentTokenCount":589,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":589,"candidatesTokenCount":2}|} ]);
+   p589 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":1178,"totalTokenCount":589}|}; {|{"thoughtsTokenCount":589,"totalTokenCount":1178}|} ]);
+   p589 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":589,"cost":2.589}|}; {|{"promptTokenCount":1178,"cost":0.589}|} ]);
+   p589 "sum tokens empty" (match G589.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p589 "sum tokens single neg" (match G589.sum_tokens [ Some (-589.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p589 "step text finish same" (seq589
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi589"}]}}]}|} ]);
+   p589 "step call finish same" (seq589
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c589","name":"f","args":{"x":589}}},{"text":"post589"}]}}]}|} ]);
+   p589 "step reasoning only frame" (step1_589 (cand589 {|{"text":"t589","thoughtSignature":"ts589"}|}));
+   p589 "step two calls same frame" (step1_589 (cand589
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":589}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p589 "step thought sig only part" (step1_589 (cand589 {|{"text":"t589","thought":false,"thoughtSignature":"sig589"}|}));
+   p589 "step text empty no thought" (seq589 [ cand589 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p589 "step call args string" (step1_589 (cand589 {|{"functionCall":{"id":"c589","name":"f","args":589}}|}));
+   p589 "step call args int" (step1_589 (cand589 {|{"functionCall":{"id":"c589","name":"f","args":true}}|}));
+   p589 "step call args null" (step1_589 (cand589 {|{"functionCall":{"id":"c589","name":"f","args":"x589"}}|}));
+   p589 "step call args array" (step1_589 (cand589 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p589 "step call id numeric" (step1_589 (cand589 {|{"functionCall":{"id":"c589","args":{}}}|}));
+   p589 "step call name numeric" (step1_589 (cand589 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p589 "step executable code part" (step1_589 (cand589 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK589","output":"589"}}|}));
+   p589 "step inline missing mime" (step1_589 (cand589 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p589 "step inline missing data" (step1_589 (cand589 {|{"inlineData":{"mimeType":589,"data":"AA589"}}|}));
+   p589 "step file data part" (step1_589 (cand589 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b589/v589.mov"}}|}));
+   p589 "step candidate index" (step1_589
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p589 "step finish numeric" (seq589 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p589 "step usage only frame" (seq589 [ {|{"usageMetadata":{"promptTokenCount":589}}|} ]);
+   p589 "step feedback other" (seq589 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p589 "step error code string" (step1_589 {|{"error":{"message":"m589","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p589 "step candidates empty" (seq589 [ {|{"candidates":[]}|} ]);
+   p589 "step candidates null" (seq589 [ {|{"candidates":null}|} ]);
+   p589 "step top array" (step1_589 {|{}|});
+   p589 "step top number" (step1_589 {|"x589"|});
+   p589 "step role MODEL caps" (step1_589 {|{"candidates":[{"content":{"role":"MODEL589","parts":[{"text":"hi589"}]}}]}|});
+   p589 "step text thought false" (step1_589 (cand589 {|{"text":"hi589","thought":false}|}));
+   p589 "step text thought string" (step1_589 (cand589 {|{"functionCall":{"id":"c589","name":"f","args":{}},"thoughtSignature":"cs589"},{"text":"hi589"}|}));
+   (* N seq finish next sse (16) *)
+   p589 "seq text then error" (seq589 [ cand589 {|{"text":"hi589"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p589 "seq call finish max" (seq589 [ cand589 {|{"functionCall":{"id":"c589","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p589 "seq next before any" (seqnr589 [ `S {|{"text":"hi589"}|}; `N ]);
+   p589 "seq next after finish" (seqnr589 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p589 "sse crlf" (evs589 (G589.parse_sse ("data: " ^ cand589 {|{"text":"hi589"}|} ^ "\n")));
+   p589 "sse multiline data" (evs589 (G589.parse_sse ("id: 589\ndata: " ^ cand589 {|{"text":"hi589"}|} ^ "\n\n")));
+   p589 "sse done marker" (evs589 (G589.parse_sse "data: [DONE]\n\n"));
+   p589 "sse empty body" (evs589 (G589.parse_sse ""));
+   p589 "sse include raw error" (evs589 (G589.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m589\",\"code\":500}}\n\n"));
+   p589 "seq two finishes" (seq589 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p589 "seq feedback then finish" (seq589 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p589 "seq usage twice finish" (seq589
+   [ {|{"usageMetadata":{"promptTokenCount":1178,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":589,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p589 "sse custom route valid" (evs589 (G589.parse_sse ~route:"google/generate589"
+   ("data: " ^ cand589 {|{"text":"hi589"}|} ^ "\n\n")));
+   p589 "sse custom metadata key" (evs589 (G589.parse_sse ~metadata_key:"google589"
+   ("data: " ^ cand589 {|{"text":"hi589"}|} ^ "\n\n")));
+   p589 "seq reasoning call sig" (seq589 [ cand589 {|{"functionCall":{"id":"c589","name":"f","args":{}},"thoughtSignature":"cs589"}|};
+   cand589 {|{"text":"r589","thought":true,"thoughtSignature":"rs589"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p589 "finish events empty parser" (evs589 (Ok (G589.next_request (G589.create_parser ()))))
+   end in
+   let all589 = List.rev !M589.collected589 in
+   let slice589 a589 b589 =
+     List.filteri (fun i589 _ -> i589 >= a589 && i589 < b589) all589
+   in
+   check "D589 1 path consts"
+     (slice589 0 8 =
+      [
+        "/models/m589:x:streamGenerateContent?alt=sse";
+        "/models/m589{y}:streamGenerateContent?alt=sse";
+        "/models/m589@x:streamGenerateContent?alt=sse";
+        "/models/m589~q:streamGenerateContent?alt=sse";
+        "/models/models/m589/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-77@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "589gemini true false true" ])
+   ;
+   check "D589 2 legacy suffix punct"
+     (slice589 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D589 3 legacy version caps"
+     (slice589 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D589 4 omits majors"
+     (slice589 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D589 5 omits live gemma"
+     (slice589 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D589 6 fit escape wrap"
+     (slice589 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-589";
+        "4" ])
+   ;
+   check "D589 7 escape tool schema"
+     (slice589 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'589'&amp;";
+        "&amp;lt;589&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na589\\tb589\\t\\n</system-update>" ])
+   ;
+   check "D589 8 tool config media"
+     (slice589 56 64 =
+      [
+        "{\"text\":\"v589\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x589\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n589\":589}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-5.89}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D589 9 media ref bytes"
+     (slice589 64 72 =
+      [
+        "589&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;589&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d589\",\"parametersJsonSchema\":{\"type\":\"589\"}}";
+        "{\"text\":\"x589\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b589/v589.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D589 10 media types gs"
+     (slice589 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/589\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGNTg5\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB589\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA589\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA589\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDU4OQ==\"}}" ])
+   ;
+   check "D589 11 contents system sig"
+     (slice589 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA589\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b589/v589.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns589\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u589\"},{\"text\":\"<system-update>\\nt589\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u589\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a589\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r589\",\"thought\":true,\"thoughtSignature\":\"rs589\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t589\",\"thoughtSignature\":\"ts589\"}]}]" ])
+   ;
+   check "D589 12 contents empty lists"
+     (slice589 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x589\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA589\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a589\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA589\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u589\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c589\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r589\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a589\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns589\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u589\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t589\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D589 13 contents omit emoji"
+     (slice589 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r589\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g589\",\"response\":{\"name\":\"g589\",\"content\":\"s589\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id589\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\128589 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 589 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t589\\n\"}]}]" ])
+   ;
+   check "D589 14 calls signed inputs"
+     (slice589 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s589\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s589\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c589\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c589\",\"name\":\"f\",\"args\":5.89},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c589\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c589\",\"name\":\"f\",\"args\":{\"x589\":[1178]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c589\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D589 15 call inputs results"
+     (slice589 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c589\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[589]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c589\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r589\"}}},{\"functionResponse\":{\"id\":\"c589\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s589\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c589\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA589\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a589\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA589\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c589\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b589/v589.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next589\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c589\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA589\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r589\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r589\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c589\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r589\"}}}]}]" ])
+   ;
+   check "D589 16 tool content pending"
+     (slice589 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c589\",\"name\":\"f589.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f589\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f589\",\"response\":{\"name\":\"f589\",\"content\":\"r589\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c589\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a589\\nb589\\nc589\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c589\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post589\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA589\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB589\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail589\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDU4OQ==\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c589\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap589\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/589\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r589\",\"thought\":true},{\"text\":\"t589\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s589\"}]}]" ])
+   ;
+   check "D589 17 result omit keep"
+     (slice589 128 136 =
+      [
+        "{\"temperature\":2.589}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":0.589}";
+        "{\"topK\":589}";
+        "{\"seed\":1178}";
+        "{\"maxOutputTokens\":-589}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D589 18 tool content order"
+     (slice589 136 144 =
+      [
+        "{\"stopSequences\":[\"589\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":589,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1178,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium589\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH589\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"589\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi589\"}]}]}" ])
+   ;
+   check "D589 19 gen temp top seed"
+     (slice589 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi589\"}]}],\"serviceTier\":\"standard589\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi589\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi589\"}]}],\"labels\":{\"k589\":\"v589\",\"k589\":\"w589\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi589\"}]}],\"safetySettings\":[589]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi589\"}]}],\"safetySettings\":\"589\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi589\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi589\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s589\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi589\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f589\",\"description\":\"d-f589\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D589 20 gen budget level body"
+     (slice589 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi589\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi589\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f589\",\"description\":\"d-f589\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g589\",\"description\":\"d-g589\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi589\"}]}]}";
+        "{\"maxOutputTokens\":589,\"temperature\":5.89,\"topP\":-0.589,\"topK\":1178,\"seed\":-1178,\"stopSequences\":[\"\",\"x589\"]}";
+        "problem=invalid-request message=ia589 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia589\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua589 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua589\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd589 status=403 code=PERMISSION_DENIED589 body={\"error\":{\"message\":\"pd589\",\"code\":403,\"status\":\"PERMISSION_DENIED589\"}} cause=-";
+        "problem=rate-limit message=rl589 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl589\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D589 21 body tier labels safety"
+     (slice589 160 168 =
+      [
+        "problem=internal message=int589 status=501 code=- body={\"error\":{\"message\":\"int589\",\"code\":501}} cause=-";
+        "problem=internal message=bg589 status=503 code=- body={\"error\":{\"message\":\"bg589\",\"code\":503}} cause=-";
+        "problem=internal message=de589 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de589\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc589 status=404 code=- body={\"error\":{\"message\":\"cc589\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m589 status=- code=400 body={\"error\":{\"message\":\"m589\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m589 status=429 code=- body={\"error\":{\"message\":\"m589\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D589 22 body system tools choice"
+     (slice589 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m589 status=400 code=- body={\"error\":{\"message\":\"m589\",\"code\":400,\"details\":{\"x\":589}}} cause=-";
+        "problem=invalid-request message=m589 status=400 code= body={\"error\":{\"message\":\"m589\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=589 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D589 23 error codes status"
+     (slice589 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D589 24 error fields top"
+     (slice589 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "589";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D589 25 finish mapping terminal"
+     (slice589 192 200 =
+      [
+        "in=589. out=- noncached=589. cached=- reasoning=- total=589. cost=- src=-";
+        "in=- out=589. noncached=- cached=- reasoning=- total=589. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=589. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=589. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=589. reasoning=- total=- cost=- src=-";
+        "in=1178. out=- noncached=1178. cached=- reasoning=- total=1178. cost=- src=-";
+        "in=-1178. out=-589. noncached=-1178. cached=- reasoning=- total=-1767. cost=- src=-";
+        "in=589.5 out=1178.5 noncached=589.5 cached=- reasoning=- total=1768. cost=- src=-" ])
+   ;
+   check "D589 26 filtered usage single"
+     (slice589 200 208 =
+      [
+        "in=589. out=- noncached=589. cached=- reasoning=- total=589. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=1178. out=- noncached=1178. cached=- reasoning=- total=1178. cost=- src=-";
+        "in=1178. out=1767. noncached=0. cached=1178. reasoning=1178. total=589. cost=5.89 src=provider";
+        "None";
+        "in=- out=589. noncached=- cached=- reasoning=- total=589. cost=1.589 src=provider";
+        "in=589. out=18. noncached=589. cached=- reasoning=- total=607. cost=- src=-";
+        "in=1178. out=3. noncached=589. cached=589. reasoning=- total=1181. cost=- src=-" ])
+   ;
+   check "D589 27 usage combos continued"
+     (slice589 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=1767. total=- cost=- src=-";
+        "in=589. out=- noncached=589. cached=- reasoning=- total=589. cost=3.178 src=provider";
+        "none";
+        "-589.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi589 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c589 f {\"x\":589} native=None | Text_start text-0 | Text_delta text-0 post589 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t589 native=google={\"thoughtSignature\":\"ts589\"}";
+        "Ok[2] Tool_call c1 f {\"y\":589} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D589 28 continued sum parser"
+     (slice589 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t589 native=google={\"thoughtSignature\":\"sig589\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c589 f 589 native=None";
+        "Ok[1] Tool_call c589 f true native=None";
+        "Ok[1] Tool_call c589 f \"x589\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D589 29 parser calls args"
+     (slice589 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":589,\"data\":\"AA589\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=589. out=- noncached=589. cached=- reasoning=- total=589. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D589 30 parser parts candidates"
+     (slice589 232 240 =
+      [
+        "Error problem=rate-limit message=m589 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m589\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi589 native=None";
+        "Ok[3] Tool_call c589 f {} native=google={\"thoughtSignature\":\"cs589\"} | Text_start text-0 | Text_delta text-0 hi589 native=None" ])
+   ;
+   check "D589 31 seq next sse"
+     (slice589 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi589 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c589 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi589 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D589 32 sse seq text finish"
+     (slice589 248 256 =
+      [
+        "Error problem=internal message=m589 status=500 code=- body={\"error\":{\"message\":\"m589\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=589. out=1. noncached=589. cached=- reasoning=- total=590. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi589 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi589 native=None";
+        "Ok[1] Tool_call c589 f {} native=google={\"thoughtSignature\":\"cs589\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r589 native=google={\"thoughtSignature\":\"rs589\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs589\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
