@@ -25464,3 +25464,107 @@ compaction 0.1977s），单跑复核 pass
 lion 合并门槛满足，不声称全面超越 sqlite
 ——FTS/批量写/reload/daemon 口径仍落后，
 如上逐项。
+
+## 第二百五十阶段（2026-12-27，攻 phase249 落后项：FTS 数组化/top-k、批量删除快路径、replay 免 open、materialized 单点拼接，保持 PIE）
+
+用户定调：继续完成 Linux 版本，全面超越
+sqlite。本阶段只攻 phase249 逐项对比仍落后
+项，同口径亲测（20000 行 phase249 形、
+bench/duck_vs_sqlite.py sqlite 侧、新增
+test_duck_phase250 bench250 行），修多少算
+多少、落后如实列，不冒充全面超越。
+
+本阶段修复：
+- FTS 查询（lib/duck_fts.ml）：doc-id 整数化
+  （postings 条目带 did，sidecar 形状不变、
+  加载时重分配，孤儿 posting 保留维持 df，
+  churn 后 id 稀疏时重编号）；leaf_info 全
+  数组化（tf/present/doc_ids 数组），不再每叶
+  每查询建以内容摘要为键的 hashtable，plain
+  search 不建 occurrence 列表；候选集数组化、
+  And/Or 顺序折叠 + And 短路、单叶内联打分、
+  limit<候选数时有界 max-heap top-k（排序键
+  score+ord 与全排序逐字一致）、limit<=0 校验
+  后直接返回。语义/bm25 同序同分不变。
+- 批量写/删除（lib/duck_db.ml）：定层证据为
+  lazy 态 delete_many 5000 中 prepare 约 5ms、
+  apply-core 约 433ms。ov_encode_row 改精确
+  大小缓冲（原每编码分配 256KiB arena chunk）；
+  ref 记录 memmove 移位替代逐条 decode/
+  re-encode，编码比对免解码（checksum 照验、
+  mismatch 回退解析，损坏报错不变）；
+  ov_batch_delete_stable：>=16 个稳定-id
+  overlay 删除先全量校验再单遍压实，未知/
+  重复 id 或行不符零变异回退顺序路径；
+  keyed_apply 传缓存 base fd（base_path=
+  st_path 守卫不弱化），replay 单删免
+  open/close；materialized 单键 update/delete
+  改单点拼接（零/多匹配回退原 rebuild 语义）。
+
+逐项对比读数（中位数，合成数据）：
+- FTS 短语 "database cache" bm25 limit100
+  manager 复用 reps15：72.3 -> 8.0ms；
+  sqlite 同机 py 29.0 / CLI 31.0ms——本项
+  已反超。term/AND/OR/prefix 55.0/93.2/
+  93.3/63.0 -> 6.2/7.9/9.0/9.0ms；短语
+  limit20000 72.9 -> 16.7ms；daemon fts_search
+  x20 936 -> 522ms（约 26ms/次，daemon GC
+  调参口径，仍高于 embedded 8ms）。
+- 批量写 5000 插入+save+清理删除+save
+  reps3：约 449-451 -> 100-130ms（fsync
+  抖动，协调员亲跑中位 117.6ms）；sqlite py
+  同机读数浮动大（38.7/43.1/145.5ms 三次
+  亲测），不声称本项稳定反超。
+  delete_many 5000 lazy 380-386 -> 22-28ms。
+- churn 后 reload（8000 帧/1.05MB journal）
+  reps9：221.6 -> 102.9ms；phase250 全形
+  （journal 更大）reps7 中位 300.3ms。sqlite crash reopen 8.5ms
+  为不同口径，不声称超越。
+- overlay churn 2x(2000 插+2000 单删)
+  352 -> 164-201ms；materialized 单删+
+  单插 x100 207 -> 113-152ms（仍 O(n)
+  扫描+前缀重建，常数大降）。
+
+仍落后项（不掩盖）：
+- search_embedded 每调用新 manager+sidecar
+  加载+sync 仍约 513-573ms，未动；生产
+  daemon/manager 复用路径已反超 sqlite。
+- daemon GC 调参（RSS 优先）下 FTS 约
+  21-26ms/次，高于 embedded 8ms；scratch
+  缓冲复用未做（重入风险）。
+- reload 仍百毫秒级；materialized 单键仍
+  O(n)；批量删除快路径仅覆盖稳定-id 删除，
+  live 行/批量 update 仍顺序路径；daemon
+  单独 RSS、并发吞吐口径同 phase249，
+  本阶段未复测不声称改善。
+- prefix 叶 tf 累加顺序与旧 occurrence-list
+  顺序不同，非单位权重时可差最后 1 ulp
+  （代码注释明记）；postings 条目多 1 word，
+  FTS 索引常驻内存略增，预算内。
+
+未验证/诚实界：真实 opencode.db 本体差分
+未满足（合成数据，未跑模型，未碰真实库/
+真实密钥）；FTS 真实语料同序未验、CJK 为
+超集偏离；Windows/macOS 真机未验（CI 草案
+未实跑，本阶段只验 Linux）；真断电耐久
+未验；geopoly 实验性无 oracle；全量
+runtest 未跑（本地只跑 test_duck_*）；多机
+共享同一库文件不支持；不声称 lion 合并
+门槛满足，不声称全面超越 sqlite——FTS
+manager 一项本阶段反超，批量写大幅缩小
+但 sqlite 读数浮动不声称稳定反超，embedded
+新 manager、daemon GC 口径、reload、
+materialized O(n)、daemon RSS/并发仍落后
+或未复测，如上逐项。
+
+验证：新增 test_duck_phase250 25/25 ok
+（FTS top5 键与分数逐字、limit0、term/AND/
+OR/prefix/full-limit 计数、批量清理计数、
+重复/未知键批量删除拒绝且零变异、churn
+恢复、reload 样本、materialized 更新/删除、
+PIE 钉死）。全量 test_duck_* 233 个可执行
+文件亲跑（OPENCODE_DUCK_DAEMON=off 口径）
+13473 ok/1 fail，唯一 fail 为 phase77 计时
+项（worst bulk save vs compaction），单跑
+复核见提交说明；名义合计 = 13449 + 25 =
+13474。TMPDIR 钉 .tmp250 并清理。

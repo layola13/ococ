@@ -2242,10 +2242,45 @@ let ov_packed_slice ov i =
   (chunk, pos + 4, Int32.to_int (Bytes.get_int32_be chunk pos))
 
 (* Encode one row standalone in the packed shape,
-   returning the chunk and the cell-bytes slice. *)
+   returning the chunk and the cell-bytes slice.
+   Phase 250: exact-size buffer; the old form
+   pushed into a throwaway overlay, allocating a
+   256 KiB arena chunk per encoded row -- on the
+   keyed delete/update verify path that major-
+   heap churn dwarfed the comparison itself. *)
 let ov_encode_row row =
-  let ov = ov_empty () in
-  ov_push_cells ov row
+  let cell_len = ov_row_encoded_len row - 4 in
+  let chunk = Bytes.create (cell_len + 4) in
+  Bytes.set_int32_be chunk 0 (Int32.of_int cell_len);
+  let p = ref 4 in
+  List.iter
+    (function
+      | Null ->
+          Bytes.set chunk !p '\000';
+          incr p
+      | Int i ->
+          Bytes.set chunk !p '\001';
+          Bytes.set_int64_be chunk (!p + 1) i;
+          p := !p + 9
+      | Text s ->
+          Bytes.set chunk !p '\002';
+          Bytes.set_int32_be chunk (!p + 1)
+            (Int32.of_int (String.length s));
+          Bytes.blit_string s 0 chunk (!p + 5)
+            (String.length s);
+          p := !p + 5 + String.length s)
+    row;
+  (chunk, 4, cell_len)
+
+(* Byte equality of two slices, no copies. *)
+let ov_slice_eq a apos b bpos len =
+  let rec go k =
+    k >= len
+    || (Bytes.unsafe_get a (apos + k)
+        = Bytes.unsafe_get b (bpos + k)
+        && go (k + 1))
+  in
+  go 0
 
 (* FNV-1a 64 over the 'I' sub-op payload: the journal
    frame checksum already proved these bytes at replay;
@@ -2673,15 +2708,79 @@ let ov_apply_packed_at t idx replacement =
       ov.ov_offsets.(idx) <- ov.ov_offsets.(ov.ov_packed_count - 1);
       ov.ov_packed_count <- ov.ov_packed_count - 1
 
+(* Phase 250: delete ref [found] by memmoving the
+   20-byte records after it one slot left, chunk
+   segment by chunk segment, instead of a
+   decode/re-encode round trip per record
+   ([ov_ref_at] + [ov_set_ref] boxed two Int64s
+   per shifted ref; deleting 5000 overlay refs
+   one by one -- delete_many and journal replay
+   of single deletes -- spent ~430ms there). *)
+let ov_ref_delete_at ov found =
+  let count = ov.ov_ref_count in
+  let src = ref (found + 1) in
+  let dst = ref found in
+  while !src < count do
+    let src_chunk = ov.ov_ref_chunks.(!src / ov_refs_per_chunk) in
+    let src_pos = (!src mod ov_refs_per_chunk) * ov_ref_bytes in
+    let dst_chunk = ov.ov_ref_chunks.(!dst / ov_refs_per_chunk) in
+    let dst_pos = (!dst mod ov_refs_per_chunk) * ov_ref_bytes in
+    let n =
+      min (count - !src)
+        (min
+           (ov_refs_per_chunk - (!src mod ov_refs_per_chunk))
+           (ov_refs_per_chunk - (!dst mod ov_refs_per_chunk)))
+    in
+    Bytes.blit src_chunk src_pos dst_chunk dst_pos
+      (n * ov_ref_bytes);
+    src := !src + n;
+    dst := !dst + n
+  done;
+  ov.ov_ref_count <- count - 1
+
+(* Phase 250: is ref [i]'s row exactly [old]?
+   Encoded-byte comparison (checksum still
+   verified) instead of fetch+decode; a header
+   or encoding mismatch falls back to the
+   parsing fetch, so corruption raises exactly
+   as [ov_fetch_fd] raised before and a merely
+   different row answers [false]. *)
+let ov_ref_row_eq_fd t fd i old =
+  let ov = t.ov_inserted in
+  let offset, len, checksum = ov_ref_at ov i in
+  if len < 1 || len > 256 * 1024 * 1024 then
+    ov_corrupt "journal overlay row length out of range";
+  let payload = ov_read_exact fd offset len in
+  if ov_checksum payload <> checksum then
+    ov_corrupt "journal overlay row checksum mismatch";
+  let header =
+    let buf = Buffer.create 32 in
+    Buffer.add_char buf 'I';
+    let u32 n =
+      Buffer.add_char buf (Char.chr ((n lsr 24) land 255));
+      Buffer.add_char buf (Char.chr ((n lsr 16) land 255));
+      Buffer.add_char buf (Char.chr ((n lsr 8) land 255));
+      Buffer.add_char buf (Char.chr (n land 255))
+    in
+    u32 (String.length t.name);
+    Buffer.add_string buf t.name;
+    u32 t.n_columns;
+    Buffer.contents buf
+  in
+  let header_len = String.length header in
+  let echunk, epos, elen = ov_encode_row old in
+  if
+    len = header_len + elen
+    && String.sub payload 0 header_len = header
+    && ov_slice_eq echunk epos
+         (Bytes.unsafe_of_string payload) header_len elen
+  then true
+  else ov_parse_insert t payload = old
+
 let ov_apply_ref_at t fd found replacement =
   let ov = t.ov_inserted in
   match replacement with
-  | None ->
-      for j = found to ov.ov_ref_count - 2 do
-        let offset, len, checksum = ov_ref_at ov (j + 1) in
-        ov_set_ref ov j ~offset ~len ~checksum
-      done;
-      ov.ov_ref_count <- ov.ov_ref_count - 1
+  | None -> ov_ref_delete_at ov found
   | Some new_row ->
       (* Phase 224: the replacement must keep its logical
          position.  Refs sort before packed rows, so pushing
@@ -2843,7 +2942,13 @@ let ov_update_first_newest t old replacement =
    [old]; the caller then falls back to the newest-first
    scan.  This is what makes overlay churn and its journal
    replay linear instead of quadratic. *)
-let ov_update_by_stable_id t (is_ref, id) old replacement =
+(* [fd] is the caller's cached base-file fd when
+   it has one (phase 250: journal replay applies
+   thousands of single keyed deletes, and an
+   open+close per delete was a visible slice of
+   reload); it is borrowed, never closed here.
+   Without it the ref path opens its own. *)
+let ov_update_by_stable_id ?fd t (is_ref, id) old replacement =
   let ov = t.ov_inserted in
   if id < 0 then false
   else if not is_ref then begin
@@ -2852,7 +2957,12 @@ let ov_update_by_stable_id t (is_ref, id) old replacement =
       if ov.ov_offsets.(i) = id then found := i
     done;
     if !found < 0 then false
-    else if ov_packed_row ov t.n_columns !found <> old then false
+    else if
+      (* encoded-byte equality, no decode (phase 250) *)
+      let chunk, pos, len = ov_packed_slice ov !found in
+      let echunk, epos, elen = ov_encode_row old in
+      len <> elen || not (ov_slice_eq chunk pos echunk epos len)
+    then false
     else begin
       ov_apply_packed_at t !found replacement;
       true
@@ -2871,15 +2981,264 @@ let ov_update_by_stable_id t (is_ref, id) old replacement =
     done;
     if !found < 0 then false
     else begin
-      let fd = ov_open t in
-      Fun.protect
-        ~finally:(fun () -> Unix.close fd)
-        (fun () ->
-          if ov_fetch_fd t fd !found <> old then false
+      let run fd =
+        if not (ov_ref_row_eq_fd t fd !found old) then false
+        else begin
+          ov_apply_ref_at t fd !found replacement;
+          true
+        end
+      in
+      match fd with
+      | Some fd -> run fd
+      | None ->
+          let fd = ov_open t in
+          Fun.protect
+            ~finally:(fun () -> Unix.close fd)
+            (fun () -> run fd)
+    end
+  end
+
+
+(* Phase 250: batch delete of overlay rows by
+   stable id (delete_many / JKeyedDeleteBatch
+   replay over inserted rows).  The sequential
+   path pays an open+read+verify and an O(n)
+   record shift per row; this verifies every
+   targeted row first (packed by encoded bytes,
+   refs by one span read when they sit
+   contiguously in the journal, checksum still
+   per row) and only then compacts refs and
+   packed offsets in one pass each.  Any
+   unknown/duplicate id or row mismatch returns
+   [false] with nothing mutated, and the caller
+   falls back to the sequential path exactly as
+   before. *)
+let ov_batch_delete_stable t actions =
+  let ov = t.ov_inserted in
+  let ref_targets = Hashtbl.create 64 in
+  let packed_targets = Hashtbl.create 64 in
+  let duplicate = ref false in
+  List.iter
+    (fun ((is_ref, id), old) ->
+      let table = if is_ref then ref_targets else packed_targets in
+      if id < 0 || Hashtbl.mem table id then duplicate := true
+      else Hashtbl.replace table id old)
+    actions;
+  if !duplicate then false
+  else begin
+    (* packed: existence + encoded equality *)
+    let packed_ok = ref true in
+    let packed_seen = ref 0 in
+    let packed_seen_ids = Hashtbl.create 64 in
+    for i = 0 to ov.ov_packed_count - 1 do
+      match Hashtbl.find_opt packed_targets ov.ov_offsets.(i) with
+      | None -> ()
+      | Some old ->
+          if Hashtbl.mem packed_seen_ids ov.ov_offsets.(i) then
+            packed_ok := false;
+          Hashtbl.replace packed_seen_ids ov.ov_offsets.(i) ();
+          incr packed_seen;
+          let chunk, pos, len = ov_packed_slice ov i in
+          let echunk, epos, elen = ov_encode_row old in
+          if len <> elen || not (ov_slice_eq chunk pos echunk epos len)
+          then packed_ok := false
+    done;
+    if
+      (not !packed_ok)
+      || !packed_seen <> Hashtbl.length packed_targets
+    then false
+    else begin
+      (* refs: collect targeted indices first *)
+      let ref_hits = ref [] in
+      let ref_seen_ids = Hashtbl.create 64 in
+      let ref_duplicate = ref false in
+      for i = 0 to ov.ov_ref_count - 1 do
+        let offset, _, _ = ov_ref_at ov i in
+        match Hashtbl.find_opt ref_targets offset with
+        | None -> ()
+        | Some old ->
+            if Hashtbl.mem ref_seen_ids offset then
+              ref_duplicate := true;
+            Hashtbl.replace ref_seen_ids offset ();
+            ref_hits := (i, offset, old) :: !ref_hits
+      done;
+      if
+        !ref_duplicate
+        || List.length !ref_hits <> Hashtbl.length ref_targets
+      then
+        false
+      else begin
+        let refs_ok =
+          if !ref_hits = [] then true
           else begin
-            ov_apply_ref_at t fd !found replacement;
-            true
-          end)
+            let fd = ov_open t in
+            Fun.protect
+              ~finally:(fun () -> Unix.close fd)
+              (fun () ->
+                let header =
+                  let buf = Buffer.create 32 in
+                  Buffer.add_char buf 'I';
+                  let u32 n =
+                    Buffer.add_char buf
+                      (Char.chr ((n lsr 24) land 255));
+                    Buffer.add_char buf
+                      (Char.chr ((n lsr 16) land 255));
+                    Buffer.add_char buf
+                      (Char.chr ((n lsr 8) land 255));
+                    Buffer.add_char buf (Char.chr (n land 255))
+                  in
+                  u32 (String.length t.name);
+                  Buffer.add_string buf t.name;
+                  u32 t.n_columns;
+                  Buffer.contents buf
+                in
+                let header_len = String.length header in
+                (* one span read over the targeted
+                   refs when bounded, as in
+                   [ov_update_first_newest] *)
+                let span =
+                  let lo =
+                    List.fold_left
+                      (fun acc (_, offset, _) -> min acc offset)
+                      max_int !ref_hits
+                  in
+                  let hi =
+                    List.fold_left
+                      (fun acc (i, offset, _) ->
+                        let _, len, _ = ov_ref_at ov i in
+                        max acc (offset + len))
+                      0 !ref_hits
+                  in
+                  if hi - lo <= 0 || hi - lo > 64 * 1024 * 1024
+                  then None
+                  else begin
+                    let buf = Bytes.create (hi - lo) in
+                    ignore (Unix.lseek fd lo Unix.SEEK_SET);
+                    let rec go got =
+                      if got < hi - lo then begin
+                        let r =
+                          Unix.read fd buf got (hi - lo - got)
+                        in
+                        if r = 0 then ov_corrupt "truncated";
+                        go (got + r)
+                      end
+                    in
+                    go 0;
+                    Some (lo, buf)
+                  end
+                in
+                List.for_all
+                  (fun (i, offset, old) ->
+                    let _, len, checksum = ov_ref_at ov i in
+                    if len < 1 || len > 256 * 1024 * 1024 then
+                      ov_corrupt
+                        "journal overlay row length out of range";
+                    match span with
+                    | Some (base, buf)
+                      when offset >= base
+                           && offset + len
+                              <= base + Bytes.length buf ->
+                        let pos = offset - base in
+                        if
+                          ov_checksum_bytes buf pos len
+                            ov_checksum_init
+                          <> checksum
+                        then
+                          ov_corrupt
+                            "journal overlay row checksum mismatch";
+                        let echunk, epos, elen =
+                          ov_encode_row old
+                        in
+                        if
+                          len = header_len + elen
+                          && Bytes.sub_string buf pos header_len
+                             = header
+                          && ov_slice_eq echunk epos buf
+                               (pos + header_len) elen
+                        then true
+                        else
+                          ov_parse_insert t
+                            (Bytes.sub_string buf pos len)
+                          = old
+                    | _ -> ov_ref_row_eq_fd t fd i old)
+                  !ref_hits)
+          end
+        in
+        if not refs_ok then false
+        else begin
+          (* compact refs: survivor runs memmoved *)
+          if Hashtbl.length ref_targets > 0 then begin
+            let count = ov.ov_ref_count in
+            let dst = ref 0 in
+            let src = ref 0 in
+            while !src < count do
+              let offset, _, _ = ov_ref_at ov !src in
+              if Hashtbl.mem ref_targets offset then incr src
+              else begin
+                let run_start = !src in
+                while
+                  !src < count
+                  &&
+                  let offset, _, _ = ov_ref_at ov !src in
+                  not (Hashtbl.mem ref_targets offset)
+                do
+                  incr src
+                done;
+                let n = !src - run_start in
+                if !dst <> run_start then begin
+                  let s = ref run_start in
+                  let d = ref !dst in
+                  let left = ref n in
+                  while !left > 0 do
+                    let src_chunk =
+                      ov.ov_ref_chunks.(!s / ov_refs_per_chunk)
+                    in
+                    let src_pos =
+                      (!s mod ov_refs_per_chunk) * ov_ref_bytes
+                    in
+                    let dst_chunk =
+                      ov.ov_ref_chunks.(!d / ov_refs_per_chunk)
+                    in
+                    let dst_pos =
+                      (!d mod ov_refs_per_chunk) * ov_ref_bytes
+                    in
+                    let k =
+                      min !left
+                        (min
+                           (ov_refs_per_chunk
+                            - (!s mod ov_refs_per_chunk))
+                           (ov_refs_per_chunk
+                            - (!d mod ov_refs_per_chunk)))
+                    in
+                    Bytes.blit src_chunk src_pos dst_chunk
+                      dst_pos (k * ov_ref_bytes);
+                    s := !s + k;
+                    d := !d + k;
+                    left := !left - k
+                  done
+                end;
+                dst := !dst + n
+              end
+            done;
+            ov.ov_ref_count <- !dst
+          end;
+          (* compact packed offsets in place *)
+          if Hashtbl.length packed_targets > 0 then begin
+            let dst = ref 0 in
+            for i = 0 to ov.ov_packed_count - 1 do
+              if
+                not
+                  (Hashtbl.mem packed_targets ov.ov_offsets.(i))
+              then begin
+                ov.ov_offsets.(!dst) <- ov.ov_offsets.(i);
+                incr dst
+              end
+            done;
+            ov.ov_packed_count <- !dst
+          end;
+          true
+        end
+      end
     end
   end
 
@@ -14908,39 +15267,126 @@ let keyed_apply db t col prepared =
   let pre_stamp = ov_stamp t in
   (match t.snap with
    | Some _ ->
+       let sequential () =
+         (* borrowed cached base fd for ref
+            verifies (phase 250); only when the
+            snapshot descriptor names the file --
+            the fresh-table shape keeps [ov_open]'s
+            own path/inode handling *)
+         let shared_fd =
+           match t.snap with
+           | Some st
+             when st.st_path <> ""
+                  && db.base_path = Some st.st_path
+                  && List.exists
+                       (fun kp ->
+                         match kp.kp_identity with
+                         | Keyed_overlay ((true, _), _) -> true
+                         | _ -> false)
+                       prepared ->
+               Some (snap_fd_for db t)
+           | _ -> None
+         in
+         List.iter
+           (fun kp ->
+             match kp.kp_identity with
+             | Keyed_offset offset ->
+                 Hashtbl.replace t.ov_replaced offset kp.kp_new
+             | Keyed_live old ->
+                 ignore
+                   (ov_update_first_newest t old kp.kp_new)
+             | Keyed_overlay (id, old) ->
+                 if
+                   not
+                     (ov_update_by_stable_id ?fd:shared_fd t id
+                        old kp.kp_new)
+                 then
+                   ignore
+                     (ov_update_first_newest t old kp.kp_new))
+           prepared
+       in
+       (* Phase 250: a batch whose overlay actions
+          are all stable-id deletes compacts in one
+          pass ([ov_batch_delete_stable]); snapshot
+          offset actions are independent of the
+          inserted overlay and apply either way.
+          Anything else (live rows, updates, a
+          failed batch verification) takes the
+          sequential path unchanged. *)
+       let batchable = ref true in
+       let actions = ref [] in
        List.iter
          (fun kp ->
-           match kp.kp_identity with
-           | Keyed_offset offset ->
-               Hashtbl.replace t.ov_replaced offset kp.kp_new
-           | Keyed_live old ->
-               ignore
-                 (ov_update_first_newest t old kp.kp_new)
-           | Keyed_overlay (id, old) ->
-               if
-                 not
-                   (ov_update_by_stable_id t id old kp.kp_new)
-               then
-                 ignore
-                   (ov_update_first_newest t old kp.kp_new))
-         prepared
+           match (kp.kp_identity, kp.kp_new) with
+           | Keyed_offset _, _ -> ()
+           | Keyed_overlay (id, old), None ->
+               actions := (id, old) :: !actions
+           | _ -> batchable := false)
+         prepared;
+       if
+         !batchable
+         && List.length !actions >= 16
+         && ov_batch_delete_stable t !actions
+       then
+         List.iter
+           (fun kp ->
+             match kp.kp_identity with
+             | Keyed_offset offset ->
+                 Hashtbl.replace t.ov_replaced offset kp.kp_new
+             | _ -> ())
+           prepared
+       else sequential ()
    | None ->
        t.snap_stale <- true;
        if prepared <> [] then t.base_layout <- None;
-       let by_key = Hashtbl.create (max 16 (List.length prepared * 2)) in
-       List.iter
-         (fun kp -> Hashtbl.replace by_key kp.kp_key kp.kp_new)
-         prepared;
-       t.rows <-
-         List.filter_map
-           (fun row ->
-             match List.nth_opt row col with
-             | Some key -> (
-                 match Hashtbl.find_opt by_key key with
-                 | Some replacement -> replacement
-                 | None -> Some row)
-             | None -> Some row)
-           t.rows);
+       let rebuild () =
+         let by_key =
+           Hashtbl.create (max 16 (List.length prepared * 2))
+         in
+         List.iter
+           (fun kp -> Hashtbl.replace by_key kp.kp_key kp.kp_new)
+           prepared;
+         t.rows <-
+           List.filter_map
+             (fun row ->
+               match List.nth_opt row col with
+               | Some key -> (
+                   match Hashtbl.find_opt by_key key with
+                   | Some replacement -> replacement
+                   | None -> Some row)
+               | None -> Some row)
+             t.rows
+       in
+       (* Phase 250: a single keyed update/delete
+          on a materialized table splices the one
+          matching row instead of filter-mapping
+          (and re-hashing) every row -- ~2ms per
+          op on a 20k-row table before.  Zero or
+          multiple matches keep the rebuild path
+          and its replace-every-match semantics. *)
+       (match prepared with
+        | [ kp ] ->
+            let key_at row = List.nth_opt row col in
+            let rec find prefix_rev = function
+              | [] -> None
+              | row :: rest ->
+                  if key_at row = Some kp.kp_key then
+                    Some (prefix_rev, rest)
+                  else find (row :: prefix_rev) rest
+            in
+            (match find [] t.rows with
+             | Some (prefix_rev, rest)
+               when not
+                      (List.exists
+                         (fun row -> key_at row = Some kp.kp_key)
+                         rest) ->
+                 t.rows <-
+                   List.rev_append prefix_rev
+                     (match kp.kp_new with
+                      | None -> rest
+                      | Some row -> row :: rest)
+             | _ -> rebuild ())
+        | _ -> rebuild ()));
   let deleted =
     List.length
       (List.filter (fun kp -> kp.kp_new = None) prepared)
