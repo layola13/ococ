@@ -760,7 +760,8 @@ CAMLprim value ocaml_pty_pipe_available(value handle) {
    release concerns. On aarch64 the base version is GLIBC_2.17, so
    fmod/hypot (2.17 + 2.38) resolve to NULL through the version list
    below and the first fmod call segfaults (seen in the TUI). */
-#if defined(__linux__) && defined(__GLIBC__) && defined(__x86_64__)
+#if defined(__linux__) && defined(__GLIBC__) && defined(__x86_64__) && \
+    !defined(OCC_STATIC_BUILD)
 
 #include <dlfcn.h>
 #include <pthread.h>

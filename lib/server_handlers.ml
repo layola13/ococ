@@ -3070,11 +3070,11 @@ let session_permission_create ctx request params =
                  deny wins over the attachment grant. *)
               let browser_denied =
                 request.Permission.action = "browser"
-                && Browser_connection.denial
+                && Lite_stub.browser_denial
                      (rules
                      @ List.filter
                          (fun rule ->
-                           not (Browser_connection.is_grant_rule rule))
+                           not (Lite_stub.is_browser_grant_rule rule))
                          (Permission.rules_of_json
                             session.Session.permissions))
                      request.Permission.resources
@@ -3092,7 +3092,7 @@ let session_permission_create ctx request params =
                       (Permission.from_rules
                          [
                            rules;
-                           Browser_connection.access_deny_rules;
+                           Lite_stub.browser_access_deny_rules;
                            Permission.rules_of_json
                              session.Session.permissions;
                          ])
@@ -5229,7 +5229,7 @@ let register_gap_hooks ctx =
           in
           Some
             {
-              Push_sender.id = session.Session.id;
+              Lite_stub.id = session.Session.id;
               parent_id = session.Session.parentID;
               title = Option.value session.Session.title ~default:"";
               directory = session.Session.location.directory;
@@ -6926,8 +6926,25 @@ let handler ctx (request : Http_server.request) (route : Protocol.route)
     | "worktree.refresh" -> (
         match ctx.worktree with
         | Some wiring -> (
-            match Worktree_wire.handle wiring request route with
-            | Some response -> Some (Ok response)
+            match
+              Worktree_wire.handle wiring
+                {
+                  Lite_stub.Http.method_ = request.method_;
+                  path = request.path;
+                  query = request.query;
+                  headers = request.headers;
+                  body = request.body;
+                }
+                route
+            with
+            | Some response ->
+                Some
+                  (Ok
+                     {
+                       Http_server.status = response.status;
+                       headers = response.headers;
+                       body = response.body;
+                     })
             | None -> None)
         | None -> None)
     | _ -> None

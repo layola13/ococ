@@ -376,7 +376,7 @@ let document_text () =
   | Some text -> Some text
   | None -> (
       match
-        Option.bind (base64_decode Openapi_snapshot.gzip_base64) gunzip_text
+        Option.bind (base64_decode (Lazy.force Openapi_snapshot.gzip_base64)) gunzip_text
       with
       | Some text when String.length text = Openapi_snapshot.raw_length ->
           document_cache := Some text;
@@ -393,7 +393,7 @@ let web_shell_text () =
   | Some text -> Some text
   | None -> (
       match
-        Option.bind (base64_decode Web_shell_snapshot.gzip_base64)
+        Option.bind (base64_decode (Lazy.force Web_shell_snapshot.gzip_base64))
           gunzip_text
       with
       | Some text when String.length text = Web_shell_snapshot.raw_length ->
