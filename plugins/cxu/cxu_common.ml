@@ -7542,6 +7542,24 @@ type a2c_part =
      dropped; tool_use_id has no non-Anthropic spelling *)
   | A2c_web_search_result of
       string option * Json.t option * Json.t option
+  (* web fetch result: tool_use_id, cache_control, content
+     verbatim (one web_fetch_result object {url,
+     retrieved_at, content: document block} or one
+     web_fetch_tool_result_error {error_code} object).
+     Anthropic spells it {type:web_fetch_tool_result,
+     tool_use_id, content} after a server_tool_use block;
+     the Anthropic emit restores it natively, Chat/Responses
+     flatten it to a source-line + fetched-document text
+     part carrying the content object verbatim as an
+     annotation (so retrieved_at and the nested document
+     source/title/context/citations survive), Gemini and
+     plain-text wires read it out visibly with
+     retrieved_at and the document fields shown rather than
+     dropped; tool_use_id has no non-Anthropic spelling.
+     Other server tool results (code_execution / ...) are
+     not carried yet *)
+  | A2c_web_fetch_result of
+      string option * Json.t option * Json.t option
   (* server tool use: id, name, cache_control, input
      verbatim (nested object untouched). Anthropic spells
      it {type:server_tool_use, id, name, input} before the
@@ -7724,6 +7742,279 @@ let a2c_web_search_result_annotations content =
   | Some error -> [ error ]
   | None -> a2c_web_search_result_items content
 
+(* web_fetch_tool_result content shapes: one
+   web_fetch_result object {url, retrieved_at, content:
+   document block}, or one web_fetch_tool_result_error
+   object; both ride verbatim in canonical form *)
+let a2c_web_fetch_result_error content =
+  match content with
+  | Some (Json.Object _ as error)
+    when get_string "type" error
+         = Some "web_fetch_tool_result_error"
+         || (get_string "type" error
+             <> Some "web_fetch_result"
+             && get_string "error_code" error <> None) ->
+      Some error
+  | _ -> None
+
+(* the content object (result or error) as a canonical
+   annotation, verbatim: retrieved_at, the nested document
+   block and any unknown field survive wires that carry
+   annotations *)
+let a2c_web_fetch_result_annotations content =
+  match content with
+  | Some (Json.Object _ as object_) -> [ object_ ]
+  | _ -> []
+
+(* nested document block of a web_fetch_result, if any *)
+let a2c_web_fetch_document content =
+  match content with
+  | Some object_ -> (
+      match get "content" object_ with
+      | Some (Json.Object _ as document) -> Some document
+      | _ -> None)
+  | None -> None
+
+let a2c_web_fetch_nonempty = function
+  | Some text when text <> "" -> Some text
+  | _ -> None
+
+(* fetched page text: a text document block, or a document
+   whose source is {type:text, media_type, data} *)
+let a2c_web_fetch_document_text document =
+  match document with
+  | Some document
+    when get_string "type" document = Some "text" ->
+      a2c_web_fetch_nonempty (get_string "text" document)
+  | Some document -> (
+      match get "source" document with
+      | Some source
+        when get_string "type" source = Some "text" ->
+          a2c_web_fetch_nonempty (get_string "data" source)
+      | _ -> None)
+  | None -> None
+
+(* plain source line for the fetched page: document title
+   and url only, the remaining fields ride the annotation *)
+let a2c_web_fetch_result_line content =
+  let title =
+    match a2c_web_fetch_document content with
+    | Some document ->
+        a2c_web_fetch_nonempty (get_string "title" document)
+    | None -> None
+  in
+  let url =
+    match content with
+    | Some object_ ->
+        a2c_web_fetch_nonempty (get_string "url" object_)
+    | None -> None
+  in
+  match (title, url) with
+  | Some title, Some url ->
+      "[Source: " ^ title ^ " (" ^ url ^ ")]"
+  | Some title, None -> "[Source: " ^ title ^ "]"
+  | None, Some url -> "[Source: " ^ url ^ "]"
+  | None, None -> "[Web fetch]"
+
+let a2c_web_fetch_result_error_line error =
+  match get_string "error_code" error with
+  | Some code when code <> "" ->
+      let extra =
+        List.exists
+          (fun (name, _) ->
+            name <> "type" && name <> "error_code")
+          (fields_of error)
+      in
+      "[Web fetch error: " ^ code ^ "]"
+      ^ if extra then " " ^ Json.to_string error else ""
+  | _ -> "[Web fetch error: " ^ Json.to_string error ^ "]"
+
+(* source line, document context and fetched text only;
+   retrieved_at and the nested document fields ride the
+   annotation separately (structured emits, result text).
+   A non-text document (base64/url/file source) reads out
+   as a placeholder, its source riding the annotation. A
+   non-object content (tolerated shape) reads out verbatim
+   rather than vanishing. *)
+let a2c_web_fetch_result_plain_text content =
+  match a2c_web_fetch_result_error content with
+  | Some error -> a2c_web_fetch_result_error_line error
+  | None -> (
+      match content with
+      | Some (Json.Object _) ->
+          let document = a2c_web_fetch_document content in
+          let context =
+            match document with
+            | Some document ->
+                a2c_web_fetch_nonempty
+                  (get_string "context" document)
+            | None -> None
+          in
+          let body =
+            match a2c_web_fetch_document_text document with
+            | Some text -> Some text
+            | None -> (
+                match document with
+                | Some document -> (
+                    match get "source" document with
+                    | Some source -> (
+                        match
+                          ( get_string "type" source,
+                            a2c_web_fetch_nonempty
+                              (get_string "url" source),
+                            a2c_web_fetch_nonempty
+                              (get_string "file_id" source) )
+                        with
+                        | Some "url", Some url, _ ->
+                            Some
+                              ("[Document attached: " ^ url
+                             ^ "]")
+                        | Some "file", _, Some file_id ->
+                            Some
+                              ("[Document attached: file "
+                             ^ file_id ^ "]")
+                        | _ -> Some "[Document attached]")
+                    | None -> Some "[Document attached]")
+                | None -> None)
+          in
+          String.concat "\n"
+            (List.filter_map
+               (fun part -> part)
+               [ Some (a2c_web_fetch_result_line content);
+                 context; body ])
+      | Some (Json.String text) -> text
+      | Some other -> Json.to_string other
+      | None -> "")
+
+(* visible form for wires without an annotation spelling:
+   retrieved_at joins the source line, and the document
+   context/citations/source (base64 data verbatim) plus
+   any unknown field are shown rather than dropped *)
+let a2c_web_fetch_result_visible_text content =
+  match a2c_web_fetch_result_error content with
+  | Some error -> a2c_web_fetch_result_error_line error
+  | None -> (
+      match content with
+      | Some (Json.Object _ as object_) ->
+          let document = a2c_web_fetch_document content in
+          let header =
+            let line = a2c_web_fetch_result_line content in
+            match
+              a2c_web_fetch_nonempty
+                (get_string "retrieved_at" object_)
+            with
+            | Some retrieved_at ->
+                String.sub line 0 (String.length line - 1)
+                ^ ", retrieved_at: " ^ retrieved_at ^ "]"
+            | None -> line
+          in
+          let unknown known json =
+            List.filter_map
+              (fun (name, value) ->
+                if List.mem name known then None
+                else
+                  Some (name ^ ": " ^ Json.to_string value))
+              (fields_of json)
+          in
+          let document_lines =
+            match document with
+            | None -> []
+            | Some document ->
+                let context =
+                  match get "context" document with
+                  | Some (Json.String text) when text <> "" ->
+                      [ text ]
+                  | Some other ->
+                      [ "context: " ^ Json.to_string other ]
+                  | None -> []
+                in
+                let text =
+                  match
+                    a2c_web_fetch_document_text (Some document)
+                  with
+                  | Some text -> [ text ]
+                  | None -> []
+                in
+                let citations =
+                  match get "citations" document with
+                  | Some citations ->
+                      [ "citations: "
+                        ^ Json.to_string citations ]
+                  | None -> []
+                in
+                let source_lines =
+                  match get "source" document with
+                  | Some (Json.Object _ as source) -> (
+                      let kind = get_string "type" source in
+                      let media =
+                        match
+                          a2c_web_fetch_nonempty
+                            (get_string "media_type" source)
+                        with
+                        | Some media ->
+                            ", media_type: " ^ media
+                        | None -> ""
+                      in
+                      match kind with
+                      | Some "text" ->
+                          [ "source: text" ^ media ]
+                          @ unknown
+                              [ "type"; "media_type"; "data" ]
+                              source
+                      | Some "base64" ->
+                          [ "source: base64" ^ media
+                            ^ (match get_string "data" source with
+                               | Some data ->
+                                   ", data: " ^ data
+                               | None -> "") ]
+                          @ unknown
+                              [ "type"; "media_type"; "data" ]
+                              source
+                      | Some "url" ->
+                          [ "source: url"
+                            ^ (match get_string "url" source with
+                               | Some url -> ", url: " ^ url
+                               | None -> "") ]
+                          @ unknown [ "type"; "url" ] source
+                      | Some "file" ->
+                          [ "source: file"
+                            ^ (match
+                                 get_string "file_id" source
+                               with
+                               | Some file_id ->
+                                   ", file_id: " ^ file_id
+                               | None -> "") ]
+                          @ unknown [ "type"; "file_id" ] source
+                      | _ ->
+                          [ "source: " ^ Json.to_string source ])
+                  | Some other ->
+                      [ "source: " ^ Json.to_string other ]
+                  | None -> []
+                in
+                context @ text @ citations @ source_lines
+                @ unknown
+                    ([ "type"; "title"; "context"; "citations";
+                       "source" ]
+                    @
+                    if get_string "type" document = Some "text"
+                    then [ "text" ]
+                    else [])
+                    document
+          in
+          let nested =
+            match (document, get "content" object_) with
+            | None, Some (Json.String text) -> [ text ]
+            | None, Some other ->
+                [ "content: " ^ Json.to_string other ]
+            | _ -> []
+          in
+          String.concat "\n"
+            ([ header ] @ document_lines @ nested
+            @ unknown
+                [ "type"; "url"; "retrieved_at"; "content" ]
+                object_)
+      | _ -> a2c_web_fetch_result_plain_text content)
+
 (* server_tool_use helpers over the verbatim canonical
    id/name/input *)
 
@@ -7803,7 +8094,8 @@ let a2c_server_tool_use_of_json item cache =
    (and tool_result nests whole blocks), so recurse into
    those content arrays instead of dropping them;
    web_search_tool_result contributes its result objects
-   (or error object) verbatim, server_tool_use the whole
+   (or error object) verbatim, web_fetch_tool_result its
+   content object verbatim, server_tool_use the whole
    block verbatim (id/name/input) *)
 let rec a2c_annotations_of_item item =
   a2c_annotations_of item
@@ -7816,6 +8108,8 @@ let rec a2c_annotations_of_item item =
       | _ -> [])
   | Some "web_search_tool_result" ->
       a2c_web_search_result_annotations (get "content" item)
+  | Some "web_fetch_tool_result" ->
+      a2c_web_fetch_result_annotations (get "content" item)
   | Some "server_tool_use" -> [ item ]
   | _ -> []
 
@@ -7887,9 +8181,19 @@ let a2c_annotation_citation_base annotation =
 
 (* a web_search_result annotation also carries page_age /
    encrypted_content, which have no visible-citation
-   spelling; append them rather than dropping silently *)
+   spelling; append them rather than dropping silently.
+   A web_fetch_result annotation reads out in full visible
+   form (retrieved_at, document context/text/source), an
+   error annotation as its error line *)
 let a2c_annotation_citation annotation =
   match get_string "type" annotation with
+  | Some "web_fetch_result" ->
+      a2c_web_fetch_result_visible_text (Some annotation)
+  | Some "web_fetch_tool_result_error" ->
+      a2c_web_fetch_result_error_line annotation
+  | Some "web_fetch_tool_result" ->
+      a2c_web_fetch_result_visible_text
+        (get "content" annotation)
   | Some "server_tool_use" ->
       a2c_server_tool_use_visible_text
         (get_string "id" annotation)
@@ -8309,6 +8613,96 @@ let a2c_expand_web_search_results messages =
             message.a2c_parts })
     messages
 
+(* Anthropic wire web_fetch_tool_result block: tool_use_id
+   and content restore verbatim (result or error object) *)
+let a2c_anthropic_web_fetch_result_block tool_use_id cache
+    content =
+  Json.Object
+    ([ ("type", Json.String "web_fetch_tool_result") ]
+    @ (match tool_use_id with
+       | Some id -> [ ("tool_use_id", Json.String id) ]
+       | None -> [])
+    @ (match content with
+       | Some content -> [ ("content", content) ]
+       | None -> [])
+    @
+    match cache with
+    | Some cache -> [ ("cache_control", cache) ]
+    | None -> [])
+
+(* (text, annotations) part a structured wire carries a
+   web_fetch_tool_result as: source line + fetched text
+   with the content object verbatim as its annotation *)
+let a2c_web_fetch_result_text_parts content =
+  match a2c_web_fetch_result_error content with
+  | Some error ->
+      [ (a2c_web_fetch_result_error_line error, [ error ]) ]
+  | None -> (
+      match content with
+      | Some (Json.Object _ as object_) ->
+          [ ( a2c_web_fetch_result_plain_text content,
+              [ object_ ] ) ]
+      | Some _ ->
+          [ (a2c_web_fetch_result_plain_text content, []) ]
+      | None -> [])
+
+(* Responses wire blocks for a canonical
+   web_fetch_tool_result, mirroring the
+   web_search_tool_result annotations rule *)
+let a2c_web_fetch_result_responses_blocks text_type content =
+  let parts = a2c_web_fetch_result_text_parts content in
+  let parts = if parts = [] then [ ("", []) ] else parts in
+  List.map
+    (fun (text, annotations) ->
+      Json.Object
+        ([ ("type", Json.String text_type);
+           ("text", Json.String text) ]
+        @
+        if text_type = "output_text" || annotations <> [] then
+          [ ("annotations", Json.Array annotations) ]
+        else []))
+    parts
+
+(* parse an Anthropic web_fetch_tool_result block (also
+   nested in tool_result content, and tolerated on
+   Chat/Responses parts/items): tool_use_id and content
+   verbatim, retrieved_at/document/error_code untouched *)
+let a2c_web_fetch_result_of_json item cache =
+  let tool_use_id = get_string "tool_use_id" item in
+  let content = get "content" item in
+  if tool_use_id = None && content = None then None
+  else Some (A2c_web_fetch_result (tool_use_id, cache, content))
+
+(* wires without a web_fetch_tool_result spelling (Chat /
+   Responses) carry it expanded: one source-line +
+   fetched-text A2c_text with the content object as its
+   annotation, cache_control on the text part *)
+let a2c_expand_web_fetch_results messages =
+  List.map
+    (fun message ->
+      { message with
+        a2c_parts =
+          List.concat_map
+            (function
+              | A2c_web_fetch_result (_, cache, content) ->
+                  let parts =
+                    a2c_web_fetch_result_text_parts content
+                  in
+                  let parts =
+                    if parts = [] then [ ("", []) ] else parts
+                  in
+                  let last = List.length parts - 1 in
+                  List.mapi
+                    (fun index (text, annotations) ->
+                      A2c_text
+                        ( text,
+                          (if index = last then cache else None),
+                          annotations ))
+                    parts
+              | part -> [ part ])
+            message.a2c_parts })
+    messages
+
 (* wires without a server_tool_use spelling (Chat /
    Responses) carry it expanded: one visible A2c_text
    with the whole block verbatim as its annotation,
@@ -8362,6 +8756,8 @@ let a2c_content_text parts =
                source title nested
          | A2c_web_search_result (_, _, content) ->
              a2c_web_search_result_visible_text content
+         | A2c_web_fetch_result (_, _, content) ->
+             a2c_web_fetch_result_visible_text content
          | A2c_server_tool_use (id, name, _, input) ->
              a2c_server_tool_use_visible_text id name input)
        parts)
@@ -8371,7 +8767,9 @@ let a2c_content_text parts =
    citations ride annotations separately), a
    web_search_tool_result part its source/error lines (its
    result objects ride annotations separately), a
-   server_tool_use part its plain line (the block rides
+   web_fetch_tool_result part its source line + fetched
+   text (its content object rides annotations separately),
+   a server_tool_use part its plain line (the block rides
    annotations separately), a tool_result part its inner
    content *)
 let rec a2c_content_value_text = function
@@ -8391,6 +8789,9 @@ let rec a2c_content_value_text = function
                  | _ -> "")
              | Some "web_search_tool_result" ->
                  a2c_web_search_result_plain_text
+                   (get "content" item)
+             | Some "web_fetch_tool_result" ->
+                 a2c_web_fetch_result_plain_text
                    (get "content" item)
              | Some "server_tool_use" ->
                  a2c_server_tool_use_plain_text
@@ -8765,6 +9166,8 @@ let a2c_parse_content value =
                 a2c_search_result_of_json item cache
               else if kind = Some "web_search_tool_result" then
                 a2c_web_search_result_of_json item cache
+              else if kind = Some "web_fetch_tool_result" then
+                a2c_web_fetch_result_of_json item cache
               else if kind = Some "server_tool_use" then
                 a2c_server_tool_use_of_json item cache
               else if
@@ -9125,6 +9528,7 @@ let a2c_translate_request body model =
                   | "audio_url" | "video_url" | "input_video"
                   | "video" | "refusal" | "search_result"
                   | "web_search_tool_result"
+                  | "web_fetch_tool_result"
                   | "server_tool_use" ) ->
                   let parsed =
                     a2c_parse_content (Some (Json.Array [ part ]))
@@ -9196,10 +9600,11 @@ let a2c_translate_request body model =
       in
       let messages =
         a2c_expand_server_tool_uses
-          (a2c_expand_web_search_results
-             (a2c_expand_search_results
-                (a2c_expand_document_context
-                   (a2c_repair_tool_pairs messages))))
+          (a2c_expand_web_fetch_results
+             (a2c_expand_web_search_results
+                (a2c_expand_search_results
+                   (a2c_expand_document_context
+                      (a2c_repair_tool_pairs messages)))))
       in
       let tools =
         match get "tools" record with
@@ -9292,6 +9697,7 @@ let a2c_translate_request body model =
                       Some (a2c_chat_file_block url filename)
                   | A2c_text _ | A2c_refusal _ | A2c_search_result _
                   | A2c_web_search_result _
+                  | A2c_web_fetch_result _
                   | A2c_server_tool_use _ -> None)
                 message.a2c_parts
             in
@@ -9313,6 +9719,7 @@ let a2c_translate_request body model =
                   | A2c_text (_, _, annotations) ->
                       annotations <> []
                   | A2c_search_result _ | A2c_web_search_result _
+                  | A2c_web_fetch_result _
                   | A2c_server_tool_use _ -> true)
                 message.a2c_parts
             in
@@ -9355,6 +9762,13 @@ let a2c_translate_request body model =
                                 content)
                              cache
                              (a2c_web_search_result_annotations
+                                content)
+                       | A2c_web_fetch_result (_, cache, content) ->
+                           a2c_chat_text_block
+                             (a2c_web_fetch_result_plain_text
+                                content)
+                             cache
+                             (a2c_web_fetch_result_annotations
                                 content)
                        | A2c_server_tool_use
                            (id, name, cache, input) ->
@@ -10325,7 +10739,8 @@ let xp_parse_anthropic record model =
               | "input_audio" | "audio" | "audio_url"
               | "video_url" | "input_video" | "video"
               | "refusal" | "search_result"
-              | "web_search_tool_result" | "server_tool_use" )
+              | "web_search_tool_result"
+              | "web_fetch_tool_result" | "server_tool_use" )
               ->
               let parsed =
                 a2c_parse_content (Some (Json.Array [ part ]))
@@ -10522,7 +10937,7 @@ let xp_parse_responses record model =
                    a2c_tool_calls = [] }
                  :: !messages
            | Some "reasoning" -> ()
-           | Some "server_tool_use" ->
+           | Some ("server_tool_use" | "web_fetch_tool_result") ->
                push "assistant"
                  (xp_parts_of_content
                     (Some (Json.Array [ item ])))
@@ -10582,9 +10997,11 @@ let xp_emit_chat req =
     { req with
       xp_messages =
         a2c_expand_server_tool_uses
-          (a2c_expand_web_search_results
-             (a2c_expand_search_results
-                (a2c_expand_document_context req.xp_messages))) }
+          (a2c_expand_web_fetch_results
+             (a2c_expand_web_search_results
+                (a2c_expand_search_results
+                   (a2c_expand_document_context
+                      req.xp_messages)))) }
   in
   let messages = ref [] in
   (match req.xp_instructions with
@@ -10628,8 +11045,8 @@ let xp_emit_chat req =
               | A2c_document (url, filename, _, _, _) ->
                   Some (a2c_chat_file_block url filename)
               | A2c_text _ | A2c_refusal _ | A2c_search_result _
-              | A2c_web_search_result _ | A2c_server_tool_use _
-                -> None)
+              | A2c_web_search_result _ | A2c_web_fetch_result _
+              | A2c_server_tool_use _ -> None)
             message.a2c_parts
         in
         if media <> [] then
@@ -10648,7 +11065,8 @@ let xp_emit_chat req =
               | A2c_text (_, _, annotations) ->
                   annotations <> []
               | A2c_search_result _ | A2c_web_search_result _
-              | A2c_server_tool_use _ -> true)
+              | A2c_web_fetch_result _ | A2c_server_tool_use _
+                -> true)
             message.a2c_parts
         in
         let content =
@@ -10686,6 +11104,12 @@ let xp_emit_chat req =
                          (a2c_web_search_result_plain_text content)
                          None
                          (a2c_web_search_result_annotations
+                            content)
+                   | A2c_web_fetch_result (_, _, content) ->
+                       a2c_chat_text_block
+                         (a2c_web_fetch_result_plain_text content)
+                         None
+                         (a2c_web_fetch_result_annotations
                             content)
                    | A2c_server_tool_use (id, name, _, input) ->
                        a2c_chat_text_block
@@ -10806,9 +11230,11 @@ let xp_emit_responses req =
     { req with
       xp_messages =
         a2c_expand_server_tool_uses
-          (a2c_expand_web_search_results
-             (a2c_expand_search_results
-                (a2c_expand_document_context req.xp_messages))) }
+          (a2c_expand_web_fetch_results
+             (a2c_expand_web_search_results
+                (a2c_expand_search_results
+                   (a2c_expand_document_context
+                      req.xp_messages)))) }
   in
   let input = ref [] in
   List.iter
@@ -10835,8 +11261,8 @@ let xp_emit_responses req =
               | A2c_document (url, filename, _, _, _) ->
                   Some (xp_responses_file_block url filename)
               | A2c_text _ | A2c_refusal _ | A2c_search_result _
-              | A2c_web_search_result _ | A2c_server_tool_use _
-                -> None)
+              | A2c_web_search_result _ | A2c_web_fetch_result _
+              | A2c_server_tool_use _ -> None)
             message.a2c_parts
         in
         let annotated =
@@ -10848,6 +11274,8 @@ let xp_emit_responses req =
                   a2c_search_result_citations nested <> []
               | A2c_web_search_result (_, _, content) ->
                   a2c_web_search_result_annotations content <> []
+              | A2c_web_fetch_result (_, _, content) ->
+                  a2c_web_fetch_result_annotations content <> []
               | A2c_server_tool_use _ -> true
               | _ -> false)
             message.a2c_parts
@@ -10876,6 +11304,9 @@ let xp_emit_responses req =
                          "input_text" source title nested
                    | A2c_web_search_result (_, _, content) ->
                        a2c_web_search_result_responses_blocks
+                         "input_text" content
+                   | A2c_web_fetch_result (_, _, content) ->
+                       a2c_web_fetch_result_responses_blocks
                          "input_text" content
                    | A2c_server_tool_use (id, name, _, input) ->
                        a2c_server_tool_use_responses_blocks
@@ -11001,6 +11432,27 @@ let xp_emit_responses req =
                                @
                                match
                                  a2c_web_search_result_annotations
+                                   content
+                               with
+                               | [] ->
+                                   if text_type = "output_text"
+                                   then
+                                     [ ( "annotations",
+                                         Json.Array [] ) ]
+                                   else []
+                               | annotations ->
+                                   [ ( "annotations",
+                                       Json.Array annotations ) ])
+                         | A2c_web_fetch_result (_, _, content) ->
+                             Json.Object
+                               ([ ("type", Json.String text_type);
+                                  ( "text",
+                                    Json.String
+                                      (a2c_web_fetch_result_plain_text
+                                         content) ) ]
+                               @
+                               match
+                                 a2c_web_fetch_result_annotations
                                    content
                                with
                                | [] ->
@@ -11194,7 +11646,8 @@ let xp_emit_anthropic req =
                 | A2c_text (_, _, annotations) ->
                     annotations <> []
                 | A2c_search_result _ | A2c_web_search_result _
-                | A2c_server_tool_use _ -> true
+                | A2c_web_fetch_result _ | A2c_server_tool_use _
+                  -> true
                 | _ -> false)
               message.a2c_parts
           in
@@ -11235,6 +11688,10 @@ let xp_emit_anthropic req =
                        (tool_use_id, cache, content) ->
                        a2c_anthropic_web_search_result_block
                          tool_use_id cache content
+                   | A2c_web_fetch_result
+                       (tool_use_id, cache, content) ->
+                       a2c_anthropic_web_fetch_result_block
+                         tool_use_id cache content
                    | A2c_server_tool_use (id, name, cache, input) ->
                        a2c_anthropic_server_tool_use_block id name
                          cache input)
@@ -11253,6 +11710,7 @@ let xp_emit_anthropic req =
                   | A2c_audio _ | A2c_video _ | A2c_text _
                   | A2c_refusal _ | A2c_search_result _
                   | A2c_web_search_result _
+                  | A2c_web_fetch_result _
                   | A2c_server_tool_use _ -> None)
                 message.a2c_parts
             in
@@ -11313,6 +11771,10 @@ let xp_emit_anthropic req =
               | A2c_web_search_result (tool_use_id, cache, content)
                 ->
                   a2c_anthropic_web_search_result_block tool_use_id
+                    cache content
+              | A2c_web_fetch_result (tool_use_id, cache, content)
+                ->
+                  a2c_anthropic_web_fetch_result_block tool_use_id
                     cache content
               | A2c_server_tool_use (id, name, cache, input) ->
                   a2c_anthropic_server_tool_use_block id name cache
@@ -11525,8 +11987,8 @@ let xp_emit_gemini req =
               | A2c_document (url, _, _, _, _) ->
                   Some (xp_gemini_document_part url)
               | A2c_text _ | A2c_refusal _ | A2c_search_result _
-              | A2c_web_search_result _ | A2c_server_tool_use _
-                -> None)
+              | A2c_web_search_result _ | A2c_web_fetch_result _
+              | A2c_server_tool_use _ -> None)
             message.a2c_parts
         in
         (* tool-result citations stay visible inside the
@@ -11596,6 +12058,14 @@ let xp_emit_gemini req =
               | A2c_web_search_result (_, _, content) ->
                   let text =
                     a2c_web_search_result_visible_text content
+                  in
+                  if text = "" then None
+                  else
+                    Some
+                      (Json.Object [ ("text", Json.String text) ])
+              | A2c_web_fetch_result (_, _, content) ->
+                  let text =
+                    a2c_web_fetch_result_visible_text content
                   in
                   if text = "" then None
                   else
@@ -11835,6 +12305,7 @@ let xp_result_of_responses record fallback tool_names =
                           List.mem (get_string "type" part)
                             [ Some "search_result";
                               Some "web_search_tool_result";
+                              Some "web_fetch_tool_result";
                               Some "server_tool_use" ]
                         then
                           Buffer.add_string text
@@ -11848,7 +12319,8 @@ let xp_result_of_responses record fallback tool_names =
                 | _ -> ())
            | Some
                ( "search_result" | "web_search_tool_result"
-               | "server_tool_use" ) ->
+               | "web_fetch_tool_result" | "server_tool_use" )
+               ->
                annotations :=
                  !annotations
                  @ a2c_annotations_of_item item;
@@ -11948,7 +12420,8 @@ let xp_result_of_anthropic record fallback tool_names =
                 | None -> ())
            | Some
                ( "search_result" | "web_search_tool_result"
-               | "server_tool_use" ) ->
+               | "web_fetch_tool_result" | "server_tool_use" )
+               ->
                Buffer.add_string text
                  (a2c_content_value_text
                     (Some (Json.Array [ block ])))
@@ -12366,7 +12839,8 @@ let xp_events_of_chunk target record tool_names next_tool
             match get_string "type" item with
             | Some
                 ( "search_result" | "web_search_tool_result"
-                | "server_tool_use" ) ->
+                | "web_fetch_tool_result" | "server_tool_use" )
+                ->
                 (match
                    a2c_content_value_text
                      (Some (Json.Array [ item ]))
@@ -12386,6 +12860,7 @@ let xp_events_of_chunk target record tool_names next_tool
                           List.mem (get_string "type" part)
                             [ Some "search_result";
                               Some "web_search_tool_result";
+                              Some "web_fetch_tool_result";
                               Some "server_tool_use" ])
                         parts
                   | _ -> []
@@ -12459,7 +12934,9 @@ let xp_events_of_chunk target record tool_names next_tool
                 match a2c_annotations_of block with
                 | [] -> []
                 | annotations -> [ Xp_annotations annotations ])
-            | Some ("search_result" | "web_search_tool_result") ->
+            | Some
+                ( "search_result" | "web_search_tool_result"
+                | "web_fetch_tool_result" ) ->
                 (match
                    a2c_content_value_text
                      (Some (Json.Array [ block ]))
