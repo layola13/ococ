@@ -238113,5 +238113,789 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r604 native=google={\"thoughtSignature\":\"rs604\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs604\"} | Tool_call c604 f {} native=google={\"thoughtSignature\":\"cs604\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D605 Ai_core thirty-second deep boundary
+     remainder (self-select): rotation D602 Ai_core
+     thirty-first/D603 Provider_openai thirtieth/
+     D604 Provider_gemini thirty-first, next Ai_core
+     thirty-second; explore measured Ai_core 3060
+     lines with thirty-one prior faces still has a
+     full remainder (167/256 values differ from D602
+     after rotation numeric normalization, generic-
+     numeric 149/256), so no fallback. Pins flipped
+     spellings/shapes vs D602 with 605/1210 values
+     (gen605 flips 190/190 gen572 pairs reverse;
+     pair142 forward per D602 state, see gen605.py):
+     token/visible arithmetic edges, tool-result/
+     is-value shapes, sanitize surrogate/overlong,
+     Allow combos, repair, parse-partial and allow
+     cross gates, merge, cost-matches ops, override/
+     factor, estimate, facts/trim/encode/valid-url/
+     query/endpoint, normalize, fold, secret/auth
+     headers, media kind/detect/data-url/base64/make/
+     inline/source/asset, gateway/cache resolve/
+     select/manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped. Explore-first
+     against the verbatim lib copy (probe/explore.out,
+     256 values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A605 = Ai_core in
+   let module M605 = Ai_core.Media in
+   let module C605 = Ai_core.Cache_policy in
+   let js605 = Json.to_string in
+   let parse605 s605 =
+     match Json.parse s605 with Ok j605 -> j605 | Error _ -> failwith s605
+   in
+   let b605 = string_of_bool in
+   let mjs605 =
+     let rec go605 = function
+       | Message.Null -> "null"
+       | Message.Bool x605 -> string_of_bool x605
+       | Message.Int i605 -> string_of_int i605
+       | Message.Float f605 -> string_of_float f605
+       | Message.String s605 -> "\"" ^ s605 ^ "\""
+       | Message.Array xs605 ->
+           "[" ^ String.concat "," (List.map go605 xs605) ^ "]"
+       | Message.Object fs605 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k605, v605) -> "\"" ^ k605 ^ "\":" ^ go605 v605) fs605)
+           ^ "}"
+     in
+     go605
+   in
+   let fo605 = function None -> "None" | Some f605 -> string_of_float f605 in
+   let hex605 s605 =
+     String.concat ""
+       (List.init (String.length s605)
+          (fun i605 -> Printf.sprintf "%02x" (Char.code s605.[i605])))
+   in
+   let collected605 = ref [] in
+   let p605 _label605 v605 = collected605 := v605 :: !collected605 in
+  (
+  (* token *)
+  p605 "sub zero neg" (fo605 (A605.subtract_tokens (Some (-605.)) (Some 605.)));
+  p605 "sub inf neginf" (fo605 (A605.subtract_tokens (Some infinity) (Some infinity)));
+  p605 "sub nan" (fo605 (A605.subtract_tokens (Some 605.) (Some nan)));
+  p605 "sub tiny" (fo605 (A605.subtract_tokens (Some 605.5) (Some 1210.)));
+  p605 "sum frac pair" (fo605 (A605.sum_tokens [Some 0.605; Some 0.431; Some (-1.)]));
+  p605 "sum big" (fo605 (A605.sum_tokens [Some 1e308; Some (-1e308)]));
+  p605 "sum two none" (fo605 (A605.sum_tokens [None; Some 605.; None]));
+  p605 "sum cancel" (fo605 (A605.sum_tokens [Some (-605.); Some 605.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p605 "visible neg o" (string_of_float (A605.visible_output_tokens (usage (Some 1815.) (Some 605.))));
+  p605 "visible r half" (string_of_float (A605.visible_output_tokens (usage (Some 0.) (Some (-605.)))));
+  p605 "visible neg pos r" (string_of_float (A605.visible_output_tokens (usage None (Some 605.))));
+  p605 "visible none r" (string_of_float (A605.visible_output_tokens (usage (Some (-1210.)) (Some (-605.)))));
+  (* tool result *)
+  p605 "trv text type" (js605 (A605.tool_result_value ~result_type:"json" (Json.Array [])));
+  p605 "trv default type" (js605 (A605.tool_result_value (Json.Object [("a605", Json.Bool true)])));
+  p605 "trv empty type" (js605 (A605.tool_result_value ~result_type:"content" (Json.String "x605")));
+  p605 "trv caps error" (js605 (A605.tool_result_value ~result_type:"Error" (Json.Number "605")));
+  List.iter (fun s -> p605 ("is_trv2 "^s) (b605 (A605.is_tool_result_value (parse605 s))))
+    [{|{"type":"error","value":605}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"605"}|}; {|{"type":"content","value":[{"type":"file","id":"f605"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":605}]}|};
+     {|{"type":605,"value":"x"}|};
+     {|[]|}; {|"x605"|}; {|{"value":605}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p605 ("san2 "^l) (hex605 (A605.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y605\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p605 "sanjson str top" (js605 (A605.sanitize_json (Json.String "\xed\xa0\x80b605")));
+  p605 "sanjson key surrogate" (js605 (A605.sanitize_json (Json.Object [("\xed\xb0\x80k605",Json.Number "1210")])));
+  p605 "sanjson nested arr" (js605 (A605.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b605",Json.Array [Json.Object [("c605",Json.String "605\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p605 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A605.Allow.all land lnot A605.Allow.atom) (A605.Allow.atom land A605.Allow.collection) (A605.Allow.special lor A605.Allow.bool) 605 (A605.Allow.neg_infinity lor A605.Allow.infinity) (A605.Allow.obj land A605.Allow.arr) (A605.Allow.str land A605.Allow.bool) (A605.Allow.num lor A605.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p605 ("repair2 "^String.escaped s) (String.escaped (A605.repair_json s)))
+    [{|{"j":[605,],}|}; "{'k':1210}"; {|"\ud800\udc00"|}; {|"\u605x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js605 (match allow with None -> A605.parse_partial s | Some a -> A605.parse_partial ~allow:a s)
+    with A605.Partial_json m -> "Partial:"^m | A605.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p605 ("pp2 "^String.escaped s) (pp s))
+    ["0b605"; "[605,1210}"; {|{"a":605]|}; "\"x605\"y"; "[605;1210]"; "nul605"; "tru605"; "fals605";
+     "[605.]"; "-.605"; "605e-"; "605."; "\"s605"; "[605,1210,]"; {|{a:605}|};
+     "[605e-999]"; "\n [ 605 ] \n"];
+  p605 "pp allow num str2" (pp ~allow:A605.Allow.num "\"s605\"");
+  p605 "pp allow str num2" (pp ~allow:A605.Allow.str "605");
+  p605 "pp allow arr obj2" (pp ~allow:A605.Allow.arr "true");
+  p605 "pp allow obj arr2" (pp ~allow:A605.Allow.obj "[605]");
+  p605 "pp allow inf neg2" (pp ~allow:A605.Allow.infinity "Infinity");
+  p605 "pp allow neginf pos2" (pp ~allow:A605.Allow.neg_infinity "-Infinity");
+  p605 "pp allow zero arr2" (pp ~allow:0 "605");
+  p605 "pp allow atom arr2" (pp ~allow:A605.Allow.atom "[605]");
+  (* merge *)
+  p605 "merge patch scalar over obj" (js605 (A605.merge_json (parse605 {|{"a":{"b":605,"c":1210}}|}) (parse605 {|{"a":1210}|})));
+  p605 "merge arr over arr" (js605 (A605.merge_json (parse605 {|{"a":[605,1210]}|}) (parse605 {|{"a":[1210]}|})));
+  p605 "merge empty obj patch" (js605 (A605.merge_json (parse605 {|{"a":605,"b":1210}|}) (parse605 {|{"c":1815}|})));
+  p605 "merge null base" (js605 (A605.merge_json (Json.Array [Json.Number "605"]) (parse605 {|{"a":605}|})));
+  p605 "merge deep keep sibling" (js605 (A605.merge_json (parse605 {|{"a":{"b":{"d":605},"c":1210}}|}) (parse605 {|{"a":{"b":{"d":1210}}}|})));
+  p605 "merge when in patch only" (js605 (A605.merge_json (parse605 {|{"a":605}|}) (parse605 {|{"when":{"x":605},"a":1210}|})));
+  p605 "merge num base obj patch" (js605 (A605.merge_json (Json.Number "605") (parse605 {|{"a":605}|})));
+  (* cost_matches *)
+  let cm w facts = match A605.cost_matches (parse605 w) facts with None -> "None" | Some v -> b605 v in
+  p605 "cm any empty2" (cm {|{"all":[]}|} []);
+  p605 "cm all both true" (cm {|{"all":[{"x":{"equals":605}},{"y":{"equals":1210}}]}|} [("x",A605.Fact_number 605.);("y",A605.Fact_number 1210.)]);
+  p605 "cm any missing fact" (cm {|{"any":[{"x":{"equals":605}},{"y":{"equals":1210}}]}|} [("x",A605.Fact_number 605.)]);
+  p605 "cm not missing" (cm {|{"not":{"x":{"equals":605}}}|} []);
+  p605 "cm not scalar" (cm {|{"not":605}|} []);
+  p605 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A605.Fact_number 605.)]);
+  p605 "cm equals num vs str" (cm {|{"x":{"equals":"s605"}}|} [("x",A605.Fact_number 605.)]);
+  p605 "cm in nums" (cm {|{"x":{"in":["a605","b605"]}}|} [("x",A605.Fact_string "c605")]);
+  p605 "cm lt str bound" (cm {|{"x":{"lt":"1210"}}|} [("x",A605.Fact_number 605.)]);
+  p605 "cm gte eq bound" (cm {|{"x":{"gte":1210}}|} [("x",A605.Fact_number 1210.)]);
+  p605 "cm lte over" (cm {|{"x":{"lte":605}}|} [("x",A605.Fact_number 1210.)]);
+  p605 "cm unknown key cond" (cm {|{"x":{"between":605}}|} [("x",A605.Fact_number 1210.)]);
+  (* override/factor *)
+  p605 "override overrides null" (js605 (A605.cost_override (parse605 {|{"price":605,"overrides":"x605"}|}) []));
+  p605 "override string item" (js605 (A605.cost_override (parse605 {|{"price":605,"overrides":[605]}|}) []));
+  p605 "override no when match" (js605 (A605.cost_override (parse605 {|{"price":605,"overrides":[{"price":1210},{"when":{},"price":1815}]}|}) []));
+  p605 "override when missing fact" (js605 (A605.cost_override (parse605 {|{"price":605,"overrides":[{"when":{"x":{"equals":605}},"price":1210},{"price":1815}]}|}) [("x",A605.Fact_number 605.)]));
+  let cf f path = string_of_float (A605.cost_factor_at (parse605 f) path) in
+  p605 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p605 "cf deep num" (cf {|{"a":{"b":1210}}|} ["a";"b";"c"]);
+  p605 "cf scalar mid path" (cf {|{"a":[605]}|} ["a";"b"]);
+  p605 "cf numeric string" (cf {|{"a":"605.5x"}|} ["a"]);
+  p605 "cf empty path obj" (cf {|{"a":605}|} []);
+  p605 "cf arr leaf" (cf {|{"a":[605,1210]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A605.estimate_cost (parse605 cost) u facts) in
+  let u = A605.empty_cost_usage in
+  p605 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1210.; cache_read_input_tokens=Some 605.} []);
+  p605 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-605.)} []);
+  p605 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1210.; reasoning_tokens=Some 605.} []);
+  p605 "est websearch zero" (est {|{"webSearch":{"price":605}}|} {u with web_searches=Some 0.} []);
+  p605 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":605}]}|}
+    {u with input_tokens=Some 605.} [("x",A605.Fact_number 2.)]);
+  p605 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":605}}}|} {u with media=[("audio","input",[("minutes",1210.)])]} []);
+  p605 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1210000.; input_tokens=Some 1210.} []);
+  p605 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A605.Fact_string s->s|A605.Fact_number n->string_of_float n|A605.Fact_bool x->b605 x))
+    (A605.cost_facts ~usage:usg ~body:(parse605 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p605 "facts tier string" (facts {|{"service_tier":"priority605","speed":"slow605"}|} Turn.empty_usage None);
+  p605 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "605h"));
+  p605 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1210.; cacheReadInputTokens=Some 605.} None);
+  p605 "trim no slash" (String.escaped (A605.trim_base_url "http://h605/api"));
+  p605 "trim empty" (String.escaped (A605.trim_base_url ""));
+  p605 "encode reserved" (A605.encode_uri_component "a/b?c#d");
+  p605 "encode tilde bang" (A605.encode_uri_component "~605._-");
+  p605 "encode space pct" (A605.encode_uri_component "x y%z605");
+  List.iter (fun s -> p605 ("valid2 "^s) (b605 (A605.valid_url s)))
+    ["https://h605:443/x"; "ws://h/x605"; "http://h/%zz"; "http://-h605";
+     "https://h/p?605"; "http://[::1]:605"; "http://h:605x"; "http://h..605"];
+  p605 "query append second" (A605.apply_query "http://h/p?x=605#frag" [("z",[""])]);
+  p605 "query empty val" (A605.apply_query "http://h/p" [("b",["v605"])]);
+  p605 "query dup keys list" (A605.apply_query "http://h/p?a=0&a=1" [("a",["605"]);("b",["1210"])]);
+  p605 "query multi vals2" (A605.apply_query "http://h/p" [("a",["605";"1210"]);("b",[])]);
+  p605 "render slash path" (match A605.endpoint_render ~base_url:"http://h/api" ~path:"/v605" () with Ok s->s|Error e->e);
+  p605 "render query list" (match A605.endpoint_render ~base_url:"http://h" ~path:"/v605/" ~query:[("a",["605";"1210"])] () with Ok s->s|Error e->e);
+  p605 "render no base path" (match A605.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A605.history_message = { role; content } in
+  let call id name ns pe = A605.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A605.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A605.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A605.History_text t -> "text:"^t | A605.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A605.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js605 r.result | A605.History_file j -> "file:"^js605 j) m.content)^"]") msgs) in
+  let txt v = parse605 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p605 "norm call result same msg" (show (A605.normalize_tool_history [msg "user" [A605.History_text "first605"]; msg "assistant" [call "c605" "f605" None false];
+    msg "tool" [res "c605" "f605" None false (txt "ok605")]]));
+  p605 "norm pe call only" (show (A605.normalize_tool_history [msg "assistant" [call "605" "h605" None true]; msg "tool" [res "605" "h605" None true (txt "ok605")]]));
+  p605 "norm dup result" (show (A605.normalize_tool_history [msg "assistant" [call "605" "f" None false; call "1210" "g" None false];
+    msg "tool" [res "605" "f" None false (txt "a605"); res "1210" "g" None false (txt "dup605")]]));
+  p605 "norm system only" (show (A605.normalize_tool_history [msg "developer" [A605.History_text "dev605"]]));
+  p605 "norm file part" (show (A605.normalize_tool_history [msg "user" [A605.History_file (parse605 {|{"uri":"u605.pdf","mime":"application/pdf"}|})]]));
+  p605 "norm ns mismatch" (show (A605.normalize_tool_history [msg "assistant" [call "605" "f" (Some "a605") false];
+    msg "tool" [res "605" "f" (Some "b605") false (txt "x605")]]));
+  p605 "norm assistant mid" (show (A605.normalize_tool_history [msg "user" [A605.History_text "mid605"]; msg "tool" [res "605" "f" None false (txt "x605")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A605.Fold_text t -> "T:"^t.text | A605.Fold_reasoning r -> "R:"^r.text
+    | A605.Fold_tool_call c -> "C:"^c.id^":"^c.name | A605.Fold_tool_result r -> "Res:"^r.id
+    | A605.Fold_compaction c -> "Comp:"^c.provider) (A605.fold_content st)) in
+  let fold evs = let st = A605.fold_empty () in List.iter (fun e -> ignore (A605.fold_reduce st e)) evs; st in
+  p605 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="605";text="a605";native=None};
+    Turn.Reasoning_delta{id="605";text="r605";native=None}; Turn.Text_delta{id="605";text="b605";native=None}]));
+  p605 "fold complete stop" (match A605.fold_complete (fold [Turn.Text_delta{id="1";text="yo605";native=None};
+    Turn.Text_delta{id="2";text="more605";native=None}]) with Some _ -> "some" | None -> "none");
+  p605 "fold partial reasoning" (match A605.partial_of_fold (fold [Turn.Text_delta{id="605";text="part605";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p605 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t605a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t605a";name="g605";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A605.fold_tool_call) -> c.id) (A605.fold_tool_calls st)));
+  p605 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost605";native=None}]));
+  p605 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin605";native=None}; Turn.Text_delta{id="1";text="b605";native=None}]));
+  p605 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r605";native=None}]));
+  (* secret/auth *)
+  let module Au605 = A605.Auth in
+  p605 "secret placeholder2" (b605 (A605.Secret.is_placeholder (A605.Secret.make "changeme605")) ^ b605 (A605.Secret.is_placeholder (A605.Secret.make "605"))
+    ^ A605.Secret.to_string (A605.Secret.make "sk-real") ^ js605 (A605.Secret.to_json (A605.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au605.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p605 "auth get header exact" (match Au605.get_header [("X-A","605");("x-a","1210")] "X-A" with Some v -> v | None -> "none");
+  p605 "auth set replace dup" (hdrs (Au605.set_header [("X-A","605");("x-a","1210")] "X-C" "1815"));
+  p605 "auth remove exact" (hdrs (Au605.remove_header [("X-A","605");("X-B","1210")] "X-A"));
+  p605 "auth bearer value" (apply (Au605.bearer " ") []);
+  p605 "auth header empty name" (apply (Au605.header "" "v605") []);
+  p605 "auth api_key env first" (apply (Au605.from_authentication ~env:(fun n -> if n="K1" then Some "v605" else None) (Au605.api_key ["K1";"K2"]) None) []);
+  p605 "auth api_key env none" (apply (Au605.from_authentication ~env:(fun _ -> Some "env605") (Au605.api_key ["K605"]) (Some None)) []);
+  p605 "auth api_key explicit none" (apply (Au605.from_authentication ~env:(fun _ -> Some "env605") (Au605.api_key ["K"]) (Some (Some ""))) []);
+  p605 "auth custom error" (apply (Au605.custom (fun _ -> Error (Au605.missing ""))) [("a605","b605")]);
+  p605 "auth and_then both ok" (apply (Au605.and_then (Au605.header "a" "605") (Au605.header "b" "1210")) []);
+  p605 "auth or_else second" (apply (Au605.or_else (Au605.header "b" "605") (Au605.header "c" "1210")) []);
+  p605 "auth to_ai_error named" (let (t,m) = Au605.to_ai_error (Au605.missing "") in t^":"^m);
+  p605 "auth config env set" (apply (Au605.credential_bearer (Au605.config ~env:(fun _ -> None) "K605")) []);
+  (* media *)
+  p605 "kind forms4" (String.concat "," (List.map M605.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p605 ("detect2 "^l) (match M605.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf605","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p605 ("ext2 "^s) (match M605.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p605 "filetype upper ext" (match M605.file_media_type "junk605" "photo605.JPG" with Some t -> t | None -> "none");
+  p605 "filetype dotfile" (match M605.file_media_type "junk605" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M605.media_type ^ "|" ^ (match a.M605.source with M605.Bytes r -> "bytes:"^hex605 r.data | M605.Base64 r -> "b64:"^r.data | M605.Url r -> "url:"^r.url | M605.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M605.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p605 ("dataurl4 "^s) (tryasset (fun () -> M605.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/605"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi605"];
+  p605 "parse data url b64" (match M605.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p605 ("isb64d "^String.escaped s) (b605 (M605.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p605 ("decodeheadd "^String.escaped s) (hex605 (M605.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p605 "b64 encode3" (String.concat "," (List.map M605.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "605"]));
+  p605 "make string url" (tryasset (fun () -> M605.make (M605.String_input "https://h/x605.png")));
+  p605 "make bytes png" (tryasset (fun () -> M605.make (M605.Bytes_input "\x89PNG605")));
+  p605 "image data url" (tryasset (fun () -> M605.image (M605.String_input "https://h/x605.gif")));
+  p605 "inline bytes2" (match M605.inline (M605.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p605 "inline url" (match M605.inline (M605.url ~media_type:"image/png" "https://h/i605.png") with Some _ -> "some" | None -> "none");
+  p605 "is_image forms2" (String.concat "," (List.map (fun mt -> b605 (M605.is_image_asset (M605.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p605 "source b64 json" (js605 (M605.source_to_json (M605.Bytes {data="";media_type="image/png"})));
+  p605 "source ref json" (js605 (M605.source_to_json (M605.Url {url="https://h/y605.png";media_type=None;expires_at=None})));
+  p605 "source of json ref" (match M605.source_of_json (parse605 {|{"type":"ref","provider":"google","id":"f605"}|}) with Some s -> js605 (M605.source_to_json s) | None -> "none");
+  p605 "asset json plain" (js605 (M605.asset_to_json (M605.url ~media_type:"image/png" "https://h/a605.png")));
+  p605 "local https ok" (match M605.local_file_rejection (M605.url "https://h/x605.png") with Some m -> m | None -> "none");
+  p605 "expires set" (fo605 (M605.expires_at (M605.url "https://h/x")));
+  p605 "from tool file https" (asset (M605.from_tool_file ~uri:"https://h/t605.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C605.No_explicit -> "none" | C605.Explicit_all -> "all" | C605.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p605 ("gateway4 "^s) (expl (C605.gateway_cache s)))
+    ["anthropic/claude-605"; "openai/gpt-605"; "google/gemini-605"; "mistral/x605"; "groq/x605"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C605.r_tools r.C605.r_system
+    (match r.C605.r_messages with None -> "none" | Some C605.Latest_user_message -> "user" | Some C605.Latest_assistant -> "asst" | Some (C605.Tail n) -> "tail"^string_of_int n) in
+  p605 "resolve object tail" (resolved (C605.resolve (Some (C605.Object {tools=Some true;system=Some true;messages=Some (Some (C605.Tail 3));ttl=Some "5m"}))));
+  p605 "resolve object none-msg" (resolved (C605.resolve (Some (C605.Object {tools=Some true;system=Some true;messages=Some (Some C605.Latest_user_message);ttl=Some "1h"}))));
+  p605 "resolve absent" (resolved (C605.resolve (Some (C605.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p605 "select no-explicit auto" (resolved (C605.select_policy C605.Explicit_all None));
+  p605 "select targets auto2" (resolved (C605.select_policy (C605.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C605.part = { kind; cache } in
+  let hint ttl : C605.hint = { ttl } in
+  let req tools system messages cache explicit : C605.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p605:C605.part) = p605.kind^(match p605.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C605.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C605.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C605.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C605.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C605.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C605.messages)^"]" in
+  let msgc role kinds : C605.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p605 "cache auto tools sys" (showreq (C605.apply (req [C605.Namespace{name="ns605";tools=[C605.Tool{name="a605";cache=None}]};C605.Tool{name="b605";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C605.Auto) C605.Explicit_all)));
+  p605 "cache manual tool hint2" (showreq (C605.with_manual (req [C605.Tool{name="t605";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C605.Explicit_all)
+    {C605.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p605 "cache manual mixed oob" (showreq (C605.with_manual (req [] [] [] None C605.Explicit_all)
+    {C605.tool_hints=[(605,hint None)];system_hints=[(-1,hint None)];message_hints=[((605,0),hint None)]}));
+  p605 "breakpoints cap0" (let bp = C605.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C605.max_breakpoints);
+  p605 "cache control hint5m" (let bp = C605.new_breakpoints () in
+    match C605.cache_control bp (Some (hint None)) with Some j -> mjs605 j | None -> "none");
+  p605 "cache control drain" (let bp = C605.new_breakpoints ~cap:1 () in
+    let first = C605.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C605.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p605 "places none policy" (b605 (C605.places_markers (req [] [] [] (Some C605.Auto) C605.Explicit_all)));
+  p605 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs605 v) (C605.openai_ttl_fields C605.Explicit_all (Some (C605.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p605 "manual of applied2" (let r = C605.apply (req [C605.Tool{name="t605";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C605.Auto) C605.Explicit_all) in
+    let m = C605.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p605 "partial to json2" (js605 (A605.partial_to_json {A605.text="hi605"}));
+  p605 "partial of json text" (match A605.partial_of_json (parse605 {|{"text":"","extra":605}|}) with Some x -> x.text | None -> "none");
+  p605 "partial of json scalar" (match A605.partial_of_json (parse605 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p605 "with partial set" (let e = {A605.reason_tag="Y605";message="m605";partial=None} in
+    match (A605.with_partial e (Some {A605.text="new605"})).partial with Some x -> x.text | None -> "none");
+  p605 "with partial keep" (let e = {A605.reason_tag="Y605";message="m605";partial=Some {A605.text="old605"}} in
+    match (A605.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E605 = A605.Extraction in
+  p605 "ext consts2" (E605.provider ^ "|" ^ E605.route_name ^ "|" ^ string_of_int (List.length E605.answer_types));
+  p605 "ext endpoint plain" (E605.endpoint_path "a/b/c605" ^ "|" ^ E605.endpoint_path "/");
+  p605 "ext body plain" (js605 (E605.body ~model_id:"m605" ~input:"input605" ~fields:[("h605", parse605 {|{"type":"text"}|});("i605", parse605 {|{"type":"list"}|})] ()));
+  p605 "ext validate bogus" (match E605.validate_fields [("f605", parse605 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p605 "ext is answer3" (String.concat "," (List.map (fun t -> b605 (E605.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E605.decode_answer t (parse605 s) with Ok j -> js605 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p605 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x605"}|}); ("number",{|{"value":605.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[605]}|});
+     ("estimate",{|{"value":605}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E605.decode_response ~fields (parse605 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js605 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo605 u.inputTokens^"/"^fo605 u.outputTokens^"/"^fo605 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p605 "ext resp two fields" (resp [("f",parse605 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b605"}},"usage":{"inputTokens":605,"outputTokens":1210,"totalTokens":1815}}}|});
+  p605 "ext resp extra answer" (resp [("f",parse605 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x605"}}}}|});
+  p605 "ext resp empty env" (resp [("f",parse605 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp605 = A605.Compaction in
+  p605 "comp part full" (match Cp605.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q605");("id",Message.String "i605");("encrypted",Message.String "enc605")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p605 "comp part summary only2" (match Cp605.part_of_json (Message.Object [("provider",Message.String "p605")]) with
+    Some c -> c.provider | None -> "none");
+  p605 "comp part null" (match Cp605.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p605 "comp resp with usage" (match Cp605.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 1210)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b605 (u <> None) | None -> "none");
+  p605 "comp resp scalar" (match Cp605.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p605 "comp can forms2" (String.concat "," (List.map (fun m -> b605 (Cp605.can_compact ?mechanism:m Cp605.no_compact_api))
+    [Some "trigger"; Some "auto605"; None]));
+  p605 "comp unsupported trigger2" (match Cp605.unsupported_compaction ~provider:"p605" ~route:"r605" ~mechanism:"trigger605" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p605 "comp unsupported endpoint2" (match Cp605.unsupported_compaction ~provider:"p605" ~route:"r605" ~mechanism:"auto605" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re605 = A605.Request_encoding in
+  p605 "enc of valid2" (String.concat "," (List.map (fun s -> match Re605.of_string s with Some e -> Re605.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none605"]));
+  p605 "enc threshold2" (string_of_int (Re605.fast_gzip_threshold mod 605));
+  p605 "enc headers gzip" (let (hs, body) = Re605.headers ~encoding:Re605.Gzip "hi605" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p605 "enc compress small" (match Re605.compress "x605" (Some Re605.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p605 "enc compress none enc" (match Re605.compress "" (Some Re605.None_encoding) with Some _ -> "some" | None -> "none");
+  p605 "enc decompress plain" (match Re605.decompress Re605.Zstd "not-zstd605" with Some s -> s | None -> "none");
+  (* route *)
+  let module R605 = A605.Route_adapter in
+  let proto : (Json.t, string, int) R605.protocol = { id="p1210";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R605.http ~name:"n605" ~kind:"k605" ~protocol:proto ~path:"/v605/" in
+  let model = { R605.id="m605"; provider="prov605"; api } in
+  let reqh = R605.request ~model:{model with api=R605.with_base_url api "http://h"} ~prompt:"yo605" in
+  p605 "route compile slash" (match R605.compile reqh with Ok pr -> pr.url ^ " " ^ js605 pr.body | Error e -> e.message);
+  p605 "route terminal ok" (match R605.require_terminal ~route:"r605"
+      [Turn.Text_delta{id="1";text="only605";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p605 "route terminal no finish" (match R605.require_terminal ~route:"r605"
+      [Turn.Text_delta{id="1";text="hi605";native=None}; Turn.Text_delta{id="2";text="more605";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p605 "route stream empty" (match R605.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p605 "route generate finish2" (match R605.generate ~send:(fun ~url:_ ~body:_ -> "x605\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all605 = List.rev !collected605 in
+   let slice605 a605 b605 =
+     List.filteri (fun i605 _ -> i605 >= a605 && i605 < b605) all605
+   in
+   check "D605 1 token sub sum"
+     (slice605 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.036";
+        "0.";
+        "605.";
+        "0.5" ])
+   ;
+   check "D605 2 visible tool-result"
+     (slice605 8 16 =
+      [
+        "1210.";
+        "605.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a605\":true}}";
+        "{\"type\":\"content\",\"value\":\"x605\"}";
+        "{\"type\":\"Error\",\"value\":605}" ])
+   ;
+   check "D605 3 is-value sanitize"
+     (slice605 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D605 4 sanitize json allow repair"
+     (slice605 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D605 5 repair parse-partial"
+     (slice605 32 40 =
+      [
+        "79363035090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b605\"";
+        "{\"\239\191\189k605\":1210}";
+        "{\"a\":[{\"b605\":[{\"c605\":\"605\239\191\189\"}]}]}";
+        "12 0 496 605 384 0 0 10";
+        "{\\\"j\\\":[605,],}" ])
+   ;
+   check "D605 6 parse-partial shapes"
+     (slice605 40 48 =
+      [
+        "{'k':1210}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u605x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[605,1210]";
+        "{\"a\":605}" ])
+   ;
+   check "D605 7 parse-partial allow merge"
+     (slice605 48 56 =
+      [
+        "\"x605\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "605" ])
+   ;
+   check "D605 8 merge cost-matches"
+     (slice605 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s605\"";
+        "[605,1210]";
+        "{}";
+        "[605e-999]";
+        "[605]";
+        "\"s605\"";
+        "605" ])
+   ;
+   check "D605 9 cost-matches ops"
+     (slice605 64 72 =
+      [
+        "true";
+        "[605]";
+        "Infinity";
+        "-Infinity";
+        "605";
+        "[605]";
+        "{\"a\":1210}";
+        "{\"a\":[1210]}" ])
+   ;
+   check "D605 10 override factor"
+     (slice605 72 80 =
+      [
+        "{\"a\":605,\"b\":1210,\"c\":1815}";
+        "{\"a\":605}";
+        "{\"a\":{\"b\":{\"d\":1210},\"c\":1210}}";
+        "{\"a\":1210,\"when\":{\"x\":605}}";
+        "{\"a\":605}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D605 11 factor estimate"
+     (slice605 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D605 12 estimate facts trim encode"
+     (slice605 88 96 =
+      [
+        "false";
+        "{\"price\":605,\"overrides\":\"x605\"}";
+        "{\"price\":605,\"overrides\":[605]}";
+        "{\"price\":1815,\"overrides\":[{\"price\":1210},{\"when\":{},\"price\":1815}],\"when\":{}}";
+        "{\"price\":1210,\"overrides\":[{\"when\":{\"x\":{\"equals\":605}},\"price\":1210},{\"price\":1815}],\"when\":{\"x\":{\"equals\":605}}}";
+        "1.";
+        "1210.";
+        "1." ])
+   ;
+   check "D605 13 encode valid-url"
+     (slice605 96 104 =
+      [
+        "1.";
+        "605.";
+        "1.";
+        "605.";
+        "0.";
+        "1210.";
+        "0.";
+        "605." ])
+   ;
+   check "D605 14 valid-url query endpoint"
+     (slice605 104 112 =
+      [
+        "0.";
+        "1210.";
+        "nan";
+        "serviceTier=priority605,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=605h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1210.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h605/api";
+        "" ])
+   ;
+   check "D605 15 endpoint normalize"
+     (slice605 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~605._-";
+        "x%20y%25z605";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D605 16 normalize fold"
+     (slice605 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=605#frag&z=";
+        "http://h/p?b=v605";
+        "http://h/p?a=605&b=1210";
+        "http://h/p?a=605&a=1210";
+        "http://h/api/v605" ])
+   ;
+   check "D605 17 fold secret auth"
+     (slice605 128 136 =
+      [
+        "http://h/v605/?a=605&a=1210";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first605] | assistant:[call:c605/f605] | tool:[res:c605/f605={\"type\":\"text\",\"value\":\"ok605\"}]";
+        "assistant:[call:605/h605] | tool:[res:605/h605={\"type\":\"text\",\"value\":\"ok605\"}]";
+        "assistant:[call:605/f,call:1210/g] | tool:[res:605/f={\"type\":\"text\",\"value\":\"a605\"},res:1210/g={\"type\":\"text\",\"value\":\"dup605\"}]";
+        "developer:[text:dev605]";
+        "user:[file:{\"uri\":\"u605.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:605/f] | tool:[res:605/f={\"type\":\"text\",\"value\":\"x605\"}]" ])
+   ;
+   check "D605 18 auth headers api-key"
+     (slice605 136 144 =
+      [
+        "user:[text:mid605] | tool:[res:605/f={\"type\":\"text\",\"value\":\"x605\"}]";
+        "T:a605b605,R:r605";
+        "none";
+        "Some:part605";
+        "t605a,t605a";
+        "T:ghost605";
+        "T:fin605b605";
+        "R:r605" ])
+   ;
+   check "D605 19 auth custom media kind"
+     (slice605 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "605";
+        "X-A=605,x-a=1210,x-c=1815";
+        "X-B=1210";
+        "Ok authorization=Bearer  ";
+        "Ok =v605";
+        "Ok authorization=Bearer v605";
+        "Ok " ])
+   ;
+   check "D605 20 media detect extension"
+     (slice605 152 160 =
+      [
+        "Ok authorization=Bearer env605";
+        "Err :Missing auth credential: ";
+        "Ok a=605,b=1210";
+        "Ok b=605";
+        "Authentication:Missing auth credential: ";
+        "Err K605:K605 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D605 21 media data-url base64"
+     (slice605 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D605 22 base64 make inline"
+     (slice605 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/605";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D605 23 inline source asset"
+     (slice605 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D605 24 asset gateway resolve"
+     (slice605 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,NjA1";
+        "application/octet-stream|url:https://h/x605.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x605.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D605 25 resolve select cache"
+     (slice605 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y605.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f605\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a605.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t605.png";
+        "all" ])
+   ;
+   check "D605 26 cache manual breakpoints"
+     (slice605 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D605 27 breakpoints places partial"
+     (slice605 208 216 =
+      [
+        "true false none";
+        "tools[ns605(1),b605*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t605*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D605 28 partial extraction"
+     (slice605 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi605\"}";
+        "";
+        "none";
+        "new605";
+        "old605";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D605 29 extraction decode response"
+     (slice605 224 232 =
+      [
+        "/a/b/c605|//";
+        "{\"model\":\"m605\",\"state\":\"input605\",\"fields\":{\"h605\":{\"type\":\"text\"},\"i605\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x605\"}";
+        "{\"value\":605.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[605]}" ])
+   ;
+   check "D605 30 compaction encoding"
+     (slice605 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b605\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q605/i605";
+        "none";
+        "none" ])
+   ;
+   check "D605 31 encoding route"
+     (slice605 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger605";
+        "Unknown compaction mechanism: auto605";
+        "gzip,zstd,none,none";
+        "222";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D605 32 route terminal stream"
+     (slice605 248 256 =
+      [
+        "17";
+        "none";
+        "none";
+        "http://h/v605/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
