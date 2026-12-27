@@ -166991,4 +166991,633 @@ None, None ));
          = [ "Ok[4] Text_start text-0 | Text_delta text-0 hi native=None | Text_end text-0 native=None | Finish stop raw=STOP usage=None native=None";
              "Ok[0] "; "Ok[0] ";
              "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-" ]));
+  (* D515 Provider_responses second deep boundary remainder
+     (self-select): earlier faces pinned stateless body defaults,
+     tools order/hosted/tool_choice basics, media and video/audio
+     lowering, native tool families, persistent deadline and usage
+     basics. This face pins what they never asserted: identity and
+     native-key derivation for empty/case-variant providers, opt
+     field helpers, Message/Json number conversion degenerates,
+     empty system segments vs empty System messages, reasoning
+     part merging and invalid item ids, call item-id survival,
+     compaction replay failures, assistant-content flushing,
+     media detail/ref shapes, bogus/generic native tool keys,
+     hosted validation size/compression shapes, body option
+     degenerates (nan/inf, dup metadata, negative counts),
+     persistent filtering and configuration coalescing,
+     additional_tools declaration fallbacks, tool-choice
+     validation order, lower_conversation stripping, usage
+     clamping and scalar usage, parser missing-item-id and
+     malformed refusal errors, phase filtering, reasoning/tool
+     parser lifecycles, hosted done defaults, compaction dedup,
+     finish/refusal mapping, provider failure precedence and
+     SSE framing. codemode skipped.
+     Residuals pinned for muse ruling: an empty system segment
+     pair still emits a developer message holding a newline while
+     a lone empty segment emits none; empty System/System_update
+     messages emit empty developer content; bogus native tool
+     keys pass their declaration through unvalidated; a plus-sign
+     image size validates; nan/inf generation scalars and dup
+     metadata keys pass into the body; negative usage clamps
+     nonCached to zero while total goes negative and a scalar
+     usage object maps to all-None usage; a refusal under a
+     length finish stays length; an empty top-level code still
+     prefixes the failure summary. *)
+  (let module R515 = Provider_responses in
+   let js515 = Provider_openai.json_to_string in
+   let obj515 fields515 = Message.Object fields515 in
+   let str515 s515 = Message.String s515 in
+   let asset515 source515 media_type515 : Ai_core.Media.asset =
+     { source = source515; media_type = media_type515 } in
+   let url515 url media_type515 =
+     asset515
+       (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+       media_type515 in
+   let ref515 provider id media_type515 =
+     asset515
+       (Ai_core.Media.Ref { provider; id; media_type = None })
+       media_type515 in
+   let bytes515 data media_type515 =
+     asset515 (Ai_core.Media.Bytes { data; media_type = media_type515 })
+       media_type515 in
+   let try_js515 f515 =
+     try js515 (f515 ()) with Failure m515 -> "Failure: " ^ m515 in
+   let try_s515 f515 =
+     try f515 () with Failure m515 -> "Failure: " ^ m515 in
+   let req515 ?(provider515 = "openai") msgs515 =
+     R515.default_request ~provider:provider515 ~model:"m515" msgs515 in
+   let tool515 ?async_515 ?native515 name515 : R515.tool =
+     { name = name515; description = "d-" ^ name515;
+       input_schema = obj515 [ ("type", str515 "object") ];
+       async_ = async_515; native = native515; freeform = None } in
+   let asst515 ?(text515 = "") ?reasoning515 ?(parts515 = [])
+       ?(calls515 = []) () =
+     Provider_openai.Assistant
+       { text = text515; reasoning = reasoning515;
+         reasoning_parts = parts515; tool_calls = calls515 } in
+   let call515 ?native515 id515 name515 input515 : R515.tool_call =
+     { id = id515; name = name515; input = input515; native = native515 } in
+   let lower515 msgs515 =
+     js515
+       (Message.Array
+          (List.concat_map (R515.lower_message ~provider:"openai") msgs515)) in
+   let err515 (e515 : Provider_openai.error) =
+     Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s"
+       e515.problem e515.message
+       (match e515.status with None -> "-" | Some i515 -> string_of_int i515)
+       (Option.value e515.code ~default:"-")
+       (Option.value e515.body ~default:"-") in
+   let native515 = function
+     | None -> "None"
+     | Some l515 ->
+         String.concat ","
+           (List.map (fun (k515, v515) -> k515 ^ "=" ^ js515 v515) l515) in
+   let usage515 = function
+     | None -> "None"
+     | Some u515 ->
+         let f515 = function
+           | None -> "-" | Some x515 -> string_of_float x515 in
+         Printf.sprintf
+           "in=%s out=%s noncached=%s cached=%s write=%s reasoning=%s total=%s cost=%s src=%s"
+           (f515 u515.Turn.inputTokens) (f515 u515.outputTokens)
+           (f515 u515.nonCachedInputTokens)
+           (f515 u515.cacheReadInputTokens)
+           (f515 u515.cacheWriteInputTokens) (f515 u515.reasoningTokens)
+           (f515 u515.totalTokens) (f515 u515.cost_usd)
+           (Option.value u515.cost_source ~default:"-") in
+   let ev515 = function
+     | Turn.Text_start t515 ->
+         "Text_start " ^ t515.id ^ " native=" ^ native515 t515.native
+     | Turn.Text_delta t515 ->
+         "Text_delta " ^ t515.id ^ " " ^ t515.text ^ " native="
+         ^ native515 t515.native
+     | Turn.Text_end t515 ->
+         "Text_end " ^ t515.id ^ " text="
+         ^ Option.value t515.text ~default:"-" ^ " native="
+         ^ native515 t515.native
+     | Turn.Reasoning_start t515 ->
+         "Reasoning_start " ^ t515.id ^ " native=" ^ native515 t515.native
+     | Turn.Reasoning_delta t515 ->
+         "Reasoning_delta " ^ t515.id ^ " " ^ t515.text
+     | Turn.Reasoning_end t515 ->
+         "Reasoning_end " ^ t515.id ^ " text="
+         ^ Option.value t515.text ~default:"-" ^ " native="
+         ^ native515 t515.native
+     | Turn.Tool_input_start t515 ->
+         "Tool_input_start " ^ t515.id ^ " " ^ t515.name ^ " ns="
+         ^ Option.value t515.namespace ~default:"-" ^ " native="
+         ^ native515 t515.native
+     | Turn.Tool_input_delta t515 ->
+         "Tool_input_delta " ^ t515.id ^ " " ^ t515.name ^ " " ^ t515.text
+     | Turn.Tool_input_end t515 ->
+         "Tool_input_end " ^ t515.id ^ " " ^ t515.name ^ " native="
+         ^ native515 t515.native
+     | Turn.Tool_input_error t515 ->
+         "Tool_input_error " ^ t515.id ^ " " ^ t515.name ^ " raw=" ^ t515.raw
+     | Turn.Tool_call t515 ->
+         "Tool_call " ^ t515.id ^ " " ^ t515.name ^ " " ^ js515 t515.input
+         ^ " prov="
+         ^ (match t515.providerExecuted with
+            | None -> "-" | Some b515 -> string_of_bool b515)
+         ^ " native=" ^ native515 t515.native
+     | Turn.Tool_result t515 ->
+         "Tool_result " ^ t515.id ^ " " ^ t515.name ^ " " ^ js515 t515.result
+         ^ " prov="
+         ^ (match t515.providerExecuted with
+            | None -> "-" | Some b515 -> string_of_bool b515)
+         ^ " native=" ^ native515 t515.native
+     | Turn.Compaction t515 ->
+         "Compaction " ^ t515.provider ^ " id="
+         ^ Option.value t515.id ~default:"-"
+     | Turn.Finish t515 ->
+         "Finish " ^ Turn.finish_reason_to_string t515.finish.reason
+         ^ " raw=" ^ Option.value t515.finish.raw ~default:"-"
+         ^ " usage=" ^ usage515 t515.usage ^ " native="
+         ^ native515 t515.native
+     | Turn.Raw r515 -> "Raw " ^ js515 r515
+     | _ -> "Other" in
+   let evs515 = function
+     | Error e515 -> "Error " ^ err515 e515
+     | Ok es515 ->
+         Printf.sprintf "Ok[%d] %s" (List.length es515)
+           (String.concat " | " (List.map ev515 es515)) in
+   let seq515 payloads515 =
+     let q515 = R515.create_parser ~metadata_key:"openai" () in
+     String.concat " ;; " (List.map (fun x515 -> evs515 (R515.step q515 x515)) payloads515) in
+   check "D515 identity native keys opt helpers"
+     (String.concat "," [ R515.adapter; R515.name; R515.default_base_url; R515.path ]
+      = "openai-responses,OpenAI Responses,https://api.openai.com/v1,/responses"
+      && String.concat ","
+           (List.map
+              (fun pr515 ->
+                pr515 ^ ":"
+                ^ Option.value (req515 ~provider515:pr515 []).native_tool_key
+                    ~default:"-")
+              [ "openai"; "alibaba"; "meta"; ""; "OpenAI"; "azure" ])
+         = "openai:openai,alibaba:alibaba,meta:meta,:openai,OpenAI:openai,azure:openai"
+      && js515
+           (obj515
+              (R515.opt_bool_field "b" (Some false)
+                 (R515.opt_float_field "f" (Some (-1.5))
+                    (R515.opt_int_field "i" (Some 0)
+                       (R515.opt_string_field "s" (Some "")
+                          [ ("z", Message.Int 9) ])))))
+         = {|{"z":9,"s":"","i":0,"f":-1.5,"b":false}|});
+   check "D515 json number conversion degenerates"
+     (String.concat " | "
+        (List.map (fun j515 -> js515 (R515.message_of_json j515))
+           [ Json.Number "1e3"; Json.Number "-0"; Json.Number "007";
+             Json.Number "bogus"; Json.Number "1.50"; Json.Number "-2.5e-2" ])
+      = "1000.0 | 0 | 7 | 0.0 | 1.5 | -0.025"
+      && String.concat " | "
+           (List.map
+              (fun j515 ->
+                match R515.json_of_message j515 with
+                | Json.Number n515 -> n515 | _ -> "?")
+              [ Message.Float 1e20; Message.Float nan; Message.Float infinity;
+                Message.Float 0.1; Message.Int (-3) ])
+         = "1e+20 | nan | inf | 0.1 | -3");
+   check "D515 empty system segments and basic lowering"
+     (String.concat " | "
+        (List.map (fun s515 -> js515 (Message.Array (R515.lower_system s515)))
+           [ []; [ "" ]; [ ""; "" ]; [ "a"; ""; "b" ] ])
+      = {|[] | [] | [{"type":"message","role":"developer","content":"\n"}] | [{"type":"message","role":"developer","content":"a\n\nb"}]|}
+      && lower515
+           [ Provider_openai.System ""; Provider_openai.System_update "";
+             Provider_openai.User ""; Provider_openai.Effort_update None;
+             Provider_openai.Effort_update (Some "") ]
+         = {|[{"type":"message","role":"developer","content":""},{"type":"message","role":"developer","content":""},{"type":"configuration_update","reasoning":{"effort":"medium"}},{"type":"configuration_update","reasoning":{"effort":""}}]|});
+   check "D515 reasoning parts merge and invalid ids"
+     (let meta515 id515 enc515 =
+        Some
+          [ ( "openai",
+              obj515
+                ([ ("itemId", str515 id515) ]
+                 @ (match enc515 with
+                    | None -> []
+                    | Some e515 -> [ ("reasoningEncryptedContent", e515) ])) ) ]
+      in
+      lower515
+        [ asst515
+            ~parts515:
+              [ ("one", meta515 "rs_1" (Some (str515 "enc1")));
+                ("two", meta515 "rs_1" (Some Message.Null));
+                ("three", meta515 "rs_1" (Some (str515 "enc2")));
+                ("", meta515 "rs_2" (Some (str515 "enc3")));
+                ("", meta515 "rs_3" (Some Message.Null));
+                ("bad1", meta515 "_x" None); ("bad2", meta515 "x_" None);
+                ("bad3", meta515 "nounderscore" None);
+                ( "other",
+                  Some [ ("meta", obj515 [ ("itemId", str515 "rs_9") ]) ] );
+                ("nonobj", Some [ ("openai", str515 "x") ]); ("none", None) ]
+            () ]
+      = {|[{"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"one"},{"type":"summary_text","text":"two"},{"type":"summary_text","text":"three"}],"encrypted_content":"enc2"},{"type":"reasoning","id":"rs_2","summary":[],"encrypted_content":"enc3"},{"type":"reasoning","summary":[{"type":"summary_text","text":"bad1"}]},{"type":"reasoning","summary":[{"type":"summary_text","text":"bad2"}]},{"type":"reasoning","summary":[{"type":"summary_text","text":"bad3"}]}]|});
+   check "D515 legacy reasoning and call item ids"
+     (lower515
+        [ asst515 ~reasoning515:"" (); asst515 ~reasoning515:"think" ();
+          asst515 ~text515:"hi" () ]
+      = {|[{"type":"reasoning","summary":[{"type":"summary_text","text":"think"}],"encrypted_content":null},{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"hi"}]}]|}
+      && (let cmeta515 custom515 id515 =
+            [ ("other", str515 "skip");
+              ( "openai",
+                obj515
+                  [ ("custom", Message.Bool custom515);
+                    ("itemId", str515 id515) ] ) ]
+          in
+          lower515
+            [ asst515
+                ~calls515:
+                  [ call515 ~native515:(cmeta515 false "fc_1") "c1" "f"
+                      (obj515 [ ("a", Message.Int 1) ]);
+                    call515 ~native515:(cmeta515 true "fc_2") "c2" "f"
+                      (str515 "scalar");
+                    call515 ~native515:(cmeta515 false "_x") "c3" "f"
+                      Message.Null ]
+                () ]
+          = {|[{"type":"function_call","id":"fc_1","call_id":"c1","name":"f","arguments":"{\"a\":1}","status":"completed"},{"type":"function_call","call_id":"c2","name":"f","arguments":"\"scalar\"","status":"completed"},{"type":"function_call","call_id":"c3","name":"f","arguments":"null","status":"completed"}]|}));
+   check "D515 compaction content flushing tool result"
+     (String.concat " | "
+        (List.map (fun m515 -> try_s515 (fun () -> lower515 [ m515 ]))
+           [ Provider_openai.Assistant_compaction
+               { provider = "openai"; id = None; encrypted = Some "";
+                 text = None };
+             Provider_openai.Assistant_compaction
+               { provider = "openai"; id = Some "cmp_1";
+                 encrypted = Some "e"; text = Some "t" };
+             Provider_openai.Assistant_compaction
+               { provider = "meta"; id = None; encrypted = Some "e";
+                 text = None };
+             Provider_openai.Assistant_compaction
+               { provider = "openai"; id = None; encrypted = None;
+                 text = None } ])
+      = {|[{"type":"compaction","encrypted_content":""}] | [{"type":"compaction","id":"cmp_1","encrypted_content":"e"}] | Failure: Compaction state must be replayed to its originating provider and API | Failure: Compaction state must be replayed to its originating provider and API|}
+      && (let mcp515 a515 =
+            Ai_core.Content_part.Media
+              { asset = a515; filename = None; native = None } in
+          lower515
+            [ Provider_openai.Assistant_content
+                [ Ai_core.Content_part.Text "a"; Ai_core.Content_part.Text "";
+                  mcp515 (url515 "https://x/i.png" "image/png");
+                  Ai_core.Content_part.Text "b" ];
+              Provider_openai.Assistant_content
+                [ Ai_core.Content_part.Text ""; Ai_core.Content_part.Text "" ];
+              Provider_openai.User_content [];
+              Provider_openai.User_content [ Ai_core.Content_part.Text "" ] ]
+          = {|[{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"a"}]},{"type":"message","role":"user","content":[{"type":"input_image","image_url":"https://x/i.png","detail":"auto"}]},{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"b"}]},{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":""}]},{"type":"message","role":"user","content":[{"type":"input_text","text":""}]}]|}
+          && js515
+               (Message.Array
+                  (R515.lower_message ~provider:"openai"
+                     ~custom:
+                       [ ( "sh",
+                           { Ai_freeform.field = "input";
+                             format = Ai_freeform.Text None; options = None } ) ]
+                     ~call_names:[ ("c1", "sh"); ("c2", "f") ]
+                     (Provider_openai.Tool_result
+                        { id = "c1"; content = "out" })))
+             = {|[{"type":"custom_tool_call_output","call_id":"c1","output":"out"}]|}));
+   check "D515 media detail and ref shapes"
+     (String.concat " | "
+        [ try_js515 (fun () ->
+              R515.lower_media_part
+                (url515 "https://x/i" "image/png; charset=binary") None);
+          try_js515 (fun () ->
+              R515.lower_media_part
+                ~native:
+                  (obj515
+                     [ ( "openai",
+                         obj515 [ ("detail", Message.Int 3) ] ) ])
+                (url515 "https://x/i" "image/png") None);
+          try_js515 (fun () ->
+              R515.lower_media_part
+                ~native:
+                  (obj515
+                     [ ("meta", obj515 [ ("detail", str515 "high") ]) ])
+                (url515 "https://x/i" "image/png") None);
+          try_js515 (fun () ->
+              R515.lower_media_part ~native:(str515 "x")
+                (url515 "https://x/i" "image/png") None);
+          try_js515 (fun () ->
+              R515.lower_media_part (ref515 "openai" "file_1" "video/mp4") None);
+          try_js515 (fun () ->
+              R515.lower_media_part (ref515 "meta" "file_1" "video/mp4") None);
+          try_js515 (fun () ->
+              R515.lower_media_part (url515 "https://x/v" "video/mp4") None);
+          try_js515 (fun () ->
+              R515.lower_media_part (ref515 "openai" "f" "audio/mpeg") None);
+          try_js515 (fun () ->
+              R515.lower_media_part
+                ~native:
+                  (obj515
+                     [ ("openai", obj515 [ ("detail", str515 "low") ]) ])
+                (url515 "https://x/d" "application/pdf") None);
+          try_js515 (fun () ->
+              R515.lower_media_part (bytes515 "abc" "application/pdf") None);
+          try_js515 (fun () ->
+              R515.lower_media_part (bytes515 "abc" "text/plain")
+                (Some "n.txt"));
+          try_js515 (fun () ->
+              R515.lower_media_part (ref515 "openai" "f" "application/pdf")
+                None);
+          try_js515 (fun () ->
+              R515.lower_content_part (Ai_core.Content_part.Text "")) ]
+      = {|{"type":"input_image","image_url":"https://x/i","detail":"auto"} | Failure: InvalidRequest: image detail must be a string | {"type":"input_image","image_url":"https://x/i","detail":"auto"} | {"type":"input_image","image_url":"https://x/i","detail":"auto"} | {"type":"input_video_reference","execution":"server","file_id":"file_1"} | Failure: OpenAI Responses requires inline media (bytes or base64);                ref sources must be materialized first | {"type":"input_video","video_url":"https://x/v"} | Failure: OpenAI Responses requires inline media (bytes or base64);                ref sources must be materialized first | {"type":"input_file","file_url":"https://x/d","detail":"low"} | {"type":"input_file","filename":"document.pdf","file_data":"data:application/pdf;base64,YWJj"} | {"type":"input_file","filename":"n.txt","file_data":"data:text/plain;base64,YWJj"} | Failure: OpenAI Responses requires inline media (bytes or base64);                ref sources must be materialized first | {"type":"input_text","text":""}|});
+   check "D515 lower_tool native key shapes"
+     (String.concat " | "
+        [ try_js515 (fun () -> R515.lower_tool (tool515 "f"));
+          try_js515 (fun () ->
+              R515.lower_tool (tool515 ~async_515:false "f"));
+          try_js515 (fun () ->
+              R515.lower_tool ~native_tool_key:(Some "bogus")
+                (tool515
+                   ~native515:
+                     (obj515
+                        [ ( "bogus",
+                            obj515
+                              [ ("type", str515 "anything");
+                                ("x", Message.Int 1) ] ) ])
+                   "h"));
+          try_js515 (fun () ->
+              R515.lower_tool ~native_tool_key:None
+                (tool515
+                   ~native515:
+                     (obj515
+                        [ ( "openai",
+                            obj515 [ ("type", str515 "web_search") ] ) ])
+                   "h"));
+          try_js515 (fun () ->
+              R515.lower_tool ~provider:"alibaba"
+                (tool515
+                   ~native515:
+                     (obj515
+                        [ ( "alibaba",
+                            obj515
+                              [ ("type", str515 "image_generation") ] ) ])
+                   "h"));
+          try_js515 (fun () ->
+              R515.lower_tool ~provider:"meta"
+                (tool515
+                   ~native515:
+                     (obj515
+                        [ ( "meta",
+                            obj515
+                              [ ("type", str515 "code_interpreter") ] ) ])
+                   "h"));
+          try_js515 (fun () ->
+              R515.lower_tool (tool515 ~native515:(str515 "x") "h"));
+          try_js515 (fun () ->
+              R515.lower_tool
+                (tool515
+                   ~native515:
+                     (obj515
+                        [ ( "meta",
+                            obj515 [ ("type", str515 "web_search") ] ) ])
+                   "h")) ]
+      = {|{"type":"function","name":"f","description":"d-f","parameters":{"type":"object"},"strict":false} | {"type":"function","name":"f","description":"d-f","parameters":{"type":"object"},"strict":false} | {"type":"anything","x":1} | Failure: Open Responses does not support provider-native tool h | Failure: Alibaba Responses native tool type must be web_search, web_extractor, or code_interpreter | Failure: Meta Responses native tool type must be web_search or image_generation | Failure: OpenAI Responses does not support provider-native tool h | Failure: OpenAI Responses does not support provider-native tool h|});
+   check "D515 validate hosted degenerates"
+     (let vh515 t515 = try_s515 (fun () -> R515.validate_hosted_tool t515; "ok") in
+      String.concat " | "
+        (List.map vh515
+           [ obj515 [ ("type", str515 "image_generation"); ("size", str515 "0x10") ];
+             obj515 [ ("type", str515 "image_generation"); ("size", str515 "+5x5") ];
+             obj515 [ ("type", str515 "image_generation"); ("size", str515 " 5x5") ];
+             obj515 [ ("type", str515 "image_generation"); ("size", str515 "5x5x5") ];
+             obj515
+               [ ("type", str515 "image_generation");
+                 ("output_compression", Message.Float 50.) ];
+             obj515
+               [ ("type", str515 "image_generation");
+                 ("partial_images", Message.Float 1.) ];
+             obj515
+               [ ("type", str515 "image_generation"); ("action", str515 "AUTO") ];
+             obj515
+               [ ("type", str515 "image_generation");
+                 ("quality", Message.Null) ];
+             obj515
+               [ ("type", str515 "video_read"); ("execution", Message.Null) ];
+             obj515
+               [ ("type", str515 "video_read");
+                 ("execution", str515 "server") ];
+             obj515 [ ("type", Message.Int 3); ("size", str515 "bad") ];
+             obj515 [ ("size", str515 "bad") ] ])
+      = "Failure: OpenAI Responses image generation tool options are invalid | ok | Failure: OpenAI Responses image generation tool options are invalid | Failure: OpenAI Responses image generation tool options are invalid | Failure: OpenAI Responses image generation tool options are invalid | Failure: OpenAI Responses image generation tool options are invalid | Failure: OpenAI Responses image generation tool options are invalid | Failure: OpenAI Responses image generation tool options are invalid | Failure: OpenAI Responses video_read tool supports only server execution | ok | ok | ok");
+   check "D515 body option degenerates persistent"
+     (let body515 r515 = try_js515 (fun () -> R515.body r515) in
+      body515
+        { (req515 [ Provider_openai.User "hi" ]) with
+          max_output_tokens = Some 0; temperature = Some nan;
+          top_p = Some infinity;
+          options =
+            { R515.default_options with
+              store = Some false;
+              metadata = Some [ ("k", "1"); ("k", "2"); ("", "") ];
+              include_obfuscation = Some false; top_logprobs = Some (-1);
+              include_ = Some []; reasoning_summary = Some "auto";
+              text_verbosity = Some ""; service_tier = Some "";
+              max_tool_calls = Some 0; parallel_tool_calls = Some false;
+              truncation = Some "" } }
+      = {|{"model":"m515","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}],"stream":true,"max_output_tokens":0,"temperature":nan,"top_p":inf,"store":false,"metadata":{"k":"1","k":"2","":""},"stream_options":{"include_obfuscation":false},"top_logprobs":-1,"reasoning":{"summary":"auto"},"text":{"verbosity":""},"service_tier":"","max_tool_calls":0,"parallel_tool_calls":false,"truncation":""}|}
+      && body515
+           { (req515 []) with
+             persistent_deadline = Some "2027"; reasoning_mode = Some "pro";
+             options =
+               { R515.default_options with
+                 reasoning_effort = Some "high";
+                 reasoning_summary = Some "detailed" };
+             context_management = [ None; Some 0; Some (-5) ] }
+         = {|{"model":"m515","input":[],"stream":true,"reasoning":{"summary":"detailed","mode":"pro","experimental":{"persistent":{"deadline":"2027"}}},"context_management":[{"type":"compaction"},{"type":"compaction","compact_threshold":0},{"type":"compaction","compact_threshold":-5}],"tools":[{"type":"clock"}]}|});
+   check "D515 body filtering coalescing declaration"
+     (let body515 r515 = try_js515 (fun () -> R515.body r515) in
+      body515
+        { (req515
+             [ Provider_openai.Effort_update (Some "low");
+               Provider_openai.Effort_update (Some "high");
+               Provider_openai.User "x"; Provider_openai.Effort_update None ])
+          with
+          hosted_items =
+            [ obj515 [ ("type", str515 "clock_call"); ("call_id", str515 "c") ];
+              obj515 [ ("type", Message.Int 1) ]; str515 "raw";
+              obj515
+                [ ("type", str515 "web_search_call"); ("id", str515 "ws_1") ] ] }
+      = {|{"model":"m515","input":[{"type":"configuration_update","reasoning":{"effort":"high"}},{"type":"message","role":"user","content":[{"type":"input_text","text":"x"}]},{"type":"configuration_update","reasoning":{"effort":"medium"}},{"type":1},"raw",{"type":"web_search_call","id":"ws_1"}],"stream":true}|}
+      && String.concat " | "
+           [ body515
+               { (req515 []) with
+                 tools =
+                   [ tool515 "f";
+                     tool515
+                       ~native515:
+                         (obj515
+                            [ ( "openai",
+                                obj515 [ ("type", str515 "web_search") ] ) ])
+                       "h" ];
+                 tool_updates = [ "add" ]; tool_update_extension = true };
+             body515
+               { (req515 []) with
+                 tools =
+                   [ tool515
+                       ~native515:
+                         (obj515
+                            [ ( "openai",
+                                obj515 [ ("type", str515 "web_search") ] ) ])
+                       "h" ];
+                 tool_updates = [ "add" ]; tool_update_extension = true };
+             body515
+               { (req515 []) with
+                 tools = [ tool515 "f" ]; tool_updates = [ "add" ];
+                 tool_update_extension = true;
+                 context_management = [ None ] };
+             body515
+               { (req515 []) with
+                 tools = [ tool515 "f" ]; tool_updates = [ "remove" ];
+                 tool_update_extension = true } ]
+         = {|{"model":"m515","input":[{"type":"additional_tools","role":"developer","tools":[{"type":"function","name":"f","description":"d-f","parameters":{"type":"object"},"strict":false}]}],"stream":true,"tools":[{"type":"web_search"}]} | {"model":"m515","input":[],"stream":true,"tools":[{"type":"web_search"}]} | {"model":"m515","input":[],"stream":true,"context_management":[{"type":"compaction"}],"tools":[{"type":"function","name":"f","description":"d-f","parameters":{"type":"object"},"strict":false}]} | {"model":"m515","input":[],"stream":true,"tools":[{"type":"function","name":"f","description":"d-f","parameters":{"type":"object"},"strict":false}]}|});
+   check "D515 body tool choice validation conversation"
+     (let body515 r515 = try_js515 (fun () -> R515.body r515) in
+      String.concat " | "
+        [ body515
+            { (req515 []) with
+              tool_choice = Some (Provider_openai.Function "nope") };
+          body515
+            { (req515 []) with
+              hosted_tools = [ obj515 [ ("type", str515 "web_search") ] ];
+              tool_choice = Some (Provider_openai.Function "web_search") };
+          body515
+            { (req515 []) with
+              options =
+                { R515.default_options with
+                  allowed_tools = Some ("auto", [ "f" ]) };
+              tool_choice = Some Provider_openai.Auto };
+          body515
+            { (req515 []) with
+              tools = [ tool515 "f" ];
+              options =
+                { R515.default_options with
+                  allowed_tools = Some ("bogus", [ "f"; "f"; "ghost" ]) } };
+          body515
+            { (req515 []) with
+              tools = [ tool515 "f" ];
+              options =
+                { R515.default_options with
+                  allowed_tools = Some ("auto", []) };
+              tool_choice = Some Provider_openai.Required };
+          body515
+            { (req515 []) with
+              tools = [ tool515 "f" ];
+              options =
+                { R515.default_options with
+                  allowed_tools = Some ("auto", [ "f" ]) };
+              tool_choice = Some (Provider_openai.Function "nope") } ]
+      = {|Failure: Tool choice names "nope", which is not one of the request's tools | {"model":"m515","input":[],"stream":true,"tools":[{"type":"web_search"}],"tool_choice":{"type":"web_search"}} | {"model":"m515","input":[],"stream":true} | {"model":"m515","input":[],"stream":true,"tools":[{"type":"function","name":"f","description":"d-f","parameters":{"type":"object"},"strict":false}],"tool_choice":{"type":"allowed_tools","mode":"bogus","tools":[{"type":"function","name":"f"},{"type":"function","name":"f"},{"type":"function","name":"ghost"}]}} | {"model":"m515","input":[],"stream":true,"tools":[{"type":"function","name":"f","description":"d-f","parameters":{"type":"object"},"strict":false}],"tool_choice":"required"} | Failure: Tool choice names "nope", which is not one of the request's tools|}
+      && js515
+           (R515.lower_conversation
+              { (req515 [ Provider_openai.User "hi" ]) with
+                system = [ "sys" ]; tools = [ tool515 "f" ];
+                temperature = Some 1.;
+                options = { R515.default_options with store = Some true } })
+         = {|{"model":"m515","input":[{"type":"message","role":"developer","content":"sys"},{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}]}|});
+   check "D515 usage clamping scalar shapes"
+     (String.concat " | "
+        (List.map (fun u515 -> usage515 (R515.map_usage u515))
+           [ None; Some Message.Null; Some (str515 "x"); Some (obj515 []);
+             Some
+               (obj515
+                  [ ("input_tokens", Message.Int 10);
+                    ("output_tokens", Message.Float 2.5);
+                    ( "input_tokens_details",
+                      obj515
+                        [ ("cached_tokens", Message.Int 8);
+                          ("cache_write_tokens", Message.Int 5) ] );
+                    ( "output_tokens_details",
+                      obj515 [ ("reasoning_tokens", str515 "3") ] );
+                    ("total_tokens", Message.Int 0) ]);
+             Some
+               (obj515
+                  [ ("input_tokens", Message.Int (-4));
+                    ("output_tokens", Message.Int (-1));
+                    ("input_tokens_details", str515 "x") ]);
+             Some
+               (obj515
+                  [ ("input_tokens", Message.Float 1.5);
+                    ("cost", Message.Float 0.25);
+                    ( "copilot_usage",
+                      obj515 [ ("total_nano_aiu", Message.Int 1000000000) ] ) ]) ])
+      = "None | None | in=- out=- noncached=- cached=- write=- reasoning=- total=- cost=- src=- | in=- out=- noncached=- cached=- write=- reasoning=- total=- cost=- src=- | in=10. out=2.5 noncached=0. cached=8. write=5. reasoning=- total=0. cost=- src=- | in=-4. out=-1. noncached=0. cached=- write=- reasoning=- total=-5. cost=- src=- | in=1.5 out=- noncached=1.5 cached=- write=- reasoning=- total=1.5 cost=0.25 src=provider");
+   check "D515 parser step errors and text phase"
+     (String.concat " ;; "
+        (List.map (fun s515 -> evs515 (R515.step (R515.create_parser ()) s515))
+           [ "not json"; {|{"type":"response.output_text.delta"}|};
+             {|{"type":"response.refusal.delta","item_id":"m1"}|};
+             {|{"type":"response.reasoning.done"}|};
+             {|{"type":"response.output_item.added"}|};
+             {|{"type":"response.future","x":1}|};
+             {|{"error":null}|}; {|{"error":"boom"}|}; {|{"type":3}|} ])
+      = {|Error problem=invalid-output message=Invalid openai-responses stream event status=- code=- body=- ;; Error problem=invalid-output message=response.output_text.delta is missing item_id status=- code=- body=- ;; Error problem=invalid-output message=response.refusal.delta is malformed status=- code=- body=- ;; Error problem=invalid-output message=response.reasoning.done is missing item_id status=- code=- body=- ;; Ok[0]  ;; Ok[0]  ;; Ok[0]  ;; Error problem=unknown message=boom status=- code=- body={"error":"boom"} ;; Ok[0] |}
+      && seq515
+           [ {|{"type":"response.output_text.delta","item_id":"m1","delta":"early"}|};
+             {|{"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"m1","phase":"bogus"}}|};
+             {|{"type":"response.output_text.delta","item_id":"m1","delta":3}|};
+             {|{"type":"response.output_text.delta","item_id":"m1","delta":"hi"}|};
+             {|{"type":"response.output_item.added","output_index":1,"item":{"type":"message","id":"m2","phase":null}}|};
+             {|{"type":"response.output_text.delta","item_id":"m2","delta":"yo"}|};
+             {|{"type":"response.output_text.done","item_id":"m2","text":"yo!"}|};
+             {|{"type":"response.completed","response":{"id":"resp_1","service_tier":"flex","output":[],"usage":{"input_tokens":3,"output_tokens":2}}}|} ]
+         = {|Ok[0]  ;; Ok[0]  ;; Ok[0]  ;; Ok[2] Text_start m1 native=openai={"itemId":"m1"} | Text_delta m1 hi native=None ;; Ok[1] Text_end m1 text=- native=openai={"itemId":"m1"} ;; Ok[2] Text_start m2 native=openai={"itemId":"m2","phase":null} | Text_delta m2 yo native=None ;; Ok[0]  ;; Ok[2] Text_end m2 text=- native=None | Finish stop raw=- usage=in=3. out=2. noncached=3. cached=- write=- reasoning=- total=5. cost=- src=- native=openai={"responseId":"resp_1","serviceTier":"flex"}|});
+   check "D515 parser reasoning and tool lifecycles"
+     (seq515
+        [ {|{"type":"response.output_item.added","item":{"type":"reasoning","id":"rs_1","encrypted_content":"e1"}}|};
+          {|{"type":"response.output_item.added","item":{"type":"reasoning","id":"rs_1","encrypted_content":"e1"}}|};
+          {|{"type":"response.output_item.added","item":{"type":"reasoning","id":"rs_2"}}|};
+          {|{"type":"response.reasoning_summary_text.delta","item_id":"rs_1","delta":"think"}|};
+          {|{"type":"response.output_item.done","item":{"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"a"},{"type":"other","text":"x"},{"type":"summary_text"},{"type":"summary_text","text":""}],"content":[{"type":"reasoning_text","text":"c"}]}}|};
+          {|{"type":"response.output_item.done","item":{"type":"reasoning","id":"rs_9","summary":[],"content":[{"type":"reasoning_text","text":"c1"},{"type":"reasoning_text","text":"c2"}]}}|} ]
+      = "Ok[1] Reasoning_start rs_1:0 native=openai={\"itemId\":\"rs_1\",\"reasoningEncryptedContent\":\"e1\"} ;; Ok[0]  ;; Error problem=invalid-output message=response.output_item.added started reasoning before the previous item ended status=- code=- body=- ;; Ok[1] Reasoning_delta rs_1:0 think ;; Ok[1] Reasoning_end rs_1:0 text=a\n\n native=openai={\"itemId\":\"rs_1\",\"reasoningEncryptedContent\":null} ;; Ok[2] Reasoning_start rs_9 native=openai={\"itemId\":\"rs_9\",\"reasoningEncryptedContent\":null} | Reasoning_end rs_9 text=c1\n\nc2 native=openai={\"itemId\":\"rs_9\",\"reasoningEncryptedContent\":null}"
+      && seq515
+           [ {|{"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","id":"fc_1","call_id":"c1","name":"f","namespace":"ns","arguments":"{\"a\":"}}|};
+             {|{"type":"response.function_call_arguments.delta","item_id":"fc_1","delta":"1}"}|};
+             {|{"type":"response.function_call_arguments.done","item_id":"fc_1","arguments":"{\"b\":2}"}|};
+             {|{"type":"response.output_item.done","output_index":0,"item":{"type":"function_call","id":"fc_1","call_id":"c1","name":"f","arguments":"{\"b\":2}"}}|};
+             {|{"type":"response.output_item.done","item":{"type":"function_call","id":"fc_2","call_id":"c2","name":"g","arguments":"  "}}|};
+             {|{"type":"response.output_item.done","item":{"type":"function_call","id":"fc_3","call_id":"c3","name":"h","arguments":"{bad"}}|};
+             {|{"type":"response.output_item.done","item":{"type":"function_call","id":"fc_4","arguments":"{}"}}|};
+             {|{"type":"response.completed","response":{"output":[]}}|} ]
+         = {|Ok[1] Tool_input_start c1 f ns=ns native=openai={"itemId":"fc_1"} ;; Ok[1] Tool_input_delta c1 f 1} ;; Ok[0]  ;; Ok[2] Tool_input_end c1 f native=openai={"itemId":"fc_1"} | Tool_call c1 f {"b":2} prov=- native=openai={"itemId":"fc_1"} ;; Ok[3] Tool_input_start c2 g ns=- native=openai={"itemId":"fc_2"} | Tool_input_end c2 g native=openai={"itemId":"fc_2"} | Tool_call c2 g {} prov=- native=openai={"itemId":"fc_2"} ;; Ok[3] Tool_input_start c3 h ns=- native=openai={"itemId":"fc_3"} | Tool_input_end c3 h native=openai={"itemId":"fc_3"} | Tool_input_error c3 h raw={bad ;; Ok[0]  ;; Ok[1] Finish tool-calls raw=- usage=None native=None|});
+   check "D515 parser hosted finish failure sse"
+     (seq515
+        [ {|{"type":"response.output_item.done","item":{"type":"file_search_call","id":"fs_1"}}|};
+          {|{"type":"response.output_item.done","item":{"type":"code_interpreter_call","id":"ci_1","code":"print(1)","error":null}}|};
+          {|{"type":"response.output_item.done","item":{"type":"mcp_call","id":"mcp_1","server_label":"s","name":"n","arguments":"{}","error":{"message":"bad"}}}|};
+          {|{"type":"response.output_item.done","item":{"type":"computer_call","id":"cu_1"}}|};
+          {|{"type":"response.output_item.done","item":{"type":"compaction","id":"cmp_1"}}|};
+          {|{"type":"response.output_item.done","item":{"type":"compaction","id":"cmp_1","encrypted_content":"e"}}|};
+          {|{"type":"response.output_item.done","item":{"type":"compaction","id":"cmp_1","encrypted_content":"e2"}}|} ]
+      = {|Ok[2] Tool_call fs_1 file_search {"queries":[]} prov=true native=openai={"itemId":"fs_1"} | Tool_result fs_1 file_search {"type":"json","value":{"type":"file_search_call","id":"fs_1"}} prov=true native=openai={"itemId":"fs_1"} ;; Ok[2] Tool_call ci_1 code_interpreter {"code":"print(1)"} prov=true native=openai={"itemId":"ci_1"} | Tool_result ci_1 code_interpreter {"type":"json","value":{"type":"code_interpreter_call","id":"ci_1","code":"print(1)","error":null}} prov=true native=openai={"itemId":"ci_1"} ;; Ok[2] Tool_call mcp_1 mcp {"server_label":"s","name":"n","arguments":"{}"} prov=true native=openai={"itemId":"mcp_1"} | Tool_result mcp_1 mcp {"type":"error","value":{"message":"bad"}} prov=true native=openai={"itemId":"mcp_1"} ;; Ok[2] Tool_call cu_1 computer_use {} prov=true native=openai={"itemId":"cu_1"} | Tool_result cu_1 computer_use {"type":"json","value":{"type":"computer_call","id":"cu_1"}} prov=true native=openai={"itemId":"cu_1"} ;; Error problem=invalid-output message=Compaction output is missing its encrypted content status=- code=- body=- ;; Ok[1] Compaction openai id=cmp_1 ;; Ok[0] |}
+      && String.concat " ;; "
+           [ seq515
+               [ {|{"type":"response.output_item.done","item":{"type":"message","id":"m1","content":[{"type":"refusal","refusal":""}]}}|};
+                 {|{"type":"response.completed","response":{}}|} ];
+             seq515
+               [ {|{"type":"response.output_item.added","item":{"type":"message","id":"m1"}}|};
+                 {|{"type":"response.refusal.delta","item_id":"m1","delta":"no"}|};
+                 {|{"type":"response.completed","response":{"incomplete_details":{"reason":"max_output_tokens"}}}|} ];
+             seq515
+               [ {|{"type":"response.incomplete","response":{"incomplete_details":{"reason":"weird"}}}|} ];
+             seq515
+               [ {|{"type":"response.completed","response":{"service_tier":"default"}}|} ] ]
+         = {|Ok[0]  ;; Ok[1] Finish stop raw=- usage=None native=None ;; Ok[0]  ;; Ok[2] Text_start m1 native=openai={"itemId":"m1"} | Text_delta m1 no native=None ;; Ok[2] Text_end m1 text=- native=None | Finish length raw=max_output_tokens usage=None native=None ;; Ok[1] Finish unknown raw=weird usage=None native=None ;; Ok[1] Finish stop raw=- usage=None native=openai={"serviceTier":"default"}|}
+      && String.concat " ;; "
+           (List.map (fun s515 -> evs515 (R515.step (R515.create_parser ()) s515))
+              [ {|{"type":"error"}|};
+                {|{"type":"response.failed","response":{"error":{"message":"","code":429}}}|};
+                {|{"type":"error","message":3.5,"code":"","status":"500","error":{"message":"nested","code":"x"}}|};
+                {|{"type":"error","status_code":503,"error":"plain"}|} ])
+         = {|Error problem=internal message={"type":"error"} status=- code=- body={"type":"error"} ;; Error problem=unknown message=429 status=- code=429 body={"type":"response.failed","response":{"error":{"message":"","code":429}}} ;; Error problem=unknown message=x: 3.5 status=- code= body={"type":"error","message":3.5,"code":"","status":"500","error":{"message":"nested","code":"x"}} ;; Error problem=internal message=plain status=503 code=- body={"type":"error","status_code":503,"error":"plain"}|}
+      && String.concat " ;; "
+           (List.map
+              (fun b515 ->
+                match R515.parse_sse b515 with
+                | Ok es515 -> evs515 (Ok es515)
+                | Error e515 -> "Error " ^ err515 e515)
+              [ "data: {\"type\":\"response.completed\",\"response\":{}}\n\n";
+                "data: [DONE]\n\n"; ": comment\n\n"; "data: {bad}\n\n" ])
+         = {|Ok[1] Finish stop raw=- usage=None native=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output message=Invalid openai-responses stream event status=- code=- body=-|}));
   print_endline "test_serve_slice_a ok"
