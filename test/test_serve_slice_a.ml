@@ -269765,5 +269765,789 @@ finish") reqh with
         "Ok[1] Tool_call c644 f {} native=google={\"thoughtSignature\":\"cs644\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r644 native=google={\"thoughtSignature\":\"rs644\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs644\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D645 Ai_core forty-fifth deep boundary
+     remainder (self-select): rotation D642 Ai_core
+     forty-fourth/D643 Provider_openai forty-fourth/
+     D644 Provider_gemini forty-fourth, next Ai_core
+     forty-fifth; explore measured Ai_core 3060
+     lines with forty-four prior faces still has
+     a full remainder (167/256 values differ from D642
+     after rotation numeric normalization, generic-
+     numeric 149/256), so no fallback. Pins flipped
+     spellings/shapes vs D642 with 645/1290 values
+     (gen645 flips 190/190 gen572 pairs forward a->b,
+     opposite D642 direction; pair142 reverse per
+     D642 state, see gen645.py): token/visible
+     arithmetic edges, tool-result/is-value shapes,
+     sanitize surrogate/overlong, Allow combos,
+     repair, parse-partial and allow cross gates,
+     merge, cost-matches ops, override/factor,
+     estimate, facts/trim/encode/valid-url/query/
+     endpoint, normalize, fold, secret/auth headers,
+     media kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A645 = Ai_core in
+   let module M645 = Ai_core.Media in
+   let module C645 = Ai_core.Cache_policy in
+   let js645 = Json.to_string in
+   let parse645 s645 =
+     match Json.parse s645 with Ok j645 -> j645 | Error _ -> failwith s645
+   in
+   let b645 = string_of_bool in
+   let mjs645 =
+     let rec go645 = function
+       | Message.Null -> "null"
+       | Message.Bool x645 -> string_of_bool x645
+       | Message.Int i645 -> string_of_int i645
+       | Message.Float f645 -> string_of_float f645
+       | Message.String s645 -> "\"" ^ s645 ^ "\""
+       | Message.Array xs645 ->
+           "[" ^ String.concat "," (List.map go645 xs645) ^ "]"
+       | Message.Object fs645 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k645, v645) -> "\"" ^ k645 ^ "\":" ^ go645 v645) fs645)
+           ^ "}"
+     in
+     go645
+   in
+   let fo645 = function None -> "None" | Some f645 -> string_of_float f645 in
+   let hex645 s645 =
+     String.concat ""
+       (List.init (String.length s645)
+          (fun i645 -> Printf.sprintf "%02x" (Char.code s645.[i645])))
+   in
+   let collected645 = ref [] in
+   let p645 _label645 v645 = collected645 := v645 :: !collected645 in
+  (
+  (* token *)
+  p645 "sub zero neg" (fo645 (A645.subtract_tokens (Some 0.) (Some (-645.))));
+  p645 "sub inf neginf" (fo645 (A645.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p645 "sub nan" (fo645 (A645.subtract_tokens (Some nan) (Some nan)));
+  p645 "sub tiny" (fo645 (A645.subtract_tokens (Some 1290.) (Some 645.5)));
+  p645 "sum frac pair" (fo645 (A645.sum_tokens [Some 645.5; Some (-645.5); None]));
+  p645 "sum big" (fo645 (A645.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p645 "sum two none" (fo645 (A645.sum_tokens [None; None]));
+  p645 "sum cancel" (fo645 (A645.sum_tokens [Some 1.645; Some (-0.645); Some 1290.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p645 "visible neg o" (string_of_float (A645.visible_output_tokens (usage (Some 1290.) (Some 1290.))));
+  p645 "visible r half" (string_of_float (A645.visible_output_tokens (usage (Some (-645.)) (Some 0.))));
+  p645 "visible neg pos r" (string_of_float (A645.visible_output_tokens (usage None None)));
+  p645 "visible none r" (string_of_float (A645.visible_output_tokens (usage (Some 645.) (Some (-1290.)))));
+  (* tool result *)
+  p645 "trv text type" (js645 (A645.tool_result_value ~result_type:"error" (Json.String "e645")));
+  p645 "trv default type" (js645 (A645.tool_result_value (Json.Array [Json.Number "645"])));
+  p645 "trv empty type" (js645 (A645.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p645 "trv caps error" (js645 (A645.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p645 ("is_trv2 "^s) (b645 (A645.is_tool_result_value (parse645 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"645"}|};
+     {|{"type":"content","value":645}|}; {|{"type":"content","value":[{"type":"file","uri":"u645"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|645|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p645 ("san2 "^l) (hex645 (A645.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny645");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p645 "sanjson str top" (js645 (A645.sanitize_json (Json.String "a645\xed\xb0\x80")));
+  p645 "sanjson key surrogate" (js645 (A645.sanitize_json (Json.Object [("k645\xed\xa0\x80",Json.String "v645")])));
+  p645 "sanjson nested arr" (js645 (A645.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b645",Json.Array [Json.Object [("c645",Json.String "\xed\xb0\x80645")]])]])])));
+  (* allow *)
+  p645 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A645.Allow.atom lor A645.Allow.collection) (A645.Allow.all land A645.Allow.special) (A645.Allow.bool land A645.Allow.str) (lnot 645) (A645.Allow.infinity land A645.Allow.neg_infinity) (A645.Allow.arr lor A645.Allow.obj) (A645.Allow.num land A645.Allow.bool) (A645.Allow.str lor A645.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p645 ("repair2 "^String.escaped s) (String.escaped (A645.repair_json s)))
+    [{|{"i":645,}|}; "{'j':1290}"; {|"\udc00\ud800"|}; {|"\u645"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js645 (match allow with None -> A645.parse_partial s | Some a -> A645.parse_partial ~allow:a s)
+    with A645.Partial_json m -> "Partial:"^m | A645.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p645 ("pp2 "^String.escaped s) (pp s))
+    ["0x645"; "[645,1290)"; {|{"a":645)}|}; "\"x645\"z"; "[645:1290]"; "null645"; "true645"; "false645";
+     "[.645]"; "+645"; "645e+"; ".645"; "\"t645"; "[645,1290;]"; {|{'a':645}|};
+     "[645e999]"; "\t[645]\r"];
+  p645 "pp allow num str2" (pp ~allow:A645.Allow.num "true");
+  p645 "pp allow str num2" (pp ~allow:A645.Allow.str "null");
+  p645 "pp allow arr obj2" (pp ~allow:A645.Allow.arr "{\"a\":645}");
+  p645 "pp allow obj arr2" (pp ~allow:A645.Allow.obj "\"s645\"");
+  p645 "pp allow inf neg2" (pp ~allow:A645.Allow.infinity "-Infinity");
+  p645 "pp allow neginf pos2" (pp ~allow:A645.Allow.neg_infinity "Infinity");
+  p645 "pp allow zero arr2" (pp ~allow:0 "true");
+  p645 "pp allow atom arr2" (pp ~allow:A645.Allow.atom "{\"a\":645}");
+  (* merge *)
+  p645 "merge patch scalar over obj" (js645 (A645.merge_json (parse645 {|{"a":645}|}) (parse645 {|{"a":{"b":1290}}|})));
+  p645 "merge arr over arr" (js645 (A645.merge_json (parse645 {|{"a":[645]}|}) (parse645 {|{"a":645}|})));
+  p645 "merge empty obj patch" (js645 (A645.merge_json (parse645 {|{"a":645}|}) (parse645 {|{}|})));
+  p645 "merge null base" (js645 (A645.merge_json Json.Null (parse645 {|{"a":645}|})));
+  p645 "merge deep keep sibling" (js645 (A645.merge_json (parse645 {|{"a":{"b":645,"c":1290}}|}) (parse645 {|{"a":{"c":1935}}|})));
+  p645 "merge when in patch only" (js645 (A645.merge_json (parse645 {|{"when":{"x":645},"a":645}|}) (parse645 {|{"a":1290}|})));
+  p645 "merge num base obj patch" (js645 (A645.merge_json (Json.String "s645") (parse645 {|{"a":645}|})));
+  (* cost_matches *)
+  let cm w facts = match A645.cost_matches (parse645 w) facts with None -> "None" | Some v -> b645 v in
+  p645 "cm any empty2" (cm {|{"any":[]}|} []);
+  p645 "cm all both true" (cm {|{"all":[{"x":{"equals":645}},{"y":{"equals":1290}}]}|} [("x",A645.Fact_number 645.);("y",A645.Fact_number 645.)]);
+  p645 "cm any missing fact" (cm {|{"any":[{"x":{"equals":645}},{"y":{"equals":1290}}]}|} [("y",A645.Fact_number 1290.)]);
+  p645 "cm not missing" (cm {|{"not":{"x":{"equals":645}}}|} [("x",A645.Fact_number 645.)]);
+  p645 "cm not scalar" (cm {|{"not":"x645"}|} []);
+  p645 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A645.Fact_number 645.)]);
+  p645 "cm equals num vs str" (cm {|{"x":{"equals":645}}|} [("x",A645.Fact_string "645")]);
+  p645 "cm in nums" (cm {|{"x":{"in":[645,1290]}}|} [("x",A645.Fact_number 1290.)]);
+  p645 "cm lt str bound" (cm {|{"x":{"lt":645}}|} [("x",A645.Fact_number 645.)]);
+  p645 "cm gte eq bound" (cm {|{"x":{"gte":1290}}|} [("x",A645.Fact_number 645.)]);
+  p645 "cm lte over" (cm {|{"x":{"lte":1290}}|} [("x",A645.Fact_number 1290.)]);
+  p645 "cm unknown key cond" (cm {|{"x":{"neq":645}}|} [("x",A645.Fact_number 1290.)]);
+  (* override/factor *)
+  p645 "override overrides null" (js645 (A645.cost_override (parse645 {|{"price":645,"overrides":null}|}) []));
+  p645 "override string item" (js645 (A645.cost_override (parse645 {|{"price":645,"overrides":["x645"]}|}) []));
+  p645 "override no when match" (js645 (A645.cost_override (parse645 {|{"price":645,"overrides":[{"when":{"x":{"equals":1}},"price":1290},{"price":1935}]}|}) []));
+  p645 "override when missing fact" (js645 (A645.cost_override (parse645 {|{"price":645,"overrides":[{"when":{"x":{"equals":645}},"price":1290},{"price":1935}]}|}) []));
+  let cf f path = string_of_float (A645.cost_factor_at (parse645 f) path) in
+  p645 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p645 "cf deep num" (cf {|{"a":{"b":1290}}|} ["a";"b"]);
+  p645 "cf scalar mid path" (cf {|{"a":645}|} ["a";"b"]);
+  p645 "cf numeric string" (cf {|{"a":"x645"}|} ["a"]);
+  p645 "cf empty path obj" (cf {|645|} []);
+  p645 "cf arr leaf" (cf {|{"a":[645,1290]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A645.estimate_cost (parse645 cost) u facts) in
+  let u = A645.empty_cost_usage in
+  p645 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1290.; cache_read_input_tokens=Some 1290.} []);
+  p645 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p645 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 645.; reasoning_tokens=Some 1290.} []);
+  p645 "est websearch zero" (est {|{"webSearch":{"price":645}}|} {u with web_searches=Some 2.} []);
+  p645 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":645}]}|}
+    {u with input_tokens=Some 645.} [("x",A645.Fact_number 1.)]);
+  p645 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":645}}}|} {u with media=[("audio","input",[("seconds",1290.)])]} []);
+  p645 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 645000.; input_tokens=Some 1290.} []);
+  p645 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A645.Fact_string s->s|A645.Fact_number n->string_of_float n|A645.Fact_bool x->b645 x))
+    (A645.cost_facts ~usage:usg ~body:(parse645 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p645 "facts tier string" (facts {|{"service_tier":"flex645","speed":"fast645"}|} Turn.empty_usage None);
+  p645 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p645 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1290.; cacheReadInputTokens=Some 1290.} None);
+  p645 "trim no slash" (String.escaped (A645.trim_base_url "http://h645/api/"));
+  p645 "trim empty" (String.escaped (A645.trim_base_url "/"));
+  p645 "encode reserved" (A645.encode_uri_component "a+b=c&d");
+  p645 "encode tilde bang" (A645.encode_uri_component "!645*()");
+  p645 "encode space pct" (A645.encode_uri_component "x@y:z645");
+  List.iter (fun s -> p645 ("valid2 "^s) (b645 (A645.valid_url s)))
+    ["http://h645:80/x"; "wss://h/x645"; "https://h/%2"; "http://h645-";
+     "https://h/p#645"; "http://[::1]"; "http://h:0"; "http://.h645"];
+  p645 "query append second" (A645.apply_query "http://h/p#frag" [("z",["645"])]);
+  p645 "query empty val" (A645.apply_query "http://h/p?b=0" [("b",[""])]);
+  p645 "query dup keys list" (A645.apply_query "http://h/p?a=0" [("a",["645";"1290"])]);
+  p645 "query multi vals2" (A645.apply_query "http://h/p" [("a",[]);("b",["645"])]);
+  p645 "render slash path" (match A645.endpoint_render ~base_url:"http://h/api/" ~path:"v645" () with Ok s->s|Error e->e);
+  p645 "render query list" (match A645.endpoint_render ~base_url:"http://h/" ~path:"/v645" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p645 "render no base path" (match A645.endpoint_render ~base_url:"" ~path:"/v645" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A645.history_message = { role; content } in
+  let call id name ns pe = A645.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A645.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A645.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A645.History_text t -> "text:"^t | A645.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A645.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js645 r.result | A645.History_file j -> "file:"^js645 j) m.content)^"]") msgs) in
+  let txt v = parse645 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p645 "norm call result same msg" (show (A645.normalize_tool_history [msg "assistant" [A645.History_text "first645"]; msg "assistant" [call "c645" "f645" None false];
+    msg "tool" [res "c645" "f645" None false (txt "ok645")]]));
+  p645 "norm pe call only" (show (A645.normalize_tool_history [msg "assistant" [call "645" "h645" (Some "ns645") true]; msg "tool" [res "645" "h645" (Some "ns645") true (txt "ok645")]]));
+  p645 "norm dup result" (show (A645.normalize_tool_history [msg "assistant" [call "645" "f" None false; call "1290" "g" None true];
+    msg "tool" [res "645" "f" None false (txt "a645"); res "1290" "g" None true (txt "dup645")]]));
+  p645 "norm system only" (show (A645.normalize_tool_history [msg "system" [A645.History_text "dev645"]]));
+  p645 "norm file part" (show (A645.normalize_tool_history [msg "user" [A645.History_file (parse645 {|{"uri":"u645.png","mime":"image/png"}|})]]));
+  p645 "norm ns mismatch" (show (A645.normalize_tool_history [msg "assistant" [call "645" "f" (Some "a645") false];
+    msg "tool" [res "645" "f" None false (txt "x645")]]));
+  p645 "norm assistant mid" (show (A645.normalize_tool_history [msg "assistant" [A645.History_text "mid645"]; msg "tool" [res "645" "f" None false (txt "x645")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A645.Fold_text t -> "T:"^t.text | A645.Fold_reasoning r -> "R:"^r.text
+    | A645.Fold_tool_call c -> "C:"^c.id^":"^c.name | A645.Fold_tool_result r -> "Res:"^r.id
+    | A645.Fold_compaction c -> "Comp:"^c.provider) (A645.fold_content st)) in
+  let fold evs = let st = A645.fold_empty () in List.iter (fun e -> ignore (A645.fold_reduce st e)) evs; st in
+  p645 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="645";text="a645";native=None};
+    Turn.Reasoning_delta{id="1290";text="r645";native=None}; Turn.Text_delta{id="645";text="b645";native=None}]));
+  p645 "fold complete stop" (match A645.fold_complete (fold [Turn.Text_delta{id="1";text="yo645";native=None};
+    Turn.Text_delta{id="1";text="more645";native=None}]) with Some _ -> "some" | None -> "none");
+  p645 "fold partial reasoning" (match A645.partial_of_fold (fold [Turn.Reasoning_delta{id="645";text="part645";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p645 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t645a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t645b";name="g645";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A645.fold_tool_call) -> c.id) (A645.fold_tool_calls st)));
+  p645 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p645 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b645";native=None}]));
+  p645 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au645 = A645.Auth in
+  p645 "secret placeholder2" (b645 (A645.Secret.is_placeholder (A645.Secret.make "placeholder645")) ^ b645 (A645.Secret.is_placeholder (A645.Secret.make ""))
+    ^ A645.Secret.to_string (A645.Secret.make "sk-645") ^ js645 (A645.Secret.to_json (A645.Secret.make "sk-645")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au645.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p645 "auth get header exact" (match Au645.get_header [("X-A","645");("x-a","1290")] "x-a" with Some v -> v | None -> "none");
+  p645 "auth set replace dup" (hdrs (Au645.set_header [("X-A","645");("x-a","1290")] "X-A" "1935"));
+  p645 "auth remove exact" (hdrs (Au645.remove_header [("X-A","645");("X-B","1290")] "x-b"));
+  p645 "auth bearer value" (apply (Au645.bearer "tok645") []);
+  p645 "auth header empty name" (apply (Au645.header "X-645" "") []);
+  p645 "auth api_key env first" (apply (Au645.from_authentication ~env:(fun n -> if n="K2" then Some "v645" else None) (Au645.api_key ["K1";"K2"]) None) []);
+  p645 "auth api_key env none" (apply (Au645.from_authentication ~env:(fun _ -> Some "env645") (Au645.api_key ["K645"]) None) []);
+  p645 "auth api_key explicit none" (apply (Au645.from_authentication ~env:(fun _ -> Some "env645") (Au645.api_key ["K"]) (Some (Some "tok645"))) []);
+  p645 "auth custom error" (apply (Au645.custom (fun hs -> Ok hs)) [("a645","b645")]);
+  p645 "auth and_then both ok" (apply (Au645.and_then (Au645.header "a" "645") (Au645.header "a" "1290")) []);
+  p645 "auth or_else second" (apply (Au645.or_else (Au645.custom (fun _ -> Error (Au645.missing "x645"))) (Au645.header "c" "1290")) []);
+  p645 "auth to_ai_error named" (let (t,m) = Au645.to_ai_error (Au645.missing "K645") in t^":"^m);
+  p645 "auth config env set" (apply (Au645.credential_bearer (Au645.config ~env:(fun _ -> Some "env645") "K645")) []);
+  (* media *)
+  p645 "kind forms4" (String.concat "," (List.map M645.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p645 ("detect2 "^l) (match M645.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf645","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p645 ("ext2 "^s) (match M645.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p645 "filetype upper ext" (match M645.file_media_type "junk645" "photo645.PNG" with Some t -> t | None -> "none");
+  p645 "filetype dotfile" (match M645.file_media_type "junk645" "noext645" with Some t -> t | None -> "none");
+  let asset a = a.M645.media_type ^ "|" ^ (match a.M645.source with M645.Bytes r -> "bytes:"^hex645 r.data | M645.Base64 r -> "b64:"^r.data | M645.Url r -> "url:"^r.url | M645.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M645.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p645 ("dataurl4 "^s) (tryasset (fun () -> M645.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p645 "parse data url b64" (match M645.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p645 ("isb64d "^String.escaped s) (b645 (M645.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p645 ("decodeheadd "^String.escaped s) (hex645 (M645.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p645 "b64 encode3" (String.concat "," (List.map M645.base64_encode [""; "a"; "ab"; "\x00\x01"; "1290"]));
+  p645 "make string url" (tryasset (fun () -> M645.make (M645.String_input "https://h/x645.jpg")));
+  p645 "make bytes png" (tryasset (fun () -> M645.make (M645.Bytes_input "GIF89a645")));
+  p645 "image data url" (tryasset (fun () -> M645.image (M645.String_input "https://h/x645.mp4")));
+  p645 "inline bytes2" (match M645.inline (M645.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p645 "inline url" (match M645.inline (M645.url ~media_type:"video/mp4" "https://h/i645.mp4") with Some _ -> "some" | None -> "none");
+  p645 "is_image forms2" (String.concat "," (List.map (fun mt -> b645 (M645.is_image_asset (M645.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p645 "source b64 json" (js645 (M645.source_to_json (M645.Base64 {data="QQ==";media_type="image/gif"})));
+  p645 "source ref json" (js645 (M645.source_to_json (M645.Ref {provider="openai";id="f645";media_type=Some "image/png"})));
+  p645 "source of json ref" (match M645.source_of_json (parse645 {|{"type":"url","url":"https://h/z645.png"}|}) with Some s -> js645 (M645.source_to_json s) | None -> "none");
+  p645 "asset json plain" (js645 (M645.asset_to_json (M645.bytes ~media_type:"image/gif" "GIF89a")));
+  p645 "local https ok" (match M645.local_file_rejection (M645.url "file:///tmp/x645.png") with Some m -> m | None -> "none");
+  p645 "expires set" (fo645 (M645.expires_at (M645.url ~expires_at:645. "https://h/x")));
+  p645 "from tool file https" (asset (M645.from_tool_file ~uri:"https://h/t645.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C645.No_explicit -> "none" | C645.Explicit_all -> "all" | C645.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p645 ("gateway4 "^s) (expl (C645.gateway_cache s)))
+    ["anthropic/claude-645"; "azure/gpt-645"; "vertex/gemini-645"; "cohere/x645"; "xai/x645"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C645.r_tools r.C645.r_system
+    (match r.C645.r_messages with None -> "none" | Some C645.Latest_user_message -> "user" | Some C645.Latest_assistant -> "asst" | Some (C645.Tail n) -> "tail"^string_of_int n) in
+  p645 "resolve object tail" (resolved (C645.resolve (Some (C645.Object {tools=Some true;system=Some true;messages=Some (Some (C645.Tail 0));ttl=Some "1h"}))));
+  p645 "resolve object none-msg" (resolved (C645.resolve (Some (C645.Object {tools=Some true;system=Some true;messages=Some (Some C645.Latest_assistant);ttl=Some "24h"}))));
+  p645 "resolve absent" (resolved (C645.resolve None));
+  p645 "select no-explicit auto" (resolved (C645.select_policy C645.No_explicit None));
+  p645 "select targets auto2" (resolved (C645.select_policy (C645.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C645.part = { kind; cache } in
+  let hint ttl : C645.hint = { ttl } in
+  let req tools system messages cache explicit : C645.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p645:C645.part) = p645.kind^(match p645.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C645.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C645.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C645.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C645.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C645.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C645.messages)^"]" in
+  let msgc role kinds : C645.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p645 "cache auto tools sys" (showreq (C645.apply (req [C645.Tool{name="b645";cache=None};C645.Namespace{name="ns645";tools=[C645.Tool{name="a645";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C645.Auto) C645.Explicit_all)));
+  p645 "cache manual tool hint2" (showreq (C645.with_manual (req [C645.Tool{name="t645";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C645.Explicit_all)
+    {C645.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p645 "cache manual mixed oob" (showreq (C645.with_manual (req [] [] [] None C645.Explicit_all)
+    {C645.tool_hints=[(-1,hint None)];system_hints=[(645,hint None)];message_hints=[((0,645),hint None)]}));
+  p645 "breakpoints cap0" (let bp = C645.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C645.max_breakpoints);
+  p645 "cache control hint5m" (let bp = C645.new_breakpoints () in
+    match C645.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs645 j | None -> "none");
+  p645 "cache control drain" (let bp = C645.new_breakpoints ~cap:2 () in
+    let first = C645.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C645.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p645 "places none policy" (b645 (C645.places_markers (req [] [] [] None C645.No_explicit)));
+  p645 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs645 v) (C645.openai_ttl_fields C645.Explicit_all (Some (C645.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p645 "manual of applied2" (let r = C645.apply (req [C645.Tool{name="t645";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C645.Auto) C645.Explicit_all) in
+    let m = C645.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p645 "partial to json2" (js645 (A645.partial_to_json {A645.text=""}));
+  p645 "partial of json text" (match A645.partial_of_json (parse645 {|{"text":"hi645"}|}) with Some x -> x.text | None -> "none");
+  p645 "partial of json scalar" (match A645.partial_of_json (parse645 {|{"text":645}|}) with Some x -> x.text | None -> "none");
+  p645 "with partial set" (let e = {A645.reason_tag="Y645";message="m645";partial=None} in
+    match (A645.with_partial e (Some {A645.text=""})).partial with Some x -> x.text | None -> "none");
+  p645 "with partial keep" (let e = {A645.reason_tag="Y645";message="m645";partial=Some {A645.text=""}} in
+    match (A645.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E645 = A645.Extraction in
+  p645 "ext consts2" (E645.provider ^ "|" ^ E645.route_name ^ "|" ^ string_of_int (List.length E645.answer_types));
+  p645 "ext endpoint plain" (E645.endpoint_path "/a/b645/" ^ "|" ^ E645.endpoint_path "");
+  p645 "ext body plain" (js645 (E645.body ~model_id:"m645" ~input:"" ~fields:[] ()));
+  p645 "ext validate bogus" (match E645.validate_fields [("f645", parse645 {|{"type":"bogus645"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p645 "ext is answer3" (String.concat "," (List.map (fun t -> b645 (E645.is_answer_type t)) ["boolean";"estimate";"bogus645";""]));
+  let dec t s = match E645.decode_answer t (parse645 s) with Ok j -> js645 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p645 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":645}|}); ("number",{|{"value":"645"}|});
+     ("date",{|{"value":645}|}); ("list",{|{"value":"x645"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E645.decode_response ~fields (parse645 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js645 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo645 u.inputTokens^"/"^fo645 u.outputTokens^"/"^fo645 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p645 "ext resp two fields" (resp [("f",parse645 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b645"}}}}|});
+  p645 "ext resp extra answer" (resp [("f",parse645 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":645}}}}|});
+  p645 "ext resp empty env" (resp [("f",parse645 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp645 = A645.Compaction in
+  p645 "comp part full" (match Cp645.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q645");("encrypted",Message.String "enc645")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p645 "comp part summary only2" (match Cp645.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p645")]) with
+    Some c -> c.provider | None -> "none");
+  p645 "comp part null" (match Cp645.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p645 "comp resp with usage" (match Cp645.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b645 (u <> None) | None -> "none");
+  p645 "comp resp scalar" (match Cp645.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p645 "comp can forms2" (String.concat "," (List.map (fun m -> b645 (Cp645.can_compact ?mechanism:m Cp645.no_compact_api))
+    [Some "endpoint"; Some "trigger645"; Some ""]));
+  p645 "comp unsupported trigger2" (match Cp645.unsupported_compaction ~provider:"p645" ~route:"r645" ~mechanism:"endpoint645" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p645 "comp unsupported endpoint2" (match Cp645.unsupported_compaction ~provider:"p645" ~route:"r645" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re645 = A645.Request_encoding in
+  p645 "enc of valid2" (String.concat "," (List.map (fun s -> match Re645.of_string s with Some e -> Re645.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p645 "enc threshold2" (string_of_int (Re645.fast_gzip_threshold / 645));
+  p645 "enc headers gzip" (let (hs, body) = Re645.headers ~encoding:Re645.Zstd "hi645" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p645 "enc compress small" (match Re645.compress "x645" (Some Re645.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p645 "enc compress none enc" (match Re645.compress "x645" (Some Re645.None_encoding) with Some _ -> "some" | None -> "none");
+  p645 "enc decompress plain" (match Re645.decompress Re645.Gzip "not-gzip645" with Some s -> s | None -> "none");
+  (* route *)
+  let module R645 = A645.Route_adapter in
+  let proto : (Json.t, string, int) R645.protocol = { id="p645";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R645.http ~name:"n645" ~kind:"k645" ~protocol:proto ~path:"v645" in
+  let model = { R645.id="m645"; provider="prov645"; api } in
+  let reqh = R645.request ~model:{model with api=R645.with_base_url api "http://h/base645/"} ~prompt:"hi645" in
+  p645 "route compile slash" (match R645.compile reqh with Ok pr -> pr.url ^ " " ^ js645 pr.body | Error e -> e.message);
+  p645 "route terminal ok" (match R645.require_terminal ~route:"r645"
+      [Turn.Text_delta{id="1";text="hi645";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p645 "route terminal no finish" (match R645.require_terminal ~route:"r645"
+      [Turn.Text_delta{id="1";text="hi645";native=None}; Turn.Text_delta{id="2";text="more645";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p645 "route stream empty" (match R645.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p645 "route generate finish2" (match R645.generate ~send:(fun ~url:_ ~body:_ -> "a645\nb645\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all645 = List.rev !collected645 in
+   let slice645 a645 b645 =
+     List.filteri (fun i645 _ -> i645 >= a645 && i645 < b645) all645
+   in
+   check "D645 1 token sub sum"
+     (slice645 0 8 =
+      [
+        "645.";
+        "0.";
+        "nan";
+        "644.5";
+        "0.";
+        "-inf";
+        "None";
+        "1291." ])
+   ;
+   check "D645 2 visible tool-result"
+     (slice645 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "1935.";
+        "{\"type\":\"error\",\"value\":\"e645\"}";
+        "{\"type\":\"json\",\"value\":[645]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D645 3 is-value sanitize"
+     (slice645 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D645 4 sanitize json allow repair"
+     (slice645 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D645 5 repair parse-partial"
+     (slice645 32 40 =
+      [
+        "780d0a79363435";
+        "0b1b";
+        "e29da4";
+        "\"a645\239\191\189\"";
+        "{\"k645\239\191\189\":\"v645\"}";
+        "{\"a\":[{\"b645\":[{\"c645\":\"\239\191\189645\"}]}]}";
+        "511 496 0 -646 0 12 0 13";
+        "{\\\"i\\\":645,}" ])
+   ;
+   check "D645 6 parse-partial shapes"
+     (slice645 40 48 =
+      [
+        "{'j':1290}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u645\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[645]";
+        "{}" ])
+   ;
+   check "D645 7 parse-partial allow merge"
+     (slice645 48 56 =
+      [
+        "\"x645\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "645" ])
+   ;
+   check "D645 8 merge cost-matches"
+     (slice645 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t645\"";
+        "[645]";
+        "{}";
+        "[645e999]";
+        "[645]";
+        "true";
+        "null" ])
+   ;
+   check "D645 9 cost-matches ops"
+     (slice645 64 72 =
+      [
+        "{\"a\":645}";
+        "\"s645\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":645}";
+        "{\"a\":{\"b\":1290}}";
+        "{\"a\":645}" ])
+   ;
+   check "D645 10 override factor"
+     (slice645 72 80 =
+      [
+        "{\"a\":645}";
+        "{\"a\":645}";
+        "{\"a\":{\"b\":645,\"c\":1935}}";
+        "{\"when\":{\"x\":645},\"a\":1290}";
+        "{\"a\":645}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D645 11 factor estimate"
+     (slice645 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D645 12 estimate facts trim encode"
+     (slice645 88 96 =
+      [
+        "false";
+        "{\"price\":645,\"overrides\":null}";
+        "{\"price\":645,\"overrides\":[\"x645\"]}";
+        "{\"price\":645,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1290},{\"price\":1935}]}";
+        "{\"price\":645,\"overrides\":[{\"when\":{\"x\":{\"equals\":645}},\"price\":1290},{\"price\":1935}]}";
+        "1.";
+        "1290.";
+        "645." ])
+   ;
+   check "D645 13 encode valid-url"
+     (slice645 96 104 =
+      [
+        "1.";
+        "645.";
+        "1.";
+        "0.";
+        "0.";
+        "1290.";
+        "1.29";
+        "1290." ])
+   ;
+   check "D645 14 valid-url query endpoint"
+     (slice645 104 112 =
+      [
+        "832050.";
+        "645.";
+        "inf";
+        "serviceTier=flex645,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1290.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h645/api";
+        "" ])
+   ;
+   check "D645 15 endpoint normalize"
+     (slice645 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!645*()";
+        "x%40y%3Az645";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D645 16 normalize fold"
+     (slice645 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=645";
+        "http://h/p?b=";
+        "http://h/p?a=645&a=1290";
+        "http://h/p?b=645";
+        "http://h/apiv645" ])
+   ;
+   check "D645 17 fold secret auth"
+     (slice645 128 136 =
+      [
+        "http://h/v645?";
+        "InvalidRequest: Invalid request URL: /v645";
+        "assistant:[text:first645] | assistant:[call:c645/f645] | tool:[res:c645/f645={\"type\":\"text\",\"value\":\"ok645\"}]";
+        "assistant:[call:645/h645] | tool:[res:645/h645={\"type\":\"text\",\"value\":\"ok645\"}]";
+        "assistant:[call:645/f,call:1290/g] | tool:[res:645/f={\"type\":\"text\",\"value\":\"a645\"},res:1290/g={\"type\":\"text\",\"value\":\"dup645\"}]";
+        "system:[text:dev645]";
+        "user:[file:{\"uri\":\"u645.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:645/f] | tool:[res:645/f={\"type\":\"text\",\"value\":\"x645\"}]" ])
+   ;
+   check "D645 18 auth headers api-key"
+     (slice645 136 144 =
+      [
+        "assistant:[text:mid645] | tool:[res:645/f={\"type\":\"text\",\"value\":\"x645\"}]";
+        "T:a645b645,R:r645";
+        "none";
+        "None";
+        "t645a,t645b";
+        "";
+        "T:ab645";
+        "R:r" ])
+   ;
+   check "D645 19 auth custom media kind"
+     (slice645 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "645";
+        "x-a=1935";
+        "X-A=645";
+        "Ok authorization=Bearer tok645";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v645";
+        "Ok authorization=Bearer env645" ])
+   ;
+   check "D645 20 media detect extension"
+     (slice645 152 160 =
+      [
+        "Ok authorization=Bearer tok645";
+        "Ok a645=b645";
+        "Ok a=1290";
+        "Ok c=1290";
+        "Authentication:Missing auth credential: K645";
+        "Ok authorization=Bearer env645";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D645 21 media data-url base64"
+     (slice645 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D645 22 base64 make inline"
+     (slice645 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D645 23 inline source asset"
+     (slice645 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D645 24 asset gateway resolve"
+     (slice645 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTI5MA==";
+        "application/octet-stream|url:https://h/x645.jpg";
+        "image/gif|bytes:474946383961363435";
+        "application/octet-stream|url:https://h/x645.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D645 25 resolve select cache"
+     (slice645 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f645\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z645.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "645.";
+        "audio/mpeg|url:https://h/t645.mp3";
+        "all" ])
+   ;
+   check "D645 26 cache manual breakpoints"
+     (slice645 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D645 27 breakpoints places partial"
+     (slice645 208 216 =
+      [
+        "false true none";
+        "tools[b645,ns645(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t645] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D645 28 partial extraction"
+     (slice645 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi645";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D645 29 extraction decode response"
+     (slice645 224 232 =
+      [
+        "//a/b645/|/";
+        "{\"model\":\"m645\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D645 30 compaction encoding"
+     (slice645 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b645\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q645/-";
+        "none";
+        "none" ])
+   ;
+   check "D645 31 encoding route"
+     (slice645 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint645";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "3251";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D645 32 route terminal stream"
+     (slice645 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base645/v645 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
