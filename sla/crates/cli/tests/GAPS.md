@@ -476,3 +476,4 @@
   S349 session/auth import double-dashpath probe on seg295 carrier, all green, not numbered per Muse ruling.
   S350 session/auth import dotpath probe on seg295 carrier, all green, not numbered per Muse ruling.
   S351 session/auth import dotdotpath probe on seg295 carrier, all green, not numbered per Muse ruling.
+  S352 session/auth import tripledotpath probe on seg295 carrier, all green, not numbered per Muse ruling.
