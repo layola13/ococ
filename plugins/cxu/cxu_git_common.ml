@@ -132,10 +132,19 @@ let run_git ~dir args =
                   "GCM_INTERACTIVE=never";
                 ])
           in
+          (* core.fsmonitor=false on top of the original
+             quotepath: Git for Windows enables the fsmonitor
+             daemon in its system config, and the daemon
+             inheriting the capture handles wedged the panel
+             fill for the whole 60s gate wait on windows run
+             52077527969 (first gate run with git on PATH;
+             replay/swarm/savmtool panels painted in 0.8s).
+             Same caliber as the host's server_gap git_cfg and
+             snapshot store; status/diff results unchanged. *)
           let argv =
             Array.of_list
               ("git" :: "-C" :: dir :: "-c" :: "core.quotepath=false"
-             :: args)
+             :: "-c" :: "core.fsmonitor=false" :: args)
           in
           let pid = Unix.create_process_env "git" argv env null out err in
           close_quiet out;

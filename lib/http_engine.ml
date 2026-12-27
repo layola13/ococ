@@ -120,8 +120,41 @@ let sq_meta ~method_ ~url ~headers ~redirects =
    argv[0]; it is only called on the curl engine. [redirects] is
    the redirect budget for sqrequest (0 = manual, like
    --max-redirs 0); the curl argv carries its own redirect flags. *)
+(* Debug-log shape for a non-provider request: method + URL
+   with query and userinfo stripped (host/path only, same
+   caliber as provider_transport debug_host_path). Windows run
+   52077527969's server log showed transport resolves at
+   +2s/+4s/+36s... with no URL, so the hanging request could
+   not be identified from the gate log. *)
+let debug_url url =
+  let url =
+    match String.index_opt url '?' with
+    | Some i -> String.sub url 0 i
+    | None -> url
+  in
+  match String.index_opt url '@' with
+  | None -> url
+  | Some at -> (
+      match String.index_opt url '/' with
+      | Some slash when slash < at -> url
+      | _ ->
+          let scheme_end =
+            let rec go i =
+              if i + 2 < String.length url && String.sub url i 3 = "://"
+              then i + 3
+              else if i < String.length url then go (i + 1)
+              else 0
+            in
+            go 0
+          in
+          String.sub url 0 scheme_end
+          ^ String.sub url (at + 1) (String.length url - at - 1))
+
 let spawn_gen ?(curl_path = "curl") ?stdin_text ~method_ ~url ~headers ~body
     ~redirects ~curl_argv ~separate_head () =
+  (if Debug_log.enabled () then
+     Debug_log.logf "http request method=%s url=%s" method_
+       (debug_url url));
   let engine = Sqrequest.resolve ~curl_path in
   let config_r, config_w = Unix.pipe ~cloexec:false () in
   Unix.set_close_on_exec config_w;

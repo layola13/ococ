@@ -471,10 +471,39 @@ let default_directory ~data_dir ~project_id =
 let run_capture_impl ~cwd argv =
   let out_r, out_w = Unix.pipe ~cloexec:true () in
   let err_r, err_w = Unix.pipe ~cloexec:true () in
-  let pid =
-    Platform.Process.create_process_env argv.(0) argv (Unix.environment ()) Unix.stdin
-      out_w err_w
+  (* Never the caller's stdin: in the standalone server that is
+     the client pipe, in the TUI the console; a git child (or a
+     credential helper / fsmonitor daemon it spawns) reading or
+     inheriting it can wedge the capture. Prompt suppression
+     matches cxu-git/snapshot: no interactive credential prompt
+     from a background git call, ever. *)
+  let devnull =
+    Unix.openfile Platform.Process.devnull_path [ Unix.O_RDONLY ] 0
   in
+  let environment =
+    Unix.environment () |> Array.to_list
+    |> List.filter (fun entry ->
+           not
+             (String.length entry >= 20
+              && String.sub entry 0 20 = "GIT_TERMINAL_PROMPT=")
+           && not
+                (String.length entry >= 16
+                 && String.sub entry 0 16 = "GCM_INTERACTIVE="))
+    |> fun base ->
+    Array.of_list
+      (base @ [ "GIT_TERMINAL_PROMPT=0"; "GCM_INTERACTIVE=never" ])
+  in
+  let pid =
+    match
+      Platform.Process.create_process_env argv.(0) argv environment
+        devnull out_w err_w
+    with
+    | pid -> pid
+    | exception exn ->
+        Unix.close devnull;
+        raise exn
+  in
+  Unix.close devnull;
   Unix.close out_w;
   Unix.close err_w;
   let read_all fd =
@@ -520,8 +549,15 @@ let run_capture ~cwd argv =
   with Unix.Unix_error _ -> (127, "", "")
 
 let git_run ~cwd args =
-  (* cwd is applied by the caller through [git -C]; argv[0] is git *)
-  run_capture ~cwd (Array.of_list ("git" :: "-C" :: cwd :: args))
+  (* cwd is applied by the caller through [git -C]; argv[0] is git.
+     fsmonitor off, same caliber as server_gap git_cfg and the
+     snapshot store: Git for Windows enables the fsmonitor
+     daemon in its system config, and a daemon inheriting the
+     capture pipes keeps them from EOF on Windows (run
+     52077527969). Status/diff results are unchanged. *)
+  run_capture ~cwd
+    (Array.of_list
+       ("git" :: "-C" :: cwd :: "-c" :: "core.fsmonitor=false" :: args))
 
 let contains_sub haystack needle =
   let n = String.length haystack and m = String.length needle in

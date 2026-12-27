@@ -900,22 +900,42 @@ def main():
         'OCAMLRUNPARAM': 'b',
     })
     # Bundled deps must be found beside the exe, not via PATH:
-    # strip any sqlite3/zstd from PATH on Windows CI. Keep the
-    # git directory, though: git is not a bundled dep, and the
-    # /cxu-git panel spawns it (run 52075635394: PATH=System32
-    # only -> "optional tools not found: ... git", the panel
-    # correctly alerted git-missing instead of painting its
-    # clean-tree frame, and panel-cxu-git-first-frame burned
-    # the whole 60s marker wait). Git's cmd dir carries no
-    # sqlite3/zstd, so bundled-dep isolation is unchanged.
+    # strip any sqlite3/zstd from PATH on Windows CI. The
+    # /cxu-git panel spawns git, though (run 52075635394:
+    # PATH=System32 only -> "optional tools not found: ... git",
+    # the panel correctly alerted git-missing instead of
+    # painting its clean-tree frame, and
+    # panel-cxu-git-first-frame burned the whole 60s marker
+    # wait), so the PANEL profile below gets git's directory
+    # added. The plain cases keep System32 only: putting
+    # Git\bin on their PATH (run 52077527969) also brought
+    # bash.exe/sh.exe, flipped the default shell from cmd to
+    # Git Bash, and turned on every git-present path
+    # (snapshot/vcs) in cases that exist to prove bundled-dep
+    # isolation -- run-hi/tool-round/free-hi all burned their
+    # full timeouts before the provider request, while the
+    # same cases passed in 1.8-2.4s in the previous run and
+    # the lite tiers (snapshot cut) passed with git present.
+    # Git's bin dir carries no sqlite3/zstd, so bundled-dep
+    # isolation is unchanged in the panel profile.
+    panel_path = None
     if os.name == 'nt':
-        path_dirs = [os.path.join(
-            os.environ.get('SystemRoot', r'C:\Windows'), 'System32')]
+        # Normalize the PATH key: the runner env carries 'Path',
+        # and a dict holding both 'Path' (full) and 'PATH'
+        # (stripped) puts both in the child env block, where
+        # which one wins is lookup-dependent.
+        for key in [k for k in env if k.upper() == 'PATH']:
+            del env[key]
+        system32 = os.path.join(
+            os.environ.get('SystemRoot', r'C:\Windows'), 'System32')
+        env['PATH'] = system32
         git_exe = shutil.which('git')
+        panel_dirs = [system32]
         if git_exe:
-            path_dirs.append(os.path.dirname(git_exe))
-        env['PATH'] = os.pathsep.join(path_dirs)
-        print(f'windows-gate PATH={env["PATH"]} git={git_exe}',
+            panel_dirs.append(os.path.dirname(git_exe))
+        panel_path = os.pathsep.join(panel_dirs)
+        print(f'windows-gate PATH={env["PATH"]} '
+              f'panel-PATH={panel_path} git={git_exe}',
               flush=True)
 
     # Lite tier 10 cuts serve/mini at the source level and
@@ -1055,6 +1075,9 @@ def main():
             'XDG_CACHE_HOME': os.path.join(root, 'panel-xdg-cache'),
             'XDG_STATE_HOME': os.path.join(root, 'panel-xdg-state'),
         })
+        if panel_path is not None:
+            # /cxu-git spawns git; see the PATH note above.
+            panel_env['PATH'] = panel_path
         # The panel profile is a fresh state dir, so its first
         # run is this interactive TUI: with a package manager
         # present and any optional dep missing (macOS runner:
@@ -1107,7 +1130,12 @@ def main():
                     path = os.path.join(dirpath, name)
                     print('--- debug log', path)
                     try:
-                        print('\n'.join(l for l in open(path, errors='replace').read().splitlines() if 'candidate' not in l and 'run_remote' not in l and 'standalone read' not in l and 'standalone select' not in l)[-6000:])
+                        # transport-selected lines spam at poll
+                        # cadence (run 52077527969: 53 lines in
+                        # the last 4s of a run client log) and
+                        # crowd the actual events out of the
+                        # 6000-char tail.
+                        print('\n'.join(l for l in open(path, errors='replace').read().splitlines() if 'candidate' not in l and 'run_remote' not in l and 'standalone read' not in l and 'standalone select' not in l and 'transport selected' not in l)[-6000:])
                     except OSError as e:
                         print(e)
     print('windows-gate:', 'ALL PASS' if not FAILED else f'FAILED {FAILED}')
