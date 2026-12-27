@@ -1474,6 +1474,9 @@ let setups : (string * setup) list = [
 
   ("ab7-session-import-dot-symlink-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = [("cwd/link.json", ".")]; stdin = ""; cwd_sub = "cwd" });
   ("ab7-auth-import-dot-symlink-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = [("cwd/linkcreds.json", ".")]; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-session-import-parent-symlink-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = [("cwd/link.json", "..")]; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-auth-import-parent-symlink-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = [("cwd/linkcreds.json", "..")]; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -6246,6 +6249,12 @@ let bodies : (string * (unit -> int)) list = [
     Cli.run (Array.of_list ("opencode" :: ["session"; "import"; "link.json"]))
   );
   ("ab7-auth-import-dot-symlink-probe", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "import"; "linkcreds.json"]))
+  );
+  ("ab7-session-import-parent-symlink-probe", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "import"; "link.json"]))
+  );
+  ("ab7-auth-import-parent-symlink-probe", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["auth"; "import"; "linkcreds.json"]))
   );
 ]
