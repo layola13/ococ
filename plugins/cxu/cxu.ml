@@ -181,6 +181,8 @@ let () =
   let argv = Array.to_list Sys.argv in
   match argv with
   | _ :: "gateway-serve" :: _ -> Cxu_common.gateway_serve ()
+  | _ :: "gateway-ensure" :: _ ->
+      exit (Cxu_common.gateway_ensure_cli ())
   | [ _ ] | _ :: ("--help" | "-h" | "help") :: _ ->
       List.iter print_endline help_lines
   | _ :: "console" :: "watch" :: rest ->

@@ -3193,10 +3193,15 @@ let gateway_exe_stamp path =
       (int_of_float stat.Unix.st_mtime)
   with Unix.Unix_error _ -> ""
 
+let gateway_sibling () =
+  let dir = Filename.dirname Sys.executable_name in
+  let plain = Filename.concat dir "cxu" in
+  let exe = Filename.concat dir "cxu.exe" in
+  if Sys.file_exists exe && not (Sys.file_exists plain) then exe
+  else plain
+
 let gateway_stale () =
-  let sibling =
-    Filename.concat (Filename.dirname Sys.executable_name) "cxu"
-  in
+  let sibling = gateway_sibling () in
   if not (Sys.file_exists sibling) then false
   else
     match gateway_state () with
@@ -3246,11 +3251,7 @@ let ensure_gateway () =
       (match gateway_alive () with
        | Some _ -> stop_stale_gateway ()
        | None -> ());
-      let sibling =
-        Filename.concat
-          (Filename.dirname Sys.executable_name)
-          "cxu"
-      in
+      let sibling = gateway_sibling () in
       if not (Sys.file_exists sibling) then
         Error
           ("gateway binary not found next to "
@@ -3781,7 +3782,7 @@ let ensure_gateway_and_sync_status ?store () =
   let needed store =
     active_providers store <> []
     && gateway_enabled store
-    && gateway_alive ~store () = None
+    && (gateway_alive ~store () = None || gateway_stale ())
   in
   try
     if not (Sys.file_exists (store_path ())) then (Ok [], false)
@@ -16111,6 +16112,11 @@ let handle_connection sock =
            (error_body ("cxu upstream: " ^ message))
        with Unix.Unix_error _ | Sys_error _ -> ())
 
+let gateway_ensure_cli () =
+  match ensure_gateway () with
+  | Ok port -> Printf.printf "%d\n%!" port; 0
+  | Error message -> prerr_endline message; 1
+
 let gateway_serve () =
   Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
   (* exported external-client configs embed the port, so a
@@ -16709,15 +16715,21 @@ let relay_launch_env client ~path ~base ~token ~model ~models
         [ ("CODEX_HOME", Filename.dirname path);
           ("CODEX_UI_RELAY_GATEWAY_TOKEN", token) ] )
   | "claude" ->
-      ( [ "ANTHROPIC_AUTH_TOKEN"; "CLAUDE_CODE_USE_BEDROCK";
-          "CLAUDE_CODE_USE_VERTEX"; "CLAUDE_CODE_USE_FOUNDRY";
-          "CLAUDE_CODE_EFFORT_LEVEL" ],
+      ( [ "ANTHROPIC_AUTH_TOKEN"; "CLAUDE_CODE_OAUTH_TOKEN";
+          "ANTHROPIC_CUSTOM_HEADERS"; "ANTHROPIC_UNIX_SOCKET";
+          "CLAUDE_CODE_USE_BEDROCK"; "CLAUDE_CODE_USE_VERTEX";
+          "CLAUDE_CODE_USE_FOUNDRY"; "CLAUDE_CODE_EFFORT_LEVEL";
+          "ANTHROPIC_BEDROCK_BASE_URL"; "ANTHROPIC_VERTEX_BASE_URL";
+          "ANTHROPIC_FOUNDRY_BASE_URL" ],
         ("CLAUDE_CONFIG_DIR", Filename.dirname path)
         :: claude_env_pairs ~base ~token ~model ~models )
   | "codebuddy" ->
       (* codebuddy appends /v2 to this base; gateway
          accepts v1 and v2 (codeCliFlavors.ts) *)
-      ( [],
+      ( [ "CODEBUDDY_AUTH_TOKEN"; "CODEBUDDY_CUSTOM_HEADERS";
+          "CODEBUDDY_GATEWAY_AUTH"; "CODEBUDDY_GATEWAY_PASSWORD";
+          "ANTHROPIC_API_KEY"; "ANTHROPIC_AUTH_TOKEN";
+          "ANTHROPIC_BASE_URL"; "OPENAI_API_KEY"; "OPENAI_BASE_URL" ],
         [ ("CODEBUDDY_BASE_URL", base);
           ("CODEBUDDY_API_KEY", token) ] )
   | "agy" ->
@@ -16775,11 +16787,9 @@ let relay_launch_env client ~path ~base ~token ~model ~models
           ("CMD_LOCAL_ONLY", "1") ] )
   | "copilot" ->
       let wire, typ, url =
-        match protocol with
-        | "anthropic" -> ("completions", "anthropic", base)
-        | "openai-response" ->
-            ("responses", "openai", base ^ "/v1")
-        | _ -> ("completions", "openai", base ^ "/v1")
+        ( (if protocol = "openai-response" then "responses"
+           else "completions"),
+          "openai", base ^ "/v1" )
       in
       ( [],
         [ ("COPILOT_PROVIDER_BASE_URL", url);
@@ -16788,8 +16798,10 @@ let relay_launch_env client ~path ~base ~token ~model ~models
           ("COPILOT_PROVIDER_WIRE_API", wire) ] )
   | "kilo" -> ([], [ ("KILO_CONFIG", path) ])
   | "kiro" ->
-      ( [ "KIRO_KAS_REGION" ],
-        [ ("KIRO_KAS_ENDPOINT", base ^ "/kiro");
+      ( [ "KIRO_KAS_REGION"; "AWS_ENDPOINT_URL_KIRO_RUNTIME";
+          "AWS_ENDPOINT_URL_KIRO_CONTROL_PLANE" ],
+        [ ("NO_PROXY", "127.0.0.1,localhost");
+          ("KIRO_KAS_ENDPOINT", base ^ "/kiro");
           ("KIRO_KAS_CONTROL_PLANE_ENDPOINT", base ^ "/kiro");
           ("KIRO_API_KEY", token) ] )
   | "auggie" ->
@@ -16805,7 +16817,8 @@ let relay_launch_env client ~path ~base ~token ~model ~models
                      Json.String "offline_access" ] ) ])
       in
       ( [],
-        [ ("AUGMENT_API_URL", base ^ "/auggie");
+        [ ("NO_PROXY", "127.0.0.1,localhost");
+          ("AUGMENT_API_URL", base ^ "/auggie");
           ("AUGMENT_API_TOKEN", token);
           ("AUGMENT_SESSION_AUTH", session_auth);
           ("AUGMENT_INDEXING_MODE", "complete") ] )
@@ -16846,7 +16859,9 @@ let relay_launch_args client ~base ~model ~models ~provider_id
   | "claude" | "codebuddy" ->
       ( model_args "--model", [], [ "--model" ],
         [ "mcp"; "update"; "doctor"; "install"; "help" ] )
-  | "agy" -> (model_args "--model", [], [ "--model" ], [])
+  | "agy" ->
+      (model_args "--model", [], [ "--model" ],
+       [ "login"; "logout"; "help"; "--help"; "-h"; "version" ])
   | "pi" ->
       ( (if launch = "" then []
          else [ "--model"; "cxu-relay/" ^ launch ]),
@@ -16857,7 +16872,9 @@ let relay_launch_args client ~base ~model ~models ~provider_id
         @ [ "--base-url"; base ^ "/v1" ],
         [], [ "--model"; "--provider"; "--base-url" ],
         [ "resume"; "exec"; "help" ] )
-  | "grok" -> (model_args "-m", [], [ "-m"; "--model" ], [])
+  | "grok" ->
+      (model_args "-m", [], [ "-m"; "--model" ],
+       [ "login"; "logout"; "models"; "help"; "--help" ])
   | "mini" -> ([], [], [], [])
   | "cline" ->
       ( [ "--provider"; "openai-compatible" ]
@@ -16871,7 +16888,7 @@ let relay_launch_args client ~base ~model ~models ~provider_id
         [], [ "-m"; "--model" ], [ "help" ] )
   | "copilot" ->
       ( model_args "--model", [], [ "--model" ],
-        [ "sessions"; "help" ] )
+        [ "sessions"; "login"; "logout"; "version"; "help" ] )
   | "kilo" ->
       ( (if launch = "" then []
          else [ "--model"; "codex-relay/" ^ launch ]),
@@ -16881,7 +16898,9 @@ let relay_launch_args client ~base ~model ~models ~provider_id
       ( [ "chat" ] @ model_args "--model" @ [ "--v3"; "--tui" ],
         [], [ "--model" ],
         [ "chat"; "login"; "logout"; "whoami"; "help" ] )
-  | "auggie" -> (model_args "--model", [], [ "--model" ], [])
+  | "auggie" ->
+      (model_args "--model", [], [ "--model" ],
+       [ "login"; "logout"; "help"; "--help" ])
   | _ -> ([], [], [], [])
 
 let relay_launch_command_text client ~path ~base ~model ~models
@@ -17200,8 +17219,17 @@ let relay_client_content client ~path ~base ~token ~model ~models
                     [ ("provider", Json.String "openai-compatible");
                       ("apiKey", Json.String token);
                       ("baseUrl", Json.String (base ^ "/v1"));
-                      ("model", Json.String model) ] );
-                ("updatedAt", num_int (int_of_float (Unix.time () *. 1000.)));
+                      ( "model",
+                        Json.String
+                          (fst (split_context_variant model)) ) ] );
+                ( "updatedAt",
+                  Json.String
+                    (let t = Unix.gmtime (Unix.time ()) in
+                     Printf.sprintf
+                       "%04d-%02d-%02dT%02d:%02d:%02d.000Z"
+                       (t.Unix.tm_year + 1900) (t.Unix.tm_mon + 1)
+                       t.Unix.tm_mday t.Unix.tm_hour t.Unix.tm_min
+                       t.Unix.tm_sec) );
                 ("tokenSource", Json.String "manual") ]
           in
           let config =
@@ -17311,12 +17339,20 @@ let relay_client_content client ~path ~base ~token ~model ~models
             |> set_field "provider"
                  (set_field "codex-relay" entry providers)
           in
+          let launch_model = fst (split_context_variant model) in
           let config =
-            if model = "" then config
+            config
+            |> set_field "enabled_providers"
+                 (Json.Array [ Json.String "codex-relay" ])
+          in
+          let config =
+            if launch_model = "" then config
             else
-              set_field "model"
-                (Json.String ("codex-relay/" ^ model))
-                config
+              config
+              |> set_field "model"
+                   (Json.String ("codex-relay/" ^ launch_model))
+              |> set_field "small_model"
+                   (Json.String ("codex-relay/" ^ launch_model))
           in
           Ok
             ( Json.to_string_pretty config ^ "\n",
@@ -17326,7 +17362,9 @@ let relay_client_content client ~path ~base ~token ~model ~models
                 "  \"models\": [" ^ String.concat ", " models ^ "] } }"
               ]
               @ (if model = "" then []
-                 else [ "\"model\": \"codex-relay/" ^ model ^ "\"" ]) ))
+                 else
+                   [ "\"model\": \"codex-relay/"
+                     ^ fst (split_context_variant model) ^ "\"" ]) ))
   | `Codex ->
       let provider_key = "cxu-" ^ provider_id ^ "-" ^ group_id in
       let section =
@@ -17334,6 +17372,9 @@ let relay_client_content client ~path ~base ~token ~model ~models
           "name = \"cxu relay " ^ provider_id ^ "/" ^ group_id ^ "\"";
           "base_url = \"" ^ base ^ "/v1\"";
           "wire_api = \"responses\"";
+          "env_key = \"CODEX_UI_RELAY_GATEWAY_TOKEN\"";
+          "supports_websockets = false";
+          "stream_max_retries = 5";
           "experimental_bearer_token = \"" ^ token ^ "\"";
           "requires_openai_auth = false" ]
       in
@@ -17452,14 +17493,18 @@ let strip_relay_profile_block client text =
     | [] -> List.rev kept
     | line :: rest
       when String.trim line = relay_profile_marker_begin client ->
-        let rec skip = function
-          | [] -> []
+        (* missing end marker: keep everything after begin
+           (user content must not be deleted to EOF) *)
+        let rec skip acc = function
+          | [] -> None
           | line :: rest
             when String.trim line
-                 = relay_profile_marker_end client -> rest
-          | _ :: rest -> skip rest
+                 = relay_profile_marker_end client -> Some rest
+          | line :: rest -> skip (line :: acc) rest
         in
-        go kept (skip rest)
+        (match skip [] rest with
+         | Some after -> go kept after
+         | None -> go (line :: kept) rest)
     | line :: rest -> go (line :: kept) rest
   in
   String.concat "\n" (go [] lines)
@@ -17578,7 +17623,10 @@ let relay_wrapper_content client ~path ~base ~token ~model
           (fun (name, value) ->
             "export " ^ name ^ "=" ^ shell_quote value)
           pairs
-      @ [ "real_bin=$(command -v " ^ bin ^ " 2>/dev/null || true)";
+      @ [ "# restart a stale/dead gateway after plugin upgrade";
+          shell_quote (gateway_sibling ())
+          ^ " gateway-ensure >/dev/null 2>&1 || true";
+          "real_bin=$(command -v " ^ bin ^ " 2>/dev/null || true)";
           "if [ -z \"$real_bin\" ]; then";
           "  echo \"cxu: " ^ bin
           ^ " not found in PATH; install it first\" >&2";
@@ -18101,7 +18149,10 @@ let relay_client_off_config client =
 let relay_client_off client =
   let state = relay_client_state client.rc_id in
   match relay_client_off_config client with
-  | Error _ as error -> error
+  | Error message ->
+      Ok
+        (("WARNING: " ^ message)
+         :: relay_remove_launch client ~state)
   | Ok lines -> Ok (lines @ relay_remove_launch client ~state)
 
 let relay_client_status client =
@@ -18246,8 +18297,15 @@ let relay_setall_command store action provider_group =
               | Some state -> get_bool "on" state = Some true
               | None -> false
             in
-            if action = "off" && not already then
-              (`Skip, client, "already off")
+            if action = "off" && not already then begin
+              let cleaned =
+                relay_remove_launch client
+                  ~state:(relay_client_state client.rc_id)
+              in
+              ( `Skip, client,
+                "already off; cleaned: "
+                ^ String.concat " | " cleaned )
+            end
             else
               match
                 (try
