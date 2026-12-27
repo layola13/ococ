@@ -26838,3 +26838,215 @@ kill-9、RSS write-first helper 关/开
 test_duck_* 亲跑读数见提交信息
 （OPENCODE_DUCK_DAEMON=off 口径）。
 TMPDIR 钉 .tmp258 并清理。
+
+## 第二百五十九阶段（2026-12-27，攻 FTS build 绝对值与 ryw sync；其余守成，保持 PIE）
+
+用户定调：继续完成 Linux 版本，全面超越
+sqlite。本阶段攻 phase258 后仍落后的
+FTS build 绝对值（embedded 约 303-318ms、
+fts_create 委托约 481-506ms，sqlite FTS5
+rebuild 约 105-173ms）与读己之写 ryw sync
+（约 190-244ms），其余守成，逐项亲测对比
+sqlite（WAL + synchronous=FULL 同耐久
+口径，合成 20000 行 phase251-258 形、
+id 索引、body FTS），主库 ack 前 fsync
+不改（kill-9 存活测试钉死），落后如实列，
+不冒充全面超越。不触发 CI、不碰真实库。
+
+定层读数（改前本机亲测，探针分段，宿主
+GC；当日 phase258 全形复跑 embedded build
+中位约 362ms、create 委托中位约 527ms、
+ryw 约 233-235ms）：build+persist 约
+292ms = sync 约 176ms + persist 约 85ms。
+sync 内：tokenize 约 47-53ms、add_doc
+分组/posting/docs 约 100ms、row_key
+MD5 扫描约 25ms、seen/docs/fingerprint
+约 14ms。persist 内：encode 约 47ms
+（token 排序约 12ms、Buffer.add_char
+逐 varint 字节约 150 万次）、payload
+拷贝、写 2.3MB 约 2ms、文件 fsync 约
+26ms、目录 fsync 约 17ms。ryw sync+search
+约 140ms（宿主）= 全表重扫 diff 约 42ms
++ persist 约 85ms + 查询；daemon/helper
+形另加 helper reload 主库与 bumped GC，
+约 233ms。sqlite 同机亲测（python
+sqlite3 3.45.1、WAL、synchronous=FULL，
+5 轮中位）：20000 行插入+提交约 111ms，
+FTS5 create+rebuild+提交约 113ms
+（区间 103-154ms），content FTS5 插入
+20000+提交约 171ms，phrase+bm25 排序
+中位约 26ms，ryw 搜索约 0.1ms（进程内
+增量索引，不同口径），reopen+count 约
+1.0ms，进程 VmHWM 约 27.5MB。
+
+本阶段修复：
+- add_doc 单列 scratch 分组（lib/
+  duck_fts.ml）：token 经 tokenize_emit
+  流式到达（无 token list，porter 判定
+  每文本解析一次），索引内复用 scratch
+  （token 流、open-addressing slot 表、
+  distinct token/count/cell/buffer/cursor
+  数组）分组计数后一遍填 positions，
+  不再每 doc 造 assoc list、position ref
+  与 cons。entry 布局与 doc len 不变；
+  doc terms 序改首次出现序（无人读序：
+  删除遍历集合、rebuild 自行派生）。
+  重入调用保留 phase258 assoc 形。
+  ASCII 独立 run（后随 ASCII 分隔或
+  文本尾）直接 emit substring/折叠拷贝，
+  不再经 word Buffer 双拷贝；后随非
+  ASCII（combining mark 可能并入）保留
+  Buffer 路径，span/发射序不变。
+- fresh build 跳过 docs key map：空索引
+  sync 保持 docs_lazy 占位、add_doc 不
+  插入 map、fold 不查 map，docs_by_id
+  为准，首次 mutation sync 重建 map。
+  rows-lazy 索引 add_doc 不再保留 per-doc
+  terms（materialize 时自 postings 重建，
+  两处删除点均先 materialize），省
+  20k 数组分配与 helper live 字节。
+  cell 查找改异常形 find（无 Some
+  分配/distinct token）。sync 扫描：
+  fingerprint buffer 按行数预尺寸、
+  seen/docs 异常形 find、occurrence-0
+  key 单次 concat，key/fingerprint
+  字节不变。
+- sidecar encode 本地 cursor 直写：
+  容量按索引形估计（估计过松曾使
+  helper RSS 涨约 4MB，已收紧到约
+  1.4 字节/posting 词），docs/token
+  entries 两热循环容量一次 ensure、
+  varint 经本地 ref 直写，entries 长度
+  预留回填+移位，doc key compact 形
+  内联（hex 查表）。token 目录排序改
+  LSD radix（bucket 0=串尾、b+1=字节
+  b，与 String.compare 序逐字同，含
+  内嵌零字节与前缀形；长 token>32 或
+  目录<4096 回退 List.sort）。sidecar
+  布局与字节不变（往返同 hits/同分
+  测试钉死）。
+- persist 分片写+流式校验和：目录头
+  片段与 index blob 分片写、lane64
+  stream 校验和，不再物化整 payload
+  拷贝，落盘字节不变。sidecar 文件与
+  目录不再 fsync：sidecar 是校验和
+  验证的缓存、永不作信任根，每次加载
+  验校验和+fingerprint/trust-stat，疑
+  则 diff 重建；断电至多复活旧 sidecar
+  （fingerprint 不符重 diff）或撕裂新
+  sidecar（校验和不符重建），不能让
+  搜索答陈旧 postings。ack 耐久边界是
+  主库 fsync-before-ack，未改。两 fsync
+  约占 persist 40ms。
+- 小 delta 延迟 persist：大索引
+  （>=1024 doc）小 sync 不再整索引
+  重 encode 写 sidecar，累计 delta
+  >64 doc 才 persist；stats persisted
+  如实报 false，refresh（fts_create）
+  强制 persist，sidecar 缺失照常 persist。
+  陈旧 sidecar 下次加载 re-diff，ryw
+  可见性不依赖 sidecar 新鲜度
+  （kill-9 后搜索测试钉死）。
+- helper compaction 改 idle 时执行：
+  原回复后立即 compact 把整段压实压在
+  下一帧（通常 ryw 搜索）延迟上；现
+  排队帧先服务，首个 idle 切片再
+  compact，RSS 守成口径不变。
+
+逐项对比读数（亲测，中位数/多轮区间，
+合成数据，同机；当日抖动大）：
+- build：embedded build+persist 中位
+  约 245-265ms（phase258 当日复跑约
+  362ms、其记录约 303-318ms）；daemon
+  fts_create 委托中位约 393-456ms
+  （当日复跑约 527ms、记录约
+  481-506ms），helper 关约 596-695ms。
+  sqlite rebuild+提交约 103-154ms
+  仍快约 2-4 倍，此项仍落后，不冒充
+  打平。剩余构成：tokenize 约 47ms、
+  add_doc posting/docs 约 60-90ms、
+  row_key MD5 扫描约 25ms、encode
+  约 23-35ms、seen/fingerprint 约
+  14ms，daemon 形另加 reload 与
+  bumped GC。
+- ryw sync：daemon create 后 ryw 约
+  89-104ms（当日复跑约 233-235ms、
+  记录约 190-244ms）；embedded ryw
+  sync+search 探针约 42ms（改前约
+  140ms）。sqlite ryw 搜索约 0.1ms
+  进程内增量口径仍远低，此项仍落后。
+  剩余构成：helper reload 主库、
+  全表 row_key 重扫 diff 约 37-42ms、
+  查询与 IPC；小 delta 已不再付整
+  索引 encode+写。
+- 进程树 RSS：create 委托形 daemon
+  VmHWM 约 5.2-5.4MB + helper VmRSS
+  约 29.0-29.2MB，树约 34.2-34.5MB
+  （phase258 约 34.5-34.8MB，守成）；
+  sqlite 进程约 27.5MB 不同口径，
+  进程树仍高于它，此项仍落后。
+- embedded FTS 首次约 18-19ms、repeat
+  约 1.7-1.9ms；sqlite phrase+bm25
+  约 26ms，继续反超该口径。daemon
+  x20 repeat 约 43-52ms 同级。churn
+  reload 约 23-24ms 基本未动（守成）；
+  sqlite reopen 约 1.0ms 不同口径仍
+  远低。混合 4 读+2 写读者 p50 约
+  0.62-0.64ms、p95 约 25-38ms，写者
+  p50 约 50-55ms（当日 fsync 慢）；
+  混合长尾仍落后 sqlite 进程内口径，
+  未攻。
+
+仍落后项（不掩盖）：fts_create/首查
+全量 build 约 0.39-0.46s 仍慢于 sqlite
+rebuild 约 0.10-0.15s；突发进程树
+RSS 约 34.2-34.5MB 仍高于 sqlite 进程
+约 27.5MB 口径；写后首查 ryw sync
+约 0.09-0.10s 仍远高于 sqlite 进程内
+增量约 0.1ms；churn reload 约 24ms
+仍远高于 sqlite reopen；混合读 IPC
+常数与 list 长尾、写 ack 长尾仍落后；
+qualified/attached 读仍排锁；事务/
+batch/idem 内 fts_create 仍进程内
+build 峰；checkpoint 尾界 16x 不变；
+单写 fsync 界与 sqlite FULL 同级、
+弱耐久 NORMAL 口径远快于 duck。
+真阻塞仍在：真实 opencode.db 本体
+差分、Win/mac CI 实跑未清，先于性能。
+
+未验证/诚实界：真实 opencode.db 本体
+差分未满足（合成数据，未跑模型，未碰
+真实库/真实密钥）；FTS 真实语料同序
+未验、CJK 为超集偏离；Windows/macOS
+真机未验（CI 草案未实跑，本阶段只验
+Linux，scratch 分组/radix 排序/延迟
+persist/idle compaction 未在 Win/mac
+验证）；真断电耐久未验（kill-9 存活
+本阶段测试钉死，主库 ack 前 fsync
+语义未改；sidecar 去 fsync 的断电
+论证靠校验和+fingerprint 重建，未做
+真断电介质验证）；sealed main FTS
+不委托、attached 不委托；geopoly
+实验性无 oracle；全量 runtest 未跑
+（本地只跑 test_duck_*）；多机共享
+同一库文件不支持；不声称 lion 合并
+门槛满足，不声称全面超越 sqlite——
+build 与 ryw 绝对值下降如上逐项，
+build、进程树 RSS、ryw、reload、
+混合长尾、qualified 排锁仍落后。
+
+验证：新增 test_duck_phase259（sort_tokens
+radix/回退对 List.sort 逐字等含零字节
+与重复、tokenize_emit 对 tokenize_with
+全 tokenizer、scratch add_doc 大 doc
+phrase/NEAR、encode/persist 往返同
+hits 同分、撕裂/损坏 sidecar 重建、
+rows-lazy terms 跳过后删除 sync、延迟
+persist 可见性/persisted 如实/陈旧
+sidecar re-diff/累计阈值/refresh 强制、
+embedded build/首次/repeat/ryw、reload
+守成、fts_create 委托 x3 中位/ryw/
+kill-9 后 acked create 与 ryw 行可搜/
+helper 关）。全量 test_duck_* 亲跑
+读数见提交信息（OPENCODE_DUCK_DAEMON=off
+口径）。TMPDIR 钉 .tmp259 并清理。

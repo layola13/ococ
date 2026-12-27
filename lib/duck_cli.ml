@@ -478,8 +478,14 @@ let fts_serve ~db_path ~socket_path =
      off); compact once the heap has grown well
      past the last compacted size so burst RSS
      tracks the live index, not the build peak.
-     Runs after the reply is written, so it
-     delays only the next frame. *)
+     Phase 259: runs from the idle wait, not
+     right after the reply -- the next frame is
+     typically a read-your-writes search queued
+     behind the acked write, and compacting
+     before reading it put the whole compaction
+     on that search's latency.  A queued frame
+     is served first; compaction happens in the
+     first idle slice after it. *)
   let last_compact_heap = ref 0 in
   let maybe_compact () =
     let heap = (Gc.quick_stat ()).Gc.heap_words in
@@ -533,19 +539,17 @@ let fts_serve ~db_path ~socket_path =
         Unix.gettimeofday () -. !last_activity >= bound
   in
   let wait_readable fd =
-    match idle_s with
-    | None -> true
-    | Some bound ->
-        let rec go () =
-          if idle_due () then false
-          else
-            match Unix.select [ fd ] [] [] 0.25 with
-            | [], _, _ -> go ()
-            | _ -> true
-            | exception Unix.Unix_error _ -> true
-        in
-        ignore bound;
-        go ()
+    let rec go () =
+      if idle_due () then false
+      else
+        match Unix.select [ fd ] [] [] 0.25 with
+        | [], _, _ ->
+            maybe_compact ();
+            go ()
+        | _ -> true
+        | exception Unix.Unix_error _ -> true
+    in
+    go ()
   in
   (try Unix.unlink socket_path with Unix.Unix_error _ -> ());
   let listen_fd = Unix.socket Unix.PF_UNIX Unix.SOCK_STREAM 0 in
@@ -603,7 +607,6 @@ let fts_serve ~db_path ~socket_path =
                                    D.error_kind_to_string e.kind;
                                    e.message ]);
                           last_activity := Unix.gettimeofday ();
-                          maybe_compact ();
                           frame_loop ()
                       | Ok (Some _) -> ()
                   in

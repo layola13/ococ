@@ -9,7 +9,9 @@
    (term -> doc -> token positions) that is
 
    - persisted to a sidecar file [<db>.ftsidx] next
-     to the duck file (atomic tmp+rename+fsync),
+     to the duck file (atomic tmp+rename; no fsync
+     since phase 259 -- it is a checksum-verified
+     cache, see [persist]),
      carrying a fingerprint of the exact source rows
      it was built from;
    - loaded on first use only when the fingerprint
@@ -806,20 +808,49 @@ let tokenize_u61_gen emit (opts : unicode61_options) text =
           incr j
         done;
         flush_run ();
-        if not !word_started && Buffer.length word = 0 then
-          word_lo := lo;
-        word_started := true;
-        word_hi := !j;
-        if !has_upper then
-          for k = lo to !j - 1 do
-            let b = Char.code text.[k] in
-            Buffer.add_char word
-              (Char.chr
-                 (if b >= 0x41 && b <= 0x5a then b + 32
-                  else b))
-          done
-        else Buffer.add_substring word text lo (!j - lo);
-        i := !j
+        (* Phase 259: a standalone ASCII run closed
+           by an ASCII separator or end of text is
+           the whole token: emit it directly (one
+           substring / folded copy) instead of
+           copying through [word] and back out with
+           [Buffer.contents].  A following non-ASCII
+           byte could be a combining mark joining
+           the word, so that shape keeps the buffer
+           path; spans and emission are unchanged. *)
+        if
+          (not !word_started)
+          && Buffer.length word = 0
+          && (!j >= n
+              || (let b = Char.code text.[!j] in
+                  b < 128 && not (is_ascii_alnum b)))
+        then begin
+          emit
+            (if !has_upper then
+               String.init (!j - lo) (fun k ->
+                   let b = Char.code text.[lo + k] in
+                   Char.chr
+                     (if b >= 0x41 && b <= 0x5a then b + 32
+                      else b))
+             else String.sub text lo (!j - lo))
+            lo !j;
+          i := !j
+        end
+        else begin
+          if not !word_started && Buffer.length word = 0 then
+            word_lo := lo;
+          word_started := true;
+          word_hi := !j;
+          if !has_upper then
+            for k = lo to !j - 1 do
+              let b = Char.code text.[k] in
+              Buffer.add_char word
+                (Char.chr
+                   (if b >= 0x41 && b <= 0x5a then b + 32
+                    else b))
+            done
+          else Buffer.add_substring word text lo (!j - lo);
+          i := !j
+        end
       end
       else begin
         flush_all ();
@@ -1027,24 +1058,39 @@ let tokenize_spans_with tokenizer text =
           (stem_token tokenizer token, lo, hi))
         (tokenize_spans_u61 opts text)
 
-let tokenize_with tokenizer text =
+(* Phase 259: emit form for the index build path
+   ([add_doc] groups tokens as they arrive, no
+   token list).  Emission order and stemming are
+   [tokenize_with]'s exactly; the porter check is
+   resolved once per text instead of allocating a
+   [u61_of_tokenizer] option per token. *)
+let tokenize_emit tokenizer text emit =
   match tokenizer with
   | Ascii | Trigram _ ->
-      List.map
-        (fun (token, _, _) -> token)
+      List.iter
+        (fun (token, _, _) -> emit token)
         (tokenize_spans_with tokenizer text)
   | Unicode61 | Porter | Unicode61_opts _ ->
-      let opts =
+      let porter, opts =
         match u61_of_tokenizer tokenizer with
-        | Some (_, opts) -> opts
-        | None -> default_u61_options
+        | Some (porter, opts) -> (porter, opts)
+        | None -> (false, default_u61_options)
       in
-      let tokens = ref [] in
-      tokenize_u61_gen
-        (fun token _lo _hi ->
-          tokens := stem_token tokenizer token :: !tokens)
-        opts text;
-      List.rev !tokens
+      if porter then
+        tokenize_u61_gen
+          (fun token _lo _hi ->
+            emit (stem_token tokenizer token))
+          opts text
+      else
+        tokenize_u61_gen
+          (fun token _lo _hi -> emit token)
+          opts text
+
+let tokenize_with tokenizer text =
+  let tokens = ref [] in
+  tokenize_emit tokenizer text (fun token ->
+      tokens := token :: !tokens);
+  List.rev !tokens
 
 (* Phase 203 query grammar (FTS5 shape).  A [leaf]
    is a term, a prefix, or a phrase (optionally a
@@ -1962,6 +2008,31 @@ type index = {
      every doc's terms from postings, so the two
      sources never double-count. *)
   mutable terms_deferred : bool;
+  (* Phase 259: reusable single-column [add_doc]
+     grouping scratch (token stream, distinct
+     token/count/cell/buffer/cursor arrays and an
+     open-addressing slot table), so a build
+     allocates no per-doc assoc list, position
+     refs or token list.  Retained capacity is
+     bounded by the largest doc seen (a few KiB
+     on ordinary shapes); [build_busy] makes a
+     re-entrant call take the allocating path. *)
+  mutable build_busy : bool;
+  mutable build_toks : string array;
+  mutable build_tok_d : int array;
+  mutable build_slots : int array;
+  mutable build_used_slots : int array;
+  mutable build_dtok : string array;
+  mutable build_dcount : int array;
+  mutable build_dcell : posting_cell array;
+  mutable build_dbuf : int array array;
+  mutable build_dcursor : int array;
+  (* Phase 259: docs added/removed since the
+     sidecar was last persisted; small syncs
+     defer the whole-index re-encode until the
+     cumulative delta crosses a threshold (see
+     [ensure_index]). *)
+  mutable pending_persist : int;
 }
 
 (* Installed where the lazy decoder lives; the
@@ -2022,13 +2093,18 @@ type manager = {
      embedded manager keeps rows resident so
      repeat searches pay no ordinal fetch. *)
   mutable drop_doc_rows : bool;
+  (* Phase 259: [refresh] (fts_create) forces the
+     sidecar persist that a small sync would
+     otherwise defer. *)
+  mutable force_persist : bool;
   mutex : Mutex.t;
 }
 
 let create_manager db_path =
   { db_path; indexes = Hashtbl.create 4; saved = Hashtbl.create 4;
     sidecar_loaded = false; persisted = false;
-    drop_doc_rows = false; mutex = Mutex.create () }
+    drop_doc_rows = false; force_persist = false;
+    mutex = Mutex.create () }
 
 let sidecar_path db_path = db_path ^ sidecar_suffix
 
@@ -2134,8 +2210,8 @@ let keyed_rows rows =
       (base ^ "#" ^ string_of_int occ, ord, row))
     rows
 
-let fingerprint_header table columns tokenizer =
-  let buf = Buffer.create 256 in
+let fingerprint_header ?(capacity = 256) table columns tokenizer =
+  let buf = Buffer.create capacity in
   (* tokenizer version in the fingerprint: a sidecar
      built by another tokenizer never matches, even
      if its magic were current *)
@@ -2256,33 +2332,201 @@ let ensure_docs_hash idx =
   end
 
 let add_doc idx key ord row col_idxs =
-  ensure_docs_hash idx;
+  (* phase 259: a fresh build ([n_docs = 0],
+     [docs_lazy] set by the sync) never inserts
+     into the key map -- [docs_by_id] is
+     authoritative and [ensure_docs_hash] rebuilds
+     the map on first mutation-sync need *)
+  if idx.n_docs > 0 then ensure_docs_hash idx;
   let did = alloc_did idx in
   let cell_of token =
-    match !postings_of_hook idx token with
-    | Some cell -> cell
-    | None ->
-        let cell = new_posting_cell token in
-        Hashtbl.add idx.postings token cell;
-        cell
+    match idx.lazy_postings with
+    | None -> (
+        (* phase 259: exception-form find, no [Some]
+           allocation per distinct token *)
+        try Hashtbl.find idx.postings token
+        with Not_found ->
+          let cell = new_posting_cell token in
+          Hashtbl.add idx.postings token cell;
+          cell)
+    | Some _ -> (
+        match !postings_of_hook idx token with
+        | Some cell -> cell
+        | None ->
+            let cell = new_posting_cell token in
+            Hashtbl.add idx.postings token cell;
+            cell)
   in
-  (* Phase 258: single-column fast path.  The old
-     shape built a positions hashtable plus one
-     per-column hashtable per distinct token for
-     every doc -- about 220k small hashtables on
-     the 20k-doc build, the largest remaining
-     slice after the tokenizer fast path.  A doc's
-     distinct tokens are few (about 11 on that
-     shape), so an association list of reversed
-     position lists groups them with no table
-     allocation; entry layout ([did; size; 0;
-     npos; positions ascending]) and doc [len]
-     are exactly the general path's single-column
-     result.  Multi-column indexes keep the
+  (* Phase 258/259: single-column fast path.
+     Phase 258 grouped a doc's distinct tokens
+     (about 11 on the 20k-doc shape) in an
+     association list of reversed position lists;
+     measured phase 259, that grouping plus the
+     token list was still ~70ms of the ~150ms
+     add_doc slice (tokenize itself ~47ms).
+     Phase 259 groups in reusable index scratch:
+     tokens stream in via [tokenize_emit], an
+     open-addressing slot table maps token ->
+     distinct index, counts size each posting
+     entry, and one scan of the token stream
+     fills positions ascending.  No per-doc list,
+     tuple or ref allocation; entry layout
+     ([did; size; 0; npos; positions ascending])
+     and doc [len] are exactly the general
+     path's single-column result.  Doc [terms]
+     order becomes first-occurrence (was reverse
+     first-occurrence); nothing reads terms order
+     (removal iterates the set, rebuild derives
+     its own).  Multi-column indexes keep the
      hashtable shape below, including its column
-     segment order. *)
+     segment order; a re-entrant single-column
+     call ([build_busy]) keeps the phase-258
+     assoc shape. *)
   let total, terms =
     match col_idxs with
+    | [ col_idx ] when not idx.build_busy ->
+        idx.build_busy <- true;
+        Fun.protect
+          ~finally:(fun () -> idx.build_busy <- false)
+          (fun () ->
+            if Array.length idx.build_toks = 0 then begin
+              idx.build_toks <- Array.make 128 "";
+              idx.build_tok_d <- Array.make 128 0;
+              idx.build_slots <- Array.make 64 (-1);
+              idx.build_used_slots <- Array.make 64 0;
+              idx.build_dtok <- Array.make 64 "";
+              idx.build_dcount <- Array.make 64 0;
+              idx.build_dcell <-
+                Array.make 64 (new_posting_cell "");
+              idx.build_dbuf <- Array.make 64 [||];
+              idx.build_dcursor <- Array.make 64 0
+            end;
+            let nt = ref 0 in
+            let nd = ref 0 in
+            let nused = ref 0 in
+            let grow_distinct () =
+              let cap = 2 * Array.length idx.build_dtok in
+              let extend make old =
+                let grown = make cap in
+                Array.blit old 0 grown 0 (Array.length old);
+                grown
+              in
+              idx.build_dtok <-
+                extend (fun c -> Array.make c "") idx.build_dtok;
+              idx.build_dcount <-
+                extend (fun c -> Array.make c 0) idx.build_dcount;
+              idx.build_dcell <-
+                extend
+                  (fun c -> Array.make c (new_posting_cell ""))
+                  idx.build_dcell;
+              idx.build_dbuf <-
+                extend (fun c -> Array.make c [||])
+                  idx.build_dbuf;
+              idx.build_dcursor <-
+                extend (fun c -> Array.make c 0)
+                  idx.build_dcursor;
+              idx.build_used_slots <-
+                extend (fun c -> Array.make c 0)
+                  idx.build_used_slots
+            in
+            let grow_slots () =
+              let cap = 2 * Array.length idx.build_slots in
+              let slots = Array.make cap (-1) in
+              let mask = cap - 1 in
+              nused := 0;
+              for d = 0 to !nd - 1 do
+                let slot =
+                  ref (Hashtbl.hash idx.build_dtok.(d) land mask)
+                in
+                while slots.(!slot) <> -1 do
+                  slot := (!slot + 1) land mask
+                done;
+                slots.(!slot) <- d;
+                idx.build_used_slots.(!nused) <- !slot;
+                incr nused
+              done;
+              idx.build_slots <- slots
+            in
+            tokenize_emit idx.tokenizer
+              (cell_text row col_idx)
+              (fun token ->
+                if !nt >= Array.length idx.build_toks then begin
+                  let cap = 2 * Array.length idx.build_toks in
+                  let toks = Array.make cap "" in
+                  Array.blit idx.build_toks 0 toks 0 !nt;
+                  idx.build_toks <- toks;
+                  let tok_d = Array.make cap 0 in
+                  Array.blit idx.build_tok_d 0 tok_d 0 !nt;
+                  idx.build_tok_d <- tok_d
+                end;
+                if !nd * 2 >= Array.length idx.build_slots
+                then grow_slots ();
+                let mask = Array.length idx.build_slots - 1 in
+                let slot = ref (Hashtbl.hash token land mask) in
+                let rec probe () =
+                  let d = idx.build_slots.(!slot) in
+                  if d = -1 then begin
+                    if !nd >= Array.length idx.build_dtok
+                    then grow_distinct ();
+                    let d = !nd in
+                    incr nd;
+                    idx.build_slots.(!slot) <- d;
+                    idx.build_used_slots.(!nused) <- !slot;
+                    incr nused;
+                    idx.build_dtok.(d) <- token;
+                    idx.build_dcount.(d) <- 1;
+                    d
+                  end
+                  else if idx.build_dtok.(d) = token then begin
+                    idx.build_dcount.(d) <-
+                      idx.build_dcount.(d) + 1;
+                    d
+                  end
+                  else begin
+                    slot := (!slot + 1) land mask;
+                    probe ()
+                  end
+                in
+                let d = probe () in
+                idx.build_toks.(!nt) <- token;
+                idx.build_tok_d.(!nt) <- d;
+                incr nt);
+            let terms = Array.make !nd "" in
+            for d = 0 to !nd - 1 do
+              let cell = cell_of idx.build_dtok.(d) in
+              terms.(d) <- cell.p_token;
+              let n_pos = idx.build_dcount.(d) in
+              let size = 4 + n_pos in
+              posting_ensure cell size;
+              let buf = cell.p_buf in
+              let base = cell.p_len in
+              buf.(base) <- did;
+              buf.(base + 1) <- size;
+              buf.(base + 2) <- 0;
+              buf.(base + 3) <- n_pos;
+              idx.build_dcell.(d) <- cell;
+              idx.build_dbuf.(d) <- buf;
+              idx.build_dcursor.(d) <- base + 4;
+              cell.p_len <- base + size;
+              cell.p_count <- cell.p_count + 1
+            done;
+            for i = 0 to !nt - 1 do
+              let d = idx.build_tok_d.(i) in
+              let at = idx.build_dcursor.(d) in
+              idx.build_dbuf.(d).(at) <- i;
+              idx.build_dcursor.(d) <- at + 1
+            done;
+            for u = 0 to !nused - 1 do
+              idx.build_slots.(idx.build_used_slots.(u)) <- -1
+            done;
+            for d = 0 to !nd - 1 do
+              idx.build_dtok.(d) <- "";
+              idx.build_dbuf.(d) <- [||]
+            done;
+            for i = 0 to !nt - 1 do
+              idx.build_toks.(i) <- ""
+            done;
+            (!nt, terms))
     | [ col_idx ] ->
         let tokens =
           tokenize_with idx.tokenizer (cell_text row col_idx)
@@ -2395,13 +2639,31 @@ let add_doc idx key ord row col_idxs =
           positions;
         (!total, terms)
   in
+  (* Phase 259: a rows-lazy index (daemon/helper,
+     sidecar-decoded) does not retain per-doc
+     terms from [add_doc] either: they rebuild
+     from postings at [materialize_postings]
+     before any removal can need them (both
+     removal sites materialize first), and a
+     build-shaped sync already deferred them
+     after the fact.  Skipping the array saves
+     20k allocations on the build and the terms
+     live bytes in helper RSS. *)
+  let terms =
+    if idx.rows_lazy then begin
+      idx.terms_deferred <- true;
+      [||]
+    end
+    else terms
+  in
   let doc =
     { key; did;
       row = (if idx.rows_lazy then [] else row);
       ord; len = total; terms }
   in
   idx.docs_by_id.(did) <- Some doc;
-  Hashtbl.replace idx.docs key doc;
+  if not idx.docs_lazy then
+    Hashtbl.replace idx.docs key doc;
   idx.n_docs <- idx.n_docs + 1;
   idx.total_len <- idx.total_len + doc.len;
   did
@@ -2449,8 +2711,22 @@ let materialize_postings_hook : (index -> unit) ref =
 (* Phase 251: keyed form so callers that already
    digested the rows (fingerprint check) do not pay
    the per-row digest twice on first load. *)
+(* Phase 259: a sync against an empty index is a
+   fresh build: no doc can be found or removed,
+   so the key map stays lazy (placeholder) and
+   [add_doc] skips inserting into it; the first
+   mutation sync rebuilds it from [docs_by_id].
+   An index emptied by removals ([n_docs = 0]
+   with a live map) keeps the map path. *)
+let sync_prepare_docs idx =
+  if idx.n_docs = 0 && Hashtbl.length idx.docs = 0 then begin
+    idx.docs <- Hashtbl.create 16;
+    idx.docs_lazy <- true
+  end
+  else ensure_docs_hash idx
+
 let sync_index_keyed idx keyed col_idxs =
-  ensure_docs_hash idx;
+  sync_prepare_docs idx;
   let live = Hashtbl.create (max 16 (List.length keyed)) in
   List.iter (fun (key, _, _) -> Hashtbl.replace live key ()) keyed;
   let removed =
@@ -2550,7 +2826,7 @@ let refresh_docs idx keyed =
    a failed fold. *)
 let sync_index_streaming ?(seen_hint = 64) idx db table
     col_idxs =
-  ensure_docs_hash idx;
+  sync_prepare_docs idx;
   (* phase 258: presized by the caller-known row
      count; growing from 64 rehashed 20k base
      digests about nine times per build *)
@@ -2569,24 +2845,39 @@ let sync_index_streaming ?(seen_hint = 64) idx db table
     end;
     Bytes.set !seen_did did '\001'
   in
+  (* phase 259: presize for one 35-byte key frame
+     per row; growing from 256 copied the ~700KB
+     fingerprint buffer about eleven times *)
   let fp_buf =
-    fingerprint_header table idx.columns idx.tokenizer
+    fingerprint_header
+      ~capacity:(256 + (35 * max 64 seen_hint))
+      table idx.columns idx.tokenizer
   in
   let added = ref 0 in
   let count = ref 0 in
   match
     D.fold_rows_classified db table () (fun () row ->
         let base = row_key_base row in
+        (* phase 259: exception-form finds (no
+           [Some] allocation per row) and the
+           occurrence-0 key in one concat; keys and
+           fingerprint bytes are unchanged *)
         let occ =
-          match Hashtbl.find_opt seen_base base with
-          | Some n -> n
-          | None -> 0
+          try Hashtbl.find seen_base base with Not_found -> 0
         in
         Hashtbl.replace seen_base base (occ + 1);
-        let key = base ^ "#" ^ string_of_int occ in
+        let key =
+          if occ = 0 then base ^ "#0"
+          else base ^ "#" ^ string_of_int occ
+        in
         Buffer.add_char fp_buf '\x00';
         Buffer.add_string fp_buf key;
-        (match Hashtbl.find_opt idx.docs key with
+        (match
+           if idx.docs_lazy then None
+           else
+             try Some (Hashtbl.find idx.docs key)
+             with Not_found -> None
+         with
          | Some doc ->
              mark_seen doc.did;
              if not idx.rows_lazy then doc.row <- row;
@@ -2643,7 +2934,13 @@ let empty_index ?(docs_hint = 64) ?(postings_hint = 64) name
     cand_seen = Bytes.empty; cand_ids = [||];
     trust_stat = None; lazy_postings = None;
     n_docs = 0; docs_lazy = false; rows_lazy = false;
-    terms_deferred = false }
+    terms_deferred = false;
+    build_busy = false;
+    build_toks = [||]; build_tok_d = [||];
+    build_slots = [||]; build_used_slots = [||];
+    build_dtok = [||]; build_dcount = [||];
+    build_dcell = [||]; build_dbuf = [||];
+    build_dcursor = [||]; pending_persist = 0 }
 
 (* ---- phase 254 compact sidecar encoding ----
 
@@ -2709,6 +3006,11 @@ let hex_val c =
   | 'a' .. 'f' -> Char.code c - Char.code 'a' + 10
   | _ -> -1
 
+(* Phase 259: table form for the encode hot loop
+   (32 lookups per doc key). *)
+let hex_val_table =
+  Array.init 256 (fun i -> hex_val (Char.chr i))
+
 (* Phase 258: manual occurrence parse and direct
    byte writes; the old shape allocated a substring,
    an [int_of_string_opt] parse, a [string_of_int]
@@ -2756,34 +3058,345 @@ let put_key buf key =
       Buffer.add_char buf '\000';
       put_str buf key
 
+(* Phase 259: direct Bytes writer for the blob
+   encode.  The Buffer form paid a bounds-checked
+   [Buffer.add_char] call per varint byte (about
+   1.5M on the 20k-doc shape) plus a per-token
+   entry buffer copy; measured encode was ~47ms
+   of the ~85ms persist.  Capacity is estimated
+   from the index shape (docs, token bytes,
+   posting words) and grown geometrically if the
+   estimate is short; the emitted bytes are
+   exactly the Buffer form's.  The per-token
+   entries-length prefix is backpatched: entries
+   encode in place after a reserved varint slot
+   sized by an upper bound, then shift left if
+   the length varint is shorter than reserved. *)
+type blob_writer = {
+  mutable bw_bytes : Bytes.t;
+  mutable bw_pos : int;
+}
+
+let bw_ensure w extra =
+  let need = w.bw_pos + extra in
+  if need > Bytes.length w.bw_bytes then begin
+    let cap = ref (max 65536 (Bytes.length w.bw_bytes)) in
+    while !cap < need do
+      cap := !cap * 2
+    done;
+    let grown = Bytes.create !cap in
+    Bytes.blit w.bw_bytes 0 grown 0 w.bw_pos;
+    w.bw_bytes <- grown
+  end
+
+let bw_byte w b =
+  bw_ensure w 1;
+  Bytes.unsafe_set w.bw_bytes w.bw_pos (Char.chr b);
+  w.bw_pos <- w.bw_pos + 1
+
+let bw_varint w n =
+  if n < 128 then bw_byte w n
+  else if n < 16384 then begin
+    bw_ensure w 2;
+    Bytes.unsafe_set w.bw_bytes w.bw_pos
+      (Char.chr ((n land 127) lor 128));
+    Bytes.unsafe_set w.bw_bytes (w.bw_pos + 1)
+      (Char.chr (n lsr 7));
+    w.bw_pos <- w.bw_pos + 2
+  end
+  else begin
+    let n = ref n in
+    while !n >= 128 do
+      bw_byte w ((!n land 127) lor 128);
+      n := !n lsr 7
+    done;
+    bw_byte w !n
+  end
+
+let bw_str w s =
+  bw_varint w (String.length s);
+  bw_ensure w (String.length s);
+  Bytes.blit_string s 0 w.bw_bytes w.bw_pos
+    (String.length s);
+  w.bw_pos <- w.bw_pos + String.length s
+
+let bw_substring w s off len =
+  bw_ensure w len;
+  Bytes.blit_string s off w.bw_bytes w.bw_pos len;
+  w.bw_pos <- w.bw_pos + len
+
+let bw_key w key =
+  let n = String.length key in
+  let occ =
+    if n >= 34 && key.[32] = '#' then begin
+      let valid = ref true in
+      for i = 0 to 31 do
+        if hex_val key.[i] < 0 then valid := false
+      done;
+      let occ = ref 0 in
+      if n > 34 && key.[33] = '0' then valid := false;
+      if n - 33 > 18 then valid := false;
+      for i = 33 to n - 1 do
+        let c = key.[i] in
+        if c < '0' || c > '9' then valid := false
+        else begin
+          occ := (!occ * 10) + (Char.code c - 0x30);
+          if !occ < 0 then valid := false
+        end
+      done;
+      if !valid then Some !occ else None
+    end
+    else None
+  in
+  match occ with
+  | Some occ ->
+      bw_ensure w 18;
+      Bytes.unsafe_set w.bw_bytes w.bw_pos '\001';
+      for i = 0 to 15 do
+        Bytes.unsafe_set w.bw_bytes (w.bw_pos + 1 + i)
+          (Char.chr
+             ((hex_val key.[2 * i] lsl 4)
+              lor hex_val key.[2 * i + 1]))
+      done;
+      w.bw_pos <- w.bw_pos + 17;
+      bw_varint w occ
+  | None ->
+      bw_byte w 0;
+      bw_str w key
+
+let varint_len n =
+  if n < 128 then 1
+  else if n < 16384 then 2
+  else if n < 2097152 then 3
+  else if n < 268435456 then 4
+  else 5
+
+
+(* Phase 259: LSD radix sort for the sidecar
+   token directory.  [List.sort] with
+   [String.compare] cost ~12ms of the ~29ms
+   encode on the 20k-token shape (most tokens
+   share prefixes, so comparisons walk bytes).
+   Bucket 0 is end-of-string, bucket [b + 1] is
+   byte [b], which is exactly [String.compare]
+   order (a strict prefix sorts first, embedded
+   zero bytes sort after it).  Long tokens or
+   small directories keep [List.sort]: radix
+   passes are bounded by the longest token. *)
+let sort_tokens tokens =
+  let n = List.length tokens in
+  let max_len =
+    List.fold_left
+      (fun acc (token, _) ->
+        max acc (String.length token))
+      0 tokens
+  in
+  if n < 4096 || max_len > 32 then
+    List.sort
+      (fun (a, _) (b, _) -> String.compare a b)
+      tokens
+  else begin
+    let src = ref (Array.of_list tokens) in
+    let dst = ref (Array.make n ("", `Cell (new_posting_cell ""))) in
+    let counts = Array.make 257 0 in
+    for depth = max_len - 1 downto 0 do
+      Array.fill counts 0 257 0;
+      for i = 0 to n - 1 do
+        let token, _ = !src.(i) in
+        let bucket =
+          if depth < String.length token then
+            Char.code token.[depth] + 1
+          else 0
+        in
+        counts.(bucket) <- counts.(bucket) + 1
+      done;
+      let offset = ref 0 in
+      for b = 0 to 256 do
+        let c = counts.(b) in
+        counts.(b) <- !offset;
+        offset := !offset + c
+      done;
+      for i = 0 to n - 1 do
+        let ((token, _) as entry) = !src.(i) in
+        let bucket =
+          if depth < String.length token then
+            Char.code token.[depth] + 1
+          else 0
+        in
+        !dst.(counts.(bucket)) <- entry;
+        counts.(bucket) <- counts.(bucket) + 1
+      done;
+      let tmp = !src in
+      src := !dst;
+      dst := tmp
+    done;
+    Array.to_list !src
+  end
+
 let encode_index_blob idx =
-  let buf = Buffer.create 65536 in
-  put_str buf idx.table;
-  put_varint buf (List.length idx.columns);
-  List.iter (put_str buf) idx.columns;
-  put_str buf (string_of_tokenizer idx.tokenizer);
-  put_str buf idx.fingerprint;
+  let lazy_entries =
+    match idx.lazy_postings with
+    | Some lz -> lazy_dir_entries lz
+    | None -> []
+  in
+  (* capacity estimate: header + per-doc key/len/
+     ord + per-token string + entry bytes bounded
+     by posting words (each word encodes to at
+     most a few varint bytes; the estimate uses
+     one byte per word plus per-entry slack and
+     [bw_ensure] grows if short) *)
+  let estimate =
+    let acc = ref (4096 + (22 * idx.next_did)) in
+    Hashtbl.iter
+      (fun token cell ->
+        (* entries encode to about 1.4 bytes per
+           posting word on the 20k-doc shape; a
+           loose estimate inflates the helper heap
+           peak (phase 259 measured +4MB RSS from a
+           3.1MB estimate for a 2.3MB blob) *)
+        acc :=
+          !acc + String.length token + 8 + cell.p_len
+          + (cell.p_len / 2))
+      idx.postings;
+    List.iter
+      (fun (token, _off, len) ->
+        acc := !acc + String.length token + 16 + len)
+      lazy_entries;
+    !acc
+  in
+  let w =
+    { bw_bytes = Bytes.create (max 65536 estimate);
+      bw_pos = 0 }
+  in
+  bw_str w idx.table;
+  bw_varint w (List.length idx.columns);
+  List.iter (bw_str w) idx.columns;
+  bw_str w (string_of_tokenizer idx.tokenizer);
+  bw_str w idx.fingerprint;
   (match idx.trust_stat with
-   | None -> Buffer.add_char buf '\000'
+   | None -> bw_byte w 0
    | Some (ino, size, mtime, ctime) ->
-       Buffer.add_char buf '\001';
-       put_varint buf ino;
-       put_varint buf size;
-       put_f64 buf mtime;
-       put_f64 buf ctime);
-  put_varint buf idx.next_did;
+       bw_byte w 1;
+       bw_varint w ino;
+       bw_varint w size;
+       let put_f64 f =
+         let bits = Int64.bits_of_float f in
+         bw_ensure w 8;
+         for i = 0 to 7 do
+           Bytes.unsafe_set w.bw_bytes (w.bw_pos + i)
+             (Char.chr
+                (Int64.to_int
+                   (Int64.shift_right_logical bits (8 * i))
+                 land 255))
+         done;
+         w.bw_pos <- w.bw_pos + 8
+       in
+       put_f64 mtime;
+       put_f64 ctime);
+  bw_varint w idx.next_did;
+  (* Phase 259: local-cursor encode for the two
+     hot loops (docs, token entries).  The writer
+     record form paid a function call plus field
+     load/store per varint byte; here capacity is
+     ensured once per doc block / per token and
+     varints write through local refs. *)
+  let bytes = ref w.bw_bytes in
+  let pos = ref w.bw_pos in
+  let ensure extra =
+    if !pos + extra > Bytes.length !bytes then begin
+      w.bw_pos <- !pos;
+      bw_ensure w extra;
+      bytes := w.bw_bytes;
+      pos := w.bw_pos
+    end
+  in
+  let put_varint n =
+    if n < 128 then begin
+      Bytes.unsafe_set !bytes !pos (Char.chr n);
+      incr pos
+    end
+    else if n < 16384 then begin
+      Bytes.unsafe_set !bytes !pos
+        (Char.chr ((n land 127) lor 128));
+      Bytes.unsafe_set !bytes (!pos + 1) (Char.chr (n lsr 7));
+      pos := !pos + 2
+    end
+    else begin
+      let n = ref n in
+      while !n >= 128 do
+        Bytes.unsafe_set !bytes !pos
+          (Char.chr ((!n land 127) lor 128));
+        incr pos;
+        n := !n lsr 7
+      done;
+      Bytes.unsafe_set !bytes !pos (Char.chr !n);
+      incr pos
+    end
+  in
+  ensure (24 * idx.next_did + 64);
   for did = 0 to idx.next_did - 1 do
     match
       if did < Array.length idx.docs_by_id then
         idx.docs_by_id.(did)
       else None
     with
-    | None -> Buffer.add_char buf '\000'
+    | None ->
+        Bytes.unsafe_set !bytes !pos '\000';
+        incr pos
     | Some doc ->
-        Buffer.add_char buf '\001';
-        put_key buf doc.key;
-        put_varint buf doc.len;
-        put_varint buf doc.ord
+        (* key frame is at most 1 + max(17, 1 +
+           key length); ensure the general bound *)
+        ensure (String.length doc.key + 32);
+        Bytes.unsafe_set !bytes !pos '\001';
+        incr pos;
+        (* compact key inline (the [bw_key] form);
+           anything else falls back to [bw_key] *)
+        let key = doc.key in
+        let kn = String.length key in
+        let compact =
+          if kn >= 34 && key.[32] = '#' then begin
+            let valid = ref true in
+            for i = 0 to 31 do
+              if hex_val_table.(Char.code key.[i]) < 0
+              then valid := false
+            done;
+            let occ = ref 0 in
+            if kn > 34 && key.[33] = '0' then valid := false;
+            if kn - 33 > 18 then valid := false;
+            for i = 33 to kn - 1 do
+              let c = key.[i] in
+              if c < '0' || c > '9' then valid := false
+              else begin
+                occ := (!occ * 10) + (Char.code c - 0x30);
+                if !occ < 0 then valid := false
+              end
+            done;
+            if !valid then Some !occ else None
+          end
+          else None
+        in
+        (match compact with
+         | Some occ ->
+             Bytes.unsafe_set !bytes !pos '\001';
+             for i = 0 to 15 do
+               Bytes.unsafe_set !bytes (!pos + 1 + i)
+                 (Char.chr
+                    ((hex_val_table.(Char.code key.[2 * i])
+                      lsl 4)
+                     lor
+                     hex_val_table.(Char.code key.[2 * i + 1])))
+             done;
+             pos := !pos + 17;
+             put_varint occ
+         | None ->
+             w.bw_bytes <- !bytes;
+             w.bw_pos <- !pos;
+             bw_key w key;
+             bytes := w.bw_bytes;
+             pos := w.bw_pos;
+             ensure 16);
+        put_varint doc.len;
+        put_varint doc.ord
   done;
   (* Phase 255: tokens are written in sorted order
      so the decoder can keep the lazy directory as
@@ -2792,11 +3405,6 @@ let encode_index_blob idx =
      strings.  Layout and magic unchanged; a
      pre-255 unsorted directory still decodes (to
      the hashtable form). *)
-  let lazy_entries =
-    match idx.lazy_postings with
-    | Some lz -> lazy_dir_entries lz
-    | None -> []
-  in
   let tokens =
     Hashtbl.fold
       (fun token cell acc -> (token, `Cell cell) :: acc)
@@ -2804,96 +3412,115 @@ let encode_index_blob idx =
       (List.map
          (fun (token, off, len) -> (token, `Lazy (off, len)))
          lazy_entries)
-    |> List.sort (fun (a, _) (b, _) -> String.compare a b)
+    |> sort_tokens
   in
-  put_varint buf (List.length tokens);
-  (* phase 258: one entry buffer reused for every
-     token instead of a fresh [Buffer.create 256]
-     per token (20k allocations per persist);
-     capacity settles at the largest token's
-     entries and is freed with the encode *)
-  let ebuf = Buffer.create 4096 in
+  ensure 8;
+  put_varint (List.length tokens);
   List.iter
     (fun (token, kind) ->
-      put_str buf token;
       match kind with
       | `Lazy (offset, len) ->
+          ensure (String.length token + len + 16);
+          put_varint (String.length token);
+          Bytes.blit_string token 0 !bytes !pos
+            (String.length token);
+          pos := !pos + String.length token;
           (* Phase 254: still-lazy tokens copy their
              entry bytes verbatim -- persisting after
              an insert-only sync must not materialize
              every posting just to re-encode it. *)
-          put_varint buf len;
-          Buffer.add_substring buf
+          put_varint len;
+          Bytes.blit_string
             (Option.get idx.lazy_postings).lz_blob.sb_raw
-            offset len
+            offset !bytes !pos len;
+          pos := !pos + len
       | `Cell cell ->
-      (* entries byte length first, so the lazy
-         directory can skip a token's entries
-         without decoding them *)
-      Buffer.clear ebuf;
-      put_varint ebuf cell.p_count;
-      (* flat buffer order is oldest-first, the
-         order the sidecar has always carried;
-         layout and bytes are unchanged *)
-      posting_trim cell;
-      let pbuf = cell.p_buf in
-      let at = ref 0 in
-      while !at < cell.p_len do
-        let entry_end = !at + pbuf.(!at + 1) in
-        (* phase 258: single-column entry shape
-           [did; 4+npos; 0; npos; pos...] writes
-           directly; the general segment scan below
-           is the multi-column form.  Bytes
-           unchanged. *)
-        if
-          entry_end - !at >= 4
-          && pbuf.(!at + 2) = 0
-          && entry_end - !at = 4 + pbuf.(!at + 3)
-        then begin
-          put_varint ebuf pbuf.(!at);
-          Buffer.add_char ebuf '\001';
-          Buffer.add_char ebuf '\000';
-          let n_pos = pbuf.(!at + 3) in
-          put_varint ebuf n_pos;
-          let prev = ref 0 in
-          for i = 0 to n_pos - 1 do
-            let pos = pbuf.(!at + 4 + i) in
-            put_varint ebuf
-              (if i = 0 then pos else pos - !prev);
-            prev := pos
+          posting_trim cell;
+          (* entries byte length first, so the lazy
+             directory can skip a token's entries
+             without decoding them; reserve the
+             widest varint the entry bound needs,
+             encode in place, backpatch and shift.
+             True upper bound: every encoded varint
+             is at most 5 bytes and there are at most
+             [2 * p_len + 1] of them (one per posting
+             word, one column count per entry, plus
+             the entry count). *)
+          let bound = (10 * cell.p_len) + 16 in
+          ensure (String.length token + bound + 16);
+          put_varint (String.length token);
+          Bytes.blit_string token 0 !bytes !pos
+            (String.length token);
+          pos := !pos + String.length token;
+          let reserve = varint_len bound in
+          let len_at = !pos in
+          pos := !pos + reserve;
+          let entries_at = !pos in
+          put_varint cell.p_count;
+          let pbuf = cell.p_buf in
+          let at = ref 0 in
+          while !at < cell.p_len do
+            let entry_end = !at + pbuf.(!at + 1) in
+            if
+              entry_end - !at >= 4
+              && pbuf.(!at + 2) = 0
+              && entry_end - !at = 4 + pbuf.(!at + 3)
+            then begin
+              put_varint pbuf.(!at);
+              Bytes.unsafe_set !bytes !pos '\001';
+              Bytes.unsafe_set !bytes (!pos + 1) '\000';
+              pos := !pos + 2;
+              let n_pos = pbuf.(!at + 3) in
+              put_varint n_pos;
+              let prev = ref 0 in
+              for i = 0 to n_pos - 1 do
+                let p = pbuf.(!at + 4 + i) in
+                put_varint (if i = 0 then p else p - !prev);
+                prev := p
+              done;
+              at := entry_end
+            end
+            else begin
+              put_varint pbuf.(!at);
+              let n_cols = ref 0 in
+              let seg = ref (!at + 2) in
+              while !seg < entry_end do
+                incr n_cols;
+                seg := !seg + 2 + pbuf.(!seg + 1)
+              done;
+              put_varint !n_cols;
+              let seg = ref (!at + 2) in
+              while !seg < entry_end do
+                let n_pos = pbuf.(!seg + 1) in
+                put_varint pbuf.(!seg);
+                put_varint n_pos;
+                let prev = ref 0 in
+                for i = 0 to n_pos - 1 do
+                  let p = pbuf.(!seg + 2 + i) in
+                  put_varint (if i = 0 then p else p - !prev);
+                  prev := p
+                done;
+                seg := !seg + 2 + n_pos
+              done;
+              at := entry_end
+            end
           done;
-          at := entry_end
-        end
-        else begin
-        put_varint ebuf pbuf.(!at);
-        let n_cols = ref 0 in
-        let seg = ref (!at + 2) in
-        while !seg < entry_end do
-          incr n_cols;
-          seg := !seg + 2 + pbuf.(!seg + 1)
-        done;
-        put_varint ebuf !n_cols;
-        let seg = ref (!at + 2) in
-        while !seg < entry_end do
-          let n_pos = pbuf.(!seg + 1) in
-          put_varint ebuf pbuf.(!seg);
-          put_varint ebuf n_pos;
-          let prev = ref 0 in
-          for i = 0 to n_pos - 1 do
-            let pos = pbuf.(!seg + 2 + i) in
-            put_varint ebuf
-              (if i = 0 then pos else pos - !prev);
-            prev := pos
-          done;
-          seg := !seg + 2 + n_pos
-        done;
-        at := entry_end
-        end
-      done;
-          put_varint buf (Buffer.length ebuf);
-          Buffer.add_buffer buf ebuf)
+          let entries_len = !pos - entries_at in
+          let len_size = varint_len entries_len in
+          if len_size < reserve then begin
+            Bytes.blit !bytes entries_at !bytes
+              (len_at + len_size) entries_len;
+            pos := len_at + len_size + entries_len
+          end;
+          (* write the length varint in place *)
+          let saved = !pos in
+          pos := len_at;
+          put_varint entries_len;
+          pos := saved)
     tokens;
-  Buffer.contents buf
+  w.bw_bytes <- !bytes;
+  w.bw_pos <- !pos;
+  Bytes.sub_string w.bw_bytes 0 w.bw_pos
 
 type blob_cursor = {
   bc_raw : string;
@@ -3467,23 +4094,58 @@ let load_sidecar mgr =
 let persist mgr =
   load_sidecar mgr;
   Hashtbl.iter
+    (fun _ idx -> idx.pending_persist <- 0)
+    mgr.indexes;
+  Hashtbl.iter
     (fun name idx ->
       let blob = encode_index_blob idx in
       Hashtbl.replace mgr.saved name
         { sb_raw = blob; sb_off = 0;
           sb_len = String.length blob })
     mgr.indexes;
-  let payload =
-    let buf = Buffer.create 65536 in
-    put_varint buf (Hashtbl.length mgr.saved);
-    Hashtbl.iter
-      (fun name blob ->
-        put_str buf name;
-        put_varint buf blob.sb_len;
-        Buffer.add_substring buf blob.sb_raw blob.sb_off
-          blob.sb_len)
-      mgr.saved;
-    Buffer.contents buf
+  (* Phase 259: the payload is written in pieces
+     (directory header fragments + index blobs)
+     with a streaming lane64 checksum, instead of
+     materializing a second whole-payload copy.
+     Bytes on disk are unchanged. *)
+  let parts = ref [] in
+  let total = ref 0 in
+  let push s off len =
+    parts := (s, off, len) :: !parts;
+    total := !total + len
+  in
+  let header_piece f =
+    let buf = Buffer.create 64 in
+    f buf;
+    let s = Buffer.contents buf in
+    push s 0 (String.length s)
+  in
+  header_piece (fun buf ->
+      put_varint buf (Hashtbl.length mgr.saved));
+  Hashtbl.iter
+    (fun name blob ->
+      header_piece (fun buf ->
+          put_str buf name;
+          put_varint buf blob.sb_len);
+      push blob.sb_raw blob.sb_off blob.sb_len)
+    mgr.saved;
+  let parts = List.rev !parts in
+  let checksum =
+    let stream = D.lane64_stream_create !total in
+    List.iter
+      (fun (s, off, len) ->
+        D.lane64_stream_feed stream s off len)
+      parts;
+    let raw = D.lane64_stream_finish stream in
+    let lane = ref 0L in
+    String.iter
+      (fun c ->
+        lane :=
+          Int64.logor (Int64.shift_left !lane 8)
+            (Int64.of_int (Char.code c)))
+      raw;
+    Printf.sprintf "%016Lx%016Lx" !lane
+      (Int64.logxor !lane 0x9e3779b97f4a7c15L)
   in
   let path = sidecar_path mgr.db_path in
   (* phase 217: unique O_EXCL temp at 0600, like every
@@ -3518,34 +4180,43 @@ let persist mgr =
        Fun.protect
          ~finally:(fun () -> Unix.close fd)
          (fun () ->
-           (* phase 258: write_substring, no
-              [Bytes.of_string] copy of the payload *)
-           let write_all data =
-             let rec go off =
-               if off < String.length data then
-                 go
-                   (off
-                   + Unix.write_substring fd data off
-                       (String.length data - off))
+           let write_all data off len =
+             let rec go off len =
+               if len > 0 then begin
+                 let n = Unix.write_substring fd data off len in
+                 go (off + n) (len - n)
+               end
              in
-             go 0
+             go off len
            in
-           write_all sidecar_magic;
-           write_all (sidecar_checksum payload);
-           write_all "\n";
-           write_all payload;
+           write_all sidecar_magic 0
+             (String.length sidecar_magic);
+           write_all checksum 0 (String.length checksum);
+           write_all "\n" 0 1;
+           List.iter
+             (fun (s, off, len) -> write_all s off len)
+             parts;
            (try Unix.fchmod fd 0o600
-            with Unix.Unix_error _ -> ());
-           Unix.fsync fd);
+            with Unix.Unix_error _ -> ()));
        Unix.rename tmp_name path;
        tmp := None;
-       (try
-          let dir = Filename.dirname path in
-          let fd = Unix.openfile dir [ Unix.O_RDONLY ] 0 in
-          Fun.protect
-            ~finally:(fun () -> Unix.close fd)
-            (fun () -> Unix.fsync fd)
-        with _ -> ());
+       (* Phase 259: no fsync of the sidecar file or
+          its directory.  The sidecar is a
+          best-effort cache, never a trust root:
+          every load verifies the checksum, then
+          the fingerprint / trust-stat against the
+          main file, and any doubt rebuilds by
+          diffing rows.  A power loss can therefore
+          only resurrect an older sidecar (fingerprint
+          mismatch -> re-diff) or tear the new one
+          (checksum mismatch -> rebuild); it cannot
+          make a search answer from stale postings.
+          The acked-write durability boundary is the
+          main db file's fsync-before-ack, unchanged.
+          The two fsyncs cost ~40ms of the ~85ms
+          persist on the 20k-doc shape (file ~26ms,
+          directory ~17ms measured), paid on every
+          build and every read-your-writes sync. *)
        true
      with _ ->
        (match !tmp with
@@ -3904,7 +4575,46 @@ let ensure_index mgr db name =
                                         if changed then
                                           idx.source <-
                                             "sync";
-                                        persist mgr
+                                        (* Phase 259: a
+                                           small delta on a
+                                           large index defers
+                                           the whole-index
+                                           sidecar re-encode
+                                           (encode+write was
+                                           ~30-45ms of the
+                                           ~140ms ryw sync).
+                                           The sidecar is a
+                                           cache: a stale one
+                                           re-diffs on next
+                                           load, [persisted]
+                                           reports false
+                                           honestly, and the
+                                           cumulative delta
+                                           forces a persist
+                                           past 64 docs.
+                                           [refresh] forces. *)
+                                        let delta =
+                                          if changed then
+                                            idx.last_added
+                                            + idx.last_removed
+                                          else 0
+                                        in
+                                        idx.pending_persist <-
+                                          idx.pending_persist
+                                          + delta;
+                                        if
+                                          mgr.force_persist
+                                          || idx.n_docs < 1024
+                                          || idx.pending_persist
+                                             > 64
+                                          || not
+                                               (Sys.file_exists
+                                                  (sidecar_path
+                                                     mgr.db_path))
+                                        then persist mgr
+                                        else
+                                          mgr.persisted <-
+                                            false
                                       end
                                       else begin
                                         if
@@ -5331,7 +6041,17 @@ let stats mgr db name =
 (* Build/persist now (fts_create path). *)
 let refresh mgr db name =
   with_manager mgr (fun () ->
-      Result.map (fun _ -> ()) (ensure_index mgr db name))
+      mgr.force_persist <- true;
+      Fun.protect
+        ~finally:(fun () -> mgr.force_persist <- false)
+        (fun () ->
+          match ensure_index mgr db name with
+          | Ok _ ->
+              (* a cache-hit refresh still owes a
+                 deferred persist *)
+              if not mgr.persisted then persist mgr;
+              Ok ()
+          | Error _ as e -> e))
 
 let forget mgr name =
   with_manager mgr (fun () ->
