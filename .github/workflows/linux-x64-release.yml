@@ -41,7 +41,7 @@ jobs:
           echo "tag=v2.6.6-$v" >> "$GITHUB_OUTPUT"
           echo "version=$v tag=v2.6.6-$v"
       - name: Gate dependencies
-        run: sudo apt-get update && sudo apt-get install -y sqlite3 zstd ripgrep
+        run: sudo apt-get update && sudo apt-get install -y sqlite3 zstd ripgrep ffmpeg
       - uses: ocaml/setup-ocaml@v3
         with:
           ocaml-compiler: 4.14.1
