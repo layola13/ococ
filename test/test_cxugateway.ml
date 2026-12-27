@@ -269,6 +269,7 @@ class H(http.server.BaseHTTPRequestHandler):
             adv_err_probe='advisor-error-probe' in raw.decode('utf-8','ignore')
             mem_probe='memory-result-probe' in raw.decode('utf-8','ignore')
             bash_probe='bash-result-probe' in raw.decode('utf-8','ignore')
+            editor_probe='editor-result-probe' in raw.decode('utf-8','ignore')
             if req.get('stream'):
                 evs=[('message_start',{'type':'message_start','message':{'id':'msg_a','model':'ant-model','usage':{'input_tokens':30,'output_tokens':0}}}),
                  ('content_block_delta',{'type':'content_block_delta','index':0,'delta':{'type':'thinking_delta','thinking':'ant think'}}),
@@ -298,6 +299,10 @@ class H(http.server.BaseHTTPRequestHandler):
                     evs[4]=('content_block_start',{'type':'content_block_start','index':2,'content_block':{'type':'tool_use','id':'toolu_bash1','name':'bash','input':{}}})
                     evs[5]=('content_block_delta',{'type':'content_block_delta','index':2,'delta':{'type':'input_json_delta','partial_json':'{"command":"ls '}})
                     evs.insert(6,('content_block_delta',{'type':'content_block_delta','index':2,'delta':{'type':'input_json_delta','partial_json':'-la"}'}}))
+                if editor_probe:
+                    evs[4]=('content_block_start',{'type':'content_block_start','index':2,'content_block':{'type':'tool_use','id':'toolu_ed1','name':'str_replace_based_edit_tool','input':{}}})
+                    evs[5]=('content_block_delta',{'type':'content_block_delta','index':2,'delta':{'type':'input_json_delta','partial_json':'{"command":"str_replace","path":"/tmp/x.txt","old_str":"ol'}})
+                    evs.insert(6,('content_block_delta',{'type':'content_block_delta','index':2,'delta':{'type':'input_json_delta','partial_json':'d","new_str":"new"}'}}))
                 if st_probe:
                     evs[5:5]=[('content_block_start',{'type':'content_block_start','index':3,'content_block':{'type':'server_tool_use','id':'srvtoolu_1','name':'web_search','input':{}}}),('content_block_delta',{'type':'content_block_delta','index':3,'delta':{'type':'input_json_delta','partial_json':'{"query":"ocaml docs","options":{"limit":3,'}}),('content_block_delta',{'type':'content_block_delta','index':3,'delta':{'type':'input_json_delta','partial_json':'"safe":true}}'}}),('content_block_stop',{'type':'content_block_stop','index':3})]
                 body=(''.join('event: '+k+'\ndata: '+json.dumps(e)+'\n\n' for k,e in evs)).encode()
@@ -318,6 +323,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 if adv_err_probe: content.insert(2,adv_err_block)
                 if mem_probe: content[2]={'type':'tool_use','id':'toolu_mem1','name':'memory','input':{'command':'view','path':'/memories'}}
                 if bash_probe: content[2]={'type':'tool_use','id':'toolu_bash1','name':'bash','input':{'command':'ls -la'}}
+                if editor_probe: content[2]={'type':'tool_use','id':'toolu_ed1','name':'str_replace_based_edit_tool','input':{'command':'str_replace','path':'/tmp/x.txt','old_str':'old','new_str':'new'}}
                 body=json.dumps({'id':'msg_a','type':'message','role':'assistant','model':'ant-model','content':content,'stop_reason':'tool_use','usage':{'input_tokens':30,'output_tokens':8,'cache_read_input_tokens':5,'cache_creation_input_tokens':1}}).encode()
                 self.reply(200,body)
         elif self.path.startswith('/xpgem'):
@@ -389,13 +395,14 @@ class H(http.server.BaseHTTPRequestHandler):
             open(%S,'w').write(json.dumps({'path':self.path,'req':req}))
             mem_probe='memory-result-probe' in raw.decode('utf-8','ignore')
             bash_probe='bash-result-probe' in raw.decode('utf-8','ignore')
+            editor_probe='editor-result-probe' in raw.decode('utf-8','ignore')
             if req.get('stream'):
                 chunks=[
                  {'model':'chat-model','choices':[{'index':0,'delta':{'reasoning_content':'think '},'finish_reason':None}]},
                  {'model':'chat-model','choices':[{'index':0,'delta':{'reasoning':'more','content':'Hel'},'finish_reason':None}]},
                  {'model':'chat-model','choices':[{'index':0,'delta':{'content':'lo'},'finish_reason':None}]},
-                 {'model':'chat-model','choices':[{'index':0,'delta':{'tool_calls':[{'index':0,'id':'call_9','type':'function','function':{'name':('bash' if bash_probe else ('memory' if mem_probe else 'read')),'arguments':('{"command":"pw' if bash_probe else ('{"command":"create","path":"/memories/notes.txt","file_' if mem_probe else '{"path":'))}}]},'finish_reason':None}]},
-                 {'model':'chat-model','choices':[{'index':0,'delta':{'tool_calls':[{'index':0,'function':{'arguments':('d"}' if bash_probe else ('text":"remember this"}' if mem_probe else '"y.txt"}'))}}]},'finish_reason':'tool_calls'}]},
+                 {'model':'chat-model','choices':[{'index':0,'delta':{'tool_calls':[{'index':0,'id':'call_9','type':'function','function':{'name':('str_replace_based_edit_tool' if editor_probe else ('bash' if bash_probe else ('memory' if mem_probe else 'read'))),'arguments':('{"command":"create","path":"/tmp/y.txt","file_' if editor_probe else ('{"command":"pw' if bash_probe else ('{"command":"create","path":"/memories/notes.txt","file_' if mem_probe else '{"path":')))}}]},'finish_reason':None}]},
+                 {'model':'chat-model','choices':[{'index':0,'delta':{'tool_calls':[{'index':0,'function':{'arguments':('text":"editor body"}' if editor_probe else ('d"}' if bash_probe else ('text":"remember this"}' if mem_probe else '"y.txt"}')))}}]},'finish_reason':'tool_calls'}]},
                  {'model':'chat-model','choices':[],'usage':{'prompt_tokens':50,'completion_tokens':7,'prompt_tokens_details':{'cached_tokens':11,'cache_write_tokens':3}}}]
                 body=(''.join('data: '+json.dumps(c)+'\n\n' for c in chunks)+'data: [DONE]\n\n').encode()
                 self.send_response(200)
@@ -405,7 +412,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 for i in range(0,len(body),7):
                     self.wfile.write(body[i:i+7]); self.wfile.flush()
             else:
-                body=json.dumps({'id':'chat1','model':'chat-model','choices':[{'index':0,'message':{'role':'assistant','reasoning_content':'thinking hard','content':'hello text','tool_calls':[{'id':'call_1','type':'function','function':{'name':('bash' if bash_probe else ('memory' if mem_probe else 'read')),'arguments':('{"command":"pwd"}' if bash_probe else ('{"command":"create","path":"/memories/notes.txt","file_text":"remember this"}' if mem_probe else '{"path": "x.txt"}'))}}]},'finish_reason':'tool_calls'}],'usage':{'prompt_tokens':100,'completion_tokens':20,'prompt_tokens_details':{'cached_tokens':30,'cache_write_tokens':5}}}).encode()
+                body=json.dumps({'id':'chat1','model':'chat-model','choices':[{'index':0,'message':{'role':'assistant','reasoning_content':'thinking hard','content':'hello text','tool_calls':[{'id':'call_1','type':'function','function':{'name':('str_replace_based_edit_tool' if editor_probe else ('bash' if bash_probe else ('memory' if mem_probe else 'read'))),'arguments':('{"command":"create","path":"/tmp/y.txt","file_text":"editor body"}' if editor_probe else ('{"command":"pwd"}' if bash_probe else ('{"command":"create","path":"/memories/notes.txt","file_text":"remember this"}' if mem_probe else '{"path": "x.txt"}')))}}]},'finish_reason':'tool_calls'}],'usage':{'prompt_tokens':100,'completion_tokens':20,'prompt_tokens_details':{'cached_tokens':30,'cache_write_tokens':5}}}).encode()
                 self.reply(200,body)
         elif self.path.startswith('/a2cerr'):
             self.reply(400,b'{"error":{"message":"chat boom","code":"bad_chat"}}')
@@ -5042,6 +5049,284 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
        && contains reply "input_json_delta"
        && contains reply {|\"command\":\"pw|}
        && contains reply {|d\"}|});
+
+    (* Anthropic text editor tool: client-side, schema-less
+       definitions {type:text_editor_<date>, name:...}. The
+       20241022/20250124 versions are named
+       str_replace_editor and carry view/create/
+       str_replace/insert/undo_edit (insert text rides
+       new_str); 20250429 renames the tool to
+       str_replace_based_edit_tool, drops undo_edit and
+       gives insert its own insert_text; 20250728 is
+       otherwise identical and adds the optional
+       max_characters definition field capping view
+       output. Ordinary tool_use/tool_result blocks ride
+       the generic paths; each definition must survive:
+       Chat/Responses/Gemini get the equivalent function
+       declaration for that version, the Anthropic emit
+       restores the exact version verbatim (cache_control
+       and max_characters included), a function declaration
+       matching a synthesised schema restores that exact
+       version, and a custom tool merely sharing the name
+       is never rewritten *)
+    let editor_old_schema version =
+      {|{"type":"object","properties":{"command":{"type":"string","description":"The command to run (Anthropic |}
+      ^ version
+      ^ {|)","enum":["view","create","str_replace","insert","undo_edit"]},"path":{"type":"string","description":"Absolute path to the file or directory"},"view_range":{"type":"array","items":{"type":"integer"},"description":"[start_line, end_line] for view; 1-indexed, end_line -1 means to end of file; files only, not directories"},"file_text":{"type":"string","description":"File contents for create"},"old_str":{"type":"string","description":"Exact text to replace for str_replace (must match exactly, including whitespace and indentation)"},"new_str":{"type":"string","description":"Replacement text for str_replace (omit to delete old_str); text to insert for insert"},"insert_line":{"type":"integer","description":"Insert after this line (0 = beginning of file)"}},"required":["command","path"]}|}
+    in
+    let editor_new_schema version =
+      {|{"type":"object","properties":{"command":{"type":"string","description":"The command to run (Anthropic |}
+      ^ version
+      ^ {|)","enum":["view","create","str_replace","insert"]},"path":{"type":"string","description":"Absolute path to the file or directory"},"view_range":{"type":"array","items":{"type":"integer"},"description":"[start_line, end_line] for view; 1-indexed, end_line -1 means to end of file; files only, not directories"},"file_text":{"type":"string","description":"File contents for create"},"old_str":{"type":"string","description":"Exact text to replace for str_replace (must match exactly, including whitespace and indentation)"},"new_str":{"type":"string","description":"Replacement text for str_replace"},"insert_line":{"type":"integer","description":"Insert after this line (0 = beginning of file)"},"insert_text":{"type":"string","description":"Text to insert for insert"}},"required":["command","path"]}|}
+    in
+    let anthropic_editor =
+      {|{"model":"m1","max_tokens":64,"tools":[{"type":"text_editor_20250124","name":"str_replace_editor","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":"fix it"},{"role":"assistant","content":[{"type":"tool_use","id":"toolu_ed0","name":"str_replace_editor","input":{"command":"view","path":"/tmp/x.txt","view_range":[1,2]}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_ed0","content":"1: old line"}]},{"role":"user","content":"continue"}]}|}
+    in
+    let reply = post_path "a2c1" "/v1/messages" anthropic_editor in
+    check "xp editor 20250124 -> chat function declaration"
+      (contains (a2c_capture ()) {|"name": "str_replace_editor"|}
+       && contains (a2c_capture ()) "Text editor tool"
+       && contains (a2c_capture ()) {|"undo_edit"|}
+       && contains (a2c_capture ()) {|"view_range"|}
+       && contains (a2c_capture ()) {|"insert_line"|}
+       && not (contains (a2c_capture ()) {|"insert_text"|})
+       && not
+            (contains (a2c_capture ())
+               {|"type": "text_editor_20250124"|})
+       && contains (a2c_capture ())
+            {|\"command\":\"view\",\"path\":\"/tmp/x.txt\"|}
+       && contains (a2c_capture ()) "1: old line"
+       && contains reply "hello text");
+    let reply =
+      post_path "xpchatresp" "/v1/messages" anthropic_editor
+    in
+    check "xp editor 20250124 -> responses declaration"
+      (contains (xp_capture ()) {|"name": "str_replace_editor"|}
+       && contains (xp_capture ()) "Text editor tool"
+       && contains (xp_capture ()) {|"undo_edit"|}
+       && contains (xp_capture ()) {|"type": "function_call"|}
+       && contains (xp_capture ()) "1: old line"
+       && contains reply "resp hello");
+    let reply = post_path "xpgem1" "/v1/messages" anthropic_editor in
+    check "xp editor 20250124 -> gemini declaration"
+      (contains (xp_capture ()) {|"functionDeclarations"|}
+       && contains (xp_capture ()) {|"name": "str_replace_editor"|}
+       && contains (xp_capture ()) "Text editor tool"
+       && contains (xp_capture ()) {|"undo_edit"|}
+       && contains (xp_capture ()) {|"functionCall"|}
+       && contains (xp_capture ()) {|"command": "view"|}
+       && contains (xp_capture ()) {|"functionResponse"|}
+       && contains (xp_capture ()) "1: old line"
+       && contains reply "gem hello");
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"tools":[{"type":"text_editor_20241022","name":"str_replace_editor"}],"messages":[{"role":"user","content":"fix it"}]}|}
+    in
+    check "xp editor 20241022 -> chat declaration with undo"
+      (contains (a2c_capture ()) {|"name": "str_replace_editor"|}
+       && contains (a2c_capture ()) "text_editor_20241022"
+       && contains (a2c_capture ()) {|"undo_edit"|}
+       && not (contains (a2c_capture ()) {|"insert_text"|})
+       && contains reply "hello text");
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"tools":[{"type":"text_editor_20250429","name":"str_replace_based_edit_tool"}],"messages":[{"role":"user","content":"fix it"}]}|}
+    in
+    check "xp editor 20250429 -> chat declaration no undo"
+      (contains (a2c_capture ())
+         {|"name": "str_replace_based_edit_tool"|}
+       && contains (a2c_capture ()) "text_editor_20250429"
+       && contains (a2c_capture ()) {|"insert_text"|}
+       && not (contains (a2c_capture ()) "undo_edit")
+       && contains reply "hello text");
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"tools":[{"type":"text_editor_20250728","name":"str_replace_based_edit_tool","max_characters":10000,"cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":"fix it"}]}|}
+    in
+    check "xp editor 20250728 -> chat declaration max_chars"
+      (contains (a2c_capture ())
+         {|"name": "str_replace_based_edit_tool"|}
+       && contains (a2c_capture ()) "text_editor_20250728"
+       && contains (a2c_capture ()) {|"insert_text"|}
+       && not (contains (a2c_capture ()) "undo_edit")
+       && contains (a2c_capture ())
+            "Truncate view output to at most 10000 characters"
+       && contains reply "hello text");
+    (* function form re-entry restores the exact version
+       the schema came from, not a sibling version *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","tools":[{"type":"function","function":{"name":"str_replace_editor","description":"Text editor tool","parameters":|}
+        ^ editor_old_schema "text_editor_20250124"
+        ^ {|}}],"messages":[{"role":"user","content":"fix it"},{"role":"assistant","content":null,"tool_calls":[{"id":"call_ed0","type":"function","function":{"name":"str_replace_editor","arguments":"{\"command\":\"undo_edit\",\"path\":\"/tmp/x.txt\"}"}}]},{"role":"tool","tool_call_id":"call_ed0","content":"edit undone"}]}|})
+    in
+    check "xp editor old fn -> anthropic 20250124 restore"
+      (contains (xp_capture ()) {|"type": "text_editor_20250124"|}
+       && contains (xp_capture ()) {|"name": "str_replace_editor"|}
+       && not (contains (xp_capture ()) {|"input_schema"|})
+       && contains (xp_capture ()) {|"command": "undo_edit"|}
+       && contains (xp_capture ()) "edit undone"
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","tools":[{"type":"function","function":{"name":"str_replace_editor","description":"Text editor tool","parameters":|}
+        ^ editor_old_schema "text_editor_20241022"
+        ^ {|}}],"messages":[{"role":"user","content":"fix it"}]}|})
+    in
+    check "xp editor old fn -> anthropic 20241022 restore"
+      (contains (xp_capture ()) {|"type": "text_editor_20241022"|}
+       && not (contains (xp_capture ()) {|"input_schema"|})
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpant1" "/v1/responses"
+        ({|{"model":"m1","tools":[{"type":"function","name":"str_replace_based_edit_tool","description":"Text editor tool","parameters":|}
+        ^ editor_new_schema "text_editor_20250728"
+        ^ {|}],"input":[{"type":"message","role":"user","content":"fix it"},{"type":"function_call","call_id":"call_ed0","name":"str_replace_based_edit_tool","arguments":"{\"command\":\"insert\",\"path\":\"/tmp/x.txt\",\"insert_line\":0,\"insert_text\":\"header\"}"},{"type":"function_call_output","call_id":"call_ed0","output":"inserted"}]}|})
+    in
+    check "xp editor new fn -> anthropic 20250728 restore"
+      (contains (xp_capture ()) {|"type": "text_editor_20250728"|}
+       && contains (xp_capture ())
+            {|"name": "str_replace_based_edit_tool"|}
+       && not (contains (xp_capture ()) {|"input_schema"|})
+       && contains (xp_capture ()) {|"insert_text": "header"|}
+       && contains (xp_capture ()) "inserted"
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","tools":[{"type":"function","function":{"name":"str_replace_based_edit_tool","description":"Text editor tool","parameters":|}
+        ^ editor_new_schema "text_editor_20250429"
+        ^ {|}}],"messages":[{"role":"user","content":"fix it"}]}|})
+    in
+    check "xp editor new fn -> anthropic 20250429 restore"
+      (contains (xp_capture ()) {|"type": "text_editor_20250429"|}
+       && not (contains (xp_capture ()) {|"input_schema"|})
+       && contains reply "ant hello");
+    (* tolerated Anthropic definition on a Chat request
+       restores verbatim, max_characters and cache_control
+       included *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"text_editor_20250728","name":"str_replace_based_edit_tool","max_characters":10000,"cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":"fix it"}]}|}
+    in
+    check "xp editor definition verbatim -> anthropic"
+      (contains (xp_capture ()) {|"type": "text_editor_20250728"|}
+       && contains (xp_capture ()) {|"max_characters": 10000|}
+       && contains (xp_capture ()) {|"cache_control"|}
+       && not (contains (xp_capture ()) {|"input_schema"|})
+       && contains reply "ant hello");
+    (* custom tools merely sharing an editor name keep
+       their own description/schema on every wire *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"function","function":{"name":"str_replace_based_edit_tool","description":"custom editor","parameters":{"type":"object","properties":{"script":{"type":"string"}}}}}],"messages":[{"role":"user","content":"edit it"}]}|}
+    in
+    check "xp custom editor tool -> anthropic stays custom"
+      (not (contains (xp_capture ()) "text_editor_202")
+       && contains (xp_capture ()) "custom editor"
+       && contains (xp_capture ()) {|"input_schema"|}
+       && contains (xp_capture ()) {|"script"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"tools":[{"name":"str_replace_editor","description":"custom editor","input_schema":{"type":"object","properties":{"script":{"type":"string"}}}}],"messages":[{"role":"user","content":"edit it"}]}|}
+    in
+    check "xp custom editor tool -> chat stays custom"
+      (contains (a2c_capture ()) "custom editor"
+       && contains (a2c_capture ()) {|"script"|}
+       && not (contains (a2c_capture ()) "undo_edit")
+       && contains reply "hello text");
+    (* near-miss schema (new schema without insert_text)
+       is not the synthesised declaration *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"function","function":{"name":"str_replace_based_edit_tool","description":"edit files","parameters":{"type":"object","properties":{"command":{"type":"string","enum":["view","create","str_replace","insert"]},"path":{"type":"string"}}}}}],"messages":[{"role":"user","content":"edit it"}]}|}
+    in
+    check "xp near-miss editor schema -> anthropic custom"
+      (not (contains (xp_capture ()) "text_editor_202")
+       && contains (xp_capture ()) {|"input_schema"|}
+       && contains reply "ant hello");
+    (* versioned type under the wrong era's name is not
+       that editor and gets no synthesised declaration *)
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"tools":[{"type":"text_editor_20250124","name":"str_replace_based_edit_tool"},{"type":"text_editor_20250728","name":"str_replace_editor"}],"messages":[{"role":"user","content":"edit it"}]}|}
+    in
+    check "xp editor type wrong name -> chat not synthesised"
+      (contains (a2c_capture ())
+         {|"name": "str_replace_based_edit_tool"|}
+       && contains (a2c_capture ()) {|"name": "str_replace_editor"|}
+       && not (contains (a2c_capture ()) "undo_edit")
+       && not (contains (a2c_capture ()) "Text editor tool")
+       && contains reply "hello text");
+    (* undo_edit call and error tool_result stay visible *)
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"tools":[{"type":"text_editor_20250124","name":"str_replace_editor"}],"messages":[{"role":"assistant","content":[{"type":"tool_use","id":"toolu_ed0","name":"str_replace_editor","input":{"command":"undo_edit","path":"/tmp/x.txt"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_ed0","content":"edit undone"}]},{"role":"assistant","content":[{"type":"tool_use","id":"toolu_ed1","name":"str_replace_editor","input":{"command":"str_replace","path":"/tmp/x.txt","old_str":"missing"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_ed1","is_error":true,"content":"old_str not found in /tmp/x.txt"}]}]}|}
+    in
+    check "xp editor undo+error tool_result -> chat visible"
+      (contains (a2c_capture ()) {|\"command\":\"undo_edit\"|}
+       && contains (a2c_capture ()) "edit undone"
+       && contains (a2c_capture ()) "old_str not found in /tmp/x.txt"
+       && contains reply "hello text");
+    (* same-protocol Anthropic passthrough is verbatim *)
+    let editor_passthrough =
+      {|{"model":"m1","max_tokens":64,"tools":[{"type":"text_editor_20250728","name":"str_replace_based_edit_tool","max_characters":10000}],"messages":[{"role":"user","content":"fix it"}]}|}
+    in
+    let reply = post_messages "ant1" editor_passthrough in
+    check "xp editor tool anthropic passthrough verbatim"
+      (reply = editor_passthrough);
+    (* result path: upstream editor tool_use surfaces as a
+       function call / tool_use with the command object
+       intact *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":"editor-result-probe"}]}|}
+    in
+    check "xp anthropic result editor -> chat tool call"
+      (contains reply {|"name":"str_replace_based_edit_tool"|}
+       && contains reply {|\"command\":\"str_replace\"|}
+       && contains reply {|\"old_str\":\"old\"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpant1" "/v1/responses"
+        {|{"model":"m1","input":"editor-result-probe"}|}
+    in
+    check "xp anthropic result editor -> responses call"
+      (contains reply {|"type":"function_call"|}
+       && contains reply {|"name":"str_replace_based_edit_tool"|}
+       && contains reply {|\"command\":\"str_replace\"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"messages":[{"role":"user","content":"editor-result-probe"}]}|}
+    in
+    check "xp chat result editor -> anthropic tool_use"
+      (contains reply {|"type":"tool_use"|}
+       && contains reply {|"name":"str_replace_based_edit_tool"|}
+       && contains reply {|"command":"create"|}
+       && contains reply {|"file_text":"editor body"|}
+       && contains reply "hello text");
+    (* stream path: input_json_delta fragments assemble
+       into the editor command on both wires *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","stream":true,"messages":[{"role":"user","content":"editor-result-probe"}]}|}
+    in
+    check "xp anthropic stream editor -> chat fragments"
+      (contains reply {|"name":"str_replace_based_edit_tool"|}
+       && contains reply {|\"old_str\":\"ol|}
+       && contains reply {|d\",\"new_str\":\"new\"}|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"stream":true,"messages":[{"role":"user","content":"editor-result-probe"}]}|}
+    in
+    check "xp chat stream editor -> anthropic fragments"
+      (contains reply {|"type":"tool_use"|}
+       && contains reply {|"name":"str_replace_based_edit_tool"|}
+       && contains reply "input_json_delta"
+       && contains reply {|\"file_|}
+       && contains reply {|text\":\"editor body\"}|});
 
     (* keys add trim/dedup/empty, list effective, remove sync *)
      let reply = cli "keys relay good add ' sk-a ' sk-a '' sk-b" in
