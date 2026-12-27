@@ -171631,4 +171631,422 @@ None, None ));
       && (match P521.map_usage (Some (obj521 [])) with
           | Some u521 -> u521.Turn.totalTokens = None
           | None -> false)));
+  (* D522 Ai_core fourth deep boundary remainder (self-select):
+     Provider_gemini (1117 lines) already has D270 plus D514 plus
+     D518 with 62 checks, while 3060-line Ai_core has D484 plus
+     D519 plus D520 with 65, so Ai_core fourth remainder is
+     thicker per line. Pins what none asserted: subtract/sum/
+     visible inf/nan/-0 shapes, tool_result_value explicit bogus
+     type and is_tool_result_value duplicate-key (Json.parse
+     last-wins) / extra-field / empty-content / file-extra /
+     duplicate part-type shapes, Secret placeholder exactness,
+     partial_of_json duplicate text last-wins and non-string,
+     merge_json nested when preservation, duplicate keys, scalar
+     patch, when-only patch, cost_matches empty/all-empty/
+     any-empty/any missing+true/not missing/not non-object/
+     all non-array/gt+lt disjunction/string gt/bool-vs-number
+     equals/in mixed/equals precedence over in/scalar condition/
+     duplicate condition key, cost_factor_at non-number leaf/
+     array leaf/object first-field/scalar-with-path/empty path,
+     cost_facts tier-over-speed/slow-speed/non-string tier with
+     fast speed/context fallback, encode_uri_component reserved
+     set, valid_url scheme/host shapes, apply_query duplicate
+     existing/empty values/no-equals existing/encoded key match/
+     fragment/empty query, endpoint_render no-base and
+     slash-trimmed base with slash-less path, fold delta after
+     end appending to final, end ghost None vs Some empty,
+     same id different kind slots, step usage kept across None,
+     complete without finish, normalize result-before-call,
+     two calls one result missing order, file part held behind
+     missing result, empty messages preserved, sanitize invalid
+     bytes passthrough, sanitize_json duplicate keys last-wins,
+     json_number/json_field degenerates, estimate_cost reasoning
+     priced vs unpriced, media minute and duplicate meter
+     first-wins, character unit, webSearch, multiplier missing
+     fact, cache TTL unmatched first write price, cost_override
+     missing-fact/no-key/non-array overrides. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 70 lines). Residuals pinned for muse
+     ruling: Json.parse duplicate keys silently last-wins, so a
+     duplicated type/text/condition key rewrites the earlier
+     value; apply_query leaves a bare trailing ? when values are
+     empty and appends ?a=1 after a #fragment; endpoint_render
+     concatenates a slash-less path directly onto the trimmed
+     host (https://hx); valid_url accepts a digit-led scheme
+     (1http://h); cost_matches any with a missing fact is None
+     even when another branch is true, gt/lt checks are a
+     disjunction not a conjunction, and a non-array all is
+     silently ignored; fold delta after end appends to the
+     final text; normalize keeps an orphan result and still
+     synthesizes a missing result for the later call;
+     sanitize_surrogates passes invalid UTF-8 bytes through
+     unchanged; estimate_cost duplicate media meter first wins
+     and unmatched cache TTL falls back to the first write
+     price. *)
+  (let module A522 = Ai_core in
+   let js522 = Json.to_string in
+   let parse522 s522 =
+     match Json.parse s522 with Ok j522 -> j522 | Error _ -> failwith s522
+   in
+   let fo522 = function None -> "None" | Some f522 -> string_of_float f522 in
+   let usage522 ?ctx522 ?inp522 ?out522 ?reas522 () : Turn.usage =
+     { contextTokens = ctx522; inputTokens = inp522;
+       outputTokens = out522; nonCachedInputTokens = None;
+       cacheReadInputTokens = None; cacheWriteInputTokens = None;
+       reasoningTokens = reas522; totalTokens = None; cost_usd = None;
+       cost_source = None }
+   in
+   check "D522 subtract sum visible inf nan"
+     (List.map fo522
+        [ A522.subtract_tokens (Some infinity) (Some 1.);
+          A522.subtract_tokens (Some 1.) (Some infinity);
+          A522.subtract_tokens (Some (-0.)) None;
+          A522.subtract_tokens None (Some 3.) ]
+      = [ "inf"; "0."; "0."; "None" ]
+      && (match A522.subtract_tokens (Some nan) (Some 1.) with
+          | Some f522 -> Float.is_nan f522
+          | None -> false)
+      && (match A522.subtract_tokens (Some 5.) (Some nan) with
+          | Some f522 -> Float.is_nan f522
+          | None -> false)
+      && (match A522.sum_tokens [ Some infinity; Some neg_infinity ] with
+          | Some f522 -> Float.is_nan f522
+          | None -> false)
+      && List.map fo522
+           [ A522.sum_tokens [ Some (-0.); Some 0. ]; A522.sum_tokens [] ]
+         = [ "0."; "None" ]
+      && List.map string_of_float
+           [ A522.visible_output_tokens
+               (usage522 ~out522:infinity ~reas522:1. ());
+             A522.visible_output_tokens
+               (usage522 ~out522:1. ~reas522:infinity ());
+             A522.visible_output_tokens (usage522 ()) ]
+         = [ "inf"; "0."; "0." ]
+      && Float.is_nan
+           (A522.visible_output_tokens (usage522 ~out522:nan ())));
+   check "D522 tool result explicit dup extra"
+     (js522 (A522.tool_result_value ~result_type:"bogus" (Json.String "x"))
+      = {|{"type":"bogus","value":"x"}|}
+      && not
+           (A522.is_tool_result_value
+              (parse522 {|{"type":"json","type":"text","value":3}|}))
+      && A522.is_tool_result_value
+           (parse522 {|{"type":"text","type":"json","value":3}|})
+      && A522.is_tool_result_value
+           (parse522 {|{"type":"text","value":"x","extra":1}|}));
+   check "D522 tool result content shapes"
+     (A522.is_tool_result_value (parse522 {|{"type":"content","value":[]}|})
+      && A522.is_tool_result_value
+           (parse522
+              {|{"type":"content","value":[{"type":"file","uri":"u","mime":"m","x":1}]}|})
+      && not
+           (A522.is_tool_result_value
+              (parse522
+                 {|{"type":"content","value":[{"type":"text","type":"file","text":"hi"}]}|})));
+   check "D522 secret placeholder partial dup"
+     (let sec522 = A522.Secret.make "<redacted>" in
+      A522.Secret.to_string sec522 = "<redacted>"
+      && js522 (A522.Secret.to_json sec522) = {|"<redacted>"|}
+      && A522.Secret.is_placeholder sec522
+      && not (A522.Secret.is_placeholder (A522.Secret.make " <redacted>"))
+      && A522.Secret.value sec522 = "<redacted>"
+      && (match
+            A522.partial_of_json (parse522 {|{"text":"a","text":"b","x":1}|})
+          with
+          | Some q522 -> q522.A522.text = "b"
+          | None -> false)
+      && (match A522.partial_of_json (parse522 {|{"text":3}|}) with
+          | Some _ -> false
+          | None -> true));
+   check "D522 merge when dup scalar"
+     (js522
+        (A522.merge_json
+           (parse522 {|{"a":{"when":1,"x":1},"b":1}|})
+           (parse522 {|{"a":{"when":2,"y":2},"b":null,"c":[1]}|}))
+      = {|{"a":{"when":1,"x":1,"y":2},"b":null,"c":[1]}|}
+      && js522
+           (A522.merge_json (parse522 {|{"a":1,"a":2}|}) (parse522 {|{"a":3}|}))
+         = {|{"a":3}|}
+      && js522 (A522.merge_json (parse522 {|{"a":1}|}) (parse522 {|"s"|}))
+         = {|"s"|}
+      && js522
+           (A522.merge_json (parse522 {|{"a":1}|}) (parse522 {|{"when":9}|}))
+         = {|{"a":1,"when":9}|});
+   let cm522 s522 facts522 =
+     match A522.cost_matches (parse522 s522) facts522 with
+     | None -> "None"
+     | Some b522 -> string_of_bool b522
+   in
+   check "D522 cost matches empty all any not"
+     (cm522 {|{}|} [] = "true" && cm522 {|{"all":[]}|} [] = "true"
+      && cm522 {|{"any":[]}|} [] = "false"
+      && cm522 {|{"any":[{"x":{"equals":1}},{"y":{"equals":2}}]}|}
+           [ ("y", A522.Fact_number 2.) ]
+         = "None"
+      && cm522 {|{"not":{"x":{"equals":1}}}|} [] = "None"
+      && cm522 {|{"not":5}|} [] = "false"
+      && cm522 {|{"all":{"x":{"equals":1}}}|} [ ("x", A522.Fact_number 1.) ]
+         = "true");
+   check "D522 cost matches order equals in"
+     (cm522 {|{"x":{"gt":5,"lt":0}}|} [ ("x", A522.Fact_number 10.) ]
+      = "true"
+      && cm522 {|{"x":{"gt":"b"}}|} [ ("x", A522.Fact_string "c") ] = "true"
+      && cm522 {|{"x":{"equals":1}}|} [ ("x", A522.Fact_bool true) ]
+         = "false"
+      && cm522 {|{"x":{"in":[1,"a",true]}}|} [ ("x", A522.Fact_bool true) ]
+         = "true"
+      && cm522 {|{"x":{"equals":1,"in":[2]}}|} [ ("x", A522.Fact_number 2.) ]
+         = "false"
+      && cm522 {|{"x":5}|} [ ("x", A522.Fact_number 5.) ] = "false"
+      && cm522 {|{"x":{"equals":1},"x":{"equals":2}}|}
+           [ ("x", A522.Fact_number 1.) ]
+         = "false");
+   check "D522 cost factor shapes"
+     (List.map string_of_float
+        [ A522.cost_factor_at (parse522 {|{"a":{"b":"x"}}|}) [ "a"; "b" ];
+          A522.cost_factor_at (parse522 {|{"a":[2]}|}) [ "a" ];
+          A522.cost_factor_at (parse522 {|{"a":{"b":2,"c":3}}|}) [ "a" ];
+          A522.cost_factor_at (parse522 {|2|}) [ "a"; "b" ];
+          A522.cost_factor_at (parse522 {|{"a":2}|}) [];
+          A522.cost_factor_at Json.Null [] ]
+      = [ "1."; "1."; "2."; "2."; "2."; "1." ]);
+   let facts522 fs522 =
+     String.concat ","
+       (List.map
+          (fun (k522, v522) ->
+            k522 ^ "="
+            ^ (match v522 with
+               | A522.Fact_string s522 -> s522
+               | A522.Fact_number n522 -> string_of_float n522
+               | A522.Fact_bool b522 -> string_of_bool b522))
+          fs522)
+   in
+   check "D522 cost facts tier speed context"
+     (facts522
+        (A522.cost_facts
+           ~usage:(usage522 ~ctx522:10. ~inp522:3. ())
+           ~body:(parse522 {|{"service_tier":"priority","speed":"fast"}|})
+           ~date:"2026-12-27" ~utc_days:"0" ~utc_hours:"4"
+           ~cache_ttl:"5m" ())
+      = "context=10.,serviceTier=priority,cacheTTL=5m,batch=false,\
+         date=2026-12-27,utcDays=0,utcHours=4"
+      && facts522
+           (A522.cost_facts ~usage:(usage522 ~inp522:3. ())
+              ~body:(parse522 {|{"speed":"slow"}|}) ~date:"d"
+              ~utc_days:"1" ~utc_hours:"2" ())
+         = "context=3.,batch=false,date=d,utcDays=1,utcHours=2"
+      && facts522
+           (A522.cost_facts ~usage:(usage522 ())
+              ~body:(parse522 {|{"service_tier":3,"speed":"fast"}|})
+              ~date:"d" ~utc_days:"1" ~utc_hours:"2" ())
+         = "serviceTier=fast,batch=false,date=d,utcDays=1,utcHours=2");
+   check "D522 encode valid url shapes"
+     (A522.encode_uri_component "a b+c/d?e=f&g#h%i\xc3\xa9"
+      = "a%20b%2Bc%2Fd%3Fe%3Df%26g%23h%25i%C3%A9"
+      && List.map string_of_bool
+           [ A522.valid_url "https://h"; A522.valid_url "https://h/ p";
+             A522.valid_url "a+b-c.d://h"; A522.valid_url "1http://h";
+             A522.valid_url "http://"; A522.valid_url "http:///p";
+             A522.valid_url "http://h p"; A522.valid_url "://h";
+             A522.valid_url "http:/h" ]
+         = [ "true"; "false"; "true"; "true"; "false"; "false"; "false";
+             "false"; "false" ]);
+   check "D522 apply query dup empty noeq"
+     (A522.apply_query "https://h/p?a=1&b=2&a=3" [ ("a", [ "9"; "8" ]) ]
+      = "https://h/p?a=9&a=8&b=2"
+      && A522.apply_query "https://h/p?a=1" [ ("a", []) ]
+         = "https://h/p?"
+      && A522.apply_query "https://h/p?flag&b=2" [ ("flag", [ "x" ]) ]
+         = "https://h/p?flag=x&b=2");
+   check "D522 apply query encoded fragment endpoint"
+     (A522.apply_query "https://h/p?a%20b=1" [ ("a b", [ "2" ]) ]
+      = "https://h/p?a%20b=2"
+      && A522.apply_query "https://h/p#frag" [ ("a", [ "1" ]) ]
+         = "https://h/p#frag?a=1"
+      && A522.apply_query "https://h/p?a=1" [] = "https://h/p?a=1"
+      && (match A522.endpoint_render ~path:"/x" () with
+          | Error e522 -> e522 = "InvalidRequest: Invalid request URL: /x"
+          | Ok _ -> false)
+      && (match
+            A522.endpoint_render ~base_url:"https://h///" ~path:"x" ()
+          with
+          | Ok s522 -> s522 = "https://hx"
+          | Error _ -> false));
+   check "D522 fold delta after end ghost"
+     (let st522 = A522.fold_empty () in
+      ignore (A522.fold_reduce st522
+        (Turn.Text_delta { id = "t"; text = "hi"; native = None }));
+      ignore (A522.fold_reduce st522
+        (Turn.Text_end { id = "t"; text = Some "final"; native = None }));
+      ignore (A522.fold_reduce st522
+        (Turn.Text_delta { id = "t"; text = "more"; native = None }));
+      let a522 = A522.fold_text st522 = "finalmore" in
+      let st522 = A522.fold_empty () in
+      ignore (A522.fold_reduce st522
+        (Turn.Text_end { id = "ghost"; text = None; native = None }));
+      let b522 = List.length (A522.fold_content st522) = 0 in
+      ignore (A522.fold_reduce st522
+        (Turn.Text_end { id = "ghost2"; text = Some ""; native = None }));
+      a522 && b522 && List.length (A522.fold_content st522) = 1
+      && A522.fold_text st522 = "");
+   check "D522 fold same id kinds step usage"
+     (let st522 = A522.fold_empty () in
+      ignore (A522.fold_reduce st522
+        (Turn.Reasoning_delta { id = "t"; text = "r"; native = None }));
+      ignore (A522.fold_reduce st522
+        (Turn.Text_delta { id = "t"; text = "x"; native = None }));
+      let a522 = A522.fold_reasoning st522 = "r"
+        && A522.fold_text st522 = "x"
+        && List.length (A522.fold_content st522) = 2 in
+      let st522 = A522.fold_empty () in
+      let fin522 : Turn.finish_details =
+        { reason = Turn.Stop; detail = None; raw = None } in
+      ignore (A522.fold_reduce st522
+        (Turn.Step_finish { index = 0; finish = fin522;
+          usage = Some (usage522 ~inp522:1. ()); native = None }));
+      ignore (A522.fold_reduce st522
+        (Turn.Step_finish { index = 1; finish = fin522; usage = None;
+          native = None }));
+      a522
+      && (match st522.A522.usage with
+          | Some u522 -> fo522 u522.Turn.inputTokens = "1."
+          | None -> false)
+      && (match A522.fold_complete st522 with
+          | Some _ -> false
+          | None -> true));
+   let msg522 role522 content522 : A522.history_message =
+     { role = role522; content = content522 }
+   in
+   let call522 id522 name522 =
+     A522.History_tool_call
+       { id = id522; name = name522; namespace = None;
+         provider_executed = false }
+   in
+   let res522 id522 name522 =
+     A522.History_tool_result
+       { id = id522; name = name522; namespace = None;
+         provider_executed = false;
+         result = A522.tool_result_value (Json.String "ok") }
+   in
+   let show522 ms522 =
+     String.concat " | "
+       (List.map
+          (fun (m522 : A522.history_message) ->
+            m522.role ^ ":["
+            ^ String.concat ","
+                (List.map
+                   (function
+                     | A522.History_text t522 -> "text:" ^ t522
+                     | A522.History_tool_call c522 ->
+                         "call:" ^ c522.id ^ "/" ^ c522.name
+                     | A522.History_tool_result r522 ->
+                         "res:" ^ r522.id ^ "/" ^ r522.name ^ ":"
+                         ^ js522 r522.result
+                     | A522.History_file j522 -> "file:" ^ js522 j522)
+                   m522.content)
+            ^ "]")
+          ms522)
+   in
+   check "D522 normalize result before call"
+     (show522
+        (A522.normalize_tool_history
+           [ msg522 "tool" [ res522 "1" "f" ];
+             msg522 "assistant" [ call522 "1" "f" ] ])
+      = {|tool:[res:1/f:{"type":"text","value":"ok"}] | assistant:[call:1/f] | tool:[res:1/f:{"type":"error","value":"Tool result missing"}]|});
+   check "D522 normalize two calls one result"
+     (show522
+        (A522.normalize_tool_history
+           [ msg522 "assistant" [ call522 "1" "f"; call522 "2" "g" ];
+             msg522 "tool" [ res522 "2" "g" ] ])
+      = {|assistant:[call:1/f,call:2/g] | tool:[res:2/g:{"type":"text","value":"ok"}] | tool:[res:1/f:{"type":"error","value":"Tool result missing"}]|});
+   check "D522 normalize file held empty msgs"
+     (show522
+        (A522.normalize_tool_history
+           [ msg522 "assistant" [ call522 "1" "f" ];
+             msg522 "user" [ A522.History_file (parse522 {|{"x":1}|}) ] ])
+      = {|assistant:[call:1/f] | tool:[res:1/f:{"type":"error","value":"Tool result missing"}] | user:[file:{"x":1}]|}
+      && show522
+           (A522.normalize_tool_history
+              [ msg522 "user" []; msg522 "assistant" [] ])
+         = "user:[] | assistant:[]");
+   check "D522 sanitize invalid dup json helpers"
+     (String.escaped (A522.sanitize_surrogates "a\xff\xfe b\xc3")
+      = {|a\255\254 b\195|}
+      && js522 (A522.sanitize_json (parse522 {|{"a":"x","a":"y"}|}))
+         = {|{"a":"y"}|}
+      && List.map fo522
+           [ A522.json_number (Some (Json.Number "1e3"));
+             A522.json_number (Some (Json.Number "abc"));
+             A522.json_number (Some (Json.String "3"));
+             A522.json_number None ]
+         = [ "1000."; "None"; "None"; "None" ]
+      && (match A522.json_field "a" (Json.Array []) with
+          | Some _ -> false
+          | None -> true));
+   let est522 cost522 usage522 facts522 =
+     string_of_float (A522.estimate_cost (parse522 cost522) usage522 facts522)
+   in
+   check "D522 estimate reasoning priced unpriced"
+     (let u522 =
+        { A522.empty_cost_usage with
+          A522.input_tokens = Some 1000000.;
+          output_tokens = Some 1000000.; reasoning_tokens = Some 400000. }
+      in
+      est522
+        {|{"text":{"input":{"price":2},"output":{"price":4,"reasoning":10}}}|}
+        u522 []
+      = "8.4"
+      && est522 {|{"text":{"input":{"price":2},"output":{"price":4}}}|}
+           u522 []
+         = "6.");
+   check "D522 estimate media minute dup meter"
+     (est522 {|{"audio":{"input":{"unit":"minute","price":60}}}|}
+        { A522.empty_cost_usage with
+          A522.media = [ ("audio", "input", [ ("seconds", 120.) ]) ] }
+        []
+      = "120."
+      && est522 {|{"image":{"input":{"unit":"image","price":3}}}|}
+           { A522.empty_cost_usage with
+             A522.media =
+               [ ("image", "input", [ ("images", 2.) ]);
+                 ("image", "input", [ ("images", 99.) ]) ] }
+           []
+         = "6.");
+   check "D522 estimate character websearch multiplier"
+     (est522 {|{"text":{"input":{"unit":"character","price":5}}}|}
+        { A522.empty_cost_usage with
+          A522.input_characters = Some 2000000. }
+        []
+      = "10."
+      && est522 {|{"webSearch":{"price":10}}|}
+           { A522.empty_cost_usage with A522.web_searches = Some 200. } []
+         = "2."
+      && est522
+           {|{"text":{"input":{"price":2}},"multipliers":[{"when":{"x":{"equals":1}},"factor":10}]}|}
+           { A522.empty_cost_usage with
+             A522.input_tokens = Some 1000000. }
+           []
+         = "2.");
+   check "D522 estimate cache ttl unmatched"
+     (est522
+        {|{"text":{"input":{"price":2,"cache":{"read":1,"write":{"5m":3,"1h":6}}}}}|}
+        { A522.empty_cost_usage with
+          A522.input_tokens = Some 3000000.;
+          cache_read_input_tokens = Some 1000000.;
+          cache_write_input_tokens = Some 1000000. }
+        [ ("cacheTTL", A522.Fact_string "bogus") ]
+      = "6.");
+   check "D522 cost override shapes"
+     (js522
+        (A522.cost_override
+           (parse522
+              {|{"price":2,"overrides":[{"when":{"x":{"equals":1}},"price":9}]}|})
+           [])
+      = {|{"price":2,"overrides":[{"when":{"x":{"equals":1}},"price":9}]}|}
+      && js522 (A522.cost_override (parse522 {|{"price":2}|}) [])
+         = {|{"price":2}|}
+      && js522
+           (A522.cost_override
+              (parse522 {|{"price":2,"overrides":{"price":9}}|}) [])
+         = {|{"price":2,"overrides":{"price":9}}|}));
   print_endline "test_serve_slice_a ok"
