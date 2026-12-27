@@ -267388,5 +267388,790 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r641 native=google={\"thoughtSignature\":\"rs641\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs641\"} | Tool_call c641 f {} native=google={\"thoughtSignature\":\"cs641\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D642 Ai_core forty-fourth deep boundary
+     remainder (self-select): rotation D639 Ai_core
+     forty-third/D640 Provider_openai forty-third/
+     D641 Provider_gemini forty-third, next Ai_core
+     forty-fourth; explore measured Ai_core 3060
+     lines with forty-three prior faces still has
+     a full remainder (167/256 values differ from D639
+     after rotation numeric normalization, generic-
+     numeric 149/256), so no fallback. Pins flipped
+     spellings/shapes vs D639 with 642/1284 values
+     (gen642 flips 190/190 gen572 pairs reverse b->a,
+     opposite D639 direction; pair142 forward per
+     D639 state, see gen642.py): token/visible
+     arithmetic edges, tool-result/is-value shapes,
+     sanitize surrogate/overlong, Allow combos,
+     repair, parse-partial and allow cross gates,
+     merge, cost-matches ops, override/factor,
+     estimate, facts/trim/encode/valid-url/query/
+     endpoint, normalize, fold, secret/auth headers,
+     media kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A642 = Ai_core in
+   let module M642 = Ai_core.Media in
+   let module C642 = Ai_core.Cache_policy in
+   let js642 = Json.to_string in
+   let parse642 s642 =
+     match Json.parse s642 with Ok j642 -> j642 | Error _ -> failwith s642
+   in
+   let b642 = string_of_bool in
+   let mjs642 =
+     let rec go642 = function
+       | Message.Null -> "null"
+       | Message.Bool x642 -> string_of_bool x642
+       | Message.Int i642 -> string_of_int i642
+       | Message.Float f642 -> string_of_float f642
+       | Message.String s642 -> "\"" ^ s642 ^ "\""
+       | Message.Array xs642 ->
+           "[" ^ String.concat "," (List.map go642 xs642) ^ "]"
+       | Message.Object fs642 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k642, v642) -> "\"" ^ k642 ^ "\":" ^ go642 v642) fs642)
+           ^ "}"
+     in
+     go642
+   in
+   let fo642 = function None -> "None" | Some f642 -> string_of_float f642 in
+   let hex642 s642 =
+     String.concat ""
+       (List.init (String.length s642)
+          (fun i642 -> Printf.sprintf "%02x" (Char.code s642.[i642])))
+   in
+   let collected642 = ref [] in
+   let p642 _label642 v642 = collected642 := v642 :: !collected642 in
+  (
+  (* token *)
+  p642 "sub zero neg" (fo642 (A642.subtract_tokens (Some (-642.)) (Some 642.)));
+  p642 "sub inf neginf" (fo642 (A642.subtract_tokens (Some infinity) (Some infinity)));
+  p642 "sub nan" (fo642 (A642.subtract_tokens (Some 642.) (Some nan)));
+  p642 "sub tiny" (fo642 (A642.subtract_tokens (Some 642.5) (Some 1284.)));
+  p642 "sum frac pair" (fo642 (A642.sum_tokens [Some 0.642; Some 0.431; Some (-1.)]));
+  p642 "sum big" (fo642 (A642.sum_tokens [Some 1e308; Some (-1e308)]));
+  p642 "sum two none" (fo642 (A642.sum_tokens [None; Some 642.; None]));
+  p642 "sum cancel" (fo642 (A642.sum_tokens [Some (-642.); Some 642.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p642 "visible neg o" (string_of_float (A642.visible_output_tokens (usage (Some 1926.) (Some 642.))));
+  p642 "visible r half" (string_of_float (A642.visible_output_tokens (usage (Some 0.) (Some (-642.)))));
+  p642 "visible neg pos r" (string_of_float (A642.visible_output_tokens (usage None (Some 642.))));
+  p642 "visible none r" (string_of_float (A642.visible_output_tokens (usage (Some (-1284.)) (Some (-642.)))));
+  (* tool result *)
+  p642 "trv text type" (js642 (A642.tool_result_value ~result_type:"json" (Json.Array [])));
+  p642 "trv default type" (js642 (A642.tool_result_value (Json.Object [("a642", Json.Bool true)])));
+  p642 "trv empty type" (js642 (A642.tool_result_value ~result_type:"content" (Json.String "x642")));
+  p642 "trv caps error" (js642 (A642.tool_result_value ~result_type:"Error" (Json.Number "642")));
+  List.iter (fun s -> p642 ("is_trv2 "^s) (b642 (A642.is_tool_result_value (parse642 s))))
+    [{|{"type":"error","value":642}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"642"}|}; {|{"type":"content","value":[{"type":"file","id":"f642"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":642}]}|};
+     {|{"type":642,"value":"x"}|};
+     {|[]|}; {|"x642"|}; {|{"value":642}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p642 ("san2 "^l) (hex642 (A642.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y642\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p642 "sanjson str top" (js642 (A642.sanitize_json (Json.String "\xed\xa0\x80b642")));
+  p642 "sanjson key surrogate" (js642 (A642.sanitize_json (Json.Object [("\xed\xb0\x80k642",Json.Number "1284")])));
+  p642 "sanjson nested arr" (js642 (A642.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b642",Json.Array [Json.Object [("c642",Json.String "642\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p642 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A642.Allow.all land lnot A642.Allow.atom) (A642.Allow.atom land A642.Allow.collection) (A642.Allow.special lor A642.Allow.bool) 642 (A642.Allow.neg_infinity lor A642.Allow.infinity) (A642.Allow.obj land A642.Allow.arr) (A642.Allow.str land A642.Allow.bool) (A642.Allow.num lor A642.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p642 ("repair2 "^String.escaped s) (String.escaped (A642.repair_json s)))
+    [{|{"j":[642,],}|}; "{'k':1284}"; {|"\ud800\udc00"|}; {|"\u642x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js642 (match allow with None -> A642.parse_partial s | Some a -> A642.parse_partial ~allow:a s)
+    with A642.Partial_json m -> "Partial:"^m | A642.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p642 ("pp2 "^String.escaped s) (pp s))
+    ["0b642"; "[642,1284}"; {|{"a":642]|}; "\"x642\"y"; "[642;1284]"; "nul642"; "tru642"; "fals642";
+     "[642.]"; "-.642"; "642e-"; "642."; "\"s642"; "[642,1284,]"; {|{a:642}|};
+     "[642e-999]"; "\n [ 642 ] \n"];
+  p642 "pp allow num str2" (pp ~allow:A642.Allow.num "\"s642\"");
+  p642 "pp allow str num2" (pp ~allow:A642.Allow.str "642");
+  p642 "pp allow arr obj2" (pp ~allow:A642.Allow.arr "true");
+  p642 "pp allow obj arr2" (pp ~allow:A642.Allow.obj "[642]");
+  p642 "pp allow inf neg2" (pp ~allow:A642.Allow.infinity "Infinity");
+  p642 "pp allow neginf pos2" (pp ~allow:A642.Allow.neg_infinity "-Infinity");
+  p642 "pp allow zero arr2" (pp ~allow:0 "642");
+  p642 "pp allow atom arr2" (pp ~allow:A642.Allow.atom "[642]");
+  (* merge *)
+  p642 "merge patch scalar over obj" (js642 (A642.merge_json (parse642 {|{"a":{"b":642,"c":1284}}|}) (parse642 {|{"a":1284}|})));
+  p642 "merge arr over arr" (js642 (A642.merge_json (parse642 {|{"a":[642,1284]}|}) (parse642 {|{"a":[1284]}|})));
+  p642 "merge empty obj patch" (js642 (A642.merge_json (parse642 {|{"a":642,"b":1284}|}) (parse642 {|{"c":1926}|})));
+  p642 "merge null base" (js642 (A642.merge_json (Json.Array [Json.Number "642"]) (parse642 {|{"a":642}|})));
+  p642 "merge deep keep sibling" (js642 (A642.merge_json (parse642 {|{"a":{"b":{"d":642},"c":1284}}|}) (parse642 {|{"a":{"b":{"d":1284}}}|})));
+  p642 "merge when in patch only" (js642 (A642.merge_json (parse642 {|{"a":642}|}) (parse642 {|{"when":{"x":642},"a":1284}|})));
+  p642 "merge num base obj patch" (js642 (A642.merge_json (Json.Number "642") (parse642 {|{"a":642}|})));
+  (* cost_matches *)
+  let cm w facts = match A642.cost_matches (parse642 w) facts with None -> "None" | Some v -> b642 v in
+  p642 "cm any empty2" (cm {|{"all":[]}|} []);
+  p642 "cm all both true" (cm {|{"all":[{"x":{"equals":642}},{"y":{"equals":1284}}]}|} [("x",A642.Fact_number 642.);("y",A642.Fact_number 1284.)]);
+  p642 "cm any missing fact" (cm {|{"any":[{"x":{"equals":642}},{"y":{"equals":1284}}]}|} [("x",A642.Fact_number 642.)]);
+  p642 "cm not missing" (cm {|{"not":{"x":{"equals":642}}}|} []);
+  p642 "cm not scalar" (cm {|{"not":642}|} []);
+  p642 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A642.Fact_number 642.)]);
+  p642 "cm equals num vs str" (cm {|{"x":{"equals":"s642"}}|} [("x",A642.Fact_number 642.)]);
+  p642 "cm in nums" (cm {|{"x":{"in":["a642","b642"]}}|} [("x",A642.Fact_string "c642")]);
+  p642 "cm lt str bound" (cm {|{"x":{"lt":"1284"}}|} [("x",A642.Fact_number 642.)]);
+  p642 "cm gte eq bound" (cm {|{"x":{"gte":1284}}|} [("x",A642.Fact_number 1284.)]);
+  p642 "cm lte over" (cm {|{"x":{"lte":642}}|} [("x",A642.Fact_number 1284.)]);
+  p642 "cm unknown key cond" (cm {|{"x":{"between":642}}|} [("x",A642.Fact_number 1284.)]);
+  (* override/factor *)
+  p642 "override overrides null" (js642 (A642.cost_override (parse642 {|{"price":642,"overrides":"x642"}|}) []));
+  p642 "override string item" (js642 (A642.cost_override (parse642 {|{"price":642,"overrides":[642]}|}) []));
+  p642 "override no when match" (js642 (A642.cost_override (parse642 {|{"price":642,"overrides":[{"price":1284},{"when":{},"price":1926}]}|}) []));
+  p642 "override when missing fact" (js642 (A642.cost_override (parse642 {|{"price":642,"overrides":[{"when":{"x":{"equals":642}},"price":1284},{"price":1926}]}|}) [("x",A642.Fact_number 642.)]));
+  let cf f path = string_of_float (A642.cost_factor_at (parse642 f) path) in
+  p642 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p642 "cf deep num" (cf {|{"a":{"b":1284}}|} ["a";"b";"c"]);
+  p642 "cf scalar mid path" (cf {|{"a":[642]}|} ["a";"b"]);
+  p642 "cf numeric string" (cf {|{"a":"642.5x"}|} ["a"]);
+  p642 "cf empty path obj" (cf {|{"a":642}|} []);
+  p642 "cf arr leaf" (cf {|{"a":[642,1284]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A642.estimate_cost (parse642 cost) u facts) in
+  let u = A642.empty_cost_usage in
+  p642 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1284.; cache_read_input_tokens=Some 642.} []);
+  p642 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-642.)} []);
+  p642 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1284.; reasoning_tokens=Some 642.} []);
+  p642 "est websearch zero" (est {|{"webSearch":{"price":642}}|} {u with web_searches=Some 0.} []);
+  p642 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":642}]}|}
+    {u with input_tokens=Some 642.} [("x",A642.Fact_number 2.)]);
+  p642 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":642}}}|} {u with media=[("audio","input",[("minutes",1284.)])]} []);
+  p642 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1284000.; input_tokens=Some 1284.} []);
+  p642 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A642.Fact_string s->s|A642.Fact_number n->string_of_float n|A642.Fact_bool x->b642 x))
+    (A642.cost_facts ~usage:usg ~body:(parse642 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p642 "facts tier string" (facts {|{"service_tier":"priority642","speed":"slow642"}|} Turn.empty_usage None);
+  p642 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "642h"));
+  p642 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1284.; cacheReadInputTokens=Some 642.} None);
+  p642 "trim no slash" (String.escaped (A642.trim_base_url "http://h642/api"));
+  p642 "trim empty" (String.escaped (A642.trim_base_url ""));
+  p642 "encode reserved" (A642.encode_uri_component "a/b?c#d");
+  p642 "encode tilde bang" (A642.encode_uri_component "~642._-");
+  p642 "encode space pct" (A642.encode_uri_component "x y%z642");
+  List.iter (fun s -> p642 ("valid2 "^s) (b642 (A642.valid_url s)))
+    ["https://h642:443/x"; "ws://h/x642"; "http://h/%zz"; "http://-h642";
+     "https://h/p?642"; "http://[::1]:642"; "http://h:642x"; "http://h..642"];
+  p642 "query append second" (A642.apply_query "http://h/p?x=642#frag" [("z",[""])]);
+  p642 "query empty val" (A642.apply_query "http://h/p" [("b",["v642"])]);
+  p642 "query dup keys list" (A642.apply_query "http://h/p?a=0&a=1" [("a",["642"]);("b",["1284"])]);
+  p642 "query multi vals2" (A642.apply_query "http://h/p" [("a",["642";"1284"]);("b",[])]);
+  p642 "render slash path" (match A642.endpoint_render ~base_url:"http://h/api" ~path:"/v642" () with Ok s->s|Error e->e);
+  p642 "render query list" (match A642.endpoint_render ~base_url:"http://h" ~path:"/v642/" ~query:[("a",["642";"1284"])] () with Ok s->s|Error e->e);
+  p642 "render no base path" (match A642.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A642.history_message = { role; content } in
+  let call id name ns pe = A642.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A642.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A642.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A642.History_text t -> "text:"^t | A642.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A642.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js642 r.result | A642.History_file j -> "file:"^js642 j) m.content)^"]") msgs) in
+  let txt v = parse642 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p642 "norm call result same msg" (show (A642.normalize_tool_history [msg "user" [A642.History_text "first642"]; msg "assistant" [call "c642" "f642" None false];
+    msg "tool" [res "c642" "f642" None false (txt "ok642")]]));
+  p642 "norm pe call only" (show (A642.normalize_tool_history [msg "assistant" [call "642" "h642" None true]; msg "tool" [res "642" "h642" None true (txt "ok642")]]));
+  p642 "norm dup result" (show (A642.normalize_tool_history [msg "assistant" [call "642" "f" None false; call "1284" "g" None false];
+    msg "tool" [res "642" "f" None false (txt "a642"); res "1284" "g" None false (txt "dup642")]]));
+  p642 "norm system only" (show (A642.normalize_tool_history [msg "developer" [A642.History_text "dev642"]]));
+  p642 "norm file part" (show (A642.normalize_tool_history [msg "user" [A642.History_file (parse642 {|{"uri":"u642.pdf","mime":"application/pdf"}|})]]));
+  p642 "norm ns mismatch" (show (A642.normalize_tool_history [msg "assistant" [call "642" "f" (Some "a642") false];
+    msg "tool" [res "642" "f" (Some "b642") false (txt "x642")]]));
+  p642 "norm assistant mid" (show (A642.normalize_tool_history [msg "user" [A642.History_text "mid642"]; msg "tool" [res "642" "f" None false (txt "x642")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A642.Fold_text t -> "T:"^t.text | A642.Fold_reasoning r -> "R:"^r.text
+    | A642.Fold_tool_call c -> "C:"^c.id^":"^c.name | A642.Fold_tool_result r -> "Res:"^r.id
+    | A642.Fold_compaction c -> "Comp:"^c.provider) (A642.fold_content st)) in
+  let fold evs = let st = A642.fold_empty () in List.iter (fun e -> ignore (A642.fold_reduce st e)) evs; st in
+  p642 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="642";text="a642";native=None};
+    Turn.Reasoning_delta{id="642";text="r642";native=None}; Turn.Text_delta{id="642";text="b642";native=None}]));
+  p642 "fold complete stop" (match A642.fold_complete (fold [Turn.Text_delta{id="1";text="yo642";native=None};
+    Turn.Text_delta{id="2";text="more642";native=None}]) with Some _ -> "some" | None -> "none");
+  p642 "fold partial reasoning" (match A642.partial_of_fold (fold [Turn.Text_delta{id="642";text="part642";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p642 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t642a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t642a";name="g642";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A642.fold_tool_call) -> c.id) (A642.fold_tool_calls st)));
+  p642 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost642";native=None}]));
+  p642 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin642";native=None}; Turn.Text_delta{id="1";text="b642";native=None}]));
+  p642 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r642";native=None}]));
+  (* secret/auth *)
+  let module Au642 = A642.Auth in
+  p642 "secret placeholder2" (b642 (A642.Secret.is_placeholder (A642.Secret.make "changeme642")) ^ b642 (A642.Secret.is_placeholder (A642.Secret.make "642"))
+    ^ A642.Secret.to_string (A642.Secret.make "sk-real") ^ js642 (A642.Secret.to_json (A642.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au642.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p642 "auth get header exact" (match Au642.get_header [("X-A","642");("x-a","1284")] "X-A" with Some v -> v | None -> "none");
+  p642 "auth set replace dup" (hdrs (Au642.set_header [("X-A","642");("x-a","1284")] "X-C" "1926"));
+  p642 "auth remove exact" (hdrs (Au642.remove_header [("X-A","642");("X-B","1284")] "X-A"));
+  p642 "auth bearer value" (apply (Au642.bearer " ") []);
+  p642 "auth header empty name" (apply (Au642.header "" "v642") []);
+  p642 "auth api_key env first" (apply (Au642.from_authentication ~env:(fun n -> if n="K1" then Some "v642" else None) (Au642.api_key ["K1";"K2"]) None) []);
+  p642 "auth api_key env none" (apply (Au642.from_authentication ~env:(fun _ -> Some "env642") (Au642.api_key ["K642"]) (Some None)) []);
+  p642 "auth api_key explicit none" (apply (Au642.from_authentication ~env:(fun _ -> Some "env642") (Au642.api_key ["K"]) (Some (Some ""))) []);
+  p642 "auth custom error" (apply (Au642.custom (fun _ -> Error (Au642.missing ""))) [("a642","b642")]);
+  p642 "auth and_then both ok" (apply (Au642.and_then (Au642.header "a" "642") (Au642.header "b" "1284")) []);
+  p642 "auth or_else second" (apply (Au642.or_else (Au642.header "b" "642") (Au642.header "c" "1284")) []);
+  p642 "auth to_ai_error named" (let (t,m) = Au642.to_ai_error (Au642.missing "") in t^":"^m);
+  p642 "auth config env set" (apply (Au642.credential_bearer (Au642.config ~env:(fun _ -> None) "K642")) []);
+  (* media *)
+  p642 "kind forms4" (String.concat "," (List.map M642.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p642 ("detect2 "^l) (match M642.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf642","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p642 ("ext2 "^s) (match M642.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p642 "filetype upper ext" (match M642.file_media_type "junk642" "photo642.JPG" with Some t -> t | None -> "none");
+  p642 "filetype dotfile" (match M642.file_media_type "junk642" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M642.media_type ^ "|" ^ (match a.M642.source with M642.Bytes r -> "bytes:"^hex642 r.data | M642.Base64 r -> "b64:"^r.data | M642.Url r -> "url:"^r.url | M642.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M642.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p642 ("dataurl4 "^s) (tryasset (fun () -> M642.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/642"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi642"];
+  p642 "parse data url b64" (match M642.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p642 ("isb64d "^String.escaped s) (b642 (M642.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p642 ("decodeheadd "^String.escaped s) (hex642 (M642.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p642 "b64 encode3" (String.concat "," (List.map M642.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "642"]));
+  p642 "make string url" (tryasset (fun () -> M642.make (M642.String_input "https://h/x642.png")));
+  p642 "make bytes png" (tryasset (fun () -> M642.make (M642.Bytes_input "\x89PNG642")));
+  p642 "image data url" (tryasset (fun () -> M642.image (M642.String_input "https://h/x642.gif")));
+  p642 "inline bytes2" (match M642.inline (M642.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p642 "inline url" (match M642.inline (M642.url ~media_type:"image/png" "https://h/i642.png") with Some _ -> "some" | None -> "none");
+  p642 "is_image forms2" (String.concat "," (List.map (fun mt -> b642 (M642.is_image_asset (M642.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p642 "source b64 json" (js642 (M642.source_to_json (M642.Bytes {data="";media_type="image/png"})));
+  p642 "source ref json" (js642 (M642.source_to_json (M642.Url {url="https://h/y642.png";media_type=None;expires_at=None})));
+  p642 "source of json ref" (match M642.source_of_json (parse642 {|{"type":"ref","provider":"google","id":"f642"}|}) with Some s -> js642 (M642.source_to_json s) | None -> "none");
+  p642 "asset json plain" (js642 (M642.asset_to_json (M642.url ~media_type:"image/png" "https://h/a642.png")));
+  p642 "local https ok" (match M642.local_file_rejection (M642.url "https://h/x642.png") with Some m -> m | None -> "none");
+  p642 "expires set" (fo642 (M642.expires_at (M642.url "https://h/x")));
+  p642 "from tool file https" (asset (M642.from_tool_file ~uri:"https://h/t642.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C642.No_explicit -> "none" | C642.Explicit_all -> "all" | C642.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p642 ("gateway4 "^s) (expl (C642.gateway_cache s)))
+    ["anthropic/claude-642"; "openai/gpt-642"; "google/gemini-642"; "mistral/x642"; "groq/x642"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C642.r_tools r.C642.r_system
+    (match r.C642.r_messages with None -> "none" | Some C642.Latest_user_message -> "user" | Some C642.Latest_assistant -> "asst" | Some (C642.Tail n) -> "tail"^string_of_int n) in
+  p642 "resolve object tail" (resolved (C642.resolve (Some (C642.Object {tools=Some true;system=Some true;messages=Some (Some (C642.Tail 3));ttl=Some "5m"}))));
+  p642 "resolve object none-msg" (resolved (C642.resolve (Some (C642.Object {tools=Some true;system=Some true;messages=Some (Some C642.Latest_user_message);ttl=Some "1h"}))));
+  p642 "resolve absent" (resolved (C642.resolve (Some (C642.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p642 "select no-explicit auto" (resolved (C642.select_policy C642.Explicit_all None));
+  p642 "select targets auto2" (resolved (C642.select_policy (C642.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C642.part = { kind; cache } in
+  let hint ttl : C642.hint = { ttl } in
+  let req tools system messages cache explicit : C642.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p642:C642.part) = p642.kind^(match p642.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C642.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C642.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C642.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C642.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C642.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C642.messages)^"]" in
+  let msgc role kinds : C642.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p642 "cache auto tools sys" (showreq (C642.apply (req [C642.Namespace{name="ns642";tools=[C642.Tool{name="a642";cache=None}]};C642.Tool{name="b642";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C642.Auto) C642.Explicit_all)));
+  p642 "cache manual tool hint2" (showreq (C642.with_manual (req [C642.Tool{name="t642";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C642.Explicit_all)
+    {C642.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p642 "cache manual mixed oob" (showreq (C642.with_manual (req [] [] [] None C642.Explicit_all)
+    {C642.tool_hints=[(642,hint None)];system_hints=[(-1,hint None)];message_hints=[((642,0),hint None)]}));
+  p642 "breakpoints cap0" (let bp = C642.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C642.max_breakpoints);
+  p642 "cache control hint5m" (let bp = C642.new_breakpoints () in
+    match C642.cache_control bp (Some (hint None)) with Some j -> mjs642 j | None -> "none");
+  p642 "cache control drain" (let bp = C642.new_breakpoints ~cap:1 () in
+    let first = C642.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C642.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p642 "places none policy" (b642 (C642.places_markers (req [] [] [] (Some C642.Auto) C642.Explicit_all)));
+  p642 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs642 v) (C642.openai_ttl_fields C642.Explicit_all (Some (C642.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p642 "manual of applied2" (let r = C642.apply (req [C642.Tool{name="t642";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C642.Auto) C642.Explicit_all) in
+    let m = C642.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p642 "partial to json2" (js642 (A642.partial_to_json {A642.text="hi642"}));
+  p642 "partial of json text" (match A642.partial_of_json (parse642 {|{"text":"","extra":642}|}) with Some x -> x.text | None -> "none");
+  p642 "partial of json scalar" (match A642.partial_of_json (parse642 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p642 "with partial set" (let e = {A642.reason_tag="Y642";message="m642";partial=None} in
+    match (A642.with_partial e (Some {A642.text="new642"})).partial with Some x -> x.text | None -> "none");
+  p642 "with partial keep" (let e = {A642.reason_tag="Y642";message="m642";partial=Some {A642.text="old642"}} in
+    match (A642.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E642 = A642.Extraction in
+  p642 "ext consts2" (E642.provider ^ "|" ^ E642.route_name ^ "|" ^ string_of_int (List.length E642.answer_types));
+  p642 "ext endpoint plain" (E642.endpoint_path "a/b/c642" ^ "|" ^ E642.endpoint_path "/");
+  p642 "ext body plain" (js642 (E642.body ~model_id:"m642" ~input:"input642" ~fields:[("h642", parse642 {|{"type":"text"}|});("i642", parse642 {|{"type":"list"}|})] ()));
+  p642 "ext validate bogus" (match E642.validate_fields [("f642", parse642 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p642 "ext is answer3" (String.concat "," (List.map (fun t -> b642 (E642.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E642.decode_answer t (parse642 s) with Ok j -> js642 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p642 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x642"}|}); ("number",{|{"value":642.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[642]}|});
+     ("estimate",{|{"value":642}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E642.decode_response ~fields (parse642 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js642 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo642 u.inputTokens^"/"^fo642 u.outputTokens^"/"^fo642 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p642 "ext resp two fields" (resp [("f",parse642 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b642"}},"usage":{"inputTokens":642,"outputTokens":1284,"totalTokens":1926}}}|});
+  p642 "ext resp extra answer" (resp [("f",parse642 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x642"}}}}|});
+  p642 "ext resp empty env" (resp [("f",parse642 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp642 = A642.Compaction in
+  p642 "comp part full" (match Cp642.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q642");("id",Message.String "i642");("encrypted",Message.String "enc642")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p642 "comp part summary only2" (match Cp642.part_of_json (Message.Object [("provider",Message.String "p642")]) with
+    Some c -> c.provider | None -> "none");
+  p642 "comp part null" (match Cp642.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p642 "comp resp with usage" (match Cp642.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 1284)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b642 (u <> None) | None -> "none");
+  p642 "comp resp scalar" (match Cp642.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p642 "comp can forms2" (String.concat "," (List.map (fun m -> b642 (Cp642.can_compact ?mechanism:m Cp642.no_compact_api))
+    [Some "trigger"; Some "auto642"; None]));
+  p642 "comp unsupported trigger2" (match Cp642.unsupported_compaction ~provider:"p642" ~route:"r642" ~mechanism:"trigger642" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p642 "comp unsupported endpoint2" (match Cp642.unsupported_compaction ~provider:"p642" ~route:"r642" ~mechanism:"auto642" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re642 = A642.Request_encoding in
+  p642 "enc of valid2" (String.concat "," (List.map (fun s -> match Re642.of_string s with Some e -> Re642.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none642"]));
+  p642 "enc threshold2" (string_of_int (Re642.fast_gzip_threshold mod 642));
+  p642 "enc headers gzip" (let (hs, body) = Re642.headers ~encoding:Re642.Gzip "hi642" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p642 "enc compress small" (match Re642.compress "x642" (Some Re642.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p642 "enc compress none enc" (match Re642.compress "" (Some Re642.None_encoding) with Some _ -> "some" | None -> "none");
+  p642 "enc decompress plain" (match Re642.decompress Re642.Zstd "not-zstd642" with Some s -> s | None -> "none");
+  (* route *)
+  let module R642 = A642.Route_adapter in
+  let proto : (Json.t, string, int) R642.protocol = { id="p1284";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R642.http ~name:"n642" ~kind:"k642" ~protocol:proto ~path:"/v642/" in
+  let model = { R642.id="m642"; provider="prov642"; api } in
+  let reqh = R642.request ~model:{model with api=R642.with_base_url api "http://h"} ~prompt:"yo642" in
+  p642 "route compile slash" (match R642.compile reqh with Ok pr -> pr.url ^ " " ^ js642 pr.body | Error e -> e.message);
+  p642 "route terminal ok" (match R642.require_terminal ~route:"r642"
+      [Turn.Text_delta{id="1";text="only642";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p642 "route terminal no finish" (match R642.require_terminal ~route:"r642"
+      [Turn.Text_delta{id="1";text="hi642";native=None}; Turn.Text_delta{id="2";text="more642";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p642 "route stream empty" (match R642.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p642 "route generate finish2" (match R642.generate ~send:(fun ~url:_ ~body:_ -> "x642\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all642 = List.rev !collected642 in
+   let slice642 a642 b642 =
+     List.filteri (fun i642 _ -> i642 >= a642 && i642 < b642) all642
+   in
+   check "D642 1 token sub sum"
+     (slice642 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.073";
+        "0.";
+        "642.";
+        "0.5" ])
+   ;
+   check "D642 2 visible tool-result"
+     (slice642 8 16 =
+      [
+        "1284.";
+        "642.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a642\":true}}";
+        "{\"type\":\"content\",\"value\":\"x642\"}";
+        "{\"type\":\"Error\",\"value\":642}" ])
+   ;
+   check "D642 3 is-value sanitize"
+     (slice642 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D642 4 sanitize json allow repair"
+     (slice642 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D642 5 repair parse-partial"
+     (slice642 32 40 =
+      [
+        "79363432090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b642\"";
+        "{\"\239\191\189k642\":1284}";
+        "{\"a\":[{\"b642\":[{\"c642\":\"642\239\191\189\"}]}]}";
+        "12 0 496 642 384 0 0 10";
+        "{\\\"j\\\":[642,],}" ])
+   ;
+   check "D642 6 parse-partial shapes"
+     (slice642 40 48 =
+      [
+        "{'k':1284}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u642x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[642,1284]";
+        "{\"a\":642}" ])
+   ;
+   check "D642 7 parse-partial allow merge"
+     (slice642 48 56 =
+      [
+        "\"x642\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "642" ])
+   ;
+   check "D642 8 merge cost-matches"
+     (slice642 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s642\"";
+        "[642,1284]";
+        "{}";
+        "[642e-999]";
+        "[642]";
+        "\"s642\"";
+        "642" ])
+   ;
+   check "D642 9 cost-matches ops"
+     (slice642 64 72 =
+      [
+        "true";
+        "[642]";
+        "Infinity";
+        "-Infinity";
+        "642";
+        "[642]";
+        "{\"a\":1284}";
+        "{\"a\":[1284]}" ])
+   ;
+   check "D642 10 override factor"
+     (slice642 72 80 =
+      [
+        "{\"a\":642,\"b\":1284,\"c\":1926}";
+        "{\"a\":642}";
+        "{\"a\":{\"b\":{\"d\":1284},\"c\":1284}}";
+        "{\"a\":1284,\"when\":{\"x\":642}}";
+        "{\"a\":642}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D642 11 factor estimate"
+     (slice642 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D642 12 estimate facts trim encode"
+     (slice642 88 96 =
+      [
+        "false";
+        "{\"price\":642,\"overrides\":\"x642\"}";
+        "{\"price\":642,\"overrides\":[642]}";
+        "{\"price\":1926,\"overrides\":[{\"price\":1284},{\"when\":{},\"price\":1926}],\"when\":{}}";
+        "{\"price\":1284,\"overrides\":[{\"when\":{\"x\":{\"equals\":642}},\"price\":1284},{\"price\":1926}],\"when\":{\"x\":{\"equals\":642}}}";
+        "1.";
+        "1284.";
+        "1." ])
+   ;
+   check "D642 13 encode valid-url"
+     (slice642 96 104 =
+      [
+        "1.";
+        "642.";
+        "1.";
+        "642.";
+        "0.";
+        "1284.";
+        "0.";
+        "642." ])
+   ;
+   check "D642 14 valid-url query endpoint"
+     (slice642 104 112 =
+      [
+        "0.";
+        "1284.";
+        "nan";
+        "serviceTier=priority642,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=642h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1284.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h642/api";
+        "" ])
+   ;
+   check "D642 15 endpoint normalize"
+     (slice642 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~642._-";
+        "x%20y%25z642";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D642 16 normalize fold"
+     (slice642 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=642#frag&z=";
+        "http://h/p?b=v642";
+        "http://h/p?a=642&b=1284";
+        "http://h/p?a=642&a=1284";
+        "http://h/api/v642" ])
+   ;
+   check "D642 17 fold secret auth"
+     (slice642 128 136 =
+      [
+        "http://h/v642/?a=642&a=1284";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first642] | assistant:[call:c642/f642] | tool:[res:c642/f642={\"type\":\"text\",\"value\":\"ok642\"}]";
+        "assistant:[call:642/h642] | tool:[res:642/h642={\"type\":\"text\",\"value\":\"ok642\"}]";
+        "assistant:[call:642/f,call:1284/g] | tool:[res:642/f={\"type\":\"text\",\"value\":\"a642\"},res:1284/g={\"type\":\"text\",\"value\":\"dup642\"}]";
+        "developer:[text:dev642]";
+        "user:[file:{\"uri\":\"u642.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:642/f] | tool:[res:642/f={\"type\":\"text\",\"value\":\"x642\"}]" ])
+   ;
+   check "D642 18 auth headers api-key"
+     (slice642 136 144 =
+      [
+        "user:[text:mid642] | tool:[res:642/f={\"type\":\"text\",\"value\":\"x642\"}]";
+        "T:a642b642,R:r642";
+        "none";
+        "Some:part642";
+        "t642a,t642a";
+        "T:ghost642";
+        "T:fin642b642";
+        "R:r642" ])
+   ;
+   check "D642 19 auth custom media kind"
+     (slice642 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "642";
+        "X-A=642,x-a=1284,x-c=1926";
+        "X-B=1284";
+        "Ok authorization=Bearer  ";
+        "Ok =v642";
+        "Ok authorization=Bearer v642";
+        "Ok " ])
+   ;
+   check "D642 20 media detect extension"
+     (slice642 152 160 =
+      [
+        "Ok authorization=Bearer env642";
+        "Err :Missing auth credential: ";
+        "Ok a=642,b=1284";
+        "Ok b=642";
+        "Authentication:Missing auth credential: ";
+        "Err K642:K642 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D642 21 media data-url base64"
+     (slice642 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D642 22 base64 make inline"
+     (slice642 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/642";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D642 23 inline source asset"
+     (slice642 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D642 24 asset gateway resolve"
+     (slice642 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,NjQy";
+        "application/octet-stream|url:https://h/x642.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x642.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D642 25 resolve select cache"
+     (slice642 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y642.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f642\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a642.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t642.png";
+        "all" ])
+   ;
+   check "D642 26 cache manual breakpoints"
+     (slice642 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D642 27 breakpoints places partial"
+     (slice642 208 216 =
+      [
+        "true false none";
+        "tools[ns642(1),b642*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t642*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D642 28 partial extraction"
+     (slice642 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi642\"}";
+        "";
+        "none";
+        "new642";
+        "old642";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D642 29 extraction decode response"
+     (slice642 224 232 =
+      [
+        "/a/b/c642|//";
+        "{\"model\":\"m642\",\"state\":\"input642\",\"fields\":{\"h642\":{\"type\":\"text\"},\"i642\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x642\"}";
+        "{\"value\":642.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[642]}" ])
+   ;
+   check "D642 30 compaction encoding"
+     (slice642 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b642\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q642/i642";
+        "none";
+        "none" ])
+   ;
+   check "D642 31 encoding route"
+     (slice642 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger642";
+        "Unknown compaction mechanism: auto642";
+        "gzip,zstd,none,none";
+        "380";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D642 32 route terminal stream"
+     (slice642 248 256 =
+      [
+        "17";
+        "none";
+        "none";
+        "http://h/v642/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
