@@ -597,6 +597,59 @@ let () =
             ~package:"@opencode/ai/providers/openrouter/responses"
             ~settings:(obj [ ("apiKey", str "openrouter-key") ])
             [ make_model ~provider_id:"openrouter-resp" ~id:"gpt-x" () ];
+          (* statelessResponses is per-provider: digitalocean
+             declares it, minimax/moonshot/zai-coding-plan/alibaba
+             mount Responses without it. Local-base snapshots let
+             the captured bodies prove store/include defaults. *)
+          make_snapshot ~id:"do-live"
+            ~package:"@opencode/ai/providers/digitalocean/responses"
+            ~settings:
+              (obj [ ("baseURL", str (base ^ "/do/v1")); ("apiKey", str "k") ])
+            [ make_model ~provider_id:"do-live" ~id:"do-live-x" () ];
+          make_snapshot ~id:"minimax-live"
+            ~package:"@opencode/ai/providers/minimax/responses"
+            ~settings:
+              (obj
+                 [ ("baseURL", str (base ^ "/mm/v1")); ("apiKey", str "k") ])
+            [ make_model ~provider_id:"minimax-live" ~id:"minimax-live-x" () ];
+          make_snapshot ~id:"minimax-explicit"
+            ~package:"@opencode/ai/providers/minimax/responses"
+            ~settings:
+              (obj
+                 [
+                   ("baseURL", str (base ^ "/mm/v1"));
+                   ("apiKey", str "k");
+                   ("store", Json.Bool true);
+                   ( "include",
+                     Json.Array [ str "reasoning.encrypted_content" ] );
+                 ])
+            [
+              make_model ~provider_id:"minimax-explicit"
+                ~id:"minimax-explicit-x" ();
+            ];
+          make_snapshot ~id:"moonshot-live"
+            ~package:"@opencode/ai/providers/moonshot/responses"
+            ~settings:
+              (obj
+                 [ ("baseURL", str (base ^ "/ms/v1")); ("apiKey", str "k") ])
+            [
+              make_model ~provider_id:"moonshot-live" ~id:"moonshot-live-x"
+                ();
+            ];
+          make_snapshot ~id:"zai-live"
+            ~package:"@opencode/ai/providers/zai-coding-plan/responses"
+            ~settings:
+              (obj
+                 [ ("baseURL", str (base ^ "/zai/v1")); ("apiKey", str "k") ])
+            [ make_model ~provider_id:"zai-live" ~id:"zai-live-x" () ];
+          make_snapshot ~id:"alibaba-live"
+            ~package:"@opencode/ai/providers/alibaba/responses"
+            ~settings:
+              (obj
+                 [
+                   ("baseURL", str (base ^ "/ali/v1")); ("apiKey", str "k");
+                 ])
+            [ make_model ~provider_id:"alibaba-live" ~id:"alibaba-live-x" () ];
         ]
       in
       let env = [ ("HOME", "/nonexistent-par70-home") ] in
@@ -628,6 +681,18 @@ let () =
         "claude-x" "messages hi";
       stream_ok "cloudflare gateway chat stream" "cf-gateway-live" "llama-x"
         "chat hi";
+      List.iter
+        (fun (provider_id, id) ->
+          stream_ok ("responses stream " ^ provider_id) provider_id id
+            "responses hi")
+        [
+          ("do-live", "do-live-x");
+          ("minimax-live", "minimax-live-x");
+          ("minimax-explicit", "minimax-explicit-x");
+          ("moonshot-live", "moonshot-live-x");
+          ("zai-live", "zai-live-x");
+          ("alibaba-live", "alibaba-live-x");
+        ];
       (* Vertex Interactions resolve: OAuth project URL + alt=sse +
          service-tier route header; Express key location URL. *)
       let vertex = resolve_ok "vertex resolve" "vertex-int" "gemini-x" in
@@ -760,4 +825,56 @@ let () =
         (contains captured "\"model\":\"openai/gpt-x\"");
       check "cloudflare workers model stripped"
         (contains captured "\"model\":\"llama-x\"");
+      (* Per-provider statelessResponses defaults in captured
+         bodies: digitalocean carries store:false + include,
+         minimax/moonshot/zai/alibaba carry neither by default,
+         explicit minimax settings still pass through. *)
+      let requests =
+        let rec split acc text =
+          match
+            let marker = "\n---request---\n" in
+            let rec find i =
+              if i + String.length marker > String.length text then None
+              else if String.sub text i (String.length marker) = marker
+              then Some i
+              else find (i + 1)
+            in
+            find 0
+          with
+          | None -> List.rev (text :: acc)
+          | Some i ->
+              split
+                (String.sub text 0 i :: acc)
+                (String.sub text (i + 15)
+                   (String.length text - i - 15))
+        in
+        split [] captured
+      in
+      let body_of model =
+        match
+          List.find_opt
+            (fun req -> contains req ("\"model\":\"" ^ model ^ "\""))
+            requests
+        with
+        | Some req -> req
+        | None -> failwith ("par70: no captured request for " ^ model)
+      in
+      let do_body = body_of "do-live-x" in
+      check "digitalocean stateless store"
+        (contains do_body "\"store\":false");
+      check "digitalocean stateless include"
+        (contains do_body "\"include\":[\"reasoning.encrypted_content\"]");
+      List.iter
+        (fun model ->
+          let body = body_of model in
+          check (model ^ " no default store")
+            (not (contains body "\"store\":"));
+          check (model ^ " no default include")
+            (not (contains body "\"include\":[")))
+        [ "minimax-live-x"; "moonshot-live-x"; "zai-live-x"; "alibaba-live-x" ];
+      let explicit_body = body_of "minimax-explicit-x" in
+      check "minimax explicit store" (contains explicit_body "\"store\":true");
+      check "minimax explicit include"
+        (contains explicit_body
+           "\"include\":[\"reasoning.encrypted_content\"]");
       print_endline "par70 ok")

@@ -2532,19 +2532,35 @@ let body_of config (request : Session_runner.request) resolved =
            failwith
              "OpenAI persistent reasoning requires truncation: \
               \"disabled\"");
+        (* statelessResponses (open-responses-options.ts) is a
+           per-provider default, not a protocol default: minimax.ts,
+           moonshot.ts and zai-coding-plan.ts mount OpenResponses
+           without it, so their bodies carry store/include only when
+           settings or overlay explicitly set them. Every other
+           package on this branch (openai, azure, xai,
+           openai-compatible, digitalocean, openrouter,
+           vercel-ai-gateway, Vertex, Bedrock Mantle, Venice,
+           Cloudflare gateway) declares statelessResponses. *)
+        let stateless =
+          not
+            (List.mem resolved.package
+               [
+                 "@opencode/ai/providers/minimax/responses";
+                 "@opencode/ai/providers/moonshot/responses";
+                 "@opencode/ai/providers/zai-coding-plan/responses";
+               ])
+        in
         let options =
           {
             Provider_responses.default_options with
-            (* statelessResponses default: store false +
-               include reasoning.encrypted_content, unless settings
-               or overlay explicitly override. *)
             store =
-              Some
-                (Option.value
-                   (RP.first_some
-                      [ RP.json_bool_field "store" overlay;
-                        RP.json_bool_field "store" settings ])
-                   ~default:false);
+              (match
+                 RP.first_some
+                   [ RP.json_bool_field "store" overlay;
+                     RP.json_bool_field "store" settings ]
+               with
+              | Some _ as explicit -> explicit
+              | None -> if stateless then Some false else None);
             metadata = RP.metadata_pairs settings overlay;
             safety_identifier =
               RP.generation_string [ "safetyIdentifier" ] settings overlay;
@@ -2559,10 +2575,11 @@ let body_of config (request : Session_runner.request) resolved =
             top_logprobs =
               RP.generation_int [ "topLogprobs" ] settings overlay;
             include_ =
-              Some
-                (Option.value
-                   (RP.string_list_field "include" settings overlay)
-                   ~default:[ "reasoning.encrypted_content" ]);
+              (match RP.string_list_field "include" settings overlay with
+              | Some _ as explicit -> explicit
+              | None ->
+                  if stateless then Some [ "reasoning.encrypted_content" ]
+                  else None);
             reasoning_effort = frozen_effort;
             reasoning_summary =
               RP.generation_string [ "reasoningSummary" ] settings overlay;
@@ -2847,11 +2864,13 @@ let body_of config (request : Session_runner.request) resolved =
             freeform_formats =
               Option.value resolved.model.capabilities.tools_freeform
                 ~default:[];
+            (* providers/alibaba.ts mounts AlibabaResponses without
+               statelessResponses: no store/include defaults; an
+               explicit native store still rides through
+               Provider_alibaba.responses_body. *)
             options =
               {
                 Provider_responses.default_options with
-                store = Some false;
-                include_ = Some [ "reasoning.encrypted_content" ];
                 reasoning_effort = frozen_effort;
               };
           }
