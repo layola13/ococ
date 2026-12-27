@@ -196563,5 +196563,840 @@ None, None ));
         "Ok[2] Text_start text-0 | Text_delta text-0 a553 native=None ;; Ok[1] Text_delta text-0 b553 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish stop raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D554 Ai_core fifteenth deep boundary remainder
+     (self-select): D553 suggested Ai_core fifteenth
+     or Provider_openai fourteenth; explore measured
+     Ai_core 3060 lines with D484+D519+D520+D522+D525+
+     D528+D531+D534+D537+D540+D543+D545+D548+D551
+     fourteen faces still has a full remainder, so
+     Ai_core fifteenth is taken. Pins new spellings/
+     shapes with 554/1108 values none asserted: token
+     neginf-inf/nan-total/empty-sum/overflow-sum,
+     visible r-half/neg-pos/none-r, tool-result text-
+     number/default-array/empty-bool/caps-Error and
+     is-value error-null/json-number/content-string/
+     file-bare/text-number/type-null/empty-obj/bool/
+     content-string, sanitize f7/ed-a0/c1-80/e0-a0/
+     f0-80/pair-max/low-pair/bs-vt/esc/rocket and
+     json low-high/key-suffix/nested-array, Allow str/
+     atom/all/zero/neginf-inf/obj-collection/all-minus-
+     special/bool-and-str, repair trailing-554/single-
+     quote-number/low-surrogate/short-unicode/newline,
+     parse-partial binary/extra-brackets/escaped-quote/
+     double-comma/null-true-false-suffix/dot554/plus-
+     dot/exp-plus/leading-zero/single-quote/space-
+     separated/missing-colon/huge-exp/tab-pad and allow
+     cross gates, merge null-over-obj/obj-over-arr/
+     null-delete/bool-base/deep-merge/when-base/string-
+     base, cost-matches any-empty/all-one-fail/any-
+     missing-fact/not-true/not-string/lt-inf/equals-
+     bool/in-strings/gt-string-bound/gte-under/lte-eq/
+     neq, override empty-obj/null-item/when-empty/
+     price-after-when, factor null-leaf/arr-mid/string-
+     mid/neg-string/missing/obj-leaf, estimate cache-
+     quarter/reasoning-over/websearch-1108/multiplier-
+     half/audio-1108min/characters-554k/inf-usage,
+     facts flex554-turbo554/ttl-554m/cache-over-ctx,
+     trim trailing-slashes/all-slashes, encode amp-eq-
+     plus/quote-paren/at-colon, valid-url port554/ftp/
+     short-percent/trailing-dash/fragment/ipv6-bigport/
+     plus-port/double-dot, query frag-append/bare-
+     question/dup-key/empty-list, endpoint api-slash-
+     v554/query-merge/no-base-v554, normalize call-
+     result/pe-call/dup-result-missing/system-only/
+     file-mime/ns-none/assistant-text, fold reasoning-
+     text-same/complete-stop/partial-reasoning/dup-
+     tool-id/end-empty/delta-new-id/reasoning-ghost,
+     secret placeholder554/sk-554, auth get-lower/set-
+     lower/remove-miss/bearer-empty/header-empty-value/
+     env-second/env-miss/explicit/explicit/custom-error/
+     and-then-overwrite/or-else-error/named-missing/
+     config-empty-env, media kind jpeg-html-json-ogg-
+     webm-caps, detect gif87/wave/pdf20/jpeg/zip,
+     extension gif-webp-wav-webm-txt, filetype tar-gz/
+     noext-junk, data-url gif/text/bad-b64/no-mime,
+     parse-data-url raw, is-base64 unpadded/space/
+     urlsafe, decode-head padded/unpadded/bad, base64
+     encode empty-short-nul, make relative/gif-bytes,
+     image mp4-url, inline png-bytes/data-url, is-image
+     webp-svg-mpeg-bmp, source bytes/url-expires/url-
+     of-json, asset bytes, local file-url, expires-554,
+     tool-file data-url-empty-mime, gateway bedrock/
+     vertex/openrouter/deepseek/qwen, resolve tail554/
+     none-msg/absent, select no-explicit/targets-auto,
+     cache namespace-tools/manual-system/oob-554/cap0/
+     hint-1h/drain-cap554/places-none/openai-ttl-24h/
+     manual-assistant, partial empty-text/text-extra/
+     text-number/set-empty/keep-none, extraction org-
+     model/empty-endpoint/body-fields/validate-bogus/
+     answer-forecast/decode-shapes/response-usage/
+     answers-empty/error-env, compaction summary-only/
+     encrypted-only/string-part/replacement-usage/
+     array-response/can-endpoint-trigger-caps/
+     unsupported-bogus/empty-mechanism, encoding caps-
+     br-identity-empty/threshold/zstd-headers/empty-
+     gzip/none-encoding/bad-gzip, route no-slash-path/
+     base-slash/terminal/stream-empty/generate-frames.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256 values).
+     Residuals pinned as-is for muse ruling: see
+     report.md. *)
+  (let module A554 = Ai_core in
+   let module M554 = Ai_core.Media in
+   let module C554 = Ai_core.Cache_policy in
+   let js554 = Json.to_string in
+   let parse554 s554 =
+     match Json.parse s554 with Ok j554 -> j554 | Error _ -> failwith s554
+   in
+   let b554 = string_of_bool in
+   let mjs554 =
+     let rec go554 = function
+       | Message.Null -> "null"
+       | Message.Bool x554 -> string_of_bool x554
+       | Message.Int i554 -> string_of_int i554
+       | Message.Float f554 -> string_of_float f554
+       | Message.String s554 -> "\"" ^ s554 ^ "\""
+       | Message.Array xs554 ->
+           "[" ^ String.concat "," (List.map go554 xs554) ^ "]"
+       | Message.Object fs554 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k554, v554) -> "\"" ^ k554 ^ "\":" ^ go554 v554) fs554)
+           ^ "}"
+     in
+     go554
+   in
+   let fo554 = function None -> "None" | Some f554 -> string_of_float f554 in
+   let hex554 s554 =
+     String.concat ""
+       (List.init (String.length s554)
+          (fun i554 -> Printf.sprintf "%02x" (Char.code s554.[i554])))
+   in
+   let collected554 = ref [] in
+   let p554 _label554 v554 = collected554 := v554 :: !collected554 in
+  (
+  (* token *)
+  p554 "sub neg part" (fo554 (A554.subtract_tokens (Some 11.08) (Some 5.54)));
+  p554 "sub neginf inf" (fo554 (A554.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p554 "sub nan" (fo554 (A554.subtract_tokens (Some 554.) (Some nan)));
+  p554 "sub tiny" (fo554 (A554.subtract_tokens (Some 1108.) (Some 554.)));
+  p554 "sum frac pair" (fo554 (A554.sum_tokens [Some 554.5; Some (-0.5); None]));
+  p554 "sum big" (fo554 (A554.sum_tokens [Some 1e308; Some 1e308]));
+  p554 "sum empty" (fo554 (A554.sum_tokens []));
+  p554 "sum cancel" (fo554 (A554.sum_tokens [Some 0.554; Some 0.446]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p554 "visible neg o" (string_of_float (A554.visible_output_tokens (usage (Some 1108.) (Some 554.))));
+  p554 "visible r half" (string_of_float (A554.visible_output_tokens (usage (Some (-554.)) (Some 554.))));
+  p554 "visible neg pos r" (string_of_float (A554.visible_output_tokens (usage None (Some 554.))));
+  p554 "visible none r" (string_of_float (A554.visible_output_tokens (usage (Some 554.) None)));
+  (* tool result *)
+  p554 "trv text type" (js554 (A554.tool_result_value ~result_type:"text" (Json.Number "1108")));
+  p554 "trv default type" (js554 (A554.tool_result_value (Json.Array [Json.Number "554"])));
+  p554 "trv empty type" (js554 (A554.tool_result_value ~result_type:"" (Json.Bool false)));
+  p554 "trv caps error" (js554 (A554.tool_result_value ~result_type:"Error" (Json.String "e554")));
+  List.iter (fun s -> p554 ("is_trv2 "^s) (b554 (A554.is_tool_result_value (parse554 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":1108}|};
+     {|{"type":"content","value":"s554"}|}; {|{"type":"content","value":[{"type":"file"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":554}]}|};
+     {|{"type":null,"value":"x"}|};
+     {|{}|}; {|true|}; {|"content"|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p554 ("san2 "^l) (hex554 (A554.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c1 80","\xc1\x80");
+     ("e0 a0","\xe0\xa0\x80");("f0 80","\xf0\x80\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low pair","a\xed\xb0\x80\xed\xb0\x80b");
+     ("bs vt","x\x08\x0by");("esc","x\x1by");("rocket","\xf0\x9f\x9a\x80")];
+  p554 "sanjson str top" (js554 (A554.sanitize_json (Json.String "\xed\xb0\x80\xed\xa0\x80")));
+  p554 "sanjson key surrogate" (js554 (A554.sanitize_json (Json.Object [("k554\xed\xa0\x80",Json.Number "554")])));
+  p554 "sanjson nested arr" (js554 (A554.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b554",Json.Array [Json.String "\xed\xbf\xbf"])]])])));
+  (* allow *)
+  p554 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" A554.Allow.str A554.Allow.atom A554.Allow.all 0 (A554.Allow.neg_infinity lor A554.Allow.inf) (A554.Allow.obj lor A554.Allow.collection) (A554.Allow.all land lnot A554.Allow.special) (A554.Allow.bool land A554.Allow.str));
+  (* repair *)
+  List.iter (fun s -> p554 ("repair2 "^String.escaped s) (String.escaped (A554.repair_json s)))
+    [{|{"d":[554,1108,],}|}; "{'e':554}"; {|"\udc00"|}; {|"\u554"|}; "\"x\ny\"";
+     "[null,null,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js554 (match allow with None -> A554.parse_partial s | Some a -> A554.parse_partial ~allow:a s)
+    with A554.Partial_json m -> "Partial:"^m | A554.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p554 ("pp2 "^String.escaped s) (pp s))
+    ["0b554"; "[554,1108]]"; {|{"a":554}}|}; "\"x554\\\""; "[554,,1108]"; "null554"; "true554"; "false554";
+     "[.554]"; "+.554"; "554e+"; "0554"; "'s554'"; "[554 1108]"; {|{"a" 554}|};
+     "[554e999]"; "\t [ 554 , 1108 ] \t"];
+  p554 "pp allow num str2" (pp ~allow:A554.Allow.num "true");
+  p554 "pp allow str num2" (pp ~allow:A554.Allow.str "null");
+  p554 "pp allow arr obj2" (pp ~allow:A554.Allow.arr {|"s554"|});
+  p554 "pp allow obj arr2" (pp ~allow:A554.Allow.obj "1108");
+  p554 "pp allow inf neg2" (pp ~allow:A554.Allow.infinity "[Infinity]");
+  p554 "pp allow neginf pos2" (pp ~allow:A554.Allow.neg_infinity "[-Infinity]");
+  p554 "pp allow zero arr2" (pp ~allow:0 "{\"a\":554}");
+  p554 "pp allow atom arr2" (pp ~allow:A554.Allow.atom "{\"a\":554}");
+  (* merge *)
+  p554 "merge patch scalar over obj" (js554 (A554.merge_json (parse554 {|{"a":{"b":554,"c":1108}}|}) (parse554 {|{"a":null}|})));
+  p554 "merge arr over arr" (js554 (A554.merge_json (parse554 {|{"a":[554,1108]}|}) (parse554 {|{"a":{"x":554}}|})));
+  p554 "merge empty obj patch" (js554 (A554.merge_json (parse554 {|{"a":554,"b":1108}|}) (parse554 {|{"b":null}|})));
+  p554 "merge null base" (js554 (A554.merge_json (Json.Bool false) (parse554 {|{"a":554}|})));
+  p554 "merge deep keep sibling" (js554 (A554.merge_json (parse554 {|{"a":{"b":{"d":554},"c":1108}}|}) (parse554 {|{"a":{"b":{"e":554}}}|})));
+  p554 "merge when in patch only" (js554 (A554.merge_json (parse554 {|{"when":{"x":554},"a":554}|}) (parse554 {|{"a":1108}|})));
+  p554 "merge num base obj patch" (js554 (A554.merge_json (Json.String "base554") (parse554 {|{"a":554}|})));
+  (* cost_matches *)
+  let cm w facts = match A554.cost_matches (parse554 w) facts with None -> "None" | Some v -> b554 v in
+  p554 "cm any empty2" (cm {|{"any":[]}|} []);
+  p554 "cm all both true" (cm {|{"all":[{"x":{"equals":554}},{"y":{"equals":1108}}]}|} [("x",A554.Fact_number 554.);("y",A554.Fact_number 554.)]);
+  p554 "cm any missing fact" (cm {|{"any":[{"x":{"equals":554}},{"y":{"equals":1108}}]}|} [("y",A554.Fact_number 1108.)]);
+  p554 "cm not missing" (cm {|{"not":{"x":{"equals":554}}}|} [("x",A554.Fact_number 554.)]);
+  p554 "cm not scalar" (cm {|{"not":"s554"}|} []);
+  p554 "cm gt inf bound" (cm {|{"x":{"lt":1e999}}|} [("x",A554.Fact_number 554.)]);
+  p554 "cm equals num vs str" (cm {|{"x":{"equals":true}}|} [("x",A554.Fact_bool true)]);
+  p554 "cm in nums" (cm {|{"x":{"in":["a554","b554"]}}|} [("x",A554.Fact_string "b554")]);
+  p554 "cm lt str bound" (cm {|{"x":{"gt":"554"}}|} [("x",A554.Fact_number 1108.)]);
+  p554 "cm gte eq bound" (cm {|{"x":{"gte":554}}|} [("x",A554.Fact_number 553.999999)]);
+  p554 "cm lte over" (cm {|{"x":{"lte":554}}|} [("x",A554.Fact_number 554.)]);
+  p554 "cm unknown key cond" (cm {|{"x":{"neq":554}}|} [("x",A554.Fact_number 1108.)]);
+  (* override/factor *)
+  p554 "override overrides null" (js554 (A554.cost_override (parse554 {|{"price":554,"overrides":{}}|}) []));
+  p554 "override string item" (js554 (A554.cost_override (parse554 {|{"price":554,"overrides":[null]}|}) []));
+  p554 "override no when match" (js554 (A554.cost_override (parse554 {|{"price":554,"overrides":[{"when":{},"price":1108}]}|}) []));
+  p554 "override when missing fact" (js554 (A554.cost_override (parse554 {|{"price":554,"overrides":[{"when":{"x":{"equals":554}},"price":1108},{"price":1662}]}|}) []));
+  let cf f path = string_of_float (A554.cost_factor_at (parse554 f) path) in
+  p554 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p554 "cf deep num" (cf {|{"a":{"b":[0,554.5]}}|} ["a";"b"]);
+  p554 "cf scalar mid path" (cf {|{"a":"s554"}|} ["a";"b"]);
+  p554 "cf numeric string" (cf {|{"a":"-554.5"}|} ["a"]);
+  p554 "cf empty path obj" (cf {|{"a":554}|} ["missing554"]);
+  p554 "cf arr leaf" (cf {|{"a":{"b":554}}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A554.estimate_cost (parse554 cost) u facts) in
+  let u = A554.empty_cost_usage in
+  p554 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":250000}}}}|}
+    {u with input_tokens=Some 1108.; cache_read_input_tokens=Some 554.} []);
+  p554 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p554 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 554.; reasoning_tokens=Some 1108.} []);
+  p554 "est websearch zero" (est {|{"webSearch":{"price":554}}|} {u with web_searches=Some 1108.} []);
+  p554 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":0.5},{"factor":554}]}|}
+    {u with input_tokens=Some 554.} [("x",A554.Fact_number 1.)]);
+  p554 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"minute","price":554}}}|} {u with media=[("audio","input",[("minutes",1108.)])]} []);
+  p554 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 554000.; input_tokens=Some 1108.} []);
+  p554 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A554.Fact_string s->s|A554.Fact_number n->string_of_float n|A554.Fact_bool x->b554 x))
+    (A554.cost_facts ~usage:usg ~body:(parse554 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p554 "facts tier string" (facts {|{"service_tier":"flex554","speed":"turbo554"}|} Turn.empty_usage None);
+  p554 "facts ttl 1h val" (facts {|{}|} Turn.empty_usage (Some "554m"));
+  p554 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 554.; cacheReadInputTokens=Some 1108.} None);
+  p554 "trim no slash" (String.escaped (A554.trim_base_url "http://h554/api///"));
+  p554 "trim empty" (String.escaped (A554.trim_base_url "///"));
+  p554 "encode reserved" (A554.encode_uri_component "a&b=c+d");
+  p554 "encode tilde bang" (A554.encode_uri_component "'()*-._");
+  p554 "encode space pct" (A554.encode_uri_component "x@y:z554");
+  List.iter (fun s -> p554 ("valid2 "^s) (b554 (A554.valid_url s)))
+    ["http://h:554"; "ftp://h/x554"; "http://h/%5"; "http://h-554";
+     "https://h/p#554"; "http://[::554]:99999"; "http://h:+554"; "http://h..x554/"];
+  p554 "query append second" (A554.apply_query "http://h/p?x=554#frag" [("y",["1108 554"])]);
+  p554 "query empty val" (A554.apply_query "http://h/p?" [("a",["v554"])]);
+  p554 "query dup keys list" (A554.apply_query "http://h/p?a=0" [("a",["554"]);("b",["1108"])]);
+  p554 "query multi vals2" (A554.apply_query "http://h/p" [("a",[]);("b",["554"])]);
+  p554 "render slash path" (match A554.endpoint_render ~base_url:"http://h/api/" ~path:"v554" () with Ok s->s|Error e->e);
+  p554 "render query list" (match A554.endpoint_render ~base_url:"http://h" ~path:"/v554?x=554" ~query:[("a",["554"])] () with Ok s->s|Error e->e);
+  p554 "render no base path" (match A554.endpoint_render ~path:"v554" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A554.history_message = { role; content } in
+  let call id name ns pe = A554.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A554.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A554.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A554.History_text t -> "text:"^t | A554.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A554.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js554 r.result | A554.History_file j -> "file:"^js554 j) m.content)^"]") msgs) in
+  let txt v = parse554 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p554 "norm call result same msg" (show (A554.normalize_tool_history [msg "assistant" [call "c554" "f554" None false];
+    msg "tool" [res "c554" "f554" None false (txt "ok554")]; msg "user" [A554.History_text "next554"]]));
+  p554 "norm pe call only" (show (A554.normalize_tool_history [msg "tool" [call "554" "h554" None true]]));
+  p554 "norm dup result" (show (A554.normalize_tool_history [msg "assistant" [call "554" "f" None false; call "1108" "g" None false];
+    msg "tool" [res "554" "f" None false (txt "a554"); res "554" "f" None false (txt "dup554")]]));
+  p554 "norm system only" (show (A554.normalize_tool_history [msg "system" [A554.History_text "sys554"]]));
+  p554 "norm file part" (show (A554.normalize_tool_history [msg "user" [A554.History_file (parse554 {|{"uri":"u554","mime":"image/png"}|})]]));
+  p554 "norm ns mismatch" (show (A554.normalize_tool_history [msg "assistant" [call "554" "f" (Some "a554") false];
+    msg "tool" [res "554" "f" None false (txt "x554")]]));
+  p554 "norm assistant mid" (show (A554.normalize_tool_history [msg "assistant" [A554.History_text "mid554"]; msg "tool" [res "554" "f" None false (txt "x554")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A554.Fold_text t -> "T:"^t.text | A554.Fold_reasoning r -> "R:"^r.text
+    | A554.Fold_tool_call c -> "C:"^c.id^":"^c.name | A554.Fold_tool_result r -> "Res:"^r.id
+    | A554.Fold_compaction c -> "Comp:"^c.provider) (A554.fold_content st)) in
+  let fold evs = let st = A554.fold_empty () in List.iter (fun e -> ignore (A554.fold_reduce st e)) evs; st in
+  p554 "fold reasoning text same id" (showfold (fold [Turn.Reasoning_delta{id="554";text="r554";native=None};
+    Turn.Text_delta{id="554";text="a554";native=None}; Turn.Reasoning_delta{id="554";text="s554";native=None}]));
+  p554 "fold complete stop" (match A554.fold_complete (fold [Turn.Text_delta{id="1";text="hi554";native=None};
+    Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=Some "stop554"};usage=None;native=None}]) with Some _ -> "some" | None -> "none");
+  p554 "fold partial reasoning" (match A554.partial_of_fold (fold [Turn.Reasoning_delta{id="554";text="part554";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p554 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t554a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t554b";name="g554";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A554.fold_tool_call) -> c.id) (A554.fold_tool_calls st)));
+  p554 "fold end text replace" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "";native=None}]));
+  p554 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin554";native=None}; Turn.Text_delta{id="1108";text="b554";native=None}]));
+  p554 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="554";text=Some "ghost554";native=None}]));
+  (* secret/auth *)
+  let module Au554 = A554.Auth in
+  p554 "secret placeholder2" (b554 (A554.Secret.is_placeholder (A554.Secret.make "PLACEHOLDER554")) ^ b554 (A554.Secret.is_placeholder (A554.Secret.make "sk-554"))
+    ^ A554.Secret.to_string (A554.Secret.make "sk-real") ^ js554 (A554.Secret.to_json (A554.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au554.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p554 "auth get header exact" (match Au554.get_header [("X-A","554");("x-a","1108")] "x-a" with Some v -> v | None -> "none");
+  p554 "auth set replace dup" (hdrs (Au554.set_header [("X-A","554");("x-a","1108")] "x-a" "1662"));
+  p554 "auth remove exact" (hdrs (Au554.remove_header [("X-A","554");("X-B","1108")] "X-C"));
+  p554 "auth bearer value" (apply (Au554.bearer "") []);
+  p554 "auth header empty name" (apply (Au554.header "x-554" "") []);
+  p554 "auth api_key env first" (apply (Au554.from_authentication ~env:(fun n -> if n="K1" then None else Some "v554") (Au554.api_key ["K1";"K2"]) None) []);
+  p554 "auth api_key env none" (apply (Au554.from_authentication ~env:(fun _ -> None) (Au554.api_key ["K554"]) None) []);
+  p554 "auth api_key explicit none" (apply (Au554.from_authentication ~env:(fun _ -> Some "env554") (Au554.api_key ["K"]) (Some (Some "explicit554"))) []);
+  p554 "auth custom error" (apply (Au554.custom (fun _ -> Error (Au554.missing "custom554"))) [("a554","b554")]);
+  p554 "auth and_then both ok" (apply (Au554.and_then (Au554.header "a" "554") (Au554.header "a" "1108")) []);
+  p554 "auth or_else second" (apply (Au554.or_else (Au554.custom (fun _ -> Error (Au554.missing "first554"))) (Au554.header "b" "554")) []);
+  p554 "auth to_ai_error named" (let (t,m) = Au554.to_ai_error (Au554.missing "src-554") in t^":"^m);
+  p554 "auth config env set" (apply (Au554.credential_bearer (Au554.config ~env:(fun _ -> Some "") "K554")) []);
+  (* media *)
+  p554 "kind forms4" (String.concat "," (List.map M554.kind_of ["image/jpeg";"text/html";"application/json";"audio/ogg";"video/webm";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p554 ("detect2 "^l) (match M554.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf554","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff\xe0");("zip sig","PK\x03\x04")];
+  List.iter (fun s -> p554 ("ext2 "^s) (match M554.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/gif";"image/webp";"audio/wav";"video/webm";"text/plain"];
+  p554 "filetype upper ext" (match M554.file_media_type "junk554" "archive554.tar.gz" with Some t -> t | None -> "none");
+  p554 "filetype dotfile" (match M554.file_media_type "junk554" "noext554" with Some t -> t | None -> "none");
+  let asset a = a.M554.media_type ^ "|" ^ (match a.M554.source with M554.Bytes r -> "bytes:"^hex554 r.data | M554.Base64 r -> "b64:"^r.data | M554.Url r -> "url:"^r.url | M554.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M554.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p554 ("dataurl4 "^s) (tryasset (fun () -> M554.from_data_url s)))
+    ["data:image/gif;base64,R0lGODlh"; "data:text/plain;base64,aGk1NTQ=";
+     "data:image/png;base64,!!!"; "data:,raw554"];
+  p554 "parse data url b64" (match M554.parse_data_url "data:image/png,raw554" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p554 ("isb64d "^String.escaped s) (b554 (M554.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QUJD RA=="; "-_8="];
+  List.iter (fun s -> p554 ("decodeheadd "^String.escaped s) (hex554 (M554.base64_decode_head s)))
+    ["QUJDRA=="; "QQ"; "QUE"; "!!!!"];
+  p554 "b64 encode3" (String.concat "," (List.map M554.base64_encode [""; "a"; "ab"; "abc"; "\x00\x01"]));
+  p554 "make string url" (tryasset (fun () -> M554.make (M554.String_input "relative554.png")));
+  p554 "make bytes png" (tryasset (fun () -> M554.make (M554.Bytes_input "GIF89a554")));
+  p554 "image data url" (tryasset (fun () -> M554.image (M554.String_input "https://h/x554.mp4")));
+  p554 "inline bytes2" (match M554.inline (M554.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p554 "inline url" (match M554.inline (M554.url ~media_type:"image/png" "data:image/png;base64,QQ==") with Some _ -> "some" | None -> "none");
+  p554 "is_image forms2" (String.concat "," (List.map (fun mt -> b554 (M554.is_image_asset (M554.url ~media_type:mt "http://h")))
+    ["image/webp";"image/svg+xml";"audio/mpeg";"image/bmp"]));
+  p554 "source b64 json" (js554 (M554.source_to_json (M554.Bytes {data="hi554";media_type="text/plain"})));
+  p554 "source ref json" (js554 (M554.source_to_json (M554.Url {url="https://h/y554.png";media_type=Some "image/png";expires_at=Some 554.5})));
+  p554 "source of json ref" (match M554.source_of_json (parse554 {|{"type":"url","url":"https://h/z554.png"}|}) with Some s -> js554 (M554.source_to_json s) | None -> "none");
+  p554 "asset json plain" (js554 (M554.asset_to_json (M554.bytes ~media_type:"text/plain" "hi554")));
+  p554 "local https ok" (match M554.local_file_rejection (M554.url "file:///tmp/x554.png") with Some m -> m | None -> "none");
+  p554 "expires set" (fo554 (M554.expires_at (M554.url ~expires_at:554. "https://h/x")));
+  p554 "from tool file https" (asset (M554.from_tool_file ~uri:"data:image/png;base64,QQ==" ~mime:""));
+  (* cache *)
+  let expl e = match e with C554.No_explicit -> "none" | C554.Explicit_all -> "all" | C554.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p554 ("gateway4 "^s) (expl (C554.gateway_cache s)))
+    ["bedrock/claude-554"; "vertex/gemini-554"; "openrouter/x554"; "deepseek/chat554"; "qwen/max554"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C554.r_tools r.C554.r_system
+    (match r.C554.r_messages with None -> "none" | Some C554.Latest_user_message -> "user" | Some C554.Latest_assistant -> "asst" | Some (C554.Tail n) -> "tail"^string_of_int n) in
+  p554 "resolve object tail" (resolved (C554.resolve (Some (C554.Object {tools=Some false;system=None;messages=Some (Some (C554.Tail 554));ttl=Some "5m"}))));
+  p554 "resolve object none-msg" (resolved (C554.resolve (Some (C554.Object {tools=None;system=Some false;messages=Some None;ttl=None}))));
+  p554 "resolve absent" (resolved (C554.resolve None));
+  p554 "select no-explicit auto" (resolved (C554.select_policy C554.No_explicit (Some C554.Auto)));
+  p554 "select targets auto2" (resolved (C554.select_policy (C554.Explicit_targets {targets=["system";"messages"];max_breakpoints=Some 0}) (Some C554.Auto)));
+  let part kind cache : C554.part = { kind; cache } in
+  let hint ttl : C554.hint = { ttl } in
+  let req tools system messages cache explicit : C554.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p554:C554.part) = p554.kind^(match p554.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C554.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C554.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C554.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C554.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C554.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C554.messages)^"]" in
+  let msgc role kinds : C554.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p554 "cache auto tools sys" (showreq (C554.apply (req [C554.Namespace{name="ns554";tools=[C554.Tool{name="a554";cache=None}]};C554.Tool{name="b554";cache=None}]
+    [part "text" None; part "text" None] [msgc "user" ["text"]; msgc "user" ["text";"image"]] (Some C554.Auto) C554.Explicit_all)));
+  p554 "cache manual tool hint2" (showreq (C554.with_manual (req [] [part "text" None] [msgc "user" ["text"]] None C554.Explicit_all)
+    {C554.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,0),hint None)]}));
+  p554 "cache manual mixed oob" (showreq (C554.with_manual (req [] [] [] None C554.Explicit_all)
+    {C554.tool_hints=[(-1,hint None)];system_hints=[(0,hint None)];message_hints=[((0,554),hint None)]}));
+  p554 "breakpoints cap0" (let bp = C554.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C554.max_breakpoints);
+  p554 "cache control hint5m" (let bp = C554.new_breakpoints () in
+    match C554.cache_control bp (Some (hint (Some "1h"))) with Some j -> mjs554 j | None -> "none");
+  p554 "cache control drain" (let bp = C554.new_breakpoints ~cap:554 () in
+    let first = C554.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C554.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p554 "places none policy" (b554 (C554.places_markers (req [] [] [] (Some C554.None_policy) C554.Explicit_all)));
+  p554 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs554 v) (C554.openai_ttl_fields C554.No_explicit (Some (C554.Object {tools=None;system=None;messages=None;ttl=Some "24h"})))));
+  p554 "manual of applied2" (let r = C554.apply (req [] [part "text" None] [msgc "assistant" ["text"]] (Some C554.Auto) C554.Explicit_all) in
+    let m = C554.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p554 "partial to json2" (js554 (A554.partial_to_json {A554.text=""}));
+  p554 "partial of json text" (match A554.partial_of_json (parse554 {|{"text":"hi554","extra":554}|}) with Some x -> x.text | None -> "none");
+  p554 "partial of json scalar" (match A554.partial_of_json (parse554 {|{"text":554}|}) with Some x -> x.text | None -> "none");
+  p554 "with partial set" (let e = {A554.reason_tag="Y554";message="m554";partial=Some {A554.text="old554"}} in
+    match (A554.with_partial e (Some {A554.text=""})).partial with Some x -> x.text | None -> "none");
+  p554 "with partial keep" (let e = {A554.reason_tag="Y554";message="m554";partial=None} in
+    match (A554.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E554 = A554.Extraction in
+  p554 "ext consts2" (E554.route_name ^ "|" ^ E554.provider ^ "|" ^ string_of_int (List.length E554.answer_types));
+  p554 "ext endpoint plain" (E554.endpoint_path "org/model-554" ^ "|" ^ E554.endpoint_path "");
+  p554 "ext body plain" (js554 (E554.body ~model_id:"m554" ~input:"input554" ~fields:[("h554", parse554 {|{"type":"number"}|});("i554", parse554 {|{"type":"boolean"}|})] ()));
+  p554 "ext validate bogus" (match E554.validate_fields [("f554", parse554 {|{"type":"bogus554"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p554 "ext is answer3" (String.concat "," (List.map (fun t -> b554 (E554.is_answer_type t)) ["boolean";"estimate";"forecast554";"bogus554"]));
+  let dec t s = match E554.decode_answer t (parse554 s) with Ok j -> js554 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p554 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":554}|}); ("number",{|{"value":"554.5"}|});
+     ("date",{|{"value":"not-a-date554"}|}); ("list",{|{"value":"x554"}|});
+     ("estimate",{|{"value":{"mean":554}}|}); ("boolean",{|{"value":"yes554"}|})];
+  let resp fields env = match E554.decode_response ~fields (parse554 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js554 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo554 u.inputTokens^"/"^fo554 u.outputTokens^"/"^fo554 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p554 "ext resp two fields" (resp [("f",parse554 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"a554"}},"usage":{"inputTokens":554,"outputTokens":1108}}}|});
+  p554 "ext resp extra answer" (resp [("f",parse554 {|{"type":"text"}|})]
+    {|{"result":{"answers":{}}}|});
+  p554 "ext resp empty env" (resp [("f",parse554 {|{"type":"text"}|})] {|{"error":{"message":"e554"}}|});
+  (* compaction *)
+  let module Cp554 = A554.Compaction in
+  p554 "comp part full" (match Cp554.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q554");("summary",Message.String "sum554")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p554 "comp part summary only2" (match Cp554.part_of_json (Message.Object [("provider",Message.String "p554");("encrypted",Message.String "enc554")]) with
+    Some c -> c.provider | None -> "none");
+  p554 "comp part null" (match Cp554.part_of_json (Message.String "compaction554") with
+    Some _ -> "some" | None -> "none");
+  p554 "comp resp with usage" (match Cp554.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Object [("outputTokens",Message.Int 554)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b554 (u <> None) | None -> "none");
+  p554 "comp resp scalar" (match Cp554.response_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p554 "comp can forms2" (String.concat "," (List.map (fun m -> b554 (Cp554.can_compact ?mechanism:m Cp554.no_compact_api))
+    [Some "endpoint"; None; Some "TRIGGER554"]));
+  p554 "comp unsupported trigger2" (match Cp554.unsupported_compaction ~provider:"p554" ~route:"r554" ~mechanism:"bogus554" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p554 "comp unsupported endpoint2" (match Cp554.unsupported_compaction ~provider:"p554" ~route:"r554" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re554 = A554.Request_encoding in
+  p554 "enc of valid2" (String.concat "," (List.map (fun s -> match Re554.of_string s with Some e -> Re554.to_string e | None -> "none")
+    ["GZIP";"br554";"identity";""]));
+  p554 "enc threshold2" (string_of_int (Re554.fast_gzip_threshold / 1024));
+  p554 "enc headers gzip" (let (hs, body) = Re554.headers ~encoding:Re554.Zstd "hello554" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p554 "enc compress small" (match Re554.compress "" (Some Re554.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p554 "enc compress none enc" (match Re554.compress "abc554" (Some Re554.None_encoding) with Some _ -> "some" | None -> "none");
+  p554 "enc decompress plain" (match Re554.decompress Re554.Gzip "not-gzip554" with Some s -> s | None -> "none");
+  (* route *)
+  let module R554 = A554.Route_adapter in
+  let proto : (Json.t, string, int) R554.protocol = { id="p554";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R554.http ~name:"n554" ~kind:"k554" ~protocol:proto ~path:"v554" in
+  let model = { R554.id="m554"; provider="prov554"; api } in
+  let reqh = R554.request ~model:{model with api=R554.with_base_url api "http://h/base554/"} ~prompt:"yo554" in
+  p554 "route compile slash" (match R554.compile reqh with Ok pr -> pr.url ^ " " ^ js554 pr.body | Error e -> e.message);
+  p554 "route terminal ok" (match R554.require_terminal ~route:"r554"
+      [Turn.Text_delta{id="1";text="hi554";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p554 "route terminal no finish" (match R554.require_terminal ~route:"r554" [Turn.Text_delta{id="1";text="only554";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p554 "route stream empty" (match R554.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p554 "route generate finish2" (match R554.generate ~send:(fun ~url:_ ~body:_ -> "a554\nb554\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all554 = List.rev !collected554 in
+   let slice554 a554 b554 =
+     List.filteri (fun i554 _ -> i554 >= a554 && i554 < b554) all554
+   in
+   check "D554 1 token sub sum"
+     (slice554 0 8 =
+      [
+        "5.54";
+        "0.";
+        "nan";
+        "554.";
+        "554.";
+        "inf";
+        "None";
+        "1." ])
+   ;
+   check "D554 2 visible tool-result"
+     (slice554 8 16 =
+      [
+        "554.";
+        "0.";
+        "0.";
+        "554.";
+        "{\"type\":\"text\",\"value\":1108}";
+        "{\"type\":\"json\",\"value\":[554]}";
+        "{\"type\":\"\",\"value\":false}";
+        "{\"type\":\"Error\",\"value\":\"e554\"}" ])
+   ;
+   check "D554 3 is-value sanitize"
+     (slice554 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D554 4 sanitize json allow repair"
+     (slice554 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "eda0";
+        "c180";
+        "e0a080";
+        "f0808080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D554 5 repair parse-partial"
+     (slice554 32 40 =
+      [
+        "78080b79";
+        "781b79";
+        "f09f9a80";
+        "\"\239\191\189\239\191\189\"";
+        "{\"k554\239\191\189\":554}";
+        "{\"a\":[{\"b554\":[\"\239\191\189\"]}]}";
+        "1 499 511 0 384 12 15 0";
+        "{\\\"d\\\":[554,1108,],}" ])
+   ;
+   check "D554 6 parse-partial shapes"
+     (slice554 40 48 =
+      [
+        "{'e':554}";
+        "\\\"\\\\udc00\\\"";
+        "\\\"\\\\u554\\\"";
+        "\\\"x\\\\u000ay\\\"";
+        "[null,null,]";
+        "Malformed:invalid number at position 0";
+        "[554,1108]";
+        "{\"a\":554}" ])
+   ;
+   check "D554 7 parse-partial allow merge"
+     (slice554 48 56 =
+      [
+        "\"x554\\\"\"";
+        "[554]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "554" ])
+   ;
+   check "D554 8 merge cost-matches"
+     (slice554 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "{\"a\":54}";
+        "[554e999]";
+        "[554,1108]";
+        "true";
+        "null" ])
+   ;
+   check "D554 9 cost-matches ops"
+     (slice554 64 72 =
+      [
+        "\"s554\"";
+        "1108";
+        "[Infinity]";
+        "[-Infinity]";
+        "{\"a\":554}";
+        "{\"a\":554}";
+        "{\"a\":null}";
+        "{\"a\":{\"x\":554}}" ])
+   ;
+   check "D554 10 override factor"
+     (slice554 72 80 =
+      [
+        "{\"a\":554,\"b\":null}";
+        "{\"a\":554}";
+        "{\"a\":{\"b\":{\"d\":554,\"e\":554},\"c\":1108}}";
+        "{\"when\":{\"x\":554},\"a\":1108}";
+        "{\"a\":554}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D554 11 factor estimate"
+     (slice554 80 88 =
+      [
+        "false";
+        "false";
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D554 12 estimate facts trim encode"
+     (slice554 88 96 =
+      [
+        "false";
+        "{\"price\":554,\"overrides\":{}}";
+        "{\"price\":554,\"overrides\":[null]}";
+        "{\"price\":1108,\"overrides\":[{\"when\":{},\"price\":1108}],\"when\":{}}";
+        "{\"price\":554,\"overrides\":[{\"when\":{\"x\":{\"equals\":554}},\"price\":1108},{\"price\":1662}]}";
+        "1.";
+        "1.";
+        "1." ])
+   ;
+   check "D554 13 encode valid-url"
+     (slice554 96 104 =
+      [
+        "1.";
+        "1.";
+        "554.";
+        "692.5";
+        "0.";
+        "1108.";
+        "613.832";
+        "277." ])
+   ;
+   check "D554 14 valid-url query endpoint"
+     (slice554 104 112 =
+      [
+        "0.";
+        "554.";
+        "inf";
+        "serviceTier=flex554,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=554m,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=554.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h554/api";
+        "" ])
+   ;
+   check "D554 15 endpoint normalize"
+     (slice554 112 120 =
+      [
+        "a%26b%3Dc%2Bd";
+        "'()*-._";
+        "x%40y%3Az554";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D554 16 normalize fold"
+     (slice554 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=554#frag&y=1108%20554";
+        "http://h/p?a=v554";
+        "http://h/p?a=554&b=1108";
+        "http://h/p?b=554";
+        "http://h/apiv554" ])
+   ;
+   check "D554 17 fold secret auth"
+     (slice554 128 136 =
+      [
+        "http://h/v554?x=554&a=554";
+        "InvalidRequest: Invalid request URL: v554";
+        "assistant:[call:c554/f554] | tool:[res:c554/f554={\"type\":\"text\",\"value\":\"ok554\"}] | user:[text:next554]";
+        "tool:[call:554/h554]";
+        "assistant:[call:554/f,call:1108/g] | tool:[res:554/f={\"type\":\"text\",\"value\":\"a554\"},res:554/f={\"type\":\"text\",\"value\":\"dup554\"}] | tool:[res:1108/g={\"type\":\"error\",\"value\":\"Tool result missing\"}]";
+        "system:[text:sys554]";
+        "user:[file:{\"uri\":\"u554\",\"mime\":\"image/png\"}]";
+        "assistant:[call:554/f] | tool:[res:554/f={\"type\":\"text\",\"value\":\"x554\"}]" ])
+   ;
+   check "D554 18 auth headers api-key"
+     (slice554 136 144 =
+      [
+        "assistant:[text:mid554] | tool:[res:554/f={\"type\":\"text\",\"value\":\"x554\"}]";
+        "R:r554s554,T:a554";
+        "some";
+        "None";
+        "t554a,t554b";
+        "T:";
+        "T:fin554,T:b554";
+        "R:r,R:ghost554" ])
+   ;
+   check "D554 19 auth custom media kind"
+     (slice554 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "554";
+        "x-a=1662";
+        "X-A=554,X-B=1108";
+        "Err value:Missing auth credential: value";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v554";
+        "Err K554:K554 is not set" ])
+   ;
+   check "D554 20 media detect extension"
+     (slice554 152 160 =
+      [
+        "Ok authorization=Bearer explicit554";
+        "Err custom554:Missing auth credential: custom554";
+        "Ok a=1108";
+        "Ok b=554";
+        "Authentication:Missing auth credential: src-554";
+        "Err K554:K554 is not set";
+        "image,document,other,audio,video,image";
+        "image/gif" ])
+   ;
+   check "D554 21 media data-url base64"
+     (slice554 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "gif";
+        "webp";
+        "wav";
+        "webm" ])
+   ;
+   check "D554 22 base64 make inline"
+     (slice554 168 176 =
+      [
+        "txt";
+        "none";
+        "none";
+        "image/gif|b64:R0lGODlh";
+        "text/plain|b64:aGk1NTQ=";
+        "image/png|b64:!!!";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "none" ])
+   ;
+   check "D554 23 inline source asset"
+     (slice554 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41424344";
+        "41";
+        "4141" ])
+   ;
+   check "D554 24 asset gateway resolve"
+     (slice554 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,YWJj,AAE=";
+        "Invalid:Media strings must be base64, a data URL or an http(s) URL; read files with ai.file";
+        "image/gif|bytes:474946383961353534";
+        "application/octet-stream|url:https://h/x554.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,true,false,true" ])
+   ;
+   check "D554 25 resolve select cache"
+     (slice554 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"aGk1NTQ=\",\"mediaType\":\"text/plain\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y554.png\",\"mediaType\":\"image/png\",\"expiresAt\":554.5}";
+        "{\"type\":\"url\",\"url\":\"https://h/z554.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"aGk1NTQ=\",\"mediaType\":\"text/plain\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "554.";
+        "|b64:QQ==";
+        "none" ])
+   ;
+   check "D554 26 cache manual breakpoints"
+     (slice554 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "system+messages";
+        "false true tail554";
+        "true false none";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D554 27 breakpoints places partial"
+     (slice554 208 216 =
+      [
+        "false true tail1";
+        "tools[ns554(1),b554*] sys[text*,text*] msgs[user:text,user:text*+image]";
+        "tools[] sys[text*] msgs[user:text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"1h\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D554 28 partial extraction"
+     (slice554 216 224 =
+      [
+        "prompt_cache_retention=\"24h\"";
+        "0 1 1";
+        "{\"text\":\"\"}";
+        "hi554";
+        "none";
+        "";
+        "none";
+        "Cloudflare Run|cloudflare-workers-ai|9" ])
+   ;
+   check "D554 29 extraction decode response"
+     (slice554 224 232 =
+      [
+        "/org/model-554|/";
+        "{\"model\":\"m554\",\"state\":\"input554\",\"fields\":{\"h554\":{\"type\":\"number\"},\"i554\":{\"type\":\"boolean\"}}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "{\"value\":\"not-a-date554\"}";
+        "Error" ])
+   ;
+   check "D554 30 compaction encoding"
+     (slice554 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"a554\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "none";
+        "p554";
+        "none" ])
+   ;
+   check "D554 31 encoding route"
+     (slice554 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: bogus554";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "2048";
+        "content-type=application/json,content-encoding=zstd|21" ])
+   ;
+   check "D554 32 route terminal stream"
+     (slice554 248 256 =
+      [
+        "20";
+        "none";
+        "none";
+        "http://h/base554/v554 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
