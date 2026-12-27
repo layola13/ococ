@@ -1559,6 +1559,14 @@ type index = {
   mutable last_added : int;
   mutable last_removed : int;
   mutable source : string;
+  (* Phase 249: unchanged-source fast path.  [synced_db]
+     is weak so a manager never keeps a superseded db
+     alive; equal mutation stamp on that exact db value
+     proves no journaled source-table mutation since
+     the sync that populated [docs]/[postings]. *)
+  mutable synced_db : D.db Weak.t option;
+  mutable synced_stamp : int list;
+  mutable synced_rows : int;
 }
 
 type saved_index = {
@@ -1786,7 +1794,8 @@ let empty_index name table columns tokenizer =
   { name; table; columns; tokenizer; docs = Hashtbl.create 64;
     postings = Hashtbl.create 64; total_len = 0;
     fingerprint = ""; last_added = 0; last_removed = 0;
-    source = "build" }
+    source = "build"; synced_db = None; synced_stamp = [];
+    synced_rows = -1 }
 
 let saved_of_index idx =
   { s_table = idx.table; s_columns = idx.columns;
@@ -1974,6 +1983,23 @@ let column_index columns column =
   in
   go 0 columns
 
+let note_synced idx db stamp rows =
+  let weak = Weak.create 1 in
+  Weak.set weak 0 (Some db);
+  idx.synced_db <- Some weak;
+  idx.synced_stamp <- stamp;
+  idx.synced_rows <- rows
+
+let synced_current idx db stamp rows =
+  idx.synced_stamp = stamp && idx.synced_rows = rows
+  &&
+  match idx.synced_db with
+  | Some weak -> (
+      match Weak.get weak 0 with
+      | Some old -> old == db
+      | None -> false)
+  | None -> false
+
 (* Caller holds mgr.mutex. *)
 let ensure_index mgr db name =
   match defs db with
@@ -2006,6 +2032,22 @@ let ensure_index mgr db name =
                           columns)
                   else
                     let col_idxs = List.map Option.get col_idxs in
+                    let stamp =
+                      D.mutation_stamp db
+                        [ table; registry; tok_registry ]
+                    in
+                    let row_count = D.table_row_count db table in
+                    match Hashtbl.find_opt mgr.indexes name with
+                    | Some idx
+                      when idx.table = table
+                           && idx.columns = columns
+                           && idx.tokenizer = tokenizer
+                           && synced_current idx db stamp
+                                row_count ->
+                        if idx.source = "sync" then
+                          idx.source <- "cache";
+                        Ok (idx, table_columns)
+                    | _ -> (
                     match D.select_all_classified db table with
                     | Error _ as e -> e
                     | Ok rows ->
@@ -2020,6 +2062,8 @@ let ensure_index mgr db name =
                              end
                              else if idx.source = "sync" then
                                idx.source <- "cache";
+                             note_synced idx db stamp
+                               (List.length rows);
                              Ok (idx, table_columns)
                          | _ ->
                              load_sidecar mgr;
@@ -2057,32 +2101,36 @@ let ensure_index mgr db name =
                                    idx
                              in
                              Hashtbl.replace mgr.indexes name idx;
+                             note_synced idx db stamp
+                               (List.length rows);
                              if idx.source = "build" then
                                persist mgr
                              else mgr.persisted <- true;
-                             Ok (idx, table_columns)))))))
+                             Ok (idx, table_columns))))))))
 
 (* ---- leaf evaluation ---- *)
 
 (* Occurrences of one token (or every token with a
    prefix): doc key -> (column, position) list. *)
 let token_occurrences idx = function
-  | `Token token ->
-      let map = Hashtbl.create 16 in
-      (match Hashtbl.find_opt idx.postings token with
-       | None -> ()
-       | Some cell ->
-           List.iter
-             (fun (key, per_col) ->
-               let occ =
-                 List.concat_map
-                   (fun (col, ps) ->
-                     List.map (fun pos -> (col, pos)) ps)
-                   per_col
-               in
-               Hashtbl.replace map key occ)
-             !cell);
-      map
+  | `Token token -> (
+      match Hashtbl.find_opt idx.postings token with
+      | None -> Hashtbl.create 16
+      | Some cell ->
+          let map =
+            Hashtbl.create (max 16 (List.length !cell))
+          in
+          List.iter
+            (fun (key, per_col) ->
+              let occ =
+                List.concat_map
+                  (fun (col, ps) ->
+                    List.map (fun pos -> (col, pos)) ps)
+                  per_col
+              in
+              Hashtbl.replace map key occ)
+            !cell;
+          map)
   | `Prefix prefix ->
       let map = Hashtbl.create 16 in
       let plen = String.length prefix in
@@ -2163,39 +2211,22 @@ let leaf_occurrences idx = function
                   rest_maps
               in
               if List.for_all Option.is_some rest_occ then begin
-                (* position sets per (rest index, column) *)
-                let sets =
-                  List.map
-                    (fun occ ->
-                      let by_col = Hashtbl.create 2 in
-                      List.iter
-                        (fun (col, pos) ->
-                          let set =
-                            match Hashtbl.find_opt by_col col with
-                            | Some set -> set
-                            | None ->
-                                let set = Hashtbl.create 8 in
-                                Hashtbl.replace by_col col set;
-                                set
-                          in
-                          Hashtbl.replace set pos ())
-                        (Option.get occ);
-                      by_col)
-                    rest_occ
-                in
+                (* Phase 249: occurrence lists per doc are
+                   short; direct membership avoids two
+                   hashtables per candidate doc, which the
+                   daemon's memory-tuned GC made the
+                   dominant phrase-search cost. *)
+                let rest_occ = List.map Option.get rest_occ in
                 let hits =
                   List.filter_map
                     (fun (col, start) ->
                       let rec matches offset = function
                         | [] -> true
-                        | by_col :: rest_sets -> (
-                            match Hashtbl.find_opt by_col col with
-                            | None -> false
-                            | Some set ->
-                                Hashtbl.mem set (start + offset)
-                                && matches (offset + 1) rest_sets)
+                        | occ :: rest ->
+                            List.mem (col, start + offset) occ
+                            && matches (offset + 1) rest
                       in
-                      if matches 1 sets then
+                      if matches 1 rest_occ then
                         Some (col, start, List.length tokens)
                       else None)
                     starts
@@ -2246,7 +2277,7 @@ let leaf_info idx n_docs weights (leaf, filter, initial) =
     | Some w -> w
     | None -> 1.0
   in
-  let tf = Hashtbl.create 16 in
+  let tf = Hashtbl.create (max 16 (Hashtbl.length occ)) in
   Hashtbl.iter
     (fun key occs ->
       let weighted =
@@ -2346,7 +2377,7 @@ let near_participating_tf occ_lists weights key distance =
    Marks (phase 205) are the (leaf id, occurrence)
    pairs of leaves under matching subexpressions
    -- the snippet/highlight mark set. *)
-let evaluate_index idx table_columns query limit weights =
+let evaluate_index_gen need_marks idx table_columns query limit weights =
   if
     List.exists
       (fun w -> classify_float w = FP_nan || classify_float w = FP_infinite)
@@ -2476,7 +2507,7 @@ let evaluate_index idx table_columns query limit weights =
                  (leaf_info idx n_docs weights)
                  !leaves)
           in
-          let candidates = Hashtbl.create 64 in
+          let candidates = Hashtbl.create (max 64 n_docs) in
           List.iter
             (fun id ->
               Hashtbl.iter
@@ -2504,15 +2535,17 @@ let evaluate_index idx table_columns query limit weights =
             | `Leaf id -> (
                 match leaf_contrib id key doc_len with
                 | Some contrib ->
-                    let occ =
-                      match
-                        Hashtbl.find_opt infos.(id).occ key
-                      with
-                      | Some occ -> occ
-                      | None -> []
+                    let marks =
+                      if not need_marks then []
+                      else
+                        match
+                          Hashtbl.find_opt infos.(id).occ key
+                        with
+                        | Some occ ->
+                            List.map (fun o -> (id, o)) occ
+                        | None -> []
                     in
-                    ( true, contrib,
-                      List.map (fun o -> (id, o)) occ )
+                    (true, contrib, marks)
                 | None -> (false, 0.0, []))
             | `And parts ->
                 let results = List.map (eval key doc_len) parts in
@@ -2573,11 +2606,13 @@ let evaluate_index idx table_columns query limit weights =
                                            *. float_of_int doc_len
                                            /. avg_len)))
                         0.0 ids tfs,
-                      List.concat
-                        (List.map2
-                           (fun id occ ->
-                             List.map (fun o -> (id, o)) occ)
-                           ids participating) ))
+                      if not need_marks then []
+                      else
+                        List.concat
+                          (List.map2
+                             (fun id occ ->
+                               List.map (fun o -> (id, o)) occ)
+                             ids participating) ))
           in
           let hits =
             Hashtbl.fold
@@ -2611,10 +2646,13 @@ let evaluate_index idx table_columns query limit weights =
                (take (max 0 limit) [] hits))
         end)
 
+let evaluate_index idx table_columns query limit weights =
+  evaluate_index_gen true idx table_columns query limit weights
+
 let search_index idx table_columns query limit weights =
   Result.map
     (List.map (fun (score, row, _) -> (score, row)))
-    (evaluate_index idx table_columns query limit weights)
+    (evaluate_index_gen false idx table_columns query limit weights)
 
 let with_manager mgr f =
   Mutex.lock mgr.mutex;

@@ -1264,6 +1264,18 @@ type key_index = {
      value; 0 when no scan ran or the whole-frame path
      served it) *)
   mutable ki_cache_streamed_bytes : int;
+  (* phase 249: overlay rows grouped by this index's key
+     cell -- (inserted_total, replaced_len) stamp plus
+     changed/inserted maps, built once by
+     [overlay_matches_scan] and maintained by insert/keyed
+     paths; a stamp mismatch rebuilds.  Without it every
+     single-key probe over a non-empty overlay decoded
+     every overlay row (quadratic overlay churn/replay). *)
+  mutable ki_overlay :
+    ( (int * int)
+      * (cell, (int * cell list) list) Hashtbl.t
+      * (cell, ((bool * int) * cell list) list) Hashtbl.t )
+      option;
 }
 
 type journal_op =
@@ -2649,38 +2661,86 @@ let ov_accessor t =
    is not observable through keyed semantics (the row
    keeps its key), and the journal frame written for the
    update replays the same result. *)
-let ov_update_first_newest t old replacement =
+let ov_apply_packed_at t idx replacement =
   let ov = t.ov_inserted in
-  (* phase 223: packed rows are searched newest-first by
-     decoding; a hit rebuilds the arena without (or with
-     the replacement at the same position of) that row.
-     Keyed update/delete of an overlay row is a cold
-     path next to bulk insert, so the rebuild trades
-     time there for packed residency everywhere. *)
-  let found = ref (-1) in
-  let i = ref (ov.ov_packed_count - 1) in
-  while !found < 0 && !i >= 0 do
-    if ov_packed_row ov t.n_columns !i = old then found := !i
-    else decr i
-  done;
-  match !found with
-  | idx when idx >= 0 ->
-      let rows =
+  match replacement with
+  | None ->
+      Array.blit ov.ov_offsets (idx + 1) ov.ov_offsets idx
+        (ov.ov_packed_count - idx - 1);
+      ov.ov_packed_count <- ov.ov_packed_count - 1
+  | Some new_row ->
+      ignore (ov_push_cells ov new_row);
+      ov.ov_offsets.(idx) <- ov.ov_offsets.(ov.ov_packed_count - 1);
+      ov.ov_packed_count <- ov.ov_packed_count - 1
+
+let ov_apply_ref_at t fd found replacement =
+  let ov = t.ov_inserted in
+  match replacement with
+  | None ->
+      for j = found to ov.ov_ref_count - 2 do
+        let offset, len, checksum = ov_ref_at ov (j + 1) in
+        ov_set_ref ov j ~offset ~len ~checksum
+      done;
+      ov.ov_ref_count <- ov.ov_ref_count - 1
+  | Some new_row ->
+      (* Phase 224: the replacement must keep its logical
+         position.  Refs sort before packed rows, so pushing
+         the replacement onto the arena would move it behind
+         every later ref and packed row (observable in list
+         order once arena flush makes flushed rows refs).
+         Convert the tail -- later refs then the packed
+         rows -- to packed behind the replacement, in order. *)
+      let tail_refs =
+        List.init
+          (ov.ov_ref_count - found - 1)
+          (fun k -> ov_fetch_fd t fd (found + 1 + k))
+      in
+      let packed_rows =
         List.init ov.ov_packed_count (fun j ->
             ov_packed_row ov t.n_columns j)
       in
+      ov.ov_ref_count <- found;
       ov.ov_arena <- [||];
       ov.ov_arena_used <- 0;
       ov.ov_offsets <- [||];
       ov.ov_packed_count <- 0;
-      List.iteri
-        (fun j row ->
-          if j = idx then
-            match replacement with
-            | Some new_row -> ignore (ov_push_cells ov new_row)
-            | None -> ()
-          else ignore (ov_push_cells ov row))
-        rows;
+      ignore (ov_push_cells ov new_row);
+      List.iter (fun row -> ignore (ov_push_cells ov row)) tail_refs;
+      List.iter (fun row -> ignore (ov_push_cells ov row)) packed_rows
+
+let ov_update_first_newest t old replacement =
+  let ov = t.ov_inserted in
+  (* Phase 249: packed rows are searched newest-first by
+     encoded-byte comparison (no decode), and a hit is
+     applied in place -- delete shifts the offsets array,
+     replace appends the new row to the arena and repoints
+     the slot, preserving logical position.  The phase-223
+     full-arena decode/rebuild per keyed update/delete made
+     overlay churn (and journal replay of it) quadratic:
+     deleting 2000 overlay rows took 14s.  Arena holes left
+     by deletes/replaces are reclaimed at snapshot/compaction;
+     every consumer walks rows through [ov_offsets]. *)
+  let echunk, epos, elen = ov_encode_row old in
+  let encoded_eq chunk pos len =
+    len = elen
+    &&
+    let rec go k =
+      k >= len
+      || (Bytes.unsafe_get chunk (pos + k)
+          = Bytes.unsafe_get echunk (epos + k)
+          && go (k + 1))
+    in
+    go 0
+  in
+  let found = ref (-1) in
+  let i = ref (ov.ov_packed_count - 1) in
+  while !found < 0 && !i >= 0 do
+    let chunk, pos, len = ov_packed_slice ov !i in
+    if encoded_eq chunk pos len then found := !i else decr i
+  done;
+  match !found with
+  | idx when idx >= 0 ->
+      ov_apply_packed_at t idx replacement;
       true
   | _ ->
       if ov.ov_ref_count = 0 then false
@@ -2689,61 +2749,139 @@ let ov_update_first_newest t old replacement =
         Fun.protect
           ~finally:(fun () -> Unix.close fd)
           (fun () ->
+            (* Phase 249: ref candidates are matched on the
+               raw 'I' payload (header + encoded cells) with
+               the checksum still verified per candidate,
+               instead of fetch+parse per candidate; a header
+               mismatch falls back to the parsing fetch so
+               corruption messages are unchanged. *)
+            let header =
+              let buf = Buffer.create 32 in
+              Buffer.add_char buf 'I';
+              let u32 n =
+                Buffer.add_char buf (Char.chr ((n lsr 24) land 255));
+                Buffer.add_char buf (Char.chr ((n lsr 16) land 255));
+                Buffer.add_char buf (Char.chr ((n lsr 8) land 255));
+                Buffer.add_char buf (Char.chr (n land 255))
+              in
+              u32 (String.length t.name);
+              Buffer.add_string buf t.name;
+              u32 t.n_columns;
+              Buffer.contents buf
+            in
+            let header_len = String.length header in
+            (* Phase 249: refs are journal-ordered, so one
+               contiguous span read serves every candidate
+               instead of a seek+read per candidate (845k
+               reads for 1000 overlay deletes before).  The
+               span is capped; past it, per-ref reads. *)
+            let span =
+              let first_off, _, _ = ov_ref_at ov 0 in
+              let last_off, last_len, _ =
+                ov_ref_at ov (ov.ov_ref_count - 1)
+              in
+              let span_len = last_off + last_len - first_off in
+              if span_len <= 0 || span_len > 64 * 1024 * 1024 then
+                None
+              else begin
+                let buf = Bytes.create span_len in
+                ignore (Unix.lseek fd first_off Unix.SEEK_SET);
+                let rec go got =
+                  if got < span_len then begin
+                    let r = Unix.read fd buf got (span_len - got) in
+                    if r = 0 then ov_corrupt "truncated";
+                    go (got + r)
+                  end
+                in
+                go 0;
+                Some (first_off, buf)
+              end
+            in
+            let ref_matches i =
+              let offset, len, checksum = ov_ref_at ov i in
+              if len < 1 || len > 256 * 1024 * 1024 then
+                ov_corrupt "journal overlay row length out of range";
+              let buf, pos =
+                match span with
+                | Some (base, buf)
+                  when offset >= base
+                       && offset + len <= base + Bytes.length buf ->
+                    (buf, offset - base)
+                | _ ->
+                    ( Bytes.unsafe_of_string
+                        (ov_read_exact fd offset len),
+                      0 )
+              in
+              if
+                ov_checksum_bytes buf pos len ov_checksum_init
+                <> checksum
+              then
+                ov_corrupt "journal overlay row checksum mismatch";
+              if
+                len < header_len
+                || Bytes.sub_string buf pos header_len <> header
+              then ov_fetch_fd t fd i = old
+              else encoded_eq buf (pos + header_len) (len - header_len)
+            in
             let found = ref (-1) in
             let i = ref (ov.ov_ref_count - 1) in
             while !found < 0 && !i >= 0 do
-              if ov_fetch_fd t fd !i = old then found := !i
-              else decr i
+              if ref_matches !i then found := !i else decr i
             done;
             if !found < 0 then false
             else begin
-              (match replacement with
-               | None ->
-                   for j = !found to ov.ov_ref_count - 2 do
-                     let offset, len, checksum =
-                       ov_ref_at ov (j + 1)
-                     in
-                     ov_set_ref ov j ~offset ~len ~checksum
-                   done;
-                   ov.ov_ref_count <- ov.ov_ref_count - 1
-               | Some new_row ->
-                   (* Phase 224: the replacement must keep
-                      its logical position.  Refs sort
-                      before packed rows, so pushing the
-                      replacement onto the arena would move
-                      it behind every later ref and packed
-                      row (observable in list order once
-                      arena flush makes flushed rows refs).
-                      Convert the tail -- later refs then
-                      the packed rows -- to packed behind
-                      the replacement, in order.  Cold
-                      path, same trade as the packed
-                      rebuild above. *)
-                   let tail_refs =
-                     List.init
-                       (ov.ov_ref_count - !found - 1)
-                       (fun k ->
-                         ov_fetch_fd t fd (!found + 1 + k))
-                   in
-                   let packed_rows =
-                     List.init ov.ov_packed_count (fun j ->
-                         ov_packed_row ov t.n_columns j)
-                   in
-                   ov.ov_ref_count <- !found;
-                   ov.ov_arena <- [||];
-                   ov.ov_arena_used <- 0;
-                   ov.ov_offsets <- [||];
-                   ov.ov_packed_count <- 0;
-                   ignore (ov_push_cells ov new_row);
-                   List.iter
-                     (fun row -> ignore (ov_push_cells ov row))
-                     tail_refs;
-                   List.iter
-                     (fun row -> ignore (ov_push_cells ov row))
-                     packed_rows);
+              ov_apply_ref_at t fd !found replacement;
               true
             end)
       end
+
+(* Phase 249: apply a keyed update/delete to the overlay row
+   carrying stable id [(is_ref, id)] -- journal offset for
+   refs (binary search, refs are journal-ordered), arena
+   offset for packed rows (int scan).  Returns [false] when
+   the id is unknown/stale or the row there no longer equals
+   [old]; the caller then falls back to the newest-first
+   scan.  This is what makes overlay churn and its journal
+   replay linear instead of quadratic. *)
+let ov_update_by_stable_id t (is_ref, id) old replacement =
+  let ov = t.ov_inserted in
+  if id < 0 then false
+  else if not is_ref then begin
+    let found = ref (-1) in
+    for i = 0 to ov.ov_packed_count - 1 do
+      if ov.ov_offsets.(i) = id then found := i
+    done;
+    if !found < 0 then false
+    else if ov_packed_row ov t.n_columns !found <> old then false
+    else begin
+      ov_apply_packed_at t !found replacement;
+      true
+    end
+  end
+  else if ov.ov_ref_count = 0 then false
+  else begin
+    let lo = ref 0 and hi = ref (ov.ov_ref_count - 1) in
+    let found = ref (-1) in
+    while !found < 0 && !lo <= !hi do
+      let mid = (!lo + !hi) / 2 in
+      let offset, _, _ = ov_ref_at ov mid in
+      if offset = id then found := mid
+      else if offset < id then lo := mid + 1
+      else hi := mid - 1
+    done;
+    if !found < 0 then false
+    else begin
+      let fd = ov_open t in
+      Fun.protect
+        ~finally:(fun () -> Unix.close fd)
+        (fun () ->
+          if ov_fetch_fd t fd !found <> old then false
+          else begin
+            ov_apply_ref_at t fd !found replacement;
+            true
+          end)
+    end
+  end
 
 let open_db () =
   { tables = []; schema_version = current_schema_version;
@@ -3295,6 +3433,7 @@ let invalidate_indexes db table =
       if ki.ki_table = table then begin
         ki.ki_snap <- None;
         ki.ki_cache <- None;
+        ki.ki_overlay <- None;
         ki.ki_sorted <- None
       end)
     db.indexes
@@ -3307,10 +3446,39 @@ let invalidate_indexes db table =
    index-build time, and journal replay rebuilds the same
    overlay.  On a live table with no cache to maintain, the
    persisted segment no longer describes the table. *)
-let index_note_insert db t cells =
+let ov_stamp t =
+  (ov_count t.ov_inserted, Hashtbl.length t.ov_replaced)
+
+let index_note_insert ?stable_id db t cells =
   List.iter
     (fun ki ->
-      if ki.ki_table = t.name then
+      if ki.ki_table = t.name then begin
+        (* phase 249: maintain the grouped overlay cache;
+           the row is already in the overlay, so the stamp
+           must name the pre-insert counts *)
+        (match
+           (ki.ki_overlay, column_index t.columns ki.ki_column)
+         with
+         | Some ((total, replaced), changed, inserted), Some i
+           when t.snap <> None
+                && (total, replaced)
+                   = (ov_count t.ov_inserted - 1,
+                      Hashtbl.length t.ov_replaced) -> (
+             match List.nth_opt cells i with
+             | Some key ->
+                 let prev =
+                   Option.value ~default:[]
+                     (Hashtbl.find_opt inserted key)
+                 in
+                 Hashtbl.replace inserted key
+                   ((Option.value ~default:(false, -1) stable_id,
+                     cells)
+                    :: prev);
+                 ki.ki_overlay <-
+                   Some (ov_stamp t, changed, inserted)
+             | None -> ki.ki_overlay <- None)
+         | Some _, _ -> ki.ki_overlay <- None
+         | None, _ -> ());
         match (ki.ki_cache, column_index t.columns ki.ki_column) with
         | Some cache, Some i -> (
             match List.nth_opt cells i with
@@ -3320,7 +3488,8 @@ let index_note_insert db t cells =
             if t.snap = None then begin
               ki.ki_snap <- None;
               ki.ki_sorted <- None
-            end)
+            end
+      end)
     db.indexes
 
 (* ---- foreign keys at the raw row layer (phase 24) ----
@@ -3798,7 +3967,16 @@ let insert_classified db name cells =
                     describes the table *)
             in
             t.row_count <- t.row_count + 1;
-            index_note_insert db t cells;
+            index_note_insert
+              ?stable_id:
+                (match packed_slice with
+                 | Some _ ->
+                     Some
+                       ( false,
+                         t.ov_inserted.ov_offsets.(
+                           t.ov_inserted.ov_packed_count - 1) )
+                 | None -> None)
+              db t cells;
             (* phase 47: keep a built session_message index
                current on insert (upsert-added rows arrive
                here); before, a pure-added batch left it
@@ -3883,7 +4061,8 @@ let insert_packed_classified db name ~n_cells ~cell_len
                  fk_registry)
         || List.exists
              (fun ki ->
-               ki.ki_table = name && ki.ki_cache <> None
+               ki.ki_table = name
+               && (ki.ki_cache <> None || ki.ki_overlay <> None)
                && column_index t.columns ki.ki_column <> None)
              db.indexes
       then Ok Packed_fallback
@@ -7758,7 +7937,7 @@ and apply_single_op_at db ~ref_offset payload =
          db.indexes <-
            db.indexes
            @ [ { ki_table = name; ki_column = column;
-                 ki_snap = None; ki_cache = None; ki_sorted = None;
+                 ki_snap = None; ki_cache = None; ki_sorted = None; ki_overlay = None;
                  ki_cache_streamed_bytes = 0 } ]
    | 'I' ->
        let t = table (get_str cur) in
@@ -7780,7 +7959,17 @@ and apply_single_op_at db ~ref_offset payload =
                layout as a prefix, as live insert does *)
             t.rows <- row :: t.rows);
        t.row_count <- t.row_count + 1;
-       index_note_insert db t row
+       index_note_insert
+         ?stable_id:
+           (match (t.snap, ref_offset) with
+            | Some _, Some offset -> Some (true, offset)
+            | Some _, None ->
+                Some
+                  ( false,
+                    t.ov_inserted.ov_offsets.(
+                      t.ov_inserted.ov_packed_count - 1) )
+            | None, _ -> None)
+         db t row
    | 'D' ->
        let t = table (get_str cur) in
        (* Phase 85: pass the materialize classification
@@ -8852,7 +9041,7 @@ let replay_single_frame_streamed db fd offset payload_len
          db.indexes <-
            db.indexes
            @ [ { ki_table = name; ki_column = column;
-                 ki_snap = None; ki_cache = None; ki_sorted = None;
+                 ki_snap = None; ki_cache = None; ki_sorted = None; ki_overlay = None;
                  ki_cache_streamed_bytes = 0 } ]
    | 'I' ->
        let t = table (str ()) in
@@ -8870,7 +9059,12 @@ let replay_single_frame_streamed db fd offset payload_len
             t.snap_stale <- true;
             t.rows <- row :: t.rows);
        t.row_count <- t.row_count + 1;
-       index_note_insert db t row
+       index_note_insert
+         ?stable_id:
+           (match t.snap with
+            | Some _ -> Some (true, offset + 4)
+            | None -> None)
+         db t row
    | 'D' ->
        let t = table (str ()) in
        (match materialize_classified t with
@@ -9046,7 +9240,7 @@ let parse_directory_whole ?(tolerate_truncation = false) db
          | Some t when column_index t.columns ki_column <> None -> ()
          | _ -> raise (Corrupt "index on unknown table/column"));
         { ki_table; ki_column; ki_snap = Some (offset, len);
-          ki_cache = None; ki_sorted = None;
+          ki_cache = None; ki_sorted = None; ki_overlay = None;
           ki_cache_streamed_bytes = 0 });
   if cur.pos <> String.length directory then
     raise (Corrupt "trailing bytes in directory");
@@ -9248,7 +9442,7 @@ let parse_directory_streamed ?(tolerate_truncation = false)
          | Some t when column_index t.columns ki_column <> None -> ()
          | _ -> raise (Corrupt "index on unknown table/column"));
         { ki_table; ki_column; ki_snap = Some (offset, len);
-          ki_cache = None; ki_sorted = None;
+          ki_cache = None; ki_sorted = None; ki_overlay = None;
           ki_cache_streamed_bytes = 0 });
   if !cur <> payload_len then
     raise (Corrupt "trailing bytes in directory");
@@ -9399,7 +9593,7 @@ let create_index db table column =
         db.indexes <-
           db.indexes
           @ [ { ki_table = table; ki_column = column;
-                ki_snap = None; ki_cache = None; ki_sorted = None;
+                ki_snap = None; ki_cache = None; ki_sorted = None; ki_overlay = None;
                  ki_cache_streamed_bytes = 0 } ];
         journal db (JCreateIndex (table, column)) 64;
         Ok ()
@@ -11734,32 +11928,6 @@ let overlay_merge_with t col key changed_in inserted snap_entries =
     @ List.map (fun row -> (Live_row row, None)) inserted
   end
 
-(* Overlay rows matching [key] by scanning the overlay
-   (single-key path; the batch path groups once, below). *)
-let overlay_matches_scan t col key =
-  let changed_in = ref [] in
-  Hashtbl.iter
-    (fun offset replacement ->
-      match replacement with
-      | Some row ->
-          if List.length row <> List.length t.columns then
-            raise (Corrupt "overlay row width mismatch")
-          else if List.nth_opt row col = Some key then
-            changed_in := (offset, row) :: !changed_in
-      | None -> ())
-    t.ov_replaced;
-  let inserted =
-    let acc = ref [] in
-    ov_iter t (fun row ->
-        if List.length row <> List.length t.columns then
-          raise (Corrupt "overlay row width mismatch")
-        else if List.nth_opt row col = Some key then
-          acc := row :: !acc);
-    List.rev !acc
-  in
-  ( List.sort (fun (a, _) (b, _) -> compare a b) !changed_in,
-    inserted )
-
 (* Overlay rows grouped by key cell, built once per batch
    lookup so a large batch over a non-empty overlay scans
    the overlay once, not once per key. *)
@@ -11800,6 +11968,54 @@ let overlay_grouped t col =
     (fun key rows -> Hashtbl.replace inserted key (List.rev rows))
     inserted;
   (changed, inserted)
+
+(* Overlay rows matching [key] (single-key path; the batch
+   path groups once, above).  Phase 249: the grouped overlay
+   is cached on the index and maintained by insert/keyed
+   paths, so repeated probes over a large overlay are O(1)
+   instead of decoding every overlay row per probe.  The
+   cached inserted lists are newest-first. *)
+let overlay_matches_scan ki t col key =
+  let changed, inserted =
+    match ki.ki_overlay with
+    | Some (stamp, changed, inserted) when stamp = ov_stamp t ->
+        (changed, inserted)
+    | _ ->
+        let changed, _grouped = overlay_grouped t col in
+        let inserted = Hashtbl.create 64 in
+        let add id row =
+          if List.length row <> List.length t.columns then
+            raise (Corrupt "overlay row width mismatch");
+          match List.nth_opt row col with
+          | Some k ->
+              let prev =
+                Option.value ~default:[]
+                  (Hashtbl.find_opt inserted k)
+              in
+              Hashtbl.replace inserted k ((id, row) :: prev)
+          | None -> raise (Corrupt "overlay row width mismatch")
+        in
+        let ov = t.ov_inserted in
+        if ov.ov_ref_count > 0 then begin
+          let fd = ov_open t in
+          Fun.protect
+            ~finally:(fun () -> Unix.close fd)
+            (fun () ->
+              for i = 0 to ov.ov_ref_count - 1 do
+                let offset, _, _ = ov_ref_at ov i in
+                add (true, offset) (ov_fetch_fd t fd i)
+              done)
+        end;
+        for i = 0 to ov.ov_packed_count - 1 do
+          add (false, ov.ov_offsets.(i))
+            (ov_packed_row ov t.n_columns i)
+        done;
+        ki.ki_overlay <- Some (ov_stamp t, changed, inserted);
+        (changed, inserted)
+  in
+  ( Option.value ~default:[] (Hashtbl.find_opt changed key),
+    List.rev_map snd
+      (Option.value ~default:[] (Hashtbl.find_opt inserted key)) )
 
 (* Phase 35 introspection: is the full in-memory hash
    cache built for this declared index?  Cold probe and
@@ -11926,7 +12142,7 @@ let index_entries_meta_for_key_classified ~want_meta db ki t col key =
                 in
                 let changed_in, inserted =
                   if overlay_nonempty t then
-                    overlay_matches_scan t col key
+                    overlay_matches_scan ki t col key
                   else ([], [])
                 in
                 Ok
@@ -14381,7 +14597,13 @@ let lookup_many_by db table column keys =
    tombstone twin ('E' frame, FK cascade as in
    [delete_where]). *)
 
-type keyed_identity = Keyed_offset of int | Keyed_live of cell list
+type keyed_identity =
+  | Keyed_offset of int
+  | Keyed_live of cell list
+  (* phase 249: overlay-inserted row with its stable id
+     (is_ref, journal/arena offset) from the grouped
+     overlay cache, plus the old row for verification *)
+  | Keyed_overlay of (bool * int) * cell list
 
 type keyed_prepared = {
   kp_key : cell;
@@ -14467,7 +14689,20 @@ let keyed_prepare_classified db table key_column ~validate_fk entries =
                                   Keyed_offset offset
                               | Overlay_row (offset, _) ->
                                   Keyed_offset offset
-                              | Live_row row -> Keyed_live row
+                              | Live_row row -> (
+                                  match ki.ki_overlay with
+                                  | Some (_, _, inserted) -> (
+                                      match
+                                        List.find_opt
+                                          (fun (_, r) -> r = row)
+                                          (Option.value ~default:[]
+                                             (Hashtbl.find_opt
+                                                inserted key))
+                                      with
+                                      | Some (id, _) when snd id >= 0 ->
+                                          Keyed_overlay (id, row)
+                                      | _ -> Keyed_live row)
+                                  | None -> Keyed_live row)
                             in
                             let new_row =
                               match f with
@@ -14533,10 +14768,92 @@ let keyed_prepare db table key_column ~validate_fk entries =
 (* Maintain every present index cache of [t] for prepared
    changes: drop the entry carrying each identity under its
    old key, re-add under the new key (updates only). *)
-let keyed_maintain_caches db t prepared =
+let keyed_maintain_caches db t pre_stamp prepared =
   List.iter
     (fun ki ->
-      if ki.ki_table = t.name then
+      if ki.ki_table = t.name then begin
+        (* phase 249: maintain the grouped overlay cache *)
+        (match
+           (ki.ki_overlay, column_index t.columns ki.ki_column)
+         with
+         | Some (stamp, changed, inserted), Some icol
+           when stamp = pre_stamp && t.snap <> None ->
+             let remove_first pred rows =
+               let rec go acc = function
+                 | [] -> List.rev acc
+                 | r :: rest ->
+                     if pred r then List.rev_append acc rest
+                     else go (r :: acc) rest
+               in
+               go [] rows
+             in
+             List.iter
+               (fun kp ->
+                 match List.nth_opt kp.kp_old icol with
+                 | None -> ki.ki_overlay <- None
+                 | Some old_key -> (
+                     (match kp.kp_identity with
+                      | Keyed_live old ->
+                          let prev =
+                            Option.value ~default:[]
+                              (Hashtbl.find_opt inserted old_key)
+                          in
+                          Hashtbl.replace inserted old_key
+                            (remove_first
+                               (fun (_, r) -> r = old)
+                               prev)
+                      | Keyed_overlay (id, old) ->
+                          let prev =
+                            Option.value ~default:[]
+                              (Hashtbl.find_opt inserted old_key)
+                          in
+                          Hashtbl.replace inserted old_key
+                            (remove_first
+                               (fun (i, r) -> i = id && r = old)
+                               prev)
+                      | Keyed_offset offset ->
+                          let prev =
+                            Option.value ~default:[]
+                              (Hashtbl.find_opt changed old_key)
+                          in
+                          Hashtbl.replace changed old_key
+                            (List.filter
+                               (fun (o, _) -> o <> offset)
+                               prev));
+                     match kp.kp_new with
+                     | None -> ()
+                     | Some row -> (
+                         match List.nth_opt row icol with
+                         | None -> ki.ki_overlay <- None
+                         | Some new_key -> (
+                             match kp.kp_identity with
+                             | Keyed_live _ | Keyed_overlay _ ->
+                                 let prev =
+                                   Option.value ~default:[]
+                                     (Hashtbl.find_opt inserted
+                                        new_key)
+                                 in
+                                 Hashtbl.replace inserted new_key
+                                   (((false, -1), row) :: prev)
+                             | Keyed_offset offset ->
+                                 let prev =
+                                   Option.value ~default:[]
+                                     (Hashtbl.find_opt changed
+                                        new_key)
+                                 in
+                                 Hashtbl.replace changed new_key
+                                   (List.sort
+                                      (fun (a, _) (b, _) ->
+                                        compare a b)
+                                      ((offset, row) :: prev))))))
+               prepared;
+             (match ki.ki_overlay with
+              | Some _ ->
+                  ki.ki_overlay <-
+                    Some (ov_stamp t, changed, inserted)
+              | None -> ())
+         | Some _, _ -> ki.ki_overlay <- None
+         | None, _ -> ());
         match
           (ki.ki_cache, column_index t.columns ki.ki_column)
         with
@@ -14553,6 +14870,8 @@ let keyed_maintain_caches db t prepared =
                       | Keyed_offset offset, Overlay_row (o, _) ->
                           o = offset
                       | Keyed_live row, Live_row r -> r = row
+                      | Keyed_overlay (_, row), Live_row r ->
+                          r = row
                       | _ -> false
                     in
                     let existing = Hashtbl.find_all cache old_key in
@@ -14575,15 +14894,18 @@ let keyed_maintain_caches db t prepared =
                                match kp.kp_identity with
                                | Keyed_offset offset ->
                                    Overlay_row (offset, row)
-                               | Keyed_live _ -> Live_row row
+                               | Keyed_live _ | Keyed_overlay _ ->
+                                   Live_row row
                              in
                              Hashtbl.add cache new_key entry
                          | None -> ())))
               prepared
-        | _ -> ())
+        | _ -> ()
+      end)
     db.indexes
 
 let keyed_apply db t col prepared =
+  let pre_stamp = ov_stamp t in
   (match t.snap with
    | Some _ ->
        List.iter
@@ -14593,7 +14915,14 @@ let keyed_apply db t col prepared =
                Hashtbl.replace t.ov_replaced offset kp.kp_new
            | Keyed_live old ->
                ignore
-                 (ov_update_first_newest t old kp.kp_new))
+                 (ov_update_first_newest t old kp.kp_new)
+           | Keyed_overlay (id, old) ->
+               if
+                 not
+                   (ov_update_by_stable_id t id old kp.kp_new)
+               then
+                 ignore
+                   (ov_update_first_newest t old kp.kp_new))
          prepared
    | None ->
        t.snap_stale <- true;
@@ -14678,7 +15007,7 @@ let keyed_apply db t col prepared =
                          end)))
            prepared;
          if !stale then db.sm_index <- None);
-  keyed_maintain_caches db t prepared
+  keyed_maintain_caches db t pre_stamp prepared
 
 (* Shared core: [entries] is (key, Some f) for updates,
    (key, None) for deletes.  [journal_it] is false on
@@ -19192,6 +19521,7 @@ let save_snapshot db path =
     List.iter
       (fun ki ->
         ki.ki_cache <- None;
+        ki.ki_overlay <- None;
         ki.ki_sorted <- None;
         ki.ki_snap <-
           (match
@@ -19360,6 +19690,9 @@ let flush_packed_to_refs db path placed =
           done;
           let n_converted = !n_converted in
           if n_converted > 0 then begin
+            let old_offsets =
+              Array.sub ov.ov_offsets 0 ov.ov_packed_count
+            in
             for i = 0 to n_converted - 1 do
               ov_push_ref ov ~offset:offs.(i) ~len:lens.(i)
                 ~checksum:sums.(i)
@@ -19395,6 +19728,43 @@ let flush_packed_to_refs db path placed =
                          Bytes.blit chunk pos dst dst_pos len)))
                 tail
             end;
+            (* phase 249: remap grouped-overlay stable ids
+               for converted/tail rows *)
+            List.iter
+              (fun ki ->
+                if ki.ki_table = t.name then
+                  match ki.ki_overlay with
+                  | Some (stamp, _, _) when stamp <> ov_stamp t ->
+                      (* stale grouped cache (a bypassing
+                         insert): never restamp it current *)
+                      ki.ki_overlay <- None
+                  | Some (stamp, changed, inserted) ->
+                      let remap = Hashtbl.create 64 in
+                      for i = 0 to n_converted - 1 do
+                        Hashtbl.replace remap
+                          (false, old_offsets.(i))
+                          (true, offs.(i))
+                      done;
+                      for k = 0 to ov.ov_packed_count - 1 do
+                        Hashtbl.replace remap
+                          (false, old_offsets.(n_converted + k))
+                          (false, ov.ov_offsets.(k))
+                      done;
+                      Hashtbl.iter
+                        (fun key rows ->
+                          Hashtbl.replace inserted key
+                            (List.map
+                               (fun (id, row) ->
+                                 ( Option.value ~default:id
+                                     (Hashtbl.find_opt remap id),
+                                   row ))
+                               rows))
+                        inserted;
+                      ki.ki_overlay <-
+                        Some (ov_stamp t, changed, inserted);
+                      ignore stamp
+                  | None -> ())
+              db.indexes;
             (* keep one standard chunk as the ring spare
                (after any tail rebuild, whose slices point
                into the old chunks) *)
@@ -21227,6 +21597,7 @@ let recover_file src dst =
                             | _ -> ());
                            ki.ki_snap <- None;
                            ki.ki_cache <- None;
+                           ki.ki_overlay <- None;
                            ki.ki_sorted <- None)
                          db.indexes;
                        (* journal: frame by frame, each frame
@@ -21281,6 +21652,7 @@ let recover_file src dst =
                            (fun ki ->
                              ki.ki_snap <- None;
                              ki.ki_cache <- None;
+                             ki.ki_overlay <- None;
                              ki.ki_sorted <- None)
                            db.indexes
                        in
@@ -21439,6 +21811,7 @@ let recover_file src dst =
                        (fun ki ->
                          ki.ki_snap <- None;
                          ki.ki_cache <- None;
+                         ki.ki_overlay <- None;
                          ki.ki_sorted <- None)
                        db.indexes;
                      let rows_recovered =
@@ -22503,7 +22876,7 @@ let backup_db db dst =
                       ki_column = ki.ki_column;
                       ki_snap = None; ki_cache = None;
                       ki_sorted = None;
-                      ki_cache_streamed_bytes = 0 })
+                      ki_cache_streamed_bytes = 0; ki_overlay = None })
                   db.indexes;
               match save_snapshot fresh dst with
               | Error e ->
@@ -24789,6 +25162,7 @@ let reindex_classified db ?name () =
             | (ki, t, col) :: rest -> (
                 ki.ki_snap <- None;
                 ki.ki_cache <- None;
+                ki.ki_overlay <- None;
                 ki.ki_sorted <- None;
                 match index_cache_classified db ki t col with
                 | Error e ->
@@ -24801,6 +25175,7 @@ let reindex_classified db ?name () =
                         cache 0
                     in
                     ki.ki_cache <- None;
+                    ki.ki_overlay <- None;
                     ki.ki_sorted <- None;
                     rebuild (rows + entries) rest)
           in
@@ -24908,8 +25283,8 @@ let invalidate_indexes db a1 =
   with_db_lock db (fun () -> invalidate_indexes db a1)
 
 
-let index_note_insert db a1 a2 =
-  with_db_lock db (fun () -> index_note_insert db a1 a2)
+let index_note_insert ?stable_id db a1 a2 =
+  with_db_lock db (fun () -> index_note_insert ?stable_id db a1 a2)
 
 
 let fk_suspended db =
@@ -25821,8 +26196,8 @@ let keyed_prepare_classified db a1 a2 ~validate_fk a4 =
   with_db_lock db (fun () -> keyed_prepare_classified db a1 a2 ~validate_fk a4)
 
 
-let keyed_maintain_caches db a1 a2 =
-  with_db_lock db (fun () -> keyed_maintain_caches db a1 a2)
+let keyed_maintain_caches db a1 a2 a3 =
+  with_db_lock db (fun () -> keyed_maintain_caches db a1 a2 a3)
 
 
 let keyed_apply db a1 a2 a3 =
