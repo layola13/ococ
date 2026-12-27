@@ -194087,5 +194087,836 @@ None, None ));
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r550 native=google={\"thoughtSignature\":\"rs550\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs550\"} | Tool_call c550 f {} native=google={\"thoughtSignature\":\"cs550\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D551 Ai_core fourteenth deep boundary remainder
+     (self-select): D550 suggested Ai_core fourteenth or
+     Provider_openai thirteenth; explore measured Ai_core
+     3060 lines with D484+D519+D520+D522+D525+D528+D531+
+     D534+D537+D540+D543+D545+D548 thirteen faces and 367
+     checks still has a full remainder, so Ai_core
+     fourteenth is taken. Pins new spellings/shapes none
+     asserted: token inf-inf/nan-total/none-zero-sum,
+     visible r-over/zero-neg-r/none-none, tool-result
+     error-string/default-null/content-empty/caps-JSON
+     and is-value error-number/json-extra/content-obj/
+     file-mime/text-no-text/type-number/empty-arr/null/
+     json-string, sanitize f5/ed-bf/c0-80/e0-80/f4-90-
+     over/low-first/high-alone/del/cr-tab/music and
+     json high/key-low/nested-high, Allow num/collection/
+     special/inf/nan-bool/str-arr/all-minus-num/zero,
+     repair trailing/single-quote/high-surrogate/short-
+     unicode/tab, parse-partial hex/mismatched-brackets/
+     unterminated/double-comma-three/nul-tru-fals/dot-
+     trail/neg-dot25/2e-minus/leading-zero/semicolon/
+     equals-colon/tiny-exp/crlf-pad and allow cross
+     gates, merge arr-over-obj/obj-over-string/null-
+     delete-add/number-base/deep-null/when-patch/arr-
+     base, cost-matches all-any-empty/gt-lt/any-first/
+     not-false/not-arr/gt-neg-inf/equals-string/in-
+     numbers/lt-string-fact/gte-eq55/lte-over55/between,
+     override null-overrides/string-item/second-when/
+     price-first, factor false-leaf/deep-missing/arr-
+     mid/string-suffix/empty-path/arr-leaf, estimate
+     cache-half/neg-output/reasoning-under/websearch-
+     zero/multiplier-miss/audio-half-minute/characters/
+     neg-inf-usage, facts batch-fast/ttl-24h/cache-
+     under-ctx, trim inner-slashes/root, encode hash-
+     question-slash/brackets/plus-space, valid-url
+     port443/port65536/bad-percent/leading-dash/query/
+     ipv6-noport/port-alpha/underscore-host, query frag-
+     append/empty-vals/dup-keys/bare-question, endpoint
+     no-slash-base/query-multi/no-base-slash, normalize
+     result-before-call/pe-result/dup-call-orphan/user-
+     empty/file-no-mime/ns-diff/tool-mid, fold text-
+     reasoning-interleave/complete-length/partial-text-
+     reasoning/dup-tool-id/ghost-end/end-none-delta/
+     reasoning-end-none, secret placeholder-space/exact,
+     auth dup-get/set-new/remove-caps/bearer-replace/
+     empty-name/env-empty-first/empty-names/explicit-
+     empty/custom-ok/and-then-remove/or-else-first/
+     empty-source/config-missing, media kind png-plain-
+     pdf-mpeg-mp4-font, detect gif89/webp/pdf17/png/mp3,
+     extension png-jpg-mp3-mp4-pdf, filetype jpg-caps/
+     gif-bytes, data-url png-mpeg-unpadded/plain-text,
+     parse-data-url https, is-base64 padded/quad/
+     newline/plus-slash, decode-head quad/padded/empty,
+     base64 encode long/bytes, make https-url/junk-bytes,
+     image png-url, inline text-bytes/https-url, is-image
+     gif-tiff-mp4-html, source base64/url-noexpiry/ref,
+     asset url, local https, expires none, tool-file
+     https-mime, gateway anthropic-google-openai-qwen2-
+     caps-qwen, resolve latest-user/defaults/auto,
+     select all-none/targets-none, cache compaction-sys/
+     manual-message/oob-neg/cap-neg/control-nohint/
+     drain-nohint/places-noexplicit/openai-ttl-5m/
+     manual-user, partial text/empty-text/no-text/set/
+     keep, extraction lead-slash/empty-body/validate-ok/
+     answer-list-estimate-bool-caps/decode-ok-shapes/
+     estimate-scalar/bool-scalar/response-extra/no-
+     result/empty-env, compaction id-encrypted/text-
+     type/bool/replacement-no-usage/usage-only/can-
+     trigger-caps-empty/unsupported-endpoint-trigger,
+     encoding zstd-gzip-deflate-none/threshold-kib/gzip-
+     headers/small-gzip/zstd-compress/bad-zstd, route
+     slash-path/no-slash-base/terminal/no-finish/stream-
+     no-finish/generate-finish-only. *)
+  (let module A551 = Ai_core in
+   let module M551 = Ai_core.Media in
+   let module C551 = Ai_core.Cache_policy in
+   let js551 = Json.to_string in
+   let parse551 s551 =
+     match Json.parse s551 with Ok j551 -> j551 | Error _ -> failwith s551
+   in
+   let b551 = string_of_bool in
+   let mjs551 =
+     let rec go551 = function
+       | Message.Null -> "null"
+       | Message.Bool x551 -> string_of_bool x551
+       | Message.Int i551 -> string_of_int i551
+       | Message.Float f551 -> string_of_float f551
+       | Message.String s551 -> "\"" ^ s551 ^ "\""
+       | Message.Array xs551 ->
+           "[" ^ String.concat "," (List.map go551 xs551) ^ "]"
+       | Message.Object fs551 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k551, v551) -> "\"" ^ k551 ^ "\":" ^ go551 v551) fs551)
+           ^ "}"
+     in
+     go551
+   in
+   let fo551 = function None -> "None" | Some f551 -> string_of_float f551 in
+   let hex551 s551 =
+     String.concat ""
+       (List.init (String.length s551)
+          (fun i551 -> Printf.sprintf "%02x" (Char.code s551.[i551])))
+   in
+   let collected551 = ref [] in
+   let p551 _label551 v551 = collected551 := v551 :: !collected551 in
+  (
+  (* token *)
+  p551 "sub neg part" (fo551 (A551.subtract_tokens (Some 5.5) (Some (-2.25))));
+  p551 "sub inf inf" (fo551 (A551.subtract_tokens (Some infinity) (Some infinity)));
+  p551 "sub nan" (fo551 (A551.subtract_tokens (Some nan) (Some 2.)));
+  p551 "sub tiny" (fo551 (A551.subtract_tokens (Some 1.1) (Some 0.3)));
+  p551 "sum frac pair" (fo551 (A551.sum_tokens [Some 0.1; None; Some 0.2]));
+  p551 "sum big" (fo551 (A551.sum_tokens [Some (-1e16); Some 1.]));
+  p551 "sum none zero none" (fo551 (A551.sum_tokens [None; Some 0.; None]));
+  p551 "sum cancel" (fo551 (A551.sum_tokens [Some 2.5; Some (-2.5); Some 0.25]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p551 "visible neg o" (string_of_float (A551.visible_output_tokens (usage (Some (-3.)) (Some (-1.5)))));
+  p551 "visible r over" (string_of_float (A551.visible_output_tokens (usage (Some 7.5) (Some 7.75))));
+  p551 "visible zero neg r" (string_of_float (A551.visible_output_tokens (usage (Some 0.) (Some (-2.)))));
+  p551 "visible none none2" (string_of_float (A551.visible_output_tokens (usage None None)));
+  (* tool result *)
+  p551 "trv text type" (js551 (A551.tool_result_value ~result_type:"error" (Json.String "bang551")));
+  p551 "trv default type" (js551 (A551.tool_result_value Json.Null));
+  p551 "trv empty type" (js551 (A551.tool_result_value ~result_type:"content" (Json.Array [])));
+  p551 "trv caps error" (js551 (A551.tool_result_value ~result_type:"JSON" (Json.Bool true)));
+  List.iter (fun s -> p551 ("is_trv2 "^s) (b551 (A551.is_tool_result_value (parse551 s))))
+    [{|{"type":"error","value":551}|}; {|{"type":"json","value":"s551","extra":3}|};
+     {|{"type":"content","value":{"a":1}}|}; {|{"type":"content","value":[{"type":"file","uri":"u551","mime":"image/png"}]}|};
+     {|{"type":"content","value":[{"type":"text"}]}|};
+     {|{"type":551,"value":"x"}|};
+     {|[]|}; {|null|}; {|"json"|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p551 ("san2 "^l) (hex551 (A551.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed bf trunc","\xed\xbf");("c0 80","\xc0\x80");
+     ("e0 80","\xe0\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("low first","\xed\xb0\x80\xed\xa0\xbd");("high alone","a\xed\xa0\x80b");
+     ("del","x\x7fy");("cr tab","\r\t");("music","\xf0\x9f\x8e\xb5")];
+  p551 "sanjson str top" (js551 (A551.sanitize_json (Json.String "a\xed\xa0\x80b")));
+  p551 "sanjson key surrogate" (js551 (A551.sanitize_json (Json.Object [("\xed\xb0\x80",Json.Bool false)])));
+  p551 "sanjson nested arr" (js551 (A551.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b551",Json.String "\xed\xa0\xbd")]])])));
+  (* allow *)
+  p551 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" A551.Allow.num A551.Allow.collection A551.Allow.special A551.Allow.inf (A551.Allow.nan lor A551.Allow.bool) (A551.Allow.str lor A551.Allow.arr) (A551.Allow.all land lnot A551.Allow.num) (A551.Allow.all land lnot A551.Allow.all));
+  (* repair *)
+  List.iter (fun s -> p551 ("repair2 "^String.escaped s) (String.escaped (A551.repair_json s)))
+    [{|{"c":[1,2,],}|}; "{'d':'e'}"; {|"\ud83d"|}; {|"\u12"|}; "\"a\tb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js551 (match allow with None -> A551.parse_partial s | Some a -> A551.parse_partial ~allow:a s)
+    with A551.Partial_json m -> "Partial:"^m | A551.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p551 ("pp2 "^String.escaped s) (pp s))
+    ["0x1F"; "[1,2}"; {|{"a":1]|}; "\"abc"; "[1,,2,3]"; "nul"; "tru"; "fals";
+     "[1.]"; "-.5"; "2e-"; "01"; "\"single\""; "[1;2]"; {|{"a"=1}|};
+     "[1e-999]"; "\r\n [ true ] "];
+  p551 "pp allow num str2" (pp ~allow:A551.Allow.bool "551");
+  p551 "pp allow str num2" (pp ~allow:A551.Allow.null {|"s551"|});
+  p551 "pp allow arr obj2" (pp ~allow:A551.Allow.obj "[1]");
+  p551 "pp allow obj arr2" (pp ~allow:A551.Allow.arr "{\"a\":1}");
+  p551 "pp allow inf neg2" (pp ~allow:A551.Allow.neg_infinity "Infinity");
+  p551 "pp allow neginf pos2" (pp ~allow:A551.Allow.infinity "-Infinity");
+  p551 "pp allow zero arr2" (pp ~allow:0 "[1,2]");
+  p551 "pp allow atom arr2" (pp ~allow:A551.Allow.collection "true");
+  (* merge *)
+  p551 "merge patch scalar over obj" (js551 (A551.merge_json (parse551 {|{"a":{"b":1}}|}) (parse551 {|{"a":[9]}|})));
+  p551 "merge arr over arr" (js551 (A551.merge_json (parse551 {|{"a":"s551"}|}) (parse551 {|{"a":{"x":2}}|})));
+  p551 "merge empty obj patch" (js551 (A551.merge_json (parse551 {|{"a":1,"b":{"c":2}}|}) (parse551 {|{"b":null,"d":3}|})));
+  p551 "merge null base" (js551 (A551.merge_json (Json.Number "551") (parse551 {|{"a":2}|})));
+  p551 "merge deep keep sibling" (js551 (A551.merge_json (parse551 {|{"a":{"b":{"d":1,"f":4},"c":2}}|}) (parse551 {|{"a":{"b":null}}|})));
+  p551 "merge when in patch only" (js551 (A551.merge_json (parse551 {|{"a":1}|}) (parse551 {|{"when":{"x":2},"a":3}|})));
+  p551 "merge num base obj patch" (js551 (A551.merge_json (Json.Array [Json.Number "1"]) (parse551 {|{"a":2}|})));
+  (* cost_matches *)
+  let cm w facts = match A551.cost_matches (parse551 w) facts with None -> "None" | Some v -> b551 v in
+  p551 "cm any empty2" (cm {|{"all":[],"any":[]}|} []);
+  p551 "cm all both true" (cm {|{"all":[{"x":{"gt":1}},{"y":{"lt":5}}]}|} [("x",A551.Fact_number 2.);("y",A551.Fact_number 3.)]);
+  p551 "cm any missing fact" (cm {|{"any":[{"x":{"equals":9}},{"y":{"equals":2}}]}|} [("x",A551.Fact_number 9.);("y",A551.Fact_number 2.)]);
+  p551 "cm not missing" (cm {|{"not":{"x":{"equals":1}}}|} [("x",A551.Fact_number 2.)]);
+  p551 "cm not scalar" (cm {|{"not":[1]}|} []);
+  p551 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A551.Fact_number (-9.))]);
+  p551 "cm equals num vs str" (cm {|{"x":{"equals":"a551"}}|} [("x",A551.Fact_string "a551")]);
+  p551 "cm in nums" (cm {|{"x":{"in":[1,2,3]}}|} [("x",A551.Fact_number 2.)]);
+  p551 "cm lt str bound" (cm {|{"x":{"lt":"5"}}|} [("x",A551.Fact_string "3")]);
+  p551 "cm gte eq bound" (cm {|{"x":{"gte":5.5}}|} [("x",A551.Fact_number 5.5)]);
+  p551 "cm lte over" (cm {|{"x":{"lte":5.5}}|} [("x",A551.Fact_number 5.500001)]);
+  p551 "cm unknown key cond" (cm {|{"x":{"between":[1,3]}}|} [("x",A551.Fact_number 2.)]);
+  (* override/factor *)
+  p551 "override overrides null" (js551 (A551.cost_override (parse551 {|{"price":3,"overrides":null}|}) []));
+  p551 "override string item" (js551 (A551.cost_override (parse551 {|{"price":3,"overrides":["x551"]}|}) []));
+  p551 "override no when match" (js551 (A551.cost_override (parse551 {|{"price":3,"overrides":[{"when":{"x":{"equals":1}},"price":8},{"when":{},"price":7}]}|}) []));
+  p551 "override when missing fact" (js551 (A551.cost_override (parse551 {|{"price":3,"overrides":[{"price":9},{"when":{},"price":7}]}|}) []));
+  let cf f path = string_of_float (A551.cost_factor_at (parse551 f) path) in
+  p551 "cf bool leaf" (cf {|{"a":false}|} ["a"]);
+  p551 "cf deep num" (cf {|{"a":{"b":2.5}}|} ["a";"b";"c"]);
+  p551 "cf scalar mid path" (cf {|{"a":[1,2]}|} ["a";"b"]);
+  p551 "cf numeric string" (cf {|{"a":"3.5x"}|} ["a"]);
+  p551 "cf empty path obj" (cf {|{"a":2}|} ["a";"b";"c"]);
+  p551 "cf arr leaf" (cf {|{"a":[3]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A551.estimate_cost (parse551 cost) u facts) in
+  let u = A551.empty_cost_usage in
+  p551 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":500000}}}}|}
+    {u with input_tokens=Some 30.; cache_read_input_tokens=Some 10.} []);
+  p551 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-5.)} []);
+  p551 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 10.; reasoning_tokens=Some 3.} []);
+  p551 "est websearch zero" (est {|{"webSearch":{"price":2000}}|} {u with web_searches=Some 0.} []);
+  p551 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":3}]}|}
+    {u with input_tokens=Some 10.} [("x",A551.Fact_number 2.)]);
+  p551 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"minute","price":120}}}|} {u with media=[("audio","input",[("minutes",0.5)])]} []);
+  p551 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 250.; input_tokens=Some 7.} []);
+  p551 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some neg_infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A551.Fact_string s->s|A551.Fact_number n->string_of_float n|A551.Fact_bool x->b551 x))
+    (A551.cost_facts ~usage:usg ~body:(parse551 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p551 "facts tier string" (facts {|{"service_tier":"batch","speed":"fast"}|} Turn.empty_usage None);
+  p551 "facts ttl 1h val" (facts {|{}|} Turn.empty_usage (Some "24h"));
+  p551 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 10.; cacheReadInputTokens=Some 5.} None);
+  p551 "trim no slash" (String.escaped (A551.trim_base_url "http://h/api//x"));
+  p551 "trim empty" (String.escaped (A551.trim_base_url "/"));
+  p551 "encode reserved" (A551.encode_uri_component "a#b?c/d");
+  p551 "encode tilde bang" (A551.encode_uri_component "~!*()[]");
+  p551 "encode space pct" (A551.encode_uri_component "a+b c");
+  List.iter (fun s -> p551 ("valid2 "^s) (b551 (A551.valid_url s)))
+    ["https://h:443/x"; "http://h:65536"; "http://h/%zz"; "http://-h";
+     "https://h/p?q=1"; "http://[::1]"; "http://h:80a"; "http://h_x/"];
+  p551 "query append second" (A551.apply_query "http://h/p#frag" [("y",["a&b"])]);
+  p551 "query empty val" (A551.apply_query "http://h/p?x=" [("a",[""])]);
+  p551 "query dup keys list" (A551.apply_query "http://h/p" [("a",["1";"2"]);("a",["3"])]);
+  p551 "query multi vals2" (A551.apply_query "http://h/p?" [("a",[])]);
+  p551 "render slash path" (match A551.endpoint_render ~base_url:"http://h/api" ~path:"/v2" () with Ok s->s|Error e->e);
+  p551 "render query list" (match A551.endpoint_render ~base_url:"http://h/" ~path:"v2" ~query:[("a",["1";"2"])] () with Ok s->s|Error e->e);
+  p551 "render no base path" (match A551.endpoint_render ~path:"/v2" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A551.history_message = { role; content } in
+  let call id name ns pe = A551.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A551.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A551.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A551.History_text t -> "text:"^t | A551.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A551.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js551 r.result | A551.History_file j -> "file:"^js551 j) m.content)^"]") msgs) in
+  let txt v = parse551 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p551 "norm call result same msg" (show (A551.normalize_tool_history [msg "tool" [res "c551" "f551" None false (txt "early551")];
+    msg "assistant" [call "c551" "f551" None false]; msg "user" [A551.History_text "next551"]]));
+  p551 "norm pe call only" (show (A551.normalize_tool_history [msg "assistant" [res "9" "h" None true (txt "pe551")]]));
+  p551 "norm dup result" (show (A551.normalize_tool_history [msg "assistant" [call "1" "f" None false; call "1" "f" None false];
+    msg "tool" [res "2" "g" None false (txt "orphan551")]]));
+  p551 "norm system only" (show (A551.normalize_tool_history [msg "user" [A551.History_text "only551"]; msg "user" []]));
+  p551 "norm file part" (show (A551.normalize_tool_history [msg "user" [A551.History_file (parse551 {|{"uri":"u551"}|})]]));
+  p551 "norm ns mismatch" (show (A551.normalize_tool_history [msg "assistant" [call "1" "f" (Some "a") false];
+    msg "tool" [res "1" "f" (Some "b") false (txt "x")]]));
+  p551 "norm assistant mid" (show (A551.normalize_tool_history [msg "assistant" [call "1" "f" None false];
+    msg "tool" [A551.History_text "mid551"]; msg "tool" [res "1" "f" None false (txt "x")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A551.Fold_text t -> "T:"^t.text | A551.Fold_reasoning r -> "R:"^r.text
+    | A551.Fold_tool_call c -> "C:"^c.id^":"^c.name | A551.Fold_tool_result r -> "Res:"^r.id
+    | A551.Fold_compaction c -> "Comp:"^c.provider) (A551.fold_content st)) in
+  let fold evs = let st = A551.fold_empty () in List.iter (fun e -> ignore (A551.fold_reduce st e)) evs; st in
+  p551 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Reasoning_delta{id="2";text="r";native=None}; Turn.Text_delta{id="1";text="b";native=None}]));
+  p551 "fold complete stop" (match A551.fold_complete (fold [Turn.Text_delta{id="1";text="hi551";native=None};
+    Turn.Finish{finish={Turn.reason=Turn.Length;detail=None;raw=Some "max551"};usage=None;native=None}]) with Some r -> "some:"^r.text | None -> "none");
+  p551 "fold partial reasoning" (match A551.partial_of_fold (fold [Turn.Text_delta{id="1";text="part551";native=None}; Turn.Reasoning_delta{id="1";text="r551";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p551 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t551a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t551a";name="g";namespace=Some "ns551";input=Message.Object [];providerExecuted=Some true;native=None}] in
+    String.concat "," (List.map (fun (c:A551.fold_tool_call) -> c.id) (A551.fold_tool_calls st)));
+  p551 "fold end text replace" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="2";text=Some "ghost551";native=None}]));
+  p551 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b";native=None}]));
+  p551 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au551 = A551.Auth in
+  p551 "secret placeholder2" (b551 (A551.Secret.is_placeholder (A551.Secret.make "<redacted> ")) ^ b551 (A551.Secret.is_placeholder (A551.Secret.make "<redacted>"))
+    ^ A551.Secret.to_string (A551.Secret.make "sk-real") ^ js551 (A551.Secret.to_json (A551.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au551.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p551 "auth get header exact" (match Au551.get_header [("X-A","1");("X-A","2")] "X-A" with Some v -> v | None -> "none");
+  p551 "auth set replace dup" (hdrs (Au551.set_header [("X-A","1")] "X-B" "9"));
+  p551 "auth remove exact" (hdrs (Au551.remove_header [("X-A","1");("x-a","2")] "X-A"));
+  p551 "auth bearer value" (apply (Au551.bearer "tok551") [("Authorization","old551")]);
+  p551 "auth header empty name" (apply (Au551.header "" "v551") []);
+  p551 "auth api_key env first" (apply (Au551.from_authentication ~env:(fun n -> if n="K1" then Some "" else Some "v2") (Au551.api_key ["K1";"K2"]) None) []);
+  p551 "auth api_key env none" (apply (Au551.from_authentication ~env:(fun _ -> None) (Au551.api_key ["K551";"K552"]) None) []);
+  p551 "auth api_key explicit none" (apply (Au551.from_authentication ~env:(fun _ -> Some "env") (Au551.api_key ["K"]) (Some (Some ""))) []);
+  p551 "auth custom error" (apply (Au551.custom (fun hs -> Ok (("x-551","1")::hs))) [("a","b")]);
+  p551 "auth and_then both ok" (apply (Au551.and_then (Au551.header "a" "1") (Au551.remove "a")) []);
+  p551 "auth or_else second" (apply (Au551.or_else (Au551.header "b" "2") (Au551.header "c" "3")) []);
+  p551 "auth to_ai_error named" (let (t,m) = Au551.to_ai_error (Au551.missing "") in t^":"^m);
+  p551 "auth config env set" (apply (Au551.credential_bearer (Au551.config ~env:(fun _ -> None) "K551")) []);
+  (* media *)
+  p551 "kind forms4" (String.concat "," (List.map M551.kind_of ["image/png";"text/plain";"application/pdf";"audio/mpeg";"video/mp4";"font/woff2"]));
+  List.iter (fun (l,s) -> p551 ("detect2 "^l) (match M551.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf17","%PDF-1.7");
+     ("png sig","\x89PNG\r\n\x1a\n");("mp3 sig","ID3\x03")];
+  List.iter (fun s -> p551 ("ext2 "^s) (match M551.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"image/jpeg";"audio/mpeg";"video/mp4";"application/pdf"];
+  p551 "filetype upper ext" (match M551.file_media_type "junk" "photo.JPG" with Some t -> t | None -> "none");
+  p551 "filetype dotfile" (match M551.file_media_type "GIF89a" "noext551" with Some t -> t | None -> "none");
+  let asset a = a.M551.media_type ^ "|" ^ (match a.M551.source with M551.Bytes r -> "bytes:"^hex551 r.data | M551.Base64 r -> "b64:"^r.data | M551.Url r -> "url:"^r.url | M551.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M551.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p551 ("dataurl4 "^s) (tryasset (fun () -> M551.from_data_url s)))
+    ["data:image/png;base64,iVBORw=="; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hello551"];
+  p551 "parse data url b64" (match M551.parse_data_url "https://h/x551.png" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p551 ("isb64d "^String.escaped s) (b551 (M551.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QUJD\nRA=="; "+/8="];
+  List.iter (fun s -> p551 ("decodeheadd "^String.escaped s) (hex551 (M551.base64_decode_head s)))
+    ["QUJD"; "QQ=="; "QUE="; ""];
+  p551 "b64 encode3" (String.concat "," (List.map M551.base64_encode ["abcd"; "abcde"; "\xff\xfe"; "551"]));
+  p551 "make string url" (tryasset (fun () -> M551.make (M551.String_input "https://h/x551.png")));
+  p551 "make bytes png" (tryasset (fun () -> M551.make (M551.Bytes_input "junk551")));
+  p551 "image data url" (tryasset (fun () -> M551.image (M551.String_input "https://h/x.png")));
+  p551 "inline bytes2" (match M551.inline (M551.bytes ~media_type:"text/plain" "hi551") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p551 "inline url" (match M551.inline (M551.url ~media_type:"image/png" "https://h/x551.png") with Some _ -> "some" | None -> "none");
+  p551 "is_image forms2" (String.concat "," (List.map (fun mt -> b551 (M551.is_image_asset (M551.url ~media_type:mt "http://h")))
+    ["image/gif";"image/tiff";"video/mp4";"text/html"]));
+  p551 "source b64 json" (js551 (M551.source_to_json (M551.Base64 {data="aGk1NTE=";media_type="text/plain"})));
+  p551 "source ref json" (js551 (M551.source_to_json (M551.Url {url="https://h/y551.png";media_type=Some "image/png";expires_at=None})));
+  p551 "source of json ref" (match M551.source_of_json (parse551 {|{"type":"ref","provider":"p551","id":"i551"}|}) with Some s -> js551 (M551.source_to_json s) | None -> "none");
+  p551 "asset json plain" (js551 (M551.asset_to_json (M551.url ~media_type:"image/png" "https://h/a551.png")));
+  p551 "local https ok" (match M551.local_file_rejection (M551.url "https://h/x551.png") with Some m -> m | None -> "none");
+  p551 "expires set" (fo551 (M551.expires_at (M551.url "https://h/x551")));
+  p551 "from tool file https" (asset (M551.from_tool_file ~uri:"https://h/x551.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C551.No_explicit -> "none" | C551.Explicit_all -> "all" | C551.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p551 ("gateway4 "^s) (expl (C551.gateway_cache s)))
+    ["anthropic/claude-551"; "google/gemini-551"; "openai/gpt-551"; "qwen2/max"; "QWEN/max"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C551.r_tools r.C551.r_system
+    (match r.C551.r_messages with None -> "none" | Some C551.Latest_user_message -> "user" | Some C551.Latest_assistant -> "asst" | Some (C551.Tail n) -> "tail"^string_of_int n) in
+  p551 "resolve object tail" (resolved (C551.resolve (Some (C551.Object {tools=None;system=Some true;messages=Some (Some C551.Latest_user_message);ttl=Some "1h"}))));
+  p551 "resolve object none-msg" (resolved (C551.resolve (Some (C551.Object {tools=Some true;system=None;messages=None;ttl=Some "5m"}))));
+  p551 "resolve absent" (resolved (C551.resolve (Some C551.Auto)));
+  p551 "select no-explicit auto" (resolved (C551.select_policy C551.Explicit_all (Some C551.None_policy)));
+  p551 "select targets auto2" (resolved (C551.select_policy (C551.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) (Some C551.None_policy)));
+  let part kind cache : C551.part = { kind; cache } in
+  let hint ttl : C551.hint = { ttl } in
+  let req tools system messages cache explicit : C551.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p551:C551.part) = p551.kind^(match p551.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C551.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C551.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C551.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C551.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C551.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C551.messages)^"]" in
+  let msgc role kinds : C551.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p551 "cache auto tools sys" (showreq (C551.apply (req [C551.Tool{name="a";cache=None}]
+    [part "compaction" None; part "text" None] [msgc "assistant" ["text"]; msgc "user" ["effort";"text"]] (Some C551.Auto) C551.Explicit_all)));
+  p551 "cache manual tool hint2" (showreq (C551.with_manual (req [] [part "text" None] [msgc "user" ["text"]] None C551.Explicit_all)
+    {C551.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p551 "cache manual mixed oob" (showreq (C551.with_manual (req [] [] [] None C551.Explicit_all)
+    {C551.tool_hints=[(5,hint None)];system_hints=[(-1,hint None)];message_hints=[((-1,0),hint None)]}));
+  p551 "breakpoints cap0" (let bp = C551.new_breakpoints ~cap:(-1) () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C551.max_breakpoints);
+  p551 "cache control hint5m" (let bp = C551.new_breakpoints () in
+    match C551.cache_control bp (Some (hint None)) with Some j -> mjs551 j | None -> "none");
+  p551 "cache control drain" (let bp = C551.new_breakpoints ~cap:3 () in
+    let first = C551.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C551.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p551 "places none policy" (b551 (C551.places_markers (req [] [part "text" None] [] (Some C551.Auto) C551.No_explicit)));
+  p551 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs551 v) (C551.openai_ttl_fields C551.No_explicit (Some (C551.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p551 "manual of applied2" (let r = C551.apply (req [] [part "text" None] [msgc "user" ["text"]] (Some C551.Auto) C551.Explicit_all) in
+    let m = C551.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p551 "partial to json2" (js551 (A551.partial_to_json {A551.text="hi551"}));
+  p551 "partial of json text" (match A551.partial_of_json (parse551 {|{"text":"","extra":1}|}) with Some x -> x.text | None -> "none");
+  p551 "partial of json scalar" (match A551.partial_of_json (parse551 {|{"other":"x551"}|}) with Some x -> x.text | None -> "none");
+  p551 "with partial set" (let e = {A551.reason_tag="Y551";message="m551";partial=None} in
+    match (A551.with_partial e (Some {A551.text="new551"})).partial with Some x -> x.text | None -> "none");
+  p551 "with partial keep" (let e = {A551.reason_tag="Y551";message="m551";partial=Some {A551.text="keep551"}} in
+    match (A551.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E551 = A551.Extraction in
+  p551 "ext consts2" (E551.route_name ^ "|" ^ E551.provider ^ "|" ^ string_of_int (List.length E551.answer_types));
+  p551 "ext endpoint plain" (E551.endpoint_path "/lead551" ^ "|" ^ E551.endpoint_path "a/b/c551");
+  p551 "ext body plain" (js551 (E551.body ~model_id:"m551" ~input:"" ~fields:[] ()));
+  p551 "ext validate bogus" (match E551.validate_fields [("f", parse551 {|{"type":"text"}|});("g", parse551 {|{"type":"date"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p551 "ext is answer3" (String.concat "," (List.map (fun t -> b551 (E551.is_answer_type t)) ["list";"estimate";"boolean";"TEXT"]));
+  let dec t s = match E551.decode_answer t (parse551 s) with Ok j -> js551 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p551 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"ok551"}|}); ("number",{|{"value":2.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":["a551"]}|});
+     ("estimate",{|{"value":5}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E551.decode_response ~fields (parse551 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js551 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo551 u.inputTokens^"/"^fo551 u.outputTokens^"/"^fo551 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p551 "ext resp two fields" (resp [("f",parse551 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"a551"},"g":{"value":"b551"}},"usage":{"inputTokens":1,"outputTokens":2,"totalTokens":3}}}|});
+  p551 "ext resp extra answer" (resp [("f",parse551 {|{"type":"text"}|})]
+    {|{"result":{}}|});
+  p551 "ext resp empty env" (resp [("f",parse551 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp551 = A551.Compaction in
+  p551 "comp part full" (match Cp551.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q551");("id",Message.String "id551");("encrypted",Message.String "enc551")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p551 "comp part summary only2" (match Cp551.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p551")]) with
+    Some c -> c.provider | None -> "none");
+  p551 "comp part null" (match Cp551.part_of_json (Message.Bool true) with
+    Some _ -> "some" | None -> "none");
+  p551 "comp resp with usage" (match Cp551.response_of_json (Message.Object [("replacement",Message.Array [Message.String "x551"])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b551 (u <> None) | None -> "none");
+  p551 "comp resp scalar" (match Cp551.response_of_json (Message.Object [("usage",Message.Object [])]) with
+    Some _ -> "some" | None -> "none");
+  p551 "comp can forms2" (String.concat "," (List.map (fun m -> b551 (Cp551.can_compact ?mechanism:m Cp551.no_compact_api))
+    [Some "trigger"; Some "Endpoint"; Some ""]));
+  p551 "comp unsupported trigger2" (match Cp551.unsupported_compaction ~provider:"p551" ~route:"r551" ~mechanism:"endpoint" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p551 "comp unsupported endpoint2" (match Cp551.unsupported_compaction ~provider:"p551" ~route:"r551" ~mechanism:"trigger" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re551 = A551.Request_encoding in
+  p551 "enc of valid2" (String.concat "," (List.map (fun s -> match Re551.of_string s with Some e -> Re551.to_string e | None -> "none")
+    ["zstd";"gzip";"deflate";"none"]));
+  p551 "enc threshold2" (string_of_int (Re551.fast_gzip_threshold / 1024));
+  p551 "enc headers gzip" (let (hs, body) = Re551.headers ~encoding:Re551.Gzip "hi551" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p551 "enc compress small" (match Re551.compress "x551" (Some Re551.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p551 "enc compress none enc" (match Re551.compress "abc551" (Some Re551.Zstd) with Some _ -> "some" | None -> "none");
+  p551 "enc decompress plain" (match Re551.decompress Re551.Zstd "not-zstd551" with Some s -> s | None -> "none");
+  (* route *)
+  let module R551 = A551.Route_adapter in
+  let proto : (Json.t, string, int) R551.protocol = { id="p551";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R551.http ~name:"n551" ~kind:"k551" ~protocol:proto ~path:"/v551" in
+  let model = { R551.id="m551"; provider="prov551"; api } in
+  let reqh = R551.request ~model:{model with api=R551.with_base_url api "http://h/base551"} ~prompt:"yo551" in
+  p551 "route compile slash" (match R551.compile reqh with Ok pr -> pr.url ^ " " ^ js551 pr.body | Error e -> e.message);
+  p551 "route terminal ok" (match R551.require_terminal ~route:"r551"
+      [Turn.Text_delta{id="1";text="hi551";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p551 "route terminal no finish" (match R551.require_terminal ~route:"r551" [Turn.Text_delta{id="1";text="only551";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p551 "route stream empty" (match R551.stream ~send:(fun ~url:_ ~body:_ -> "x551") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p551 "route generate finish2" (match R551.generate ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all551 = List.rev !collected551 in
+   let slice551 a551 b551 =
+     List.filteri (fun i551 _ -> i551 >= a551 && i551 < b551) all551
+   in
+   check "D551 1 sub neg part"
+     (slice551 0 8 =
+      [
+        "7.75";
+        "-nan";
+        "nan";
+        "0.8";
+        "0.3";
+        "-1e+16";
+        "0.";
+        "0.25" ])
+   ;
+   check "D551 2 visible neg o"
+     (slice551 8 16 =
+      [
+        "0.";
+        "0.";
+        "2.";
+        "0.";
+        "{\"type\":\"error\",\"value\":\"bang551\"}";
+        "{\"type\":\"json\",\"value\":null}";
+        "{\"type\":\"content\",\"value\":[]}";
+        "{\"type\":\"JSON\",\"value\":true}" ])
+   ;
+   check "D551 3 is_trv2 {\"type\":\"error\",\"value\":551}"
+     (slice551 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D551 4 is_trv2 \"json\""
+     (slice551 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "edbf";
+        "c080";
+        "e08080";
+        "f4908080";
+        "efbfbdefbfbd";
+        "61efbfbd62" ])
+   ;
+   check "D551 5 san2 del"
+     (slice551 32 40 =
+      [
+        "787f79";
+        "0d09";
+        "f09f8eb5";
+        "\"a\xef\xbf\xbdb\"";
+        "{\"\xef\xbf\xbd\":false}";
+        "{\"a\":[{\"b551\":\"\xef\xbf\xbd\"}]}";
+        "2 12 496 384 96 5 509 0";
+        "{\\\"c\\\":[1,2,],}" ])
+   ;
+   check "D551 6 repair2 {'d':'e'}"
+     (slice551 40 48 =
+      [
+        "{'d':'e'}";
+        "\\\"\\\\ud83d\\\"";
+        "\\\"\\\\u12\\\"";
+        "\\\"a\\\\u0009b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[1,2]";
+        "{\"a\":1}" ])
+   ;
+   check "D551 7 pp2 \\\"abc"
+     (slice551 48 56 =
+      [
+        "\"abc\"";
+        "[1]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "2" ])
+   ;
+   check "D551 8 pp2 01"
+     (slice551 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"single\"";
+        "[]";
+        "{\"a\":1}";
+        "[1e-999]";
+        "[true]";
+        "551";
+        "\"s551\"" ])
+   ;
+   check "D551 9 pp allow arr obj2"
+     (slice551 64 72 =
+      [
+        "[1]";
+        "{\"a\":1}";
+        "Infinity";
+        "-Infinity";
+        "[1,2]";
+        "true";
+        "{\"a\":[9]}";
+        "{\"a\":{\"x\":2}}" ])
+   ;
+   check "D551 10 merge empty obj patch"
+     (slice551 72 80 =
+      [
+        "{\"a\":1,\"b\":null,\"d\":3}";
+        "{\"a\":2}";
+        "{\"a\":{\"b\":null,\"c\":2}}";
+        "{\"a\":3,\"when\":{\"x\":2}}";
+        "{\"a\":2}";
+        "false";
+        "true";
+        "true" ])
+   ;
+   check "D551 11 cm not missing"
+     (slice551 80 88 =
+      [
+        "true";
+        "false";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "false" ])
+   ;
+   check "D551 12 cm unknown key cond"
+     (slice551 88 96 =
+      [
+        "false";
+        "{\"price\":3,\"overrides\":null}";
+        "{\"price\":3,\"overrides\":[\"x551\"]}";
+        "{\"price\":7,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":8},{\"when\":{},\"price\":7}],\"when\":{}}";
+        "{\"price\":7,\"overrides\":[{\"price\":9},{\"when\":{},\"price\":7}],\"when\":{}}";
+        "1.";
+        "2.5";
+        "1." ])
+   ;
+   check "D551 13 cf numeric string"
+     (slice551 96 104 =
+      [
+        "1.";
+        "2.";
+        "1.";
+        "25.";
+        "0.";
+        "10.";
+        "0.";
+        "10." ])
+   ;
+   check "D551 14 est audio seconds unit"
+     (slice551 104 112 =
+      [
+        "0.";
+        "0.25";
+        "0.";
+        "serviceTier=batch,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=24h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=10.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h/api//x";
+        "" ])
+   ;
+   check "D551 15 encode reserved"
+     (slice551 112 120 =
+      [
+        "a%23b%3Fc%2Fd";
+        "~!*()%5B%5D";
+        "a%2Bb%20c";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D551 16 valid2 http://[::1]"
+     (slice551 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?y=a%26b";
+        "http://h/p?x=&a=";
+        "http://h/p?a=3";
+        "http://h/p?";
+        "http://h/api/v2" ])
+   ;
+   check "D551 17 render query list"
+     (slice551 128 136 =
+      [
+        "http://hv2?a=1&a=2";
+        "InvalidRequest: Invalid request URL: /v2";
+        "tool:[res:c551/f551={\"type\":\"text\",\"value\":\"early551\"}] | assistant:[call:c551/f551] | tool:[res:c551/f551={\"type\":\"error\",\"value\":\"Tool result missing\"}] | user:[text:next551]";
+        "assistant:[res:9/h={\"type\":\"text\",\"value\":\"pe551\"}]";
+        "assistant:[call:1/f,call:1/f] | tool:[res:2/g={\"type\":\"text\",\"value\":\"orphan551\"}] | tool:[res:1/f={\"type\":\"error\",\"value\":\"Tool result missing\"}]";
+        "user:[text:only551] | user:[]";
+        "user:[file:{\"uri\":\"u551\"}]";
+        "assistant:[call:1/f] | tool:[res:1/f={\"type\":\"text\",\"value\":\"x\"}]" ])
+   ;
+   check "D551 18 norm assistant mid"
+     (slice551 136 144 =
+      [
+        "assistant:[call:1/f] | tool:[text:mid551] | tool:[res:1/f={\"type\":\"text\",\"value\":\"x\"}]";
+        "T:ab,R:r";
+        "some:hi551";
+        "Some:part551";
+        "t551a,t551a";
+        "T:a,T:ghost551";
+        "T:ab";
+        "R:r" ])
+   ;
+   check "D551 19 secret placeholder2"
+     (slice551 144 152 =
+      [
+        "falsetrue<redacted>\"<redacted>\"";
+        "1";
+        "X-A=1,x-b=9";
+        "";
+        "Ok authorization=Bearer tok551";
+        "Ok =v551";
+        "Ok authorization=Bearer v2";
+        "Err K552:K552 is not set" ])
+   ;
+   check "D551 20 auth api_key explicit none"
+     (slice551 152 160 =
+      [
+        "Ok authorization=Bearer env";
+        "Ok x-551=1,a=b";
+        "Ok ";
+        "Ok b=2";
+        "Authentication:Missing auth credential: ";
+        "Err K551:K551 is not set";
+        "image,document,document,audio,video,other";
+        "image/gif" ])
+   ;
+   check "D551 21 detect2 riff webp"
+     (slice551 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "image/png";
+        "audio/mpeg";
+        "png";
+        "jpg";
+        "mp3";
+        "mp4" ])
+   ;
+   check "D551 22 ext2 application/pdf"
+     (slice551 168 176 =
+      [
+        "pdf";
+        "image/jpeg";
+        "image/gif";
+        "image/png|b64:iVBORw==";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "none" ])
+   ;
+   check "D551 23 isb64d QQ=="
+     (slice551 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "414243";
+        "41";
+        "4141" ])
+   ;
+   check "D551 24 decodeheadd "
+     (slice551 184 192 =
+      [
+        "";
+        "YWJjZA==,YWJjZGU=,//4=,NTUx";
+        "application/octet-stream|url:https://h/x551.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x.png";
+        "text/plain|aGk1NTE=|data:text/plain;base64,aGk1NTE=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D551 25 source b64 json"
+     (slice551 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"aGk1NTE=\",\"mediaType\":\"text/plain\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y551.png\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"ref\",\"provider\":\"p551\",\"id\":\"i551\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a551.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/x551.png";
+        "all" ])
+   ;
+   check "D551 26 gateway4 google/gemini-551"
+     (slice551 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true user";
+        "true true tail1";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D551 27 select targets auto2"
+     (slice551 208 216 =
+      [
+        "false false none";
+        "tools[a*] sys[compaction*,text*] msgs[assistant:text,user:effort+text*]";
+        "tools[] sys[text] msgs[user:text*]";
+        "tools[] sys[] msgs[]";
+        "-1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D551 28 openai ttl 24h"
+     (slice551 216 224 =
+      [
+        "prompt_cache_options={\"ttl\":\"5m\"}";
+        "0 1 1";
+        "{\"text\":\"hi551\"}";
+        "";
+        "none";
+        "new551";
+        "keep551";
+        "Cloudflare Run|cloudflare-workers-ai|9" ])
+   ;
+   check "D551 29 ext endpoint plain"
+     (slice551 224 232 =
+      [
+        "//lead551|/a/b/c551";
+        "{\"model\":\"m551\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "true,true,false,false";
+        "{\"value\":\"ok551\"}";
+        "{\"value\":2.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[\"a551\"]}" ])
+   ;
+   check "D551 30 ext dec3 estimate {\"value\":5}"
+     (slice551 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"a551\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q551/id551";
+        "none";
+        "none" ])
+   ;
+   check "D551 31 comp resp with usage"
+     (slice551 240 248 =
+      [
+        "1/false";
+        "none";
+        "false,false,false";
+        "Unsupported/compact/p551/r551 does not support explicit compaction";
+        "compact.trigger/p551/r551 does not support trigger compaction";
+        "zstd,gzip,none,none";
+        "2048";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D551 32 enc compress small"
+     (slice551 248 256 =
+      [
+        "24";
+        "some";
+        "none";
+        "http://h/base551/v551 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=0" ])
+   )
+  ;
 );
   print_endline "test_serve_slice_a ok"
