@@ -178935,4 +178935,525 @@ None, None ));
         "Ok[7] Tool_input_start a f | Tool_input_delta a f {\"input\":\"hel | Tool_input_delta a f lo | Tool_input_delta a f \"} | Tool_input_end a f | Tool_call a f {\"input\":\"hello\"} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None"
       ])
   );
+  (* D533 Provider_gemini seventh deep boundary remainder
+     (self-select): D532 suggested Provider_gemini seventh or
+     Ai_core eighth; Provider_gemini 1117 lines has
+     D270+D514+D518+D524+D527+D530 with 150 checks, so its
+     seventh remainder is taken. Pins what none asserted: path
+     with newline, leading-slash and query-bearing model,
+     legacy routing 2.55 and 2.5.5 and 22.5 and doubled
+     occurrence and 2-5- tail and tab/newline suffixes,
+     omission 2^63-1/2^63 wrap majors and 2e3 and live-10 and
+     uppercase live and spaced and long-leading-zero majors,
+     fit budget inflation to the 512 floor above max, escape
+     controls and quote/backslash passthrough with nested
+     close-tag wrap, media ftp and image-https and image-gs
+     url rejections, empty video subtype and google-space ref
+     rejection and google gs ref and binary bytes inline,
+     base64 newline passthrough and codec mime fileData,
+     empty reasoning kept with signature while empty text is
+     dropped, user turn then merged tool results, double
+     system update after model, empty tool texts join,
+     assistant-content fileData and user google ref, signed
+     then two unsigned calls, legacy pending media with system
+     merging into the attached turn,
+     generation inflated budget and min_int seed and negative
+     top_k and empty stop and float field order, body unknown
+     function choice with utf8 labels and safety array and
+     cached/tier/continuation order, error empty object and
+     float code truncation and string code with empty status
+     and nested error outer wins, finish map matrix with
+     unspecified terminal and lowercase content filter, usage
+     negative tool-use and infinite total, continued three-way
+     first-prompt/cached with recomputed total and cost-only
+     continued, second candidate finish ignored, per-delta
+     text signatures with open block leaking at finish,
+     reasoning signature retained to its end, raw and unknown
+     parts keeping the text block with unknown signature lost,
+     thought functionCall signature and call ending reasoning,
+     step after STOP continuing the same text block,
+     next_request preserving open reasoning and signature with
+     continued usage sum and clearing prompt feedback, feedback
+     beside STOP retained as native, SSE error discarding
+     prior events with no raw on error, junk usage/feedback
+     frames retaining prior usage and numeric blockReason
+     ignored. codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 44 lines).
+     Residuals pinned for muse ruling: path embeds newline and
+     query models verbatim; a 2^63-1 major wraps negative and
+     omits ids; fit inflates a 100 budget to 512 over a 100
+     max; empty reasoning text is emitted while empty text is
+     dropped; an unknown function choice is emitted verbatim;
+     string error code lands in code with no status; infinite
+     total and negative tool-use pass through; open text and
+     reasoning blocks leak with no end or finish when the
+     stream stops without finish or usage; step after STOP
+     keeps appending to the same block; an SSE error discards
+     already-emitted prior events and include_raw adds no raw
+     on error. *)
+  (let module G533 = Provider_gemini in
+   let js533 = Provider_openai.json_to_string in
+   let obj533 fields533 = Message.Object fields533 in
+   let str533 s533 = Message.String s533 in
+   let asset533 source533 media_type533 : Ai_core.Media.asset =
+     { source = source533; media_type = media_type533 } in
+   let url533 url media_type533 =
+     asset533
+       (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+       media_type533 in
+   let ref533 provider id media_type533 =
+     asset533
+       (Ai_core.Media.Ref { provider; id; media_type = None })
+       media_type533 in
+   let b64_533 data media_type533 =
+     asset533 (Ai_core.Media.Base64 { data; media_type = media_type533 })
+       media_type533 in
+   let bytes533 data media_type533 =
+     asset533 (Ai_core.Media.Bytes { data; media_type = media_type533 })
+       media_type533 in
+   let req533 ?(model533 = "gemini-3-pro") msgs533 =
+     G533.default_request ~provider:"google" ~model:model533 msgs533 in
+   let contents533 ?model533 msgs533 =
+     js533 (Message.Array (G533.lower_contents (req533 ?model533 msgs533))) in
+   let call533 id533 name533 ?signature533
+       ?(input533 = obj533 [ ("a", Message.Int 1) ]) () : G533.tool_call =
+     { id = id533; name = name533; input = input533; signature = signature533 }
+   in
+   let asst533 ?(text533 = "") ?text_signature533 ?reasoning533
+       ?reasoning_signature533 ?(tool_calls533 = []) () =
+     G533.Assistant
+       { text = text533; text_signature = text_signature533;
+         reasoning = reasoning533;
+         reasoning_signature = reasoning_signature533;
+         tool_calls = tool_calls533 } in
+   let mcp533 asset533 =
+     Ai_core.Content_part.Media
+       { asset = asset533; filename = None; native = None } in
+   let tool533 name533 : G533.tool =
+     Provider_openai.make_tool ~name:name533
+       ~description:("d-" ^ name533)
+       ~input_schema:(obj533 [ ("type", str533 "object") ]) () in
+   let err533 (e533 : Provider_openai.error) =
+     Printf.sprintf
+       "problem=%s message=%s status=%s code=%s body=%s cause=%s"
+       e533.problem e533.message
+       (match e533.status with
+        | None -> "-"
+        | Some i533 -> string_of_int i533)
+       (Option.value e533.code ~default:"-")
+       (Option.value e533.body ~default:"-")
+       (Option.value e533.cause ~default:"-") in
+   let native533 = function
+     | None -> "None"
+     | Some l533 ->
+         String.concat ","
+           (List.map (fun (k533, v533) -> k533 ^ "=" ^ js533 v533) l533) in
+   let usage533 = function
+     | None -> "None"
+     | Some u533 ->
+         Printf.sprintf
+           "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s"
+           (match u533.Turn.inputTokens with
+            | None -> "-"
+            | Some f533 -> string_of_float f533)
+           (match u533.outputTokens with
+            | None -> "-"
+            | Some f533 -> string_of_float f533)
+           (match u533.nonCachedInputTokens with
+            | None -> "-"
+            | Some f533 -> string_of_float f533)
+           (match u533.cacheReadInputTokens with
+            | None -> "-"
+            | Some f533 -> string_of_float f533)
+           (match u533.reasoningTokens with
+            | None -> "-"
+            | Some f533 -> string_of_float f533)
+           (match u533.totalTokens with
+            | None -> "-"
+            | Some f533 -> string_of_float f533)
+           (match u533.cost_usd with
+            | None -> "-"
+            | Some f533 -> string_of_float f533)
+           (Option.value u533.cost_source ~default:"-") in
+   let ev533 = function
+     | Turn.Text_start t533 -> "Text_start " ^ t533.id
+     | Turn.Text_delta t533 ->
+         "Text_delta " ^ t533.id ^ " " ^ t533.text
+         ^ " native=" ^ native533 t533.native
+     | Turn.Text_end t533 ->
+         "Text_end " ^ t533.id ^ " native=" ^ native533 t533.native
+     | Turn.Reasoning_start t533 -> "Reasoning_start " ^ t533.id
+     | Turn.Reasoning_delta t533 ->
+         "Reasoning_delta " ^ t533.id ^ " " ^ t533.text
+         ^ " native=" ^ native533 t533.native
+     | Turn.Reasoning_end t533 ->
+         "Reasoning_end " ^ t533.id ^ " native=" ^ native533 t533.native
+     | Turn.Tool_call t533 ->
+         "Tool_call " ^ t533.id ^ " " ^ t533.name ^ " " ^ js533 t533.input
+         ^ " native=" ^ native533 t533.native
+     | Turn.Finish t533 ->
+         "Finish " ^ Turn.finish_reason_to_string t533.finish.reason
+         ^ " raw=" ^ Option.value t533.finish.raw ~default:"-"
+         ^ " usage=" ^ usage533 t533.usage
+         ^ " native=" ^ native533 t533.native
+     | Turn.Raw r533 -> "Raw " ^ js533 r533
+     | _ -> "Other" in
+   let evs533 = function
+     | Error e533 -> "Error " ^ err533 e533
+     | Ok es533 ->
+         Printf.sprintf "Ok[%d] %s" (List.length es533)
+           (String.concat " | " (List.map ev533 es533)) in
+   let step1_533 payload533 =
+     evs533 (G533.step (G533.create_parser ()) payload533) in
+   let seq533 payloads533 =
+     let parser533 = G533.create_parser () in
+     let steps533 =
+       List.map (fun p533 -> evs533 (G533.step parser533 p533)) payloads533
+     in
+     let fin533 = evs533 (Ok (G533.finish_events parser533)) in
+     String.concat " ;; " steps533 ^ " ;; finish: " ^ fin533 in
+   let seqnr533 items533 =
+     let parser533 = G533.create_parser () in
+     let steps533 =
+       List.map
+         (fun item533 ->
+           match item533 with
+           | `S s533 -> evs533 (G533.step parser533 s533)
+           | `N -> "next:" ^ evs533 (Ok (G533.next_request parser533)))
+         items533 in
+     String.concat " ;; " steps533
+     ^ " ;; finish: " ^ evs533 (Ok (G533.finish_events parser533)) in
+
+   let tcp533 t533 = Ai_core.Content_part.Text t533 in
+   let cand533 parts533 =
+     Printf.sprintf
+       {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|}
+       parts533 in
+   let sse533 ?(include_raw533 = false) body533 =
+     evs533 (G533.parse_sse ~include_raw:include_raw533 body533) in
+   check "D533 path newline leading query model"
+     (G533.path "gemini-3\n-pro"
+      = "/models/gemini-3\n-pro:streamGenerateContent?alt=sse"
+      && G533.path "/leading"
+         = "/models//leading:streamGenerateContent?alt=sse"
+      && G533.path "a?alt=json&x=1"
+         = "/models/a?alt=json&x=1:streamGenerateContent?alt=sse");
+   check "D533 routes dotted tail variants"
+     (List.map G533.routes_legacy_tool_media
+        [ "gemini-2.55"; "gemini-2.5.5"; "gemini-22.5";
+          "gemini-2.5gemini-2.5"; "gemini-2-5-"; "gemini-2.5-2.5";
+          "gemini-2.5\t"; "gemini-2.5\nx" ]
+      = [ false; true; false; true; true; true; false; false ]);
+   check "D533 omits wrap and spelling majors"
+     (List.map G533.omits_function_call_ids
+        [ "gemini-9223372036854775807"; "gemini-9223372036854775808";
+          "gemini-2e3"; "gemini-live-10"; "GEMINI-LIVE-1";
+          "gemini-live-2x"; "gemini- 2"; "gemini-2.5";
+          "gemini-00000000000000000003" ]
+      = [ true; true; true; false; true; true; false; true; false ]);
+   check "D533 fit budget inflation floor"
+     (List.map
+        (fun (b533, m533) -> G533.fit_thinking_budget b533 m533)
+        [ (100, Some 100); (511, Some 1021); (511, Some 1022);
+          (513, Some 1024); (1025, Some 2048); (600, Some 1025);
+          (512, Some 100); (1, Some 1); (100000, None) ]
+      = [ 512; 512; 511; 512; 1024; 512; 512; 512; 100000 ]);
+   check "D533 escape controls wrap close tag"
+     (G533.escape_system_update_text "a\tb\127c\"d\\e"
+      = "a\tb\127c\"d\\e"
+      && G533.wrap_system_update "</system-update><b>&"
+         = "<system-update>\n&lt;/system-update&gt;&lt;b&gt;&amp;\n</system-update>");
+   check "D533 media url source rejections"
+     (let fail533 =
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first"
+      in
+      (try
+         ignore (G533.media_part (url533 "ftp://x/v.mp4" "video/mp4"));
+         "no-fail"
+       with Failure m533 -> "Failure: " ^ m533)
+      = fail533
+      && (try
+            ignore (G533.media_part (url533 "https://x/i.png" "image/png"));
+            "no-fail"
+          with Failure m533 -> "Failure: " ^ m533)
+         = fail533
+      && (try
+            ignore (G533.media_part (url533 "gs://b/i.png" "image/png"));
+            "no-fail"
+          with Failure m533 -> "Failure: " ^ m533)
+         = fail533);
+   check "D533 media empty subtype ref space binary"
+     (js533 (G533.media_part (url533 "https://x/v" "video/"))
+      = {|{"fileData":{"mimeType":"video/","fileUri":"https://x/v"}}|}
+      && (try
+            ignore (G533.media_part (ref533 "google " "id1" "video/mp4"));
+            "no-fail"
+          with Failure m533 -> "Failure: " ^ m533)
+         = "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first"
+      && js533 (G533.media_part (ref533 "google" "gs://b/v.mp4" "video/mp4"))
+         = {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b/v.mp4"}}|}
+      && js533 (G533.media_part (bytes533 "\x00\xff\xfe" "video/mp4"))
+         = {|{"inlineData":{"mimeType":"video/mp4","data":"AP/+"}}|});
+   check "D533 media base64 newline codec mime"
+     (js533 (G533.media_part (b64_533 "aGVs\nbG8=" "image/png"))
+      = {|{"inlineData":{"mimeType":"image/png","data":"aGVs\nbG8="}}|}
+      && js533
+           (G533.media_part
+              (url533 "HTTPS://x/v.mp4" "video/mp4;codecs=avc1"))
+         = {|{"fileData":{"mimeType":"video/mp4;codecs=avc1","fileUri":"HTTPS://x/v.mp4"}}|});
+   check "D533 contents empty reasoning kept text dropped"
+     (contents533
+        [ asst533 ~reasoning533:"" ~reasoning_signature533:"rs" ();
+          asst533 ~text533:"" ~text_signature533:"ts"
+            ~tool_calls533:[ call533 "c1" "f" () ] () ]
+      = {|[{"role":"model","parts":[{"text":"","thought":true,"thoughtSignature":"rs"}]},{"role":"model","parts":[{"functionCall":{"id":"c1","name":"f","args":{"a":1}},"thoughtSignature":"skip_thought_signature_validator"}]}]|});
+   check "D533 contents user then tool merge"
+     (contents533
+        [ G533.User "u";
+          G533.Tool_result { id = "t1"; name = "f"; content = "r1" };
+          G533.Tool_result { id = "t2"; name = "g"; content = "r2" } ]
+      = {|[{"role":"user","parts":[{"text":"u"}]},{"role":"user","parts":[{"functionResponse":{"id":"t1","name":"f","response":{"name":"f","content":"r1"}}},{"functionResponse":{"id":"t2","name":"g","response":{"name":"g","content":"r2"}}}]}]|});
+   check "D533 contents double system after model"
+     (contents533
+        [ asst533 ~text533:"hi" (); G533.System "s1"; G533.System "s2";
+          G533.User "u" ]
+      = {|[{"role":"model","parts":[{"text":"hi"}]},{"role":"user","parts":[{"text":"<system-update>\ns1\n</system-update>"},{"text":"<system-update>\ns2\n</system-update>"}]},{"role":"user","parts":[{"text":"u"}]}]|});
+   check "D533 contents tool empty texts join"
+     (contents533
+        [ G533.Tool_result_content
+            { id = "t1"; name = "f";
+              content = [ tcp533 ""; tcp533 ""; tcp533 "x" ] } ]
+      = {|[{"role":"user","parts":[{"functionResponse":{"id":"t1","name":"f","response":{"name":"f","content":"\n\nx"}}}]}]|});
+   check "D533 contents assistant filedata user ref"
+     (contents533
+        [ G533.Assistant_content
+            [ mcp533 (url533 "https://x/v.mp4" "video/mp4") ];
+          G533.User_content
+            [ mcp533 (ref533 "google" "fid" "image/png"); tcp533 "look" ] ]
+      = {|[{"role":"model","parts":[{"fileData":{"mimeType":"video/mp4","fileUri":"https://x/v.mp4"}}]},{"role":"user","parts":[{"fileData":{"mimeType":"image/png","fileUri":"fid"}},{"text":"look"}]}]|});
+   check "D533 contents signed then unsigned pair"
+     (contents533
+        [ asst533
+            ~tool_calls533:
+              [ call533 "c1" "f" ~signature533:"s1" ();
+                call533 "c2" "g" (); call533 "c3" "h" () ]
+            () ]
+      = {|[{"role":"model","parts":[{"functionCall":{"id":"c1","name":"f","args":{"a":1}},"thoughtSignature":"s1"},{"functionCall":{"id":"c2","name":"g","args":{"a":1}}},{"functionCall":{"id":"c3","name":"h","args":{"a":1}}}]}]|});
+   check "D533 contents legacy pending system merge"
+     (contents533 ~model533:"gemini-2.5-flash"
+        [ G533.Tool_result_content
+            { id = "t1"; name = "f";
+              content =
+                [ tcp533 "done"; mcp533 (bytes533 "AA==" "image/png") ] };
+          G533.System "after" ]
+      = {|[{"role":"user","parts":[{"functionResponse":{"name":"f","response":{"name":"f","content":"done"}}}]},{"role":"user","parts":[{"text":"Attached media from tool result:"},{"inlineData":{"mimeType":"image/png","data":"QUE9PQ=="}},{"text":"<system-update>\nafter\n</system-update>"}]}]|});
+   check "D533 generation inflated budget extremes"
+     (js533
+        (Option.value
+           (G533.generation_config
+              { (req533 []) with
+                max_tokens = Some 100;
+                options =
+                  { G533.default_options with
+                    thinking_config =
+                      Some
+                        { G533.thinking_budget = Some 100;
+                          include_thoughts = None; thinking_level = None } }
+              })
+           ~default:Message.Null)
+      = {|{"maxOutputTokens":100,"thinkingConfig":{"thinkingBudget":512,"includeThoughts":true}}|}
+      && js533
+           (Option.value
+              (G533.generation_config
+                 { (req533 []) with
+                   seed = Some min_int; top_k = Some (-1); stop = Some [] })
+              ~default:Message.Null)
+         = {|{"topK":-1,"seed":-4611686018427387904,"stopSequences":[]}|}
+      && js533
+           (Option.value
+              (G533.generation_config
+                 { (req533 []) with
+                   temperature = Some 0.1; top_p = Some 1.0;
+                   frequency_penalty = Some (-2.0);
+                   presence_penalty = Some 2.0 })
+              ~default:Message.Null)
+         = {|{"temperature":0.1,"topP":1.0,"frequencyPenalty":-2.0,"presencePenalty":2.0}|});
+   check "D533 body unknown function choice labels safety"
+     (js533
+        (G533.body
+           { (req533 [ G533.User "u" ]) with
+             tools = [ tool533 "f" ];
+             tool_choice = Some (G533.Function "not-a-tool");
+             system = [ "s1"; "s2" ];
+             options =
+               { G533.default_options with
+                 safety_settings =
+                   Some
+                     (Message.Array
+                        [ obj533 [ ("category", str533 "HARM") ] ]);
+                 labels = [ ("k\xc3\xa9", "v") ] } })
+      = {|{"contents":[{"role":"user","parts":[{"text":"u"}]}],"labels":{"ké":"v"},"safetySettings":[{"category":"HARM"}],"systemInstruction":{"parts":[{"text":"s1"},{"text":"s2"}]},"tools":[{"functionDeclarations":[{"name":"f","description":"d-f","parametersJsonSchema":{"type":"object"}}]}],"toolConfig":{"functionCallingConfig":{"mode":"ANY","allowedFunctionNames":["not-a-tool"]}}}|}
+      && js533
+           (G533.body
+              { (req533 []) with
+                options =
+                  { G533.default_options with
+                    cached_content = Some "cache/1";
+                    service_tier = Some "priority";
+                    continuation_token = Some "tok" } })
+         = {|{"cachedContent":"cache/1","contents":[],"serviceTier":"priority","continuationToken":"tok"}|});
+   check "D533 error empty object float code"
+     (err533 (G533.error_of_event (obj533 [ ("error", obj533 []) ]))
+      = {|problem=unknown message=Gemini provider error status=- code=- body={"error":{}} cause=-|}
+      && err533
+           (G533.error_of_event
+              (obj533
+                 [ ( "error",
+                     obj533
+                       [ ("message", str533 "m");
+                         ("code", Message.Float 429.9);
+                         ("status", str533 "RESOURCE_EXHAUSTED") ] ) ]))
+         = {|problem=rate-limit message=m status=429 code=RESOURCE_EXHAUSTED body={"error":{"message":"m","code":429.9,"status":"RESOURCE_EXHAUSTED"}} cause=-|});
+   check "D533 error string code nested outer"
+     (err533
+        (G533.error_of_event
+           (obj533
+              [ ( "error",
+                  obj533
+                    [ ("message", str533 "m"); ("code", str533 "503");
+                      ("status", str533 "") ] ) ]))
+      = {|problem=unknown message=m status=- code=503 body={"error":{"message":"m","code":"503","status":""}} cause=-|}
+      && err533
+           (G533.error_of_event
+              (obj533
+                 [ ( "error",
+                     obj533
+                       [ ( "error",
+                           obj533 [ ("message", str533 "inner") ] );
+                         ("message", str533 "outer") ] ) ]))
+         = {|problem=unknown message=outer status=- code=- body={"error":{"error":{"message":"inner"},"message":"outer"}} cause=-|});
+   check "D533 finish map terminal filtered case"
+     (List.map
+        (fun (r533, h533) ->
+          Turn.finish_reason_to_string (G533.map_finish_reason r533 h533))
+        [ (None, true); (None, false); (Some "STOP", true);
+          (Some "STOP", false); (Some "FINISH_REASON_UNSPECIFIED", true);
+          (Some "OTHER", true) ]
+      = [ "tool-calls"; "unknown"; "tool-calls"; "stop"; "unknown";
+          "unknown" ]
+      && G533.terminal_finish_reason (Some "FINISH_REASON_UNSPECIFIED")
+         = None
+      && not (G533.content_filtered (Some "safety"))
+      && not (G533.content_filtered None));
+   check "D533 usage negative tooluse inf total"
+     (usage533
+        (G533.map_usage
+           (Some
+              (obj533
+                 [ ("promptTokenCount", Message.Int 100);
+                   ("toolUsePromptTokenCount", Message.Int (-30));
+                   ("cachedContentTokenCount", Message.Int 10) ])))
+      = "in=70. out=- noncached=60. cached=10. reasoning=- total=70. cost=- src=-"
+      && usage533
+           (G533.map_usage
+              (Some
+                 (obj533
+                    [ ("totalTokenCount", Message.Float infinity);
+                      ("promptTokenCount", Message.Int 5) ])))
+         = "in=5. out=- noncached=5. cached=- reasoning=- total=inf cost=- src=-");
+   check "D533 usage continued three cost only"
+     (usage533
+        (G533.map_continued_usage
+           [ obj533
+               [ ("promptTokenCount", Message.Int 100);
+                 ("cachedContentTokenCount", Message.Int 10);
+                 ("totalTokenCount", Message.Int 999);
+                 ("candidatesTokenCount", Message.Int 5) ];
+             obj533
+               [ ("promptTokenCount", Message.Int 200);
+                 ("cachedContentTokenCount", Message.Int 50);
+                 ("candidatesTokenCount", Message.Int 7);
+                 ("thoughtsTokenCount", Message.Int 3);
+                 ("cost", Message.Float 0.5) ];
+             obj533
+               [ ("candidatesTokenCount", Message.Int 1);
+                 ("cost", Message.Float 0.25) ] ])
+      = "in=100. out=16. noncached=90. cached=10. reasoning=3. total=116. cost=0.75 src=provider"
+      && usage533
+           (G533.map_continued_usage
+              [ obj533 []; obj533 [ ("cost", Message.Float 1.5) ] ])
+         = "in=- out=- noncached=- cached=- reasoning=- total=- cost=1.5 src=provider");
+   check "D533 step second candidate finish ignored"
+     (step1_533
+        {|{"candidates":[{"content":{"role":"model","parts":[{"text":"a"}]}},{"content":{"role":"model","parts":[{"text":"b"}]},"finishReason":"MAX_TOKENS"}]}|}
+      = "Ok[2] Text_start text-0 | Text_delta text-0 a native=None");
+   check "D533 step text signatures open leak"
+     (seq533
+        [ cand533
+            {|{"text":"a","thoughtSignature":"s1"},{"text":"b","thoughtSignature":"s2"},{"text":"c"}|} ]
+      = {|Ok[4] Text_start text-0 | Text_delta text-0 a native=google={"thoughtSignature":"s1"} | Text_delta text-0 b native=google={"thoughtSignature":"s2"} | Text_delta text-0 c native=None ;; finish: Ok[0] |});
+   check "D533 step reasoning signature retained end"
+     (seq533
+        [ cand533
+            {|{"text":"r1","thought":true,"thoughtSignature":"rs1"},{"text":"r2","thought":true},{"text":"t"}|} ]
+      = {|Ok[6] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1 native=google={"thoughtSignature":"rs1"} | Reasoning_delta reasoning-0 r2 native=None | Reasoning_end reasoning-0 native=google={"thoughtSignature":"rs1"} | Text_start text-0 | Text_delta text-0 t native=None ;; finish: Ok[0] |});
+   check "D533 step raw unknown parts keep text block"
+     (seq533
+        [ cand533
+            {|{"text":"a"},{"inlineData":{"mimeType":"image/png","data":"AA=="}},{"text":"b"},{"functionResponse":{"name":"f"}},{"text":"c"}|} ]
+      = {|Ok[5] Text_start text-0 | Text_delta text-0 a native=None | Raw {"inlineData":{"mimeType":"image/png","data":"AA=="}} | Text_delta text-0 b native=None | Text_delta text-0 c native=None ;; finish: Ok[0] |}
+      && seq533
+           [ cand533
+               {|{"text":"a"},{"unknownPart":{},"thoughtSignature":"lost"},{"text":"b"}|} ]
+         = "Ok[3] Text_start text-0 | Text_delta text-0 a native=None | Text_delta text-0 b native=None ;; finish: Ok[0] ");
+   check "D533 step thought call signature ends reasoning"
+     (seq533
+        [ cand533
+            {|{"functionCall":{"id":"c1","name":"f","args":{}},"thought":true,"thoughtSignature":"cs"}|} ]
+      = {|Ok[1] Tool_call c1 f {} native=google={"thoughtSignature":"cs"} ;; finish: Ok[0] |}
+      && seq533
+           [ cand533
+               {|{"text":"r","thought":true},{"functionCall":{"id":"c1","name":"f","args":{}}}|} ]
+         = "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r native=None | Reasoning_end reasoning-0 native=None | Tool_call c1 f {} native=None ;; finish: Ok[0] ");
+   check "D533 step after stop continues block"
+     (seq533
+        [ {|{"candidates":[{"content":{"role":"model","parts":[{"text":"a"}]},"finishReason":"STOP"}]}|};
+          cand533 {|{"text":"b"}|} ]
+      = "Ok[2] Text_start text-0 | Text_delta text-0 a native=None ;; Ok[1] Text_delta text-0 b native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish stop raw=STOP usage=None native=None");
+   check "D533 next request open reasoning usage sum"
+     (seqnr533
+        [ `S
+            {|{"candidates":[{"content":{"role":"model","parts":[{"text":"r","thought":true,"thoughtSignature":"rs"}]}}],"usageMetadata":{"promptTokenCount":10}}|};
+          `N;
+          `S
+            {|{"candidates":[{"content":{"role":"model","parts":[{"text":"t"}]},"finishReason":"STOP"}],"usageMetadata":{"candidatesTokenCount":4}}|} ]
+      = {|Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r native=google={"thoughtSignature":"rs"} ;; next:Ok[0]  ;; Ok[3] Reasoning_end reasoning-0 native=google={"thoughtSignature":"rs"} | Text_start text-0 | Text_delta text-0 t native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish stop raw=STOP usage=in=10. out=4. noncached=10. cached=- reasoning=- total=14. cost=- src=- native=None|});
+   check "D533 next request clears feedback stop native"
+     (seqnr533
+        [ `S {|{"promptFeedback":{"blockReason":"SAFETY"}}|}; `N;
+          `S
+            {|{"candidates":[{"content":{"role":"model","parts":[{"text":"t"}]},"finishReason":"STOP"}]}|} ]
+      = "Ok[0]  ;; next:Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 t native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish stop raw=STOP usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None"
+      && seq533
+           [ {|{"promptFeedback":{"blockReason":"SAFETY"},"candidates":[{"content":{"role":"model","parts":[{"text":"t"}]},"finishReason":"STOP"}]}|} ]
+         = {|Ok[2] Text_start text-0 | Text_delta text-0 t native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish stop raw=STOP usage=None native=google={"promptFeedback":{"blockReason":"SAFETY"}}|});
+   check "D533 sse error discards prior raw error"
+     (sse533
+        "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"a\"}]}}]}\n\ndata: {\"error\":{\"message\":\"boom\",\"code\":500}}\n\ndata: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"b\"}]}}]}\n\n"
+      = {|Error problem=internal message=boom status=500 code=- body={"error":{"message":"boom","code":500}} cause=-|}
+      && sse533 ~include_raw533:true
+           "data: {\"error\":{\"message\":\"boom\",\"code\":500}}\n\n"
+         = {|Error problem=internal message=boom status=500 code=- body={"error":{"message":"boom","code":500}} cause=-|}
+      && sse533
+           "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"a\"}]},\"finishReason\":\"STOP\"}]}\n\n"
+         = "Ok[4] Text_start text-0 | Text_delta text-0 a native=None | Text_end text-0 native=None | Finish stop raw=STOP usage=None native=None");
+   check "D533 step junk usage feedback retain"
+     (seq533
+        [ {|{"usageMetadata":{"promptTokenCount":10}}|};
+          {|{"usageMetadata":"junk"}|}; {|{"promptFeedback":"junk"}|} ]
+      = "Ok[0]  ;; Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=10. out=- noncached=10. cached=- reasoning=- total=10. cost=- src=- native=None"
+      && step1_533
+           {|{"candidates":[{"content":{"parts":[{"text":"x"}]}}],"usageMetadata":{"promptTokenCount":3},"promptFeedback":{"blockReason":42}}|}
+         = "Ok[2] Text_start text-0 | Text_delta text-0 x native=None")
+);
   print_endline "test_serve_slice_a ok"
