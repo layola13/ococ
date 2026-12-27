@@ -1234,6 +1234,128 @@ CAMLprim value ocaml_duck_encode_entries_bc(value *argv,
                                    argv[3], argv[4], argv[5]);
 }
 
+/* Phase 267: doc-section encode for the sidecar
+   blob.  Writes the per-slot doc frames of
+   [encode_index_blob] (present byte, compact key
+   frame, len/ord varints) for compact-form keys
+   in C; the OCaml loop paid a hex-table decode
+   plus three varint closures per doc over 20k
+   docs.  Returns the new position, -1 on any
+   shape the OCaml loop must handle itself (raw
+   keys, invalid compact form, negative len/ord;
+   partial bytes are overwritten by the fallback
+   from the original position), or -2 when the
+   next doc's worst-case frame would pass
+   [limit] (the caller grows and retries).
+   [docs] entries are [doc option]: None is the
+   immediate 0, Some is a block whose field 0 is
+   the doc record (key, key_compact, did, row,
+   ord, len, terms).  Byte-identical to the
+   OCaml loop, validation included.  Portable
+   C99. */
+/* The stubs compile without -O, so the per-doc
+   helpers are inlined by hand: a hex table and
+   open-coded varint writes below instead of 35
+   function calls per doc. */
+static const signed char duck_hex_table[256] = {
+  -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+  -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+  -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+  0,1,2,3,4,5,6,7,8,9,-1,-1,-1,-1,-1,-1,
+  -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+  -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+  -1,10,11,12,13,14,15,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+  -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+  -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+  -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+  -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+  -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+  -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+  -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+  -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+  -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1
+};
+
+CAMLprim value ocaml_duck_encode_docs(value docs_v,
+                                      value next_did_v,
+                                      value out_v,
+                                      value pos_v,
+                                      value limit_v) {
+  CAMLparam5(docs_v, next_did_v, out_v, pos_v, limit_v);
+  long next_did = Long_val(next_did_v);
+  long n_slots = Wosize_val(docs_v);
+  unsigned char *out = (unsigned char *)Bytes_val(out_v);
+  long pos = Long_val(pos_v);
+  long limit = Long_val(limit_v);
+  for (long did = 0; did < next_did; did++) {
+    if (pos + 48 > limit) CAMLreturn(Val_long(-2));
+    value entry =
+        did < n_slots ? Field(docs_v, did) : Val_long(0);
+    if (entry == Val_long(0)) {
+      out[pos++] = 0;
+      continue;
+    }
+    if (Is_long(entry)) CAMLreturn(Val_long(-1));
+    value doc = Field(entry, 0);
+    if (Is_long(doc) || Wosize_val(doc) < 7)
+      CAMLreturn(Val_long(-1));
+    value key_v = Field(doc, 0);
+    long ord = Long_val(Field(doc, 4));
+    long len = Long_val(Field(doc, 5));
+    if (ord < 0 || len < 0) CAMLreturn(Val_long(-1));
+    const unsigned char *key =
+        (const unsigned char *)Bytes_val(key_v);
+    long kn = caml_string_length(key_v);
+    if (kn < 34 || key[32] != '#')
+      CAMLreturn(Val_long(-1));
+    if (kn > 34 && key[33] == '0')
+      CAMLreturn(Val_long(-1));
+    if (kn - 33 > 18) CAMLreturn(Val_long(-1));
+    unsigned long long occ = 0;
+    for (long i = 33; i < kn; i++) {
+      if (key[i] < '0' || key[i] > '9')
+        CAMLreturn(Val_long(-1));
+      occ = occ * 10 + (unsigned long long)(key[i] - '0');
+    }
+    out[pos++] = 1;
+    out[pos++] = 1;
+    for (long i = 0; i < 16; i++) {
+      int hi = duck_hex_table[key[2 * i]];
+      int lo = duck_hex_table[key[2 * i + 1]];
+      if (hi < 0 || lo < 0) CAMLreturn(Val_long(-1));
+      out[pos++] = (unsigned char)((hi << 4) | lo);
+    }
+    {
+      unsigned long long v = occ;
+      while (v >= 128) {
+        out[pos++] = (unsigned char)((v & 127) | 128);
+        v >>= 7;
+      }
+      out[pos++] = (unsigned char)v;
+      v = (unsigned long long)len;
+      while (v >= 128) {
+        out[pos++] = (unsigned char)((v & 127) | 128);
+        v >>= 7;
+      }
+      out[pos++] = (unsigned char)v;
+      v = (unsigned long long)ord;
+      while (v >= 128) {
+        out[pos++] = (unsigned char)((v & 127) | 128);
+        v >>= 7;
+      }
+      out[pos++] = (unsigned char)v;
+    }
+  }
+  CAMLreturn(Val_long(pos));
+}
+
+CAMLprim value ocaml_duck_encode_docs_bc(value *argv,
+                                         int argc) {
+  (void)argc;
+  return ocaml_duck_encode_docs(argv[0], argv[1], argv[2],
+                                argv[3], argv[4]);
+}
+
 /* Phase 265: radix token sort for the sidecar
    encode, the C form of [sort_token_array]'s
    counting-sort passes (bucket 0 = past end of

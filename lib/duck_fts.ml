@@ -2356,6 +2356,10 @@ type index = {
      the largest short doc seen, never for a long
      one (those keep the streaming scan). *)
   mutable build_span_scratch : int array;
+  (* Phase 267: distincts [0, build_dcell_nd)
+     already resolved to cells in [build_dcell]
+     by the C-group loop below. *)
+  mutable build_dcell_nd : int;
 }
 
 (* Phase 263: build-shaped posting growth.  A
@@ -3007,6 +3011,7 @@ let add_doc_single_col idx did row col_idx =
       idx.build_nt <- 0;
       idx.build_nd <- 0;
       idx.build_nused <- 0;
+      idx.build_dcell_nd <- 0;
       (* Phase 260: span grouping.  Standalone
          ASCII tokens arrive as spans with the
          folded hash computed during the scan;
@@ -3106,6 +3111,34 @@ let add_doc_single_col idx did row col_idx =
              done;
              idx.build_nt <- scratch.(0);
              idx.build_nd <- nd;
+             (* Phase 267: resolve each distinct to
+                its posting cell in this same pass
+                (canonical-token reuse and the cell
+                cache were two passes over the
+                distincts, about 11 per doc, the
+                second re-probing the cache slot the
+                first had just compared).  A cache
+                hit takes the cached cell directly;
+                a miss materializes, resolves through
+                [posting_cell_of] and fills the slot,
+                exactly the old second pass.  Two
+                distincts sharing a slot in one doc
+                leave the later in the cache -- the
+                cache is performance-only and every
+                slot still names its cell's token.
+                Fallback tokens merging into these
+                distincts only bump counts; fallback
+                new distincts resolve in the header
+                pass below ([build_dcell_nd] bounds
+                the pre-resolved prefix). *)
+             if
+               idx.lazy_postings = None
+               && Array.length idx.cell_cache_tok = 0
+             then begin
+               idx.cell_cache_tok <- Array.make 1024 "";
+               idx.cell_cache_cell <-
+                 Array.make 1024 (new_posting_cell "")
+             end;
              for d = 0 to nd - 1 do
                let at = 3 + (5 * d) in
                let lo = scratch.(at) in
@@ -3115,36 +3148,38 @@ let add_doc_single_col idx did row col_idx =
                  h lxor (h lsr 29)
                in
                let has_upper = scratch.(at + 3) <> 0 in
-               (* canonical-token reuse, as in
-                  [build_probe_span]'s new-distinct
-                  branch *)
-               let token =
-                 if
-                   (match idx.lazy_postings with
-                    | None -> true
-                    | Some _ -> false)
-                   && Array.length idx.cell_cache_tok > 0
-                 then begin
-                   let cached =
-                     idx.cell_cache_tok.(hash land 1023)
-                   in
+               let cell =
+                 if idx.lazy_postings <> None then
+                   posting_cell_of idx
+                     (materialize_span text lo (lo + len)
+                        has_upper)
+                 else begin
+                   let slot = hash land 1023 in
+                   let cached = idx.cell_cache_tok.(slot) in
                    if
                      cached <> ""
                      && span_eq_token_fold text lo len
                           cached has_upper
-                   then cached
-                   else
-                     materialize_span text lo (lo + len)
-                       has_upper
+                   then idx.cell_cache_cell.(slot)
+                   else begin
+                     let cell =
+                       posting_cell_of idx
+                         (materialize_span text lo
+                            (lo + len) has_upper)
+                     in
+                     idx.cell_cache_tok.(slot) <-
+                       cell.p_token;
+                     idx.cell_cache_cell.(slot) <- cell;
+                     cell
+                   end
                  end
-                 else
-                   materialize_span text lo (lo + len)
-                     has_upper
                in
-               idx.build_dtok.(d) <- token;
+               idx.build_dtok.(d) <- cell.p_token;
+               idx.build_dcell.(d) <- cell;
                idx.build_dcount.(d) <- scratch.(at + 4);
                idx.build_dhash.(d) <- hash
              done;
+             idx.build_dcell_nd <- nd;
              let fallback = scratch.(1) in
              if fallback >= 0 then begin
                (* seed the slot table with the grouped
@@ -3184,7 +3219,8 @@ let add_doc_single_col idx did row col_idx =
       in
       for d = 0 to idx.build_nd - 1 do
         let cell =
-          if idx.lazy_postings <> None then
+          if d < idx.build_dcell_nd then idx.build_dcell.(d)
+          else if idx.lazy_postings <> None then
             posting_cell_of idx idx.build_dtok.(d)
           else begin
             if Array.length idx.cell_cache_tok = 0 then begin
@@ -3215,8 +3251,8 @@ let add_doc_single_col idx did row col_idx =
         then posting_ensure_build idx cell size;
         let buf = cell.p_buf in
         let base = cell.p_len in
-        buf.(base) <- pack_header did size;
-        buf.(base + 1) <- pack_header 0 n_pos;
+        buf.(base) <- did lor (size lsl 31);
+        buf.(base + 1) <- n_pos lsl 31;
         idx.build_dbuf.(d) <- buf;
         idx.build_dcursor.(d) <- base + 2;
         cell.p_len <- base + size;
@@ -3231,8 +3267,16 @@ let add_doc_single_col idx did row col_idx =
       for u = 0 to idx.build_nused - 1 do
         idx.build_slots.(idx.build_used_slots.(u)) <- -1
       done;
+      (* Phase 267: [build_dtok] slots are not
+         cleared -- every read is bounded by the
+         current doc's [build_nd] and overwritten
+         before use, and the retained strings are
+         canonical tokens the postings already
+         hold (bounded by the widest doc).
+         [build_dbuf] still clears: a posting
+         buffer replaced by the encode trim must
+         not stay retained through the scratch. *)
       for d = 0 to idx.build_nd - 1 do
-        idx.build_dtok.(d) <- "";
         idx.build_dbuf.(d) <- [||]
       done;
       (idx.build_nt, terms))
@@ -3836,7 +3880,8 @@ let empty_index ?(docs_hint = 64) ?(postings_hint = 64) name
     build_nt = 0; build_nd = 0; build_nused = 0;
     pending_persist = 0;
     cell_cache_tok = [||]; cell_cache_cell = [||];
-    build_hint = 0; build_span_scratch = [||] }
+    build_hint = 0; build_span_scratch = [||];
+    build_dcell_nd = 0 }
 
 (* ---- phase 254 compact sidecar encoding ----
 
@@ -4094,6 +4139,17 @@ external sort_token_radix :
   (string * 'a) array -> (string * 'a) array -> int -> int
   = "ocaml_duck_sort_token_radix"
 
+(* Phase 267: C doc-section encode (see
+   duck_stubs.c); -1 falls back to the OCaml
+   loop below, -2 grows and retries.  The knob
+   is the A/B / rollback switch, as
+   [build_group_c_enabled]. *)
+external encode_docs_c :
+  doc option array -> int -> Bytes.t -> int -> int -> int
+  = "ocaml_duck_encode_docs_bc" "ocaml_duck_encode_docs"
+
+let encode_docs_c_enabled = ref true
+
 let sort_token_array tokens =
   let n = Array.length tokens in
   let max_len = ref 0 in
@@ -4231,6 +4287,29 @@ let encode_index_blob idx =
     end
   in
   ensure (24 * idx.next_did + 64);
+  let docs_done = ref false in
+  if !encode_docs_c_enabled then begin
+    let start = !pos in
+    let result =
+      encode_docs_c idx.docs_by_id idx.next_did !bytes
+        start (Bytes.length !bytes)
+    in
+    let result =
+      if result = -2 then begin
+        pos := start;
+        ensure (48 * idx.next_did + 64);
+        encode_docs_c idx.docs_by_id idx.next_did !bytes
+          !pos (Bytes.length !bytes)
+      end
+      else result
+    in
+    if result >= 0 then begin
+      pos := result;
+      docs_done := true
+    end
+    else pos := start
+  end;
+  if not !docs_done then
   for did = 0 to idx.next_did - 1 do
     match
       if did < Array.length idx.docs_by_id then

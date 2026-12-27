@@ -8569,9 +8569,88 @@ type replay_keyed_run = {
   rk_kind : char;
   rk_table : string;
   rk_key_column : string;
-  rk_seen : (cell, unit) Hashtbl.t;
+  (* Phase 267: repeat detection in an open-
+     addressing arena with a cheap cell hash
+     (length + edge bytes) instead of a generic
+     hashtable hashing every key string whole,
+     twice per frame (mem + replace). *)
+  mutable rk_seen_keys : cell array;
+  mutable rk_seen_used : bytes;
+  mutable rk_seen_count : int;
   mutable rk_entries_rev : (cell * cell list option) list;
 }
+
+let rk_cell_hash = function
+  | Null -> 0
+  | Int i -> Int64.to_int i * 2654435761
+  | Text s ->
+      (* tail bytes carry the entropy on
+         sequential keys (k00001234); head-only
+         sampling clusters them into a handful
+         of slots and probing goes quadratic *)
+      let n = String.length s in
+      let h0 =
+        (n * 2654435761)
+        lxor
+        (if n > 8 then
+           (Char.code s.[0] lsl 8) lxor Char.code s.[1]
+         else 0)
+      in
+      let rec go h i =
+        if i >= n then h
+        else go ((h * 131) lxor Char.code s.[i]) (i + 1)
+      in
+      go h0 (max 0 (n - 8))
+
+let rk_seen_grow run =
+  let old_keys = run.rk_seen_keys in
+  let old_used = run.rk_seen_used in
+  let cap = 4 * Array.length old_keys in
+  let keys = Array.make cap Null in
+  let used = Bytes.make cap '\000' in
+  let mask = cap - 1 in
+  for i = 0 to Array.length old_keys - 1 do
+    if Bytes.unsafe_get old_used i <> '\000' then begin
+      let key = old_keys.(i) in
+      let slot = ref (rk_cell_hash key land mask) in
+      while Bytes.unsafe_get used !slot <> '\000' do
+        slot := (!slot + 1) land mask
+      done;
+      keys.(!slot) <- key;
+      Bytes.unsafe_set used !slot '\001'
+    end
+  done;
+  run.rk_seen_keys <- keys;
+  run.rk_seen_used <- used
+
+(* [false] when [key] already occurred in the
+   run (the caller flushes and starts a fresh
+   run, exactly the old mem-then-replace
+   repeat rule); otherwise records it. *)
+let rk_seen_try_add run key =
+  if (run.rk_seen_count + 1) * 4
+     > Array.length run.rk_seen_keys * 3
+  then rk_seen_grow run;
+  let mask = Array.length run.rk_seen_keys - 1 in
+  let rec probe slot =
+    if Bytes.unsafe_get run.rk_seen_used slot = '\000'
+    then begin
+      run.rk_seen_keys.(slot) <- key;
+      Bytes.unsafe_set run.rk_seen_used slot '\001';
+      run.rk_seen_count <- run.rk_seen_count + 1;
+      true
+    end
+    else if run.rk_seen_keys.(slot) = key then false
+    else probe ((slot + 1) land mask)
+  in
+  probe (rk_cell_hash key land mask)
+
+let rk_run_create kind table key_column =
+  { rk_kind = kind; rk_table = table;
+    rk_key_column = key_column;
+    rk_seen_keys = Array.make 512 Null;
+    rk_seen_used = Bytes.make 512 '\000';
+    rk_seen_count = 0; rk_entries_rev = [] }
 
 (* Phase 256: consecutive 'D' full-row deletes on
    one table coalesce too.  Sequential replay
@@ -8616,10 +8695,65 @@ type replay_coalesce = {
   mutable rc_run : replay_keyed_run option;
   mutable rc_drun : replay_delete_run option;
   mutable rc_irun : replay_insert_run option;
+  (* Phase 267: last decoded table name/record
+     and key column of the current run, so a
+     churn tail of thousands of one-op frames
+     does not re-allocate the name strings and
+     re-scan [db.tables] per frame.  Cleared by
+     every flush: a flush is the only point
+     where a non-coalesced op (drop/create,
+     batch, streamed frame) can replace a table
+     record between coalesced frames, so a
+     cached record can never outlive the run
+     that decoded it. *)
+  mutable rc_table_cache : (string * table) option;
+  mutable rc_key_cache : string option;
 }
 
 let replay_coalesce_create () =
-  { rc_run = None; rc_drun = None; rc_irun = None }
+  { rc_run = None; rc_drun = None; rc_irun = None;
+    rc_table_cache = None; rc_key_cache = None }
+
+(* Parse the u32-length-prefixed string at
+   [payload[pos]] as a slice, with [get_str]'s
+   exact truncation errors.  Returns
+   [(slice_pos, slice_len, next_pos)]. *)
+let replay_str_slice payload base len pos =
+  let limit = base + len in
+  if pos + 4 > limit then raise (Corrupt "truncated");
+  let n =
+    (Char.code payload.[pos] lsl 24)
+    lor (Char.code payload.[pos + 1] lsl 16)
+    lor (Char.code payload.[pos + 2] lsl 8)
+    lor Char.code payload.[pos + 3]
+  in
+  if n < 0 || pos + 4 + n > limit then
+    raise (Corrupt "truncated");
+  (pos + 4, n, pos + 4 + n)
+
+(* Table name at [payload[base+1]] (the 'I'/'D'/
+   'B'/'E' shape) resolved through the run
+   cache; unknown-table error and truncation
+   errors are the sequential decode's exactly.
+   Returns [(name, table, next_pos)]. *)
+let replay_table_at db rc payload base len =
+  let spos, slen, next =
+    replay_str_slice payload base len (base + 1)
+  in
+  match rc.rc_table_cache with
+  | Some (name, t)
+    when slen = String.length name
+         && token_slice_compare name payload spos slen = 0 ->
+      (name, t, next)
+  | _ ->
+      let name = String.sub payload spos slen in
+      (match find_table db name with
+       | Some t ->
+           rc.rc_table_cache <- Some (name, t);
+           (name, t, next)
+       | None ->
+           raise
+             (Corrupt ("log op on unknown table: " ^ name)))
 
 let replay_insert_skip_rows db t =
   (not (table_watched db t.name))
@@ -8629,6 +8763,8 @@ let replay_insert_skip_rows db t =
           db.indexes)
 
 let replay_coalesce_flush db rc =
+  rc.rc_table_cache <- None;
+  rc.rc_key_cache <- None;
   (match rc.rc_irun with
    | None -> ()
    | Some run ->
@@ -8696,7 +8832,13 @@ let replay_coalesce_flush db rc =
                   when db.replaying_journal
                        && t.snap <> None && pre_total = 0
                        && apply_rows <> [] ->
-                    let changed = Hashtbl.create 64 in
+                    (* phase 267: presize by the run
+                       length instead of rehashing
+                       from 64 through a 2000-row run *)
+                    let changed =
+                      Hashtbl.create
+                        (max 64 (2 * List.length apply_rows))
+                    in
                     Hashtbl.iter
                       (fun offset replacement ->
                         match replacement with
@@ -8719,7 +8861,10 @@ let replay_coalesce_flush db rc =
                              (fun (a, _) (b, _) -> compare a b)
                              rows))
                       changed;
-                    let inserted = Hashtbl.create 64 in
+                    let inserted =
+                      Hashtbl.create
+                        (max 64 (2 * List.length apply_rows))
+                    in
                     let valid = ref true in
                     List.iter
                       (fun (row, offset, _, _) ->
@@ -8835,22 +8980,39 @@ let replay_coalesce_flush db rc =
 (* Decode a 'B'/'E' sub-record to its entries, or
    [None] for any other op.  Raises exactly as the
    sequential arms do. *)
-let decode_keyed_sub db payload base len =
+let decode_keyed_sub db rc payload base len =
   if
     len = 0
     || (payload.[base] <> 'B' && payload.[base] <> 'E')
   then None
   else begin
-    let cur =
-      { data = payload; pos = base + 1; limit = base + len }
+    (* phase 267: name/key-column slices first
+       (truncation errors before the unknown-
+       table error, as the sequential decode),
+       then the run-cached table record *)
+    let _spos, _slen, after_name =
+      replay_str_slice payload base len (base + 1)
     in
-    let name = get_str cur in
-    let key_column = get_str cur in
-    let t =
-      match find_table db name with
-      | Some t -> t
-      | None ->
-          raise (Corrupt ("log op on unknown table: " ^ name))
+    let kpos, klen, after_key =
+      replay_str_slice payload base len after_name
+    in
+    let name, t, _next =
+      replay_table_at db rc payload base len
+    in
+    let key_column =
+      match rc.rc_key_cache with
+      | Some cached
+        when klen = String.length cached
+             && token_slice_compare cached payload kpos klen
+                = 0 ->
+          cached
+      | _ ->
+          let key_column = String.sub payload kpos klen in
+          rc.rc_key_cache <- Some key_column;
+          key_column
+    in
+    let cur =
+      { data = payload; pos = after_key; limit = base + len }
     in
     let n = get_u32 cur in
     if n > max_rows then
@@ -8906,16 +9068,12 @@ let replay_coalesce_feed db rc ~apply_single ~ref_offset
     if not join_irun then replay_coalesce_flush db rc;
     let decoded =
       try
-        let cur =
-          { data = payload; pos = base + 1; limit = base + len }
+        let name, t, after_name =
+          replay_table_at db rc payload base len
         in
-        let name = get_str cur in
-        let t =
-          match find_table db name with
-          | Some t -> t
-          | None ->
-              raise
-                (Corrupt ("log op on unknown table: " ^ name))
+        let cur =
+          { data = payload; pos = after_name;
+            limit = base + len }
         in
         let n = get_u32 cur in
         if n <> List.length t.columns then
@@ -8975,16 +9133,12 @@ let replay_coalesce_feed db rc ~apply_single ~ref_offset
        replay left them *)
     let name, row =
       try
-        let cur =
-          { data = payload; pos = base + 1; limit = base + len }
+        let name, t, after_name =
+          replay_table_at db rc payload base len
         in
-        let name = get_str cur in
-        let t =
-          match find_table db name with
-          | Some t -> t
-          | None ->
-              raise
-                (Corrupt ("log op on unknown table: " ^ name))
+        let cur =
+          { data = payload; pos = after_name;
+            limit = base + len }
         in
         let n = get_u32 cur in
         if n <> List.length t.columns then
@@ -9011,7 +9165,7 @@ let replay_coalesce_feed db rc ~apply_single ~ref_offset
   end
   else
   let decoded =
-    try decode_keyed_sub db payload base len
+    try decode_keyed_sub db rc payload base len
     with exn ->
       replay_coalesce_flush db rc;
       raise exn
@@ -9051,29 +9205,37 @@ let replay_coalesce_feed db rc ~apply_single ~ref_offset
          | Error e -> raise (Classified_error e)
        end
        else begin
-       let joinable =
+       (* phase 267: try-add doubles as the
+          repeat check; a repeat (or a kind/
+          table/column change) flushes and the
+          entries land in a fresh run -- entries
+          already try-added to the flushed run's
+          arena are discarded with it, and the
+          sub-op's own keys are unique
+          ([internal_dup] above), so the fresh
+          run accepts them all *)
+       let joined =
          match rc.rc_run with
-         | Some run ->
-             run.rk_kind = kind && run.rk_table = name
-             && run.rk_key_column = key_column
-             && not
-                  (List.exists
-                     (fun (key, _) -> Hashtbl.mem run.rk_seen key)
-                     entries)
-         | None -> false
+         | Some run
+           when run.rk_kind = kind && run.rk_table = name
+                && run.rk_key_column = key_column ->
+             List.for_all
+               (fun (key, _) -> rk_seen_try_add run key)
+               entries
+         | _ -> false
        in
-       if not joinable then begin
+       if not joined then begin
          replay_coalesce_flush db rc;
-         rc.rc_run <-
-           Some
-             { rk_kind = kind; rk_table = name;
-               rk_key_column = key_column;
-               rk_seen = Hashtbl.create 64; rk_entries_rev = [] }
+         let run = rk_run_create kind name key_column in
+         rc.rc_run <- Some run;
+         List.iter
+           (fun (key, _) ->
+             ignore (rk_seen_try_add run key))
+           entries
        end;
        let run = Option.get rc.rc_run in
        List.iter
-         (fun ((key, _) as entry) ->
-           Hashtbl.replace run.rk_seen key ();
+         (fun entry ->
            run.rk_entries_rev <- entry :: run.rk_entries_rev)
          entries
        end);
@@ -17468,6 +17630,126 @@ let keyed_replay_fast_prepare ~deduped db t table key_column entries =
           go [] entries
       | _ -> None)
 
+(* Phase 267: replay-only snapshot-offset delete
+   batch.  A checksum-verified delete frame whose
+   keys all resolve through the persisted sorted
+   segment (the [batch_probe_emit] shape: empty
+   overlay, no hash cache) needs only the offsets
+   to tombstone them; the general prepare also
+   fetched and decoded every old row (4000 rows
+   on the delete-tail shape, most of its roughly
+   12ms reload), although on replay the old row
+   feeds only the watched change feed and the
+   session_message index -- both excluded here --
+   and index-cache maintenance, which drops or
+   maintains by key below.  Count and duplicate
+   validation and their messages are the batch
+   prepare's exactly; any other shape returns
+   [None] and the general path runs unchanged.
+   Live batches never take this path. *)
+let keyed_replay_offset_delete ~deduped db t table
+    key_column entries =
+  let n = List.length entries in
+  if
+    n < 32
+    || table_watched db table
+    || (table = "session_message" && db.sm_index <> None)
+    || not (List.for_all (fun (_, f) -> f = None) entries)
+  then None
+  else
+    match find_index db table key_column with
+    | None -> None
+    | Some ki ->
+        if not deduped then begin
+          let seen = Hashtbl.create (max 16 (n * 2)) in
+          if
+            List.exists
+              (fun (key, _) ->
+                if Hashtbl.mem seen key then true
+                else begin
+                  Hashtbl.add seen key ();
+                  false
+                end)
+              entries
+          then
+            raise
+              (Failure
+                 ("duplicate key in keyed batch on " ^ table))
+        end;
+        let entries_arr = Array.of_list entries in
+        let keys_arr = Array.map fst entries_arr in
+        let counts = Array.make n 0 in
+        let offsets = Array.make n 0 in
+        let emit i offset _len _checksum =
+          if counts.(i) = 0 then offsets.(i) <- offset;
+          counts.(i) <- counts.(i) + 1
+        in
+        (match batch_probe_emit_classified db ki t keys_arr emit with
+         | None -> None
+         | Some (Error e) -> raise (Classified_error e)
+         | Some (Ok ()) ->
+             for i = 0 to n - 1 do
+               if counts.(i) = 0 then
+                 raise
+                   (Failure
+                      ("keyed update: no row in " ^ table
+                       ^ " for key"))
+               else if counts.(i) > 1 then
+                 raise
+                   (Failure
+                      ("keyed update: key matches "
+                       ^ string_of_int counts.(i)
+                       ^ " rows in " ^ table
+                       ^ " (key column is not unique)"))
+             done;
+             let pre_stamp = ov_stamp t in
+             for i = 0 to n - 1 do
+               Hashtbl.replace t.ov_replaced offsets.(i) None
+             done;
+             t.row_count <- t.row_count - n;
+             (* maintain the key index's grouped
+                overlay by key (the old row's key
+                cell is the entry key); every other
+                index cache on the table drops,
+                since its old keys are exactly what
+                not fetching the rows leaves unknown
+                -- dropping a cache is always safe *)
+             List.iter
+               (fun other ->
+                 if other.ki_table = t.name then
+                   if other == ki then
+                     match other.ki_overlay with
+                     | Some (stamp, changed, inserted)
+                       when stamp = pre_stamp ->
+                         for i = 0 to n - 1 do
+                           let key = keys_arr.(i) in
+                           match Hashtbl.find_opt changed key with
+                           | None -> ()
+                           | Some prev ->
+                               let prev =
+                                 List.filter
+                                   (fun (o, _) ->
+                                     o <> offsets.(i))
+                                   prev
+                               in
+                               if prev = [] then
+                                 Hashtbl.remove changed key
+                               else
+                                 Hashtbl.replace changed key
+                                   prev
+                         done;
+                         other.ki_overlay <-
+                           Some
+                             (ov_stamp t, changed, inserted)
+                     | Some _ -> other.ki_overlay <- None
+                     | None -> ()
+                   else begin
+                     other.ki_cache <- None;
+                     other.ki_overlay <- None
+                   end)
+               db.indexes;
+             Some n)
+
 (* Shared core: [entries] is (key, Some f) for updates,
    (key, None) for deletes.  [journal_it] is false on
    replay (no journal, no FK re-check: the frame was
@@ -17483,8 +17765,33 @@ let keyed_batch_classified ?(deduped = false) db table
           Error
             (classified Other_error
                ("no such column: " ^ table ^ "." ^ key_column))
-      | Some col ->
+      | Some col -> (
           dematerialize_for_keyed db t;
+          match
+            if journal_it then None
+            else
+              try
+                Option.map
+                  (fun n -> Ok n)
+                  (keyed_replay_offset_delete ~deduped db t
+                     table key_column entries)
+              with
+              | Classified_error e -> Some (Error e)
+              | Failure msg ->
+                  Some (Error (classified Other_error msg))
+              | Corrupt msg ->
+                  Some
+                    (Error
+                       (classified Corrupt_file
+                          ("corrupt db file: " ^ msg)))
+              | Unix.Unix_error (e, _, _) ->
+                  Some
+                    (Error
+                       (classified Io_error
+                          ("load: " ^ Unix.error_message e)))
+          with
+          | Some result -> result
+          | None ->
           Result.bind
             (match
                if journal_it then None
@@ -17559,7 +17866,7 @@ let keyed_batch_classified ?(deduped = false) db table
                 match fk_cascade db table t.columns removed with
                 | Ok () -> Ok (List.length prepared)
                 | Error msg -> Error (classified Other_error msg)
-              else Ok (List.length prepared)))
+              else Ok (List.length prepared))))
 
 let keyed_batch db table key_column ~journal_it entries =
   Result.map_error classified_error_to_string

@@ -14,10 +14,18 @@
  ; splitting alone changes no semantics; binaries
  ; linked without --gc-sections (ococ main) keep
  ; every section.
+ ; Phase 267: -O2 for the C stubs.  Dune's
+ ; foreign-stubs flags replaced the compiler
+ ; defaults, so the stubs built at -O0: the FTS
+ ; build scan, sidecar encode, lane64/128 and
+ ; checksum loops all ran unoptimized (sync
+ ; about 101 -> 75ms, encode about 20 -> 13ms
+ ; on the 20k-doc shape; duck binary about
+ ; +39KiB, tree RSS unchanged within noise).
  (foreign_stubs
   (language c)
   (names pty_stubs term_stubs duck_stubs)
-  (flags -D_GNU_SOURCE -fPIC -ffunction-sections
+  (flags -O2 -D_GNU_SOURCE -fPIC -ffunction-sections
    -fdata-sections))
  ; Phase 220: libcrypto/libz are dlopen'ed lazily by
  ; duck_stubs.c on first sealed use, not linked --
