@@ -731,15 +731,91 @@ let is_cjk cp =
    slot table without re-hashing (or even
    materializing) each token string.  Internal
    only: slot placement, never persisted. *)
-let token_hash_seed = 0x811c9dc5
-let token_hash_step h b = (h lxor b) * 16777619
+(* Phase 265: cheap grouping hash -- length,
+   first four folded bytes and last folded byte.
+   The FNV form paid a serial multiply per byte
+   of every token on the build scan; grouping
+   only needs same-token equality (probe compares
+   resolve collisions) and the hash is internal
+   (slot placement / cell cache, never
+   persisted).  Every path that hashes a token
+   (span scans, materialized tokens, the C
+   grouping) computes this exact function of the
+   folded bytes, so span and materialized forms
+   of one token still group together. *)
+let token_hash_of_span text lo len =
+  let b0 =
+    if len > 0 then begin
+      let c = Char.code (String.unsafe_get text lo) in
+      if c >= 0x41 && c <= 0x5a then c + 32 else c
+    end
+    else 0
+  in
+  let b1 =
+    if len > 1 then begin
+      let c = Char.code (String.unsafe_get text (lo + 1)) in
+      if c >= 0x41 && c <= 0x5a then c + 32 else c
+    end
+    else 0
+  in
+  let b2 =
+    if len > 2 then begin
+      let c = Char.code (String.unsafe_get text (lo + 2)) in
+      if c >= 0x41 && c <= 0x5a then c + 32 else c
+    end
+    else 0
+  in
+  let b3 =
+    if len > 3 then begin
+      let c = Char.code (String.unsafe_get text (lo + 3)) in
+      if c >= 0x41 && c <= 0x5a then c + 32 else c
+    end
+    else 0
+  in
+  let pack =
+    if len >= 4 then (b0 lsl 24) lor (b1 lsl 16) lor (b2 lsl 8) lor b3
+    else if len = 3 then (b0 lsl 16) lor (b1 lsl 8) lor b2
+    else if len = 2 then (b0 lsl 8) lor b1
+    else b0
+  in
+  let last =
+    if len > 0 then begin
+      let c =
+        Char.code (String.unsafe_get text (lo + len - 1))
+      in
+      (if c >= 0x41 && c <= 0x5a then c + 32 else c) lsl 16
+    end
+    else 0
+  in
+  (len * 2654435761) lxor pack lxor last
+
+(* Phase 265: A/B / rollback knob for the C
+   grouping path in [add_doc_single_col]. *)
+let build_group_c_enabled = ref true
 
 let token_hash_of_string s =
-  let h = ref token_hash_seed in
-  for i = 0 to String.length s - 1 do
-    h := token_hash_step !h (Char.code s.[i])
-  done;
-  !h
+  token_hash_of_span s 0 (String.length s)
+
+(* Phase 265: C ASCII scan + distinct grouping
+   into a reusable int scratch ([nt; fallback;
+   nd; per-distinct lo/len/hash/has_upper/count])
+   plus the token->distinct sequence; emission
+   identical to [tokenize_ascii_span_fast]
+   below, including the non-ASCII fallback
+   point.  See duck_stubs.c. *)
+external ascii_group :
+  string -> int array -> int array -> unit
+  = "ocaml_duck_ascii_group"
+
+(* Phase 265: C single-column posting-entry
+   encode; returns the new position, -1 on a
+   shape mismatch, -2 when the writer must grow.
+   Byte-identical to the general encode loop.
+   See duck_stubs.c. *)
+external encode_entries :
+  int array -> int -> int -> Bytes.t -> int -> int -> int
+  = "ocaml_duck_encode_entries_bc"
+    "ocaml_duck_encode_entries"
 
 (* [emit_span text lo hi hash has_upper] receives
    a standalone ASCII run in place (phase 260):
@@ -826,7 +902,7 @@ let tokenize_u61_gen emit emit_span
            unsafe reads, folding into the token
            hash as it goes; the standalone shape
            emits the span in place. *)
-        let rec scan j h has_upper =
+        let rec scan j has_upper =
           if j < n then begin
             let b = Char.code (String.unsafe_get text j) in
             if
@@ -834,19 +910,14 @@ let tokenize_u61_gen emit emit_span
               || (b >= 0x41 && b <= 0x5a)
               || (b >= 0x61 && b <= 0x7a)
             then
-              if b >= 0x41 && b <= 0x5a then
-                scan (j + 1)
-                  (token_hash_step h (b + 32)) true
-              else
-                scan (j + 1) (token_hash_step h b)
-                  has_upper
-            else (j, h, has_upper)
+              scan (j + 1)
+                (has_upper || (b >= 0x41 && b <= 0x5a))
+            else (j, has_upper)
           end
-          else (j, h, has_upper)
+          else (j, has_upper)
         in
-        let j, hash, has_upper =
-          scan lo token_hash_seed false
-        in
+        let j, has_upper = scan lo false in
+        let hash = token_hash_of_span text lo (j - lo) in
         flush_run ();
         (* Phase 259: a standalone ASCII run closed
            by an ASCII separator or end of text is
@@ -1169,9 +1240,12 @@ let tokenize_emit tokenizer text emit =
    ending a run hands over from the run start. *)
 let tokenize_ascii_span_fast emit emit_span opts text =
   let n = String.length text in
-  let rec loop i start h has_upper =
+  let rec loop i start has_upper =
     if i >= n then begin
-      if start >= 0 then emit_span text start n h has_upper
+      if start >= 0 then
+        emit_span text start n
+          (token_hash_of_span text start (n - start))
+          has_upper
     end
     else begin
       let b = Char.code (String.unsafe_get text i) in
@@ -1185,27 +1259,19 @@ let tokenize_ascii_span_fast emit emit_span opts text =
         || (b >= 0x41 && b <= 0x5a)
         || (b >= 0x61 && b <= 0x7a)
       then
-        if b >= 0x41 && b <= 0x5a then
-          loop (i + 1)
-            (if start >= 0 then start else i)
-            (token_hash_step
-               (if start >= 0 then h else token_hash_seed)
-               (b + 32))
-            true
-        else
-          loop (i + 1)
-            (if start >= 0 then start else i)
-            (token_hash_step
-               (if start >= 0 then h else token_hash_seed)
-               b)
-            has_upper
+        loop (i + 1)
+          (if start >= 0 then start else i)
+          (has_upper || (b >= 0x41 && b <= 0x5a))
       else begin
-        if start >= 0 then emit_span text start i h has_upper;
-        loop (i + 1) (-1) token_hash_seed false
+        if start >= 0 then
+          emit_span text start i
+            (token_hash_of_span text start (i - start))
+            has_upper;
+        loop (i + 1) (-1) false
       end
     end
   in
-  loop 0 (-1) token_hash_seed false
+  loop 0 (-1) false
 
 (* Phase 260: span emit for the index build.
    Standalone ASCII runs of a plain unicode61
@@ -2285,6 +2351,11 @@ type index = {
      final capacity instead of doubling through
      it (see [posting_ensure_build]). *)
   mutable build_hint : int;
+  (* Phase 265: reusable span scratch for the C
+     ASCII scan in [add_doc_single_col]; sized to
+     the largest short doc seen, never for a long
+     one (those keep the streaming scan). *)
+  mutable build_span_scratch : int array;
 }
 
 (* Phase 263: build-shaped posting growth.  A
@@ -2949,33 +3020,161 @@ let add_doc_single_col idx did row col_idx =
          slot table.  [build_toks] is no
          longer stored: positions derive from
          [build_tok_d] alone. *)
-      tokenize_emit_span3 idx.tokenizer
-        (cell_text row col_idx)
-        (fun token _lo _hi ->
-          if
-            idx.build_nt >= Array.length idx.build_tok_d
-            || idx.build_nd * 2
-               >= Array.length idx.build_slots
-          then build_ensure_tok_d idx;
-          let hash =
-            let h = token_hash_of_string token in
-            h lxor (h lsr 29)
-          in
-          let mask = Array.length idx.build_slots - 1 in
-          build_record idx
-            (build_probe_token idx mask hash token
-               (hash land mask)))
-        (fun text lo hi hash has_upper ->
-          if
-            idx.build_nt >= Array.length idx.build_tok_d
-            || idx.build_nd * 2
-               >= Array.length idx.build_slots
-          then build_ensure_tok_d idx;
-          let hash = hash lxor (hash lsr 29) in
-          let mask = Array.length idx.build_slots - 1 in
-          build_record idx
-            (build_probe_span idx mask hash text lo
-               (hi - lo) has_upper (hash land mask)));
+      let text = cell_text row col_idx in
+      let emit_token token =
+        if
+          idx.build_nt >= Array.length idx.build_tok_d
+          || idx.build_nd * 2
+             >= Array.length idx.build_slots
+        then build_ensure_tok_d idx;
+        let hash =
+          let h = token_hash_of_string token in
+          h lxor (h lsr 29)
+        in
+        let mask = Array.length idx.build_slots - 1 in
+        build_record idx
+          (build_probe_token idx mask hash token
+             (hash land mask))
+      in
+      let emit_span text lo hi hash has_upper =
+        if
+          idx.build_nt >= Array.length idx.build_tok_d
+          || idx.build_nd * 2
+             >= Array.length idx.build_slots
+        then build_ensure_tok_d idx;
+        let hash = hash lxor (hash lsr 29) in
+        let mask = Array.length idx.build_slots - 1 in
+        build_record idx
+          (build_probe_span idx mask hash text lo
+             (hi - lo) has_upper (hash land mask))
+      in
+      (* Phase 265: plain-unicode61 short docs scan
+         in C into the reusable span scratch instead
+         of the per-byte OCaml loop plus a closure
+         call per token (the scan slice was about
+         22ms of the 20k-doc sync).  Spans, hashes
+         and the non-ASCII fallback point are
+         [tokenize_ascii_span_fast]'s exactly; the
+         fallback remainder takes the same general
+         path.  Long docs keep the streaming scan
+         so the scratch stays bounded. *)
+      let plain_opts =
+        match idx.tokenizer with
+        | Unicode61 -> Some default_u61_options
+        | Unicode61_opts _ -> (
+            match u61_of_tokenizer idx.tokenizer with
+            | Some (false, opts)
+              when opts.Duck_tokenizer.u61_categories
+                   = None
+                   && opts.Duck_tokenizer.u61_overrides
+                      = [] ->
+                Some opts
+            | _ -> None)
+        | Ascii | Trigram _ | Porter -> None
+      in
+      let streaming () =
+        tokenize_emit_span3 idx.tokenizer text
+          (fun token _lo _hi -> emit_token token)
+          emit_span
+      in
+      (match plain_opts with
+       | Some opts
+         when !build_group_c_enabled
+              && String.length text <= 8192 ->
+           let spans = (String.length text / 2) + 1 in
+           let need = 3 + (5 * spans) in
+           if Array.length idx.build_span_scratch < need
+           then
+             idx.build_span_scratch <-
+               Array.make (max need 512) 0;
+           if Array.length idx.build_tok_d < spans then begin
+             let cap = ref (max 128 (Array.length idx.build_tok_d)) in
+             while !cap < spans do
+               cap := !cap * 2
+             done;
+             let tok_d = Array.make !cap 0 in
+             Array.blit idx.build_tok_d 0 tok_d 0 idx.build_nt;
+             idx.build_tok_d <- tok_d
+           end;
+           let scratch = idx.build_span_scratch in
+           ascii_group text scratch idx.build_tok_d;
+           if scratch.(1) = -2 then streaming ()
+           else begin
+             let nd = scratch.(2) in
+             while nd > Array.length idx.build_dtok do
+               build_grow_distinct idx
+             done;
+             idx.build_nt <- scratch.(0);
+             idx.build_nd <- nd;
+             for d = 0 to nd - 1 do
+               let at = 3 + (5 * d) in
+               let lo = scratch.(at) in
+               let len = scratch.(at + 1) in
+               let hash =
+                 let h = scratch.(at + 2) in
+                 h lxor (h lsr 29)
+               in
+               let has_upper = scratch.(at + 3) <> 0 in
+               (* canonical-token reuse, as in
+                  [build_probe_span]'s new-distinct
+                  branch *)
+               let token =
+                 if
+                   (match idx.lazy_postings with
+                    | None -> true
+                    | Some _ -> false)
+                   && Array.length idx.cell_cache_tok > 0
+                 then begin
+                   let cached =
+                     idx.cell_cache_tok.(hash land 1023)
+                   in
+                   if
+                     cached <> ""
+                     && span_eq_token_fold text lo len
+                          cached has_upper
+                   then cached
+                   else
+                     materialize_span text lo (lo + len)
+                       has_upper
+                 end
+                 else
+                   materialize_span text lo (lo + len)
+                     has_upper
+               in
+               idx.build_dtok.(d) <- token;
+               idx.build_dcount.(d) <- scratch.(at + 4);
+               idx.build_dhash.(d) <- hash
+             done;
+             let fallback = scratch.(1) in
+             if fallback >= 0 then begin
+               (* seed the slot table with the grouped
+                  distincts so fallback tokens merge
+                  into them instead of splitting a
+                  doc's posting entry *)
+               if idx.build_nd * 2
+                  >= Array.length idx.build_slots
+               then build_grow_slots idx;
+               let mask =
+                 Array.length idx.build_slots - 1
+               in
+               for d = 0 to idx.build_nd - 1 do
+                 let slot = ref (idx.build_dhash.(d) land mask) in
+                 while idx.build_slots.(!slot) <> -1 do
+                   slot := (!slot + 1) land mask
+                 done;
+                 idx.build_slots.(!slot) <- d;
+                 idx.build_used_slots.(idx.build_nused) <-
+                   !slot;
+                 idx.build_nused <- idx.build_nused + 1
+               done;
+               tokenize_u61_gen
+                 (fun token _lo _hi -> emit_token token)
+                 emit_span opts
+                 (String.sub text fallback
+                    (String.length text - fallback))
+             end
+           end
+       | _ -> streaming ());
       (* phase 260: a rows-lazy index discards
          terms below; do not allocate/fill the
          array at all on that shape *)
@@ -3636,7 +3835,7 @@ let empty_index ?(docs_hint = 64) ?(postings_hint = 64) name
     build_nt = 0; build_nd = 0; build_nused = 0;
     pending_persist = 0;
     cell_cache_tok = [||]; cell_cache_cell = [||];
-    build_hint = 0 }
+    build_hint = 0; build_span_scratch = [||] }
 
 (* ---- phase 254 compact sidecar encoding ----
 
@@ -3887,6 +4086,13 @@ let varint_len n =
    round trips was about 100k minor words of
    encode transient in the helper.  Order is
    [sort_tokens]'s exactly. *)
+(* Phase 265: C radix passes (see duck_stubs.c);
+   order and stability are the OCaml counting
+   sort's exactly. *)
+external sort_token_radix :
+  (string * 'a) array -> (string * 'a) array -> int -> int
+  = "ocaml_duck_sort_token_radix"
+
 let sort_token_array tokens =
   let n = Array.length tokens in
   let max_len = ref 0 in
@@ -3902,42 +4108,9 @@ let sort_token_array tokens =
     tokens
   end
   else begin
-    let max_len = !max_len in
-    let src = ref tokens in
-    let dst = ref (Array.make n tokens.(0)) in
-    let counts = Array.make 257 0 in
-    for depth = max_len - 1 downto 0 do
-      Array.fill counts 0 257 0;
-      for i = 0 to n - 1 do
-        let token, _ = !src.(i) in
-        let bucket =
-          if depth < String.length token then
-            Char.code token.[depth] + 1
-          else 0
-        in
-        counts.(bucket) <- counts.(bucket) + 1
-      done;
-      let offset = ref 0 in
-      for b = 0 to 256 do
-        let c = counts.(b) in
-        counts.(b) <- !offset;
-        offset := !offset + c
-      done;
-      for i = 0 to n - 1 do
-        let ((token, _) as entry) = !src.(i) in
-        let bucket =
-          if depth < String.length token then
-            Char.code token.[depth] + 1
-          else 0
-        in
-        !dst.(counts.(bucket)) <- entry;
-        counts.(bucket) <- counts.(bucket) + 1
-      done;
-      let tmp = !src in
-      src := !dst;
-      dst := tmp
-    done;
-    !src
+    let dst = Array.make n tokens.(0) in
+    if sort_token_radix tokens dst !max_len = 1 then dst
+    else tokens
   end
 
 let sort_tokens tokens =
@@ -4210,6 +4383,30 @@ let encode_index_blob idx =
           let len_at = !pos in
           pos := !pos + reserve;
           let entries_at = !pos in
+          (* Phase 265: single-column entries encode
+             in C (the per-entry OCaml loop was most
+             of the ~21ms encode on the 20k-doc
+             shape); a shape mismatch falls back to
+             the general loop below from the same
+             position, byte-identical either way. *)
+          let c_result =
+            encode_entries cell.p_buf cell.p_len
+              cell.p_count !bytes entries_at
+              (Bytes.length !bytes)
+          in
+          let c_result =
+            if c_result = -2 then begin
+              pos := entries_at;
+              ensure (16 + (16 * cell.p_count)
+                      + (5 * cell.p_len));
+              encode_entries cell.p_buf cell.p_len
+                cell.p_count !bytes entries_at
+                (Bytes.length !bytes)
+            end
+            else c_result
+          in
+          if c_result >= 0 then pos := c_result
+          else begin
           put_varint cell.p_count;
           let pbuf = cell.p_buf in
           let at = ref 0 in
@@ -4303,6 +4500,7 @@ let encode_index_blob idx =
               at := entry_end
             end
           done;
+          end;
           let entries_len = !pos - entries_at in
           let len_size = varint_len entries_len in
           if len_size < reserve then begin

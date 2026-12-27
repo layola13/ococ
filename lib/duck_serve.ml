@@ -1750,7 +1750,17 @@ let apply_op_attach srv name path read_only =
    262 shape, while 64k/20 measured create
    ~230-256ms, tree ~27.4MB, helper peak
    ~28.0-28.2MB on the same shape; 64k/15 and
-   64k/25 peaks were higher in the same A/B. *)
+   64k/25 peaks were higher in the same A/B.
+   Phase 265: 64k/20 -> 64k/40.  After the
+   phase-264/265 allocation cuts, interleaved
+   A/B on the delegated-create shape measured
+   64k/40 create median ~194ms vs 64k/20 ~219ms
+   and 64k/30 ~213ms, peak tree ~31.0-31.3MB
+   vs ~32.0-32.2MB at 64k/20 (the tighter
+   overhead compacts more often and its
+   transient sets the peak), at the cost of
+   steady tree ~30.0MB vs ~29.1MB.  Build and
+   peak are the lagging items; steady pays. *)
 let fts_gc_bumped = ref false
 
 let maybe_bump_fts_gc op =
@@ -1764,9 +1774,9 @@ let maybe_bump_fts_gc op =
     if gc.Gc.minor_heap_size <= 4096 && gc.Gc.space_overhead <= 10
     then begin
       (* Phase 264: operator A/B knob for the
-         helper GC point, default unchanged
-         (64k/20, phase 263).  Out-of-range values
-         keep the default. *)
+         helper GC point (default 64k/40 since
+         phase 265).  Out-of-range values keep
+         the default. *)
       let knob name lo hi default =
         match Sys.getenv_opt name with
         | Some raw -> (
@@ -1781,7 +1791,7 @@ let maybe_bump_fts_gc op =
             knob "OPENCODE_DUCK_FTS_GC_MINOR" 4096 1048576
               65536;
           Gc.space_overhead =
-            knob "OPENCODE_DUCK_FTS_GC_OVERHEAD" 5 200 20 }
+            knob "OPENCODE_DUCK_FTS_GC_OVERHEAD" 5 200 40 }
     end
   end
 
