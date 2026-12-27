@@ -10941,6 +10941,355 @@ let a2c_computer_display_fields description =
         | _ -> None)
   | _ -> None
 
+(* Anthropic advisor tool (type advisor_20260301, name
+   advisor): a server tool, unlike the client tools
+   above, needing the advisor-tool-2026-03-01 beta
+   header upstream (an inbound anthropic-beta header
+   passes through). The definition carries a required
+   model (the advisor model ID), optional max_uses
+   (advisor calls per turn, unlimited by default),
+   max_tokens (advisor output cap per call, thinking
+   plus text, minimum 1024) and caching
+   ({type:ephemeral, ttl:5m|1h}, null/off by default),
+   plus the generic tool properties cache_control,
+   allowed_callers, defer_loading and strict; there is
+   no description or input_schema, the executor emits
+   a server_tool_use named advisor with an always-empty
+   input (the server supplies the transcript), and the
+   answer returns as an advisor_tool_result. Those
+   blocks already ride the server-tool paths above.
+   What does not survive a protocol crossing on its own
+   is the definition: flattening it to a bare function
+   named advisor with empty parameters drops the
+   advisor model and its caps, and flattening a
+   function named advisor back to a custom Anthropic
+   tool loses the advisor semantics upstream. It
+   therefore rides the same canonical form as the
+   client tools, with one isomorphic extension: the
+   synthesised schema is per-definition, its properties
+   carrying the definition configuration exactly --
+   model and the caching fields as single-value enums,
+   the integer caps as minimum=maximum -- and marked
+   as configuration, not call input, since the call
+   itself takes no arguments. The Anthropic emit
+   restores the verbatim definition (cache_control and
+   the other generic fields included); a function
+   declaration matching that shape exactly, model
+   included, is recognised on re-entry and restored
+   natively with its configuration. A custom tool
+   merely named advisor, a near-miss schema, and a
+   synthesised schema without the required model are
+   never rewritten. Generic fields and unknown fields
+   survive only the verbatim path, not a function
+   round trip. *)
+let a2c_advisor_tool_type = "advisor_20260301"
+
+let a2c_advisor_model_description =
+  "Fixed advisor model (Anthropic advisor_20260301); \
+   definition configuration, not call input"
+
+let a2c_advisor_max_uses_description =
+  "Maximum advisor calls in a single turn (Anthropic \
+   advisor_20260301); definition configuration, not \
+   call input"
+
+let a2c_advisor_max_tokens_description =
+  "Maximum advisor output tokens per call, thinking \
+   plus text (Anthropic advisor_20260301); definition \
+   configuration, not call input"
+
+let a2c_advisor_caching_description =
+  "Advisor prompt caching (Anthropic advisor_20260301); \
+   definition configuration, not call input"
+
+let a2c_advisor_caching_type_description =
+  "Caching type (Anthropic advisor_20260301)"
+
+let a2c_advisor_caching_ttl_description =
+  "Caching TTL (Anthropic advisor_20260301)"
+
+(* an exact integer field value, no truncation *)
+let a2c_advisor_exact_int = function
+  | Some (Json.Number text) -> int_of_string_opt text
+  | _ -> None
+
+let a2c_advisor_string_config_property description value =
+  Json.Object
+    [ ("type", Json.String "string");
+      ("description", Json.String description);
+      ("enum", Json.Array [ Json.String value ]) ]
+
+let a2c_advisor_int_config_property description value =
+  Json.Object
+    [ ("type", Json.String "integer");
+      ("description", Json.String description);
+      ("minimum", num_int value);
+      ("maximum", num_int value) ]
+
+(* the synthesised function declaration for a native
+   advisor definition *)
+let a2c_advisor_function tool =
+  let model =
+    match get_string "model" tool with
+    | Some model when model <> "" -> Some model
+    | _ -> None
+  in
+  let max_uses =
+    a2c_advisor_exact_int (get "max_uses" tool)
+  in
+  let max_tokens =
+    a2c_advisor_exact_int (get "max_tokens" tool)
+  in
+  let caching =
+    match get "caching" tool with
+    | Some (Json.Object _ as caching) -> (
+        match get_string "type" caching with
+        | Some type_ when type_ <> "" ->
+            let ttl =
+              match get_string "ttl" caching with
+              | Some ttl when ttl <> "" -> Some ttl
+              | _ -> None
+            in
+            Some
+              (Json.Object
+                 [ ("type", Json.String "object");
+                   ( "description",
+                     Json.String
+                       a2c_advisor_caching_description );
+                   ( "properties",
+                     Json.Object
+                       ([ ( "type",
+                            a2c_advisor_string_config_property
+                              a2c_advisor_caching_type_description
+                              type_ ) ]
+                       @
+                       match ttl with
+                       | Some ttl ->
+                           [ ( "ttl",
+                               a2c_advisor_string_config_property
+                                 a2c_advisor_caching_ttl_description
+                                 ttl ) ]
+                       | None -> []) ) ])
+        | _ -> None)
+    | _ -> None
+  in
+  let properties =
+    (match model with
+     | Some model ->
+         [ ( "model",
+             a2c_advisor_string_config_property
+               a2c_advisor_model_description model ) ]
+     | None -> [])
+    @ (match max_uses with
+       | Some max_uses ->
+           [ ( "max_uses",
+               a2c_advisor_int_config_property
+                 a2c_advisor_max_uses_description max_uses )
+           ]
+       | None -> [])
+    @ (match max_tokens with
+       | Some max_tokens ->
+           [ ( "max_tokens",
+               a2c_advisor_int_config_property
+                 a2c_advisor_max_tokens_description
+                 max_tokens ) ]
+       | None -> [])
+    @
+    match caching with
+    | Some caching -> [ ("caching", caching) ]
+    | None -> []
+  in
+  let description =
+    "Advisor tool: consult "
+    ^ (match model with
+       | Some model -> "the advisor model " ^ model
+       | None -> "a higher-intelligence advisor model")
+    ^ " for strategic guidance (a plan or course \
+       correction) before substantial work or when \
+       stuck. Call with no arguments: the full \
+       conversation transcript is supplied server-side \
+       and the advice returns as the tool result. \
+       (Anthropic advisor_20260301; requires the \
+       advisor-tool-2026-03-01 beta header upstream.)"
+  in
+  ( description,
+    Json.Object
+      [ ("type", Json.String "object");
+        ("properties", Json.Object properties) ] )
+
+let a2c_advisor_fields_exact fields names =
+  List.length fields = List.length names
+  && List.for_all
+       (fun name -> List.mem_assoc name fields)
+       names
+
+(* the value a synthesised string configuration property
+   carries, if it has exactly the synthesised shape *)
+let a2c_advisor_string_config property description =
+  match property with
+  | Json.Object fields
+    when a2c_advisor_fields_exact fields
+           [ "type"; "description"; "enum" ]
+         && get_string "type" property = Some "string"
+         && get_string "description" property
+            = Some description -> (
+      match get "enum" property with
+      | Some (Json.Array [ Json.String value ])
+        when value <> "" ->
+          Some value
+      | _ -> None)
+  | _ -> None
+
+(* the value a synthesised integer configuration
+   property carries, if it has exactly the synthesised
+   shape *)
+let a2c_advisor_int_config property description =
+  match property with
+  | Json.Object fields
+    when a2c_advisor_fields_exact fields
+           [ "type"; "description"; "minimum"; "maximum" ]
+         && get_string "type" property = Some "integer"
+         && get_string "description" property
+            = Some description -> (
+      match
+        ( a2c_advisor_exact_int (get "minimum" property),
+          a2c_advisor_exact_int (get "maximum" property) )
+      with
+      | Some minimum, Some maximum when minimum = maximum
+        ->
+          Some minimum
+      | _ -> None)
+  | _ -> None
+
+(* the caching object a synthesised caching property
+   carries, if it has exactly the synthesised shape *)
+let a2c_advisor_caching_config property =
+  match property with
+  | Json.Object fields
+    when a2c_advisor_fields_exact fields
+           [ "type"; "description"; "properties" ]
+         && get_string "type" property = Some "object"
+         && get_string "description" property
+            = Some a2c_advisor_caching_description -> (
+      match get "properties" property with
+      | Some (Json.Object properties)
+        when List.length properties
+             = List.length
+                 (List.sort_uniq compare
+                    (List.map fst properties))
+             && List.for_all
+                  (fun (name, _) ->
+                    List.mem name [ "type"; "ttl" ])
+                  properties -> (
+          let ttl =
+            match List.assoc_opt "ttl" properties with
+            | None -> Some None
+            | Some property ->
+                Option.map
+                  (fun value -> Some value)
+                  (a2c_advisor_string_config property
+                     a2c_advisor_caching_ttl_description)
+          in
+          match
+            ( List.assoc_opt "type" properties,
+              ttl )
+          with
+          | Some type_property, Some ttl -> (
+              match
+                a2c_advisor_string_config type_property
+                  a2c_advisor_caching_type_description
+              with
+              | Some type_ ->
+                  Some
+                    (Json.Object
+                       ([ ("type", Json.String type_) ]
+                       @
+                       match ttl with
+                       | Some ttl ->
+                           [ ("ttl", Json.String ttl) ]
+                       | None -> []))
+              | None -> None)
+          | _ -> None)
+      | _ -> None)
+  | _ -> None
+
+(* the native advisor definition for a function
+   declaration matching the synthesised advisor schema
+   shape exactly, required model included, if any *)
+let a2c_advisor_native schema =
+  match schema with
+  | Json.Object fields
+    when a2c_advisor_fields_exact fields
+           [ "type"; "properties" ]
+         && get_string "type" schema = Some "object" -> (
+      match get "properties" schema with
+      | Some (Json.Object properties)
+        when properties <> []
+             && List.length properties
+                = List.length
+                    (List.sort_uniq compare
+                       (List.map fst properties))
+             && List.for_all
+                  (fun (name, _) ->
+                    List.mem name
+                      [ "model"; "max_uses"; "max_tokens";
+                        "caching" ])
+                  properties ->
+          let optional name parse =
+            match List.assoc_opt name properties with
+            | None -> Some None
+            | Some property ->
+                Option.map
+                  (fun value -> Some value)
+                  (parse property)
+          in
+          let model =
+            match List.assoc_opt "model" properties with
+            | Some property ->
+                a2c_advisor_string_config property
+                  a2c_advisor_model_description
+            | None -> None
+          in
+          let max_uses =
+            optional "max_uses" (fun property ->
+                a2c_advisor_int_config property
+                  a2c_advisor_max_uses_description)
+          in
+          let max_tokens =
+            optional "max_tokens" (fun property ->
+                a2c_advisor_int_config property
+                  a2c_advisor_max_tokens_description)
+          in
+          let caching =
+            optional "caching" a2c_advisor_caching_config
+          in
+          (match (model, max_uses, max_tokens, caching) with
+           | Some model, Some max_uses, Some max_tokens,
+             Some caching ->
+               Some
+                 (Json.Object
+                    ([ ( "type",
+                         Json.String a2c_advisor_tool_type );
+                       ("name", Json.String "advisor");
+                       ("model", Json.String model) ]
+                    @ (match max_uses with
+                       | Some max_uses ->
+                           [ ("max_uses", num_int max_uses) ]
+                       | None -> [])
+                    @ (match max_tokens with
+                       | Some max_tokens ->
+                           [ ( "max_tokens",
+                               num_int max_tokens ) ]
+                       | None -> [])
+                    @
+                    match caching with
+                    | Some caching ->
+                        [ ("caching", caching) ]
+                    | None -> []))
+           | _ -> None)
+      | _ -> None)
+  | _ -> None
+
 (* versioned Anthropic client tools whose definition is
    schema-less: (type, name, synthesised function
    description, synthesised function schema) *)
@@ -10965,15 +11314,20 @@ let a2c_client_tools =
     a2c_computer_client_tool "computer_20251124" true ]
 
 (* the synthesised function declaration for a native
-   client-tool entry {type:<versioned>, name:<name>}, if
-   the entry is one; a text_editor_20250728
+   versioned-tool entry {type:<versioned>, name:<name>},
+   if the entry is one; a text_editor_20250728
    max_characters cap and a computer display geometry
    ride the description, since a function declaration
-   has no definition fields for them, and a
+   has no definition fields for them, a
    computer_20251124 entry selects the zoom schema
-   exactly when enable_zoom is true *)
+   exactly when enable_zoom is true, and an advisor
+   entry synthesises its per-definition schema above *)
 let a2c_client_tool_function tool name =
   match get_string "type" tool with
+  | Some type_
+    when type_ = a2c_advisor_tool_type && name = "advisor"
+    ->
+      Some (a2c_advisor_function tool)
   | Some type_ ->
       let candidates =
         List.filter
@@ -11018,13 +11372,21 @@ let a2c_client_tool_function tool name =
   | None -> None
 
 (* the native definition for a function declaration
-   matching a synthesised client-tool schema exactly,
+   matching a synthesised versioned-tool schema exactly,
    if any: the bare definition, except computer, whose
    required display fields are restored from the
    description geometry (and whose zoom schema must
-   agree with enable_zoom) *)
+   agree with enable_zoom), and advisor, whose
+   configuration is restored from the schema properties
+   *)
 let a2c_client_tool_native name description schema =
-  List.find_map
+  match
+    if name = "advisor" then a2c_advisor_native schema
+    else None
+  with
+  | Some _ as native -> native
+  | None ->
+      List.find_map
     (fun (tool_type, tool_name, _, tool_schema) ->
       if
         tool_name = name
