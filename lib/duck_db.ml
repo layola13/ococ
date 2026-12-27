@@ -2329,6 +2329,43 @@ let ov_checksum s =
   ov_checksum_bytes (Bytes.unsafe_of_string s) 0
     (String.length s) ov_checksum_init
 
+(* Phase 262: FNV over the exact ['I'] sub-op
+   payload bytes for [old] (header + cell
+   encodings, streamed -- no encoded-row
+   allocation), for the replay batch-delete
+   verification below.  Byte-identical input
+   to the checksum [ov_push_ref] stored at
+   insert replay. *)
+let ov_checksum_insert_payload t old =
+  let scratch = Bytes.create 16 in
+  let feed_bytes h b off len =
+    ov_checksum_bytes b off len h
+  in
+  let feed_u32 h n =
+    Bytes.set_int32_be scratch 0 (Int32.of_int n);
+    feed_bytes h scratch 0 4
+  in
+  let h = ov_checksum_feed ov_checksum_init (Char.code 'I') in
+  let h = feed_u32 h (String.length t.name) in
+  let h =
+    feed_bytes h (Bytes.unsafe_of_string t.name) 0
+      (String.length t.name)
+  in
+  let h = feed_u32 h t.n_columns in
+  List.fold_left
+    (fun h -> function
+      | Null -> ov_checksum_feed h 0
+      | Int i ->
+          let h = ov_checksum_feed h 1 in
+          Bytes.set_int64_be scratch 0 i;
+          feed_bytes h scratch 0 8
+      | Text s ->
+          let h = ov_checksum_feed h 2 in
+          let h = feed_u32 h (String.length s) in
+          feed_bytes h (Bytes.unsafe_of_string s) 0
+            (String.length s))
+    h old
+
 let ov_set_ref ov i ~offset ~len ~checksum =
   let chunk = ov.ov_ref_chunks.(i / ov_refs_per_chunk) in
   let pos = (i mod ov_refs_per_chunk) * ov_ref_bytes in
@@ -3040,7 +3077,7 @@ let ov_update_by_stable_id ?fd t (is_ref, id) old replacement =
    [false] with nothing mutated, and the caller
    falls back to the sequential path exactly as
    before. *)
-let ov_batch_delete_stable t actions =
+let ov_batch_delete_stable ?(trust_ref_checksum = false) t actions =
   let ov = t.ov_inserted in
   let ref_targets = Hashtbl.create 64 in
   let packed_targets = Hashtbl.create 64 in
@@ -3097,6 +3134,33 @@ let ov_batch_delete_stable t actions =
       else begin
         let refs_ok =
           if !ref_hits = [] then true
+          else if trust_ref_checksum then
+            (* Phase 262: journal replay only.  The
+               stored ref checksum was computed from
+               the actual frame bytes earlier in
+               this same load (and the frame trailer
+               checksum verified them), so proving
+               the in-hand [old] row hashes to that
+               stored value -- header and length
+               included -- is the same proof the
+               span re-read below re-derives from
+               disk, without the span read, the
+               encoded-row allocation or the slice
+               compare per row.  A mismatch returns
+               [false] and the sequential path
+               handles it exactly as before.  Live
+               deletes keep the span verification:
+               there the cache identity is not
+               replay-fresh. *)
+            List.for_all
+              (fun (i, _offset, old) ->
+                let _, len, checksum = ov_ref_at ov i in
+                len
+                = 9 + String.length t.name
+                  + (ov_row_encoded_len old - 4)
+                && ov_checksum_insert_payload t old
+                   = checksum)
+              !ref_hits
           else begin
             let fd = ov_open t in
             Fun.protect
@@ -16406,7 +16470,9 @@ let keyed_apply db t col prepared =
        if
          !batchable
          && List.length !actions >= 16
-         && ov_batch_delete_stable t !actions
+         && ov_batch_delete_stable
+             ~trust_ref_checksum:db.replaying_journal t
+             !actions
        then
          List.iter
            (fun kp ->

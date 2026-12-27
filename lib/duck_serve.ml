@@ -3765,7 +3765,7 @@ let group_write srv op args =
    and retried on the new generation (bounded, then
    the locked path), so a reader never answers from
    offsets into a replaced file.  Sealed mains,
-   qualified/attached reads, FTS ops (manager sync
+   attached-schema qualified reads, FTS ops (manager sync
    is keyed to the live db value), list streams,
    batch frames and transaction sessions keep the
    locked path unchanged.  Concurrent snapshot
@@ -3784,15 +3784,53 @@ let is_snapshot_read_op = function
      list would pin a whole table per pool
      generation in daemon RSS; past the gate the
      locked path serves it exactly as before.
-     Qualified/attached reads stay locked (the
-     attach registry lives on the live db value,
-     a snapshot load has none) and FTS search stays
+     Attached-schema qualified reads stay locked
+     (the attach registry lives on the live db
+     value, a snapshot load has none; phase 262
+     admits main-schema qualified reads below)
+     and FTS search stays
      locked (manager sync + sidecar persist are
      keyed to the live db value; a per-generation
      manager would race the shared sidecar). *)
-  | "fts_list" | "row_list" ->
+  | "fts_list" | "row_list"
+  (* Phase 262: qualified reads whose schema is
+     [main] (or a bare table name, which resolves
+     to main) are snapshot-safe: [resolve_qualified]
+     on a snapshot generation answers them from
+     the generation itself, exactly as the locked
+     path answers from the live db, and the
+     generation refresh gives read-your-writes.
+     [snapshot_read] gates on the schema before
+     picking a generation; attached-schema
+     qualified reads, [attached] itself and the
+     qualified stream keep the locked path (the
+     attach registry lives on the live db value,
+     a snapshot load has none).  [row_list_qualified]
+     carries the same row-count gate as
+     [row_list]. *)
+  | "row_get_qualified" | "row_list_qualified" ->
       true
   | _ -> false
+
+(* [Some table] when [qualified] names a main
+   table (bare or [main.table], case-insensitive
+   schema, mirroring [D.resolve_qualified]);
+   [None] for an attached schema or a malformed
+   name, whose exact error the locked path owns. *)
+let qualified_main_table qualified =
+  match String.index_opt qualified '.' with
+  | None -> if qualified = "" then None else Some qualified
+  | Some i ->
+      let schema = String.sub qualified 0 i in
+      let table =
+        String.sub qualified (i + 1)
+          (String.length qualified - i - 1)
+      in
+      if
+        schema <> "" && table <> ""
+        && String.lowercase_ascii schema = "main"
+      then Some table
+      else None
 
 let snap_row_list_max_rows = 8192
 
@@ -3847,6 +3885,13 @@ let trim_snap_pool srv =
    locked path. *)
 let snapshot_read srv op args =
   if srv.sealed <> None then None
+  else if
+    (op = "row_get_qualified" || op = "row_list_qualified")
+    && (match args with
+        | qualified :: _ ->
+            qualified_main_table qualified = None
+        | [] -> true)
+  then None
   else
     let rec attempt retries =
       match Unix.stat srv.db_path with
@@ -3913,11 +3958,23 @@ let snapshot_read srv op args =
                    match db with
                    | None -> None
                    | Some db
-                     when op = "row_list"
+                     when (op = "row_list"
+                           || op = "row_list_qualified")
                           && (match args with
-                              | [ table ] ->
-                                  D.table_row_count db table
-                                  > snap_row_list_max_rows
+                              | [ name ] -> (
+                                  let table =
+                                    if op = "row_list" then
+                                      Some name
+                                    else
+                                      qualified_main_table
+                                        name
+                                  in
+                                  match table with
+                                  | Some table ->
+                                      D.table_row_count db
+                                        table
+                                      > snap_row_list_max_rows
+                                  | None -> true)
                               | _ -> true) ->
                        (* over the gate (or malformed
                           args, whose error shape the

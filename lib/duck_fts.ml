@@ -1153,44 +1153,54 @@ let tokenize_emit tokenizer text emit =
    Emission order and token identity are
    [tokenize_u61_gen]'s for plain options
    (ASCII token iff [0-9A-Za-z], fold A-Z). *)
+(* Phase 262: one tail-recursive state machine
+   ([start] < 0 between tokens) instead of a
+   per-token [scan] closure returning a
+   [(j, hash, has_upper)] tuple -- memprof put
+   about 2M minor words of the 20k-doc build in
+   that tuple alone.  Fallback points are the
+   phase-261 ones: a non-ASCII byte between
+   tokens hands over from that byte, and one
+   ending a run hands over from the run start. *)
 let tokenize_ascii_span_fast emit emit_span opts text =
   let n = String.length text in
-  let is_alnum b =
-    (b >= 0x30 && b <= 0x39)
-    || (b >= 0x41 && b <= 0x5a)
-    || (b >= 0x61 && b <= 0x7a)
-  in
-  let rec loop i =
-    if i < n then begin
+  let rec loop i start h has_upper =
+    if i >= n then begin
+      if start >= 0 then emit_span text start n h has_upper
+    end
+    else begin
       let b = Char.code (String.unsafe_get text i) in
       if b >= 128 then
         tokenize_u61_gen emit emit_span opts
-          (String.sub text i (n - i))
-      else if not (is_alnum b) then loop (i + 1)
+          (String.sub text
+             (if start >= 0 then start else i)
+             (n - if start >= 0 then start else i))
+      else if
+        (b >= 0x30 && b <= 0x39)
+        || (b >= 0x41 && b <= 0x5a)
+        || (b >= 0x61 && b <= 0x7a)
+      then
+        if b >= 0x41 && b <= 0x5a then
+          loop (i + 1)
+            (if start >= 0 then start else i)
+            (token_hash_step
+               (if start >= 0 then h else token_hash_seed)
+               (b + 32))
+            true
+        else
+          loop (i + 1)
+            (if start >= 0 then start else i)
+            (token_hash_step
+               (if start >= 0 then h else token_hash_seed)
+               b)
+            has_upper
       else begin
-        let rec scan j h has_upper =
-          if j < n then begin
-            let b = Char.code (String.unsafe_get text j) in
-            if is_alnum b then
-              if b >= 0x41 && b <= 0x5a then
-                scan (j + 1) (token_hash_step h (b + 32)) true
-              else scan (j + 1) (token_hash_step h b) has_upper
-            else (j, h, has_upper)
-          end
-          else (j, h, has_upper)
-        in
-        let j, hash, has_upper = scan i token_hash_seed false in
-        if j < n && Char.code text.[j] >= 128 then
-          tokenize_u61_gen emit emit_span opts
-            (String.sub text i (n - i))
-        else begin
-          emit_span text i j hash has_upper;
-          loop j
-        end
+        if start >= 0 then emit_span text start i h has_upper;
+        loop (i + 1) (-1) token_hash_seed false
       end
     end
   in
-  loop 0
+  loop 0 (-1) token_hash_seed false
 
 (* Phase 260: span emit for the index build.
    Standalone ASCII runs of a plain unicode61
@@ -2207,6 +2217,12 @@ type index = {
   mutable build_dcell : posting_cell array;
   mutable build_dbuf : int array array;
   mutable build_dcursor : int array;
+  (* Phase 262: grouping counters live in the
+     scratch (guarded by [build_busy] like the
+     arrays) instead of three refs per doc. *)
+  mutable build_nt : int;
+  mutable build_nd : int;
+  mutable build_nused : int;
   (* Phase 259: docs added/removed since the
      sidecar was last persisted; small syncs
      defer the whole-index re-encode until the
@@ -2319,83 +2335,96 @@ let sidecar_path db_path = db_path ^ sidecar_suffix
    reused across the sync's rows) and digest
    in place, instead of a fresh exact-size
    allocation per row. *)
+(* Phase 262: framing helpers at top level
+   (the per-row closure set -- digits/put_*
+   plus their inner recursions -- was about
+   ten environments per row per sync).
+   Framing bytes identical. *)
+let rec digest_digits_of_int n acc =
+  if n < 10 then acc + 1
+  else digest_digits_of_int (n / 10) (acc + 1)
+
+let rec digest_digits_of_int64 i acc =
+  if i < 10L && i > -10L then acc + 1
+  else digest_digits_of_int64 (Int64.div i 10L) (acc + 1)
+
+let digest_put_int bytes at n =
+  let d = digest_digits_of_int n 0 in
+  let rec go n k =
+    if k > 0 then begin
+      Bytes.unsafe_set bytes (at + k - 1)
+        (Char.chr (0x30 + (n mod 10)));
+      go (n / 10) (k - 1)
+    end
+  in
+  go n d;
+  at + d
+
+let digest_put_int64 bytes at i =
+  let at =
+    if i < 0L then begin
+      Bytes.unsafe_set bytes at '-';
+      at + 1
+    end
+    else at
+  in
+  let d = digest_digits_of_int64 i 0 in
+  let rec go i k =
+    if k > 0 then begin
+      let digit = Int64.rem i 10L in
+      let digit =
+        if digit < 0L then Int64.neg digit else digit
+      in
+      Bytes.unsafe_set bytes (at + k - 1)
+        (Char.chr (0x30 + Int64.to_int digit));
+      go (Int64.div i 10L) (k - 1)
+    end
+  in
+  go i d;
+  at + d
+
 let row_key_digest_gen scratch row =
-  let digits_of_int n =
-    let rec go n acc =
-      if n < 10 then acc + 1 else go (n / 10) (acc + 1)
-    in
-    go n 0
-  in
-  let digits_of_int64 i =
-    let rec go i acc =
-      if i < 10L && i > -10L then acc + 1
-      else go (Int64.div i 10L) (acc + 1)
-    in
-    go i 0 + if i < 0L then 1 else 0
-  in
   let size =
     List.fold_left
       (fun acc -> function
         | D.Null -> acc + 2
-        | D.Int i -> acc + 2 + digits_of_int64 i
+        | D.Int i ->
+            acc + 2 + digest_digits_of_int64 i 0
+            + (if i < 0L then 1 else 0)
         | D.Text s ->
-            acc + 3 + digits_of_int (String.length s)
+            acc + 3
+            + digest_digits_of_int (String.length s) 0
             + String.length s)
       0 row
   in
   if Bytes.length !scratch < size then
-    scratch := Bytes.create (max size (2 * Bytes.length !scratch));
+    scratch :=
+      Bytes.create (max size (2 * Bytes.length !scratch));
   let bytes = !scratch in
   let at = ref 0 in
-  let put_char c =
-    Bytes.unsafe_set bytes !at c;
-    incr at
-  in
-  let put_int n =
-    let d = digits_of_int n in
-    let rec go n k =
-      if k > 0 then begin
-        Bytes.unsafe_set bytes (!at + k - 1)
-          (Char.chr (0x30 + (n mod 10)));
-        go (n / 10) (k - 1)
-      end
-    in
-    go n d;
-    at := !at + d
-  in
-  let put_int64 i =
-    if i < 0L then put_char '-';
-    let d = digits_of_int64 i - if i < 0L then 1 else 0 in
-    let rec go i k =
-      if k > 0 then begin
-        let digit = Int64.rem i 10L in
-        let digit =
-          if digit < 0L then Int64.neg digit else digit
-        in
-        Bytes.unsafe_set bytes (!at + k - 1)
-          (Char.chr (0x30 + Int64.to_int digit));
-        go (Int64.div i 10L) (k - 1)
-      end
-    in
-    go i d;
-    at := !at + d
-  in
   List.iter
     (function
       | D.Null ->
-          put_char 'N';
-          put_char ';'
+          Bytes.unsafe_set bytes !at 'N';
+          Bytes.unsafe_set bytes (!at + 1) ';';
+          at := !at + 2
       | D.Int i ->
-          put_char 'I';
-          put_int64 i;
-          put_char ';'
+          Bytes.unsafe_set bytes !at 'I';
+          at := digest_put_int64 bytes (!at + 1) i;
+          Bytes.unsafe_set bytes !at ';';
+          incr at
       | D.Text s ->
-          put_char 'T';
-          put_int (String.length s);
-          put_char ':';
-          Bytes.blit_string s 0 bytes !at (String.length s);
+          Bytes.unsafe_set bytes !at 'T';
+          at :=
+            digest_put_int bytes (!at + 1)
+              (String.length s);
+          Bytes.unsafe_set bytes !at ':';
+          incr at;
+          Bytes.blit_string s 0 bytes !at
+            (String.length s);
           at := !at + String.length s;
-          put_char ';')
+          Bytes.unsafe_set bytes !at ';';
+          incr at)
     row;
   Digest.subbytes bytes 0 size
 
@@ -2578,6 +2607,303 @@ let ensure_docs_hash idx =
     idx.docs_lazy <- false
   end
 
+(* Phase 262: top-level instead of a per-[add_doc]
+   closure (memprof: the closure environments of
+   [add_doc] and its per-token [probe]/[span_eq]
+   helpers were most of the build's minor-word
+   allocation). *)
+let posting_cell_of idx token =
+  match idx.lazy_postings with
+  | None -> (
+      (* phase 259: exception-form find, no [Some]
+         allocation per distinct token *)
+      try Hashtbl.find idx.postings token
+      with Not_found ->
+        let cell = new_posting_cell token in
+        Hashtbl.add idx.postings token cell;
+        cell)
+  | Some _ -> (
+      match !postings_of_hook idx token with
+      | Some cell -> cell
+      | None ->
+          let cell = new_posting_cell token in
+          Hashtbl.add idx.postings token cell;
+          cell)
+
+(* Folded span equality against a materialized
+   token, top-level for the same reason. *)
+let rec span_eq_token_go text lo len token k =
+  k >= len
+  || begin
+       let b =
+         Char.code (String.unsafe_get text (lo + k))
+       in
+       let b =
+         if b >= 0x41 && b <= 0x5a then b + 32 else b
+       in
+       b = Char.code (String.unsafe_get token k)
+       && span_eq_token_go text lo len token (k + 1)
+     end
+
+let span_eq_token text lo len token =
+  String.length token = len
+  && span_eq_token_go text lo len token 0
+
+
+(* Phase 262: single-column grouping helpers at
+   top level.  The phase-259 shape defined
+   [grow_*]/[ensure_tok_d]/[record]/[new_distinct]
+   closures and three counter refs per doc, and
+   a [probe] closure plus a slot ref plus a
+   [span_eq] closure per token; memprof put
+   most of the 20k-doc build's ~17.7M minor
+   words in those environments.  Counters live
+   in the index scratch under [build_busy], the
+   probes are top-level tail recursions taking
+   the slot as an argument, and the emit
+   callbacks capture only [idx].  Grouping
+   semantics, entry layout and terms order are
+   the phase-259/260 ones exactly. *)
+let build_grow_distinct idx =
+  let cap = 2 * Array.length idx.build_dtok in
+  let extend make old =
+    let grown = make cap in
+    Array.blit old 0 grown 0 (Array.length old);
+    grown
+  in
+  idx.build_dtok <-
+    extend (fun c -> Array.make c "") idx.build_dtok;
+  idx.build_dcount <-
+    extend (fun c -> Array.make c 0) idx.build_dcount;
+  idx.build_dhash <-
+    extend (fun c -> Array.make c 0) idx.build_dhash;
+  idx.build_dcell <-
+    extend
+      (fun c -> Array.make c (new_posting_cell ""))
+      idx.build_dcell;
+  idx.build_dbuf <-
+    extend (fun c -> Array.make c [||]) idx.build_dbuf;
+  idx.build_dcursor <-
+    extend (fun c -> Array.make c 0) idx.build_dcursor;
+  idx.build_used_slots <-
+    extend (fun c -> Array.make c 0) idx.build_used_slots
+
+let build_grow_slots idx =
+  let cap = 2 * Array.length idx.build_slots in
+  let slots = Array.make cap (-1) in
+  let mask = cap - 1 in
+  idx.build_nused <- 0;
+  for d = 0 to idx.build_nd - 1 do
+    let slot = ref (idx.build_dhash.(d) land mask) in
+    while slots.(!slot) <> -1 do
+      slot := (!slot + 1) land mask
+    done;
+    slots.(!slot) <- d;
+    idx.build_used_slots.(idx.build_nused) <- !slot;
+    idx.build_nused <- idx.build_nused + 1
+  done;
+  idx.build_slots <- slots
+
+let build_ensure_tok_d idx =
+  if idx.build_nt >= Array.length idx.build_tok_d then begin
+    let cap = 2 * Array.length idx.build_tok_d in
+    let tok_d = Array.make cap 0 in
+    Array.blit idx.build_tok_d 0 tok_d 0 idx.build_nt;
+    idx.build_tok_d <- tok_d
+  end;
+  if idx.build_nd * 2 >= Array.length idx.build_slots
+  then build_grow_slots idx
+
+let build_new_distinct idx slot hash token =
+  if idx.build_nd >= Array.length idx.build_dtok
+  then build_grow_distinct idx;
+  let d = idx.build_nd in
+  idx.build_nd <- d + 1;
+  idx.build_slots.(slot) <- d;
+  idx.build_used_slots.(idx.build_nused) <- slot;
+  idx.build_nused <- idx.build_nused + 1;
+  idx.build_dtok.(d) <- token;
+  idx.build_dcount.(d) <- 1;
+  idx.build_dhash.(d) <- hash;
+  d
+
+let rec build_probe_token idx mask hash token slot =
+  let d = idx.build_slots.(slot) in
+  if d = -1 then build_new_distinct idx slot hash token
+  else if idx.build_dtok.(d) = token then begin
+    idx.build_dcount.(d) <- idx.build_dcount.(d) + 1;
+    d
+  end
+  else
+    build_probe_token idx mask hash token
+      ((slot + 1) land mask)
+
+let rec build_probe_span idx mask hash text lo len has_upper
+    slot =
+  let d = idx.build_slots.(slot) in
+  if d = -1 then
+    (* Phase 262: a distinct token that already
+       has a cell in the build cache (the common
+       tokens, every doc) reuses the canonical
+       [p_token] string instead of materializing
+       a throwaway copy per doc -- about 2M
+       minor words on the 20k shape.  Same
+       validity discipline as the fill loop:
+       only while [lazy_postings] is [None],
+       and [remove_doc] clears dropped cells'
+       slots, so a hit is a live cell. *)
+    let token =
+      if
+        (match idx.lazy_postings with
+         | None -> true
+         | Some _ -> false)
+        && Array.length idx.cell_cache_tok > 0
+      then begin
+        let cached =
+          idx.cell_cache_tok.(hash land 1023)
+        in
+        if
+          cached <> ""
+          && span_eq_token text lo len cached
+        then cached
+        else materialize_span text lo (lo + len) has_upper
+      end
+      else materialize_span text lo (lo + len) has_upper
+    in
+    build_new_distinct idx slot hash token
+  else if span_eq_token text lo len idx.build_dtok.(d) then begin
+    idx.build_dcount.(d) <- idx.build_dcount.(d) + 1;
+    d
+  end
+  else
+    build_probe_span idx mask hash text lo len has_upper
+      ((slot + 1) land mask)
+
+let build_record idx d =
+  idx.build_tok_d.(idx.build_nt) <- d;
+  idx.build_nt <- idx.build_nt + 1
+
+let add_doc_single_col idx did row col_idx =
+  idx.build_busy <- true;
+  match
+    (fun () ->
+      if Array.length idx.build_toks = 0 then begin
+        idx.build_toks <- Array.make 128 "";
+        idx.build_tok_d <- Array.make 128 0;
+        idx.build_slots <- Array.make 64 (-1);
+        idx.build_used_slots <- Array.make 64 0;
+        idx.build_dtok <- Array.make 64 "";
+        idx.build_dcount <- Array.make 64 0;
+        idx.build_dhash <- Array.make 64 0;
+        idx.build_dcell <-
+          Array.make 64 (new_posting_cell "");
+        idx.build_dbuf <- Array.make 64 [||];
+        idx.build_dcursor <- Array.make 64 0
+      end;
+      idx.build_nt <- 0;
+      idx.build_nd <- 0;
+      idx.build_nused <- 0;
+      (* Phase 260: span grouping.  Standalone
+         ASCII tokens arrive as spans with the
+         folded hash computed during the scan;
+         the slot probe compares span bytes
+         against the distinct token in place
+         and only a new distinct token
+         materializes a string (about 11 per
+         doc instead of 25 on the 20k shape).
+         Materialized tokens hash with the
+         same FNV so both shapes share the
+         slot table.  [build_toks] is no
+         longer stored: positions derive from
+         [build_tok_d] alone. *)
+      tokenize_emit_span idx.tokenizer
+        (cell_text row col_idx)
+        (fun token ->
+          build_ensure_tok_d idx;
+          let hash =
+            let h = token_hash_of_string token in
+            h lxor (h lsr 29)
+          in
+          let mask = Array.length idx.build_slots - 1 in
+          build_record idx
+            (build_probe_token idx mask hash token
+               (hash land mask)))
+        (fun text lo hi hash has_upper ->
+          build_ensure_tok_d idx;
+          let hash = hash lxor (hash lsr 29) in
+          let mask = Array.length idx.build_slots - 1 in
+          build_record idx
+            (build_probe_span idx mask hash text lo
+               (hi - lo) has_upper (hash land mask)));
+      (* phase 260: a rows-lazy index discards
+         terms below; do not allocate/fill the
+         array at all on that shape *)
+      let terms =
+        if idx.rows_lazy then [||]
+        else Array.make idx.build_nd ""
+      in
+      for d = 0 to idx.build_nd - 1 do
+        let cell =
+          if idx.lazy_postings <> None then
+            posting_cell_of idx idx.build_dtok.(d)
+          else begin
+            if Array.length idx.cell_cache_tok = 0 then begin
+              idx.cell_cache_tok <- Array.make 1024 "";
+              idx.cell_cache_cell <-
+                Array.make 1024 (new_posting_cell "")
+            end;
+            let slot = idx.build_dhash.(d) land 1023 in
+            let token = idx.build_dtok.(d) in
+            if
+              token <> ""
+              && idx.cell_cache_tok.(slot) = token
+            then idx.cell_cache_cell.(slot)
+            else begin
+              let cell = posting_cell_of idx token in
+              idx.cell_cache_tok.(slot) <- cell.p_token;
+              idx.cell_cache_cell.(slot) <- cell;
+              cell
+            end
+          end
+        in
+        if not idx.rows_lazy then
+          terms.(d) <- cell.p_token;
+        let n_pos = idx.build_dcount.(d) in
+        let size = 2 + n_pos in
+        if cell.p_len + size > Array.length cell.p_buf
+        then posting_ensure cell size;
+        let buf = cell.p_buf in
+        let base = cell.p_len in
+        buf.(base) <- pack_header did size;
+        buf.(base + 1) <- pack_header 0 n_pos;
+        idx.build_dbuf.(d) <- buf;
+        idx.build_dcursor.(d) <- base + 2;
+        cell.p_len <- base + size;
+        cell.p_count <- cell.p_count + 1
+      done;
+      for i = 0 to idx.build_nt - 1 do
+        let d = idx.build_tok_d.(i) in
+        let at = idx.build_dcursor.(d) in
+        idx.build_dbuf.(d).(at) <- i;
+        idx.build_dcursor.(d) <- at + 1
+      done;
+      for u = 0 to idx.build_nused - 1 do
+        idx.build_slots.(idx.build_used_slots.(u)) <- -1
+      done;
+      for d = 0 to idx.build_nd - 1 do
+        idx.build_dtok.(d) <- "";
+        idx.build_dbuf.(d) <- [||]
+      done;
+      (idx.build_nt, terms))
+      ()
+  with
+  | result ->
+      idx.build_busy <- false;
+      result
+  | exception exn ->
+      idx.build_busy <- false;
+      raise exn
+
 let add_doc idx key ord row col_idxs =
   (* phase 259: a fresh build ([n_docs = 0],
      [docs_lazy] set by the sync) never inserts
@@ -2587,24 +2913,6 @@ let add_doc idx key ord row col_idxs =
   if idx.n_docs > 0 && not idx.defer_docs_hash then
     ensure_docs_hash idx;
   let did = alloc_did idx in
-  let cell_of token =
-    match idx.lazy_postings with
-    | None -> (
-        (* phase 259: exception-form find, no [Some]
-           allocation per distinct token *)
-        try Hashtbl.find idx.postings token
-        with Not_found ->
-          let cell = new_posting_cell token in
-          Hashtbl.add idx.postings token cell;
-          cell)
-    | Some _ -> (
-        match !postings_of_hook idx token with
-        | Some cell -> cell
-        | None ->
-            let cell = new_posting_cell token in
-            Hashtbl.add idx.postings token cell;
-            cell)
-  in
   (* Phase 258/259: single-column fast path.
      Phase 258 grouped a doc's distinct tokens
      (about 11 on the 20k-doc shape) in an
@@ -2633,259 +2941,7 @@ let add_doc idx key ord row col_idxs =
   let total, terms =
     match col_idxs with
     | [ col_idx ] when not idx.build_busy ->
-        idx.build_busy <- true;
-        Fun.protect
-          ~finally:(fun () -> idx.build_busy <- false)
-          (fun () ->
-            if Array.length idx.build_toks = 0 then begin
-              idx.build_toks <- Array.make 128 "";
-              idx.build_tok_d <- Array.make 128 0;
-              idx.build_slots <- Array.make 64 (-1);
-              idx.build_used_slots <- Array.make 64 0;
-              idx.build_dtok <- Array.make 64 "";
-              idx.build_dcount <- Array.make 64 0;
-              idx.build_dhash <- Array.make 64 0;
-              idx.build_dcell <-
-                Array.make 64 (new_posting_cell "");
-              idx.build_dbuf <- Array.make 64 [||];
-              idx.build_dcursor <- Array.make 64 0
-            end;
-            let nt = ref 0 in
-            let nd = ref 0 in
-            let nused = ref 0 in
-            let grow_distinct () =
-              let cap = 2 * Array.length idx.build_dtok in
-              let extend make old =
-                let grown = make cap in
-                Array.blit old 0 grown 0 (Array.length old);
-                grown
-              in
-              idx.build_dtok <-
-                extend (fun c -> Array.make c "") idx.build_dtok;
-              idx.build_dcount <-
-                extend (fun c -> Array.make c 0) idx.build_dcount;
-              idx.build_dhash <-
-                extend (fun c -> Array.make c 0) idx.build_dhash;
-              idx.build_dcell <-
-                extend
-                  (fun c -> Array.make c (new_posting_cell ""))
-                  idx.build_dcell;
-              idx.build_dbuf <-
-                extend (fun c -> Array.make c [||])
-                  idx.build_dbuf;
-              idx.build_dcursor <-
-                extend (fun c -> Array.make c 0)
-                  idx.build_dcursor;
-              idx.build_used_slots <-
-                extend (fun c -> Array.make c 0)
-                  idx.build_used_slots
-            in
-            let grow_slots () =
-              let cap = 2 * Array.length idx.build_slots in
-              let slots = Array.make cap (-1) in
-              let mask = cap - 1 in
-              nused := 0;
-              for d = 0 to !nd - 1 do
-                let slot =
-                  ref (idx.build_dhash.(d) land mask)
-                in
-                while slots.(!slot) <> -1 do
-                  slot := (!slot + 1) land mask
-                done;
-                slots.(!slot) <- d;
-                idx.build_used_slots.(!nused) <- !slot;
-                incr nused
-              done;
-              idx.build_slots <- slots
-            in
-            (* Phase 260: span grouping.  Standalone
-               ASCII tokens arrive as spans with the
-               folded hash computed during the scan;
-               the slot probe compares span bytes
-               against the distinct token in place
-               and only a new distinct token
-               materializes a string (about 11 per
-               doc instead of 25 on the 20k shape).
-               Materialized tokens hash with the
-               same FNV so both shapes share the
-               slot table.  [build_toks] is no
-               longer stored: positions derive from
-               [build_tok_d] alone. *)
-            let mix h = h lxor (h lsr 29) in
-            let ensure_tok_d () =
-              if !nt >= Array.length idx.build_tok_d
-              then begin
-                let cap =
-                  2 * Array.length idx.build_tok_d
-                in
-                let tok_d = Array.make cap 0 in
-                Array.blit idx.build_tok_d 0 tok_d 0 !nt;
-                idx.build_tok_d <- tok_d
-              end;
-              if !nd * 2 >= Array.length idx.build_slots
-              then grow_slots ()
-            in
-            let record d =
-              idx.build_tok_d.(!nt) <- d;
-              incr nt
-            in
-            let new_distinct slot hash token =
-              if !nd >= Array.length idx.build_dtok
-              then grow_distinct ();
-              let d = !nd in
-              incr nd;
-              idx.build_slots.(slot) <- d;
-              idx.build_used_slots.(!nused) <- slot;
-              incr nused;
-              idx.build_dtok.(d) <- token;
-              idx.build_dcount.(d) <- 1;
-              idx.build_dhash.(d) <- hash;
-              d
-            in
-            tokenize_emit_span idx.tokenizer
-              (cell_text row col_idx)
-              (fun token ->
-                ensure_tok_d ();
-                let hash =
-                  mix (token_hash_of_string token)
-                in
-                let mask =
-                  Array.length idx.build_slots - 1
-                in
-                let slot = ref (hash land mask) in
-                let rec probe () =
-                  let d = idx.build_slots.(!slot) in
-                  if d = -1 then
-                    new_distinct !slot hash token
-                  else if idx.build_dtok.(d) = token
-                  then begin
-                    idx.build_dcount.(d) <-
-                      idx.build_dcount.(d) + 1;
-                    d
-                  end
-                  else begin
-                    slot := (!slot + 1) land mask;
-                    probe ()
-                  end
-                in
-                record (probe ()))
-              (fun text lo hi hash has_upper ->
-                ensure_tok_d ();
-                let hash = mix hash in
-                let len = hi - lo in
-                let mask =
-                  Array.length idx.build_slots - 1
-                in
-                let slot = ref (hash land mask) in
-                let span_eq token =
-                  if String.length token <> len then false
-                  else begin
-                    let rec eq k =
-                      k >= len
-                      || begin
-                           let b =
-                             Char.code
-                               (String.unsafe_get text
-                                  (lo + k))
-                           in
-                           let b =
-                             if b >= 0x41 && b <= 0x5a
-                             then b + 32
-                             else b
-                           in
-                           b
-                           = Char.code
-                               (String.unsafe_get token k)
-                           && eq (k + 1)
-                         end
-                    in
-                    eq 0
-                  end
-                in
-                let rec probe () =
-                  let d = idx.build_slots.(!slot) in
-                  if d = -1 then
-                    new_distinct !slot hash
-                      (materialize_span text lo hi
-                         has_upper)
-                  else if span_eq idx.build_dtok.(d)
-                  then begin
-                    idx.build_dcount.(d) <-
-                      idx.build_dcount.(d) + 1;
-                    d
-                  end
-                  else begin
-                    slot := (!slot + 1) land mask;
-                    probe ()
-                  end
-                in
-                record (probe ()));
-            (* phase 260: a rows-lazy index discards
-               terms below; do not allocate/fill the
-               array at all on that shape *)
-            let terms =
-              if idx.rows_lazy then [||]
-              else Array.make !nd ""
-            in
-            for d = 0 to !nd - 1 do
-              let cell =
-                if idx.lazy_postings <> None then
-                  cell_of idx.build_dtok.(d)
-                else begin
-                  if Array.length idx.cell_cache_tok = 0
-                  then begin
-                    idx.cell_cache_tok <-
-                      Array.make 1024 "";
-                    idx.cell_cache_cell <-
-                      Array.make 1024
-                        (new_posting_cell "")
-                  end;
-                  let slot =
-                    idx.build_dhash.(d) land 1023
-                  in
-                  let token = idx.build_dtok.(d) in
-                  if
-                    token <> ""
-                    && idx.cell_cache_tok.(slot) = token
-                  then idx.cell_cache_cell.(slot)
-                  else begin
-                    let cell = cell_of token in
-                    idx.cell_cache_tok.(slot) <-
-                      cell.p_token;
-                    idx.cell_cache_cell.(slot) <- cell;
-                    cell
-                  end
-                end
-              in
-              if not idx.rows_lazy then
-                terms.(d) <- cell.p_token;
-              let n_pos = idx.build_dcount.(d) in
-              let size = 2 + n_pos in
-              if cell.p_len + size > Array.length cell.p_buf
-              then posting_ensure cell size;
-              let buf = cell.p_buf in
-              let base = cell.p_len in
-              buf.(base) <- pack_header did size;
-              buf.(base + 1) <- pack_header 0 n_pos;
-              idx.build_dbuf.(d) <- buf;
-              idx.build_dcursor.(d) <- base + 2;
-              cell.p_len <- base + size;
-              cell.p_count <- cell.p_count + 1
-            done;
-            for i = 0 to !nt - 1 do
-              let d = idx.build_tok_d.(i) in
-              let at = idx.build_dcursor.(d) in
-              idx.build_dbuf.(d).(at) <- i;
-              idx.build_dcursor.(d) <- at + 1
-            done;
-            for u = 0 to !nused - 1 do
-              idx.build_slots.(idx.build_used_slots.(u)) <- -1
-            done;
-            for d = 0 to !nd - 1 do
-              idx.build_dtok.(d) <- "";
-              idx.build_dbuf.(d) <- [||]
-            done;
-            (!nt, terms))
+        add_doc_single_col idx did row col_idx
     | [ col_idx ] ->
         let tokens =
           tokenize_with idx.tokenizer (cell_text row col_idx)
@@ -2902,7 +2958,7 @@ let add_doc idx key ord row col_idxs =
         let term_i = ref 0 in
         List.iter
           (fun (token, ps_rev) ->
-            let cell = cell_of token in
+            let cell = posting_cell_of idx token in
             terms.(!term_i) <- cell.p_token;
             incr term_i;
             let n_pos = List.length !ps_rev in
@@ -2954,7 +3010,7 @@ let add_doc idx key ord row col_idxs =
         let term_i = ref 0 in
         Hashtbl.iter
           (fun token per_col ->
-            let cell = cell_of token in
+            let cell = posting_cell_of idx token in
             (* doc terms share the cell's canonical
                token string with every other doc *)
             terms.(!term_i) <- cell.p_token;
@@ -3338,7 +3394,9 @@ let empty_index ?(docs_hint = 64) ?(postings_hint = 64) name
     build_slots = [||]; build_used_slots = [||];
     build_dtok = [||]; build_dcount = [||]; build_dhash = [||];
     build_dcell = [||]; build_dbuf = [||];
-    build_dcursor = [||]; pending_persist = 0;
+    build_dcursor = [||];
+    build_nt = 0; build_nd = 0; build_nused = 0;
+    pending_persist = 0;
     cell_cache_tok = [||]; cell_cache_cell = [||] }
 
 (* ---- phase 254 compact sidecar encoding ----
@@ -3875,11 +3933,21 @@ let encode_index_blob idx =
           put_varint cell.p_count;
           let pbuf = cell.p_buf in
           let at = ref 0 in
+          (* Phase 262: [prev] hoisted out of the
+             entry loop (a ref per entry before)
+             and single-byte varints (position
+             deltas, [n_pos], column) written
+             inline instead of through the
+             [put_varint] closure; bytes unchanged. *)
+          let prev = ref 0 in
           while !at < cell.p_len do
             let header = pbuf.(!at) in
             let entry_len = header_hi header in
             let entry_end = !at + entry_len in
-            ensure (16 + (5 * (entry_len + 2)));
+            if
+              !pos + 16 + (5 * (entry_len + 2))
+              > Bytes.length !bytes
+            then ensure (16 + (5 * (entry_len + 2)));
             if
               entry_len >= 2
               && header_lo pbuf.(!at + 1) = 0
@@ -3890,11 +3958,22 @@ let encode_index_blob idx =
               Bytes.unsafe_set !bytes (!pos + 1) '\000';
               pos := !pos + 2;
               let n_pos = header_hi pbuf.(!at + 1) in
-              put_varint n_pos;
-              let prev = ref 0 in
+              if n_pos < 128 then begin
+                Bytes.unsafe_set !bytes !pos
+                  (Char.chr n_pos);
+                incr pos
+              end
+              else put_varint n_pos;
+              prev := 0;
               for i = 0 to n_pos - 1 do
                 let p = pbuf.(!at + 2 + i) in
-                put_varint (if i = 0 then p else p - !prev);
+                let v = if i = 0 then p else p - !prev in
+                if v < 128 then begin
+                  Bytes.unsafe_set !bytes !pos
+                    (Char.chr v);
+                  incr pos
+                end
+                else put_varint v;
                 prev := p
               done;
               at := entry_end
@@ -3912,12 +3991,31 @@ let encode_index_blob idx =
               while !seg < entry_end do
                 let seg_header = pbuf.(!seg) in
                 let n_pos = header_hi seg_header in
-                put_varint (header_lo seg_header);
-                put_varint n_pos;
-                let prev = ref 0 in
+                let col = header_lo seg_header in
+                if col < 128 then begin
+                  Bytes.unsafe_set !bytes !pos
+                    (Char.chr col);
+                  incr pos
+                end
+                else put_varint col;
+                if n_pos < 128 then begin
+                  Bytes.unsafe_set !bytes !pos
+                    (Char.chr n_pos);
+                  incr pos
+                end
+                else put_varint n_pos;
+                prev := 0;
                 for i = 0 to n_pos - 1 do
                   let p = pbuf.(!seg + 1 + i) in
-                  put_varint (if i = 0 then p else p - !prev);
+                  let v =
+                    if i = 0 then p else p - !prev
+                  in
+                  if v < 128 then begin
+                    Bytes.unsafe_set !bytes !pos
+                      (Char.chr v);
+                    incr pos
+                  end
+                  else put_varint v;
                   prev := p
                 done;
                 seg := !seg + 1 + n_pos
