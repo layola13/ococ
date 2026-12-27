@@ -274515,5 +274515,790 @@ finish") reqh with
         "Ok[1] Tool_call c650 f {} native=google={\"thoughtSignature\":\"cs650\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r650 native=google={\"thoughtSignature\":\"rs650\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs650\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D651 Ai_core forty-seventh deep boundary
+     remainder (self-select): rotation D648 Ai_core
+     forty-sixth/D649 Provider_openai forty-sixth/
+     D650 Provider_gemini forty-sixth, next Ai_core
+     forty-seventh; D650 booked by muse 101967,
+     continue D651; explore measured Ai_core 3060
+     lines with forty-six prior faces still has
+     a full remainder (167/256 values differ from D648
+     after rotation numeric normalization, generic-
+     numeric 149/256), so no fallback. Pins flipped
+     spellings/shapes vs D648 with 651/1302 values
+     (gen651 flips 190/190 gen572 pairs forward a->b,
+     opposite D648 direction; pair142 reverse per
+     D648 state, see gen651.py): token/visible
+     arithmetic edges, tool-result/is-value shapes,
+     sanitize surrogate/overlong, Allow combos,
+     repair, parse-partial and allow cross gates,
+     merge, cost-matches ops, override/factor,
+     estimate, facts/trim/encode/valid-url/query/
+     endpoint, normalize, fold, secret/auth headers,
+     media kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A651 = Ai_core in
+   let module M651 = Ai_core.Media in
+   let module C651 = Ai_core.Cache_policy in
+   let js651 = Json.to_string in
+   let parse651 s651 =
+     match Json.parse s651 with Ok j651 -> j651 | Error _ -> failwith s651
+   in
+   let b651 = string_of_bool in
+   let mjs651 =
+     let rec go651 = function
+       | Message.Null -> "null"
+       | Message.Bool x651 -> string_of_bool x651
+       | Message.Int i651 -> string_of_int i651
+       | Message.Float f651 -> string_of_float f651
+       | Message.String s651 -> "\"" ^ s651 ^ "\""
+       | Message.Array xs651 ->
+           "[" ^ String.concat "," (List.map go651 xs651) ^ "]"
+       | Message.Object fs651 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k651, v651) -> "\"" ^ k651 ^ "\":" ^ go651 v651) fs651)
+           ^ "}"
+     in
+     go651
+   in
+   let fo651 = function None -> "None" | Some f651 -> string_of_float f651 in
+   let hex651 s651 =
+     String.concat ""
+       (List.init (String.length s651)
+          (fun i651 -> Printf.sprintf "%02x" (Char.code s651.[i651])))
+   in
+   let collected651 = ref [] in
+   let p651 _label651 v651 = collected651 := v651 :: !collected651 in
+  (
+  (* token *)
+  p651 "sub zero neg" (fo651 (A651.subtract_tokens (Some 0.) (Some (-651.))));
+  p651 "sub inf neginf" (fo651 (A651.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p651 "sub nan" (fo651 (A651.subtract_tokens (Some nan) (Some nan)));
+  p651 "sub tiny" (fo651 (A651.subtract_tokens (Some 1302.) (Some 651.5)));
+  p651 "sum frac pair" (fo651 (A651.sum_tokens [Some 651.5; Some (-651.5); None]));
+  p651 "sum big" (fo651 (A651.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p651 "sum two none" (fo651 (A651.sum_tokens [None; None]));
+  p651 "sum cancel" (fo651 (A651.sum_tokens [Some 1.651; Some (-0.651); Some 1302.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p651 "visible neg o" (string_of_float (A651.visible_output_tokens (usage (Some 1302.) (Some 1302.))));
+  p651 "visible r half" (string_of_float (A651.visible_output_tokens (usage (Some (-651.)) (Some 0.))));
+  p651 "visible neg pos r" (string_of_float (A651.visible_output_tokens (usage None None)));
+  p651 "visible none r" (string_of_float (A651.visible_output_tokens (usage (Some 651.) (Some (-1302.)))));
+  (* tool result *)
+  p651 "trv text type" (js651 (A651.tool_result_value ~result_type:"error" (Json.String "e651")));
+  p651 "trv default type" (js651 (A651.tool_result_value (Json.Array [Json.Number "651"])));
+  p651 "trv empty type" (js651 (A651.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p651 "trv caps error" (js651 (A651.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p651 ("is_trv2 "^s) (b651 (A651.is_tool_result_value (parse651 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"651"}|};
+     {|{"type":"content","value":651}|}; {|{"type":"content","value":[{"type":"file","uri":"u651"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|651|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p651 ("san2 "^l) (hex651 (A651.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny651");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p651 "sanjson str top" (js651 (A651.sanitize_json (Json.String "a651\xed\xb0\x80")));
+  p651 "sanjson key surrogate" (js651 (A651.sanitize_json (Json.Object [("k651\xed\xa0\x80",Json.String "v651")])));
+  p651 "sanjson nested arr" (js651 (A651.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b651",Json.Array [Json.Object [("c651",Json.String "\xed\xb0\x80651")]])]])])));
+  (* allow *)
+  p651 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A651.Allow.atom lor A651.Allow.collection) (A651.Allow.all land A651.Allow.special) (A651.Allow.bool land A651.Allow.str) (lnot 651) (A651.Allow.infinity land A651.Allow.neg_infinity) (A651.Allow.arr lor A651.Allow.obj) (A651.Allow.num land A651.Allow.bool) (A651.Allow.str lor A651.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p651 ("repair2 "^String.escaped s) (String.escaped (A651.repair_json s)))
+    [{|{"i":651,}|}; "{'j':1302}"; {|"\udc00\ud800"|}; {|"\u651"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js651 (match allow with None -> A651.parse_partial s | Some a -> A651.parse_partial ~allow:a s)
+    with A651.Partial_json m -> "Partial:"^m | A651.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p651 ("pp2 "^String.escaped s) (pp s))
+    ["0x651"; "[651,1302)"; {|{"a":651)}|}; "\"x651\"z"; "[651:1302]"; "null651"; "true651"; "false651";
+     "[.651]"; "+651"; "651e+"; ".651"; "\"t651"; "[651,1302;]"; {|{'a':651}|};
+     "[651e999]"; "\t[651]\r"];
+  p651 "pp allow num str2" (pp ~allow:A651.Allow.num "true");
+  p651 "pp allow str num2" (pp ~allow:A651.Allow.str "null");
+  p651 "pp allow arr obj2" (pp ~allow:A651.Allow.arr "{\"a\":651}");
+  p651 "pp allow obj arr2" (pp ~allow:A651.Allow.obj "\"s651\"");
+  p651 "pp allow inf neg2" (pp ~allow:A651.Allow.infinity "-Infinity");
+  p651 "pp allow neginf pos2" (pp ~allow:A651.Allow.neg_infinity "Infinity");
+  p651 "pp allow zero arr2" (pp ~allow:0 "true");
+  p651 "pp allow atom arr2" (pp ~allow:A651.Allow.atom "{\"a\":651}");
+  (* merge *)
+  p651 "merge patch scalar over obj" (js651 (A651.merge_json (parse651 {|{"a":651}|}) (parse651 {|{"a":{"b":1302}}|})));
+  p651 "merge arr over arr" (js651 (A651.merge_json (parse651 {|{"a":[651]}|}) (parse651 {|{"a":651}|})));
+  p651 "merge empty obj patch" (js651 (A651.merge_json (parse651 {|{"a":651}|}) (parse651 {|{}|})));
+  p651 "merge null base" (js651 (A651.merge_json Json.Null (parse651 {|{"a":651}|})));
+  p651 "merge deep keep sibling" (js651 (A651.merge_json (parse651 {|{"a":{"b":651,"c":1302}}|}) (parse651 {|{"a":{"c":1953}}|})));
+  p651 "merge when in patch only" (js651 (A651.merge_json (parse651 {|{"when":{"x":651},"a":651}|}) (parse651 {|{"a":1302}|})));
+  p651 "merge num base obj patch" (js651 (A651.merge_json (Json.String "s651") (parse651 {|{"a":651}|})));
+  (* cost_matches *)
+  let cm w facts = match A651.cost_matches (parse651 w) facts with None -> "None" | Some v -> b651 v in
+  p651 "cm any empty2" (cm {|{"any":[]}|} []);
+  p651 "cm all both true" (cm {|{"all":[{"x":{"equals":651}},{"y":{"equals":1302}}]}|} [("x",A651.Fact_number 651.);("y",A651.Fact_number 651.)]);
+  p651 "cm any missing fact" (cm {|{"any":[{"x":{"equals":651}},{"y":{"equals":1302}}]}|} [("y",A651.Fact_number 1302.)]);
+  p651 "cm not missing" (cm {|{"not":{"x":{"equals":651}}}|} [("x",A651.Fact_number 651.)]);
+  p651 "cm not scalar" (cm {|{"not":"x651"}|} []);
+  p651 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A651.Fact_number 651.)]);
+  p651 "cm equals num vs str" (cm {|{"x":{"equals":651}}|} [("x",A651.Fact_string "651")]);
+  p651 "cm in nums" (cm {|{"x":{"in":[651,1302]}}|} [("x",A651.Fact_number 1302.)]);
+  p651 "cm lt str bound" (cm {|{"x":{"lt":651}}|} [("x",A651.Fact_number 651.)]);
+  p651 "cm gte eq bound" (cm {|{"x":{"gte":1302}}|} [("x",A651.Fact_number 651.)]);
+  p651 "cm lte over" (cm {|{"x":{"lte":1302}}|} [("x",A651.Fact_number 1302.)]);
+  p651 "cm unknown key cond" (cm {|{"x":{"neq":651}}|} [("x",A651.Fact_number 1302.)]);
+  (* override/factor *)
+  p651 "override overrides null" (js651 (A651.cost_override (parse651 {|{"price":651,"overrides":null}|}) []));
+  p651 "override string item" (js651 (A651.cost_override (parse651 {|{"price":651,"overrides":["x651"]}|}) []));
+  p651 "override no when match" (js651 (A651.cost_override (parse651 {|{"price":651,"overrides":[{"when":{"x":{"equals":1}},"price":1302},{"price":1953}]}|}) []));
+  p651 "override when missing fact" (js651 (A651.cost_override (parse651 {|{"price":651,"overrides":[{"when":{"x":{"equals":651}},"price":1302},{"price":1953}]}|}) []));
+  let cf f path = string_of_float (A651.cost_factor_at (parse651 f) path) in
+  p651 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p651 "cf deep num" (cf {|{"a":{"b":1302}}|} ["a";"b"]);
+  p651 "cf scalar mid path" (cf {|{"a":651}|} ["a";"b"]);
+  p651 "cf numeric string" (cf {|{"a":"x651"}|} ["a"]);
+  p651 "cf empty path obj" (cf {|651|} []);
+  p651 "cf arr leaf" (cf {|{"a":[651,1302]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A651.estimate_cost (parse651 cost) u facts) in
+  let u = A651.empty_cost_usage in
+  p651 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1302.; cache_read_input_tokens=Some 1302.} []);
+  p651 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p651 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 651.; reasoning_tokens=Some 1302.} []);
+  p651 "est websearch zero" (est {|{"webSearch":{"price":651}}|} {u with web_searches=Some 2.} []);
+  p651 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":651}]}|}
+    {u with input_tokens=Some 651.} [("x",A651.Fact_number 1.)]);
+  p651 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":651}}}|} {u with media=[("audio","input",[("seconds",1302.)])]} []);
+  p651 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 651000.; input_tokens=Some 1302.} []);
+  p651 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A651.Fact_string s->s|A651.Fact_number n->string_of_float n|A651.Fact_bool x->b651 x))
+    (A651.cost_facts ~usage:usg ~body:(parse651 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p651 "facts tier string" (facts {|{"service_tier":"flex651","speed":"fast651"}|} Turn.empty_usage None);
+  p651 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p651 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1302.; cacheReadInputTokens=Some 1302.} None);
+  p651 "trim no slash" (String.escaped (A651.trim_base_url "http://h651/api/"));
+  p651 "trim empty" (String.escaped (A651.trim_base_url "/"));
+  p651 "encode reserved" (A651.encode_uri_component "a+b=c&d");
+  p651 "encode tilde bang" (A651.encode_uri_component "!651*()");
+  p651 "encode space pct" (A651.encode_uri_component "x@y:z651");
+  List.iter (fun s -> p651 ("valid2 "^s) (b651 (A651.valid_url s)))
+    ["http://h651:80/x"; "wss://h/x651"; "https://h/%2"; "http://h651-";
+     "https://h/p#651"; "http://[::1]"; "http://h:0"; "http://.h651"];
+  p651 "query append second" (A651.apply_query "http://h/p#frag" [("z",["651"])]);
+  p651 "query empty val" (A651.apply_query "http://h/p?b=0" [("b",[""])]);
+  p651 "query dup keys list" (A651.apply_query "http://h/p?a=0" [("a",["651";"1302"])]);
+  p651 "query multi vals2" (A651.apply_query "http://h/p" [("a",[]);("b",["651"])]);
+  p651 "render slash path" (match A651.endpoint_render ~base_url:"http://h/api/" ~path:"v651" () with Ok s->s|Error e->e);
+  p651 "render query list" (match A651.endpoint_render ~base_url:"http://h/" ~path:"/v651" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p651 "render no base path" (match A651.endpoint_render ~base_url:"" ~path:"/v651" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A651.history_message = { role; content } in
+  let call id name ns pe = A651.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A651.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A651.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A651.History_text t -> "text:"^t | A651.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A651.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js651 r.result | A651.History_file j -> "file:"^js651 j) m.content)^"]") msgs) in
+  let txt v = parse651 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p651 "norm call result same msg" (show (A651.normalize_tool_history [msg "assistant" [A651.History_text "first651"]; msg "assistant" [call "c651" "f651" None false];
+    msg "tool" [res "c651" "f651" None false (txt "ok651")]]));
+  p651 "norm pe call only" (show (A651.normalize_tool_history [msg "assistant" [call "651" "h651" (Some "ns651") true]; msg "tool" [res "651" "h651" (Some "ns651") true (txt "ok651")]]));
+  p651 "norm dup result" (show (A651.normalize_tool_history [msg "assistant" [call "651" "f" None false; call "1302" "g" None true];
+    msg "tool" [res "651" "f" None false (txt "a651"); res "1302" "g" None true (txt "dup651")]]));
+  p651 "norm system only" (show (A651.normalize_tool_history [msg "system" [A651.History_text "dev651"]]));
+  p651 "norm file part" (show (A651.normalize_tool_history [msg "user" [A651.History_file (parse651 {|{"uri":"u651.png","mime":"image/png"}|})]]));
+  p651 "norm ns mismatch" (show (A651.normalize_tool_history [msg "assistant" [call "651" "f" (Some "a651") false];
+    msg "tool" [res "651" "f" None false (txt "x651")]]));
+  p651 "norm assistant mid" (show (A651.normalize_tool_history [msg "assistant" [A651.History_text "mid651"]; msg "tool" [res "651" "f" None false (txt "x651")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A651.Fold_text t -> "T:"^t.text | A651.Fold_reasoning r -> "R:"^r.text
+    | A651.Fold_tool_call c -> "C:"^c.id^":"^c.name | A651.Fold_tool_result r -> "Res:"^r.id
+    | A651.Fold_compaction c -> "Comp:"^c.provider) (A651.fold_content st)) in
+  let fold evs = let st = A651.fold_empty () in List.iter (fun e -> ignore (A651.fold_reduce st e)) evs; st in
+  p651 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="651";text="a651";native=None};
+    Turn.Reasoning_delta{id="1302";text="r651";native=None}; Turn.Text_delta{id="651";text="b651";native=None}]));
+  p651 "fold complete stop" (match A651.fold_complete (fold [Turn.Text_delta{id="1";text="yo651";native=None};
+    Turn.Text_delta{id="1";text="more651";native=None}]) with Some _ -> "some" | None -> "none");
+  p651 "fold partial reasoning" (match A651.partial_of_fold (fold [Turn.Reasoning_delta{id="651";text="part651";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p651 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t651a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t651b";name="g651";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A651.fold_tool_call) -> c.id) (A651.fold_tool_calls st)));
+  p651 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p651 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b651";native=None}]));
+  p651 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au651 = A651.Auth in
+  p651 "secret placeholder2" (b651 (A651.Secret.is_placeholder (A651.Secret.make "placeholder651")) ^ b651 (A651.Secret.is_placeholder (A651.Secret.make ""))
+    ^ A651.Secret.to_string (A651.Secret.make "sk-651") ^ js651 (A651.Secret.to_json (A651.Secret.make "sk-651")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au651.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p651 "auth get header exact" (match Au651.get_header [("X-A","651");("x-a","1302")] "x-a" with Some v -> v | None -> "none");
+  p651 "auth set replace dup" (hdrs (Au651.set_header [("X-A","651");("x-a","1302")] "X-A" "1953"));
+  p651 "auth remove exact" (hdrs (Au651.remove_header [("X-A","651");("X-B","1302")] "x-b"));
+  p651 "auth bearer value" (apply (Au651.bearer "tok651") []);
+  p651 "auth header empty name" (apply (Au651.header "X-651" "") []);
+  p651 "auth api_key env first" (apply (Au651.from_authentication ~env:(fun n -> if n="K2" then Some "v651" else None) (Au651.api_key ["K1";"K2"]) None) []);
+  p651 "auth api_key env none" (apply (Au651.from_authentication ~env:(fun _ -> Some "env651") (Au651.api_key ["K651"]) None) []);
+  p651 "auth api_key explicit none" (apply (Au651.from_authentication ~env:(fun _ -> Some "env651") (Au651.api_key ["K"]) (Some (Some "tok651"))) []);
+  p651 "auth custom error" (apply (Au651.custom (fun hs -> Ok hs)) [("a651","b651")]);
+  p651 "auth and_then both ok" (apply (Au651.and_then (Au651.header "a" "651") (Au651.header "a" "1302")) []);
+  p651 "auth or_else second" (apply (Au651.or_else (Au651.custom (fun _ -> Error (Au651.missing "x651"))) (Au651.header "c" "1302")) []);
+  p651 "auth to_ai_error named" (let (t,m) = Au651.to_ai_error (Au651.missing "K651") in t^":"^m);
+  p651 "auth config env set" (apply (Au651.credential_bearer (Au651.config ~env:(fun _ -> Some "env651") "K651")) []);
+  (* media *)
+  p651 "kind forms4" (String.concat "," (List.map M651.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p651 ("detect2 "^l) (match M651.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf651","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p651 ("ext2 "^s) (match M651.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p651 "filetype upper ext" (match M651.file_media_type "junk651" "photo651.PNG" with Some t -> t | None -> "none");
+  p651 "filetype dotfile" (match M651.file_media_type "junk651" "noext651" with Some t -> t | None -> "none");
+  let asset a = a.M651.media_type ^ "|" ^ (match a.M651.source with M651.Bytes r -> "bytes:"^hex651 r.data | M651.Base64 r -> "b64:"^r.data | M651.Url r -> "url:"^r.url | M651.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M651.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p651 ("dataurl4 "^s) (tryasset (fun () -> M651.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p651 "parse data url b64" (match M651.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p651 ("isb64d "^String.escaped s) (b651 (M651.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p651 ("decodeheadd "^String.escaped s) (hex651 (M651.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p651 "b64 encode3" (String.concat "," (List.map M651.base64_encode [""; "a"; "ab"; "\x00\x01"; "1302"]));
+  p651 "make string url" (tryasset (fun () -> M651.make (M651.String_input "https://h/x651.jpg")));
+  p651 "make bytes png" (tryasset (fun () -> M651.make (M651.Bytes_input "GIF89a651")));
+  p651 "image data url" (tryasset (fun () -> M651.image (M651.String_input "https://h/x651.mp4")));
+  p651 "inline bytes2" (match M651.inline (M651.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p651 "inline url" (match M651.inline (M651.url ~media_type:"video/mp4" "https://h/i651.mp4") with Some _ -> "some" | None -> "none");
+  p651 "is_image forms2" (String.concat "," (List.map (fun mt -> b651 (M651.is_image_asset (M651.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p651 "source b64 json" (js651 (M651.source_to_json (M651.Base64 {data="QQ==";media_type="image/gif"})));
+  p651 "source ref json" (js651 (M651.source_to_json (M651.Ref {provider="openai";id="f651";media_type=Some "image/png"})));
+  p651 "source of json ref" (match M651.source_of_json (parse651 {|{"type":"url","url":"https://h/z651.png"}|}) with Some s -> js651 (M651.source_to_json s) | None -> "none");
+  p651 "asset json plain" (js651 (M651.asset_to_json (M651.bytes ~media_type:"image/gif" "GIF89a")));
+  p651 "local https ok" (match M651.local_file_rejection (M651.url "file:///tmp/x651.png") with Some m -> m | None -> "none");
+  p651 "expires set" (fo651 (M651.expires_at (M651.url ~expires_at:651. "https://h/x")));
+  p651 "from tool file https" (asset (M651.from_tool_file ~uri:"https://h/t651.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C651.No_explicit -> "none" | C651.Explicit_all -> "all" | C651.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p651 ("gateway4 "^s) (expl (C651.gateway_cache s)))
+    ["anthropic/claude-651"; "azure/gpt-651"; "vertex/gemini-651"; "cohere/x651"; "xai/x651"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C651.r_tools r.C651.r_system
+    (match r.C651.r_messages with None -> "none" | Some C651.Latest_user_message -> "user" | Some C651.Latest_assistant -> "asst" | Some (C651.Tail n) -> "tail"^string_of_int n) in
+  p651 "resolve object tail" (resolved (C651.resolve (Some (C651.Object {tools=Some true;system=Some true;messages=Some (Some (C651.Tail 0));ttl=Some "1h"}))));
+  p651 "resolve object none-msg" (resolved (C651.resolve (Some (C651.Object {tools=Some true;system=Some true;messages=Some (Some C651.Latest_assistant);ttl=Some "24h"}))));
+  p651 "resolve absent" (resolved (C651.resolve None));
+  p651 "select no-explicit auto" (resolved (C651.select_policy C651.No_explicit None));
+  p651 "select targets auto2" (resolved (C651.select_policy (C651.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C651.part = { kind; cache } in
+  let hint ttl : C651.hint = { ttl } in
+  let req tools system messages cache explicit : C651.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p651:C651.part) = p651.kind^(match p651.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C651.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C651.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C651.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C651.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C651.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C651.messages)^"]" in
+  let msgc role kinds : C651.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p651 "cache auto tools sys" (showreq (C651.apply (req [C651.Tool{name="b651";cache=None};C651.Namespace{name="ns651";tools=[C651.Tool{name="a651";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C651.Auto) C651.Explicit_all)));
+  p651 "cache manual tool hint2" (showreq (C651.with_manual (req [C651.Tool{name="t651";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C651.Explicit_all)
+    {C651.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p651 "cache manual mixed oob" (showreq (C651.with_manual (req [] [] [] None C651.Explicit_all)
+    {C651.tool_hints=[(-1,hint None)];system_hints=[(651,hint None)];message_hints=[((0,651),hint None)]}));
+  p651 "breakpoints cap0" (let bp = C651.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C651.max_breakpoints);
+  p651 "cache control hint5m" (let bp = C651.new_breakpoints () in
+    match C651.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs651 j | None -> "none");
+  p651 "cache control drain" (let bp = C651.new_breakpoints ~cap:2 () in
+    let first = C651.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C651.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p651 "places none policy" (b651 (C651.places_markers (req [] [] [] None C651.No_explicit)));
+  p651 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs651 v) (C651.openai_ttl_fields C651.Explicit_all (Some (C651.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p651 "manual of applied2" (let r = C651.apply (req [C651.Tool{name="t651";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C651.Auto) C651.Explicit_all) in
+    let m = C651.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p651 "partial to json2" (js651 (A651.partial_to_json {A651.text=""}));
+  p651 "partial of json text" (match A651.partial_of_json (parse651 {|{"text":"hi651"}|}) with Some x -> x.text | None -> "none");
+  p651 "partial of json scalar" (match A651.partial_of_json (parse651 {|{"text":651}|}) with Some x -> x.text | None -> "none");
+  p651 "with partial set" (let e = {A651.reason_tag="Y651";message="m651";partial=None} in
+    match (A651.with_partial e (Some {A651.text=""})).partial with Some x -> x.text | None -> "none");
+  p651 "with partial keep" (let e = {A651.reason_tag="Y651";message="m651";partial=Some {A651.text=""}} in
+    match (A651.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E651 = A651.Extraction in
+  p651 "ext consts2" (E651.provider ^ "|" ^ E651.route_name ^ "|" ^ string_of_int (List.length E651.answer_types));
+  p651 "ext endpoint plain" (E651.endpoint_path "/a/b651/" ^ "|" ^ E651.endpoint_path "");
+  p651 "ext body plain" (js651 (E651.body ~model_id:"m651" ~input:"" ~fields:[] ()));
+  p651 "ext validate bogus" (match E651.validate_fields [("f651", parse651 {|{"type":"bogus651"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p651 "ext is answer3" (String.concat "," (List.map (fun t -> b651 (E651.is_answer_type t)) ["boolean";"estimate";"bogus651";""]));
+  let dec t s = match E651.decode_answer t (parse651 s) with Ok j -> js651 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p651 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":651}|}); ("number",{|{"value":"651"}|});
+     ("date",{|{"value":651}|}); ("list",{|{"value":"x651"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E651.decode_response ~fields (parse651 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js651 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo651 u.inputTokens^"/"^fo651 u.outputTokens^"/"^fo651 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p651 "ext resp two fields" (resp [("f",parse651 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b651"}}}}|});
+  p651 "ext resp extra answer" (resp [("f",parse651 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":651}}}}|});
+  p651 "ext resp empty env" (resp [("f",parse651 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp651 = A651.Compaction in
+  p651 "comp part full" (match Cp651.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q651");("encrypted",Message.String "enc651")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p651 "comp part summary only2" (match Cp651.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p651")]) with
+    Some c -> c.provider | None -> "none");
+  p651 "comp part null" (match Cp651.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p651 "comp resp with usage" (match Cp651.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b651 (u <> None) | None -> "none");
+  p651 "comp resp scalar" (match Cp651.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p651 "comp can forms2" (String.concat "," (List.map (fun m -> b651 (Cp651.can_compact ?mechanism:m Cp651.no_compact_api))
+    [Some "endpoint"; Some "trigger651"; Some ""]));
+  p651 "comp unsupported trigger2" (match Cp651.unsupported_compaction ~provider:"p651" ~route:"r651" ~mechanism:"endpoint651" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p651 "comp unsupported endpoint2" (match Cp651.unsupported_compaction ~provider:"p651" ~route:"r651" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re651 = A651.Request_encoding in
+  p651 "enc of valid2" (String.concat "," (List.map (fun s -> match Re651.of_string s with Some e -> Re651.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p651 "enc threshold2" (string_of_int (Re651.fast_gzip_threshold / 651));
+  p651 "enc headers gzip" (let (hs, body) = Re651.headers ~encoding:Re651.Zstd "hi651" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p651 "enc compress small" (match Re651.compress "x651" (Some Re651.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p651 "enc compress none enc" (match Re651.compress "x651" (Some Re651.None_encoding) with Some _ -> "some" | None -> "none");
+  p651 "enc decompress plain" (match Re651.decompress Re651.Gzip "not-gzip651" with Some s -> s | None -> "none");
+  (* route *)
+  let module R651 = A651.Route_adapter in
+  let proto : (Json.t, string, int) R651.protocol = { id="p651";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R651.http ~name:"n651" ~kind:"k651" ~protocol:proto ~path:"v651" in
+  let model = { R651.id="m651"; provider="prov651"; api } in
+  let reqh = R651.request ~model:{model with api=R651.with_base_url api "http://h/base651/"} ~prompt:"hi651" in
+  p651 "route compile slash" (match R651.compile reqh with Ok pr -> pr.url ^ " " ^ js651 pr.body | Error e -> e.message);
+  p651 "route terminal ok" (match R651.require_terminal ~route:"r651"
+      [Turn.Text_delta{id="1";text="hi651";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p651 "route terminal no finish" (match R651.require_terminal ~route:"r651"
+      [Turn.Text_delta{id="1";text="hi651";native=None}; Turn.Text_delta{id="2";text="more651";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p651 "route stream empty" (match R651.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p651 "route generate finish2" (match R651.generate ~send:(fun ~url:_ ~body:_ -> "a651\nb651\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all651 = List.rev !collected651 in
+   let slice651 a651 b651 =
+     List.filteri (fun i651 _ -> i651 >= a651 && i651 < b651) all651
+   in
+   check "D651 1 token sub sum"
+     (slice651 0 8 =
+      [
+        "651.";
+        "0.";
+        "nan";
+        "650.5";
+        "0.";
+        "-inf";
+        "None";
+        "1303." ])
+   ;
+   check "D651 2 visible tool-result"
+     (slice651 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "1953.";
+        "{\"type\":\"error\",\"value\":\"e651\"}";
+        "{\"type\":\"json\",\"value\":[651]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D651 3 is-value sanitize"
+     (slice651 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D651 4 sanitize json allow repair"
+     (slice651 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D651 5 repair parse-partial"
+     (slice651 32 40 =
+      [
+        "780d0a79363531";
+        "0b1b";
+        "e29da4";
+        "\"a651\239\191\189\"";
+        "{\"k651\239\191\189\":\"v651\"}";
+        "{\"a\":[{\"b651\":[{\"c651\":\"\239\191\189651\"}]}]}";
+        "511 496 0 -652 0 12 0 13";
+        "{\\\"i\\\":651,}" ])
+   ;
+   check "D651 6 parse-partial shapes"
+     (slice651 40 48 =
+      [
+        "{'j':1302}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u651\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[651]";
+        "{}" ])
+   ;
+   check "D651 7 parse-partial allow merge"
+     (slice651 48 56 =
+      [
+        "\"x651\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "651" ])
+   ;
+   check "D651 8 merge cost-matches"
+     (slice651 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t651\"";
+        "[651]";
+        "{}";
+        "[651e999]";
+        "[651]";
+        "true";
+        "null" ])
+   ;
+   check "D651 9 cost-matches ops"
+     (slice651 64 72 =
+      [
+        "{\"a\":651}";
+        "\"s651\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":651}";
+        "{\"a\":{\"b\":1302}}";
+        "{\"a\":651}" ])
+   ;
+   check "D651 10 override factor"
+     (slice651 72 80 =
+      [
+        "{\"a\":651}";
+        "{\"a\":651}";
+        "{\"a\":{\"b\":651,\"c\":1953}}";
+        "{\"when\":{\"x\":651},\"a\":1302}";
+        "{\"a\":651}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D651 11 factor estimate"
+     (slice651 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D651 12 estimate facts trim encode"
+     (slice651 88 96 =
+      [
+        "false";
+        "{\"price\":651,\"overrides\":null}";
+        "{\"price\":651,\"overrides\":[\"x651\"]}";
+        "{\"price\":651,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1302},{\"price\":1953}]}";
+        "{\"price\":651,\"overrides\":[{\"when\":{\"x\":{\"equals\":651}},\"price\":1302},{\"price\":1953}]}";
+        "1.";
+        "1302.";
+        "651." ])
+   ;
+   check "D651 13 encode valid-url"
+     (slice651 96 104 =
+      [
+        "1.";
+        "651.";
+        "1.";
+        "0.";
+        "0.";
+        "1302.";
+        "1.302";
+        "1302." ])
+   ;
+   check "D651 14 valid-url query endpoint"
+     (slice651 104 112 =
+      [
+        "847602.";
+        "651.";
+        "inf";
+        "serviceTier=flex651,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1302.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h651/api";
+        "" ])
+   ;
+   check "D651 15 endpoint normalize"
+     (slice651 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!651*()";
+        "x%40y%3Az651";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D651 16 normalize fold"
+     (slice651 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=651";
+        "http://h/p?b=";
+        "http://h/p?a=651&a=1302";
+        "http://h/p?b=651";
+        "http://h/apiv651" ])
+   ;
+   check "D651 17 fold secret auth"
+     (slice651 128 136 =
+      [
+        "http://h/v651?";
+        "InvalidRequest: Invalid request URL: /v651";
+        "assistant:[text:first651] | assistant:[call:c651/f651] | tool:[res:c651/f651={\"type\":\"text\",\"value\":\"ok651\"}]";
+        "assistant:[call:651/h651] | tool:[res:651/h651={\"type\":\"text\",\"value\":\"ok651\"}]";
+        "assistant:[call:651/f,call:1302/g] | tool:[res:651/f={\"type\":\"text\",\"value\":\"a651\"},res:1302/g={\"type\":\"text\",\"value\":\"dup651\"}]";
+        "system:[text:dev651]";
+        "user:[file:{\"uri\":\"u651.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:651/f] | tool:[res:651/f={\"type\":\"text\",\"value\":\"x651\"}]" ])
+   ;
+   check "D651 18 auth headers api-key"
+     (slice651 136 144 =
+      [
+        "assistant:[text:mid651] | tool:[res:651/f={\"type\":\"text\",\"value\":\"x651\"}]";
+        "T:a651b651,R:r651";
+        "none";
+        "None";
+        "t651a,t651b";
+        "";
+        "T:ab651";
+        "R:r" ])
+   ;
+   check "D651 19 auth custom media kind"
+     (slice651 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "651";
+        "x-a=1953";
+        "X-A=651";
+        "Ok authorization=Bearer tok651";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v651";
+        "Ok authorization=Bearer env651" ])
+   ;
+   check "D651 20 media detect extension"
+     (slice651 152 160 =
+      [
+        "Ok authorization=Bearer tok651";
+        "Ok a651=b651";
+        "Ok a=1302";
+        "Ok c=1302";
+        "Authentication:Missing auth credential: K651";
+        "Ok authorization=Bearer env651";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D651 21 media data-url base64"
+     (slice651 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D651 22 base64 make inline"
+     (slice651 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D651 23 inline source asset"
+     (slice651 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D651 24 asset gateway resolve"
+     (slice651 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTMwMg==";
+        "application/octet-stream|url:https://h/x651.jpg";
+        "image/gif|bytes:474946383961363531";
+        "application/octet-stream|url:https://h/x651.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D651 25 resolve select cache"
+     (slice651 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f651\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z651.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "651.";
+        "audio/mpeg|url:https://h/t651.mp3";
+        "all" ])
+   ;
+   check "D651 26 cache manual breakpoints"
+     (slice651 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D651 27 breakpoints places partial"
+     (slice651 208 216 =
+      [
+        "false true none";
+        "tools[b651,ns651(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t651] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D651 28 partial extraction"
+     (slice651 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi651";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D651 29 extraction decode response"
+     (slice651 224 232 =
+      [
+        "//a/b651/|/";
+        "{\"model\":\"m651\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D651 30 compaction encoding"
+     (slice651 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b651\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q651/-";
+        "none";
+        "none" ])
+   ;
+   check "D651 31 encoding route"
+     (slice651 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint651";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "3221";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D651 32 route terminal stream"
+     (slice651 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base651/v651 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
