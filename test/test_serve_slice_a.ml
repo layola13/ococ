@@ -173605,4 +173605,1000 @@ None, None ));
          = None
       && A525.Request_encoding.compress "abc" None = None)
 );
+  (* D526 Provider_openai fifth deep boundary remainder
+     (self-select): D525 suggested Provider_openai or
+     Provider_gemini fifth; 2004-line Provider_openai has
+     D489+D516+D521+D523 with 96 checks, so its fifth remainder
+     is taken. Pins what none asserted: default_request and
+     make_tool defaults, json_to_string nested escapes, int
+     bounds and control bytes, field helpers on wrong types,
+     message_of_json number spellings (1e3, -0, 007, 1., .5,
+     1e999, hex float) and nested duplicate keys,
+     json_of_message nested %g, native_header non-object and
+     scalar entries, audio_format x- prefixes and degenerate
+     subtypes, lower_media_part empty url/filename, pdf params
+     in the data url, uppercase essence, url/ref/unknown
+     failures, lower_user_content marker landing on the first
+     text after media, wrap_system_update empty/entity/newline,
+     lower_message empty system/user/assistant_content,
+     compaction and effort rejection, reasoning_parts ignored
+     in lowering, cached lowering marker delegation for
+     assistant_content and empty tool-result content, hoisted
+     media shapes, has_tool_history degenerates, detection
+     provider exactness against url substring and case,
+     explicit alibaba qwen prefix and openrouter gateway and
+     override, split_system and abstract_message degenerates,
+     body empty model/messages, tool_choice naming a ghost
+     with no tools and empty-name tool choice, parallel/groq/
+     store omission gates, empty-string options emitted,
+     metadata empty key, stop duplicates, async/native tool
+     fields dropped, duplicate tool names, system-update merge
+     after user_content/twice/hoisted media/system, classify
+     cause/url-only/empty-headers/code fallback/retry,
+     with_http status retention, framing_error,
+     contains_ci degenerates, finish-reason case/space
+     variants, sum_tokens -0, map_usage fallback precedence
+     with zero winning, output reasoning adjustment, cost
+     against copilot, reasoning_delta priority and
+     reasoning_detail_text hide_summary, parser error frames
+     with float/null/non-string fields and non-object error,
+     delta missing/null/scalar, non-string content and
+     finish_reason, native_finish_reason empty, second finish
+     first-wins but error finish after stop still errors,
+     content and reasoning after finish accepted, empty tool
+     delta after finish allowed against nonempty rejected,
+     usage placement top/choice/null/overwrite, tool delta
+     scalar/function-scalar/numeric-id/custom-name-shadowed/
+     non-string arguments, finish without DONE, pending tool
+     dropped on length, refusal on length, unknown finish with
+     tools, include_raw events, scalar and empty step payloads.
+     codemode skipped. Explore-first against the verbatim lib
+     copy (probe/explore.out, 151 lines). Residuals pinned for
+     muse ruling: reasoning_parts never reach the wire, only
+     the scalar reasoning; a pdf media_type with parameters
+     keeps the parameters inside the data url; audio_format
+     keeps mpeg;codecs=opus verbatim and maps audio/ to empty;
+     body emits empty-string options, empty metadata keys and
+     duplicate stop entries verbatim, and drops async/native
+     tool fields silently; a system update merges into the
+     hoisted-media user message; content and reasoning deltas
+     after the finish reason are accepted while nonempty tool
+     deltas are rejected; an error finish_reason after a stop
+     still errors although a second ordinary finish is
+     ignored; an empty function name shadows the custom name
+     and the call then fails as missing id or name; scalar
+     step payloads are silently Ok with no events. *)
+  (let module P526 = Provider_openai in
+   let js526 = P526.json_to_string in
+   let obj526 fields526 = Message.Object fields526 in
+   let str526 s526 = Message.String s526 in
+   let so526 = function None -> "None" | Some s526 -> "Some " ^ s526 in
+   let fo526 = function
+     | None -> "None"
+     | Some f526 -> "Some " ^ string_of_float f526
+   in
+   let io526 = function
+     | None -> "None"
+     | Some i526 -> "Some " ^ string_of_int i526
+   in
+   let req526 ?(provider526 = "openai") ?(base_url526 = "")
+       ?(model526 = "m526") msgs526 =
+     { (P526.default_request ~provider:provider526 ~model:model526 msgs526)
+       with P526.base_url = base_url526 }
+   in
+   let err526 (e526 : P526.error) =
+     Printf.sprintf
+       "problem=%s message=%s status=%s code=%s body=%s http=%s retry=%s \
+        cause=%s"
+       e526.problem e526.message (io526 e526.status) (so526 e526.code)
+       (so526 e526.body)
+       (match e526.http with
+        | None -> "None"
+        | Some h526 ->
+            h526.Provider_error.url ^ "/" ^ string_of_int h526.status ^ "/"
+            ^ String.concat ","
+                (List.map (fun (k526, v526) -> k526 ^ "=" ^ v526) h526.headers))
+       (io526 e526.retry_after_ms) (so526 e526.cause)
+   in
+   let ev526 = function
+     | Turn.Text_start t526 -> "Text_start " ^ t526.id
+     | Turn.Text_delta t526 -> "Text_delta " ^ t526.id ^ " " ^ t526.text
+     | Turn.Text_end t526 -> "Text_end " ^ t526.id
+     | Turn.Reasoning_start t526 -> "Reasoning_start " ^ t526.id
+     | Turn.Reasoning_delta t526 ->
+         "Reasoning_delta " ^ t526.id ^ " " ^ t526.text
+     | Turn.Reasoning_end t526 -> "Reasoning_end " ^ t526.id
+     | Turn.Tool_input_start t526 ->
+         "Tool_input_start " ^ t526.id ^ " " ^ t526.name
+     | Turn.Tool_input_delta t526 ->
+         "Tool_input_delta " ^ t526.id ^ " " ^ t526.name ^ " " ^ t526.text
+     | Turn.Tool_input_end t526 ->
+         "Tool_input_end " ^ t526.id ^ " " ^ t526.name
+     | Turn.Tool_input_error t526 ->
+         "Tool_input_error " ^ t526.id ^ " " ^ t526.name ^ " raw=" ^ t526.raw
+     | Turn.Tool_call t526 ->
+         "Tool_call " ^ t526.id ^ " " ^ t526.name ^ " " ^ js526 t526.input
+     | Turn.Finish t526 ->
+         "Finish " ^ Turn.finish_reason_to_string t526.finish.Turn.reason
+         ^ " raw=" ^ Option.value t526.finish.Turn.raw ~default:"-"
+         ^ " usage="
+         ^ (match t526.usage with
+            | None -> "None"
+            | Some u526 -> (
+                match u526.Turn.totalTokens with
+                | Some f526 -> string_of_float f526
+                | None -> "u-"))
+     | Turn.Raw r526 -> "Raw " ^ js526 r526
+     | _ -> "Other"
+   in
+   let evs526 = function
+     | Ok es526 ->
+         "Ok[" ^ string_of_int (List.length es526) ^ "] "
+         ^ String.concat " | " (List.map ev526 es526)
+     | Error e526 -> "Error " ^ err526 e526
+   in
+   let step526 payload526 = evs526 (P526.step (P526.create_parser ()) payload526) in
+   let sse526 ?(require526 = true) ?(raw526 = false) body526 =
+     evs526
+       (P526.parse_sse ~require_finish_reason:require526
+          ~include_raw:raw526 body526)
+   in
+   let usage526 = function
+     | None -> "None"
+     | Some (u526 : Turn.usage) ->
+         Printf.sprintf
+           "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+           (fo526 u526.inputTokens) (fo526 u526.outputTokens)
+           (fo526 u526.nonCachedInputTokens)
+           (fo526 u526.cacheReadInputTokens)
+           (fo526 u526.cacheWriteInputTokens)
+           (fo526 u526.reasoningTokens) (fo526 u526.totalTokens)
+           (fo526 u526.cost_usd)
+           (match u526.cost_source with None -> "-" | Some s526 -> s526)
+   in
+   let expl526 = function
+     | Ai_core.Cache_policy.No_explicit -> "none"
+     | Ai_core.Cache_policy.Explicit_all -> "all"
+     | Ai_core.Cache_policy.Explicit_targets t526 ->
+         "targets[" ^ String.concat "," t526.targets ^ "]cap="
+         ^ io526 t526.max_breakpoints
+   in
+   let asset526 source526 media_type526 : Ai_core.Media.asset =
+     { source = source526; media_type = media_type526 }
+   in
+   let bytes526 mt526 data526 =
+     asset526 (Ai_core.Media.Bytes { data = data526; media_type = mt526 }) mt526
+   in
+   let url526 mt526 url526 =
+     asset526
+       (Ai_core.Media.Url
+          { url = url526; media_type = Some mt526; expires_at = None })
+       mt526
+   in
+   let ref526 mt526 =
+     asset526
+       (Ai_core.Media.Ref
+          { provider = "p"; id = "i"; media_type = Some mt526 })
+       mt526
+   in
+   let try526 f526 = try js526 (f526 ()) with Failure m526 -> "Failure:" ^ m526 in
+   let contains526 hay526 needle526 =
+     let lh526 = String.length hay526 and ln526 = String.length needle526 in
+     let rec go526 i526 =
+       i526 + ln526 <= lh526
+       && (String.sub hay526 i526 ln526 = needle526 || go526 (i526 + 1))
+     in
+     ln526 = 0 || go526 0
+   in
+   let media526 =
+     Ai_core.Content_part.Media
+       { asset = url526 "image/png" "http://x"; filename = None; native = None }
+   in
+   let marker526 = Some (obj526 [ ("type", str526 "ephemeral") ]) in
+   check "D526 defaults make tool"
+     ((let r526 =
+         P526.default_request ~provider:"prov" ~model:"mod" [ P526.User "hi" ]
+       in
+       r526.provider = "prov" && r526.base_url = "" && r526.model = "mod"
+       && r526.tools = [] && r526.stream_usage && not r526.groq
+       && r526.freeform_formats = [] && List.length r526.messages = 1
+       && r526.tool_choice = None && r526.max_tokens = None
+       && r526.cache_manual = Ai_core.Cache_policy.empty_manual)
+      && (let t526 =
+            P526.make_tool ~name:"n" ~description:"d"
+              ~input_schema:(obj526 []) ()
+          in
+          t526.name = "n" && t526.async_ = None && t526.native = None
+          && t526.freeform = None)
+      && (let t526 =
+            P526.make_tool ~name:"" ~description:""
+              ~input_schema:Message.Null ~async_:false
+              ~native:(obj526 [ ("x", Message.Int 1) ]) ()
+          in
+          t526.async_ = Some false
+          && (match t526.native with
+              | Some j526 -> js526 j526 = "{\"x\":1}"
+              | None -> false)
+          && js526 t526.input_schema = "null"));
+   check "D526 json nested escapes bounds"
+     (js526
+        (obj526
+           [ ( "a\"b",
+               Message.Array
+                 [ str526 "x\ny\t\\"; Message.Int (-5);
+                   Message.Float 0.00001; obj526 []; Message.Array [] ] );
+             ("", Message.Bool false) ])
+      = "{\"a\\\"b\":[\"x\\ny\\t\\\\\",-5,1e-05,{},[]],\"\":false}"
+      && js526 (Message.Array [ Message.Int max_int; Message.Int min_int ])
+         = "[4611686018427387903,-4611686018427387904]"
+      && js526 (str526 "\001\031") = "\"\\u0001\\u001f\"");
+   check "D526 field helpers wrong types"
+     (let o526 =
+        obj526
+          [ ("s", Message.Int 3); ("f", str526 "1.5");
+            ("b", Message.Bool true); ("n", Message.Null);
+            ("arr", Message.Array [ Message.Int 1 ]) ]
+      in
+      P526.string_field "s" o526 = None
+      && P526.float_field "f" o526 = None
+      && P526.float_field "b" o526 = None
+      && P526.int_field "b" o526 = None
+      && P526.int_field "n" o526 = None
+      && (match P526.field "arr" o526 with
+          | Some j526 -> js526 j526 = "[1]"
+          | None -> false)
+      && P526.field "s" (Message.Array []) = None);
+   check "D526 message of json spellings"
+     (List.map
+        (fun n526 -> js526 (P526.message_of_json (Json.Number n526)))
+        [ "1e3"; "-0"; "007"; "1."; ".5"; "-0.0"; "9007199254740993";
+          "1e999"; "0x1p4" ]
+      = [ "1000.0"; "0"; "7"; "1.0"; "0.5"; "-0.0"; "9007199254740993";
+          "inf"; "16.0" ]
+      && js526
+           (P526.message_of_json
+              (Json.Object
+                 [ ("a", Json.Number "1"); ("a", Json.Number "2");
+                   ("b", Json.Array [ Json.Bool true; Json.Null ]) ]))
+         = "{\"a\":1,\"a\":2,\"b\":[true,null]}"
+      && Json.to_string
+           (P526.json_of_message
+              (obj526
+                 [ ("a", Message.Float 123456789.);
+                   ("b", Message.Array [ Message.Int (-1); str526 "x" ]) ]))
+         = "{\"a\":1.23457e+08,\"b\":[-1,\"x\"]}");
+   check "D526 native header shapes"
+     (let nh526 entries526 =
+        match P526.native_header entries526 with
+        | None -> "None"
+        | Some j526 -> Json.to_string j526
+      in
+      List.map nh526
+        [ Some [ ("k", obj526 [ ("header", obj526 [ ("x", Message.Int 1) ]) ]) ];
+          Some [ ("k", obj526 [ ("header", Message.Array [ str526 "a" ]) ]) ];
+          Some
+            [ ("k", str526 "scalar");
+              ("k2", obj526 [ ("header", str526 "second") ]) ];
+          Some
+            [ ( "k",
+                obj526
+                  [ ("header", str526 "first"); ("header", str526 "dup") ] )
+            ];
+          Some []; None ]
+      = [ "None"; "None"; "\"second\""; "\"first\""; "None"; "None" ]);
+   check "D526 audio format degenerates"
+     (List.map P526.audio_format
+        [ "audio/x-mpeg"; "audio/x-wave"; "audio/"; "/"; "a/b/c";
+          "audio/mpeg;codecs=opus"; "audio/vnd.wave"; "x-mpeg";
+          "audio/xx-mpeg"; "audio/x-" ]
+      = [ "mp3"; "wav"; ""; ""; "a/b/c"; "mpeg;codecs=opus"; "wav"; "mp3";
+          "xx-mpeg"; "" ]);
+   check "D526 lower media shapes"
+     (try526 (fun () -> P526.lower_media_part (url526 "image/png" "") None)
+      = "{\"type\":\"image_url\",\"image_url\":{\"url\":\"\"}}"
+      && try526 (fun () ->
+             P526.lower_media_part (bytes526 "application/pdf" "PDF")
+               (Some ""))
+         = "{\"type\":\"file\",\"file\":{\"filename\":\"\",\"file_data\":\
+            \"data:application/pdf;base64,UERG\"}}"
+      && try526 (fun () ->
+             P526.lower_media_part
+               (bytes526 "application/pdf;name=x" "PDF") None)
+         = "{\"type\":\"file\",\"file\":{\"filename\":\"document.pdf\",\
+            \"file_data\":\"data:application/pdf;name=x;base64,UERG\"}}"
+      && try526 (fun () ->
+             P526.lower_media_part (url526 "IMAGE/PNG" "http://x") None)
+         = "{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://x\"}}"
+      && try526 (fun () ->
+             P526.lower_media_part (bytes526 "image/png" "PNG")
+               (Some "f.png"))
+         = "{\"type\":\"image_url\",\"image_url\":{\"url\":\
+            \"data:image/png;base64,UE5H\"}}"
+      && try526 (fun () ->
+             P526.lower_media_part (bytes526 "video/mp4" "V") None)
+         = "{\"type\":\"video_url\",\"video_url\":{\"url\":\
+            \"data:video/mp4;base64,Vg==\"}}");
+   check "D526 lower media failures"
+     (contains526
+        (try526 (fun () -> P526.lower_media_part (ref526 "video/mp4") None))
+        "ref"
+      && contains526
+           (try526 (fun () ->
+                P526.lower_media_part (url526 "audio/mpeg" "http://x") None))
+           "url sources"
+      && try526 (fun () ->
+             P526.lower_media_part
+               (bytes526 "text/plain;charset=utf-8" "hi") None)
+         = "Failure:OpenAI Chat does not support media type text/plain");
+   check "D526 lower user content marker"
+     (js526
+        (P526.lower_user_content marker526
+           [ media526; Ai_core.Content_part.Text "a";
+             Ai_core.Content_part.Text "b" ])
+      = "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://x\"}},\
+         {\"type\":\"text\",\"text\":\"a\",\"cache_control\":\
+         {\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"b\"}]"
+      && js526
+           (P526.lower_user_content marker526
+              [ Ai_core.Content_part.Text "a";
+                Ai_core.Content_part.Text "b" ])
+         = "[{\"type\":\"text\",\"text\":\"a\",\"cache_control\":\
+            {\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"b\"}]"
+      && js526 (P526.lower_user_content marker526 [ media526 ])
+         = "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://x\"}}]");
+   check "D526 wrap lower degenerates"
+     (List.map P526.wrap_system_update [ ""; "&<>"; "a\nb"; "&amp;" ]
+      = [ "<system-update>\n\n</system-update>";
+          "<system-update>\n&amp;&lt;&gt;\n</system-update>";
+          "<system-update>\na\nb\n</system-update>";
+          "<system-update>\n&amp;amp;\n</system-update>" ]
+      && try526 (fun () -> P526.lower_message (P526.System ""))
+         = "{\"role\":\"system\",\"content\":\"\"}"
+      && try526 (fun () -> P526.lower_message (P526.User ""))
+         = "{\"role\":\"user\",\"content\":\"\"}"
+      && try526 (fun () -> P526.lower_message (P526.Assistant_content []))
+         = "{\"role\":\"assistant\",\"content\":\"\"}"
+      && try526 (fun () ->
+             P526.lower_message
+               (P526.Assistant_content
+                  [ Ai_core.Content_part.Text "";
+                    Ai_core.Content_part.Text "x" ]))
+         = "{\"role\":\"assistant\",\"content\":\"x\"}"
+      && contains526
+           (try526 (fun () ->
+                P526.lower_message
+                  (P526.Assistant_compaction
+                     { provider = "openai"; id = Some "i";
+                       encrypted = Some "e"; text = Some "t" })))
+           "only support text"
+      && try526 (fun () -> P526.lower_message (P526.Effort_update (Some "high")))
+         = "Failure:OpenAI Chat does not support effort updates"
+      && try526 (fun () -> P526.lower_message (P526.Effort_update None))
+         = "Failure:OpenAI Chat does not support effort updates"
+      && try526 (fun () ->
+             P526.lower_message (P526.Tool_result { id = ""; content = "" }))
+         = "{\"role\":\"tool\",\"tool_call_id\":\"\",\"content\":\"\"}");
+   check "D526 reasoning parts ignored"
+     (try526 (fun () ->
+          P526.lower_message
+            (P526.Assistant
+               { text = "t"; reasoning = None;
+                 reasoning_parts = [ ("secret", None) ]; tool_calls = [] }))
+      = "{\"role\":\"assistant\",\"content\":\"t\"}"
+      && try526 (fun () ->
+             P526.lower_message
+               (P526.Assistant
+                  { text = "t"; reasoning = Some "r";
+                    reasoning_parts = [ ("p1", None); ("p2", None) ];
+                    tool_calls = [] }))
+         = "{\"role\":\"assistant\",\"content\":\"t\",\
+            \"reasoning_content\":\"r\"}");
+   check "D526 lower cached delegation"
+     (try526 (fun () ->
+          P526.lower_message_cached marker526
+            (P526.Assistant_content [ Ai_core.Content_part.Text "x" ]))
+      = "{\"role\":\"assistant\",\"content\":\"x\"}"
+      && try526 (fun () ->
+             P526.lower_message_cached marker526
+               (P526.Tool_result_content { id = "i"; content = [] }))
+         = "{\"role\":\"tool\",\"tool_call_id\":\"i\",\"content\":\
+            [{\"type\":\"text\",\"text\":\"\",\"cache_control\":\
+            {\"type\":\"ephemeral\"}}]}"
+      && try526 (fun () ->
+             P526.lower_message_cached marker526 (P526.System_update "u"))
+         = "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\
+            \"<system-update>\\nu\\n</system-update>\",\"cache_control\":\
+            {\"type\":\"ephemeral\"}}]}"
+      && try526 (fun () ->
+             P526.lower_message_cached marker526
+               (P526.Assistant
+                  { text = ""; reasoning = Some ""; reasoning_parts = [];
+                    tool_calls =
+                      [ { P526.id = "c"; name = "f"; input = obj526 [];
+                          native = None } ] }))
+         = "{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\
+            \"text\":\"\",\"cache_control\":{\"type\":\"ephemeral\"}}],\
+            \"reasoning_content\":\"\",\"tool_calls\":[{\"id\":\"c\",\
+            \"type\":\"function\",\"function\":{\"name\":\"f\",\
+            \"arguments\":\"{}\"}}]}");
+   check "D526 hoisted media shapes"
+     (String.concat " ;; "
+        (List.map js526
+           (P526.lower_messages_cached marker526
+              (P526.Tool_result_content { id = "i"; content = [ media526 ] })))
+      = "{\"role\":\"tool\",\"tool_call_id\":\"i\",\"content\":\
+         [{\"type\":\"text\",\"text\":\"\",\"cache_control\":\
+         {\"type\":\"ephemeral\"}}]} ;; {\"role\":\"user\",\"content\":\
+         [{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://x\"}}]}"
+      && String.concat " ;; "
+           (List.map js526
+              (P526.lower_messages_cached marker526
+                 (P526.Tool_result_content
+                    { id = "i";
+                      content =
+                        [ Ai_core.Content_part.Text "t"; media526; media526 ]
+                    })))
+         = "{\"role\":\"tool\",\"tool_call_id\":\"i\",\"content\":\
+            [{\"type\":\"text\",\"text\":\"t\",\"cache_control\":\
+            {\"type\":\"ephemeral\"}}]} ;; {\"role\":\"user\",\"content\":\
+            [{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://x\"}},\
+            {\"type\":\"image_url\",\"image_url\":{\"url\":\"http://x\"}}]}");
+   check "D526 history detection"
+     (List.map (fun ms526 -> string_of_bool (P526.has_tool_history ms526))
+        [ []; [ P526.Assistant_content [] ]; [ P526.Effort_update None ];
+          [ P526.Assistant
+              { text = ""; reasoning = None; reasoning_parts = [];
+                tool_calls = [] } ];
+          [ P526.User "x";
+            P526.Tool_result_content { id = "i"; content = [] } ] ]
+      = [ "false"; "false"; "false"; "false"; "true" ]
+      && (let det526 provider526 base_url526 =
+            let r526 = req526 ~provider526 ~base_url526 [] in
+            Printf.sprintf "%s store=%b strict=%b"
+              (P526.max_tokens_field r526) (P526.supports_store r526)
+              (P526.supports_strict_mode r526)
+          in
+          List.map (fun (a526, b526) -> det526 a526 b526)
+            [ ("deepseek-x", ""); ("DEEPSEEK", "");
+              ("x", "HTTPS://API.DEEPSEEK.COM/v1");
+              ("x", "https://foo.openai.azure.com/");
+              ("x", "https://openai.azure.com/");
+              ("x", "https://dashscope.aliyuncs.com/v1"); ("together", "");
+              ("x", "https://api.cohere.ai/v1") ]
+          = [ "max_completion_tokens store=false strict=true";
+              "max_tokens store=false strict=true";
+              "max_tokens store=false strict=true";
+              "max_completion_tokens store=true strict=true";
+              "max_completion_tokens store=false strict=true";
+              "max_completion_tokens store=false strict=false";
+              "max_completion_tokens store=false strict=false";
+              "max_tokens store=false strict=false" ]));
+   check "D526 explicit derivation"
+     (let e526 provider526 base_url526 model526 =
+        expl526
+          (P526.explicit_of_request
+             (req526 ~provider526 ~base_url526 ~model526 []))
+      in
+      List.map
+        (fun (a526, b526, c526) -> e526 a526 b526 c526)
+        [ ("alibaba", "", "qwen"); ("ALIBABA", "", "QWENx");
+          ("alibaba", "", "qwe"); ("alibaba", "", " qwen3");
+          ("openrouter", "", "anthropic/claude");
+          ("openrouter", "", "gpt-4o"); ("DigitalOcean", "", "m") ]
+      = [ "targets[system,messages]cap=None";
+          "targets[system,messages]cap=None"; "none"; "none"; "all";
+          "none"; "all" ]
+      && expl526
+           (P526.explicit_of_request
+              { (req526 ~provider526:"digitalocean" []) with
+                P526.cache_explicit = Some Ai_core.Cache_policy.No_explicit })
+         = "none");
+   check "D526 split abstract"
+     (let abs526 m526 =
+        let a526 = P526.abstract_message m526 in
+        a526.Ai_core.Cache_policy.role ^ ":"
+        ^ String.concat ","
+            (List.map
+               (fun (x526 : Ai_core.Cache_policy.part) -> x526.kind)
+               a526.content)
+      in
+      List.map abs526
+        [ P526.Assistant
+            { text = ""; reasoning = Some ""; reasoning_parts = [];
+              tool_calls = [] };
+          P526.Assistant
+            { text = "t"; reasoning = Some "r"; reasoning_parts = [];
+              tool_calls =
+                [ { P526.id = "c"; name = "f"; input = obj526 [];
+                    native = None } ] };
+          P526.Effort_update (Some "x"); P526.User_content [];
+          P526.Assistant_compaction
+            { provider = "p"; id = None; encrypted = None; text = None } ]
+      = [ "assistant:reasoning"; "assistant:reasoning,text,tool-call";
+          "system:effort"; "user:"; "assistant:compaction" ]
+      && (let sys526, off526, rest526 =
+            P526.split_system
+              [ P526.System "a"; P526.System "b"; P526.User "u";
+                P526.System "c" ]
+          in
+          String.concat "," sys526 = "a,b" && off526 = 2
+          && List.length rest526 = 2));
+   check "D526 body empty choice ghost"
+     (try526 (fun () -> P526.body (req526 ~model526:"" []))
+      = "{\"model\":\"\",\"messages\":[],\"stream\":true,\
+         \"stream_options\":{\"include_usage\":true},\"store\":false}"
+      && try526 (fun () ->
+             P526.body
+               { (req526 [ P526.User "u" ]) with
+                 P526.tool_choice = Some (P526.Function "ghost") })
+         = "Failure:Tool choice names \"ghost\", which is not one of the \
+            request's tools"
+      && contains526
+           (try526 (fun () ->
+                P526.body
+                  { (req526 [ P526.User "u" ]) with
+                    P526.tools =
+                      [ P526.make_tool ~name:"" ~description:"d"
+                          ~input_schema:(obj526 []) () ];
+                    P526.tool_choice = Some (P526.Function "") }))
+           "\"tool_choice\":{\"type\":\"function\",\"function\":{\"name\":\"\"}}");
+   check "D526 body omission gates"
+     (let plain526 =
+        "{\"model\":\"m526\",\"messages\":[{\"role\":\"user\",\
+         \"content\":\"u\"}],\"stream\":true,\"stream_options\":\
+         {\"include_usage\":true},\"store\":false}"
+      in
+      try526 (fun () ->
+          P526.body
+            { (req526 [ P526.User "u" ]) with
+              P526.parallel_tool_calls = Some true })
+      = plain526
+      && try526 (fun () ->
+             P526.body
+               { (req526 [ P526.User "u" ]) with
+                 P526.reasoning_format = Some "raw";
+                 P526.include_reasoning = Some true;
+                 P526.user = Some "u1" })
+         = plain526
+      && try526 (fun () ->
+             P526.body
+               { (req526 ~provider526:"other" [ P526.User "u" ]) with
+                 P526.store = Some true })
+         = "{\"model\":\"m526\",\"messages\":[{\"role\":\"user\",\
+            \"content\":\"u\"}],\"stream\":true,\"stream_options\":\
+            {\"include_usage\":true}}");
+   check "D526 body verbatim options"
+     (try526 (fun () ->
+          P526.body
+            { (req526 [ P526.User "u" ]) with
+              P526.prompt_cache_key = Some ""; P526.verbosity = Some "";
+              P526.service_tier = Some ""; P526.safety_identifier = Some "";
+              P526.reasoning_effort = Some "" })
+      = "{\"model\":\"m526\",\"messages\":[{\"role\":\"user\",\
+         \"content\":\"u\"}],\"stream\":true,\"stream_options\":\
+         {\"include_usage\":true},\"reasoning_effort\":\"\",\
+         \"store\":false,\"prompt_cache_key\":\"\",\"verbosity\":\"\",\
+         \"service_tier\":\"\",\"safety_identifier\":\"\"}"
+      && contains526
+           (try526 (fun () ->
+                P526.body
+                  { (req526 [ P526.User "u" ]) with
+                    P526.metadata = Some [ ("", "v"); ("k", "") ];
+                    P526.stop = Some [ "a"; "a"; "" ] }))
+           "\"stop\":[\"a\",\"a\",\"\"]"
+      && contains526
+           (try526 (fun () ->
+                P526.body
+                  { (req526 [ P526.User "u" ]) with
+                    P526.metadata = Some [ ("", "v"); ("k", "") ] }))
+           "\"metadata\":{\"\":\"v\",\"k\":\"\"}"
+      && (let b526 =
+            try526 (fun () ->
+                P526.body
+                  { (req526 [ P526.User "u" ]) with
+                    P526.tools =
+                      [ P526.make_tool ~name:"f" ~description:"d"
+                          ~input_schema:(obj526 []) ~async_:true
+                          ~native:(obj526 [ ("openai", obj526 []) ]) () ] })
+          in
+          not (contains526 b526 "async")
+          && not (contains526 b526 "native"))
+      && contains526
+           (try526 (fun () ->
+                P526.body
+                  { (req526 [ P526.User "u" ]) with
+                    P526.tools =
+                      [ P526.make_tool ~name:"f" ~description:"d1"
+                          ~input_schema:(obj526 []) ();
+                        P526.make_tool ~name:"f" ~description:"d2"
+                          ~input_schema:(obj526 []) () ];
+                    P526.tool_choice = Some (P526.Function "f") }))
+           "\"description\":\"d2\"");
+   check "D526 body update merges"
+     (contains526
+        (try526 (fun () ->
+             P526.body
+               (req526
+                  [ P526.User_content [ Ai_core.Content_part.Text "a" ];
+                    P526.System_update "u" ])))
+        "\"content\":\"a\\n<system-update>\\nu\\n</system-update>\""
+      && contains526
+           (try526 (fun () ->
+                P526.body
+                  (req526
+                     [ P526.User "a"; P526.System_update "u1";
+                       P526.System_update "u2" ])))
+           "u1\\n</system-update>\\n<system-update>\\nu2"
+      && contains526
+           (try526 (fun () ->
+                P526.body
+                  (req526
+                     [ P526.Tool_result_content
+                         { id = "i";
+                           content =
+                             [ Ai_core.Content_part.Text "t"; media526 ] };
+                       P526.System_update "u" ])))
+           "\"tools\":[]"
+      && contains526
+           (try526 (fun () ->
+                P526.body
+                  (req526
+                     [ P526.Tool_result_content
+                         { id = "i";
+                           content =
+                             [ Ai_core.Content_part.Text "t"; media526 ] };
+                       P526.System_update "u" ])))
+           "{\"type\":\"text\",\"text\":\"<system-update>\\nu\\n</system-update>\"}"
+      && try526 (fun () ->
+             P526.body (req526 [ P526.System "s"; P526.System_update "u" ]))
+         = "{\"model\":\"m526\",\"messages\":[{\"role\":\"system\",\
+            \"content\":\"s\"},{\"role\":\"user\",\"content\":\
+            \"<system-update>\\nu\\n</system-update>\"}],\"stream\":true,\
+            \"stream_options\":{\"include_usage\":true},\"store\":false}");
+   check "D526 classify with http framing"
+     (err526 (P526.classify ~message:"m" ~cause:"boom" ())
+      = "problem=unknown message=m status=None code=None body=None \
+         http=None retry=None cause=Some boom"
+      && err526 (P526.classify ~message:"m" ~url:"http://x" ())
+         = "problem=unknown message=m status=None code=None body=None \
+            http=None retry=None cause=None"
+      && err526 (P526.classify ~message:"m" ~status:500 ~headers:[] ())
+         = "problem=internal message=m status=Some 500 code=None \
+            body=None http=/500/ retry=None cause=None"
+      && err526 (P526.classify ~message:"m" ~code:"mycode" ())
+         = "problem=unknown message=m status=None code=Some mycode \
+            body=None http=None retry=None cause=None"
+      && err526
+           (P526.classify ~message:"rate" ~status:429 ~retry_after_ms:1500 ())
+         = "problem=rate-limit message=rate status=Some 429 code=None \
+            body=None http=None retry=Some 1500 cause=None"
+      && err526
+           (P526.with_http
+              (P526.classify ~message:"m" ~status:503 ~code:"c"
+                 ~raw_body:"raw" ())
+              ~url:"http://y" ~status:500
+              ~headers:
+                [ ("X-Test", "v"); ("content-type", "application/json") ])
+         = "problem=internal message=m status=Some 503 code=Some c \
+            body=Some raw http=http://y/500/x-test=v,\
+            content-type=application/json retry=None cause=None"
+      && err526 (P526.framing_error "bad frame")
+         = "problem=invalid-output message=bad frame status=None \
+            code=None body=None http=None retry=None cause=None"
+      && List.map
+           (fun (a526, b526) -> P526.contains_ci a526 b526)
+           [ ("", ""); ("abc", ""); ("", "a"); ("AbC", "b"); ("abc", "ABCD") ]
+         = [ true; true; false; true; false ]);
+   check "D526 finish reason sum"
+     (List.map
+        (fun s526 ->
+          match P526.map_finish_reason s526 with
+          | Ok r526 -> Turn.finish_reason_to_string r526
+          | Error e526 -> "Error:" ^ e526.problem)
+        [ "STOP"; " stop"; "stop "; "end"; ""; "length"; "sensitive";
+          "function_call"; "unknown_x" ]
+      = [ "unknown"; "unknown"; "unknown"; "stop"; "unknown"; "length";
+          "content-filter"; "tool-calls"; "unknown" ]
+      && List.map fo526
+           [ P526.sum_tokens []; P526.sum_tokens [ None; None ];
+             P526.sum_tokens [ Some (-0.) ];
+             P526.sum_tokens [ Some 1.5; None; Some 2.5 ] ]
+         = [ "None"; "None"; "Some 0."; "Some 4." ]);
+   check "D526 usage precedence"
+     (let mu526 j526 = usage526 (P526.map_usage (Some j526)) in
+      mu526
+        (obj526
+           [ ("prompt_tokens", Message.Int 100);
+             ( "prompt_tokens_details",
+               obj526 [ ("cached_tokens", Message.Int 0) ] );
+             ("prompt_cache_hit_tokens", Message.Int 40);
+             ("cached_tokens", Message.Int 30) ])
+      = "in=Some 100. out=None nonc=Some 100. cr=Some 0. cw=None \
+         rs=None tot=Some 100. cost=None src=-"
+      && mu526
+           (obj526
+              [ ("prompt_tokens", Message.Int 100);
+                ("cache_read_input_tokens", Message.Int 25) ])
+         = "in=Some 100. out=None nonc=Some 75. cr=Some 25. cw=None \
+            rs=None tot=Some 100. cost=None src=-"
+      && mu526
+           (obj526
+              [ ("prompt_tokens", Message.Int 100);
+                ( "prompt_tokens_details",
+                  obj526 [ ("cache_write_tokens", Message.Int 0) ] );
+                ("cache_created_input_tokens", Message.Int 9) ])
+         = "in=Some 100. out=None nonc=Some 100. cr=None cw=Some 0. \
+            rs=None tot=Some 100. cost=None src=-"
+      && mu526
+           (obj526
+              [ ("completion_tokens", Message.Int 10);
+                ( "completion_tokens_details",
+                  obj526 [ ("reasoning_tokens", Message.Int 0) ] );
+                ("reasoning_tokens", Message.Int 7) ])
+         = "in=None out=Some 10. nonc=None cr=None cw=None rs=Some 0. \
+            tot=Some 10. cost=None src=-");
+   check "D526 usage adjust cost"
+     (let mu526 j526 = usage526 (P526.map_usage (Some j526)) in
+      mu526
+        (obj526
+           [ ("prompt_tokens", Message.Int 10);
+             ("completion_tokens", Message.Int 5);
+             ("reasoning_tokens", Message.Int 3);
+             ("total_tokens", Message.Int 18) ])
+      = "in=Some 10. out=Some 8. nonc=Some 10. cr=None cw=None \
+         rs=Some 3. tot=Some 18. cost=None src=-"
+      && mu526
+           (obj526
+              [ ("prompt_tokens", Message.Int 10);
+                ("completion_tokens", Message.Int 5);
+                ("reasoning_tokens", Message.Int 3);
+                ("total_tokens", Message.Int 15) ])
+         = "in=Some 10. out=Some 5. nonc=Some 10. cr=None cw=None \
+            rs=Some 3. tot=Some 15. cost=None src=-"
+      && mu526 (obj526 [ ("prompt_tokens", Message.Int 10) ])
+         = "in=Some 10. out=None nonc=Some 10. cr=None cw=None rs=None \
+            tot=Some 10. cost=None src=-"
+      && mu526
+           (obj526
+              [ ("cost", Message.Float 0.5);
+                ( "copilot_usage",
+                  obj526 [ ("total_nano_aiu", Message.Int 1000000000) ] ) ])
+         = "in=None out=None nonc=None cr=None cw=None rs=None tot=None \
+            cost=Some 0.5 src=provider"
+      && mu526
+           (obj526
+              [ ( "copilot_usage",
+                  obj526 [ ("total_nano_aiu", Message.Int 2500000000) ] ) ])
+         = "in=None out=None nonc=None cr=None cw=None rs=None tot=None \
+            cost=Some 0.025 src=provider"
+      && mu526 (obj526 [])
+         = "in=None out=None nonc=None cr=None cw=None rs=None tot=None \
+            cost=None src=-"
+      && usage526 (P526.map_usage None) = "None"
+      && usage526 (P526.map_usage (Some Message.Null)) = "None");
+   check "D526 reasoning delta detail"
+     (let rd526 j526 =
+        match P526.reasoning_delta j526 with
+        | None -> "None"
+        | Some (k526, v526) -> k526 ^ "=" ^ v526
+      in
+      List.map rd526
+        [ obj526 [ ("reasoning_content", str526 ""); ("reasoning", str526 "r") ];
+          obj526 [ ("reasoning", str526 ""); ("reasoning_text", str526 "t") ];
+          obj526
+            [ ("reasoning_content", Message.Int 3);
+              ("reasoning_text", str526 "t") ];
+          obj526
+            [ ("reasoning_content", str526 "c"); ("reasoning", str526 "r") ] ]
+      = [ "reasoning=r"; "reasoning_text=t"; "reasoning_text=t";
+          "reasoning_content=c" ]
+      && (let details526 =
+            obj526
+              [ ( "reasoning_details",
+                  Message.Array
+                    [ obj526
+                        [ ("type", str526 "summary");
+                          ("summary", str526 "S") ];
+                      obj526
+                        [ ("type", str526 "reasoning.text");
+                          ("text", str526 "T") ];
+                      obj526
+                        [ ("type", str526 "reasoning.summary");
+                          ("summary", str526 "RS") ];
+                      obj526
+                        [ ("type", str526 "Reasoning.Text");
+                          ("text", str526 "X") ];
+                      obj526
+                        [ ("type", str526 "reasoning.text");
+                          ("text", str526 "") ] ] ) ]
+          in
+          so526 (P526.reasoning_detail_text details526 ~hide_summary:false)
+          = "Some STRS"
+          && so526 (P526.reasoning_detail_text details526 ~hide_summary:true)
+             = "Some TRS")
+      && P526.reasoning_detail_text
+           (obj526 [ ("reasoning_details", obj526 []) ]) ~hide_summary:false
+         = None
+      && P526.reasoning_detail_text
+           (obj526 [ ("reasoning_details", Message.Array []) ])
+           ~hide_summary:false
+         = None);
+   check "D526 parser error frames"
+     (contains526 (step526 "{\"error\":{\"message\":\"m\",\"code\":429.9}}")
+        "problem=rate-limit message=m status=Some 429"
+      && contains526
+           (step526 "{\"error\":{\"message\":42,\"code\":null}}")
+           "problem=unknown message= status=None"
+      && contains526 (step526 "{\"error\":\"oops\"}")
+           "problem=invalid-output message=Invalid openai-chat stream event"
+      && contains526 (step526 "{\"error\":[1]}")
+           "problem=invalid-output"
+      && contains526 (step526 "{\"error\":{}}")
+           "problem=unknown message= status=None");
+   check "D526 parser delta degenerates"
+     (step526 "{\"choices\":[{\"finish_reason\":\"stop\"}]}" = "Ok[0] "
+      && step526 "{\"choices\":[{\"delta\":null,\"finish_reason\":\"stop\"}]}"
+         = "Ok[0] "
+      && step526 "{\"choices\":[{\"delta\":\"x\",\"finish_reason\":\"stop\"}]}"
+         = "Ok[0] "
+      && step526
+           "{\"choices\":[{\"delta\":{\"content\":42},\
+            \"finish_reason\":\"stop\"}]}"
+         = "Ok[0] "
+      && sse526
+           "data: {\"choices\":[{\"delta\":{\"refusal\":\"\"},\
+            \"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+         = "Ok[1] Finish stop raw=stop usage=None"
+      && step526
+           "{\"choices\":[{\"delta\":{\"content\":\"hi\"},\
+            \"finish_reason\":42}]}"
+         = "Ok[2] Text_start text-0 | Text_delta text-0 hi"
+      && sse526
+           "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\",\
+            \"native_finish_reason\":\"\"}]}\n\ndata: [DONE]\n\n"
+         = "Ok[1] Finish stop raw= usage=None"
+      && sse526
+           "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\",\
+            \"native_finish_reason\":7}]}\n\ndata: [DONE]\n\n"
+         = "Ok[1] Finish stop raw=stop usage=None");
+   check "D526 parser after finish"
+     (sse526
+        "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}\n\n\
+         data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n\
+         data: [DONE]\n\n"
+      = "Ok[1] Finish length raw=length usage=None"
+      && contains526
+           (sse526
+              "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n\
+               data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"error\"}]}\n\n\
+               data: [DONE]\n\n")
+           "problem=unknown message=Provider reported an error"
+      && sse526
+           "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n\
+            data: {\"choices\":[{\"delta\":{\"content\":\"late\"}}]}\n\n\
+            data: [DONE]\n\n"
+         = "Ok[4] Text_start text-0 | Text_delta text-0 late | \
+            Text_end text-0 | Finish stop raw=stop usage=None"
+      && sse526
+           "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n\
+            data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"late\"}}]}\n\n\
+            data: [DONE]\n\n"
+         = "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta \
+            reasoning-0 late | Reasoning_end reasoning-0 | Finish stop \
+            raw=stop usage=None"
+      && contains526
+           (sse526
+              "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\
+               \"id\":\"c\",\"function\":{\"name\":\"f\",\
+               \"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n\
+               data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\
+               \"function\":{\"arguments\":\"\"}}]}}]}\n\n\
+               data: [DONE]\n\n")
+           "Finish tool-calls"
+      && contains526
+           (sse526
+              "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\
+               \"id\":\"c\",\"function\":{\"name\":\"f\",\
+               \"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n\
+               data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\
+               \"function\":{\"arguments\":\"x\"}}]}}]}\n\n\
+               data: [DONE]\n\n")
+           "received content after the finish reason");
+   check "D526 parser usage placement"
+     (sse526
+        "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\",\
+         \"usage\":{\"total_tokens\":9}}]}\n\ndata: [DONE]\n\n"
+      = "Ok[1] Finish stop raw=stop usage=9."
+      && sse526
+           "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\",\
+            \"usage\":{\"total_tokens\":9}}],\"usage\":{\"total_tokens\":5}}\n\n\
+            data: [DONE]\n\n"
+         = "Ok[1] Finish stop raw=stop usage=5."
+      && sse526
+           "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\",\
+            \"usage\":{\"total_tokens\":9}}],\"usage\":null}\n\n\
+            data: [DONE]\n\n"
+         = "Ok[1] Finish stop raw=stop usage=9."
+      && sse526
+           "data: {\"choices\":[{\"delta\":{}}],\"usage\":{\"total_tokens\":5}}\n\n\
+            data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\
+            \"usage\":{\"total_tokens\":7}}\n\n\
+            data: [DONE]\n\n"
+         = "Ok[1] Finish stop raw=stop usage=7.");
+   check "D526 parser tool degenerates"
+     (contains526
+        (sse526
+           "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":\"0\",\
+            \"id\":\"c\",\"function\":{\"name\":\"f\",\
+            \"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n\
+            data: [DONE]\n\n")
+        "Tool_call c f {}"
+      && contains526
+           (sse526
+              "data: {\"choices\":[{\"delta\":{\"tool_calls\":[42]},\
+               \"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+           "missing id or name"
+      && contains526
+           (sse526
+              "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\
+               \"id\":\"c\",\"function\":\"x\"}]},\
+               \"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+           "missing id or name"
+      && contains526
+           (sse526
+              "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\
+               \"id\":42,\"function\":{\"name\":\"f\",\
+               \"arguments\":\"{}\"}}]},\"finish_reason\":\"stop\"}]}\n\n\
+               data: [DONE]\n\n")
+           "missing id or name"
+      && contains526
+           (sse526
+              "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\
+               \"id\":\"c\",\"function\":{\"name\":\"\"},\"custom\":\
+               {\"name\":\"g\",\"input\":\"hi\"}}]},\
+               \"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n")
+           "missing id or name"
+      && contains526
+           (sse526
+              "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\
+               \"id\":\"c\",\"function\":{\"name\":\"f\",\
+               \"arguments\":42}}]},\"finish_reason\":\"tool_calls\"}]}\n\n\
+               data: [DONE]\n\n")
+           "Tool_call c f {}");
+   check "D526 parser finish shapes"
+     (sse526 ~require526:false "data: [DONE]\n\n"
+      = "Ok[1] Finish stop raw=- usage=None"
+      && sse526 ~require526:false ""
+         = "Ok[1] Finish stop raw=- usage=None"
+      && sse526
+           "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\
+            \"finish_reason\":\"stop\"}]}\n\n"
+         = "Ok[4] Text_start text-0 | Text_delta text-0 hi | \
+            Text_end text-0 | Finish stop raw=stop usage=None"
+      && sse526
+           "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\
+            \"function\":{\"arguments\":\"{}\"}}]},\
+            \"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n"
+         = "Ok[1] Finish length raw=length usage=None"
+      && sse526
+           "data: {\"choices\":[{\"delta\":{\"refusal\":\"no\"},\
+            \"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n"
+         = "Ok[4] Text_start text-0 | Text_delta text-0 no | \
+            Text_end text-0 | Finish length raw=length usage=None"
+      && contains526
+           (sse526
+              "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\
+               \"id\":\"c\",\"function\":{\"name\":\"f\",\
+               \"arguments\":\"{}\"}}]},\"finish_reason\":\"weird\"}]}\n\n\
+               data: [DONE]\n\n")
+           "Finish unknown raw=weird"
+      && contains526
+           (sse526 ~raw526:true
+              "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\
+               \"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+           "Raw \"[DONE]\""
+      && contains526 (step526 "not json") "Invalid openai-chat stream event"
+      && step526 "42" = "Ok[0] "
+      && step526 "{}" = "Ok[0] ")
+);
   print_endline "test_serve_slice_a ok"
