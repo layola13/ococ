@@ -1554,7 +1554,41 @@ type doc = {
   mutable row : D.cell list;
   mutable ord : int;
   len : int;
-  terms : string list;
+  (* mutable so [index_of_saved] can cons each
+     posting token onto its doc directly instead
+     of building a key -> terms hashtable over
+     every posting entry first (phase 253) *)
+  mutable terms : string list;
+}
+
+(* Phase 253: reusable per-leaf evaluation scratch.
+   A phrase query on 20k docs allocated ~1.57M
+   minor words (term ~0.88M, AND/OR ~2.28M): the
+   tf/present/doc_ids/candidate/rest arrays are
+   did-sized, so each query pushed several
+   major-heap arrays plus per-posting closures,
+   refs and tuples through the GC -- under the
+   daemon's memory-tuned GC that allocation, not
+   the scoring arithmetic, was the FTS cost
+   (daemon ~14.8ms vs embedded ~8.2ms per phrase
+   query).  Scratch buffers live on the index and
+   are lent to one leaf evaluation at a time;
+   every entry point that evaluates holds the
+   manager mutex, and [scratch_busy] makes a
+   re-entrant evaluation fall back to fresh
+   buffers rather than share.  Buffers are
+   cleared by touched did on release, never by
+   whole-array memset, and retained size is
+   proportional to the did space the index
+   already pays for in [docs_by_id]. *)
+type leaf_scratch = {
+  mutable s_tf : float array;
+  mutable s_present : Bytes.t;
+  mutable s_doc_ids : int array;
+  mutable s_occ : (int * int * int) list array;
+  (* phrase rest-token arrays, lent by count *)
+  mutable s_rests : (int * int list) list array list;
+  mutable s_touched : int array;
 }
 
 type index = {
@@ -1590,6 +1624,11 @@ type index = {
   mutable synced_db : D.db Weak.t option;
   mutable synced_stamp : int list;
   mutable synced_rows : int;
+  (* phase 253 evaluation scratch pool (above) *)
+  mutable scratch_pool : leaf_scratch list;
+  mutable scratch_busy : bool;
+  mutable cand_seen : Bytes.t;
+  mutable cand_ids : int array;
 }
 
 type saved_index = {
@@ -1913,13 +1952,17 @@ let refresh_docs idx keyed =
         | None -> false)
       keyed
 
-let empty_index name table columns tokenizer =
-  { name; table; columns; tokenizer; docs = Hashtbl.create 64;
-    postings = Hashtbl.create 64; next_did = 0;
+let empty_index ?(docs_hint = 64) ?(postings_hint = 64) name
+    table columns tokenizer =
+  { name; table; columns; tokenizer;
+    docs = Hashtbl.create (max 16 docs_hint);
+    postings = Hashtbl.create (max 16 postings_hint);
+    next_did = 0;
     docs_by_id = [||]; total_len = 0;
     fingerprint = ""; last_added = 0; last_removed = 0;
     source = "build"; synced_db = None; synced_stamp = [];
-    synced_rows = -1 }
+    synced_rows = -1; scratch_pool = []; scratch_busy = false;
+    cand_seen = Bytes.empty; cand_ids = [||] }
 
 let saved_of_index idx =
   { s_table = idx.table; s_columns = idx.columns;
@@ -1943,65 +1986,79 @@ let index_of_saved name saved =
     | Ok tokenizer -> tokenizer
     | Error _ -> Unicode61
   in
+  (* Phase 253: presize both hashtables from the
+     saved shape (create-64 rehashed ~9 times on a
+     20k-doc sidecar) and cons posting tokens onto
+     each doc's [terms] in the postings pass below
+     instead of a key -> terms hashtable over every
+     posting entry (~200k hash replaces on the 20k
+     shape); orphan posting keys have no doc and
+     contribute no terms, exactly as before. *)
   let idx =
-    empty_index name saved.s_table saved.s_columns tokenizer
+    empty_index
+      ~docs_hint:(List.length saved.s_docs)
+      ~postings_hint:(List.length saved.s_postings)
+      name saved.s_table saved.s_columns tokenizer
   in
-  let terms_of = Hashtbl.create 64 in
-  List.iter
-    (fun (token, entries) ->
-      List.iter
-        (fun (key, _) ->
-          let cur =
-            match Hashtbl.find_opt terms_of key with
-            | Some ts -> ts
-            | None -> []
-          in
-          Hashtbl.replace terms_of key (token :: cur))
-        entries)
-    saved.s_postings;
   List.iter
     (fun (key, len) ->
-      let terms =
-        match Hashtbl.find_opt terms_of key with
-        | Some ts -> ts
-        | None -> []
-      in
       let did = alloc_did idx in
-      let doc = { key; did; row = []; ord = 0; len; terms } in
+      let doc = { key; did; row = []; ord = 0; len; terms = [] } in
       idx.docs_by_id.(did) <- Some doc;
       Hashtbl.replace idx.docs key doc;
       idx.total_len <- idx.total_len + len)
     saved.s_docs;
+  (* Phase 253: one reversed pass per token does
+     dedup + did assignment + terms consing.
+     One entry per doc per token is the invariant
+     [add_doc] maintains; a duplicated key in a
+     damaged sidecar keeps its last entry, matching
+     the old replace-into-map evaluation -- walking
+     the entries reversed and consing kept ones
+     restores the original order.  Known docs dedup
+     by did stamp (no per-token seen hashtable over
+     up to every doc); orphan keys, which have no
+     did yet, dedup through a lazily created
+     hashtable that the undamaged path never pays
+     for. *)
+  let seen_stamp =
+    Array.make (List.length saved.s_docs) 0
+  in
+  let epoch = ref 0 in
   List.iter
     (fun (token, entries) ->
-      (* one entry per doc per token (the invariant
-         [add_doc] maintains); a duplicated key in
-         a damaged sidecar keeps its last entry,
-         matching the old replace-into-map
-         evaluation *)
-      let seen = Hashtbl.create 16 in
-      let entries =
-        List.filter
-          (fun (key, _) ->
-            if Hashtbl.mem seen key then false
-            else begin
-              Hashtbl.replace seen key ();
-              true
-            end)
-          (List.rev entries)
-        |> List.rev
+      incr epoch;
+      let orphan_seen = ref None in
+      let rec go acc = function
+        | [] -> acc
+        | (key, per_col) :: rest -> (
+            match Hashtbl.find_opt idx.docs key with
+            | Some doc ->
+                if seen_stamp.(doc.did) = !epoch then
+                  go acc rest
+                else begin
+                  seen_stamp.(doc.did) <- !epoch;
+                  doc.terms <- token :: doc.terms;
+                  go ((key, doc.did, per_col) :: acc) rest
+                end
+            | None ->
+                let seen =
+                  match !orphan_seen with
+                  | Some seen -> seen
+                  | None ->
+                      let seen = Hashtbl.create 16 in
+                      orphan_seen := Some seen;
+                      seen
+                in
+                if Hashtbl.mem seen key then go acc rest
+                else begin
+                  Hashtbl.replace seen key ();
+                  go ((key, alloc_did idx, per_col) :: acc)
+                    rest
+                end)
       in
       Hashtbl.replace idx.postings token
-        (ref
-           (List.map
-              (fun (key, per_col) ->
-                let did =
-                  match Hashtbl.find_opt idx.docs key with
-                  | Some doc -> doc.did
-                  | None -> alloc_did idx
-                in
-                (key, did, per_col))
-              entries)))
+        (ref (go [] (List.rev entries))))
     saved.s_postings;
   idx.fingerprint <- saved.s_fingerprint;
   idx.source <- "sidecar";
@@ -2041,9 +2098,12 @@ let load_sidecar mgr =
                in
                if Digest.to_hex (Digest.string payload) = digest
                then
+                 (* phase 253: unmarshal in place at
+                    the header offset; the payload
+                    copy remains only for the digest *)
                  let entries :
                      (string * saved_index) list =
-                   Marshal.from_string payload 0
+                   Marshal.from_string raw header_len
                  in
                  List.iter
                    (fun (name, saved) ->
@@ -2280,6 +2340,18 @@ let ensure_index mgr db name =
                                    let idx =
                                      index_of_saved name saved
                                    in
+                                   (* Phase 253: the saved
+                                      graph duplicates the
+                                      live postings; drop
+                                      it once materialized
+                                      ([persist] rebuilds
+                                      it from the index),
+                                      so a daemon that has
+                                      searched does not
+                                      retain two copies of
+                                      every posting. *)
+                                   Hashtbl.remove mgr.saved
+                                     name;
                                    if not (refresh_docs idx keyed)
                                    then
                                      ignore
@@ -2340,78 +2412,153 @@ type leaf_info = {
      empty array when occurrences were not
      requested *)
   occ : (int * int * int) list array;
+  (* phase 253: scratch to return to the pool
+     after evaluation ([None] = fresh buffers,
+     re-entrant fallback) *)
+  scratch : leaf_scratch option;
 }
+
+let fresh_scratch size =
+  { s_tf = Array.make size 0.0;
+    s_present = Bytes.make size '\000';
+    s_doc_ids = Array.make size 0;
+    s_occ = Array.make size [];
+    s_rests = [];
+    s_touched = Array.make size 0 }
+
+let acquire_scratch idx ~pooled size =
+  if not pooled then (fresh_scratch size, None)
+  else begin
+    let scratch =
+      match idx.scratch_pool with
+      | scratch :: rest ->
+          idx.scratch_pool <- rest;
+          scratch
+      | [] -> fresh_scratch size
+    in
+    if Array.length scratch.s_tf < size then begin
+      scratch.s_tf <- Array.make size 0.0;
+      scratch.s_present <- Bytes.make size '\000';
+      scratch.s_doc_ids <- Array.make size 0;
+      scratch.s_occ <- Array.make size [];
+      scratch.s_touched <- Array.make size 0;
+      scratch.s_rests <- []
+    end;
+    (scratch, Some scratch)
+  end
+
+(* Clear exactly the dids this leaf touched and
+   return the buffers to the pool (bounded, so a
+   many-leaf query does not retain unbounded
+   scratch). *)
+let release_scratch idx info =
+  match info.scratch with
+  | None -> ()
+  | Some scratch ->
+      for k = 0 to info.doc_count - 1 do
+        let did = info.doc_ids.(k) in
+        Bytes.unsafe_set scratch.s_present did '\000';
+        scratch.s_tf.(did) <- 0.0;
+        if did < Array.length scratch.s_occ then
+          scratch.s_occ.(did) <- []
+      done;
+      if List.length idx.scratch_pool < 8 then
+        idx.scratch_pool <- scratch :: idx.scratch_pool
 
 (* [filter] is [None] (all indexed columns) or the
    column indexes a column filter allows; occurrences
-   outside it count for neither tf nor df *)
-let leaf_info idx n_docs weights need_occ
+   outside it count for neither tf nor df.
+   Phase 253: per-posting work is explicit recursion
+   returning the weighted tf directly ([nan] = no
+   kept occurrence; weights are validated finite by
+   the caller, so a kept entry never yields [nan])
+   instead of refs, closures and a result tuple per
+   posting.  Float accumulation order is unchanged:
+   per column in [per_col] order, per position in
+   list order. *)
+let leaf_info idx ~pooled n_docs weights need_occ
     (leaf, filter, initial) =
   let size = idx.next_did in
-  let tf = Array.make size 0.0 in
-  let present = Bytes.make size '\000' in
-  let occ_arr =
-    if need_occ then Array.make size [] else [||]
-  in
-  let doc_ids = Array.make size 0 in
+  let scratch, scratch_opt = acquire_scratch idx ~pooled size in
+  let tf = scratch.s_tf in
+  let present = scratch.s_present in
+  let occ_arr = if need_occ then scratch.s_occ else [||] in
+  let doc_ids = scratch.s_doc_ids in
   let doc_count = ref 0 in
-  let mark did =
-    if Bytes.unsafe_get present did = '\000' then begin
-      Bytes.unsafe_set present did '\001';
-      doc_ids.(!doc_count) <- did;
-      incr doc_count
-    end
-  in
   let weights_arr = Array.of_list weights in
   let weight_of col =
     if col >= 0 && col < Array.length weights_arr then
       weights_arr.(col)
     else 1.0
   in
-  let kept col pos =
-    (match filter with
-     | None -> true
-     | Some cols -> List.mem col cols)
-    && ((not initial) || pos = 0)
+  let col_kept col =
+    match filter with
+    | None -> true
+    | Some cols -> List.mem col cols
   in
   (* one posting entry of a term/prefix leaf:
-     returns (kept_any, weighted_tf, occs in
-     occurrence order) *)
-  let entry_tf per_col =
-    let weighted = ref 0.0 in
-    let kept_any = ref false in
-    let occs = ref [] in
-    List.iter
-      (fun (col, ps) ->
-        List.iter
-          (fun pos ->
-            if kept col pos then begin
-              kept_any := true;
-              weighted := !weighted +. weight_of col;
-              if need_occ then occs := (col, pos, 1) :: !occs
-            end)
-          ps)
-      per_col;
-    (!kept_any, !weighted, List.rev !occs)
+     weighted tf over kept occurrences, [nan] when
+     none; kept occurrences are pushed (reversed)
+     onto [occs] when [need_occ] *)
+  (* hoisted out of the per-posting call: defining
+     these closures per posting was most of the
+     remaining allocation after scratch pooling *)
+  let rec entry_cols occs weighted kept_any = function
+    | [] -> if kept_any then weighted else nan
+    | (col, ps) :: rest ->
+        if col_kept col then
+          entry_pos occs weighted kept_any col ps rest
+        else entry_cols occs weighted kept_any rest
+  and entry_pos occs weighted kept_any col ps rest_cols =
+    match ps with
+    | [] -> entry_cols occs weighted kept_any rest_cols
+    | pos :: ps_rest ->
+        if (not initial) || pos = 0 then begin
+          if need_occ then occs := (col, pos, 1) :: !occs;
+          entry_pos occs
+            (weighted +. weight_of col)
+            true col ps_rest rest_cols
+        end
+        else entry_pos occs weighted kept_any col ps_rest rest_cols
+  in
+  let dummy_occs = ref [] in
+  let entry_tf per_col occs = entry_cols occs 0.0 false per_col in
+  let has_prefix token prefix plen =
+    String.length token >= plen
+    &&
+    let rec go i =
+      i >= plen || (token.[i] = prefix.[i] && go (i + 1))
+    in
+    go 0
   in
   let add_prefix prefix =
     let plen = String.length prefix in
     Hashtbl.iter
       (fun token cell ->
-        if
-          String.length token >= plen
-          && String.sub token 0 plen = prefix
-        then
-          List.iter
-            (fun (_, did, per_col) ->
-              let kept_any, weighted, occs = entry_tf per_col in
-              if kept_any then begin
-                mark did;
-                tf.(did) <- tf.(did) +. weighted;
-                if need_occ then
-                  occ_arr.(did) <- occs @ occ_arr.(did)
-              end)
-            !cell)
+        if has_prefix token prefix plen then begin
+          let rec go = function
+            | [] -> ()
+            | (_, did, per_col) :: rest ->
+                let occs =
+                  if need_occ then ref [] else dummy_occs
+                in
+                let weighted = entry_tf per_col occs in
+                if weighted = weighted then begin
+                  if Bytes.unsafe_get present did = '\000'
+                  then begin
+                    Bytes.unsafe_set present did '\001';
+                    doc_ids.(!doc_count) <- did;
+                    incr doc_count
+                  end;
+                  tf.(did) <- tf.(did) +. weighted;
+                  if need_occ then
+                    occ_arr.(did) <-
+                      List.rev !occs @ occ_arr.(did)
+                end;
+                go rest
+          in
+          go !cell
+        end)
       idx.postings
   in
   (match leaf with
@@ -2419,15 +2566,27 @@ let leaf_info idx n_docs weights need_occ
        match Hashtbl.find_opt idx.postings token with
        | None -> ()
        | Some cell ->
-           List.iter
-             (fun (_, did, per_col) ->
-               let kept_any, weighted, occs = entry_tf per_col in
-               if kept_any then begin
-                 mark did;
-                 tf.(did) <- weighted;
-                 if need_occ then occ_arr.(did) <- occs
-               end)
-             !cell)
+           let rec go = function
+             | [] -> ()
+             | (_, did, per_col) :: rest ->
+                 let occs =
+                   if need_occ then ref [] else dummy_occs
+                 in
+                 let weighted = entry_tf per_col occs in
+                 if weighted = weighted then begin
+                   if Bytes.unsafe_get present did = '\000'
+                   then begin
+                     Bytes.unsafe_set present did '\001';
+                     doc_ids.(!doc_count) <- did;
+                     incr doc_count
+                   end;
+                   tf.(did) <- weighted;
+                   if need_occ then
+                     occ_arr.(did) <- List.rev !occs
+                 end;
+                 go rest
+           in
+           go !cell)
    | Prefix prefix -> add_prefix prefix
    | Phrase ([ only ], true) ->
        (* a one-token prefix phrase is a prefix
@@ -2443,84 +2602,155 @@ let leaf_info idx n_docs weights need_occ
            (* per rest token: did -> per-column
               positions ([] = token absent in doc;
               a present entry always has at least
-              one column) *)
-           let rest_arrs =
-             Array.of_list
-               (List.mapi
-               (fun i token ->
-                 let arr = Array.make size [] in
-                 let is_last = i = List.length rest - 1 in
-                 if is_last && prefix_last then begin
-                   let plen = String.length token in
-                   Hashtbl.iter
-                     (fun tok cell ->
-                       if
-                         String.length tok >= plen
-                         && String.sub tok 0 plen = token
-                       then
-                         List.iter
-                           (fun (_, did, per_col) ->
-                             arr.(did) <- per_col @ arr.(did))
-                           !cell)
-                     idx.postings
-                 end
-                 else begin
-                   match Hashtbl.find_opt idx.postings token with
-                   | None -> ()
-                   | Some cell ->
-                       List.iter
-                         (fun (_, did, per_col) ->
-                           arr.(did) <- per_col)
-                         !cell
-                 end;
-                 arr)
-                 rest)
+              one column).  Arrays are scratch-lent
+              and cleared by touched did below. *)
+           let n_rest = List.length rest in
+           let rec take_rests acc n =
+             if n = 0 then List.rev acc
+             else
+               match scratch.s_rests with
+               | arr :: pool when Array.length arr >= size ->
+                   scratch.s_rests <- pool;
+                   take_rests (arr :: acc) (n - 1)
+               | _ :: pool ->
+                   scratch.s_rests <- pool;
+                   take_rests (Array.make size [] :: acc) (n - 1)
+               | [] ->
+                   take_rests (Array.make size [] :: acc) (n - 1)
            in
-           let phrase_len = List.length rest + 1 in
-           List.iter
-             (fun (_, did, per_col) ->
-               let all_present = ref true in
-               for j = 0 to Array.length rest_arrs - 1 do
-                 if rest_arrs.(j).(did) = [] then
-                   all_present := false
-               done;
-               if !all_present then begin
-                 let weighted = ref 0.0 in
-                 let kept_any = ref false in
-                 let occs = ref [] in
-                 List.iter
-                   (fun (col, starts) ->
-                     List.iter
-                       (fun start ->
-                         if kept col start then begin
-                           let rec matches j =
-                             j >= Array.length rest_arrs
-                             || (List.exists
-                                   (fun (c, ps) ->
-                                     c = col
-                                     && List.mem (start + j + 1) ps)
-                                   rest_arrs.(j).(did)
-                                 && matches (j + 1))
-                           in
-                           if matches 0 then begin
-                             kept_any := true;
-                             weighted :=
-                               !weighted +. weight_of col;
-                             if need_occ then
-                               occs :=
-                                 (col, start, phrase_len) :: !occs
-                           end
-                         end)
-                       starts)
-                   per_col;
-                 if !kept_any then begin
-                   mark did;
-                   tf.(did) <- !weighted;
-                   if need_occ then
-                     occ_arr.(did) <- List.rev !occs
-                 end
+           let rest_arrs = Array.of_list (take_rests [] n_rest) in
+           if Array.length scratch.s_touched < size * n_rest
+           then
+             scratch.s_touched <-
+               Array.make (size * n_rest) 0;
+           let touched = scratch.s_touched in
+           let touched_count = ref 0 in
+           let touch did =
+             touched.(!touched_count) <- did;
+             incr touched_count
+           in
+           List.iteri
+             (fun i token ->
+               let arr = rest_arrs.(i) in
+               let is_last = i = n_rest - 1 in
+               if is_last && prefix_last then begin
+                 let plen = String.length token in
+                 Hashtbl.iter
+                   (fun tok cell ->
+                     if has_prefix tok token plen then begin
+                       let rec go = function
+                         | [] -> ()
+                         | (_, did, per_col) :: rest_entries ->
+                             if arr.(did) = [] then touch did;
+                             arr.(did) <- per_col @ arr.(did);
+                             go rest_entries
+                       in
+                       go !cell
+                     end)
+                   idx.postings
+               end
+               else begin
+                 match Hashtbl.find_opt idx.postings token with
+                 | None -> ()
+                 | Some cell ->
+                     let rec go = function
+                       | [] -> ()
+                       | (_, did, per_col) :: rest_entries ->
+                           touch did;
+                           arr.(did) <- per_col;
+                           go rest_entries
+                     in
+                     go !cell
                end)
-             !first_cell));
+             rest;
+           let phrase_len = n_rest + 1 in
+           (* hoisted per-doc recursion (phase 253):
+              closures defined inside the doc loop
+              allocated per candidate *)
+           let rec rest_matches did col start j =
+             j >= n_rest
+             || (per_col_mem col (start + j + 1)
+                   rest_arrs.(j).(did)
+                 && rest_matches did col start (j + 1))
+           and per_col_mem col pos = function
+             | [] -> false
+             | (c, ps) :: rest ->
+                 (c = col && List.mem pos ps)
+                 || per_col_mem col pos rest
+           in
+           let rec phrase_cols did occs weighted kept_any =
+             function
+             | [] -> if kept_any then weighted else nan
+             | (col, starts) :: rest_cols ->
+                 if col_kept col then
+                   phrase_starts did occs weighted kept_any
+                     col starts rest_cols
+                 else
+                   phrase_cols did occs weighted kept_any
+                     rest_cols
+           and phrase_starts did occs weighted kept_any col
+               starts rest_cols =
+             match starts with
+             | [] ->
+                 phrase_cols did occs weighted kept_any
+                   rest_cols
+             | start :: starts_rest ->
+                 if (not initial) || start = 0 then begin
+                   if rest_matches did col start 0 then begin
+                     if need_occ then
+                       occs :=
+                         (col, start, phrase_len) :: !occs;
+                     phrase_starts did occs
+                       (weighted +. weight_of col)
+                       true col starts_rest rest_cols
+                   end
+                   else
+                     phrase_starts did occs weighted kept_any
+                       col starts_rest rest_cols
+                 end
+                 else
+                   phrase_starts did occs weighted kept_any
+                     col starts_rest rest_cols
+           in
+           let rec go_docs = function
+             | [] -> ()
+             | (_, did, per_col) :: rest_docs ->
+                 let rec all_present j =
+                   j >= n_rest
+                   || (rest_arrs.(j).(did) <> []
+                       && all_present (j + 1))
+                 in
+                 if all_present 0 then begin
+                   let occs =
+                     if need_occ then ref [] else dummy_occs
+                   in
+                   let weighted =
+                     phrase_cols did occs 0.0 false per_col
+                   in
+                   if weighted = weighted then begin
+                     if Bytes.unsafe_get present did = '\000'
+                     then begin
+                       Bytes.unsafe_set present did '\001';
+                       doc_ids.(!doc_count) <- did;
+                       incr doc_count
+                     end;
+                     tf.(did) <- weighted;
+                     if need_occ then
+                       occ_arr.(did) <- List.rev !occs
+                   end
+                 end;
+                 go_docs rest_docs
+           in
+           go_docs !first_cell;
+           (* clear and return the rest arrays *)
+           for k = 0 to !touched_count - 1 do
+             let did = touched.(k) in
+             for j = 0 to n_rest - 1 do
+               rest_arrs.(j).(did) <- []
+             done
+           done;
+           scratch.s_rests <-
+             Array.to_list rest_arrs @ scratch.s_rests));
   let df = float_of_int !doc_count in
   let idf =
     max 1e-6
@@ -2528,7 +2758,8 @@ let leaf_info idx n_docs weights need_occ
          ((float_of_int n_docs -. df +. 0.5) /. (df +. 0.5)))
   in
   { tf; present; doc_ids; doc_count = !doc_count; idf;
-    occ = occ_arr }
+    occ = occ_arr; scratch = scratch_opt }
+
 
 (* FTS5 NEAR distance: tokens between the end of
    the earliest-starting leaf occurrence and the
@@ -2747,14 +2978,30 @@ let evaluate_index_gen need_marks idx table_columns query limit weights =
             | `Not (lhs, rhs) -> has_near lhs || has_near rhs
           in
           let need_occ = need_marks || has_near annotated in
+          (* Phase 253: scratch pooling.  Evaluation
+             normally runs under the manager mutex;
+             a re-entrant evaluation (scratch already
+             lent) falls back to fresh buffers. *)
+          let pooled = not idx.scratch_busy in
+          if pooled then idx.scratch_busy <- true;
           let infos =
             Array.of_list
               (List.rev_map
-                 (leaf_info idx n_docs weights need_occ)
+                 (leaf_info idx ~pooled n_docs weights need_occ)
                  !leaves)
           in
-          let cand_seen = Bytes.make idx.next_did '\000' in
-          let cand_ids = Array.make idx.next_did 0 in
+          let cand_seen, cand_ids =
+            if pooled then begin
+              if Bytes.length idx.cand_seen < idx.next_did then begin
+                idx.cand_seen <- Bytes.make idx.next_did '\000';
+                idx.cand_ids <- Array.make idx.next_did 0
+              end;
+              (idx.cand_seen, idx.cand_ids)
+            end
+            else
+              ( Bytes.make idx.next_did '\000',
+                Array.make idx.next_did 0 )
+          in
           let cand_count = ref 0 in
           List.iter
             (fun id ->
@@ -2768,101 +3015,117 @@ let evaluate_index_gen need_marks idx table_columns query limit weights =
                 end
               done)
             !positive;
-          let leaf_contrib id did doc_len =
-            let info = infos.(id) in
-            if Bytes.unsafe_get info.present did = '\000' then None
-            else
-              let f = info.tf.(did) in
-              Some
-                (info.idf *. f *. 2.2
-                 /. (f
-                     +. 1.2
-                        *. (0.25
-                            +. 0.75 *. float_of_int doc_len
-                               /. avg_len)))
-          in
-          (* (matches, positive score contribution,
-             marks); contribution and marks are
-             meaningful only when the subexpression
-             matches.  And/Or fold in part order
-             (same float sum order as before) and
-             And short-circuits on the first
-             non-matching part, whose contribution
-             and marks were discarded anyway. *)
+          let n_cand = !cand_count in
+          (* Marks accumulate only on the
+             snippet/highlight path ([need_marks]);
+             plain search never touches this ref's
+             contents.  Segment order is the old
+             [marks @ part_marks] order. *)
+          let marks_acc = ref [] in
+          (* (positive score contribution) or [nan]
+             for no match; contribution and marks
+             are meaningful only when the
+             subexpression matches.  And/Or fold in
+             part order (same float sum order as
+             before) and And short-circuits on the
+             first non-matching part, whose
+             contribution and marks were discarded
+             anyway -- marks pushed by earlier parts
+             of a failed And are dropped by the
+             caller resetting [marks_acc] per
+             candidate and only reading it on a
+             match; a failed subexpression inside
+             an Or must not leak its marks, so Or
+             snapshots and restores the accumulator
+             around each part. *)
           let rec eval did doc_len = function
-            | `Leaf id -> (
-                match leaf_contrib id did doc_len with
-                | Some contrib ->
-                    let marks =
-                      if not need_marks then []
-                      else
-                        List.map
+            | `Leaf id ->
+                let info = infos.(id) in
+                if Bytes.unsafe_get info.present did = '\000'
+                then nan
+                else begin
+                  if need_marks then
+                    marks_acc :=
+                      !marks_acc
+                      @ List.map
                           (fun o -> (id, o))
-                          infos.(id).occ.(did)
-                    in
-                    (true, contrib, marks)
-                | None -> (false, 0.0, []))
+                          info.occ.(did);
+                  let f = info.tf.(did) in
+                  info.idf *. f *. 2.2
+                  /. (f
+                      +. 1.2
+                         *. (0.25
+                             +. 0.75 *. float_of_int doc_len
+                                /. avg_len))
+                end
             | `And parts ->
-                let rec go acc marks = function
-                  | [] -> (true, acc, marks)
-                  | part :: rest -> (
-                      match eval did doc_len part with
-                      | false, _, _ -> (false, 0.0, [])
-                      | true, contrib, part_marks ->
-                          go (acc +. contrib)
-                            (marks @ part_marks) rest)
+                let rec go acc = function
+                  | [] -> acc
+                  | part :: rest ->
+                      let contrib = eval did doc_len part in
+                      if contrib <> contrib then nan
+                      else go (acc +. contrib) rest
                 in
-                go 0.0 [] parts
+                go 0.0 parts
             | `Or parts ->
-                let rec go matched acc marks = function
-                  | [] -> (matched, acc, marks)
-                  | part :: rest -> (
-                      match eval did doc_len part with
-                      | false, _, _ -> go matched acc marks rest
-                      | true, contrib, part_marks ->
-                          go true (acc +. contrib)
-                            (marks @ part_marks) rest)
+                let rec go matched acc = function
+                  | [] -> if matched then acc else nan
+                  | part :: rest ->
+                      let saved_marks = !marks_acc in
+                      let contrib = eval did doc_len part in
+                      if contrib <> contrib then begin
+                        marks_acc := saved_marks;
+                        go matched acc rest
+                      end
+                      else go true (acc +. contrib) rest
                 in
-                go false 0.0 [] parts
+                go false 0.0 parts
             | `Not (lhs, rhs) ->
-                let lhs_matches, lhs_score, lhs_marks =
-                  eval did doc_len lhs
-                in
-                if not lhs_matches then (false, 0.0, [])
-                else
-                  let rhs_matches, _, _ =
-                    eval did doc_len rhs
-                  in
-                  if not rhs_matches then
-                    (true, lhs_score, lhs_marks)
-                  else (false, 0.0, [])
+                let saved_marks = !marks_acc in
+                let lhs_score = eval did doc_len lhs in
+                if lhs_score <> lhs_score then begin
+                  marks_acc := saved_marks;
+                  nan
+                end
+                else begin
+                  let after_lhs = !marks_acc in
+                  let rhs_score = eval did doc_len rhs in
+                  if rhs_score <> rhs_score then begin
+                    marks_acc := after_lhs;
+                    lhs_score
+                  end
+                  else begin
+                    marks_acc := saved_marks;
+                    nan
+                  end
+                end
             | `Near (ids, distance) -> (
                 match
                   near_participating_tf
                     (List.map (fun id -> infos.(id).occ) ids)
                     weights did distance
                 with
-                | None -> (false, 0.0, [])
+                | None -> nan
                 | Some (tfs, participating) ->
-                    ( true,
-                      List.fold_left2
-                        (fun acc id f ->
-                          acc
-                          +. infos.(id).idf *. f *. 2.2
-                             /. (f
-                                 +. 1.2
-                                    *. (0.25
-                                        +. 0.75
-                                           *. float_of_int doc_len
-                                           /. avg_len)))
-                        0.0 ids tfs,
-                      if not need_marks then []
-                      else
-                        List.concat
-                          (List.map2
-                             (fun id occ ->
-                               List.map (fun o -> (id, o)) occ)
-                             ids participating) ))
+                    if need_marks then
+                      marks_acc :=
+                        !marks_acc
+                        @ List.concat
+                            (List.map2
+                               (fun id occ ->
+                                 List.map (fun o -> (id, o)) occ)
+                               ids participating);
+                    List.fold_left2
+                      (fun acc id f ->
+                        acc
+                        +. infos.(id).idf *. f *. 2.2
+                           /. (f
+                               +. 1.2
+                                  *. (0.25
+                                      +. 0.75
+                                         *. float_of_int doc_len
+                                         /. avg_len)))
+                      0.0 ids tfs)
           in
           (* Phase 250 top-k: when [limit] is below
              the candidate count, keep a bounded
@@ -2871,127 +3134,164 @@ let evaluate_index_gen need_marks idx table_columns query limit weights =
              materializing and sorting every hit.
              Ordering is (score, source ord)
              ascending, ties exactly as the full
-             sort. *)
+             sort.  Phase 253: the heap is parallel
+             arrays, not tuples, and the candidate
+             loop is inlined -- no per-candidate
+             closure call, option or tuple. *)
           let compare_hit (a, ord_a, _, _) (b, ord_b, _, _) =
             match compare a b with
             | 0 -> compare ord_a ord_b
             | order -> order
           in
-          let n_cand = !cand_count in
-          (* visit every matching candidate; the
-             single-leaf shape (the common search)
-             scores inline without the generic
-             eval tuple/option allocation per doc *)
-          let iter_hits f =
-            for k = 0 to n_cand - 1 do
-              let did = cand_ids.(k) in
-              match idx.docs_by_id.(did) with
-              | None -> ()
-              | Some doc -> (
-                  match annotated with
-                  | `Leaf id ->
-                      let info = infos.(id) in
-                      if
-                        Bytes.unsafe_get info.present did
-                        <> '\000'
-                      then begin
-                        let tf = info.tf.(did) in
-                        let contrib =
-                          info.idf *. tf *. 2.2
-                          /. (tf
-                              +. 1.2
-                                 *. (0.25
-                                     +. 0.75
-                                        *. float_of_int doc.len
-                                        /. avg_len))
-                        in
-                        let marks =
-                          if not need_marks then []
-                          else
-                            List.map
-                              (fun o -> (id, o))
-                              info.occ.(did)
-                        in
-                        f (-.contrib) doc marks
-                      end
-                  | _ -> (
-                      match eval did doc.len annotated with
-                      | true, contrib, marks ->
-                          f (-.contrib) doc marks
-                      | false, _, _ -> ()))
-            done
+          let use_heap = limit < n_cand in
+          let heap_score =
+            if use_heap then Array.make limit 0.0 else [||]
+          in
+          let heap_ord =
+            if use_heap then Array.make limit 0 else [||]
+          in
+          let heap_row =
+            if use_heap then Array.make limit [] else [||]
+          in
+          let heap_marks =
+            if use_heap then Array.make limit [] else [||]
+          in
+          let heap_size = ref 0 in
+          let heap_swap i j =
+            let s = heap_score.(i) in
+            heap_score.(i) <- heap_score.(j);
+            heap_score.(j) <- s;
+            let o = heap_ord.(i) in
+            heap_ord.(i) <- heap_ord.(j);
+            heap_ord.(j) <- o;
+            let r = heap_row.(i) in
+            heap_row.(i) <- heap_row.(j);
+            heap_row.(j) <- r;
+            let m = heap_marks.(i) in
+            heap_marks.(i) <- heap_marks.(j);
+            heap_marks.(j) <- m
+          in
+          let heap_worse i j =
+            heap_score.(i) > heap_score.(j)
+            || (heap_score.(i) = heap_score.(j)
+                && heap_ord.(i) > heap_ord.(j))
+          in
+          let rec sift_up i =
+            if i > 0 then begin
+              let parent = (i - 1) / 2 in
+              if heap_worse i parent then begin
+                heap_swap i parent;
+                sift_up parent
+              end
+            end
+          in
+          let rec sift_down i =
+            let left = (2 * i) + 1 in
+            let right = left + 1 in
+            let worst = ref i in
+            if left < !heap_size && heap_worse left !worst
+            then worst := left;
+            if right < !heap_size && heap_worse right !worst
+            then worst := right;
+            if !worst <> i then begin
+              heap_swap i !worst;
+              sift_down !worst
+            end
+          in
+          let hits_list = ref [] in
+          let release_all () =
+            if pooled then begin
+              for k = 0 to n_cand - 1 do
+                Bytes.unsafe_set cand_seen cand_ids.(k) '\000'
+              done;
+              idx.scratch_busy <- false
+            end;
+            Array.iter (release_scratch idx) infos
           in
           let hits =
-            if limit < n_cand then begin
-              let heap =
-                Array.make limit (0.0, 0, [], [])
-              in
-              let size = ref 0 in
-              let swap i j =
-                let tmp = heap.(i) in
-                heap.(i) <- heap.(j);
-                heap.(j) <- tmp
-              in
-              let rec sift_up i =
-                if i > 0 then begin
-                  let parent = (i - 1) / 2 in
-                  if compare_hit heap.(i) heap.(parent) > 0
-                  then begin
-                    swap i parent;
-                    sift_up parent
-                  end
-                end
-              in
-              let rec sift_down i =
-                let left = (2 * i) + 1 in
-                let right = left + 1 in
-                let worst = ref i in
-                if
-                  left < !size
-                  && compare_hit heap.(left) heap.(!worst) > 0
-                then worst := left;
-                if
-                  right < !size
-                  && compare_hit heap.(right) heap.(!worst) > 0
-                then worst := right;
-                if !worst <> i then begin
-                  swap i !worst;
-                  sift_down !worst
-                end
-              in
-              iter_hits (fun score doc marks ->
-                  if !size < limit then begin
-                    heap.(!size) <-
-                      (score, doc.ord, doc.row, marks);
-                    incr size;
-                    sift_up (!size - 1)
-                  end
-                  else begin
-                    let root_score, root_ord, _, _ = heap.(0) in
-                    if
-                      score < root_score
-                      || (score = root_score
-                          && doc.ord < root_ord)
-                    then begin
-                      heap.(0) <- (score, doc.ord, doc.row, marks);
-                      sift_down 0
-                    end
-                  end);
-              Array.to_list (Array.sub heap 0 !size)
-              |> List.sort compare_hit
-            end
-            else begin
-              let hits = ref [] in
-              iter_hits (fun score doc marks ->
-                  hits := (score, doc.ord, doc.row, marks) :: !hits);
-              let hits = List.sort compare_hit !hits in
-              let rec take n acc = function
-                | [] -> List.rev acc
-                | _ when n <= 0 -> List.rev acc
-                | x :: rest -> take (n - 1) (x :: acc) rest
-              in
-              take limit [] hits
-            end
+            Fun.protect ~finally:release_all (fun () ->
+                for k = 0 to n_cand - 1 do
+                  let did = cand_ids.(k) in
+                  match idx.docs_by_id.(did) with
+                  | None -> ()
+                  | Some doc ->
+                      (* the single-leaf shape (the
+                         common search) scores inline
+                         without the generic eval *)
+                      let contrib =
+                        match annotated with
+                        | `Leaf id ->
+                            let info = infos.(id) in
+                            if
+                              Bytes.unsafe_get info.present did
+                              = '\000'
+                            then nan
+                            else begin
+                              if need_marks then
+                                marks_acc :=
+                                  List.map
+                                    (fun o -> (id, o))
+                                    info.occ.(did);
+                              let tf = info.tf.(did) in
+                              info.idf *. tf *. 2.2
+                              /. (tf
+                                  +. 1.2
+                                     *. (0.25
+                                         +. 0.75
+                                            *. float_of_int
+                                                 doc.len
+                                            /. avg_len))
+                            end
+                        | _ ->
+                            marks_acc := [];
+                            eval did doc.len annotated
+                      in
+                      if contrib = contrib then begin
+                        let score = -.contrib in
+                        let marks =
+                          if need_marks then !marks_acc else []
+                        in
+                        if use_heap then begin
+                          if !heap_size < limit then begin
+                            heap_score.(!heap_size) <- score;
+                            heap_ord.(!heap_size) <- doc.ord;
+                            heap_row.(!heap_size) <- doc.row;
+                            heap_marks.(!heap_size) <- marks;
+                            incr heap_size;
+                            sift_up (!heap_size - 1)
+                          end
+                          else if
+                            score < heap_score.(0)
+                            || (score = heap_score.(0)
+                                && doc.ord < heap_ord.(0))
+                          then begin
+                            heap_score.(0) <- score;
+                            heap_ord.(0) <- doc.ord;
+                            heap_row.(0) <- doc.row;
+                            heap_marks.(0) <- marks;
+                            sift_down 0
+                          end
+                        end
+                        else
+                          hits_list :=
+                            (score, doc.ord, doc.row, marks)
+                            :: !hits_list
+                      end
+                done;
+                if use_heap then
+                  List.init !heap_size (fun i ->
+                      ( heap_score.(i), heap_ord.(i),
+                        heap_row.(i), heap_marks.(i) ))
+                  |> List.sort compare_hit
+                else begin
+                  let hits = List.sort compare_hit !hits_list in
+                  let rec take n acc = function
+                    | [] -> List.rev acc
+                    | _ when n <= 0 -> List.rev acc
+                    | x :: rest -> take (n - 1) (x :: acc) rest
+                  in
+                  take limit [] hits
+                end)
           in
           Ok
             (List.map

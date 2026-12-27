@@ -474,6 +474,14 @@ type server = {
      checkpoint thread (guarded by [gc_m]). *)
   mutable gc_checkpoint_running : bool;
   mutable stat_checkpoint_ms : int;
+  (* Phase 253: journal tail size at the last
+     deferred checkpoint action (reload-evict or
+     snapshot); the checkpoint thread acts again
+     only after the tail grows a threshold past
+     it, so a reload-evicted tail does not retrigger
+     eviction on every commit.  Only the
+     single-flight checkpoint thread writes it. *)
+  mutable gc_evict_mark : int;
 }
 
 let daemon_idle_timeout_s () =
@@ -633,7 +641,9 @@ let checkpoint_threshold_bytes () =
    is reported as the second component instead of
    running inside the ack, and a background thread
    runs it after delivery, at a sustained idle point
-   or the 4x hard bound (see [group_write]).  Sealed mains
+   or the 4x tail bound (phase 253: reload-evict
+   there, snapshot at 16x; see [group_write]).
+   Sealed mains
    keep the existing in-commit eviction/reseal rhythm
    and never report a deferred checkpoint.  Every
    other caller uses [commit], unchanged. *)
@@ -2988,17 +2998,22 @@ let session_cleanup srv session =
    write / attached-file save shapes).  A checkpoint
    snapshot owed by a group commit is deferred past
    the ack (commit_gen) to a single-flight background
-   thread that checkpoints only when the queue and
+   thread that acts only when the queue and
    the rw waiters are empty, or when the journal tail
-   reaches 4x the checkpoint threshold, so sustained
-   write load does not pay snapshot rewrites in ack
-   latency while residency stays bounded by that hard
-   tail; the batch/import path keeps its in-ack
+   reaches 4x the checkpoint threshold (phase 253:
+   reload-evict at that point, snapshot rewrite only
+   at 16x), so sustained write load does not pay
+   snapshot rewrites in ack latency while residency
+   stays bounded by that hard tail; the batch/import
+   path keeps its in-ack
    checkpoint rhythm (phase 225 RSS bound).  Between
-   batches the leader yields briefly when readers or
-   non-group writers are queued, so writer preference
-   cannot starve readers for a whole write run, and
-   leadership rotates after 16 batches so the leader's
+   batches the leader yields until queued readers or
+   non-group writers have drained (phase 253, bounded
+   25ms), so writer preference cannot starve readers
+   for a whole write run, and
+   leadership rotates after 2 batches (phase 253:
+   16 made the leader's own ack wait out its tenure)
+   so the leader's
    own client is not starved by an endless tenure
    (its ack frame is written only when its handler
    returns). *)
@@ -3026,12 +3041,13 @@ let group_write srv op args =
      idle point (no queued group writes and no rw
      waiters for 500ms -- a momentary gap between two
      sequential writes must not let the checkpoint
-     land in the next write's latency) or the 4x hard
-     tail bound, then checkpoints under the write
-     lock.  Single-flight via [gc_checkpoint_running];
-     a checkpoint failure is best-effort exactly as in
-     [commit] (the write is already durable, the next
-     due commit respawns). *)
+     land in the next write's latency) or the 4x tail
+     bound, then acts under the write lock -- phase
+     253: reload-evict until the 16x snapshot bound
+     (see [act] below).  Single-flight via
+     [gc_checkpoint_running]; a checkpoint failure is
+     best-effort exactly as in [commit] (the write is
+     already durable, the next due commit respawns). *)
   let maybe_spawn_checkpoint () =
     Mutex.lock srv.gc_m;
     let spawn = not srv.gc_checkpoint_running in
@@ -3041,6 +3057,84 @@ let group_write srv op args =
       ignore
         (Thread.create
            (fun () ->
+             (* Phase 253: the deferred action is a
+                reload-evict, not a snapshot rewrite,
+                until the tail reaches 16x the
+                threshold.  A snapshot checkpoint on
+                the 20k shape costs 156-291ms under
+                the write lock (whole-file copy +
+                temp fsync + rename + directory
+                fsync), and every writer queued
+                behind it pays that; reloading the
+                acked file state (directory + journal
+                replay of the tail) costs ~3ms at a
+                92KiB tail, ~10ms at 369KiB, ~31ms
+                at 1.1MiB, drops materialized rows
+                and index caches exactly as eviction
+                does, and writes nothing -- the
+                journal tail is already durable, so
+                durability is untouched.  Tradeoff,
+                stated plainly: the tail (and with it
+                crash-replay work and overlay
+                residency) is now bounded by 16x the
+                threshold instead of 4x, and the
+                snapshot rewrite still runs -- under
+                the write lock -- when that bound is
+                reached.  The batch/import path keeps
+                its in-ack snapshot rhythm (phase 225
+                RSS bound).  Reload-evict is plain
+                main only, no attachments, memory
+                clean ([dirty] false under the write
+                lock means memory is exactly the
+                acked file state; a transaction holds
+                the lock, so this thread cannot run
+                mid-transaction); anything else takes
+                the snapshot path unchanged.  A failed
+                reload keeps the old db value and
+                falls back to the snapshot. *)
+             let act ~snapshot threshold =
+               rw_lock_write srv.rw;
+               let ckpt_t0 = Unix.gettimeofday () in
+               Fun.protect
+                 ~finally:(fun () ->
+                   srv.stat_checkpoint_ms <-
+                     srv.stat_checkpoint_ms
+                     + int_of_float
+                         ((Unix.gettimeofday () -. ckpt_t0)
+                          *. 1000.0);
+                   rw_unlock_write srv.rw)
+                 (fun () ->
+                   let snapshot_checkpoint () =
+                     match
+                       D.checkpoint_evict_classified srv.db
+                         srv.db_path
+                         ~threshold_bytes:threshold
+                     with
+                     | Ok true ->
+                         srv.stat_checkpoints <-
+                           srv.stat_checkpoints + 1;
+                         srv.compact_pending <- true;
+                         srv.gc_evict_mark <-
+                           snd (D.journal_stats srv.db)
+                     | _ -> ()
+                   in
+                   if snapshot then snapshot_checkpoint ()
+                   else if
+                     srv.sealed = None && not srv.dirty
+                     && D.attached_databases srv.db = []
+                   then
+                     match D.load_classified srv.db_path with
+                     | Ok db ->
+                         srv.db <- db;
+                         srv.dirty <- false;
+                         srv.stat_checkpoints <-
+                           srv.stat_checkpoints + 1;
+                         srv.compact_pending <- true;
+                         srv.gc_evict_mark <-
+                           snd (D.journal_stats srv.db)
+                     | Error _ -> snapshot_checkpoint ()
+                   else snapshot_checkpoint ())
+             in
              let rec poll idle_polls =
                let threshold =
                  checkpoint_threshold_bytes ()
@@ -3048,6 +3142,11 @@ let group_write srv op args =
                let _frames, tail_bytes =
                  D.journal_stats srv.db
                in
+               if tail_bytes < srv.gc_evict_mark then
+                 (* another path checkpointed the tail
+                    away; the mark describes a tail
+                    that no longer exists *)
+                 srv.gc_evict_mark <- tail_bytes;
                Mutex.lock srv.gc_m;
                let queue_empty =
                  Queue.is_empty srv.gc_queue
@@ -3060,32 +3159,26 @@ let group_write srv op args =
                  + (if srv.rw.writer then 1 else 0)
                in
                Mutex.unlock srv.rw.m;
-               if
-                 tail_bytes >= 4 * threshold
-                 || (queue_empty && waiters = 0
-                     && idle_polls >= 100)
+               let grew =
+                 tail_bytes - srv.gc_evict_mark >= threshold
+               in
+               if tail_bytes < threshold then
+                 (* already checkpointed elsewhere *)
+                 ()
+               else if tail_bytes >= 16 * threshold then
+                 act ~snapshot:true threshold
+               else if tail_bytes >= 4 * threshold && grew
+               then act ~snapshot:false threshold
+               else if
+                 queue_empty && waiters = 0
+                 && idle_polls >= 100
                then begin
-                 rw_lock_write srv.rw;
-                 let ckpt_t0 = Unix.gettimeofday () in
-                 Fun.protect
-                   ~finally:(fun () ->
-                     srv.stat_checkpoint_ms <-
-                       srv.stat_checkpoint_ms
-                       + int_of_float
-                           ((Unix.gettimeofday () -. ckpt_t0)
-                            *. 1000.0);
-                     rw_unlock_write srv.rw)
-                   (fun () ->
-                     match
-                       D.checkpoint_evict_classified srv.db
-                         srv.db_path
-                         ~threshold_bytes:threshold
-                     with
-                     | Ok true ->
-                         srv.stat_checkpoints <-
-                           srv.stat_checkpoints + 1;
-                         srv.compact_pending <- true
-                     | _ -> ())
+                 (* sustained idle: evict if the tail
+                    grew since the last action; if it
+                    did not, this tail is already
+                    evicted and the snapshot waits for
+                    the 16x bound or further growth *)
+                 if grew then act ~snapshot:false threshold
                end
                else begin
                  Thread.delay 0.005;
@@ -3167,13 +3260,37 @@ let group_write srv op args =
         deliver batch results;
         if checkpoint_due then maybe_spawn_checkpoint ())
   in
+  (* Phase 253: between batches, wait until queued
+     readers / non-group writers have actually
+     drained (acquired the rw lock), not a fixed
+     2ms.  The fixed yield was shorter than the
+     wakeup latency of several reader handler
+     threads on a loaded box, so readers queued
+     behind multiple fsync batches (mixed reader
+     p95 35-39ms against a ~23ms single fsync).
+     Bounded at 25ms so a continuous reader stream
+     cannot starve writes; only paid when waiters
+     exist and more batches are queued. *)
   let yield_to_waiters () =
-    Mutex.lock srv.rw.m;
-    let waiters =
-      srv.rw.readers_waiting + srv.rw.writers_waiting
+    let waiters () =
+      Mutex.lock srv.rw.m;
+      let n =
+        srv.rw.readers_waiting + srv.rw.writers_waiting
+      in
+      Mutex.unlock srv.rw.m;
+      n
     in
-    Mutex.unlock srv.rw.m;
-    if waiters > 0 then Thread.delay 0.002
+    if waiters () > 0 then begin
+      let deadline = Unix.gettimeofday () +. 0.025 in
+      let rec poll () =
+        if waiters () > 0 && Unix.gettimeofday () < deadline
+        then begin
+          Thread.delay 0.0005;
+          poll ()
+        end
+      in
+      poll ()
+    end
   in
   let drain () =
     Mutex.lock srv.gc_m;
@@ -3184,20 +3301,30 @@ let group_write srv op args =
     Mutex.unlock srv.gc_m;
     List.rev !batch
   in
-  (* Lead for at most 16 batches, then hand off so the
+  (* Lead for at most 2 batches, then hand off so the
      leader's own handler can write its ack frame and
      take its next request; a queued waiter takes over
-     (see [wait_or_lead]). *)
+     (see [wait_or_lead]).  Phase 253: the phase-252
+     tenure of 16 batches made the leader's own ack
+     wait out its whole tenure -- mixed-workload
+     writer max was 569-635ms (16 fsync batches)
+     while concurrent-write max stayed ~125ms.
+     The leader's own request is in its first batch,
+     so a tenure of 2 bounds its ack delay to about
+     two batch commits; handoff cost is one
+     condition wakeup against a ~20ms fsync, and
+     the gather pause still collects the next batch
+     after rotation. *)
   let lead () =
     let rec loop batches_done =
       Mutex.lock srv.gc_m;
       let empty = Queue.is_empty srv.gc_queue in
-      if empty || batches_done >= 16 then begin
+      if empty || batches_done >= 2 then begin
         srv.gc_leader <- false;
         Condition.broadcast srv.gc_c
       end;
       Mutex.unlock srv.gc_m;
-      if empty || batches_done >= 16 then ()
+      if empty || batches_done >= 2 then ()
       else begin
         let batch = drain () in
         let batch =
@@ -3212,7 +3339,12 @@ let group_write srv op args =
           else batch
         in
         run_batch batch;
-        yield_to_waiters ();
+        Mutex.lock srv.gc_m;
+        let more_queued =
+          not (Queue.is_empty srv.gc_queue)
+        in
+        Mutex.unlock srv.gc_m;
+        if more_queued then yield_to_waiters ();
         loop (batches_done + 1)
       end
     in
@@ -4121,7 +4253,7 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
               stat_gc_apply_ms = 0; stat_gc_commit_ms = 0;
               gc_last_batch = 0;
               gc_checkpoint_running = false;
-              stat_checkpoint_ms = 0 }
+              stat_checkpoint_ms = 0; gc_evict_mark = 0 }
           in
           match reload srv with
           | Error _ as e -> e

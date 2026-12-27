@@ -1074,6 +1074,11 @@ type table = {
      frame whole; cached segments and the MD5-trailer
      format are not counted *)
   mutable materialize_streamed_bytes : int;
+  (* phase 253: reusable prefix buffer for the
+     materialized single-key splice in [keyed_apply];
+     entries are cleared after each use so it never
+     retains rows past the splice, only capacity *)
+  mutable rows_scratch : cell list array;
 }
 
 (* Phase 223: a freshly created table starts lazy over
@@ -1098,7 +1103,7 @@ let make_table name columns rows row_count snap =
     ov_replaced = Hashtbl.create 16;
     ov_inserted = ov_empty ();
     snap_stale = false; base_layout = None;
-    materialize_streamed_bytes = 0 }
+    materialize_streamed_bytes = 0; rows_scratch = [||] }
 
 let overlay_nonempty t =
   Hashtbl.length t.ov_replaced > 0
@@ -15479,28 +15484,69 @@ let keyed_apply db t col prepared =
           and its replace-every-match semantics. *)
        (match prepared with
         | [ kp ] ->
-            let key_at row = List.nth_opt row col in
-            let rec find prefix_rev = function
-              | [] -> None
-              | row :: rest ->
-                  if key_at row = Some kp.kp_key then
-                    Some (prefix_rev, rest)
-                  else find (row :: prefix_rev) rest
-            in
-            (* Phase 251: no duplicate scan of [rest]:
+            (* Phase 253: single-copy splice.  The
+               phase-250 form consed the prefix twice
+               (once into [prefix_rev], once back via
+               [List.rev_append]) and allocated a
+               [Some] per scanned row through
+               [List.nth_opt] -- ~110k minor words per
+               update on a 20k-row table.  The prefix
+               now lands in the table's reusable
+               scratch array and is consed back once;
+               the key comparison allocates nothing.
+               Still O(prefix) scan + copy: the row
+               list representation is unchanged.
+               Phase 251: no duplicate scan of [rest]:
                keyed_prepare already proved exactly one
                row matches this key through the index,
                and prepare/apply run in one locked call
                with no mutation between, so a second
                match cannot exist. *)
-            (match find [] t.rows with
-             | Some (prefix_rev, rest) ->
-                 t.rows <-
-                   List.rev_append prefix_rev
-                     (match kp.kp_new with
-                      | None -> rest
-                      | Some row -> row :: rest)
-             | _ -> rebuild ())
+            let rec key_matches row col =
+              match row with
+              | [] -> false
+              | cell :: rest ->
+                  if col = 0 then cell = kp.kp_key
+                  else key_matches rest (col - 1)
+            in
+            let rec find i = function
+              | [] -> None
+              | row :: rest ->
+                  if key_matches row col then Some (i, rest)
+                  else begin
+                    if i >= Array.length t.rows_scratch then begin
+                      let cap =
+                        max 64 (2 * Array.length t.rows_scratch)
+                      in
+                      let grown = Array.make cap [] in
+                      Array.blit t.rows_scratch 0 grown 0 i;
+                      t.rows_scratch <- grown
+                    end;
+                    t.rows_scratch.(i) <- row;
+                    find (i + 1) rest
+                  end
+            in
+            (match find 0 t.rows with
+             | Some (i, rest) ->
+                 let tail =
+                   match kp.kp_new with
+                   | None -> rest
+                   | Some row -> row :: rest
+                 in
+                 let rec cons_back j acc =
+                   if j < 0 then acc
+                   else begin
+                     let row = t.rows_scratch.(j) in
+                     t.rows_scratch.(j) <- [];
+                     cons_back (j - 1) (row :: acc)
+                   end
+                 in
+                 t.rows <- cons_back (i - 1) tail
+             | None ->
+                 (* clear the scanned prefix refs *)
+                 Array.fill t.rows_scratch 0
+                   (Array.length t.rows_scratch) [];
+                 rebuild ())
         | _ -> rebuild ()));
   let deleted =
     List.length

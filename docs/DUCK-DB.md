@@ -25829,3 +25829,164 @@ PIE 钉死）27/27 ok。全量 test_duck_* 235 个
 可执行文件亲跑（OPENCODE_DUCK_DAEMON=off
 口径）13546 ok/0 fail，全绿（13519 + 27）。
 TMPDIR 钉 .tmp252 并清理。
+
+## 第二百五十三阶段（2026-12-27，攻 phase252 落后项：leader 任期与读者让行、FTS scratch 复用、materialized 单拷贝、checkpoint reload-evict，保持 PIE）
+
+用户定调：继续完成 Linux 版本，全面超越
+sqlite。本阶段攻 phase252 后仍落后项中可安全
+落地的四件，逐项同口径亲测（合成 20000 行
+phase251/252 形、id 索引、body FTS；sqlite 同机
+python sqlite3 3.45.1、WAL、synchronous=FULL
+口径与 duck 同为 ack 前落盘），耐久语义不降，
+落后如实列，不冒充全面超越。
+
+定层读数（改前本机亲测）：混合写者 max
+569-635ms 而并发写 max 仅约 125ms——leader
+任期 16 批、自己的 ack 等满任期；FTS 短语每
+查询分配约 157 万 minor words + 8.5 万 major
+words（term 88 万、AND 228 万），daemon 内存
+调优 GC 下放大为 14.5ms/次；materialized 单键
+更新 x100 约 103-123ms、分配 1103 万 words
+（前缀 cons 两遍 + 每行一个 Some）；checkpoint
+snapshot 在写锁内 156-291ms（整文件拷贝 +
+temp fsync + rename + 目录 fsync），而重载已
+ack 文件状态（目录 + journal 尾 replay）尾
+92KiB 约 2.8ms、369KiB 约 10ms、1.1MiB 约
+30ms。embedded FTS 首次约 457-498ms 中逐行
+digest 仅约 31ms，大头在 sidecar 图物化。
+
+本阶段修复：
+- leader 任期与读者让行（lib/duck_serve.ml）：
+  任期 16 批改 2 批（leader 自己的请求在首批，
+  ack 延迟界约两批 commit；交接成本一次条件
+  唤醒对约 20ms fsync，聚集暂停照常收批）；
+  批间让行由固定 2ms 改为等排队读者/非 group
+  写者实际排空（上限 25ms 防读者流饿写，仅在
+  有等待者且队列还有批时付）。
+- FTS scratch 复用（lib/duck_fts.ml）：tf/
+  present/doc_ids/occ/短语 rest/候选数组改
+  index 上的 scratch 池借用（manager mutex 内
+  评估、重入回退新缓冲、按触及 did 清理、池
+  上限 8）；leaf 求值改显式递归返回加权 tf
+  （NaN 为无 kept occurrence，权重已校验有限，
+  浮点累加顺序不变），闭包提升出 per-posting/
+  per-doc 循环，prefix 检查免 String.sub 分配；
+  eval 改返回 float（NaN 不匹配）+ marks 累加器
+  （Or/Not 快照恢复，marks 顺序不变），top-k
+  heap 改并行数组、候选循环内联。embedded
+  首次：index_of_saved 预 sizing 两张 hashtable、
+  terms 直接 cons 到 doc（免 key->terms 全表
+  hashtable）、postings dedup 改 did stamp 单遍
+  反向 pass（孤儿 key 才建 hashtable）、sidecar
+  Marshal 原地 offset 解包、物化后丢弃 saved
+  图（persist 时由 index 重建，不再驻留两份
+  postings）。
+- materialized 单拷贝拼接（lib/duck_db.ml）：
+  单键 update/delete 前缀落表内可复用 scratch
+  数组、只 cons 回一遍，键比较免 option 分配；
+  scratch 用后清引用只留容量。仍 O(前缀) 扫描
+  + 拷贝，行表表示不变。
+- checkpoint reload-evict（lib/duck_serve.ml）：
+  deferred checkpoint 在 4x 尾界/持续 idle 时
+  改重载已 ack 文件状态换入（plain main、无
+  attach、内存干净才走；失败回退 snapshot），
+  snapshot 重写推迟到 16x 尾界；evict 标记防
+  同一尾反复触发。代价明记：journal 尾（崩溃
+  replay 量与 overlay 驻留）界由 4x 放宽到
+  16x 阈值，16x 时 snapshot 仍在写锁内跑；
+  batch/import 路径 in-ack checkpoint 节奏不变
+  （phase225 RSS 界不变）。重载后 FTS 下一次
+  搜索付一次 keyed 同步校验。
+
+逐项对比读数（中位数，合成数据，同机；
+本机 fsync 当日抖动大，报多轮范围）：
+- 混合 4 读 x200 + 2 写 x50：写者 max
+  569-635 -> 39-84ms，wall 2725-3616 ->
+  1508-1997ms；读者 p50 0.29-0.43ms、p95
+  29-44ms、max 39-82ms——p95 仍约一批 fsync
+  残差（读者在 commit 期间到达仍排队），未攻
+  下。sqlite WAL FULL 同形读者 p50
+  0.052-0.089、p95 0.19-0.25、max 1.5-1.9ms，
+  本项仍落后；sqlite 写者 max 1254-1359ms
+  （一写者被饿），duck 写者分布已反超。
+- 并发写 8x50：1200 写 commits 156-165 次
+  （批均值约 7.3-7.7，任期缩短未伤批大小），
+  wall 随 fsync 抖动与基线区间重叠，不声称
+  本项再改善。
+- FTS 短语 limit100：manager 7.0-7.5 ->
+  4.4-4.5ms，term 6.0 -> 2.8ms，embedded
+  repeat 短语 8.7 -> 4.5、AND/OR/prefix
+  8.5/9.9/7.9 -> 4.4/4.4/3.9ms，daemon
+  fts_search x20 290 -> 101-134ms（约 5.0-6.7ms/次，
+  仍高于 embedded 4.5ms）；每查询分配短语
+  157 万 -> 31 万 minor words、major 8.5 万
+  -> 约 91。sqlite 同机 FTS5 短语 25.3、term
+  19.4、AND 24.2、OR 23.3、prefix 20.8ms，
+  本项继续反超且差距拉大。
+- embedded FTS 首次（sidecar 在场、新
+  manager）：457-498 -> 约 251-271ms 中位（
+  phase251 形首调 491 -> 330ms）；sqlite 冷
+  连接首查短语 26.0ms，本项仍大幅落后。
+- materialized update_by_key x100：103-123
+  -> 63-82ms，分配 1103 万 -> 336 万 words；
+  sqlite 同形 UPDATE x100 单事务 40.5ms
+  （无 fsync 口径），duck 仍落后且仍 O(n)；
+  sqlite autocommit FULL x20 为 768ms（每写
+  fsync 口径不同，不作超越声称）。
+- checkpoint：snapshot 本身 156-291ms 未变
+  （16x 界触发时仍挡写）；4x 界/idle 动作改
+  reload-evict 后尾 92KiB-1.1MiB 挡写约
+  3-31ms。压力形（阈值 16KiB）顺序写 max
+  仍见约 77-79ms（fsync 尖峰主导），
+  commit_stats checkpoints 已计数 evict 动作。
+  sqlite wal_checkpoint(TRUNCATE) 约 26-30ms
+  （约 4MB WAL、每轮首次），且真压实文件；
+  duck reload-evict 不压实、尾界放宽，如上
+  代价，不声称本项超越。
+- daemon FTS 后 VmHWM 约 220MB 级未降
+  （221088 -> 219580KiB，峰值由索引驻留 +
+  同步峰值决定，scratch 复用只降每查询分配
+  与 major heap churn）；小 fixture idle 预算
+  门照常钉死。
+
+仍落后项（不掩盖）：混合读 p95/max 仍落后
+sqlite WAL（读者排批 commit fsync，snapshot
+代次读未做）；embedded FTS 首次约 251-330ms
+远高于 sqlite 冷查 26ms；daemon FTS 约
+5.0-6.7ms/次高于 embedded 4.5ms；daemon FTS 后
+RSS 220MB 级；大 journal reload 百毫秒级
+（phase251 形 churn reload 约 437ms，sqlite
+reopen+count 约 0.87ms 不同口径不声称超越，
+journal replay 批量 apply 未攻）；materialized
+单键仍 O(n)；checkpoint snapshot 在 16x 界
+仍挡写 156-291ms、尾界放宽 4 倍为本阶段
+明记代价；单写 fsync 界与 sqlite FULL 同级、
+弱耐久 NORMAL 口径远快于 duck。
+
+未验证/诚实界：真实 opencode.db 本体差分
+未满足（合成数据，未跑模型，未碰真实库/
+真实密钥）；FTS 真实语料同序未验、CJK 为
+超集偏离；Windows/macOS 真机未验（CI 草案
+未实跑，本阶段只验 Linux）；真断电耐久
+未验（kill-9 存活 phase252 已钉死，本阶段
+未改 ack 前 fsync 语义）；geopoly 实验性无
+oracle；全量 runtest 未跑（本地只跑
+test_duck_*）；多机共享同一库文件不支持；
+不声称 lion 合并门槛满足，不声称全面超越
+sqlite——混合写者长尾、FTS 查询与 daemon
+FTS、materialized 常数、checkpoint 挡写
+本阶段大幅缩小或反超，混合读、embedded
+首次、reload、daemon RSS、materialized
+O(n) 仍落后，如上逐项。
+
+验证：新增 test_duck_phase253（FTS 交错形状
+复用精确性/snippet marks/NEAR/NOT、embedded
+新 manager 与 repeat、materialized 两端拼接
+与顺序、daemon FTS、混合读写全 ack 与写者
+max 界、并发写批均值、checkpoint 压力
+x1200 全 ack 且动作计数与持久、小 fixture
+RSS 预算门、PIE 钉死）41/41 ok。全量
+test_duck_* 236 个可执行文件亲跑
+（OPENCODE_DUCK_DAEMON=off 口径）13587
+ok/0 fail，全绿（13546 + 41）。TMPDIR 钉
+.tmp253 并清理。
