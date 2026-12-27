@@ -232586,5 +232586,792 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap597\"}]}";
         "{\"model\":\"m597\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f597\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D598 Provider_gemini twenty-ninth deep boundary
+     remainder (self-select): rotation D595 gemini
+     twenty-eighth/D596 ai_core twenty-ninth/D597
+     openai twenty-eighth; explore measured
+     Provider_gemini 1117 lines with twenty-eight
+     prior faces still has a full remainder
+     (180/256 values differ from D595 after
+     rotation numeric normalization, generic-
+     numeric 164/256), so Provider_gemini
+     twenty-ninth is taken. Pins flipped
+     spellings/shapes (598/1196 numerics, gen598
+     flips 215/215 gen574 pairs forward):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D595 spellings.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module M598 = struct
+   module G598 = Provider_gemini let js598 = Provider_openai.json_to_string let obj598 f598 = Message.Object f598
+   let str598 s598 = Message.String s598 let b598 = string_of_bool
+   let asset598 source598 media_type598 : Ai_core.Media.asset = { source = source598; media_type = media_type598 }
+   let url598 url media_type598 = asset598 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type598 let ref598 provider id media_type598 =
+   asset598 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type598 let b64_598 data media_type598 =
+   asset598 (Ai_core.Media.Base64 { data; media_type = media_type598 }) media_type598
+   let bytes598 data media_type598 = asset598 (Ai_core.Media.Bytes { data; media_type = media_type598 })
+   media_type598 let try598 f598 = try js598 (f598 ()) with Failure m598 -> "Failure: " ^ m598
+   let req598 ?(model598 = "gemini-3-pro") msgs598 =
+   G598.default_request ~provider:"google" ~model:model598 msgs598 let contents598 ?model598 msgs598 =
+   js598 (Message.Array (G598.lower_contents (req598 ?model598 msgs598))) let call598 id598 name598 ?signature598
+   ?(input598 = obj598 [ ("a", Message.Int 1) ]) () : G598.tool_call =
+   { id = id598; name = name598; input = input598; signature = signature598 }
+   let asst598 ?(text598 = "") ?text_signature598 ?reasoning598 ?reasoning_signature598 ?(tool_calls598 = []) () =
+   G598.Assistant { text = text598; text_signature = text_signature598;
+   reasoning = reasoning598; reasoning_signature = reasoning_signature598; tool_calls = tool_calls598 }
+   let mcp598 asset598 = Ai_core.Content_part.Media { asset = asset598; filename = None; native = None }
+   let tcp598 t598 = Ai_core.Content_part.Text t598 let tool598 name598 : G598.tool =
+   Provider_openai.make_tool ~name:name598 ~description:("d-" ^ name598)
+   ~input_schema:(obj598 [ ("type", str598 "object") ]) () let err598 (e598 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e598.problem e598.message
+   (match e598.status with None -> "-" | Some i598 -> string_of_int i598) (Option.value e598.code ~default:"-")
+   (Option.value e598.body ~default:"-") (Option.value e598.cause ~default:"-") let native598 = function
+   | None -> "None" | Some l598 -> String.concat "," (List.map (fun (k598, v598) -> k598 ^ "=" ^ js598 v598) l598)
+   let usage598 = function | None -> "None" | Some u598 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u598.Turn.inputTokens with
+   | None -> "-" | Some f598 -> string_of_float f598) (match u598.outputTokens with
+   | None -> "-" | Some f598 -> string_of_float f598) (match u598.nonCachedInputTokens with
+   | None -> "-" | Some f598 -> string_of_float f598) (match u598.cacheReadInputTokens with
+   | None -> "-" | Some f598 -> string_of_float f598) (match u598.reasoningTokens with
+   | None -> "-" | Some f598 -> string_of_float f598) (match u598.totalTokens with
+   | None -> "-" | Some f598 -> string_of_float f598) (match u598.cost_usd with
+   | None -> "-" | Some f598 -> string_of_float f598) (Option.value u598.cost_source ~default:"-")
+   let norm_id598 id598 = if String.length id598 > 5 && String.sub id598 0 5 = "tool_" then "tool_GEN" else id598
+   let ev598 = function | Turn.Text_start t598 -> "Text_start " ^ t598.id | Turn.Text_delta t598 ->
+   "Text_delta " ^ t598.id ^ " " ^ t598.text ^ " native=" ^ native598 t598.native
+   | Turn.Text_end t598 -> "Text_end " ^ t598.id ^ " native=" ^ native598 t598.native
+   | Turn.Reasoning_start t598 -> "Reasoning_start " ^ t598.id | Turn.Reasoning_delta t598 ->
+   "Reasoning_delta " ^ t598.id ^ " " ^ t598.text ^ " native=" ^ native598 t598.native | Turn.Reasoning_end t598 ->
+   "Reasoning_end " ^ t598.id ^ " native=" ^ native598 t598.native | Turn.Tool_call t598 ->
+   "Tool_call " ^ norm_id598 t598.id ^ " " ^ t598.name ^ " " ^ js598 t598.input
+   ^ " native=" ^ native598 t598.native | Turn.Finish t598 ->
+   "Finish " ^ Turn.finish_reason_to_string t598.finish.reason
+   ^ " raw=" ^ Option.value t598.finish.raw ~default:"-" ^ " usage=" ^ usage598 t598.usage
+   ^ " native=" ^ native598 t598.native | Turn.Raw r598 -> "Raw " ^ js598 r598 | _ -> "Other" let evs598 = function
+   | Error e598 -> "Error " ^ err598 e598 | Ok es598 -> Printf.sprintf "Ok[%d] %s" (List.length es598)
+   (String.concat " | " (List.map ev598 es598))
+   let step1_598 payload598 = evs598 (G598.step (G598.create_parser ()) payload598) let seq598 payloads598 =
+   let parser598 = G598.create_parser () in
+   let steps598 = List.map (fun p598 -> evs598 (G598.step parser598 p598)) payloads598 in
+   String.concat " ;; " steps598 ^ " ;; finish: " ^ evs598 (Ok (G598.finish_events parser598))
+   let seqnr598 items598 = let parser598 = G598.create_parser () in let steps598 = List.map (fun item598 ->
+   match item598 with | `S s598 -> evs598 (G598.step parser598 s598)
+   | `N -> "next:" ^ evs598 (Ok (G598.next_request parser598))) items598 in String.concat " ;; " steps598
+   ^ " ;; finish: " ^ evs598 (Ok (G598.finish_events parser598)) let cand598 parts598 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts598 let gen598 r598 =
+   js598 (Option.value (G598.generation_config r598) ~default:Message.Null)
+   let body598 r598 = js598 (G598.body r598) let contains598 needle598 hay598 =
+   let n598 = String.length needle598 and h598 = String.length hay598 in let rec go598 i598 = i598 + n598 <= h598
+   && (String.sub hay598 i598 n598 = needle598 || go598 (i598 + 1)) in go598 0 let collected598 = ref []
+   let p598 _label598 value598 = let buf598 = Buffer.create (String.length value598) in String.iter (function
+   | '\n' -> Buffer.add_string buf598 "\\n" | '\t' -> Buffer.add_string buf598 "\\t"
+   | '\r' -> Buffer.add_string buf598 "\\r" | c598 -> Buffer.add_char buf598 c598) value598;
+   collected598 := Buffer.contents buf598 :: !collected598
+   let () =
+   (* A path consts (8) *)
+   p598 "path slash" (G598.path "m598;x"); p598 "path paren" (G598.path "m598(y)");
+   p598 "path star" (G598.path "m598&x"); p598 "path dquote" (G598.path "m598%q");
+   p598 "path models nested" (G598.path "models//m598");
+   p598 "consts base sentinel min" (G598.skip_thought_signature_validator ^ "|" ^ string_of_int (G598.min_thinking_budget + 1196)
+   ^ "|" ^ G598.default_base_url);
+   p598 "native keys order" (String.concat ";" (List.rev G598.native_keys));
+   p598 "lower starts edges" (G598.lower "GeMiNi598" ^ " " ^ b598 (G598.starts_with "gemini-598" "gemini")
+   ^ " " ^ b598 (G598.starts_with "" "") ^ " " ^ b598 (G598.starts_with "g598" "g598x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p598 ("routes " ^ m) (b598 (G598.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.598"; "gemini-2.5-pro-598x"; "gemini-2.5-flash_598"; "gemini-2.5;598";
+   "gemini-2.5,598"; "gemini-2.5(598)"; "gemini-2.5[598]"; "gemini-2.5<598>";
+   "gemini-2.5.5981"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash598"; "gemini-live598-2.5"; "Gemini-2.5-Pro598"; "gemini-2.5\t598" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p598 ("omits " ^ m) (b598 (G598.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-598x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-598-pro"; "gemma-6"; "gemini-1196"; "gemini-598 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro598"; "gemini-live-3-pro-598" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p598 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G598.fit_thinking_budget b m)))
+   [ (1196, Some 598); (598, Some 1196); (598, Some 576); (598, Some 566);
+   (32768, None); (32767, None); (-598, Some 598); (5, Some 598);
+   (598, Some (-1196)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p598 "escape quotes" (G598.escape_system_update_text "\"598\"&<>");
+   p598 "escape double amp" (G598.escape_system_update_text "&quot;598&quot;");
+   p598 "wrap space only" (String.escaped (G598.wrap_system_update " \t "));
+   p598 "wrap crlf" (String.escaped (G598.wrap_system_update "\ra598\nb598"));
+   p598 "text part sig empty" (js598 (G598.text_part ~signature:" " "v598 "));
+   p598 "text part empty sig" (js598 (G598.text_part ~signature:"s598" ""));
+   p598 "lower tool schema string" (js598 (G598.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str598 "598" ]) ())));
+   p598 "lower tool schema null" (js598 (G598.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p598 "lower tool schema float" (js598 (G598.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str598 "598") ())));
+   p598 "tool config required" (js598 (G598.lower_tool_config (G598.Function "f598 ")));
+   p598 "tool config none" (js598 (G598.lower_tool_config G598.Auto));
+   p598 "tool config function spaces" (js598 (G598.lower_tool_config (G598.Function " f598")));
+   p598 "escape unicode lt" (G598.escape_system_update_text "\240\159\152\128&598");
+   p598 "wrap nested tags" (G598.wrap_system_update "<<598>>");
+   p598 "lower tool desc empty" (js598 (G598.lower_tool
+   (Provider_openai.make_tool ~name:"f598" ~description:"" ~input_schema:(obj598 [ ("type", str598 "string598") ]) ())));
+   p598 "lower content part text" (js598 (G598.lower_content_part (tcp598 " ")));
+   (* F media part (16) *)
+   p598 "media video Gs mixed" (try598 (fun () -> G598.media_part (url598 "gs://b598/v598.avi" "video/x-msvideo")));
+   p598 "media image https url" (try598 (fun () -> G598.media_part (url598 "https://h598/i598.gif?x=598" "image/gif")));
+   p598 "media pdf http url" (try598 (fun () -> G598.media_part (url598 "http://h598/a598.wav" "audio/wav")));
+   p598 "media data uri video" (try598 (fun () -> G598.media_part (url598 "data:audio/mpeg;base64,AA598" "audio/mpeg")));
+   p598 "media ref google video" (try598 (fun () -> G598.media_part (ref598 "google" "files/598" "image/png")));
+   p598 "media bytes wav" (try598 (fun () -> G598.media_part (bytes598 "\137PNG598" "image/png")));
+   p598 "media b64 pdf" (try598 (fun () -> G598.media_part (b64_598 "AA598" "application/json")));
+   p598 "media url audio mp3" (try598 (fun () -> G598.media_part (url598 "gs://b598/a598.mp3" "audio/mpeg")));
+   p598 "media type svg" (try598 (fun () -> G598.media_part (b64_598 "AA598" "image/bmp")));
+   p598 "media type empty" (try598 (fun () -> G598.media_part (b64_598 "====" "image/png")));
+   p598 "media type slash only" (try598 (fun () -> G598.media_part (b64_598 "AA598" "/png")));
+   p598 "media bytes empty video" (try598 (fun () -> G598.media_part (bytes598 "" "audio/ogg")));
+   p598 "media ref other provider" (try598 (fun () -> G598.media_part (ref598 "anthropic" "file-598" "application/pdf")));
+   p598 "media gs pdf url" (try598 (fun () -> G598.media_part (url598 "gs://b598/d598.csv" "text/csv")));
+   p598 "media b64 webp" (try598 (fun () -> G598.media_part (b64_598 "AA598" "image/x-icon")));
+   p598 "media video gs query" (try598 (fun () -> G598.media_part (url598 "gs://b598/v598.mp4?x=598#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p598 "contents system only" (contents598 [ G598.System "s598"; G598.System "t598"; G598.System "u598" ]);
+   p598 "contents user assistant" (contents598 [ G598.User "u598"; G598.User "v598" ]);
+   p598 "contents reasoning sig" (contents598 [ asst598 ~reasoning598:"r598" () ]);
+   p598 "contents text sig reasoning sig" (contents598 [ asst598 ~text598:"t598" ~reasoning598:"r598" () ]);
+   p598 "contents user content media only" (contents598
+   [ G598.User_content [ mcp598 (b64_598 "AA598" "image/png"); tcp598 "x598" ] ]);
+   p598 "contents assistant content text only" ((try contents598 [ G598.Assistant_content [ mcp598 (b64_598 "AA598" "image/png") ] ] with Failure m598 -> "Failure: " ^ m598));
+   p598 "contents result then assistant" (contents598
+   [ G598.Tool_result { id = "c598"; name = "f"; content = "r598" }; asst598 ~text598:"a598" () ]);
+   p598 "contents system user system user" (contents598
+   [ G598.System "s598"; asst598 ~text598:"a598" (); G598.System "t598" ]);
+   p598 "contents reasoning sig only empty" (contents598 [ asst598 ~text_signature598:"ts598" ~reasoning_signature598:"rs598" () ]);
+   p598 "contents empty assistant" (contents598 [ G598.User "" ]);
+   p598 "contents user spaces" (contents598 [ G598.System "" ]);
+   p598 "contents system tab merge" (contents598 [ G598.User "\r598\t" ]);
+   p598 "contents two results diff" (contents598
+   [ G598.Tool_result { id = "c1"; name = "f"; content = "r598" };
+   G598.Tool_result { id = "c2"; name = "f"; content = "s598" } ]);
+   p598 "contents user content empty" (contents598 [ G598.User_content [] ]);
+   p598 "contents assistant content empty" (contents598 [ G598.Assistant_content [] ]);
+   p598 "contents live3 call keep" (contents598 ~model598:"gemini-4-pro"
+   [ asst598 ~tool_calls598:[ call598 "id598" "f" () ] () ]);
+   p598 "contents gemini2 call omit" (contents598 ~model598:"gemini-2-flash"
+   [ asst598 ~tool_calls598:[ call598 "id598" "f" () ] () ]);
+   p598 "contents user emoji" (contents598 [ G598.System "\240\159\152\128598 & \"q\"" ]);
+   p598 "contents system tags" (contents598 [ G598.User " 598 " ]);
+   p598 "contents assistant text spaces" (contents598 [ asst598 ~reasoning598:"\n598\t" () ]);
+   (* H calls results tool content (24) *)
+   p598 "calls four unsigned" (contents598 [ asst598 ~tool_calls598:
+   [ call598 "c1" "a" ~signature598:"s1" (); call598 "c2" "b" ~signature598:"s2" () ] () ]);
+   p598 "calls signed first only" (contents598 [ asst598 ~tool_calls598:
+   [ call598 "c1" "a" (); call598 "c2" "b" (); call598 "c3" "c" ~signature598:"s598" () ] () ]);
+   p598 "calls signed last only" (contents598 [ asst598 ~tool_calls598:
+   [ call598 "c1" "a" ~signature598:" " (); call598 "c2" "b" ~signature598:"\t" () ] () ]);
+   p598 "call input string" (contents598 [ asst598 ~tool_calls598:[ call598 "c598" "f" ~input598:(str598 "598") () ] () ]);
+   p598 "call input int" (contents598 [ asst598 ~tool_calls598:[ call598 "c598" "f" ~input598:(Message.Int 598) () ] () ]);
+   p598 "call input bool" (contents598 [ asst598 ~tool_calls598:[ call598 "c598" "f" ~input598:(Message.Bool true) () ] () ]);
+   p598 "call input nested array" (contents598 [ asst598 ~tool_calls598:[ call598 "c598" "f"
+   ~input598:(Message.Array [ Message.Int 598; str598 "x598" ]) () ] () ]);
+   p598 "result spaces content" (contents598 [ G598.Tool_result { id = "c598"; name = "f"; content = " " } ]);
+   p598 "result json like" (contents598 [ G598.Tool_result { id = "c598"; name = "f"; content = "{\"x\":598}" } ]);
+   p598 "results same id diff name" (contents598
+   [ G598.Tool_result { id = "c598"; name = "f"; content = "r598" };
+   G598.Tool_result { id = "c598"; name = "g"; content = "r598" } ]);
+   p598 "tool content media only modern" (contents598 [ G598.Tool_result_content { id = "c598"; name = "f";
+   content = [ mcp598 (b64_598 "AA598" "image/png") ] } ]);
+   p598 "tool content legacy text only" (contents598 ~model598:"gemini-2.5-pro"
+   [ G598.Tool_result_content { id = "c598"; name = "f"; content = [ tcp598 "a598"; mcp598 (b64_598 "AA598" "image/png") ] } ]);
+   p598 "pending flush by user" ((try contents598 [ G598.Tool_result_content { id = "c598"; name = "f";
+   content = [ mcp598 (url598 "gs://b598/v598.mp4" "video/mp4") ] }; asst598 ~text598:"next598" () ] with Failure m598 -> "Failure: " ^ m598));
+   p598 "pending flush by result" (contents598 [ G598.Tool_result_content { id = "c598"; name = "f";
+   content = [ mcp598 (b64_598 "AA598" "image/png") ] };
+   G598.User "u598" ]);
+   p598 "result omit gemini2" (contents598 ~model598:"gemini-2.5-flash"
+   [ G598.Tool_result { id = "c598"; name = "f"; content = "r598" } ]);
+   p598 "result keep gemini3" (contents598 ~model598:"gemini-4-pro"
+   [ G598.Tool_result { id = "c598"; name = "f"; content = "r598" } ]);
+   p598 "call name unicode" (contents598 [ asst598 ~tool_calls598:[ call598 "c598" "f598/g" () ] () ]);
+   p598 "call id spaces" (contents598 [ asst598 ~tool_calls598:[ call598 " c598 " "f598" () ] () ]);
+   p598 "result name empty" (contents598 [ G598.Tool_result { id = "c598"; name = ""; content = "r598" } ]);
+   p598 "tool content three texts" (contents598 [ G598.Tool_result_content { id = "c598"; name = "f";
+   content = [ mcp598 (b64_598 "AA598" "image/png"); mcp598 (b64_598 "BB598" "image/jpeg") ] } ]);
+   p598 "tool content media text media" (contents598 [ G598.Tool_result_content { id = "c598"; name = "f";
+   content = [ tcp598 "pre598"; mcp598 (b64_598 "AA598" "image/png") ] } ]);
+   p598 "tool content legacy bytes text" ((try contents598 ~model598:"gemini-2.5-flash"
+   [ G598.Tool_result_content { id = "c598"; name = "f"; content =
+   [ tcp598 "head598"; mcp598 (url598 "gs://b598/a598.mp3" "audio/mpeg") ] } ] with Failure m598 -> "Failure: " ^ m598));
+   p598 "tool content modern ref inline" ((try contents598 [ G598.Tool_result_content { id = "c598"; name = "f";
+   content = [ mcp598 (ref598 "google" "files/598" "image/png"); tcp598 "cap598" ] } ] with Failure m598 -> "Failure: " ^ m598));
+   p598 "calls text reasoning calls" (contents598 [ asst598 ~text598:"t598"
+   ~tool_calls598:[ call598 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req598 [ G598.User "hi598" ] in
+   p598 "gen temp zero" (gen598 { req0 with temperature = Some 0.598 });
+   p598 "gen temp negative" (gen598 { req0 with temperature = Some (-1.) });
+   p598 "gen top p one" (gen598 { req0 with top_p = Some 1. });
+   p598 "gen top k zero" (gen598 { req0 with top_k = Some 0 });
+   p598 "gen seed negative" (gen598 { req0 with seed = Some (-598) });
+   p598 "gen max zero" (gen598 { req0 with max_tokens = Some 0 });
+   p598 "gen penalties zero" (gen598 { req0 with frequency_penalty = Some (-0.598); presence_penalty = Some 0.598 });
+   p598 "gen stop empty list" (gen598 { req0 with stop = Some [ ""; "" ] });
+   p598 "gen stop one empty" (gen598 { req0 with stop = Some [ "a598"; "a598"; "b598" ] });
+   p598 "gen budget zero" (gen598 { req0 with options = { G598.default_options with thinking_config =
+   Some { G598.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p598 "gen budget negative" (gen598 { req0 with options = { G598.default_options with thinking_config =
+   Some { G598.thinking_budget = Some (-598); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p598 "gen include false" (gen598 { req0 with options = { G598.default_options with thinking_config =
+   Some { G598.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p598 "gen level high" (gen598 { req0 with options = { G598.default_options with thinking_config =
+   Some { G598.thinking_budget = None; include_thoughts = None; thinking_level = Some "low598" } } });
+   p598 "gen level High caps" (gen598 { req0 with options = { G598.default_options with thinking_config =
+   Some { G598.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p598 "gen level empty" (gen598 { req0 with options = { G598.default_options with thinking_config =
+   Some { G598.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p598 "body cached spaces" (body598 { req0 with options = { G598.default_options with cached_content = Some "cachedContents/abc598" } });
+   p598 "body tier flex" (body598 { req0 with options = { G598.default_options with service_tier = Some "flex598" } });
+   p598 "body tier unknown" (body598 { req0 with options = { G598.default_options with service_tier = Some "priority" } });
+   p598 "body labels empty key val" (body598 { req0 with options = { G598.default_options with
+   labels = [ ("", "v598"); ("k598", "") ] } });
+   p598 "body safety array" (body598 { req0 with options = { G598.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p598 "body safety null" (body598 { req0 with options = { G598.default_options with
+   safety_settings = Some Message.Null } });
+   p598 "body safety int" (body598 { req0 with options = { G598.default_options with
+   safety_settings = Some (Message.Int 598) } });
+   p598 "body system one empty" (body598 { req0 with system = [ ""; "" ] });
+   p598 "body tools two" (body598 { req0 with tools = [ tool598 "f598"; tool598 "g598" ] });
+   p598 "body choice required no tools" (body598 { req0 with tool_choice = Some G598.Auto });
+   p598 "body choice auto tools" (body598 { req0 with tools = [ tool598 "f598" ]; tool_choice = Some (G598.Function "f598") });
+   p598 "body model legacy" (body598 (req598 ~model598:"gemini-2.0-flash" [ G598.User "hi598" ]));
+   p598 "gen all fields" (gen598 { req0 with max_tokens = Some 1196; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 598; stop = Some [ "x598" ] });
+   (* J error of event (16) *)
+   let eoe s = err598 (G598.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p598 "err code 400 plain" (eoe {|{"error":{"message":"ia598","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p598 "err code 401" (eoe {|{"error":{"message":"ua598","code":401,"status":"UNAUTHENTICATED"}}|});
+   p598 "err code 403 plain" (eoe {|{"error":{"message":"pd598","code":403}}|});
+   p598 "err code 429 plain" (eoe {|{"error":{"message":"rl598","code":429}}|});
+   p598 "err code 500 plain" (eoe {|{"error":{"message":"int598","code":500}}|});
+   p598 "err code 502" (eoe {|{"error":{"message":"bg598","code":502}}|});
+   p598 "err code 503 no status" (eoe {|{"error":{"message":"de598","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p598 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc598","code":499}}|});
+   p598 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p598 "err code string numeric" (eoe {|{"error":{"message":"m598","code":"429"}}|});
+   p598 "err code float" (eoe {|{"error":{"message":"m598","code":400.5}}|});
+   p598 "err null fields" (eoe {|{"error":[]}|});
+   p598 "err empty object" (eoe {|{"error":598}|});
+   p598 "err details message" (eoe {|{"error":{"message":"m598","code":400,"details":[{"x":598}]}}|});
+   p598 "err status lowercase" (eoe {|{"error":{"message":"m598","code":400,"status":"invalid_argument"}}|});
+   p598 "err top level string" (eoe {|"e598"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G598.map_finish_reason r tc) in
+   p598 "fin stop no tools" (fin (Some "STOP") false);
+   p598 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p598 "fin safety no tools" (fin (Some "SAFETY") true);
+   p598 "fin recitation" (fin (Some "RECITATION") false);
+   p598 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p598 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p598 "fin spii" (fin (Some "SPII") false);
+   p598 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p598 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p598 "fin other" (fin (Some "OTHER") false);
+   p598 "fin unspecified no tools" (fin None false);
+   p598 "terminal stop" (match G598.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p598 "terminal max tokens" (match G598.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p598 "terminal other" (match G598.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p598 "terminal none" (match G598.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p598 "filtered recitation" (b598 (G598.content_filtered (Some "IMAGE_SAFETY")));
+   p598 "filtered blocklist" (b598 (G598.content_filtered (Some "SPII")));
+   p598 "filtered spii" (b598 (G598.content_filtered (Some "BLOCKLIST")));
+   p598 "filtered none" (b598 (G598.content_filtered (Some "MAX_TOKENS")));
+   p598 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G598.content_filter_reasons)
+   (List.length G598.error_finish_reasons) (List.length G598.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage598 (G598.map_usage (Stream.Json.parse_opt s)) in
+   p598 "usage prompt only" (mu {|{"promptTokenCount":1196,"candidatesTokenCount":598}|});
+   p598 "usage candidates only" (mu {|{"candidatesTokenCount":1196,"thoughtsTokenCount":598}|});
+   p598 "usage total only" (mu {|{"totalTokenCount":1196,"promptTokenCount":598}|});
+   p598 "usage thoughts only" (mu {|{"promptTokenCount":598,"cachedContentTokenCount":1196,"thoughtsTokenCount":598}|});
+   p598 "usage cached only" (mu {|{"toolUsePromptTokenCount":598,"thoughtsTokenCount":598,"candidatesTokenCount":598}|});
+   p598 "usage tooluse only" (mu {|{"promptTokenCount":-598,"candidatesTokenCount":598}|});
+   p598 "usage negative prompt" (mu {|{"totalTokenCount":598.9,"promptTokenCount":1196.5}|});
+   p598 "usage float counts" (mu {|{"promptTokenCount":598,"cost":598}|});
+   p598 "usage cost string" (mu {|{"trafficType":"ON_DEMAND598","promptTokenCount":598}|});
+   p598 "usage empty object" (mu {|null|});
+   p598 "usage null json" (mu {|{"promptTokenCount":598,"candidatesTokenCount":598,"totalTokenCount":1196,"cachedContentTokenCount":598,"thoughtsTokenCount":598,"toolUsePromptTokenCount":598,"cost":0.598}|});
+   p598 "usage extra fields" (mu {|{"candidatesTokenCount":598,"totalTokenCount":598}|});
+   let cont ss = usage598 (G598.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p598 "continued empty" (cont [ {|{"candidatesTokenCount":598,"cost":1.598}|} ]);
+   p598 "continued single" (cont [ {|{"promptTokenCount":598,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1196,"candidatesTokenCount":6}|}; {|{"promptTokenCount":598,"candidatesTokenCount":7}|} ]);
+   p598 "continued three cost" (cont
+   [ {|{"promptTokenCount":598,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p598 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":598,"totalTokenCount":1196}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":598}|} ]);
+   p598 "continued cached sum" (cont
+   [ {|{"promptTokenCount":598,"cost":0.598}|}; {|{"promptTokenCount":1196,"cost":0.444}|} ]);
+   p598 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":598}|}; {|{"candidatesTokenCount":1196}|} ]);
+   p598 "sum tokens empty" (match G598.sum_tokens [ Some 1196.; Some (-598.) ] with None -> "none" | Some f -> string_of_float f);
+   p598 "sum tokens single neg" (match G598.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p598 "step text finish same" (seq598
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi598","thought":true}]}}]}|} ]);
+   p598 "step call finish same" (seq598
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre598"},{"functionCall":{"id":"c598","name":"f","args":{"x":598}}}]}}]}|} ]);
+   p598 "step reasoning only frame" (step1_598 (cand598 {|{"thoughtSignature":"ts598"}|}));
+   p598 "step two calls same frame" (step1_598 (cand598
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":598}}}|}));
+   p598 "step thought sig only part" (step1_598 (cand598 {|{"text":"t598","thought":true,"thoughtSignature":"sig598"}|}));
+   p598 "step text empty no thought" (seq598 [ cand598 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p598 "step call args string" (step1_598 (cand598 {|{"functionCall":{"id":"c598","name":"f","args":"598"}}|}));
+   p598 "step call args int" (step1_598 (cand598 {|{"functionCall":{"id":"c598","name":"f","args":[598]}}|}));
+   p598 "step call args null" (step1_598 (cand598 {|{"functionCall":{"id":"c598","name":"f","args":null}}|}));
+   p598 "step call args array" (step1_598 (cand598 {|{"functionCall":{"id":598,"name":"f","args":{}}}|}));
+   p598 "step call id numeric" (step1_598 (cand598 {|{"functionCall":{"id":"c598","name":598,"args":{}}}|}));
+   p598 "step call name numeric" (step1_598 (cand598 {|{"functionCall":{"id":"c598","name":"f"}}|}));
+   p598 "step executable code part" (step1_598 (cand598 {|{"executableCode":{"language":"PYTHON","code":"x=598"}}|}));
+   p598 "step inline missing mime" (step1_598 (cand598 {|{"inlineData":{"data":"AA598"}}|}));
+   p598 "step inline missing data" (step1_598 (cand598 {|{"inlineData":{"mimeType":"image/png","data":598}}|}));
+   p598 "step file data part" (step1_598 (cand598 {|{"fileData":{"fileUri":"gs://b598/v598.mp4"}}|}));
+   p598 "step candidate index" (step1_598
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p598 "step finish numeric" (seq598 [ {|{"candidates":[{"finishReason":598}]}|} ]);
+   p598 "step usage only frame" (seq598 [ {|{"usageMetadata":"u598"}|} ]);
+   p598 "step feedback other" (seq598 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p598 "step error code string" (step1_598 {|{"error":{"message":"m598","code":503,"status":"UNAVAILABLE"}}|});
+   p598 "step candidates empty" (seq598 [ {|{"candidates":[{}]}|} ]);
+   p598 "step candidates null" (seq598 [ {|{"candidates":[598]}|} ]);
+   p598 "step top array" (step1_598 {|[]|});
+   p598 "step top number" (step1_598 {|598|});
+   p598 "step role MODEL caps" (step1_598 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi598"}]}}]}|});
+   p598 "step text thought false" (step1_598 (cand598 {|{"text":"hi598","thought":"true"}|}));
+   p598 "step text thought string" (step1_598 (cand598 {|{"text":"hi598"},{"functionCall":{"id":"c598","name":"f","args":{}},"thoughtSignature":"cs598"}|}));
+   (* N seq finish next sse (16) *)
+   p598 "seq text then error" (seq598 [ cand598 {|{"text":"hi598","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p598 "seq call finish max" (seq598 [ cand598 {|{"functionCall":{"id":"c598","name":"f","args":{}}}|};
+   {|{"error":{"message":"m598","code":500}}|} ]);
+   p598 "seq next before any" (seqnr598 [ `N; `S {|{"text":"hi598"}|}; `N ]);
+   p598 "seq next after finish" (seqnr598 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late598"}|} ]);
+   p598 "sse crlf" (evs598 (G598.parse_sse ("data: " ^ cand598 {|{"text":"hi598"}|} ^ "\r\n\r\n")));
+   p598 "sse multiline data" (evs598 (G598.parse_sse ("event: message598\ndata: " ^ cand598 {|{"text":"hi598"}|} ^ "\n\n")));
+   p598 "sse done marker" (evs598 (G598.parse_sse "data: [DONE] \n\n"));
+   p598 "sse empty body" (evs598 (G598.parse_sse ": only598\n\n"));
+   p598 "sse include raw error" (evs598 (G598.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m598\",\"code\":503}}\n\n"));
+   p598 "seq two finishes" (seq598 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p598 "seq feedback then finish" (seq598 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p598 "seq usage twice finish" (seq598
+   [ {|{"usageMetadata":{"promptTokenCount":598,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":1196,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p598 "sse custom route valid" (evs598 (G598.parse_sse ~route:"vertex/generate598"
+   ("data: " ^ cand598 {|{"text":"hi598"}|} ^ "\n\n")));
+   p598 "sse custom metadata key" (evs598 (G598.parse_sse ~metadata_key:"vertex598"
+   ("data: " ^ cand598 {|{"text":"hi598"}|} ^ "\n\n")));
+   p598 "seq reasoning call sig" (seq598 [ cand598 {|{"text":"r598","thought":true,"thoughtSignature":"rs598"}|};
+   cand598 {|{"functionCall":{"id":"c598","name":"f","args":{}},"thoughtSignature":"cs598"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p598 "finish events empty parser" (evs598 (Ok (G598.finish_events (G598.create_parser ()))))
+   end in
+   let all598 = List.rev !M598.collected598 in
+   let slice598 a598 b598 =
+     List.filteri (fun i598 _ -> i598 >= a598 && i598 < b598) all598
+   in
+   check "D598 1 path consts"
+     (slice598 0 8 =
+      [
+        "/models/m598;x:streamGenerateContent?alt=sse";
+        "/models/m598(y):streamGenerateContent?alt=sse";
+        "/models/m598&x:streamGenerateContent?alt=sse";
+        "/models/m598%q:streamGenerateContent?alt=sse";
+        "/models/models//m598:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|1708|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini598 false true true" ])
+   ;
+   check "D598 2 legacy suffix punct"
+     (slice598 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D598 3 legacy version caps"
+     (slice598 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D598 4 omits majors"
+     (slice598 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D598 5 omits live gemma"
+     (slice598 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D598 6 fit escape wrap"
+     (slice598 40 48 =
+      [
+        "512";
+        "598";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-598";
+        "5" ])
+   ;
+   check "D598 7 escape tool schema"
+     (slice598 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"598\"&amp;&lt;&gt;";
+        "&amp;quot;598&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra598\\nb598\\n</system-update>" ])
+   ;
+   check "D598 8 tool config media"
+     (slice598 56 64 =
+      [
+        "{\"text\":\"v598 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s598\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"598\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"598\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f598 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f598\"]}}" ])
+   ;
+   check "D598 9 media ref bytes"
+     (slice598 64 72 =
+      [
+        "\240\159\152\128&amp;598";
+        "<system-update>\\n&lt;&lt;598&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f598\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string598\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b598/v598.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D598 10 media types gs"
+     (slice598 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/598\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzU5OA==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA598\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA598\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA598\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D598 11 contents system sig"
+     (slice598 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA598\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b598/v598.mp4?x=598#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns598\\n</system-update>\"},{\"text\":\"<system-update>\\nt598\\n</system-update>\"},{\"text\":\"<system-update>\\nu598\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u598\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v598\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r598\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r598\",\"thought\":true},{\"text\":\"t598\"}]}]" ])
+   ;
+   check "D598 12 contents empty lists"
+     (slice598 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA598\"}},{\"text\":\"x598\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA598\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c598\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r598\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a598\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns598\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a598\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt598\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r598\\t\"}]}]" ])
+   ;
+   check "D598 13 contents omit emoji"
+     (slice598 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r598\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s598\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id598\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\128598 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 598 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n598\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D598 14 calls signed inputs"
+     (slice598 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s598\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c598\",\"name\":\"f\",\"args\":\"598\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c598\",\"name\":\"f\",\"args\":598},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c598\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c598\",\"name\":\"f\",\"args\":[598,\"x598\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c598\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D598 15 call inputs results"
+     (slice598 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c598\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":598}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c598\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r598\"}}},{\"functionResponse\":{\"id\":\"c598\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r598\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c598\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA598\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a598\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA598\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c598\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b598/v598.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next598\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c598\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA598\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u598\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r598\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c598\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r598\"}}}]}]" ])
+   ;
+   check "D598 16 tool content pending"
+     (slice598 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c598\",\"name\":\"f598/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c598 \",\"name\":\"f598\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c598\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r598\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c598\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA598\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB598\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c598\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre598\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA598\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c598\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap598\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/598\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t598\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D598 17 result omit keep"
+     (slice598 128 136 =
+      [
+        "{\"temperature\":0.598}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-598}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-0.598,\"presencePenalty\":0.598}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D598 18 tool content order"
+     (slice598 136 144 =
+      [
+        "{\"stopSequences\":[\"a598\",\"a598\",\"b598\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-598,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low598\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc598\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi598\"}]}]}" ])
+   ;
+   check "D598 19 gen temp top seed"
+     (slice598 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi598\"}]}],\"serviceTier\":\"flex598\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi598\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi598\"}]}],\"labels\":{\"\":\"v598\",\"k598\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi598\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi598\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi598\"}]}],\"safetySettings\":598}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi598\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi598\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f598\",\"description\":\"d-f598\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g598\",\"description\":\"d-g598\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D598 20 gen budget level body"
+     (slice598 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi598\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi598\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f598\",\"description\":\"d-f598\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f598\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi598\"}]}]}";
+        "{\"maxOutputTokens\":1196,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":598,\"stopSequences\":[\"x598\"]}";
+        "problem=invalid-request message=ia598 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia598\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua598 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua598\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd598 status=403 code=- body={\"error\":{\"message\":\"pd598\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl598 status=429 code=- body={\"error\":{\"message\":\"rl598\",\"code\":429}} cause=-" ])
+   ;
+   check "D598 21 body tier labels safety"
+     (slice598 160 168 =
+      [
+        "problem=internal message=int598 status=500 code=- body={\"error\":{\"message\":\"int598\",\"code\":500}} cause=-";
+        "problem=internal message=bg598 status=502 code=- body={\"error\":{\"message\":\"bg598\",\"code\":502}} cause=-";
+        "problem=internal message=de598 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de598\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc598 status=499 code=- body={\"error\":{\"message\":\"cc598\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m598 status=- code=429 body={\"error\":{\"message\":\"m598\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m598 status=400 code=- body={\"error\":{\"message\":\"m598\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D598 22 body system tools choice"
+     (slice598 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":598} cause=-";
+        "problem=invalid-request message=m598 status=400 code=- body={\"error\":{\"message\":\"m598\",\"code\":400,\"details\":[{\"x\":598}]}} cause=-";
+        "problem=invalid-request message=m598 status=400 code=invalid_argument body={\"error\":{\"message\":\"m598\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e598\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D598 23 error codes status"
+     (slice598 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D598 24 error fields top"
+     (slice598 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D598 25 finish mapping terminal"
+     (slice598 192 200 =
+      [
+        "in=1196. out=598. noncached=1196. cached=- reasoning=- total=1794. cost=- src=-";
+        "in=- out=1794. noncached=- cached=- reasoning=598. total=1794. cost=- src=-";
+        "in=598. out=- noncached=598. cached=- reasoning=- total=1196. cost=- src=-";
+        "in=598. out=- noncached=0. cached=1196. reasoning=598. total=598. cost=- src=-";
+        "in=598. out=1196. noncached=598. cached=- reasoning=598. total=1794. cost=- src=-";
+        "in=-598. out=598. noncached=-598. cached=- reasoning=- total=0. cost=- src=-";
+        "in=1196.5 out=- noncached=1196.5 cached=- reasoning=- total=598.9 cost=- src=-";
+        "in=598. out=- noncached=598. cached=- reasoning=- total=598. cost=598. src=provider" ])
+   ;
+   check "D598 26 filtered usage single"
+     (slice598 200 208 =
+      [
+        "in=598. out=- noncached=598. cached=- reasoning=- total=598. cost=- src=-";
+        "None";
+        "in=1196. out=1196. noncached=598. cached=598. reasoning=598. total=1196. cost=0.598 src=provider";
+        "in=- out=598. noncached=- cached=- reasoning=- total=598. cost=- src=-";
+        "in=- out=598. noncached=- cached=- reasoning=- total=598. cost=1.598 src=provider";
+        "in=598. out=18. noncached=598. cached=- reasoning=- total=616. cost=- src=-";
+        "in=598. out=3. noncached=498. cached=100. reasoning=- total=601. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=648. total=- cost=- src=-" ])
+   ;
+   check "D598 27 usage combos continued"
+     (slice598 208 216 =
+      [
+        "in=598. out=- noncached=598. cached=- reasoning=- total=598. cost=1.042 src=provider";
+        "in=- out=1794. noncached=- cached=- reasoning=- total=1794. cost=- src=-";
+        "598.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi598 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre598 native=None | Text_end text-0 native=None | Tool_call c598 f {\"x\":598} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":598} native=None" ])
+   ;
+   check "D598 28 continued sum parser"
+     (slice598 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t598 native=google={\"thoughtSignature\":\"sig598\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c598 f \"598\" native=None";
+        "Ok[1] Tool_call c598 f [598] native=None";
+        "Ok[1] Tool_call c598 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c598 f {} native=None" ])
+   ;
+   check "D598 29 parser calls args"
+     (slice598 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA598\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":598}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D598 30 parser parts candidates"
+     (slice598 232 240 =
+      [
+        "Error problem=internal message=m598 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m598\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi598 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi598 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi598 native=None | Text_end text-0 native=None | Tool_call c598 f {} native=google={\"thoughtSignature\":\"cs598\"}" ])
+   ;
+   check "D598 31 seq next sse"
+     (slice598 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi598 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c598 f {} native=None ;; Error problem=internal message=m598 status=500 code=- body={\"error\":{\"message\":\"m598\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi598 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi598 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D598 32 sse seq text finish"
+     (slice598 248 256 =
+      [
+        "Error problem=internal message=m598 status=503 code=- body={\"error\":{\"message\":\"m598\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=1196. out=2. noncached=1196. cached=- reasoning=- total=1198. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi598 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi598 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r598 native=google={\"thoughtSignature\":\"rs598\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs598\"} | Tool_call c598 f {} native=google={\"thoughtSignature\":\"cs598\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
