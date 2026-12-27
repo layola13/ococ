@@ -210003,5 +210003,864 @@ finish") reqh with
         "ok 1";
         "ok parts=1" ]))
   ;
+  (* D570 Provider_openai nineteenth deep boundary
+     remainder (self-select): rotation D567 openai
+     eighteenth/D568 gemini nineteenth/D569 ai_core
+     twentieth; explore measured Provider_openai
+     2004 lines with eighteen prior faces (D489+D516+
+     D521+D523+D526+D529+D532+D536+D539+D542+D546+D549+
+     D552+D555+D558+D561+D564+D567) still has a full
+     remainder (161/256 values differ from D567 after
+     rotation numeric normalization, generic-numeric
+     138/256), so Provider_openai nineteenth is
+     taken, no fallback Provider_gemini. Pins new
+     spellings/shapes with 570/1140 values none
+     asserted: consts adapter-first and 570~Model
+     body, json float 570.875/-570.570/-5.70e12/
+     1.140e13/1140.570/3e-323/-5.70e-308/max-normal,
+     message_of_json 00570/-570.5/570e-3/570__570/
+     .570e2/+.570/570E/570E-/0o17/_570, json_of_
+     message -0/5.70e6/-5.70e7/pi/neg-nan/infinity/
+     570570.570/pos-huge, opt_field zz570 array and
+     int_field mm570 string, native header bool/int/
+     float/HEADER/nested-int/header-obj/first-first/
+     bare-str, audio wav570/x-wav570/vnd.wav570/
+     Wav570/wav/x-wav/webm-codecs/audio-570/slash570/
+     empty, media avif570/tiff570/mkv570/avi570/ref-
+     wav570/ref-png570/md570/wav-url/flac570/aac570,
+     lower_user_content c-d-e triple/marker-media-
+     first/jpeg-png pair/marker-media-only/space-text/
+     media-media-after/marker-y-z/ttl-int, wrap amp-
+     entity/single-quote-amp/lt-gt/LF system/space
+     user/tab update/groq-empty/empty-text/h-only/
+     custom-text-only, assistant reasoning-empty-text/
+     empty-text/groq-text-reasoning/empty-array-call/
+     str-raw/true-neg-float calls/custom empty/int/
+     array input/q-p parts swap, tool-result y570-s570/
+     empty-empty/cap-head/more570/empty-assistant-text/
+     media-first/compaction id-text/effort-high570,
+     cached none-system/marker-content/none-user/
+     marker-b-a/none-assistant/none-tool/none-msgs/
+     marker-tool-msgs/marker-media/none-update,
+     has_tool user-tool/text-only/system/media-text/
+     reasoning-only/tool-user order, contains_sub 05/
+     c5/empty-needle, detection groq-570/openrouter-
+     570/together-570/fireworks-570/cerebras-570/xai-
+     570/perplexity-570 and deepseek/zai/moonshot-ai
+     url, explicit gpt-570-mini/do-claude-570/claude-
+     sonnet/gpt-570/qwen3-570/qwq-max/glm-air/gemini-
+     pro/do-m570 url, split two-system/user-system-
+     update/update-user/d-empty swap and abstract
+     update/content/tool-content/assistant/effort-low
+     shapes, cache system-user markers/openrouter-
+     swapped/do-placement/openrouter body/writer
+     false-none swap, body max0/temp1.570/top-p1.570/
+     seed-neg570/effort-high570/store-false/parallel-
+     true/metadata-empty/tier-flex570/verbosity-high570/
+     stream-usage-false, tools empty/g-f-required/
+     g-auto/f-g-none/function-f570/no-tools-required/
+     function-z570/named-schema/groq-false, msgs user-
+     asst-system/update-user/update-system/s-empty
+     swap/groq parsed570/gpt-oss-570/groq reasoning-
+     only/user-tool-first shapes, classify empty/
+     status0/rate_limit429/quota403/invalid_api_key/
+     model_not_found/retry0/Retry-After/context400,
+     with_http c570-x-0/d570-570, contains_ci WOR/
+     570x/a-A/empty-empty, finish Stop/LENGTH/tool_
+     calls570/content_filter570/function_call570/eos/
+     end_turn570/max_tokens570/refusal570, sum 5.70-
+     570/570-neg570, usage prompt0/none/1140-570-570/
+     cached1140/reasoning0/string-float/cost-neg0.570,
+     reasoning empty-content/text-key/pair-swap/int-
+     reasoning and detail summary-text/text-hide/
+     empty-details/encrypted-type, step args-x570/
+     empty-content/empty-refusal/int-code/570garbage/
+     bool-content/choices-empty/str-delta/reasoning-
+     first, usage completion-reasoning/total570/raw-
+     off/reasoning-stop/stop570/cost0.570, tool index2/
+     args-array570/same-id-f/empty-name/null-id/array-
+     args, SSE id-nospace/retry-nospace/DONE-nospace/
+     blank/require-on-length/event-nospace/DONE-lf/
+     crlf, custom grammar-text/g-grammar-text/empty-
+     tools/text-grammar/f-g-grammar/bye570-input, tail
+     openrouter-plain-m570/obj-array/after-DONE-late1140/
+     cost5.70-completion/stop570/ogg-opus-nospace/
+     cap-first-media/parallel-true-auto. codemode
+     skipped. Explore-first against the verbatim lib
+     copy (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P570 = Provider_openai in
+  let js570 = P570.json_to_string in
+  let obj570 f570 = Message.Object f570 in
+  let str570 s570 = Message.String s570 in
+  let so570 = function None -> "None" | Some s570 -> "Some " ^ s570 in
+  let fo570 = function
+    | None -> "None" | Some f570 -> "Some " ^ string_of_float f570 in
+  let io570 = function
+    | None -> "None" | Some i570 -> "Some " ^ string_of_int i570 in
+  let b570 = string_of_bool in
+  let req570 ?(provider570 = "openai") ?(base_url570 = "")
+      ?(model570 = "m570") msgs570 =
+    { (P570.default_request ~provider:provider570 ~model:model570 msgs570)
+      with P570.base_url = base_url570 } in
+  let err570 (e570 : P570.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e570.problem e570.message (io570 e570.status) (so570 e570.code)
+      (so570 e570.body)
+      (match e570.http with
+       | None -> "None"
+       | Some h570 ->
+           h570.Provider_error.url ^ "/" ^ string_of_int h570.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k570, v570) -> k570 ^ "=" ^ v570) h570.headers))
+      (io570 e570.retry_after_ms) (so570 e570.cause) in
+  let usage570 = function
+    | None -> "None"
+    | Some (u570 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo570 u570.inputTokens) (fo570 u570.outputTokens)
+          (fo570 u570.nonCachedInputTokens) (fo570 u570.cacheReadInputTokens)
+          (fo570 u570.cacheWriteInputTokens) (fo570 u570.reasoningTokens)
+          (fo570 u570.totalTokens) (fo570 u570.cost_usd)
+          (match u570.cost_source with None -> "-" | Some s570 -> s570) in
+  let ev570 = function
+    | Turn.Text_start t570 -> "Text_start " ^ t570.id
+    | Turn.Text_delta t570 -> "Text_delta " ^ t570.id ^ " " ^ t570.text
+    | Turn.Text_end t570 -> "Text_end " ^ t570.id
+    | Turn.Reasoning_start t570 -> "Reasoning_start " ^ t570.id
+    | Turn.Reasoning_delta t570 ->
+        "Reasoning_delta " ^ t570.id ^ " " ^ t570.text
+    | Turn.Reasoning_end t570 -> "Reasoning_end " ^ t570.id
+    | Turn.Tool_input_start t570 -> "Tool_input_start " ^ t570.id ^ " " ^ t570.name
+    | Turn.Tool_input_delta t570 ->
+        "Tool_input_delta " ^ t570.id ^ " " ^ t570.name ^ " " ^ t570.text
+    | Turn.Tool_input_end t570 -> "Tool_input_end " ^ t570.id ^ " " ^ t570.name
+    | Turn.Tool_input_error t570 ->
+        "Tool_input_error " ^ t570.id ^ " " ^ t570.name ^ " raw=" ^ t570.raw
+    | Turn.Tool_call t570 ->
+        "Tool_call " ^ t570.id ^ " " ^ t570.name ^ " " ^ js570 t570.input
+        ^ " pe=" ^ (match t570.providerExecuted with
+                    | None -> "-" | Some x570 -> b570 x570)
+        ^ " nat=" ^ (match t570.native with
+                     | None -> "-" | Some ns570 -> js570 (obj570 ns570))
+    | Turn.Finish t570 ->
+        "Finish " ^ Turn.finish_reason_to_string t570.finish.Turn.reason
+        ^ " raw=" ^ Option.value t570.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage570 t570.usage
+    | Turn.Raw r570 -> "Raw " ^ js570 r570
+    | _ -> "Other" in
+  let evs570 = function
+    | Ok es570 ->
+        "Ok[" ^ string_of_int (List.length es570) ^ "] "
+        ^ String.concat " | " (List.map ev570 es570)
+    | Error e570 -> "Error " ^ err570 e570 in
+  let seq570 ?(require570 = true) ?(raw570 = false) payloads570 =
+    let parser570 =
+      P570.create_parser ~require_finish_reason:require570
+        ~include_raw:raw570 () in
+    let steps570 =
+      List.map (fun p570 -> evs570 (P570.step parser570 p570)) payloads570 in
+    String.concat " ;; " steps570
+    ^ " ;; finish: " ^ evs570 (P570.finish_events parser570) in
+  let sse570 ?(require570 = true) ?(raw570 = false) body570 =
+    evs570
+      (P570.parse_sse ~require_finish_reason:require570 ~include_raw:raw570
+         body570) in
+  let expl570 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t570 ->
+        "targets[" ^ String.concat "," t570.targets ^ "]cap="
+        ^ io570 t570.max_breakpoints in
+  let asset570 source570 mt570 : Ai_core.Media.asset =
+    { source = source570; media_type = mt570 } in
+  let bytes570 mt570 data570 =
+    asset570 (Ai_core.Media.Bytes { data = data570; media_type = mt570 }) mt570 in
+  let b64_570 mt570 data570 =
+    asset570 (Ai_core.Media.Base64 { data = data570; media_type = mt570 }) mt570 in
+  let url570 mt570 u570 =
+    asset570
+      (Ai_core.Media.Url { url = u570; media_type = Some mt570; expires_at = None })
+      mt570 in
+  let ref570 mt570 =
+    asset570
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt570 })
+      mt570 in
+  let try570 f570 = try js570 (f570 ()) with Failure m570 -> "Failure:" ^ m570 in
+  let text570 t570 = Ai_core.Content_part.Text t570 in
+  let med570 ?filename570 a570 =
+    Ai_core.Content_part.Media { asset = a570; filename = filename570; native = None } in
+  let marker570 = Some (obj570 [ ("type", str570 "ephemeral") ]) in
+  let asst570 ?(text570 = "") ?reasoning570 ?(parts570 = []) ?(calls570 = []) () =
+    P570.Assistant
+      { text = text570; reasoning = reasoning570; reasoning_parts = parts570;
+        tool_calls = calls570 } in
+  let call570 id570 name570 input570 : P570.tool_call =
+    { id = id570; name = name570; input = input570; native = None } in
+  let tool570 name570 =
+    P570.make_tool ~name:name570 ~description:"d" ~input_schema:(obj570 []) () in
+  let body570 r570 = try570 (fun () -> P570.body r570) in
+  let schema570 =
+    obj570
+      [ ("type", str570 "object");
+        ("properties", obj570 [ ("input", obj570 [ ("type", str570 "string") ]) ]);
+        ("required", Message.Array [ str570 "input" ]) ] in
+  let ff570 name570 =
+    P570.make_tool ~name:name570 ~description:"d" ~input_schema:schema570
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl570 r570 = expl570 (P570.explicit_of_request r570) in
+  let fr570 r570 =
+    match P570.map_finish_reason r570 with
+    | Ok f570 -> Turn.finish_reason_to_string f570
+    | Error e570 -> "Error:" ^ e570.problem ^ ":" ^ e570.message in
+   let collected570 = ref [] in
+   let p570 _label570 value570 = collected570 := value570 :: !collected570 in
+  (
+  p570 "consts rev" (P570.adapter ^ "|" ^ P570.path ^ "|" ^ P570.default_base_url);
+  p570 "body empty model slash" (body570 (req570 ~model570:"570~Model?570&z=1140" []));
+  p570 "js float 0" (js570 (Message.Float (570.875)));
+  p570 "js float 1" (js570 (Message.Float (-570.570)));
+  p570 "js float 2" (js570 (Message.Float (-5.70e12)));
+  p570 "js float 3" (js570 (Message.Float (1.140e13)));
+  p570 "js float 4" (js570 (Message.Float (1140.570)));
+  p570 "js float 5" (js570 (Message.Float (3e-323)));
+  p570 "js float 6" (js570 (Message.Float (-5.70e-308)));
+  p570 "js float 7" (js570 (Message.Float (1.7976931348623157e308)));
+  p570 "mj '00'" (js570 (P570.message_of_json (Json.Number "00570")));
+  p570 "mj '-00'" (js570 (P570.message_of_json (Json.Number "-570.5")));
+  p570 "mj '+2'" (js570 (P570.message_of_json (Json.Number "570e-3")));
+  p570 "mj '007'" (js570 (P570.message_of_json (Json.Number "570__570")));
+  p570 "mj '2.'" (js570 (P570.message_of_json (Json.Number ".570e2")));
+  p570 "mj '.25'" (js570 (P570.message_of_json (Json.Number "+.570")));
+  p570 "mj '2e'" (js570 (P570.message_of_json (Json.Number "570E")));
+  p570 "mj '2e-'" (js570 (P570.message_of_json (Json.Number "570E-")));
+  p570 "mj '0x1f'" (js570 (P570.message_of_json (Json.Number "0o17")));
+  p570 "mj '2_000'" (js570 (P570.message_of_json (Json.Number "_570")));
+  p570 "jom 0.2" (Json.to_string (P570.json_of_message (Message.Float (-0.))));
+  p570 "jom 2e6" (Json.to_string (P570.json_of_message (Message.Float (5.70e6))));
+  p570 "jom 2e7" (Json.to_string (P570.json_of_message (Message.Float (-5.70e7))));
+  p570 "jom -2e-7" (Json.to_string (P570.json_of_message (Message.Float (3.141592653589793))));
+  p570 "jom 5.491234570890123" (Json.to_string (P570.json_of_message (Message.Float (-. nan))));
+  p570 "jom nan" (Json.to_string (P570.json_of_message (Message.Float (infinity))));
+  p570 "jom infinity" (Json.to_string (P570.json_of_message (Message.Float (570570.570))));
+  p570 "jom neg_infinity" (Json.to_string (P570.json_of_message (Message.Float (570570570570570570.))));
+  p570 "field shape" (js570 (obj570 (P570.opt_field "zz570" (Some (Message.Array [])) [("yy570", Message.Bool true)])));
+  p570 "field shape" (io570 (P570.int_field "mm570" (obj570 [("mm570", str570 "570")])));
+  p570 "native header" ((match P570.native_header (Some [("a", obj570 [("header", Message.Bool true)])]) with None -> "None" | Some j570 -> Json.to_string j570));
+  p570 "native header" ((match P570.native_header (Some [("a", Message.Int 570)]) with None -> "None" | Some j570 -> Json.to_string j570));
+  p570 "native header" ((match P570.native_header (Some [("a", obj570 [("header", Message.Float 5.70)]); ("b", obj570 [("header", Message.Array [str570 "h570"])])]) with None -> "None" | Some j570 -> Json.to_string j570));
+  p570 "native header" ((match P570.native_header (Some [("a", obj570 [("HEADER", str570 "cap570")])]) with None -> "None" | Some j570 -> Json.to_string j570));
+  p570 "native header" ((match P570.native_header (Some [("a", obj570 [("header", obj570 [("y570", Message.Int 1140)])])]) with None -> "None" | Some j570 -> Json.to_string j570));
+  p570 "native header" ((match P570.native_header (Some [("k570", obj570 [("header", obj570 [("header", str570 "1140")])])]) with None -> "None" | Some j570 -> Json.to_string j570));
+  p570 "native header" ((match P570.native_header (Some [("a", obj570 [("header", str570 "first570"); ("header", str570 "second570")])]) with None -> "None" | Some j570 -> Json.to_string j570));
+  p570 "native header" ((match P570.native_header (Some [("header", str570 "bare570")]) with None -> "None" | Some j570 -> Json.to_string j570));
+  p570 "audio audio/aac570" (P570.audio_format "audio/wav570");
+  p570 "audio audio/x-aac570" (P570.audio_format "audio/x-wav570");
+  p570 "audio audio/xx-aac570" (P570.audio_format "audio/vnd.wav570");
+  p570 "audio audio/X-AAC570" (P570.audio_format "Audio/Wav570");
+  p570 "audio aac" (P570.audio_format "wav");
+  p570 "audio x-flac" (P570.audio_format "x-wav");
+  p570 "audio audio/vnd.wave;codecs=570" (P570.audio_format "audio/webm;codecs=570");
+  p570 "audio audio/" (P570.audio_format "audio/570");
+  p570 "audio /" (P570.audio_format "/570");
+  p570 "audio " (P570.audio_format "");
+  p570 "media" (try570 (fun () -> P570.lower_media_part (bytes570 "image/avif570" "zz570") None));
+  p570 "media" (try570 (fun () -> P570.lower_media_part (b64_570 "image/tiff570" "SUkq") (Some "x570.tiff")));
+  p570 "media" (try570 (fun () -> P570.lower_media_part (url570 "video/mkv570" "http://v570") None));
+  p570 "media" (try570 (fun () -> P570.lower_media_part (bytes570 "video/avi570" "zz570") None));
+  p570 "media" (try570 (fun () -> P570.lower_media_part (ref570 "audio/wav570") None));
+  p570 "media" (try570 (fun () -> P570.lower_media_part (ref570 "image/png570") (Some "n570.png")));
+  p570 "media" (try570 (fun () -> P570.lower_media_part (bytes570 "text/md570" "#570") None));
+  p570 "media" (try570 (fun () -> P570.lower_media_part (url570 "audio/wav" "http://j570") None));
+  p570 "media" (try570 (fun () -> P570.lower_media_part (bytes570 "audio/flac570" "zz570") (Some "a570.flac")));
+  p570 "media" (try570 (fun () -> P570.lower_media_part (b64_570 "audio/aac570" "RklG") None));
+  p570 "luc" (try570 (fun () -> P570.lower_user_content None [text570 "c570"; text570 "d570"; text570 "e570"]));
+  p570 "luc" (try570 (fun () -> P570.lower_user_content marker570 [med570 (bytes570 "image/png" "zz"); text570 "m570"]));
+  p570 "luc" (try570 (fun () -> P570.lower_user_content None [med570 (url570 "image/jpeg" "http://j"); med570 (url570 "image/png" "http://i")]));
+  p570 "luc" (try570 (fun () -> P570.lower_user_content marker570 [med570 (url570 "image/gif" "http://g")]));
+  p570 "luc" (try570 (fun () -> P570.lower_user_content None [text570 " "]));
+  p570 "luc" (try570 (fun () -> P570.lower_user_content None [med570 (url570 "image/png" "http://i"); med570 (url570 "image/gif" "http://g"); text570 "after570"]));
+  p570 "luc" (try570 (fun () -> P570.lower_user_content marker570 [text570 "y570"; text570 "z570"]));
+  p570 "luc" (try570 (fun () -> P570.lower_user_content (Some (obj570 [("type", str570 "ephemeral"); ("ttl", Message.Int 570)])) [text570 "b570"]));
+  p570 "wrap lower" (P570.wrap_system_update "&amp;570;");
+  p570 "wrap lower" (P570.wrap_system_update "'570' & \"x\"");
+  p570 "wrap lower" (P570.wrap_system_update "&lt;570&gt;");
+  p570 "wrap lower" (try570 (fun () -> P570.lower_message (P570.System "\n570")));
+  p570 "wrap lower" (try570 (fun () -> P570.lower_message (P570.User "  u570  ")));
+  p570 "wrap lower" (try570 (fun () -> P570.lower_message (P570.System_update "\t")));
+  p570 "wrap lower" (try570 (fun () -> P570.lower_message ~groq:true (P570.System_update "")));
+  p570 "wrap lower" (try570 (fun () -> P570.lower_message (P570.User_content [text570 ""])));
+  p570 "wrap lower" (try570 (fun () -> P570.lower_message (P570.User_content [text570 "h570"])));
+  p570 "wrap lower" (try570 (fun () -> P570.lower_message ~custom:(P570.custom_tools [ff570 "g570"] ["text"]) (P570.User "u570")));
+  p570 "assistant" (try570 (fun () -> P570.lower_message (asst570 ~reasoning570:"r570" ~text570:"" ())));
+  p570 "assistant" (try570 (fun () -> P570.lower_message (asst570 ~text570:"" ())));
+  p570 "assistant" (try570 (fun () -> P570.lower_message ~groq:true (asst570 ~text570:"t570" ~reasoning570:"r570" ())));
+  p570 "assistant" (try570 (fun () -> P570.lower_message (asst570 ~calls570:[call570 "570" "f570" (Message.Array [])] ())));
+  p570 "assistant" (try570 (fun () -> P570.lower_message (asst570 ~text570:"t" ~calls570:[call570 "1" "f" (str570 "raw570")] ())));
+  p570 "assistant" (try570 (fun () -> P570.lower_message (asst570 ~calls570:[call570 "1" "f" (Message.Bool true); call570 "22" "g" (Message.Float (-5.70))] ())));
+  p570 "assistant" (try570 (fun () -> P570.lower_message ~custom:(P570.custom_tools [ff570 "f570"] ["text"]) (asst570 ~calls570:[call570 "1" "f" (obj570 [("input", str570 "")])] ())));
+  p570 "assistant" (try570 (fun () -> P570.lower_message ~custom:(P570.custom_tools [ff570 "f570"] ["text"]) (asst570 ~calls570:[call570 "1" "f" (obj570 [("input", Message.Int 570)])] ())));
+  p570 "assistant" (try570 (fun () -> P570.lower_message ~custom:(P570.custom_tools [ff570 "f570"] ["text"]) (asst570 ~calls570:[call570 "1" "g" (obj570 [("input", Message.Array [])])] ())));
+  p570 "assistant" (try570 (fun () -> P570.lower_message (asst570 ~parts570:[("q570", Some [("openai", obj570 [("k570", str570 "v570")])]); ("p570", None)] ~text570:"t570" ())));
+  p570 "toolcontent" (try570 (fun () -> P570.lower_message (P570.Tool_result {id="y570"; content="s570"})));
+  p570 "toolcontent" (try570 (fun () -> P570.lower_message (P570.Tool_result {id=""; content=""})));
+  p570 "toolcontent" (try570 (fun () -> P570.lower_message (P570.Tool_result_content {id="1"; content=[text570 "cap570 head"; med570 (url570 "image/png" "http://i")]})));
+  p570 "toolcontent" (try570 (fun () -> P570.lower_message (P570.Tool_result_content {id="1"; content=[text570 "only570"; text570 "more570"]})));
+  p570 "toolcontent" (try570 (fun () -> P570.lower_message (P570.Assistant_content [text570 ""])));
+  p570 "toolcontent" (try570 (fun () -> P570.lower_message (P570.Assistant_content [med570 (url570 "image/png" "http://i"); text570 "a570"])));
+  p570 "toolcontent" (try570 (fun () -> P570.lower_message (P570.Assistant_compaction {provider="r570"; id=Some "i570"; encrypted=None; text=Some "t570"})));
+  p570 "toolcontent" (try570 (fun () -> P570.lower_message (P570.Effort_update (Some "high570"))));
+  p570 "cached" (try570 (fun () -> P570.lower_message_cached None (P570.System "s570")));
+  p570 "cached" (try570 (fun () -> P570.lower_message_cached marker570 (P570.User_content [text570 "c570"])));
+  p570 "cached" (try570 (fun () -> P570.lower_message_cached None (P570.User "u570")));
+  p570 "cached" (try570 (fun () -> P570.lower_message_cached marker570 (P570.User_content [text570 "b570"; text570 "a570"])));
+  p570 "cached" (try570 (fun () -> P570.lower_message_cached None (asst570 ~text570:"t570" ~reasoning570:"r570" ())));
+  p570 "cached" (try570 (fun () -> P570.lower_message_cached None (P570.Tool_result {id="1"; content="r570"})));
+  p570 "cached" (js570 (Message.Array (P570.lower_messages_cached None (P570.User "u570"))));
+  p570 "cached" (js570 (Message.Array (P570.lower_messages_cached marker570 (P570.Tool_result_content {id="1"; content=[text570 "a570"; text570 "b570"]}))));
+  p570 "cached" (js570 (Message.Array (P570.lower_messages_cached marker570 (P570.User_content [med570 (url570 "image/png" "http://i")]))));
+  p570 "cached" (try570 (fun () -> P570.lower_message_cached None (P570.System_update "x570")));
+  p570 "has tool" (b570 (P570.has_tool_history [P570.User "u570"; P570.Tool_result {id="1"; content="r570"}]));
+  p570 "has tool" (b570 (P570.has_tool_history [asst570 ~text570:"t570" ()]));
+  p570 "has tool" (b570 (P570.has_tool_history [P570.System "s570"]));
+  p570 "has tool" (b570 (P570.has_tool_history [P570.Assistant_content [text570 "a570"]]));
+  p570 "has tool" (b570 (P570.has_tool_history [asst570 ~reasoning570:"r570" ()]));
+  p570 "has tool" (b570 (P570.has_tool_history [P570.Tool_result_content {id="1"; content=[text570 "r570"]}; P570.User "u570"]));
+  p570 "contains" (b570 (P570.contains_sub "5705" "05"));
+  p570 "contains" (b570 (P570.contains_sub "abc570" "c5"));
+  p570 "contains" (b570 (P570.contains_sub "570" ""));
+  p570 "detect" (P570.max_tokens_field (req570 ~provider570:"groq-570" ~base_url570:"" []) ^ "/" ^ b570 (P570.supports_store (req570 ~provider570:"groq570" ~base_url570:"" [])) ^ "/" ^ b570 (P570.supports_strict_mode (req570 ~provider570:"groq570" ~base_url570:"" [])));
+  p570 "detect" (P570.max_tokens_field (req570 ~provider570:"openrouter-570" ~base_url570:"" []) ^ "/" ^ b570 (P570.supports_store (req570 ~provider570:"openrouter570" ~base_url570:"" [])) ^ "/" ^ b570 (P570.supports_strict_mode (req570 ~provider570:"openrouter570" ~base_url570:"" [])));
+  p570 "detect" (P570.max_tokens_field (req570 ~provider570:"together-570" ~base_url570:"" []) ^ "/" ^ b570 (P570.supports_store (req570 ~provider570:"together570" ~base_url570:"" [])) ^ "/" ^ b570 (P570.supports_strict_mode (req570 ~provider570:"together570" ~base_url570:"" [])));
+  p570 "detect" (P570.max_tokens_field (req570 ~provider570:"fireworks-570" ~base_url570:"" []) ^ "/" ^ b570 (P570.supports_store (req570 ~provider570:"fireworks570" ~base_url570:"" [])) ^ "/" ^ b570 (P570.supports_strict_mode (req570 ~provider570:"fireworks570" ~base_url570:"" [])));
+  p570 "detect" (P570.max_tokens_field (req570 ~provider570:"cerebras-570" ~base_url570:"" []) ^ "/" ^ b570 (P570.supports_store (req570 ~provider570:"cerebras570" ~base_url570:"" [])) ^ "/" ^ b570 (P570.supports_strict_mode (req570 ~provider570:"cerebras570" ~base_url570:"" [])));
+  p570 "detect" (P570.max_tokens_field (req570 ~provider570:"xai-570" ~base_url570:"" []) ^ "/" ^ b570 (P570.supports_store (req570 ~provider570:"xai570" ~base_url570:"" [])) ^ "/" ^ b570 (P570.supports_strict_mode (req570 ~provider570:"xai570" ~base_url570:"" [])));
+  p570 "detect" (P570.max_tokens_field (req570 ~provider570:"perplexity-570" ~base_url570:"" []) ^ "/" ^ b570 (P570.supports_store (req570 ~provider570:"perplexity570" ~base_url570:"" [])) ^ "/" ^ b570 (P570.supports_strict_mode (req570 ~provider570:"perplexity570" ~base_url570:"" [])));
+  p570 "detect" (P570.max_tokens_field (req570 ~provider570:"x" ~base_url570:"https://api.deepseek.com/v1" []) ^ "/" ^ b570 (P570.supports_store (req570 ~provider570:"x" ~base_url570:"https://api.deepseek.com/v1" [])) ^ "/" ^ b570 (P570.supports_strict_mode (req570 ~provider570:"x" ~base_url570:"https://api.deepseek.com/v1" [])));
+  p570 "detect" (P570.max_tokens_field (req570 ~provider570:"x" ~base_url570:"https://api.moonshot.ai/v1" []) ^ "/" ^ b570 (P570.supports_store (req570 ~provider570:"x" ~base_url570:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b570 (P570.supports_strict_mode (req570 ~provider570:"x" ~base_url570:"https://api.z.ai/api/paas/v4" [])));
+  p570 "explicit" (show_expl570 (req570 ~provider570:"openai" ~base_url570:"" ~model570:"gpt-570-mini" []));
+  p570 "explicit" (show_expl570 (req570 ~provider570:"digitalocean" ~base_url570:"" ~model570:"claude-570" []));
+  p570 "explicit" (show_expl570 (req570 ~provider570:"openrouter" ~base_url570:"" ~model570:"anthropic/claude-570-sonnet" []));
+  p570 "explicit" (show_expl570 (req570 ~provider570:"openrouter" ~base_url570:"" ~model570:"openai/gpt-570" []));
+  p570 "explicit" (show_expl570 (req570 ~provider570:"alibaba" ~base_url570:"" ~model570:"qwen3-570" []));
+  p570 "explicit" (show_expl570 (req570 ~provider570:"alibaba" ~base_url570:"" ~model570:"qwq-570-max" []));
+  p570 "explicit" (show_expl570 (req570 ~provider570:"alibaba" ~base_url570:"" ~model570:"glm-570-air" []));
+  p570 "explicit" (show_expl570 (req570 ~provider570:"x" ~base_url570:"https://openrouter.ai/api/v1" ~model570:"google/gemini-570-pro" []));
+  p570 "explicit" (show_expl570 (req570 ~provider570:"x" ~base_url570:"https://inference.do-ai.run/v1" ~model570:"m570" []));
+  p570 "split" ((let (s570,o570,r570)=P570.split_system [P570.System "a570"; P570.System "b570"] in String.concat "+" s570 ^ "@" ^ string_of_int o570 ^ "/" ^ string_of_int (List.length r570)));
+  p570 "split" ((let (s570,o570,r570)=P570.split_system [P570.User "u"; P570.System "a570"; P570.System_update "x570"] in String.concat "+" s570 ^ "@" ^ string_of_int o570 ^ "/" ^ string_of_int (List.length r570)));
+  p570 "split" ((let (s570,o570,r570)=P570.split_system [P570.System_update "x570"; P570.User "u"] in String.concat "+" s570 ^ "@" ^ string_of_int o570 ^ "/" ^ string_of_int (List.length r570)));
+  p570 "split" ((let (s570,o570,r570)=P570.split_system [P570.System "d570"; P570.User "u"; P570.System ""] in String.concat "+" s570 ^ "@" ^ string_of_int o570 ^ "/" ^ string_of_int (List.length r570)));
+  p570 "abstract" ((let a570=P570.abstract_message (P570.System_update "s570") in a570.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt570 -> pt570.Ai_core.Cache_policy.kind) a570.content)));
+  p570 "abstract" ((let a570=P570.abstract_message (P570.User_content [text570 "u570"]) in a570.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt570 -> pt570.Ai_core.Cache_policy.kind) a570.content)));
+  p570 "abstract" ((let a570=P570.abstract_message (P570.Tool_result_content {id="1"; content=[text570 "r570"]}) in a570.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt570 -> pt570.Ai_core.Cache_policy.kind) a570.content)));
+  p570 "abstract" ((let a570=P570.abstract_message (asst570 ~text570:"a570" ()) in a570.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt570 -> pt570.Ai_core.Cache_policy.kind) a570.content)));
+  p570 "abstract" ((let a570=P570.abstract_message (P570.Effort_update (Some "low570")) in a570.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt570 -> pt570.Ai_core.Cache_policy.kind) a570.content)));
+  p570 "cache" ((let (mm570,tm570)=P570.cache_markers (req570 [P570.System "s570"; P570.User "u570"]) in string_of_int (List.length mm570) ^ "/" ^ string_of_int (List.length tm570)));
+  p570 "cache" ((let (mm570,tm570)=P570.cache_markers { (req570 ~provider570:"openrouter" [P570.User "u"; P570.System "s"]) with P570.tools=[tool570 "f570"; tool570 "g570"] } in String.concat "," (List.map (fun (i570,m570)->string_of_int i570 ^ "=" ^ (match m570 with None->"-"|Some v570->js570 v570)) mm570) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v570->js570 v570) tm570)));
+  p570 "cache" ((let p570=P570.cache_placement { (req570 ~provider570:"digitalocean" [P570.User "u"]) with P570.tools=[tool570 "f570"] } in string_of_int (List.length p570.system_hints) ^ "/" ^ string_of_int (List.length p570.message_hints) ^ "/" ^ string_of_int (List.length p570.tool_hints)));
+  p570 "cache" (body570 { (req570 ~provider570:"openrouter" [P570.User "u"]) with P570.tools=[tool570 "f570"; tool570 "g570"] });
+  p570 "cache" (body570 { (req570 [P570.System "s"; P570.User "u"]) with P570.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some false });
+  p570 "cache" (body570 { (req570 [P570.System "s"; P570.User "u"]) with P570.cache=None; cache_marker_writer=Some true });
+  p570 "body opts" (body570 { (req570 [P570.User "u"]) with P570.max_tokens=Some 0 });
+  p570 "body opts" (body570 { (req570 [P570.User "u"]) with P570.temperature=Some 1.570 });
+  p570 "body opts" (body570 { (req570 [P570.User "u"]) with P570.top_p=Some 1.570; frequency_penalty=Some (-0.570); presence_penalty=Some 0.570 });
+  p570 "body opts" (body570 { (req570 [P570.User "u"]) with P570.seed=Some (-570); stop=Some ["b570"; "c570"] });
+  p570 "body opts" (body570 { (req570 [P570.User "u"]) with P570.reasoning_effort=Some "high570" });
+  p570 "body opts" (body570 { (req570 [P570.User "u"]) with P570.store=Some false });
+  p570 "body opts" (body570 { (req570 [P570.User "u"]) with P570.parallel_tool_calls=Some true });
+  p570 "body opts" (body570 { (req570 [P570.User "u"]) with P570.metadata=Some []; safety_identifier=None; prompt_cache_key=None; service_tier=Some "flex570"; verbosity=Some "high570" });
+  p570 "body opts" (body570 { (req570 [P570.User "u"]) with P570.stream_usage=false });
+  p570 "body tools" (body570 { (req570 [P570.User "u"]) with P570.tools=[] });
+  p570 "body tools" (body570 { (req570 [P570.User "u"]) with P570.tools=[tool570 "g570"; tool570 "f570"]; tool_choice=Some P570.Required });
+  p570 "body tools" (body570 { (req570 [P570.User "u"]) with P570.tools=[tool570 "g570"]; tool_choice=Some P570.Auto });
+  p570 "body tools" (body570 { (req570 [P570.User "u"]) with P570.tools=[tool570 "f570"; tool570 "g570"]; tool_choice=Some P570.None_choice });
+  p570 "body tools" (body570 { (req570 [P570.User "u"]) with P570.tools=[tool570 "f570"]; tool_choice=Some (P570.Function "f570") });
+  p570 "body tools" (body570 { (req570 [P570.User "u"]) with P570.tool_choice=Some P570.Required });
+  p570 "body tools" (body570 { (req570 [P570.User "u"]) with P570.tool_choice=Some (P570.Function "z570") });
+  p570 "body tools" (body570 { (req570 [P570.User "u"]) with P570.tools=[P570.make_tool ~name:"n570" ~description:"d570" ~input_schema:(obj570 []) ()] });
+  p570 "body tools" (body570 { (req570 ~provider570:"groq" [P570.User "u"]) with P570.groq=false; tools=[tool570 "f570"] });
+  p570 "body msgs" (body570 (req570 [P570.User "u570"; asst570 ~text570:"a570" (); P570.System "s570"]));
+  p570 "body msgs" (body570 (req570 [P570.System_update "x570"; P570.User "u"]));
+  p570 "body msgs" (body570 (req570 [P570.System_update "x570"; P570.System "s570"; P570.User "u"]));
+  p570 "body msgs" (body570 (req570 [P570.System "s570"; P570.System ""; P570.User "u"]));
+  p570 "body msgs" (body570 { (req570 [P570.User "u"]) with P570.groq=true; reasoning_format=Some "parsed570"; include_reasoning=Some true; user=None });
+  p570 "body msgs" (body570 { (req570 ~model570:"gpt-oss-570" [P570.User "u"]) with P570.groq=true });
+  p570 "body msgs" (body570 { (req570 [asst570 ~reasoning570:"r570" ()]) with P570.groq=true });
+  p570 "body msgs" (body570 (req570 [P570.User "u570"; P570.Tool_result {id="1"; content="r570"}]));
+  p570 "classify" (err570 (P570.classify ~message:"" ()));
+  p570 "classify" (err570 (P570.classify ~message:"m570" ~status:0 ()));
+  p570 "classify" (err570 (P570.classify ~message:"rate_limit570" ~status:429 ()));
+  p570 "classify" (err570 (P570.classify ~message:"quota570" ~status:403 ()));
+  p570 "classify" (err570 (P570.classify ~message:"m" ~status:570 ~code:"invalid_api_key570" ()));
+  p570 "classify" (err570 (P570.classify ~message:"m" ~status:570 ~code:"model_not_found570" ()));
+  p570 "classify" (err570 (P570.classify ~message:"m" ~status:570 ~retry_after_ms:0 ()));
+  p570 "classify" (err570 (P570.classify ~message:"m" ~status:570 ~headers:[("Retry-After","570")] ~url:"https://api.openai.com/v570" ()));
+  p570 "classify" (err570 (P570.classify ~message:"context_length570" ~status:400 ()));
+  p570 "http ci" (err570 (P570.with_http (P570.classify ~message:"m570" ()) ~url:"https://c570/x" ~status:0 ~headers:[]));
+  p570 "http ci" (err570 (P570.with_http (P570.classify ~message:"m570b" ~status:570 ()) ~url:"https://d570" ~status:570 ~headers:[("Z570","w")]));
+  p570 "http ci" (b570 (P570.contains_ci "World570" "WOR"));
+  p570 "http ci" (b570 (P570.contains_ci "World570" "570x"));
+  p570 "http ci" (b570 (P570.contains_ci "a" "A"));
+  p570 "http ci" (b570 (P570.contains_ci "" ""));
+  p570 "finish stop" (fr570 "Stop");
+  p570 "finish length" (fr570 "LENGTH");
+  p570 "finish tool_calls" (fr570 "tool_calls570");
+  p570 "finish content_filter" (fr570 "content_filter570");
+  p570 "finish function_call" (fr570 "function_call570");
+  p570 "finish eos" (fr570 "eos");
+  p570 "finish end_turn" (fr570 "end_turn570");
+  p570 "finish max_tokens" (fr570 "max_tokens570");
+  p570 "finish refusal" (fr570 "refusal570");
+  p570 "usage" (fo570 (P570.sum_tokens [Some 5.70; Some 570.]));
+  p570 "usage" (fo570 (P570.sum_tokens [Some 570.; Some (-570.)]));
+  p570 "usage" (usage570 (P570.map_usage (Some (obj570 [("prompt_tokens",Message.Int 0)]))));
+  p570 "usage" (usage570 (P570.map_usage None));
+  p570 "usage" (usage570 (P570.map_usage (Some (obj570 [("prompt_tokens",Message.Int 1140);("completion_tokens",Message.Int 570);("total_tokens",Message.Int 570)]))));
+  p570 "usage" (usage570 (P570.map_usage (Some (obj570 [("prompt_tokens",Message.Int 570);("prompt_tokens_details",obj570 [("cached_tokens",Message.Int 1140)])]))));
+  p570 "usage" (usage570 (P570.map_usage (Some (obj570 [("completion_tokens",Message.Int 570);("completion_tokens_details",obj570 [("reasoning_tokens",Message.Int 0)])]))));
+  p570 "usage" (usage570 (P570.map_usage (Some (obj570 [("prompt_tokens",str570 "570");("completion_tokens",Message.Float 570.9)]))));
+  p570 "usage" (usage570 (P570.map_usage (Some (obj570 [("cost",Message.Float (-0.570))]))));
+  p570 "reasoning" ((match P570.reasoning_delta (obj570 [("reasoning_content",str570 "")]) with None->"None"|Some (k570,t570)->k570^"="^t570));
+  p570 "reasoning" ((match P570.reasoning_delta (obj570 [("reasoning_text",str570 "r570")]) with None->"None"|Some (k570,t570)->k570^"="^t570));
+  p570 "reasoning" ((match P570.reasoning_delta (obj570 [("reasoning",str570 "r570");("reasoning_text",str570 "r570b")]) with None->"None"|Some (k570,t570)->k570^"="^t570));
+  p570 "reasoning" ((match P570.reasoning_delta (obj570 [("reasoning",Message.Int 570)]) with None->"None"|Some (k570,t570)->k570^"="^t570));
+  p570 "reasoning" (so570 (P570.reasoning_detail_text (obj570 [("reasoning_details",Message.Array [obj570 [("type",str570 "reasoning.summary");("summary",str570 "S570")]])]) ~hide_summary:false));
+  p570 "reasoning" (so570 (P570.reasoning_detail_text (obj570 [("reasoning_details",Message.Array [obj570 [("type",str570 "reasoning.text");("text",str570 "T570")]])]) ~hide_summary:true));
+  p570 "reasoning" (so570 (P570.reasoning_detail_text (obj570 [("reasoning_details",Message.Array [])]) ~hide_summary:false));
+  p570 "reasoning" (so570 (P570.reasoning_detail_text (obj570 [("reasoning_details",Message.Array [obj570 [("type",str570 "reasoning.encrypted570")]])]) ~hide_summary:false));
+  p570 "step" (seq570 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c570\",\"function\":{\"name\":\"f570\",\"arguments\":\"{\\\"x\\\":570}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p570 "step" (seq570 ["{\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p570 "step" (seq570 ["{\"choices\":[{\"delta\":{\"refusal\":\"\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p570 "step" (seq570 ["{\"error\":{\"message\":\"boom570\",\"code\":570}}"]);
+  p570 "step" (seq570 ["570garbage"; "{\"choices\":[{\"delta\":{\"content\":\"a570\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p570 "step" (seq570 ["{\"choices\":[{\"delta\":{\"content\":true},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p570 "step" (seq570 ["{\"choices\":[]}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p570 "step" (seq570 ["{\"choices\":[{\"delta\":\"x570\",\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p570 "step" (seq570 ["{\"choices\":[{\"delta\":{\"reasoning_content\":\"r570\",\"content\":\"a570\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p570 "step usage" (seq570 ["{\"usage\":{\"completion_tokens\":570,\"completion_tokens_details\":{\"reasoning_tokens\":570}}}"; "[DONE]"]);
+  p570 "step usage" (seq570 ["{\"choices\":[{\"delta\":{\"content\":\"a570\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":570}}"; "[DONE]"]);
+  p570 "step usage" (seq570 ~raw570:false ["{\"choices\":[{\"delta\":{\"content\":\"a570\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p570 "step usage" (seq570 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r570\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p570 "step usage" (seq570 ["{\"choices\":[{\"delta\":{\"content\":\"x570\"},\"finish_reason\":\"stop570\"}]}"; "[DONE]"]);
+  p570 "step usage" (seq570 ["{\"choices\":[{\"delta\":{\"content\":\"a570\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":0.570}}"; "[DONE]"]);
+  p570 "step tools" (seq570 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":2,\"id\":\"d570\",\"function\":{\"name\":\"g570\",\"arguments\":\"{\\\"y\\\":570}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p570 "step tools" (seq570 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c570\",\"function\":{\"name\":\"f570\",\"arguments\":\"[570\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"570\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p570 "step tools" (seq570 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c570\",\"function\":{\"name\":\"f570\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c570\",\"function\":{\"name\":\"f570\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p570 "step tools" (seq570 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c570\",\"function\":{\"name\":\"\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p570 "step tools" (seq570 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":null,\"function\":{\"name\":\"f570\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p570 "step tools" (seq570 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c570\",\"function\":{\"name\":\"f570\",\"arguments\":\"[570\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p570 "sse" (sse570 "id:570\ndata: {\"choices\":[{\"delta\":{\"content\":\"a570\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p570 "sse" (sse570 "retry:570\ndata: {\"choices\":[{\"delta\":{\"content\":\"b570\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p570 "sse" (sse570 "data:[DONE]\n\n");
+  p570 "sse" (sse570 "\n\n");
+  p570 "sse" (sse570 ~require570:true "data: {\"choices\":[{\"delta\":{\"content\":\"a570\"},\"finish_reason\":\"length\"}]}\n\n");
+  p570 "sse" (sse570 "event:error570\ndata: {\"error\":{\"message\":\"boom570\"}}\n\n");
+  p570 "sse" (sse570 "data: {\"choices\":[{\"delta\":{\"content\":\"a570\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n");
+  p570 "sse" (sse570 "data: {\"choices\":[{\"delta\":{\"content\":\"a570\"}}]}\r\n\r\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p570 "custom" (String.concat "," (List.map fst (P570.custom_tools [ff570 "f570"] ["grammar570"; "text"])));
+  p570 "custom" (String.concat "," (List.map fst (P570.custom_tools [ff570 "g570"] ["text"; "grammar570"])));
+  p570 "custom" (String.concat "," (List.map fst (P570.custom_tools [] ["text"])));
+  p570 "custom" (body570 { (req570 [P570.User "u"]) with P570.tools=[ff570 "f570"]; freeform_formats=["text"; "grammar570"] });
+  p570 "custom" (body570 { (req570 [P570.User "u"]) with P570.tools=[ff570 "f570"; tool570 "g570"]; freeform_formats=["grammar570"] });
+  p570 "custom" (body570 { (req570 [P570.User "u"; asst570 ~calls570:[call570 "c1" "f570" (obj570 [("input",str570 "bye570")])] ()]) with P570.tools=[ff570 "f570"]; freeform_formats=["text"] });
+  p570 "tail" (body570 (req570 ~provider570:"openrouter" ~base_url570:"https://example.org" ~model570:"m570" [P570.User "u"]));
+  p570 "tail" (js570 (Message.Array [Message.Object [("a570", Message.Int 1140)]; str570 "y570"]));
+  p570 "tail" (seq570 ["{\"choices\":[{\"delta\":{\"content\":\"a570\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late1140\"}}"]);
+  p570 "tail" (usage570 (P570.map_usage (Some (obj570 [("cost",Message.Float 5.70);("completion_tokens",Message.Int 570)]))));
+  p570 "tail" (fr570 "stop570");
+  p570 "tail" (P570.audio_format "audio/ogg;codecs=opus");
+  p570 "tail" (try570 (fun () -> P570.lower_message (P570.User_content [text570 "cap570"; med570 (url570 "image/png" "http://i")])));
+  p570 "tail" (body570 { (req570 [P570.User "u"]) with P570.tools=[tool570 "f570"]; parallel_tool_calls=Some true; tool_choice=Some P570.Auto })
+   );
+   let all570 = List.rev !collected570 in
+   let slice570 a570 b570 =
+     List.filteri (fun i570 _ -> i570 >= a570 && i570 < b570) all570
+   in
+   check "D570 1 consts rev"
+     (slice570 0 8 =
+      [
+        "openai-chat|/chat/completions|https://api.openai.com/v1";
+        "{\"model\":\"570~Model?570&z=1140\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "570.875";
+        "-570.57";
+        "-5700000000000.0";
+        "11400000000000.0";
+        "1140.57";
+        "2.96439e-323" ])
+   ;
+   check "D570 2 js float 6"
+     (slice570 8 16 =
+      [
+        "-5.7e-308";
+        "179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368.0";
+        "570";
+        "-570.5";
+        "0.57";
+        "570570";
+        "57.0";
+        "0.57" ])
+   ;
+   check "D570 3 mj '2e'"
+     (slice570 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "15";
+        "570.0";
+        "-0";
+        "5.7e+06";
+        "-5.7e+07";
+        "3.14159" ])
+   ;
+   check "D570 4 jom 5.491234570890123"
+     (slice570 24 32 =
+      [
+        "-nan";
+        "inf";
+        "570571";
+        "5.70571e+17";
+        "{\"yy570\":true,\"zz570\":[]}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D570 5 native header"
+     (slice570 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"first570\"";
+        "None";
+        "wav570";
+        "wav570" ])
+   ;
+   check "D570 6 audio audio/xx-aac570"
+     (slice570 40 48 =
+      [
+        "vnd.wav570";
+        "Wav570";
+        "wav";
+        "wav";
+        "webm;codecs=570";
+        "570";
+        "570";
+        "" ])
+   ;
+   check "D570 7 media"
+     (slice570 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/avif570;base64,eno1NzA=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/tiff570;base64,SUkq\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v570\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/avi570;base64,eno1NzA=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/md570";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D570 8 media"
+     (slice570 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno1NzA=\",\"format\":\"flac570\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"RklG\",\"format\":\"aac570\"}}";
+        "\"c570d570e570\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}},{\"type\":\"text\",\"text\":\"m570\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}}]";
+        "\" \"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}},{\"type\":\"text\",\"text\":\"after570\"}]" ])
+   ;
+   check "D570 9 luc"
+     (slice570 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"y570\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"z570\"}]";
+        "[{\"type\":\"text\",\"text\":\"b570\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":570}}]";
+        "<system-update>\010&amp;amp;570;\010</system-update>";
+        "<system-update>\010'570' &amp; \"x\"\010</system-update>";
+        "<system-update>\010&amp;lt;570&amp;gt;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\n570\"}";
+        "{\"role\":\"user\",\"content\":\"  u570  \"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\t\\n</system-update>\"}" ])
+   ;
+   check "D570 10 wrap lower"
+     (slice570 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h570\"}";
+        "{\"role\":\"user\",\"content\":\"u570\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"r570\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"t570\",\"reasoning\":\"r570\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"570\",\"type\":\"function\",\"function\":{\"name\":\"f570\",\"arguments\":\"[]\"}}]}" ])
+   ;
+   check "D570 11 assistant"
+     (slice570 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"\\\"raw570\\\"\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"true\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"-5.7\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":570}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":[]}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t570\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"y570\",\"content\":\"s570\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"\",\"content\":\"\"}" ])
+   ;
+   check "D570 12 toolcontent"
+     (slice570 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap570 head\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only570\\nmore570\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":\"s570\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"c570\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D570 13 cached"
+     (slice570 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":\"u570\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"b570\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"a570\"}]}";
+        "{\"role\":\"assistant\",\"content\":\"t570\",\"reasoning_content\":\"r570\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r570\"}";
+        "[{\"role\":\"user\",\"content\":\"u570\"}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"a570\\nb570\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx570\\n</system-update>\"}" ])
+   ;
+   check "D570 14 has tool"
+     (slice570 104 112 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D570 15 contains"
+     (slice570 112 120 =
+      [
+        "true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D570 16 detect"
+     (slice570 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D570 17 explicit"
+     (slice570 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a570+b570@2/0";
+        "@0/3";
+        "@0/2";
+        "d570@1/2";
+        "user:text" ])
+   ;
+   check "D570 18 abstract"
+     (slice570 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-,-";
+        "0/1/1";
+        "{\"model\":\"m570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f570\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g570\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D570 19 cache"
+     (slice570 144 152 =
+      [
+        "{\"model\":\"m570\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m570\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":0,\"store\":false}";
+        "{\"model\":\"m570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":1.57,\"store\":false}";
+        "{\"model\":\"m570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":1.57,\"frequency_penalty\":-0.57,\"presence_penalty\":0.57,\"store\":false}";
+        "{\"model\":\"m570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":-570,\"stop\":[\"b570\",\"c570\"],\"store\":false}";
+        "{\"model\":\"m570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"high570\",\"store\":false}";
+        "{\"model\":\"m570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D570 20 body opts"
+     (slice570 152 160 =
+      [
+        "{\"model\":\"m570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"verbosity\":\"high570\",\"service_tier\":\"flex570\",\"metadata\":{}}";
+        "{\"model\":\"m570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"store\":false}";
+        "{\"model\":\"m570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g570\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"f570\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g570\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f570\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g570\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f570\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":{\"type\":\"function\",\"function\":{\"name\":\"f570\"}},\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D570 21 body tools"
+     (slice570 160 168 =
+      [
+        "{\"model\":\"m570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"z570\", which is not one of the request's tools";
+        "{\"model\":\"m570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"n570\",\"description\":\"d570\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f570\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "{\"model\":\"m570\",\"messages\":[{\"role\":\"user\",\"content\":\"u570\"},{\"role\":\"assistant\",\"content\":\"a570\"},{\"role\":\"system\",\"content\":\"s570\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m570\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx570\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m570\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx570\\n</system-update>\"},{\"role\":\"system\",\"content\":\"s570\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m570\",\"messages\":[{\"role\":\"system\",\"content\":\"s570\"},{\"role\":\"system\",\"content\":\"\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D570 22 body msgs"
+     (slice570 168 176 =
+      [
+        "{\"model\":\"m570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed570\",\"include_reasoning\":true}";
+        "{\"model\":\"gpt-oss-570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m570\",\"messages\":[{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r570\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m570\",\"messages\":[{\"role\":\"user\",\"content\":\"u570\"},{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r570\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg= status=None code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m570 status=Some 0 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=rate_limit570 status=Some 429 code=None body=None http=None retry=None cause=None";
+        "problem=auth msg=quota570 status=Some 403 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D570 23 classify"
+     (slice570 176 184 =
+      [
+        "problem=internal msg=m status=Some 570 code=Some invalid_api_key570 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 570 code=Some model_not_found570 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 570 code=None body=None http=None retry=Some 0 cause=None";
+        "problem=internal msg=m status=Some 570 code=None body=None http=https://api.openai.com/v570/570/retry-after=570 retry=None cause=None";
+        "problem=invalid-request msg=context_length570 status=Some 400 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m570 status=Some 0 code=None body=None http=https://c570/x/0/ retry=None cause=None";
+        "problem=internal msg=m570b status=Some 570 code=None body=None http=https://d570/570/z570=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D570 24 http ci"
+     (slice570 184 192 =
+      [
+        "false";
+        "true";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D570 25 finish eos"
+     (slice570 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 575.7";
+        "Some 0.";
+        "in=Some 0. out=None nonc=Some 0. cr=None cw=None rs=None tot=Some 0. cost=None src=-";
+        "None" ])
+   ;
+   check "D570 26 usage"
+     (slice570 200 208 =
+      [
+        "in=Some 1140. out=Some 570. nonc=Some 1140. cr=None cw=None rs=None tot=Some 570. cost=None src=-";
+        "in=Some 570. out=None nonc=Some 0. cr=Some 1140. cw=None rs=None tot=Some 570. cost=None src=-";
+        "in=None out=Some 570. nonc=None cr=None cw=None rs=Some 0. tot=Some 570. cost=None src=-";
+        "in=None out=Some 570.9 nonc=None cr=None cw=None rs=None tot=Some 570.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-";
+        "None";
+        "reasoning_text=r570";
+        "reasoning=r570" ])
+   ;
+   check "D570 27 reasoning"
+     (slice570 208 216 =
+      [
+        "None";
+        "Some S570";
+        "Some T570";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start c570 f570 | Tool_input_delta c570 f570 {\"x\":570} ;; Ok[3] Tool_input_end c570 f570 | Tool_call c570 f570 {\"x\":570} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D570 28 step"
+     (slice570 216 224 =
+      [
+        "Error problem=internal msg=boom570 status=Some 570 code=None body=Some {\"error\":{\"message\":\"boom570\",\"code\":570}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a570 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r570 | Text_start text-0 | Text_delta text-0 a570 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a570 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 570. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 570. cost=None src=-" ])
+   ;
+   check "D570 29 step usage"
+     (slice570 224 232 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 a570 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r570 ;; Ok[2] Reasoning_end reasoning-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x570 ;; Ok[2] Text_end text-0 | Finish unknown raw=stop570 usage=None ;; finish: Ok[1] Finish unknown raw=stop570 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a570 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.57 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.57 src=provider";
+        "Ok[2] Tool_input_start d570 g570 | Tool_input_delta d570 g570 {\"y\":570} ;; Ok[3] Tool_input_end d570 g570 | Tool_call d570 g570 {\"y\":570} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c570 f570 | Tool_input_delta c570 f570 {} | Tool_input_delta c570 f570 {} ;; Ok[3] Tool_input_end c570 f570 | Tool_input_error c570 f570 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D570 30 step tools"
+     (slice570 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c570 f570 | Tool_input_delta c570 f570 [570 ;; Ok[3] Tool_input_end c570 f570 | Tool_input_error c570 f570 raw=[570 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a570 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b570 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a570 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom570 status=None code=None body=Some {\"error\":{\"message\":\"boom570\"}} http=None retry=None cause=None" ])
+   ;
+   check "D570 31 sse"
+     (slice570 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a570 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a570 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f570";
+        "g570";
+        "";
+        "{\"model\":\"m570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f570\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f570\",\"description\":\"d\",\"parameters\":{\"type\":\"object\",\"properties\":{\"input\":{\"type\":\"string\"}},\"required\":[\"input\"]},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g570\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f570\",\"input\":\"bye570\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f570\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D570 32 tail"
+     (slice570 248 256 =
+      [
+        "{\"model\":\"m570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[{\"a570\":1140},\"y570\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a570 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late1140 status=None code=None body=Some {\"error\":{\"message\":\"late1140\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=None out=Some 570. nonc=None cr=None cw=None rs=None tot=Some 570. cost=Some 5.7 src=provider";
+        "unknown";
+        "ogg;codecs=opus";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap570\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
+        "{\"model\":\"m570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f570\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
