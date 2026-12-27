@@ -283230,5 +283230,795 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap661\"}]}";
         "{\"model\":\"m661\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f661\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D662 Provider_gemini fiftieth deep
+     boundary remainder (self-select): rotation
+     D659 gemini forty-ninth/D660 ai_core
+     fiftieth/D661 openai fiftieth;
+     D661 delivered awaiting booking.
+     explore measured Provider_gemini 1117 lines
+     with forty-nine prior faces still has a
+     full remainder (180/256 values differ from
+     D659 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     fiftieth is taken. Pins flipped
+     spellings/shapes (662/1324 numerics, gen662
+     flips 215/215 gen574 pairs reverse b->a,
+     opposite D659 direction, same as D656):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D659 spellings.
+     codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M662 = struct
+   module G662 = Provider_gemini let js662 = Provider_openai.json_to_string let obj662 f662 = Message.Object f662
+   let str662 s662 = Message.String s662 let b662 = string_of_bool
+   let asset662 source662 media_type662 : Ai_core.Media.asset = { source = source662; media_type = media_type662 }
+   let url662 url media_type662 = asset662 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type662 let ref662 provider id media_type662 =
+   asset662 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type662 let b64_662 data media_type662 =
+   asset662 (Ai_core.Media.Base64 { data; media_type = media_type662 }) media_type662
+   let bytes662 data media_type662 = asset662 (Ai_core.Media.Bytes { data; media_type = media_type662 })
+   media_type662 let try662 f662 = try js662 (f662 ()) with Failure m662 -> "Failure: " ^ m662
+   let req662 ?(model662 = "gemini-3-pro") msgs662 =
+   G662.default_request ~provider:"google" ~model:model662 msgs662 let contents662 ?model662 msgs662 =
+   js662 (Message.Array (G662.lower_contents (req662 ?model662 msgs662))) let call662 id662 name662 ?signature662
+   ?(input662 = obj662 [ ("a", Message.Int 1) ]) () : G662.tool_call =
+   { id = id662; name = name662; input = input662; signature = signature662 }
+   let asst662 ?(text662 = "") ?text_signature662 ?reasoning662 ?reasoning_signature662 ?(tool_calls662 = []) () =
+   G662.Assistant { text = text662; text_signature = text_signature662;
+   reasoning = reasoning662; reasoning_signature = reasoning_signature662; tool_calls = tool_calls662 }
+   let mcp662 asset662 = Ai_core.Content_part.Media { asset = asset662; filename = None; native = None }
+   let tcp662 t662 = Ai_core.Content_part.Text t662 let tool662 name662 : G662.tool =
+   Provider_openai.make_tool ~name:name662 ~description:("d-" ^ name662)
+   ~input_schema:(obj662 [ ("type", str662 "object") ]) () let err662 (e662 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e662.problem e662.message
+   (match e662.status with None -> "-" | Some i662 -> string_of_int i662) (Option.value e662.code ~default:"-")
+   (Option.value e662.body ~default:"-") (Option.value e662.cause ~default:"-") let native662 = function
+   | None -> "None" | Some l662 -> String.concat "," (List.map (fun (k662, v662) -> k662 ^ "=" ^ js662 v662) l662)
+   let usage662 = function | None -> "None" | Some u662 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u662.Turn.inputTokens with
+   | None -> "-" | Some f662 -> string_of_float f662) (match u662.outputTokens with
+   | None -> "-" | Some f662 -> string_of_float f662) (match u662.nonCachedInputTokens with
+   | None -> "-" | Some f662 -> string_of_float f662) (match u662.cacheReadInputTokens with
+   | None -> "-" | Some f662 -> string_of_float f662) (match u662.reasoningTokens with
+   | None -> "-" | Some f662 -> string_of_float f662) (match u662.totalTokens with
+   | None -> "-" | Some f662 -> string_of_float f662) (match u662.cost_usd with
+   | None -> "-" | Some f662 -> string_of_float f662) (Option.value u662.cost_source ~default:"-")
+   let norm_id662 id662 = if String.length id662 > 5 && String.sub id662 0 5 = "tool_" then "tool_GEN" else id662
+   let ev662 = function | Turn.Text_start t662 -> "Text_start " ^ t662.id | Turn.Text_delta t662 ->
+   "Text_delta " ^ t662.id ^ " " ^ t662.text ^ " native=" ^ native662 t662.native
+   | Turn.Text_end t662 -> "Text_end " ^ t662.id ^ " native=" ^ native662 t662.native
+   | Turn.Reasoning_start t662 -> "Reasoning_start " ^ t662.id | Turn.Reasoning_delta t662 ->
+   "Reasoning_delta " ^ t662.id ^ " " ^ t662.text ^ " native=" ^ native662 t662.native | Turn.Reasoning_end t662 ->
+   "Reasoning_end " ^ t662.id ^ " native=" ^ native662 t662.native | Turn.Tool_call t662 ->
+   "Tool_call " ^ norm_id662 t662.id ^ " " ^ t662.name ^ " " ^ js662 t662.input
+   ^ " native=" ^ native662 t662.native | Turn.Finish t662 ->
+   "Finish " ^ Turn.finish_reason_to_string t662.finish.reason
+   ^ " raw=" ^ Option.value t662.finish.raw ~default:"-" ^ " usage=" ^ usage662 t662.usage
+   ^ " native=" ^ native662 t662.native | Turn.Raw r662 -> "Raw " ^ js662 r662 | _ -> "Other" let evs662 = function
+   | Error e662 -> "Error " ^ err662 e662 | Ok es662 -> Printf.sprintf "Ok[%d] %s" (List.length es662)
+   (String.concat " | " (List.map ev662 es662))
+   let step1_662 payload662 = evs662 (G662.step (G662.create_parser ()) payload662) let seq662 payloads662 =
+   let parser662 = G662.create_parser () in
+   let steps662 = List.map (fun p662 -> evs662 (G662.step parser662 p662)) payloads662 in
+   String.concat " ;; " steps662 ^ " ;; finish: " ^ evs662 (Ok (G662.finish_events parser662))
+   let seqnr662 items662 = let parser662 = G662.create_parser () in let steps662 = List.map (fun item662 ->
+   match item662 with | `S s662 -> evs662 (G662.step parser662 s662)
+   | `N -> "next:" ^ evs662 (Ok (G662.next_request parser662))) items662 in String.concat " ;; " steps662
+   ^ " ;; finish: " ^ evs662 (Ok (G662.finish_events parser662)) let cand662 parts662 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts662 let gen662 r662 =
+   js662 (Option.value (G662.generation_config r662) ~default:Message.Null)
+   let body662 r662 = js662 (G662.body r662) let contains662 needle662 hay662 =
+   let n662 = String.length needle662 and h662 = String.length hay662 in let rec go662 i662 = i662 + n662 <= h662
+   && (String.sub hay662 i662 n662 = needle662 || go662 (i662 + 1)) in go662 0 let collected662 = ref []
+   let p662 _label662 value662 = let buf662 = Buffer.create (String.length value662) in String.iter (function
+   | '\n' -> Buffer.add_string buf662 "\\n" | '\t' -> Buffer.add_string buf662 "\\t"
+   | '\r' -> Buffer.add_string buf662 "\\r" | c662 -> Buffer.add_char buf662 c662) value662;
+   collected662 := Buffer.contents buf662 :: !collected662
+   let () =
+   (* A path consts (8) *)
+   p662 "path slash" (G662.path "m662:x"); p662 "path paren" (G662.path "m662{y}");
+   p662 "path star" (G662.path "m662@x"); p662 "path dquote" (G662.path "m662~q");
+   p662 "path models nested" (G662.path "models/m662/");
+   p662 "consts base sentinel min" (G662.default_base_url ^ "@" ^ string_of_int (G662.min_thinking_budget - 662)
+   ^ "@" ^ G662.skip_thought_signature_validator);
+   p662 "native keys order" (String.concat "|" G662.native_keys);
+   p662 "lower starts edges" (G662.lower "662GeMiNi" ^ " " ^ b662 (G662.starts_with "gemini" "gemini-662")
+   ^ " " ^ b662 (G662.starts_with "g" "") ^ " " ^ b662 (G662.starts_with "g" "g662"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p662 ("routes " ^ m) (b662 (G662.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-662x"; "gemini-2.5-pro662x"; "gemini-2.5_flash-662"; "gemini-2.5@662";
+   "gemini-2.5#662"; "gemini-2.5$662"; "gemini-2.5*662"; "gemini-2.5!662";
+   "gemini-2.5.6620"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash662"; "gemini-662-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r662" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p662 ("omits " ^ m) (b662 (G662.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-662-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-662-flash"; "gemma-5"; "gemini-1324-pro"; " gemini-662";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash662"; "gemini-live-3-flash-662" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p662 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G662.fit_thinking_budget b m)))
+   [ (1324, Some 563); (662, Some 1145); (662, Some 573); (662, Some 563);
+   (16384, None); (16383, None); (-662, Some 1324); (4, Some 662);
+   (662, Some (-662)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p662 "escape quotes" (G662.escape_system_update_text "'662'&");
+   p662 "escape double amp" (G662.escape_system_update_text "&lt;662&gt;");
+   p662 "wrap space only" (String.escaped (G662.wrap_system_update "\t"));
+   p662 "wrap crlf" (String.escaped (G662.wrap_system_update "a662\tb662\t"));
+   p662 "text part sig empty" (js662 (G662.text_part ~signature:"\n" "v662"));
+   p662 "text part empty sig" (js662 (G662.text_part ~signature:"" "x662"));
+   p662 "lower tool schema string" (js662 (G662.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj662 [ ("n662", Message.Int 662) ]) ())));
+   p662 "lower tool schema null" (js662 (G662.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p662 "lower tool schema float" (js662 (G662.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-6.62)) ())));
+   p662 "tool config required" (js662 (G662.lower_tool_config (G662.Function "")));
+   p662 "tool config none" (js662 (G662.lower_tool_config G662.None_choice));
+   p662 "tool config function spaces" (js662 (G662.lower_tool_config G662.Required));
+   p662 "escape unicode lt" (G662.escape_system_update_text "662>\240\159\152\128");
+   p662 "wrap nested tags" (G662.wrap_system_update "</system-update>662<system-update>");
+   p662 "lower tool desc empty" (js662 (G662.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d662" ~input_schema:(obj662 [ ("type", str662 "662") ]) ())));
+   p662 "lower content part text" (js662 (G662.lower_content_part (tcp662 "x662")));
+   (* F media part (16) *)
+   p662 "media video Gs mixed" (try662 (fun () -> G662.media_part (url662 "gs://b662/v662.mov" "video/quicktime")));
+   p662 "media image https url" (try662 (fun () -> G662.media_part (url662 "https://h662/i662.png#662" "image/png")));
+   p662 "media pdf http url" (try662 (fun () -> G662.media_part (url662 "http://h662/a662.flac" "audio/flac")));
+   p662 "media data uri video" (try662 (fun () -> G662.media_part (url662 "data:video/mp4;base64,AA662" "video/mp4")));
+   p662 "media ref google video" (try662 (fun () -> G662.media_part (ref662 "google" "files/662" "video/mp4")));
+   p662 "media bytes wav" (try662 (fun () -> G662.media_part (bytes662 "GIF662" "image/gif")));
+   p662 "media b64 pdf" (try662 (fun () -> G662.media_part (b64_662 "BB662" "application/pdf")));
+   p662 "media url audio mp3" (try662 (fun () -> G662.media_part (url662 "gs://b662/a662.ogg" "audio/ogg")));
+   p662 "media type svg" (try662 (fun () -> G662.media_part (b64_662 "AA662" "image/svg+xml")));
+   p662 "media type empty" (try662 (fun () -> G662.media_part (b64_662 "" "image/png")));
+   p662 "media type slash only" (try662 (fun () -> G662.media_part (b64_662 "AA662" "image/")));
+   p662 "media bytes empty video" (try662 (fun () -> G662.media_part (bytes662 "x662" "audio/wav")));
+   p662 "media ref other provider" (try662 (fun () -> G662.media_part (ref662 "openai" "file-662" "image/png")));
+   p662 "media gs pdf url" (try662 (fun () -> G662.media_part (url662 "gs://b662/d662.txt" "text/plain")));
+   p662 "media b64 webp" (try662 (fun () -> G662.media_part (b64_662 "AA662" "image/webp")));
+   p662 "media video gs query" (try662 (fun () -> G662.media_part (url662 "gs://b662/v662.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p662 "contents system only" (contents662 [ G662.System "s662"; G662.User "u662"; G662.System "t662" ]);
+   p662 "contents user assistant" (contents662 [ G662.User "u662"; asst662 ~text662:"a662" () ]);
+   p662 "contents reasoning sig" (contents662 [ asst662 ~reasoning662:"r662" ~reasoning_signature662:"rs662" () ]);
+   p662 "contents text sig reasoning sig" (contents662 [ asst662 ~text662:"t662" ~text_signature662:"ts662" () ]);
+   p662 "contents user content media only" (contents662
+   [ G662.User_content [ tcp662 "x662"; mcp662 (b64_662 "AA662" "image/png") ] ]);
+   p662 "contents assistant content text only" ((try contents662 [ G662.Assistant_content [ tcp662 "a662"; mcp662 (b64_662 "AA662" "image/png") ] ] with Failure m662 -> "Failure: " ^ m662));
+   p662 "contents result then assistant" (contents662
+   [ G662.User "u662"; G662.Tool_result { id = "c662"; name = "f"; content = "r662" } ]);
+   p662 "contents system user system user" (contents662
+   [ asst662 ~text662:"a662" (); G662.System "s662"; G662.User "u662" ]);
+   p662 "contents reasoning sig only empty" (contents662 [ asst662 ~text662:"" ~reasoning662:"" () ]);
+   p662 "contents empty assistant" (contents662 [ asst662 () ]);
+   p662 "contents user spaces" (contents662 [ G662.User "   " ]);
+   p662 "contents system tab merge" (contents662 [ G662.System "\t662\r" ]);
+   p662 "contents two results diff" (contents662
+   [ G662.Tool_result { id = "c1"; name = "f"; content = "r662" };
+   G662.Tool_result { id = "c2"; name = "g662"; content = "s662" } ]);
+   p662 "contents user content empty" (contents662 [ G662.User_content [ tcp662 "" ] ]);
+   p662 "contents assistant content empty" (contents662 [ G662.Assistant_content [ tcp662 "" ] ]);
+   p662 "contents live3 call keep" (contents662 ~model662:"gemini-3-flash"
+   [ asst662 ~tool_calls662:[ call662 "id662" "f" () ] () ]);
+   p662 "contents gemini2 call omit" (contents662 ~model662:"gemini-2.5-flash"
+   [ asst662 ~tool_calls662:[ call662 "id662" "f" () ] () ]);
+   p662 "contents user emoji" (contents662 [ G662.User "\240\159\152\128662 <x>" ]);
+   p662 "contents system tags" (contents662 [ G662.System " 662 " ]);
+   p662 "contents assistant text spaces" (contents662 [ asst662 ~text662:"\t662\n" () ]);
+   (* H calls results tool content (24) *)
+   p662 "calls four unsigned" (contents662 [ asst662 ~tool_calls662:
+   [ call662 "c1" "a" (); call662 "c2" "b" (); call662 "c3" "c" (); call662 "c4" "d" () ] () ]);
+   p662 "calls signed first only" (contents662 [ asst662 ~tool_calls662:
+   [ call662 "c1" "a" ~signature662:"s662" (); call662 "c2" "b" (); call662 "c3" "c" () ] () ]);
+   p662 "calls signed last only" (contents662 [ asst662 ~tool_calls662:
+   [ call662 "c1" "a" ~signature662:"" (); call662 "c2" "b" ~signature662:"s662" () ] () ]);
+   p662 "call input string" (contents662 [ asst662 ~tool_calls662:[ call662 "c662" "f" ~input662:(str662 "") () ] () ]);
+   p662 "call input int" (contents662 [ asst662 ~tool_calls662:[ call662 "c662" "f" ~input662:(Message.Float 6.62) () ] () ]);
+   p662 "call input bool" (contents662 [ asst662 ~tool_calls662:[ call662 "c662" "f" ~input662:(Message.Bool false) () ] () ]);
+   p662 "call input nested array" (contents662 [ asst662 ~tool_calls662:[ call662 "c662" "f"
+   ~input662:(obj662 [ ("x662", Message.Array [ Message.Int 1324 ]) ]) () ] () ]);
+   p662 "result spaces content" (contents662 [ G662.Tool_result { id = "c662"; name = "f"; content = "" } ]);
+   p662 "result json like" (contents662 [ G662.Tool_result { id = "c662"; name = "f"; content = "[662]" } ]);
+   p662 "results same id diff name" (contents662
+   [ G662.Tool_result { id = "c662"; name = "f"; content = "r662" };
+   G662.Tool_result { id = "c662"; name = "f"; content = "s662" } ]);
+   p662 "tool content media only modern" (contents662 [ G662.Tool_result_content { id = "c662"; name = "f";
+   content = [ tcp662 ""; mcp662 (b64_662 "AA662" "image/png") ] } ]);
+   p662 "tool content legacy text only" (contents662 ~model662:"gemini-2.5-pro"
+   [ G662.Tool_result_content { id = "c662"; name = "f"; content = [ mcp662 (b64_662 "AA662" "image/png"); tcp662 "a662" ] } ]);
+   p662 "pending flush by user" ((try contents662 [ G662.Tool_result_content { id = "c662"; name = "f";
+   content = [ mcp662 (url662 "gs://b662/v662.mov" "video/quicktime") ] }; G662.User "next662" ] with Failure m662 -> "Failure: " ^ m662));
+   p662 "pending flush by result" (contents662 [ G662.Tool_result_content { id = "c662"; name = "f";
+   content = [ mcp662 (b64_662 "AA662" "image/png") ] };
+   G662.Tool_result { id = "c2"; name = "g"; content = "r662" } ]);
+   p662 "result omit gemini2" (contents662 ~model662:"gemini-2-flash"
+   [ G662.Tool_result { id = "c662"; name = "f"; content = "r662" } ]);
+   p662 "result keep gemini3" (contents662 ~model662:"gemini-3-pro"
+   [ G662.Tool_result { id = "c662"; name = "f"; content = "r662" } ]);
+   p662 "call name unicode" (contents662 [ asst662 ~tool_calls662:[ call662 "c662" "f662.g" () ] () ]);
+   p662 "call id spaces" (contents662 [ asst662 ~tool_calls662:[ call662 "" "f662" () ] () ]);
+   p662 "result name empty" (contents662 [ G662.Tool_result { id = ""; name = "f662"; content = "r662" } ]);
+   p662 "tool content three texts" (contents662 [ G662.Tool_result_content { id = "c662"; name = "f";
+   content = [ tcp662 "a662"; tcp662 "b662"; tcp662 "c662" ] } ]);
+   p662 "tool content media text media" (contents662 [ G662.Tool_result_content { id = "c662"; name = "f";
+   content = [ mcp662 (b64_662 "AA662" "image/png"); tcp662 "post662"; mcp662 (b64_662 "BB662" "image/jpeg") ] } ]);
+   p662 "tool content legacy bytes text" ((try contents662 ~model662:"gemini-2.5-flash"
+   [ G662.Tool_result_content { id = "c662"; name = "f"; content =
+   [ mcp662 (bytes662 "x662" "audio/wav"); tcp662 "tail662" ] } ] with Failure m662 -> "Failure: " ^ m662));
+   p662 "tool content modern ref inline" ((try contents662 [ G662.Tool_result_content { id = "c662"; name = "f";
+   content = [ tcp662 "cap662"; mcp662 (ref662 "google" "files/662" "image/png") ] } ] with Failure m662 -> "Failure: " ^ m662));
+   p662 "calls text reasoning calls" (contents662 [ asst662 ~text662:"t662" ~reasoning662:"r662"
+   ~tool_calls662:[ call662 "c1" "a" ~signature662:"s662" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req662 [ G662.User "hi662" ] in
+   p662 "gen temp zero" (gen662 { req0 with temperature = Some 2.662 });
+   p662 "gen temp negative" (gen662 { req0 with temperature = Some 0. });
+   p662 "gen top p one" (gen662 { req0 with top_p = Some 0.662 });
+   p662 "gen top k zero" (gen662 { req0 with top_k = Some 662 });
+   p662 "gen seed negative" (gen662 { req0 with seed = Some 1324 });
+   p662 "gen max zero" (gen662 { req0 with max_tokens = Some (-662) });
+   p662 "gen penalties zero" (gen662 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p662 "gen stop empty list" (gen662 { req0 with stop = Some [] });
+   p662 "gen stop one empty" (gen662 { req0 with stop = Some [ "662" ] });
+   p662 "gen budget zero" (gen662 { req0 with options = { G662.default_options with thinking_config =
+   Some { G662.thinking_budget = Some 662; include_thoughts = Some true; thinking_level = None } } });
+   p662 "gen budget negative" (gen662 { req0 with options = { G662.default_options with thinking_config =
+   Some { G662.thinking_budget = Some 1324; include_thoughts = None; thinking_level = Some "high" } } });
+   p662 "gen include false" (gen662 { req0 with options = { G662.default_options with thinking_config =
+   Some { G662.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium662" } } });
+   p662 "gen level high" (gen662 { req0 with options = { G662.default_options with thinking_config =
+   Some { G662.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH662" } } });
+   p662 "gen level High caps" (gen662 { req0 with options = { G662.default_options with thinking_config =
+   Some { G662.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p662 "gen level empty" (gen662 { req0 with options = { G662.default_options with thinking_config =
+   Some { G662.thinking_budget = None; include_thoughts = None; thinking_level = Some "662" } } });
+   p662 "body cached spaces" (body662 { req0 with options = { G662.default_options with cached_content = Some "" } });
+   p662 "body tier flex" (body662 { req0 with options = { G662.default_options with service_tier = Some "standard662" } });
+   p662 "body tier unknown" (body662 { req0 with options = { G662.default_options with service_tier = Some "" } });
+   p662 "body labels empty key val" (body662 { req0 with options = { G662.default_options with
+   labels = [ ("k662", "v662"); ("k662", "w662") ] } });
+   p662 "body safety array" (body662 { req0 with options = { G662.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 662 ]) } });
+   p662 "body safety null" (body662 { req0 with options = { G662.default_options with
+   safety_settings = Some (str662 "662") } });
+   p662 "body safety int" (body662 { req0 with options = { G662.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p662 "body system one empty" (body662 { req0 with system = [ "s662" ] });
+   p662 "body tools two" (body662 { req0 with tools = [ tool662 "f662" ] });
+   p662 "body choice required no tools" (body662 { req0 with tool_choice = Some G662.Required });
+   p662 "body choice auto tools" (body662 { req0 with tools = [ tool662 "f662"; tool662 "g662" ]; tool_choice = Some G662.None_choice });
+   p662 "body model legacy" (body662 (req662 ~model662:"gemini-662" [ G662.User "hi662" ]));
+   p662 "gen all fields" (gen662 { req0 with max_tokens = Some 662; temperature = Some 6.62;
+   top_p = Some (-0.662); top_k = Some 1324; seed = Some (-1324); stop = Some [ ""; "x662" ] });
+   (* J error of event (16) *)
+   let eoe s = err662 (G662.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p662 "err code 400 plain" (eoe {|{"error":{"message":"ia662","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p662 "err code 401" (eoe {|{"error":{"message":"ua662","code":401,"status":"PERMISSION_DENIED"}}|});
+   p662 "err code 403 plain" (eoe {|{"error":{"message":"pd662","code":403,"status":"PERMISSION_DENIED662"}}|});
+   p662 "err code 429 plain" (eoe {|{"error":{"message":"rl662","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p662 "err code 500 plain" (eoe {|{"error":{"message":"int662","code":501}}|});
+   p662 "err code 502" (eoe {|{"error":{"message":"bg662","code":503}}|});
+   p662 "err code 503 no status" (eoe {|{"error":{"message":"de662","code":504,"status":"UNAVAILABLE"}}|});
+   p662 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc662","code":404}}|});
+   p662 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p662 "err code string numeric" (eoe {|{"error":{"message":"m662","code":"400"}}|});
+   p662 "err code float" (eoe {|{"error":{"message":"m662","code":429.9}}|});
+   p662 "err null fields" (eoe {|{"error":true}|});
+   p662 "err empty object" (eoe {|{"error":null}|});
+   p662 "err details message" (eoe {|{"error":{"message":"m662","code":400,"details":{"x":662}}}|});
+   p662 "err status lowercase" (eoe {|{"error":{"message":"m662","code":400,"status":""}}|});
+   p662 "err top level string" (eoe {|662|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G662.map_finish_reason r tc) in
+   p662 "fin stop no tools" (fin (Some "STOP") true);
+   p662 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p662 "fin safety no tools" (fin (Some "SAFETY") false);
+   p662 "fin recitation" (fin (Some "RECITATION662") false);
+   p662 "fin blocklist" (fin (Some "blocklist") true);
+   p662 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p662 "fin spii" (fin (Some "SPII662") true);
+   p662 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p662 "fin image other" (fin (Some "IMAGE_OTHER662") false);
+   p662 "fin other" (fin (Some "") false);
+   p662 "fin unspecified no tools" (fin None true);
+   p662 "terminal stop" (match G662.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p662 "terminal max tokens" (match G662.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p662 "terminal other" (match G662.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p662 "terminal none" (match G662.terminal_finish_reason (Some "662") with None -> "none" | Some s -> s);
+   p662 "filtered recitation" (b662 (G662.content_filtered (Some "RECITATION")));
+   p662 "filtered blocklist" (b662 (G662.content_filtered (Some "PROHIBITED_CONTENT")));
+   p662 "filtered spii" (b662 (G662.content_filtered (Some "STOP")));
+   p662 "filtered none" (b662 (G662.content_filtered None));
+   p662 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G662.error_finish_reasons)
+   (List.length G662.recoverable_finish_reasons) (List.length G662.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage662 (G662.map_usage (Stream.Json.parse_opt s)) in
+   p662 "usage prompt only" (mu {|{"promptTokenCount":662}|});
+   p662 "usage candidates only" (mu {|{"candidatesTokenCount":662}|});
+   p662 "usage total only" (mu {|{"totalTokenCount":662}|});
+   p662 "usage thoughts only" (mu {|{"thoughtsTokenCount":662}|});
+   p662 "usage cached only" (mu {|{"cachedContentTokenCount":662}|});
+   p662 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":1324}|});
+   p662 "usage negative prompt" (mu {|{"promptTokenCount":-1324,"candidatesTokenCount":-662}|});
+   p662 "usage float counts" (mu {|{"promptTokenCount":662.5,"candidatesTokenCount":1324.5}|});
+   p662 "usage cost string" (mu {|{"cost":"662","promptTokenCount":662}|});
+   p662 "usage empty object" (mu {|{}|});
+   p662 "usage null json" (mu {|{"trafficType":"662","promptTokenCount":1324}|});
+   p662 "usage extra fields" (mu {|{"promptTokenCount":662,"candidatesTokenCount":662,"totalTokenCount":662,"cachedContentTokenCount":1324,"thoughtsTokenCount":1324,"toolUsePromptTokenCount":662,"cost":6.62}|});
+   let cont ss = usage662 (G662.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p662 "continued empty" (cont []);
+   p662 "continued single" (cont [ {|{"candidatesTokenCount":662,"cost":1.662}|} ]);
+   p662 "continued three cost" (cont
+   [ {|{"promptTokenCount":662,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1324,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":662,"candidatesTokenCount":7}|} ]);
+   p662 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":1324,"cachedContentTokenCount":662,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":662,"candidatesTokenCount":2}|} ]);
+   p662 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":1324,"totalTokenCount":662}|}; {|{"thoughtsTokenCount":662,"totalTokenCount":1324}|} ]);
+   p662 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":662,"cost":2.662}|}; {|{"promptTokenCount":1324,"cost":0.662}|} ]);
+   p662 "sum tokens empty" (match G662.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p662 "sum tokens single neg" (match G662.sum_tokens [ Some (-662.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p662 "step text finish same" (seq662
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi662"}]}}]}|} ]);
+   p662 "step call finish same" (seq662
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c662","name":"f","args":{"x":662}}},{"text":"post662"}]}}]}|} ]);
+   p662 "step reasoning only frame" (step1_662 (cand662 {|{"text":"t662","thoughtSignature":"ts662"}|}));
+   p662 "step two calls same frame" (step1_662 (cand662
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":662}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p662 "step thought sig only part" (step1_662 (cand662 {|{"text":"t662","thought":false,"thoughtSignature":"sig662"}|}));
+   p662 "step text empty no thought" (seq662 [ cand662 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p662 "step call args string" (step1_662 (cand662 {|{"functionCall":{"id":"c662","name":"f","args":662}}|}));
+   p662 "step call args int" (step1_662 (cand662 {|{"functionCall":{"id":"c662","name":"f","args":true}}|}));
+   p662 "step call args null" (step1_662 (cand662 {|{"functionCall":{"id":"c662","name":"f","args":"x662"}}|}));
+   p662 "step call args array" (step1_662 (cand662 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p662 "step call id numeric" (step1_662 (cand662 {|{"functionCall":{"id":"c662","args":{}}}|}));
+   p662 "step call name numeric" (step1_662 (cand662 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p662 "step executable code part" (step1_662 (cand662 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK662","output":"662"}}|}));
+   p662 "step inline missing mime" (step1_662 (cand662 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p662 "step inline missing data" (step1_662 (cand662 {|{"inlineData":{"mimeType":662,"data":"AA662"}}|}));
+   p662 "step file data part" (step1_662 (cand662 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b662/v662.mov"}}|}));
+   p662 "step candidate index" (step1_662
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p662 "step finish numeric" (seq662 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p662 "step usage only frame" (seq662 [ {|{"usageMetadata":{"promptTokenCount":662}}|} ]);
+   p662 "step feedback other" (seq662 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p662 "step error code string" (step1_662 {|{"error":{"message":"m662","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p662 "step candidates empty" (seq662 [ {|{"candidates":[]}|} ]);
+   p662 "step candidates null" (seq662 [ {|{"candidates":null}|} ]);
+   p662 "step top array" (step1_662 {|{}|});
+   p662 "step top number" (step1_662 {|"x662"|});
+   p662 "step role MODEL caps" (step1_662 {|{"candidates":[{"content":{"role":"MODEL662","parts":[{"text":"hi662"}]}}]}|});
+   p662 "step text thought false" (step1_662 (cand662 {|{"text":"hi662","thought":false}|}));
+   p662 "step text thought string" (step1_662 (cand662 {|{"functionCall":{"id":"c662","name":"f","args":{}},"thoughtSignature":"cs662"},{"text":"hi662"}|}));
+   (* N seq finish next sse (16) *)
+   p662 "seq text then error" (seq662 [ cand662 {|{"text":"hi662"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p662 "seq call finish max" (seq662 [ cand662 {|{"functionCall":{"id":"c662","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p662 "seq next before any" (seqnr662 [ `S {|{"text":"hi662"}|}; `N ]);
+   p662 "seq next after finish" (seqnr662 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p662 "sse crlf" (evs662 (G662.parse_sse ("data: " ^ cand662 {|{"text":"hi662"}|} ^ "\n")));
+   p662 "sse multiline data" (evs662 (G662.parse_sse ("id: 662\ndata: " ^ cand662 {|{"text":"hi662"}|} ^ "\n\n")));
+   p662 "sse done marker" (evs662 (G662.parse_sse "data: [DONE]\n\n"));
+   p662 "sse empty body" (evs662 (G662.parse_sse ""));
+   p662 "sse include raw error" (evs662 (G662.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m662\",\"code\":500}}\n\n"));
+   p662 "seq two finishes" (seq662 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p662 "seq feedback then finish" (seq662 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p662 "seq usage twice finish" (seq662
+   [ {|{"usageMetadata":{"promptTokenCount":1324,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":662,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p662 "sse custom route valid" (evs662 (G662.parse_sse ~route:"google/generate662"
+   ("data: " ^ cand662 {|{"text":"hi662"}|} ^ "\n\n")));
+   p662 "sse custom metadata key" (evs662 (G662.parse_sse ~metadata_key:"google662"
+   ("data: " ^ cand662 {|{"text":"hi662"}|} ^ "\n\n")));
+   p662 "seq reasoning call sig" (seq662 [ cand662 {|{"functionCall":{"id":"c662","name":"f","args":{}},"thoughtSignature":"cs662"}|};
+   cand662 {|{"text":"r662","thought":true,"thoughtSignature":"rs662"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p662 "finish events empty parser" (evs662 (Ok (G662.next_request (G662.create_parser ()))))
+   end in
+   let all662 = List.rev !M662.collected662 in
+   let slice662 a662 b662 =
+     List.filteri (fun i662 _ -> i662 >= a662 && i662 < b662) all662
+   in
+   check "D662 1 path consts"
+     (slice662 0 8 =
+      [
+        "/models/m662:x:streamGenerateContent?alt=sse";
+        "/models/m662{y}:streamGenerateContent?alt=sse";
+        "/models/m662@x:streamGenerateContent?alt=sse";
+        "/models/m662~q:streamGenerateContent?alt=sse";
+        "/models/models/m662/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-150@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "662gemini true false true" ])
+   ;
+   check "D662 2 legacy suffix punct"
+     (slice662 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D662 3 legacy version caps"
+     (slice662 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D662 4 omits majors"
+     (slice662 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D662 5 omits live gemma"
+     (slice662 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D662 6 fit escape wrap"
+     (slice662 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-662";
+        "4" ])
+   ;
+   check "D662 7 escape tool schema"
+     (slice662 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'662'&amp;";
+        "&amp;lt;662&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na662\\tb662\\t\\n</system-update>" ])
+   ;
+   check "D662 8 tool config media"
+     (slice662 56 64 =
+      [
+        "{\"text\":\"v662\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x662\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n662\":662}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-6.62}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D662 9 media ref bytes"
+     (slice662 64 72 =
+      [
+        "662&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;662&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d662\",\"parametersJsonSchema\":{\"type\":\"662\"}}";
+        "{\"text\":\"x662\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b662/v662.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D662 10 media types gs"
+     (slice662 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/662\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGNjYy\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB662\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA662\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA662\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDY2Mg==\"}}" ])
+   ;
+   check "D662 11 contents system sig"
+     (slice662 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA662\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b662/v662.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns662\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u662\"},{\"text\":\"<system-update>\\nt662\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u662\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a662\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r662\",\"thought\":true,\"thoughtSignature\":\"rs662\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t662\",\"thoughtSignature\":\"ts662\"}]}]" ])
+   ;
+   check "D662 12 contents empty lists"
+     (slice662 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x662\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA662\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a662\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA662\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u662\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c662\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r662\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a662\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns662\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u662\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t662\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D662 13 contents omit emoji"
+     (slice662 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r662\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g662\",\"response\":{\"name\":\"g662\",\"content\":\"s662\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id662\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\128662 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 662 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t662\\n\"}]}]" ])
+   ;
+   check "D662 14 calls signed inputs"
+     (slice662 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s662\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s662\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c662\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c662\",\"name\":\"f\",\"args\":6.62},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c662\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c662\",\"name\":\"f\",\"args\":{\"x662\":[1324]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c662\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D662 15 call inputs results"
+     (slice662 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c662\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[662]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c662\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r662\"}}},{\"functionResponse\":{\"id\":\"c662\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s662\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c662\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA662\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a662\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA662\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c662\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b662/v662.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next662\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c662\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA662\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r662\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r662\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c662\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r662\"}}}]}]" ])
+   ;
+   check "D662 16 tool content pending"
+     (slice662 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c662\",\"name\":\"f662.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f662\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f662\",\"response\":{\"name\":\"f662\",\"content\":\"r662\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c662\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a662\\nb662\\nc662\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c662\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post662\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA662\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB662\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail662\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDY2Mg==\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c662\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap662\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/662\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r662\",\"thought\":true},{\"text\":\"t662\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s662\"}]}]" ])
+   ;
+   check "D662 17 result omit keep"
+     (slice662 128 136 =
+      [
+        "{\"temperature\":2.662}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":0.662}";
+        "{\"topK\":662}";
+        "{\"seed\":1324}";
+        "{\"maxOutputTokens\":-662}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D662 18 tool content order"
+     (slice662 136 144 =
+      [
+        "{\"stopSequences\":[\"662\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":662,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1324,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium662\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH662\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"662\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi662\"}]}]}" ])
+   ;
+   check "D662 19 gen temp top seed"
+     (slice662 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi662\"}]}],\"serviceTier\":\"standard662\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi662\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi662\"}]}],\"labels\":{\"k662\":\"v662\",\"k662\":\"w662\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi662\"}]}],\"safetySettings\":[662]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi662\"}]}],\"safetySettings\":\"662\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi662\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi662\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s662\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi662\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f662\",\"description\":\"d-f662\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D662 20 gen budget level body"
+     (slice662 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi662\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi662\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f662\",\"description\":\"d-f662\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g662\",\"description\":\"d-g662\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi662\"}]}]}";
+        "{\"maxOutputTokens\":662,\"temperature\":6.62,\"topP\":-0.662,\"topK\":1324,\"seed\":-1324,\"stopSequences\":[\"\",\"x662\"]}";
+        "problem=invalid-request message=ia662 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia662\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua662 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua662\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd662 status=403 code=PERMISSION_DENIED662 body={\"error\":{\"message\":\"pd662\",\"code\":403,\"status\":\"PERMISSION_DENIED662\"}} cause=-";
+        "problem=rate-limit message=rl662 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl662\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D662 21 body tier labels safety"
+     (slice662 160 168 =
+      [
+        "problem=internal message=int662 status=501 code=- body={\"error\":{\"message\":\"int662\",\"code\":501}} cause=-";
+        "problem=internal message=bg662 status=503 code=- body={\"error\":{\"message\":\"bg662\",\"code\":503}} cause=-";
+        "problem=internal message=de662 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de662\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc662 status=404 code=- body={\"error\":{\"message\":\"cc662\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m662 status=- code=400 body={\"error\":{\"message\":\"m662\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m662 status=429 code=- body={\"error\":{\"message\":\"m662\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D662 22 body system tools choice"
+     (slice662 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m662 status=400 code=- body={\"error\":{\"message\":\"m662\",\"code\":400,\"details\":{\"x\":662}}} cause=-";
+        "problem=invalid-request message=m662 status=400 code= body={\"error\":{\"message\":\"m662\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=662 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D662 23 error codes status"
+     (slice662 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D662 24 error fields top"
+     (slice662 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "662";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D662 25 finish mapping terminal"
+     (slice662 192 200 =
+      [
+        "in=662. out=- noncached=662. cached=- reasoning=- total=662. cost=- src=-";
+        "in=- out=662. noncached=- cached=- reasoning=- total=662. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=662. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=662. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=662. reasoning=- total=- cost=- src=-";
+        "in=1324. out=- noncached=1324. cached=- reasoning=- total=1324. cost=- src=-";
+        "in=-1324. out=-662. noncached=-1324. cached=- reasoning=- total=-1986. cost=- src=-";
+        "in=662.5 out=1324.5 noncached=662.5 cached=- reasoning=- total=1987. cost=- src=-" ])
+   ;
+   check "D662 26 filtered usage single"
+     (slice662 200 208 =
+      [
+        "in=662. out=- noncached=662. cached=- reasoning=- total=662. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=1324. out=- noncached=1324. cached=- reasoning=- total=1324. cost=- src=-";
+        "in=1324. out=1986. noncached=0. cached=1324. reasoning=1324. total=662. cost=6.62 src=provider";
+        "None";
+        "in=- out=662. noncached=- cached=- reasoning=- total=662. cost=1.662 src=provider";
+        "in=662. out=18. noncached=662. cached=- reasoning=- total=680. cost=- src=-";
+        "in=1324. out=3. noncached=662. cached=662. reasoning=- total=1327. cost=- src=-" ])
+   ;
+   check "D662 27 usage combos continued"
+     (slice662 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=1986. total=- cost=- src=-";
+        "in=662. out=- noncached=662. cached=- reasoning=- total=662. cost=3.324 src=provider";
+        "none";
+        "-662.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi662 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c662 f {\"x\":662} native=None | Text_start text-0 | Text_delta text-0 post662 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t662 native=google={\"thoughtSignature\":\"ts662\"}";
+        "Ok[2] Tool_call c1 f {\"y\":662} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D662 28 continued sum parser"
+     (slice662 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t662 native=google={\"thoughtSignature\":\"sig662\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c662 f 662 native=None";
+        "Ok[1] Tool_call c662 f true native=None";
+        "Ok[1] Tool_call c662 f \"x662\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D662 29 parser calls args"
+     (slice662 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":662,\"data\":\"AA662\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=662. out=- noncached=662. cached=- reasoning=- total=662. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D662 30 parser parts candidates"
+     (slice662 232 240 =
+      [
+        "Error problem=rate-limit message=m662 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m662\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi662 native=None";
+        "Ok[3] Tool_call c662 f {} native=google={\"thoughtSignature\":\"cs662\"} | Text_start text-0 | Text_delta text-0 hi662 native=None" ])
+   ;
+   check "D662 31 seq next sse"
+     (slice662 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi662 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c662 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi662 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D662 32 sse seq text finish"
+     (slice662 248 256 =
+      [
+        "Error problem=internal message=m662 status=500 code=- body={\"error\":{\"message\":\"m662\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=662. out=1. noncached=662. cached=- reasoning=- total=663. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi662 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi662 native=None";
+        "Ok[1] Tool_call c662 f {} native=google={\"thoughtSignature\":\"cs662\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r662 native=google={\"thoughtSignature\":\"rs662\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs662\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
