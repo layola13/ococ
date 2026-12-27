@@ -790,7 +790,20 @@ def main():
     # plugin host, so --plugins-dir there is a wiring error.
     plugin_packages = None
     if plugins_dir is not None:
-        if os.environ.get('OCC_LITE_TIER', ''):
+        # Tier caliber differs per workflow: macOS passes ''
+        # for full, Windows passed matrix.tier verbatim
+        # ('full') -- windows run 52069524965 full leg failed
+        # here because any non-empty value read as lite. Lite
+        # is exactly '16'/'10'; ''/'full' is the full tier;
+        # anything else is a wiring error, never a pass.
+        tier = os.environ.get('OCC_LITE_TIER', '')
+        if tier not in ('', 'full', '16', '10'):
+            check('plugin-packages', False,
+                  f'unknown OCC_LITE_TIER={tier!r}; expected '
+                  "''/'full' (full) or '16'/'10' (lite)")
+            print(f'windows-gate: FAILED {FAILED}')
+            return 1
+        if tier in ('16', '10'):
             check('plugin-packages', False,
                   '--plugins-dir on a lite tier (no plugin host); '
                   'workflow must pass it on the full tier only')

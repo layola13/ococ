@@ -193,7 +193,10 @@ jobs:
         shell: pwsh
         env:
           OPENCODE_LITE_LINE_HOME: ${{ matrix.tier == '10' && '0' || '' }}
-          OCC_LITE_TIER: ${{ matrix.tier }}
+          # macOS caliber: '' = full, '16'/'10' = lite. Passing
+          # matrix.tier verbatim sent 'full', which the gate
+          # read as a lite tier (run 52069524965).
+          OCC_LITE_TIER: ${{ matrix.tier == 'full' && '' || matrix.tier }}
         run: |
           if ($env:OCC_TIER -eq 'full') {
             python bench/windows_gate.py stage/opencode-fast.exe --plugins-dir plugin-packages

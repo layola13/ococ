@@ -84,7 +84,13 @@ echo "$SPECS" | while read -r name repo tag sha; do
   fi
   marker="$CACHE/src/.extracted-$name-$tag"
   if [ ! -f "$marker" ]; then
-    tar xzf "$tarball" -C "$CACHE/src"
+    # Archive via stdin: on Windows CACHE is the mixed
+    # D:/... form and GNU tar reads a leading "D:" in the
+    # archive name as a remote host ("Cannot connect to D",
+    # run 52069524965 -- grammars silently dropped to the
+    # lexer fallback). -C takes a plain directory, no colon
+    # parsing, so the mixed form is fine there.
+    tar xzf - -C "$CACHE/src" < "$tarball"
     touch "$marker"
   fi
 done
