@@ -613,6 +613,45 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
         && contains reply "\"maxTokens\":1048576"
         && contains reply "\"maxOutputTokens\":65536"
         && contains reply "\"maxMessageTokens\":1048576");
+     check "code assist quotaInfo shape"
+       (contains reply "\"remainingFraction\":1"
+        && contains reply "\"isExhausted\":false"
+        && contains reply "\"resetTime\":\"20");
+     let reply =
+       curl
+         (Printf.sprintf
+            "-X POST --data-binary '{}' \
+             http://127.0.0.1:%d/cxu/relay/good/v1internal:loadCodeAssist"
+            gateway_port)
+     in
+     check "loadCodeAssist tier shape"
+       (contains reply "\"currentTier\""
+        && contains reply "\"allowedTiers\""
+        && contains reply "\"isDefault\":true"
+        && contains reply
+             "\"userDefinedCloudaicompanionProject\":false"
+        && contains reply "\"ineligibleTiers\":[]"
+        && contains reply
+             "\"cloudaicompanionProject\":\"cxu-relay\"");
+     let reply =
+       curl
+         (Printf.sprintf
+            "-X POST --data-binary '{}' \
+             http://127.0.0.1:%d/cxu/relay/good/v1internal:onboardUser"
+            gateway_port)
+     in
+     check "onboardUser operation done"
+       (contains reply "\"done\":true"
+        && contains reply "\"cloudaicompanionProject\""
+        && contains reply "\"free-tier\"");
+     let status =
+       curl
+         (Printf.sprintf
+            "-o /dev/null -w '%%{http_code}' \
+             http://127.0.0.1:%d/cxu/relay/good/v1internal:fetchAvailableModels"
+            gateway_port)
+     in
+     check "GET code assist 405" (status = "405");
      let status =
        curl
          (Printf.sprintf
