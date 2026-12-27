@@ -480,3 +480,4 @@
   S353 session/auth import quaddotpath probe on seg295 carrier, all green, not numbered per Muse ruling.
   S354 session/auth import fivepath probe on seg295 carrier, all green, not numbered per Muse ruling.
   S355 session/auth import sixpath probe on seg295 carrier, all green, not numbered per Muse ruling.
+  S356 session/auth import sevenpath probe on seg295 carrier, all green, not numbered per Muse ruling.
