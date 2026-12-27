@@ -10316,6 +10316,138 @@ let a2c_sanitize_effort model value =
         then Some normalized
         else None)
 
+(* Anthropic memory tool (type memory_20250818, name
+   memory): a client-side tool, generally available with
+   no beta header. It has no dedicated result block: the
+   model emits an ordinary tool_use named memory whose
+   input is one command object (view / create /
+   str_replace / insert / delete / rename over paths
+   under /memories), the client executes it and returns
+   an ordinary tool_result (string or text/image content,
+   is_error on failure). Those blocks already ride the
+   generic tool call/result paths verbatim. What does not
+   survive a protocol crossing on its own is the tool
+   definition: {type:memory_20250818, name:memory} carries
+   no description or input_schema (the Anthropic API
+   supplies both, plus a view-your-memory instruction),
+   so flattening it to a bare function named memory with
+   empty parameters leaves a non-Anthropic model unable
+   to emit a command, and flattening a function named
+   memory back to a custom Anthropic tool loses the
+   memory semantics upstream. Canonical form therefore
+   keeps the Anthropic definition verbatim; the Anthropic
+   emit restores it natively (cache_control and any
+   unknown field included), Chat/Responses/Gemini emit
+   the equivalent function declaration below (the six
+   commands and their fields), and a function declaration
+   matching that schema exactly is recognised on the way
+   back in and restored to memory_20250818. A custom
+   tool that merely happens to be named memory (its own
+   description/schema) is never rewritten. *)
+let a2c_memory_tool_type = "memory_20250818"
+
+let a2c_memory_function_description =
+  "Memory tool: store and retrieve information across \
+   conversations in files under /memories. Commands: \
+   view (path, optional view_range), create (path, \
+   file_text), str_replace (path, old_str, optional \
+   new_str), insert (path, insert_line, insert_text), \
+   delete (path), rename (old_path, new_path). View \
+   /memories before doing anything else and record \
+   progress in memory files as you work."
+
+let a2c_memory_function_schema =
+  let string_field description =
+    Json.Object
+      [ ("type", Json.String "string");
+        ("description", Json.String description) ]
+  in
+  Json.Object
+    [ ("type", Json.String "object");
+      ( "properties",
+        Json.Object
+          [ ( "command",
+              Json.Object
+                [ ("type", Json.String "string");
+                  ( "enum",
+                    Json.Array
+                      (List.map
+                         (fun command -> Json.String command)
+                         [ "view"; "create"; "str_replace";
+                           "insert"; "delete"; "rename" ]) )
+                ] );
+            ("path", string_field "Path under /memories");
+            ( "view_range",
+              Json.Object
+                [ ("type", Json.String "array");
+                  ( "items",
+                    Json.Object
+                      [ ("type", Json.String "integer") ] );
+                  ( "description",
+                    Json.String
+                      "[start_line, end_line] for view; \
+                       end_line -1 means to end of file" )
+                ] );
+            ( "file_text",
+              string_field "File contents for create" );
+            ( "old_str",
+              string_field
+                "Exact text to replace for str_replace" );
+            ( "new_str",
+              string_field
+                "Replacement text for str_replace; \
+                 omit to delete old_str" );
+            ( "insert_line",
+              Json.Object
+                [ ("type", Json.String "integer");
+                  ( "description",
+                    Json.String
+                      "Insert after this line (0 = start \
+                       of file)" ) ] );
+            ( "insert_text",
+              string_field "Text to insert for insert" );
+            ( "old_path",
+              string_field "Source path for rename" );
+            ( "new_path",
+              string_field "Destination path for rename" )
+          ] );
+      ("required", Json.Array [ Json.String "command" ]) ]
+
+(* structural JSON equality, object key order aside, for
+   recognising the synthesised memory function schema on
+   re-entry *)
+let rec a2c_json_equal left right =
+  match (left, right) with
+  | Json.Object left_fields, Json.Object right_fields ->
+      List.length left_fields = List.length right_fields
+      && List.for_all
+           (fun (name, value) ->
+             match List.assoc_opt name right_fields with
+             | Some other -> a2c_json_equal value other
+             | None -> false)
+           left_fields
+  | Json.Array left_items, Json.Array right_items ->
+      List.length left_items = List.length right_items
+      && List.for_all2 a2c_json_equal left_items right_items
+  | _ -> left = right
+
+(* the verbatim Anthropic memory definition a tool entry
+   carries, if any: an Anthropic {type:memory_20250818,
+   name:memory, ...} entry verbatim, or the synthesised
+   function form (name memory with exactly the schema
+   above) restored to the bare Anthropic definition *)
+let a2c_memory_tool_verbatim tool name schema =
+  if name <> "memory" then None
+  else if get_string "type" tool = Some a2c_memory_tool_type
+  then Some tool
+  else if a2c_json_equal schema a2c_memory_function_schema
+  then
+    Some
+      (Json.Object
+         [ ("type", Json.String a2c_memory_tool_type);
+           ("name", Json.String "memory") ])
+  else None
+
 (* chatToolChoice: a string passes through, a named choice
    becomes a function choice, anything else (Anthropic
    {type:auto|any|none}) is dropped *)
@@ -10576,17 +10708,28 @@ let a2c_translate_request body model =
               (fun tool ->
                 match get_string "name" tool with
                 | Some name when name <> "" ->
-                    let schema =
-                      match get "input_schema" tool with
-                      | Some (Json.Object _ as schema) -> schema
-                      | _ -> Json.Object []
-                    in
-                    Some
-                      ( name,
-                        Option.value
-                          (get_string "description" tool)
-                          ~default:"",
-                        schema )
+                    if
+                      name = "memory"
+                      && get_string "type" tool
+                         = Some a2c_memory_tool_type
+                    then
+                      Some
+                        ( name,
+                          a2c_memory_function_description,
+                          a2c_memory_function_schema )
+                    else
+                      let schema =
+                        match get "input_schema" tool with
+                        | Some (Json.Object _ as schema) ->
+                            schema
+                        | _ -> Json.Object []
+                      in
+                      Some
+                        ( name,
+                          Option.value
+                            (get_string "description" tool)
+                            ~default:"",
+                          schema )
                 | _ -> None)
               items
         | _ -> []
@@ -11600,7 +11743,10 @@ type xp_request = {
   xp_model : string;
   xp_instructions : string option;
   xp_messages : a2c_message list;
-  xp_tools : (string * string * Json.t) list;
+  (* name, description, schema, verbatim Anthropic
+     memory definition when the entry is the memory
+     tool (see a2c_memory_tool_verbatim) *)
+  xp_tools : (string * string * Json.t * Json.t option) list;
   xp_tool_choice : Json.t option;
   xp_stream : bool;
   xp_max_tokens : Json.t option;
@@ -11653,10 +11799,18 @@ let xp_tool_of_json tool =
             | Some (Json.Object _ as schema) -> schema
             | _ -> Json.Object [])
       in
-      Some
-        ( name,
-          Option.value (get_string "description" fn) ~default:"",
-          schema )
+      let verbatim = a2c_memory_tool_verbatim tool name schema in
+      let description, schema =
+        match verbatim with
+        | Some _ when get_string "type" tool = Some a2c_memory_tool_type ->
+            ( a2c_memory_function_description,
+              a2c_memory_function_schema )
+        | _ ->
+            ( Option.value (get_string "description" fn)
+                ~default:"",
+              schema )
+      in
+      Some (name, description, schema, verbatim)
   | _ -> None
 
 let xp_tools_of record =
@@ -11987,7 +12141,7 @@ let xp_parse_request inbound body model =
 let xp_unique_tools tools =
   let seen = ref [] in
   List.filter
-    (fun (name, _, _) ->
+    (fun (name, _, _, _) ->
       if List.mem name !seen then false
       else begin
         seen := name :: !seen;
@@ -12220,7 +12374,7 @@ let xp_emit_chat req =
       @ [ ( "tools",
             Json.Array
               (List.map
-                 (fun (name, description, schema) ->
+                 (fun (name, description, schema, _) ->
                    Json.Object
                      [ ("type", Json.String "function");
                        ( "function",
@@ -12650,7 +12804,7 @@ let xp_emit_responses req =
       @ [ ( "tools",
             Json.Array
               (List.map
-                 (fun (name, description, schema) ->
+                 (fun (name, description, schema, _) ->
                    Json.Object
                      [ ("type", Json.String "function");
                        ("name", Json.String name);
@@ -13007,11 +13161,15 @@ let xp_emit_anthropic req =
       @ [ ( "tools",
             Json.Array
               (List.map
-                 (fun (name, description, schema) ->
-                   Json.Object
-                     [ ("name", Json.String name);
-                       ("description", Json.String description);
-                       ("input_schema", schema) ])
+                 (fun (name, description, schema, verbatim) ->
+                   match verbatim with
+                   | Some definition -> definition
+                   | None ->
+                       Json.Object
+                         [ ("name", Json.String name);
+                           ( "description",
+                             Json.String description );
+                           ("input_schema", schema) ])
                  tools) ) ]
   in
   Json.Object fields
@@ -13353,7 +13511,7 @@ let xp_emit_gemini req =
                   [ ( "functionDeclarations",
                       Json.Array
                         (List.map
-                           (fun (name, description, schema) ->
+                           (fun (name, description, schema, _) ->
                              Json.Object
                                [ ("name", Json.String name);
                                  ( "description",
@@ -13381,7 +13539,7 @@ let xp_translate_request inbound target body model =
       in
       Some
         ( Json.to_string emitted,
-          List.map (fun (name, _, _) -> name) req.xp_tools,
+          List.map (fun (name, _, _, _) -> name) req.xp_tools,
           req.xp_stream )
 
 (* ---- canonical result parse / emit ---- *)
@@ -15619,15 +15777,25 @@ let xp_chat_tools chat =
           in
           match get_string "name" fn with
           | Some name ->
-              Some
-                ( name,
-                  get_string "description" fn,
-                  Option.value (get "parameters" fn)
-                    ~default:
-                      (Json.Object
-                         [ ("type", Json.String "object");
-                           ( "properties",
-                             Json.Object [] ) ]) )
+              if
+                name = "memory"
+                && get_string "type" tool
+                   = Some a2c_memory_tool_type
+              then
+                Some
+                  ( name,
+                    Some a2c_memory_function_description,
+                    a2c_memory_function_schema )
+              else
+                Some
+                  ( name,
+                    get_string "description" fn,
+                    Option.value (get "parameters" fn)
+                      ~default:
+                        (Json.Object
+                           [ ("type", Json.String "object");
+                             ( "properties",
+                               Json.Object [] ) ]) )
           | None -> None)
         tools
   | _ -> []
@@ -15713,6 +15881,11 @@ let xp_responses_to_chat record model =
           (fun tool ->
             match get_string "name" tool with
             | Some name ->
+                let memory_tool =
+                  name = "memory"
+                  && get_string "type" tool
+                     = Some a2c_memory_tool_type
+                in
                 Some
                   (Json.Object
                      [ ("type", Json.String "function");
@@ -15720,16 +15893,23 @@ let xp_responses_to_chat record model =
                          xp_obj
                            [ ("name", xp_str name);
                              ( "description",
-                               match
-                                 get_string "description" tool
-                               with
-                               | Some text -> xp_str text
-                               | None -> None );
+                               if memory_tool then
+                                 xp_str
+                                   a2c_memory_function_description
+                               else
+                                 match
+                                   get_string "description" tool
+                                 with
+                                 | Some text -> xp_str text
+                                 | None -> None );
                              ( "parameters",
                                Some
-                                 (Option.value
-                                    (get "parameters" tool)
-                                    ~default:
+                                 (if memory_tool then
+                                    a2c_memory_function_schema
+                                  else
+                                    Option.value
+                                      (get "parameters" tool)
+                                      ~default:
                                       (Json.Object
                                          [ ( "type",
                                              Json.String
@@ -15835,13 +16015,22 @@ let xp_chat_to_anthropic chat model =
   let tools =
     List.map
       (fun (name, description, parameters) ->
-        xp_obj
-          [ ("name", xp_str name);
-            ( "description",
-              match description with
-              | Some text -> xp_str text
-              | None -> None );
-            ("input_schema", Some parameters) ])
+        if
+          name = "memory"
+          && a2c_json_equal parameters
+               a2c_memory_function_schema
+        then
+          Json.Object
+            [ ("type", Json.String a2c_memory_tool_type);
+              ("name", Json.String "memory") ]
+        else
+          xp_obj
+            [ ("name", xp_str name);
+              ( "description",
+                match description with
+                | Some text -> xp_str text
+                | None -> None );
+              ("input_schema", Some parameters) ])
       (xp_chat_tools chat)
   in
   let max_tokens =
