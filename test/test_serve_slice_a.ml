@@ -193263,5 +193263,829 @@ None, None ));
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap\"}]}";
         "{\"model\":\"m549\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f549\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D550 Provider_gemini thirteenth deep boundary
+     remainder (self-select): D549 suggested
+     Provider_gemini thirteenth or Ai_core fourteenth;
+     explore measured Provider_gemini 1117 lines with
+     D270+D514+D518+D524+D527+D530+D533+D535+D538+D541+
+     D544+D547 twelve faces and 344 checks still has a
+     full remainder, so Provider_gemini thirteenth is
+     taken. Pins new spellings/shapes none asserted:
+     path question/hash/plus-tilde/empty/slash-model and
+     consts base-sentinel-min/native-keys order/lower-
+     starts edges, legacy exact/prefix/slash-underscore-
+     colon-plus-eq suffix/2.50/2.5.5/12.5/2.55/live/
+     double/caps/tab, omission majors 0-10/02/002/live
+     0-3-10/gemma/no-dash/double-dash/space/plus/2.5,
+     fit 550 exact-half/below/zero/511-513/negatives/
+     max-zero-neg/10000, escape quotes/double-amp/wrap
+     tab-crlf/text sig-empty/tool schema string-null-
+     float/config required-auto-function-spaces/unicode/
+     nested-tags/desc-empty/content-part, media Gs-mixed/
+     image-https/pdf-http/data-uri/ref-google/bytes-wav/
+     b64-pdf/audio-mp3/svg/empty-slash type/empty-video/
+     ref-other/gs-pdf/webp/gs-query, contents system-
+     only/user-assistant/reasoning-sig/media-only/text-
+     only/result-assistant/system-user-twice/empty/
+     spaces-tab/two-results/empty-lists/live3-keep/
+     gemini2-omit/emoji/tags/text-spaces, calls four-
+     unsigned/signed first-last/input string-int-bool-
+     nested/result spaces-json/same-id diff-name/media-
+     only/legacy-text/pending flush user-result/omit-
+     keep/unicode-name/spaces-id/empty-name/three-texts/
+     media-text-media/legacy-bytes/modern ref-inline,
+     generation temp zero-neg/top-p-one/top-k-zero/seed-
+     neg/max-zero/penalties-zero/stop empty/budget zero-
+     neg/include-false/level high-caps-empty, body cached-
+     spaces/tier flex-unknown/labels empty/safety array-
+     null-int/system empty/tools two/choice required-auto/
+     legacy model/gen all, error 400-401-403-429-500-502-
+     503/invalid-arg/message-empty/code string-float/null-
+     fields/empty/details-message/status-lower/top-string,
+     finish stop-max-safety/recitation/blocklist/prohibited/
+     spii/image/other/unspecified/terminal/filtered lists,
+     usage single-fields/negative/float/cost-string/empty-
+     null/extra/continued empty-single-three/prompt-last/
+     cached-sum/sum-tokens, parser text-call finish/
+     reasoning/two-calls/sig-only/args scalar/id-name
+     numeric/executable/inline missing/file-data/index/
+     finish numeric/usage-only/feedback-other/error-string/
+     candidates empty-null/top array-number/role caps/
+     thought false-string, seq text-error/call-max/next
+     before-after/sse crlf-multiline-done-empty/raw-error/
+     two-finishes/feedback-finish/usage-twice/custom route-
+     metadata/reasoning-call-sig/finish-empty. codemode
+     skipped. Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals pinned
+     as-is for muse ruling: see report.md. *)
+  (let module M550 = struct
+   module G550 = Provider_gemini let js550 = Provider_openai.json_to_string let obj550 f550 = Message.Object f550
+   let str550 s550 = Message.String s550 let b550 = string_of_bool
+   let asset550 source550 media_type550 : Ai_core.Media.asset = { source = source550; media_type = media_type550 }
+   let url550 url media_type550 = asset550 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type550 let ref550 provider id media_type550 =
+   asset550 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type550 let b64_550 data media_type550 =
+   asset550 (Ai_core.Media.Base64 { data; media_type = media_type550 }) media_type550
+   let bytes550 data media_type550 = asset550 (Ai_core.Media.Bytes { data; media_type = media_type550 })
+   media_type550 let try550 f550 = try js550 (f550 ()) with Failure m550 -> "Failure: " ^ m550
+   let req550 ?(model550 = "gemini-3-pro") msgs550 =
+   G550.default_request ~provider:"google" ~model:model550 msgs550 let contents550 ?model550 msgs550 =
+   js550 (Message.Array (G550.lower_contents (req550 ?model550 msgs550))) let call550 id550 name550 ?signature550
+   ?(input550 = obj550 [ ("a", Message.Int 1) ]) () : G550.tool_call =
+   { id = id550; name = name550; input = input550; signature = signature550 }
+   let asst550 ?(text550 = "") ?text_signature550 ?reasoning550 ?reasoning_signature550 ?(tool_calls550 = []) () =
+   G550.Assistant { text = text550; text_signature = text_signature550;
+   reasoning = reasoning550; reasoning_signature = reasoning_signature550; tool_calls = tool_calls550 }
+   let mcp550 asset550 = Ai_core.Content_part.Media { asset = asset550; filename = None; native = None }
+   let tcp550 t550 = Ai_core.Content_part.Text t550 let tool550 name550 : G550.tool =
+   Provider_openai.make_tool ~name:name550 ~description:("d-" ^ name550)
+   ~input_schema:(obj550 [ ("type", str550 "object") ]) () let err550 (e550 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e550.problem e550.message
+   (match e550.status with None -> "-" | Some i550 -> string_of_int i550) (Option.value e550.code ~default:"-")
+   (Option.value e550.body ~default:"-") (Option.value e550.cause ~default:"-") let native550 = function
+   | None -> "None" | Some l550 -> String.concat "," (List.map (fun (k550, v550) -> k550 ^ "=" ^ js550 v550) l550)
+   let usage550 = function | None -> "None" | Some u550 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u550.Turn.inputTokens with
+   | None -> "-" | Some f550 -> string_of_float f550) (match u550.outputTokens with
+   | None -> "-" | Some f550 -> string_of_float f550) (match u550.nonCachedInputTokens with
+   | None -> "-" | Some f550 -> string_of_float f550) (match u550.cacheReadInputTokens with
+   | None -> "-" | Some f550 -> string_of_float f550) (match u550.reasoningTokens with
+   | None -> "-" | Some f550 -> string_of_float f550) (match u550.totalTokens with
+   | None -> "-" | Some f550 -> string_of_float f550) (match u550.cost_usd with
+   | None -> "-" | Some f550 -> string_of_float f550) (Option.value u550.cost_source ~default:"-")
+   let norm_id550 id550 = if String.length id550 > 5 && String.sub id550 0 5 = "tool_" then "tool_GEN" else id550
+   let ev550 = function | Turn.Text_start t550 -> "Text_start " ^ t550.id | Turn.Text_delta t550 ->
+   "Text_delta " ^ t550.id ^ " " ^ t550.text ^ " native=" ^ native550 t550.native
+   | Turn.Text_end t550 -> "Text_end " ^ t550.id ^ " native=" ^ native550 t550.native
+   | Turn.Reasoning_start t550 -> "Reasoning_start " ^ t550.id | Turn.Reasoning_delta t550 ->
+   "Reasoning_delta " ^ t550.id ^ " " ^ t550.text ^ " native=" ^ native550 t550.native | Turn.Reasoning_end t550 ->
+   "Reasoning_end " ^ t550.id ^ " native=" ^ native550 t550.native | Turn.Tool_call t550 ->
+   "Tool_call " ^ norm_id550 t550.id ^ " " ^ t550.name ^ " " ^ js550 t550.input
+   ^ " native=" ^ native550 t550.native | Turn.Finish t550 ->
+   "Finish " ^ Turn.finish_reason_to_string t550.finish.reason
+   ^ " raw=" ^ Option.value t550.finish.raw ~default:"-" ^ " usage=" ^ usage550 t550.usage
+   ^ " native=" ^ native550 t550.native | Turn.Raw r550 -> "Raw " ^ js550 r550 | _ -> "Other" let evs550 = function
+   | Error e550 -> "Error " ^ err550 e550 | Ok es550 -> Printf.sprintf "Ok[%d] %s" (List.length es550)
+   (String.concat " | " (List.map ev550 es550))
+   let step1_550 payload550 = evs550 (G550.step (G550.create_parser ()) payload550) let seq550 payloads550 =
+   let parser550 = G550.create_parser () in
+   let steps550 = List.map (fun p550 -> evs550 (G550.step parser550 p550)) payloads550 in
+   String.concat " ;; " steps550 ^ " ;; finish: " ^ evs550 (Ok (G550.finish_events parser550))
+   let seqnr550 items550 = let parser550 = G550.create_parser () in let steps550 = List.map (fun item550 ->
+   match item550 with | `S s550 -> evs550 (G550.step parser550 s550)
+   | `N -> "next:" ^ evs550 (Ok (G550.next_request parser550))) items550 in String.concat " ;; " steps550
+   ^ " ;; finish: " ^ evs550 (Ok (G550.finish_events parser550)) let cand550 parts550 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts550 let gen550 r550 =
+   js550 (Option.value (G550.generation_config r550) ~default:Message.Null)
+   let body550 r550 = js550 (G550.body r550) let contains550 needle550 hay550 =
+   let n550 = String.length needle550 and h550 = String.length hay550 in let rec go550 i550 = i550 + n550 <= h550
+   && (String.sub hay550 i550 n550 = needle550 || go550 (i550 + 1)) in go550 0 let collected550 = ref []
+   let p550 _label550 value550 = let buf550 = Buffer.create (String.length value550) in String.iter (function
+   | '\n' -> Buffer.add_string buf550 "\\n" | '\t' -> Buffer.add_string buf550 "\\t"
+   | '\r' -> Buffer.add_string buf550 "\\r" | c550 -> Buffer.add_char buf550 c550) value550;
+   collected550 := Buffer.contents buf550 :: !collected550
+   let () =
+   (* A path consts (8) *)
+   p550 "path question" (G550.path "m550?x=1"); p550 "path hash" (G550.path "m550#frag");
+   p550 "path plus tilde" (G550.path "m+550~x"); p550 "path empty model" (G550.path "");
+   p550 "path slash model" (G550.path "publishers/g/models/m550");
+   p550 "consts base sentinel min" (G550.default_base_url ^ " " ^ G550.skip_thought_signature_validator
+   ^ " " ^ string_of_int G550.min_thinking_budget);
+   p550 "native keys order" (String.concat "," G550.native_keys);
+   p550 "lower starts edges" (G550.lower "GEMINI-550X" ^ " " ^ b550 (G550.starts_with "gemini" "gemini")
+   ^ " " ^ b550 (G550.starts_with "x" "") ^ " " ^ b550 (G550.starts_with "" ""));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p550 ("routes " ^ m) (b550 (G550.routes_legacy_tool_media m)))
+   [ "gemini-2.5"; "gemini-2-5"; "x-gemini-2.5"; "gemini-2.5/550";
+   "gemini-2.5_550"; "gemini-2.5:550"; "gemini-2.5+550"; "gemini-2.5=550";
+   "gemini-2.50"; "gemini-2.5.5"; "gemini-12.5"; "gemini-2.55";
+   "gemini-live-2.5"; "gemini-2.5-550-2.5"; "GEMINI-2.5"; "gemini-2.5\t550" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p550 ("omits " ^ m) (b550 (G550.omits_function_call_ids m)))
+   [ "gemini-0"; "gemini-1"; "gemini-2"; "gemini-3";
+   "gemini-10"; "gemini-02"; "gemini-002"; "gemini-live-0";
+   "gemini-live-3"; "gemini-live-10"; "gemma-2"; "gemini2";
+   "gemini--2"; "gemini- 2"; "gemini-+2"; "gemini-2.5" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p550 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G550.fit_thinking_budget b m)))
+   [ (550, Some 1100); (550, Some 1099); (0, Some 1000); (511, None);
+   (512, None); (513, None); (-1, Some 550); (550, Some 0);
+   (550, Some (-1)); (10000, Some 550); (550, Some 550); (1, Some 3) ];
+   (* E escape wrap text tool config (16) *)
+   p550 "escape quotes" (G550.escape_system_update_text "\"550'&<>\"");
+   p550 "escape double amp" (G550.escape_system_update_text "&amp;550");
+   p550 "wrap tab only" (String.escaped (G550.wrap_system_update "\t"));
+   p550 "wrap crlf" (String.escaped (G550.wrap_system_update "a550\r\nb"));
+   p550 "text part sig empty" (js550 (G550.text_part ~signature:"" "t550"));
+   p550 "text part empty sig" (js550 (G550.text_part ~signature:"s550" ""));
+   p550 "lower tool schema string" (js550 (G550.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str550 "object550") ())));
+   p550 "lower tool schema null" (js550 (G550.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p550 "lower tool schema float" (js550 (G550.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float 5.5) ())));
+   p550 "tool config required" (js550 (G550.lower_tool_config G550.Required));
+   p550 "tool config auto" (js550 (G550.lower_tool_config G550.Auto));
+   p550 "tool config function spaces" (js550 (G550.lower_tool_config (G550.Function "  ")));
+   p550 "escape unicode lt" (G550.escape_system_update_text "caf\195\169<550>");
+   p550 "wrap nested tags" (G550.wrap_system_update "<b>550</b>");
+   p550 "lower tool desc empty" (js550 (G550.lower_tool
+   (Provider_openai.make_tool ~name:"f550" ~description:"" ~input_schema:(obj550 []) ())));
+   p550 "lower content part text" (js550 (G550.lower_content_part (tcp550 "hi550")));
+   (* F media part (16) *)
+   p550 "media video Gs mixed" (try550 (fun () -> G550.media_part (url550 "Gs://b/v550.mp4" "video/mp4")));
+   p550 "media image https url" (try550 (fun () -> G550.media_part (url550 "https://h/i550.png" "image/png")));
+   p550 "media pdf http url" (try550 (fun () -> G550.media_part (url550 "http://h/d550.pdf" "application/pdf")));
+   p550 "media data uri video" (try550 (fun () -> G550.media_part (url550 "data:video/mp4;base64,AA550" "video/mp4")));
+   p550 "media ref google video" (try550 (fun () -> G550.media_part (ref550 "google" "files/550" "video/mp4")));
+   p550 "media bytes wav" (try550 (fun () -> G550.media_part (bytes550 "RIFF550" "audio/wav")));
+   p550 "media b64 pdf" (try550 (fun () -> G550.media_part (b64_550 "JVBER550" "application/pdf")));
+   p550 "media url audio mp3" (try550 (fun () -> G550.media_part (url550 "https://h/a550.mp3" "audio/mpeg")));
+   p550 "media type svg" (try550 (fun () -> G550.media_part (b64_550 "PHN2550" "image/svg+xml")));
+   p550 "media type empty" (try550 (fun () -> G550.media_part (b64_550 "AA550" "")));
+   p550 "media type slash only" (try550 (fun () -> G550.media_part (b64_550 "AA550" "/")));
+   p550 "media bytes empty video" (try550 (fun () -> G550.media_part (bytes550 "" "video/mp4")));
+   p550 "media ref other provider" (try550 (fun () -> G550.media_part (ref550 "openai" "file-550" "image/png")));
+   p550 "media gs pdf url" (try550 (fun () -> G550.media_part (url550 "gs://b/d550.pdf" "application/pdf")));
+   p550 "media b64 webp" (try550 (fun () -> G550.media_part (b64_550 "UklGR550" "image/webp")));
+   p550 "media video gs query" (try550 (fun () -> G550.media_part (url550 "gs://b/v550.mp4?x=1" "video/mp4")));
+   (* G contents basic system (20) *)
+   p550 "contents system only" (contents550 [ G550.System "s550" ]);
+   p550 "contents user assistant" (contents550 [ G550.User "u550"; asst550 ~text550:"a550" () ]);
+   p550 "contents reasoning sig" (contents550 [ asst550 ~reasoning550:"r550" ~reasoning_signature550:"rs550" () ]);
+   p550 "contents text sig reasoning sig" (contents550 [ asst550 ~text550:"t550" ~text_signature550:"ts550"
+   ~reasoning550:"r550" ~reasoning_signature550:"rs550" () ]);
+   p550 "contents user content media only" (contents550
+   [ G550.User_content [ mcp550 (b64_550 "AA550" "image/png") ] ]);
+   p550 "contents assistant content text only" (contents550 [ G550.Assistant_content [ tcp550 "gen550" ] ]);
+   p550 "contents result then assistant" (contents550
+   [ G550.Tool_result { id = "c550"; name = "f"; content = "r550" }; asst550 ~text550:"done550" () ]);
+   p550 "contents system user system user" (contents550
+   [ G550.System "s1"; G550.User "u1"; G550.System "s2"; G550.User "u2" ]);
+   p550 "contents reasoning sig only empty" (contents550 [ asst550 ~reasoning_signature550:"rs550" () ]);
+   p550 "contents empty assistant" (contents550 [ asst550 () ]);
+   p550 "contents user spaces" (contents550 [ G550.User "   " ]);
+   p550 "contents system tab merge" (contents550 [ G550.User "u550"; G550.System "\t" ]);
+   p550 "contents two results diff" (contents550
+   [ G550.Tool_result { id = "c1"; name = "f"; content = "r1" };
+   G550.Tool_result { id = "c2"; name = "g"; content = "r2" } ]);
+   p550 "contents user content empty" (contents550 [ G550.User_content [] ]);
+   p550 "contents assistant content empty" (contents550 [ G550.Assistant_content [] ]);
+   p550 "contents live3 call keep" (contents550 ~model550:"gemini-live-3-flash"
+   [ asst550 ~tool_calls550:[ call550 "id550" "f" () ] () ]);
+   p550 "contents gemini2 call omit" (contents550 ~model550:"gemini-2-flash"
+   [ asst550 ~tool_calls550:[ call550 "id550" "f" () ] () ]);
+   p550 "contents user emoji" (contents550 [ G550.User "\240\159\148\165550" ]);
+   p550 "contents system tags" (contents550 [ G550.System "<b>&550</b>" ]);
+   p550 "contents assistant text spaces" (contents550 [ asst550 ~text550:"   " () ]);
+   (* H calls results tool content (24) *)
+   p550 "calls four unsigned" (contents550 [ asst550 ~tool_calls550:
+   [ call550 "c1" "a" (); call550 "c2" "b" (); call550 "c3" "c" (); call550 "c4" "d" () ] () ]);
+   p550 "calls signed first only" (contents550 [ asst550 ~tool_calls550:
+   [ call550 "c1" "a" ~signature550:"s550" (); call550 "c2" "b" (); call550 "c3" "c" () ] () ]);
+   p550 "calls signed last only" (contents550 [ asst550 ~tool_calls550:
+   [ call550 "c1" "a" (); call550 "c2" "b" (); call550 "c3" "c" ~signature550:"s550" () ] () ]);
+   p550 "call input string" (contents550 [ asst550 ~tool_calls550:[ call550 "c550" "f" ~input550:(str550 "x550") () ] () ]);
+   p550 "call input int" (contents550 [ asst550 ~tool_calls550:[ call550 "c550" "f" ~input550:(Message.Int 550) () ] () ]);
+   p550 "call input bool" (contents550 [ asst550 ~tool_calls550:[ call550 "c550" "f" ~input550:(Message.Bool true) () ] () ]);
+   p550 "call input nested array" (contents550 [ asst550 ~tool_calls550:[ call550 "c550" "f"
+   ~input550:(obj550 [ ("a", Message.Array [ Message.Int 550; str550 "x" ]) ]) () ] () ]);
+   p550 "result spaces content" (contents550 [ G550.Tool_result { id = "c550"; name = "f"; content = "   " } ]);
+   p550 "result json like" (contents550 [ G550.Tool_result { id = "c550"; name = "f"; content = "{\"k\":550}" } ]);
+   p550 "results same id diff name" (contents550
+   [ G550.Tool_result { id = "c550"; name = "f"; content = "r1" };
+   G550.Tool_result { id = "c550"; name = "g"; content = "r2" } ]);
+   p550 "tool content media only modern" (contents550 [ G550.Tool_result_content { id = "c550"; name = "f";
+   content = [ mcp550 (b64_550 "AA550" "image/png") ] } ]);
+   p550 "tool content legacy text only" (contents550 ~model550:"gemini-2.5-flash"
+   [ G550.Tool_result_content { id = "c550"; name = "f"; content = [ tcp550 "only550" ] } ]);
+   p550 "pending flush by user" (contents550 [ G550.Tool_result_content { id = "c550"; name = "f";
+   content = [ mcp550 (url550 "https://h/v550.mp4" "video/mp4") ] }; G550.User "next550" ]);
+   p550 "pending flush by result" (contents550 [ G550.Tool_result_content { id = "c550"; name = "f";
+   content = [ mcp550 (url550 "https://h/v550.mp4" "video/mp4") ] };
+   G550.Tool_result { id = "c2"; name = "g"; content = "r2" } ]);
+   p550 "result omit gemini2" (contents550 ~model550:"gemini-2-flash"
+   [ G550.Tool_result { id = "c550"; name = "f"; content = "r550" } ]);
+   p550 "result keep gemini3" (contents550 ~model550:"gemini-3-pro"
+   [ G550.Tool_result { id = "c550"; name = "f"; content = "r550" } ]);
+   p550 "call name unicode" (contents550 [ asst550 ~tool_calls550:[ call550 "c550" "caf\195\169550" () ] () ]);
+   p550 "call id spaces" (contents550 [ asst550 ~tool_calls550:[ call550 "  " "f550" () ] () ]);
+   p550 "result name empty" (contents550 [ G550.Tool_result { id = "c550"; name = ""; content = "r550" } ]);
+   p550 "tool content three texts" (contents550 [ G550.Tool_result_content { id = "c550"; name = "f";
+   content = [ tcp550 "a550"; tcp550 "b550"; tcp550 "c550" ] } ]);
+   p550 "tool content media text media" (contents550 [ G550.Tool_result_content { id = "c550"; name = "f";
+   content = [ mcp550 (b64_550 "AA550" "image/png"); tcp550 "mid550"; mcp550 (b64_550 "BB550" "image/jpeg") ] } ]);
+   p550 "tool content legacy bytes text" (contents550 ~model550:"gemini-2-5-pro"
+   [ G550.Tool_result_content { id = "c550"; name = "f"; content =
+   [ mcp550 (bytes550 "zz550" "audio/wav"); tcp550 "tail550" ] } ]);
+   p550 "tool content modern ref inline" (contents550 [ G550.Tool_result_content { id = "c550"; name = "f";
+   content = [ mcp550 (ref550 "google" "files/550" "video/mp4"); mcp550 (b64_550 "AA550" "image/png") ] } ]);
+   p550 "calls text reasoning calls" (contents550 [ asst550 ~text550:"t550" ~reasoning550:"r550"
+   ~tool_calls550:[ call550 "c1" "a" (); call550 "c2" "b" ~signature550:"s550" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req550 [ G550.User "hi550" ] in
+   p550 "gen temp zero" (gen550 { req0 with temperature = Some 0. });
+   p550 "gen temp negative" (gen550 { req0 with temperature = Some (-0.55) });
+   p550 "gen top p one" (gen550 { req0 with top_p = Some 1. });
+   p550 "gen top k zero" (gen550 { req0 with top_k = Some 0 });
+   p550 "gen seed negative" (gen550 { req0 with seed = Some (-550) });
+   p550 "gen max zero" (gen550 { req0 with max_tokens = Some 0 });
+   p550 "gen penalties zero" (gen550 { req0 with frequency_penalty = Some 0.; presence_penalty = Some 0. });
+   p550 "gen stop empty list" (gen550 { req0 with stop = Some [] });
+   p550 "gen stop one empty" (gen550 { req0 with stop = Some [ "" ] });
+   p550 "gen budget zero" (gen550 { req0 with options = { G550.default_options with thinking_config =
+   Some { G550.thinking_budget = Some 0; include_thoughts = None; thinking_level = None } } });
+   p550 "gen budget negative" (gen550 { req0 with options = { G550.default_options with thinking_config =
+   Some { G550.thinking_budget = Some (-550); include_thoughts = None; thinking_level = None } } });
+   p550 "gen include false" (gen550 { req0 with options = { G550.default_options with thinking_config =
+   Some { G550.thinking_budget = None; include_thoughts = Some false; thinking_level = None } } });
+   p550 "gen level high" (gen550 { req0 with options = { G550.default_options with thinking_config =
+   Some { G550.thinking_budget = None; include_thoughts = None; thinking_level = Some "high" } } });
+   p550 "gen level High caps" (gen550 { req0 with options = { G550.default_options with thinking_config =
+   Some { G550.thinking_budget = None; include_thoughts = None; thinking_level = Some "High" } } });
+   p550 "gen level empty" (gen550 { req0 with options = { G550.default_options with thinking_config =
+   Some { G550.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p550 "body cached spaces" (body550 { req0 with options = { G550.default_options with cached_content = Some "   " } });
+   p550 "body tier flex" (body550 { req0 with options = { G550.default_options with service_tier = Some "flex" } });
+   p550 "body tier unknown" (body550 { req0 with options = { G550.default_options with service_tier = Some "turbo550" } });
+   p550 "body labels empty key val" (body550 { req0 with options = { G550.default_options with
+   labels = [ ("", "v550"); ("k550", "") ] } });
+   p550 "body safety array" (body550 { req0 with options = { G550.default_options with
+   safety_settings = Some (Message.Array [ obj550 [ ("category", str550 "H550") ] ]) } });
+   p550 "body safety null" (body550 { req0 with options = { G550.default_options with
+   safety_settings = Some Message.Null } });
+   p550 "body safety int" (body550 { req0 with options = { G550.default_options with
+   safety_settings = Some (Message.Int 550) } });
+   p550 "body system one empty" (body550 { req0 with system = [ "" ] });
+   p550 "body tools two" (body550 { req0 with tools = [ tool550 "f550"; tool550 "g550" ] });
+   p550 "body choice required no tools" (body550 { req0 with tool_choice = Some G550.Required });
+   p550 "body choice auto tools" (body550 { req0 with tools = [ tool550 "f550" ]; tool_choice = Some G550.Auto });
+   p550 "body model legacy" (body550 (req550 ~model550:"gemini-2.5-flash" [ G550.User "hi550" ]));
+   p550 "gen all fields" (gen550 { req0 with max_tokens = Some 550; temperature = Some 0.55;
+   top_p = Some 0.9; top_k = Some 55; seed = Some 550; stop = Some [ "end550" ] });
+   (* J error of event (16) *)
+   let eoe s = err550 (G550.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p550 "err code 400 plain" (eoe {|{"error":{"message":"bad550","code":400}}|});
+   p550 "err code 401" (eoe {|{"error":{"message":"unauth550","code":401,"status":"UNAUTHENTICATED"}}|});
+   p550 "err code 403 plain" (eoe {|{"error":{"message":"denied550","code":403}}|});
+   p550 "err code 429 plain" (eoe {|{"error":{"message":"slow550","code":429}}|});
+   p550 "err code 500 plain" (eoe {|{"error":{"message":"boom550","code":500}}|});
+   p550 "err code 502" (eoe {|{"error":{"message":"badgw550","code":502}}|});
+   p550 "err code 503 no status" (eoe {|{"error":{"message":"down550","code":503}}|});
+   p550 "err code 400 invalid arg" (eoe {|{"error":{"message":"arg550","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p550 "err message empty" (eoe {|{"error":{"message":"","code":500,"status":"INTERNAL"}}|});
+   p550 "err code string numeric" (eoe {|{"error":{"message":"m550","code":"503"}}|});
+   p550 "err code float" (eoe {|{"error":{"message":"m550","code":503.5}}|});
+   p550 "err null fields" (eoe {|{"error":{"message":null,"code":null,"status":null}}|});
+   p550 "err empty object" (eoe {|{"error":{}}|});
+   p550 "err details message" (eoe {|{"error":{"message":"m550","details":[{"reason":"R550"}]}}|});
+   p550 "err status lowercase" (eoe {|{"error":{"message":"m550","code":429,"status":"resource_exhausted"}}|});
+   p550 "err top level string" (eoe {|"oops550"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G550.map_finish_reason r tc) in
+   p550 "fin stop no tools" (fin (Some "STOP") false);
+   p550 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p550 "fin safety no tools" (fin (Some "SAFETY") false);
+   p550 "fin recitation" (fin (Some "RECITATION") false);
+   p550 "fin blocklist" (fin (Some "BLOCKLIST") false);
+   p550 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p550 "fin spii" (fin (Some "SPII") false);
+   p550 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p550 "fin image other" (fin (Some "IMAGE_OTHER") false);
+   p550 "fin other" (fin (Some "OTHER") false);
+   p550 "fin unspecified no tools" (fin (Some "FINISH_REASON_UNSPECIFIED") false);
+   p550 "terminal stop" (match G550.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p550 "terminal max tokens" (match G550.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p550 "terminal other" (match G550.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p550 "terminal none" (match G550.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p550 "filtered recitation" (b550 (G550.content_filtered (Some "RECITATION")));
+   p550 "filtered blocklist" (b550 (G550.content_filtered (Some "BLOCKLIST")));
+   p550 "filtered spii" (b550 (G550.content_filtered (Some "SPII")));
+   p550 "filtered none" (b550 (G550.content_filtered None));
+   p550 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G550.content_filter_reasons)
+   (List.length G550.error_finish_reasons) (List.length G550.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage550 (G550.map_usage (Stream.Json.parse_opt s)) in
+   p550 "usage prompt only" (mu {|{"promptTokenCount":550}|});
+   p550 "usage candidates only" (mu {|{"candidatesTokenCount":550}|});
+   p550 "usage total only" (mu {|{"totalTokenCount":550}|});
+   p550 "usage thoughts only" (mu {|{"thoughtsTokenCount":550}|});
+   p550 "usage cached only" (mu {|{"cachedContentTokenCount":550}|});
+   p550 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":550}|});
+   p550 "usage negative prompt" (mu {|{"promptTokenCount":-550,"candidatesTokenCount":5}|});
+   p550 "usage float counts" (mu {|{"promptTokenCount":550.5,"candidatesTokenCount":5.5}|});
+   p550 "usage cost string" (mu {|{"promptTokenCount":550,"cost":"0.55"}|});
+   p550 "usage empty object" (mu {|{}|});
+   p550 "usage null json" (mu {|null|});
+   p550 "usage extra fields" (mu {|{"promptTokenCount":550,"candidatesTokenCount":50,"trafficType":"ON_DEMAND550"}|});
+   let cont ss = usage550 (G550.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p550 "continued empty" (cont []);
+   p550 "continued single" (cont [ {|{"promptTokenCount":550,"candidatesTokenCount":5}|} ]);
+   p550 "continued three cost" (cont
+   [ {|{"candidatesTokenCount":1,"cost":0.1}|}; {|{"candidatesTokenCount":2,"cost":0.2}|};
+   {|{"candidatesTokenCount":4,"cost":0.25}|} ]);
+   p550 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":1,"candidatesTokenCount":1}|}; {|{"promptTokenCount":550,"candidatesTokenCount":2}|} ]);
+   p550 "continued cached sum" (cont
+   [ {|{"promptTokenCount":550,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p550 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":550}|}; {|{"candidatesTokenCount":50}|} ]);
+   p550 "sum tokens empty" (match G550.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p550 "sum tokens single neg" (match G550.sum_tokens [ Some (-550.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p550 "step text finish same" (seq550
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi550"}]}}]}|} ]);
+   p550 "step call finish same" (seq550
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c550","name":"f","args":{}}}]}}]}|} ]);
+   p550 "step reasoning only frame" (step1_550 (cand550 {|{"text":"think550","thought":true}|}));
+   p550 "step two calls same frame" (step1_550 (cand550
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p550 "step thought sig only part" (step1_550 (cand550 {|{"thoughtSignature":"sig550"}|}));
+   p550 "step text empty no thought" (seq550 [ cand550 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p550 "step call args string" (step1_550 (cand550 {|{"functionCall":{"id":"c550","name":"f","args":"x550"}}|}));
+   p550 "step call args int" (step1_550 (cand550 {|{"functionCall":{"id":"c550","name":"f","args":550}}|}));
+   p550 "step call args null" (step1_550 (cand550 {|{"functionCall":{"id":"c550","name":"f","args":null}}|}));
+   p550 "step call args array" (step1_550 (cand550 {|{"functionCall":{"id":"c550","name":"f","args":[550]}}|}));
+   p550 "step call id numeric" (step1_550 (cand550 {|{"functionCall":{"id":550,"name":"f","args":{}}}|}));
+   p550 "step call name numeric" (step1_550 (cand550 {|{"functionCall":{"id":"c550","name":550,"args":{}}}|}));
+   p550 "step executable code part" (step1_550 (cand550 {|{"executableCode":{"language":"PYTHON","code":"print(550)"}}|}));
+   p550 "step inline missing mime" (step1_550 (cand550 {|{"inlineData":{"data":"AA550"}}|}));
+   p550 "step inline missing data" (step1_550 (cand550 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p550 "step file data part" (step1_550 (cand550 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b/v550"}}|}));
+   p550 "step candidate index" (step1_550
+   {|{"candidates":[{"index":550,"content":{"role":"model","parts":[{"text":"hi550"}]}}]}|});
+   p550 "step finish numeric" (seq550 [ {|{"candidates":[{"finishReason":550}]}|} ]);
+   p550 "step usage only frame" (seq550 [ {|{"usageMetadata":{"promptTokenCount":550}}|} ]);
+   p550 "step feedback other" (seq550 [ {|{"promptFeedback":{"blockReason":"OTHER"}}|} ]);
+   p550 "step error code string" (step1_550 {|{"error":{"message":"m550","code":"503"}}|});
+   p550 "step candidates empty" (seq550 [ {|{"candidates":[]}|} ]);
+   p550 "step candidates null" (seq550 [ {|{"candidates":null}|} ]);
+   p550 "step top array" (step1_550 {|[550]|});
+   p550 "step top number" (step1_550 {|550|});
+   p550 "step role MODEL caps" (step1_550 {|{"candidates":[{"content":{"role":"MODEL","parts":[{"text":"hi550"}]}}]}|});
+   p550 "step text thought false" (step1_550 (cand550 {|{"text":"hi550","thought":false}|}));
+   p550 "step text thought string" (step1_550 (cand550 {|{"text":"hi550","thought":"true"}|}));
+   (* N seq finish next sse (16) *)
+   p550 "seq text then error" (seq550 [ cand550 {|{"text":"hi550"}|};
+   {|{"error":{"message":"m550","code":503}}|} ]);
+   p550 "seq call finish max" (seq550 [ cand550 {|{"functionCall":{"id":"c550","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p550 "seq next before any" (seqnr550 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p550 "seq next after finish" (seqnr550 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p550 "sse crlf" (evs550 (G550.parse_sse ("data: " ^ cand550 {|{"text":"hi550"}|} ^ "\r\n\r\n")));
+   p550 "sse multiline data" (evs550 (G550.parse_sse "data: {\"candidates\":\ndata: []}\n\n"));
+   p550 "sse done marker" (evs550 (G550.parse_sse "data: [DONE]\n\n"));
+   p550 "sse empty body" (evs550 (G550.parse_sse ""));
+   p550 "sse include raw error" (evs550 (G550.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m550\",\"code\":503}}\n\n"));
+   p550 "seq two finishes" (seq550 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p550 "seq feedback then finish" (seq550 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p550 "seq usage twice finish" (seq550
+   [ {|{"usageMetadata":{"promptTokenCount":550,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":550,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p550 "sse custom route valid" (evs550 (G550.parse_sse ~route:"vertex/generate550"
+   ("data: " ^ cand550 {|{"text":"hi550"}|} ^ "\n\n")));
+   p550 "sse custom metadata key" (evs550 (G550.parse_sse ~metadata_key:"vertex550"
+   ("data: " ^ cand550 {|{"text":"hi550"}|} ^ "\n\n")));
+   p550 "seq reasoning call sig" (seq550 [ cand550 {|{"text":"r550","thought":true,"thoughtSignature":"rs550"}|};
+   cand550 {|{"functionCall":{"id":"c550","name":"f","args":{}},"thoughtSignature":"cs550"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p550 "finish events empty parser" (evs550 (Ok (G550.finish_events (G550.create_parser ()))))
+   end in
+   let all550 = List.rev !M550.collected550 in
+   let slice550 a550 b550 =
+     List.filteri (fun i550 _ -> i550 >= a550 && i550 < b550) all550
+   in
+   check "D550 1 path consts"
+     (slice550 0 8 =
+      [
+        "/models/m550?x=1:streamGenerateContent?alt=sse";
+        "/models/m550#frag:streamGenerateContent?alt=sse";
+        "/models/m+550~x:streamGenerateContent?alt=sse";
+        "/models/:streamGenerateContent?alt=sse";
+        "/models/publishers/g/models/m550:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta skip_thought_signature_validator 512";
+        "cachedContent,safetySettings,serviceTier,thinkingConfig";
+        "gemini-550x true false true" ])
+   ;
+   check "D550 2 legacy exact slash"
+     (slice550 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D550 3 legacy punct caps"
+     (slice550 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "true";
+        "false" ])
+   ;
+   check "D550 4 omits majors"
+     (slice550 24 32 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D550 5 omits live gemma"
+     (slice550 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D550 6 fit 550 escape"
+     (slice550 40 48 =
+      [
+        "550";
+        "549";
+        "0";
+        "511";
+        "512";
+        "513";
+        "-1";
+        "512" ])
+   ;
+   check "D550 7 escape wrap tool"
+     (slice550 48 56 =
+      [
+        "512";
+        "512";
+        "512";
+        "1";
+        "\"550'&amp;&lt;&gt;\"";
+        "&amp;amp;550";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na550\\r\\nb\\n</system-update>" ])
+   ;
+   check "D550 8 tool config media"
+     (slice550 56 64 =
+      [
+        "{\"text\":\"t550\",\"thoughtSignature\":\"\"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s550\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"object550\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":5.5}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"  \"]}}" ])
+   ;
+   check "D550 9 media ref bytes"
+     (slice550 64 72 =
+      [
+        "café&lt;550&gt;";
+        "<system-update>\\n&lt;b&gt;550&lt;/b&gt;\\n</system-update>";
+        "{\"name\":\"f550\",\"description\":\"\",\"parametersJsonSchema\":{}}";
+        "{\"text\":\"hi550\"}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"Gs://b/v550.mp4\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D550 10 media types gs"
+     (slice550 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/550\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"UklGRjU1MA==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"JVBER550\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"PHN2550\"}}";
+        "{\"inlineData\":{\"mimeType\":\"\",\"data\":\"AA550\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/\",\"data\":\"AA550\"}}";
+        "{\"inlineData\":{\"mimeType\":\"video/mp4\",\"data\":\"\"}}" ])
+   ;
+   check "D550 11 contents system sig"
+     (slice550 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"UklGR550\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b/v550.mp4?x=1\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns550\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u550\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a550\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r550\",\"thought\":true,\"thoughtSignature\":\"rs550\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r550\",\"thought\":true,\"thoughtSignature\":\"rs550\"},{\"text\":\"t550\",\"thoughtSignature\":\"ts550\"}]}]" ])
+   ;
+   check "D550 12 contents empty lists"
+     (slice550 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA550\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"gen550\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c550\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r550\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"done550\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns1\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u1\"},{\"text\":\"<system-update>\\ns2\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u550\"},{\"text\":\"<system-update>\\n\\t\\n</system-update>\"}]}]" ])
+   ;
+   check "D550 13 contents omit emoji"
+     (slice550 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r2\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id550\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"🔥550\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n&lt;b&gt;&amp;550&lt;/b&gt;\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"   \"}]}]" ])
+   ;
+   check "D550 14 calls unsigned signed"
+     (slice550 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s550\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s550\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c550\",\"name\":\"f\",\"args\":\"x550\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c550\",\"name\":\"f\",\"args\":550},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c550\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c550\",\"name\":\"f\",\"args\":{\"a\":[550,\"x\"]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c550\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"   \"}}}]}]" ])
+   ;
+   check "D550 15 call inputs results"
+     (slice550 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c550\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"k\\\":550}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c550\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1\"}}},{\"functionResponse\":{\"id\":\"c550\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r2\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c550\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA550\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"only550\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c550\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"https://h/v550.mp4\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next550\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c550\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r2\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"https://h/v550.mp4\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r550\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c550\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r550\"}}}]}]" ])
+   ;
+   check "D550 16 tool content pending"
+     (slice550 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c550\",\"name\":\"café550\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"  \",\"name\":\"f550\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c550\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r550\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c550\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a550\\nb550\\nc550\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c550\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"mid550\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA550\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB550\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail550\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eno1NTA=\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c550\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA550\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/550\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r550\",\"thought\":true},{\"text\":\"t550\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s550\"}]}]" ])
+   ;
+   check "D550 17 result omit keep"
+     (slice550 128 136 =
+      [
+        "{\"temperature\":0.0}";
+        "{\"temperature\":-0.55}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-550}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D550 18 tool content order"
+     (slice550 136 144 =
+      [
+        "{\"stopSequences\":[\"\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-550,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":false}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"High\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"   \",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi550\"}]}]}" ])
+   ;
+   check "D550 19 gen temp top seed"
+     (slice550 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi550\"}]}],\"serviceTier\":\"flex\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi550\"}]}],\"serviceTier\":\"turbo550\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi550\"}]}],\"labels\":{\"\":\"v550\",\"k550\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi550\"}]}],\"safetySettings\":[{\"category\":\"H550\"}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi550\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi550\"}]}],\"safetySettings\":550}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi550\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi550\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f550\",\"description\":\"d-f550\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g550\",\"description\":\"d-g550\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D550 20 gen budget level body"
+     (slice550 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi550\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi550\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f550\",\"description\":\"d-f550\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi550\"}]}]}";
+        "{\"maxOutputTokens\":550,\"temperature\":0.55,\"topP\":0.9,\"topK\":55,\"seed\":550,\"stopSequences\":[\"end550\"]}";
+        "problem=invalid-request message=bad550 status=400 code=- body={\"error\":{\"message\":\"bad550\",\"code\":400}} cause=-";
+        "problem=auth message=unauth550 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"unauth550\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=denied550 status=403 code=- body={\"error\":{\"message\":\"denied550\",\"code\":403}} cause=-";
+        "problem=rate-limit message=slow550 status=429 code=- body={\"error\":{\"message\":\"slow550\",\"code\":429}} cause=-" ])
+   ;
+   check "D550 21 body tier labels safety"
+     (slice550 160 168 =
+      [
+        "problem=internal message=boom550 status=500 code=- body={\"error\":{\"message\":\"boom550\",\"code\":500}} cause=-";
+        "problem=internal message=badgw550 status=502 code=- body={\"error\":{\"message\":\"badgw550\",\"code\":502}} cause=-";
+        "problem=internal message=down550 status=503 code=- body={\"error\":{\"message\":\"down550\",\"code\":503}} cause=-";
+        "problem=invalid-request message=arg550 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"arg550\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=internal message=INTERNAL status=500 code=INTERNAL body={\"error\":{\"message\":\"\",\"code\":500,\"status\":\"INTERNAL\"}} cause=-";
+        "problem=unknown message=m550 status=- code=503 body={\"error\":{\"message\":\"m550\",\"code\":\"503\"}} cause=-";
+        "problem=internal message=m550 status=503 code=- body={\"error\":{\"message\":\"m550\",\"code\":503.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":{\"message\":null,\"code\":null,\"status\":null}} cause=-" ])
+   ;
+   check "D550 22 body tools error codes"
+     (slice550 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":{}} cause=-";
+        "problem=unknown message=m550 status=- code=R550 body={\"error\":{\"message\":\"m550\",\"details\":[{\"reason\":\"R550\"}]}} cause=-";
+        "problem=rate-limit message=m550 status=429 code=resource_exhausted body={\"error\":{\"message\":\"m550\",\"code\":429,\"status\":\"resource_exhausted\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"oops550\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D550 23 error codes status"
+     (slice550 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "STOP" ])
+   ;
+   check "D550 24 finish stop safety"
+     (slice550 184 192 =
+      [
+        "MAX_TOKENS";
+        "OTHER";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D550 25 finish filtered terminal"
+     (slice550 192 200 =
+      [
+        "in=550. out=- noncached=550. cached=- reasoning=- total=550. cost=- src=-";
+        "in=- out=550. noncached=- cached=- reasoning=- total=550. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=550. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=550. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=550. reasoning=- total=- cost=- src=-";
+        "in=550. out=- noncached=550. cached=- reasoning=- total=550. cost=- src=-";
+        "in=-550. out=5. noncached=-550. cached=- reasoning=- total=-545. cost=- src=-";
+        "in=550.5 out=5.5 noncached=550.5 cached=- reasoning=- total=556. cost=- src=-" ])
+   ;
+   check "D550 26 usage single fields"
+     (slice550 200 208 =
+      [
+        "in=550. out=- noncached=550. cached=- reasoning=- total=550. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "None";
+        "in=550. out=50. noncached=550. cached=- reasoning=- total=600. cost=- src=-";
+        "None";
+        "in=550. out=5. noncached=550. cached=- reasoning=- total=555. cost=- src=-";
+        "in=- out=7. noncached=- cached=- reasoning=- total=7. cost=0.55 src=provider";
+        "in=1. out=3. noncached=1. cached=- reasoning=- total=4. cost=- src=-" ])
+   ;
+   check "D550 27 usage continued sum"
+     (slice550 208 216 =
+      [
+        "in=550. out=3. noncached=450. cached=100. reasoning=- total=553. cost=- src=-";
+        "in=- out=600. noncached=- cached=- reasoning=- total=600. cost=- src=-";
+        "none";
+        "-550.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi550 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c550 f {} native=None ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 think550 native=None";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D550 28 parser finish calls"
+     (slice550 216 224 =
+      [
+        "Ok[0] ";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c550 f \"x550\" native=None";
+        "Ok[1] Tool_call c550 f 550 native=None";
+        "Ok[1] Tool_call c550 f null native=None";
+        "Ok[1] Tool_call c550 f [550] native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-" ])
+   ;
+   check "D550 29 parser args numeric"
+     (slice550 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA550\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi550 native=None";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=550. out=- noncached=550. cached=- reasoning=- total=550. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=OTHER usage=None native=google={\"promptFeedback\":{\"blockReason\":\"OTHER\"}}" ])
+   ;
+   check "D550 30 parser parts candidates"
+     (slice550 232 240 =
+      [
+        "Error problem=unknown message=m550 status=- code=503 body={\"error\":{\"message\":\"m550\",\"code\":\"503\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi550 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi550 native=None" ])
+   ;
+   check "D550 31 seq next sse"
+     (slice550 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi550 native=None ;; Error problem=internal message=m550 status=503 code=- body={\"error\":{\"message\":\"m550\",\"code\":503}} cause=- ;; finish: Ok[0] ";
+        "Ok[1] Tool_call c550 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi550 native=None";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D550 32 sse seq sig finish"
+     (slice550 248 256 =
+      [
+        "Error problem=internal message=m550 status=503 code=- body={\"error\":{\"message\":\"m550\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=550. out=2. noncached=550. cached=- reasoning=- total=552. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi550 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi550 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r550 native=google={\"thoughtSignature\":\"rs550\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs550\"} | Tool_call c550 f {} native=google={\"thoughtSignature\":\"cs550\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
