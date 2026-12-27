@@ -234157,5 +234157,804 @@ finish") reqh with
         "ok 1";
         "ok parts=1" ]))
   ;
+  (* D600 Provider_openai twenty-ninth deep boundary
+     remainder (self-select): rotation D597 openai
+     twenty-eighth/D598 gemini twenty-ninth/D599
+     ai_core thirtieth; explore measured
+     Provider_openai 2004 lines with twenty-eight
+     prior faces still has a full remainder
+     (160/256 values differ from D597 after rotation
+     numeric normalization, generic-numeric
+     137/256), so Provider_openai twenty-ninth is
+     taken. Pins flipped spellings/shapes with
+     600/1200 values (255/255 gen573 shapes flipped
+     reverse): consts order and 600~Model body,
+     json float, message_of_json, json_of_message,
+     opt/int field, native header, audio, media,
+     lower_user_content, wrap, assistant,
+     tool-result, cached, has_tool, contains_sub,
+     detection, explicit, split/abstract, cache,
+     body opts, tools/tool_choice, msgs, classify,
+     with_http, contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE, custom,
+     tail full groups flipped shapes (per-label
+     detail in body600.inc / labels600.json).
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256 values).
+     Residuals pinned as-is for muse ruling: see
+     report.md. *)
+  (let module P600 = Provider_openai in
+  let js600 = P600.json_to_string in
+  let obj600 f600 = Message.Object f600 in
+  let str600 s600 = Message.String s600 in
+  let so600 = function None -> "None" | Some s600 -> "Some " ^ s600 in
+  let fo600 = function
+    | None -> "None" | Some f600 -> "Some " ^ string_of_float f600 in
+  let io600 = function
+    | None -> "None" | Some i600 -> "Some " ^ string_of_int i600 in
+  let b600 = string_of_bool in
+  let req600 ?(provider600 = "openai") ?(base_url600 = "")
+      ?(model600 = "m600") msgs600 =
+    { (P600.default_request ~provider:provider600 ~model:model600 msgs600)
+      with P600.base_url = base_url600 } in
+  let err600 (e600 : P600.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e600.problem e600.message (io600 e600.status) (so600 e600.code)
+      (so600 e600.body)
+      (match e600.http with
+       | None -> "None"
+       | Some h600 ->
+           h600.Provider_error.url ^ "/" ^ string_of_int h600.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k600, v600) -> k600 ^ "=" ^ v600) h600.headers))
+      (io600 e600.retry_after_ms) (so600 e600.cause) in
+  let usage600 = function
+    | None -> "None"
+    | Some (u600 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo600 u600.inputTokens) (fo600 u600.outputTokens)
+          (fo600 u600.nonCachedInputTokens) (fo600 u600.cacheReadInputTokens)
+          (fo600 u600.cacheWriteInputTokens) (fo600 u600.reasoningTokens)
+          (fo600 u600.totalTokens) (fo600 u600.cost_usd)
+          (match u600.cost_source with None -> "-" | Some s600 -> s600) in
+  let ev600 = function
+    | Turn.Text_start t600 -> "Text_start " ^ t600.id
+    | Turn.Text_delta t600 -> "Text_delta " ^ t600.id ^ " " ^ t600.text
+    | Turn.Text_end t600 -> "Text_end " ^ t600.id
+    | Turn.Reasoning_start t600 -> "Reasoning_start " ^ t600.id
+    | Turn.Reasoning_delta t600 ->
+        "Reasoning_delta " ^ t600.id ^ " " ^ t600.text
+    | Turn.Reasoning_end t600 -> "Reasoning_end " ^ t600.id
+    | Turn.Tool_input_start t600 -> "Tool_input_start " ^ t600.id ^ " " ^ t600.name
+    | Turn.Tool_input_delta t600 ->
+        "Tool_input_delta " ^ t600.id ^ " " ^ t600.name ^ " " ^ t600.text
+    | Turn.Tool_input_end t600 -> "Tool_input_end " ^ t600.id ^ " " ^ t600.name
+    | Turn.Tool_input_error t600 ->
+        "Tool_input_error " ^ t600.id ^ " " ^ t600.name ^ " raw=" ^ t600.raw
+    | Turn.Tool_call t600 ->
+        "Tool_call " ^ t600.id ^ " " ^ t600.name ^ " " ^ js600 t600.input
+        ^ " pe=" ^ (match t600.providerExecuted with
+                    | None -> "-" | Some x600 -> b600 x600)
+        ^ " nat=" ^ (match t600.native with
+                     | None -> "-" | Some ns600 -> js600 (obj600 ns600))
+    | Turn.Finish t600 ->
+        "Finish " ^ Turn.finish_reason_to_string t600.finish.Turn.reason
+        ^ " raw=" ^ Option.value t600.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage600 t600.usage
+    | Turn.Raw r600 -> "Raw " ^ js600 r600
+    | _ -> "Other" in
+  let evs600 = function
+    | Ok es600 ->
+        "Ok[" ^ string_of_int (List.length es600) ^ "] "
+        ^ String.concat " | " (List.map ev600 es600)
+    | Error e600 -> "Error " ^ err600 e600 in
+  let seq600 ?(require600 = true) ?(raw600 = false) payloads600 =
+    let parser600 =
+      P600.create_parser ~require_finish_reason:require600
+        ~include_raw:raw600 () in
+    let steps600 =
+      List.map (fun p600 -> evs600 (P600.step parser600 p600)) payloads600 in
+    String.concat " ;; " steps600
+    ^ " ;; finish: " ^ evs600 (P600.finish_events parser600) in
+  let sse600 ?(require600 = true) ?(raw600 = false) body600 =
+    evs600
+      (P600.parse_sse ~require_finish_reason:require600 ~include_raw:raw600
+         body600) in
+  let expl600 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t600 ->
+        "targets[" ^ String.concat "," t600.targets ^ "]cap="
+        ^ io600 t600.max_breakpoints in
+  let asset600 source600 mt600 : Ai_core.Media.asset =
+    { source = source600; media_type = mt600 } in
+  let bytes600 mt600 data600 =
+    asset600 (Ai_core.Media.Bytes { data = data600; media_type = mt600 }) mt600 in
+  let b64_600 mt600 data600 =
+    asset600 (Ai_core.Media.Base64 { data = data600; media_type = mt600 }) mt600 in
+  let url600 mt600 u600 =
+    asset600
+      (Ai_core.Media.Url { url = u600; media_type = Some mt600; expires_at = None })
+      mt600 in
+  let ref600 mt600 =
+    asset600
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt600 })
+      mt600 in
+  let try600 f600 = try js600 (f600 ()) with Failure m600 -> "Failure:" ^ m600 in
+  let text600 t600 = Ai_core.Content_part.Text t600 in
+  let med600 ?filename600 a600 =
+    Ai_core.Content_part.Media { asset = a600; filename = filename600; native = None } in
+  let marker600 = Some (obj600 [ ("type", str600 "ephemeral") ]) in
+  let asst600 ?(text600 = "") ?reasoning600 ?(parts600 = []) ?(calls600 = []) () =
+    P600.Assistant
+      { text = text600; reasoning = reasoning600; reasoning_parts = parts600;
+        tool_calls = calls600 } in
+  let call600 id600 name600 input600 : P600.tool_call =
+    { id = id600; name = name600; input = input600; native = None } in
+  let tool600 name600 =
+    P600.make_tool ~name:name600 ~description:"d" ~input_schema:(obj600 []) () in
+  let body600 r600 = try600 (fun () -> P600.body r600) in
+  let schema600 =
+    obj600
+      [ ("type", str600 "object");
+        ("properties", obj600 [ ("input", obj600 [ ("type", str600 "string") ]) ]);
+        ("required", Message.Array [ str600 "input" ]) ] in
+  let ff600 name600 =
+    P600.make_tool ~name:name600 ~description:"d" ~input_schema:schema600
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl600 r600 = expl600 (P600.explicit_of_request r600) in
+  let fr600 r600 =
+    match P600.map_finish_reason r600 with
+    | Ok f600 -> Turn.finish_reason_to_string f600
+    | Error e600 -> "Error:" ^ e600.problem ^ ":" ^ e600.message in
+   let collected600 = ref [] in
+   let p600 _label600 value600 = collected600 := value600 :: !collected600 in
+  (
+  p600 "consts rev" (P600.adapter ^ "|" ^ P600.path ^ "|" ^ P600.default_base_url);
+  p600 "body empty model slash" (body600 (req600 ~model600:"600~Model?600&z=1200" []));
+  p600 "js float 0" (js600 (Message.Float (600.875)));
+  p600 "js float 1" (js600 (Message.Float (-600.600)));
+  p600 "js float 2" (js600 (Message.Float (-6.00e12)));
+  p600 "js float 3" (js600 (Message.Float (1.200e13)));
+  p600 "js float 4" (js600 (Message.Float (1200.600)));
+  p600 "js float 5" (js600 (Message.Float (3e-323)));
+  p600 "js float 6" (js600 (Message.Float (-6.00e-308)));
+  p600 "js float 7" (js600 (Message.Float (1.7976931348623157e308)));
+  p600 "mj '00'" (js600 (P600.message_of_json (Json.Number "00600")));
+  p600 "mj '-00'" (js600 (P600.message_of_json (Json.Number "-600.5")));
+  p600 "mj '+2'" (js600 (P600.message_of_json (Json.Number "600e-3")));
+  p600 "mj '007'" (js600 (P600.message_of_json (Json.Number "600__600")));
+  p600 "mj '2.'" (js600 (P600.message_of_json (Json.Number ".600e2")));
+  p600 "mj '.25'" (js600 (P600.message_of_json (Json.Number "+.600")));
+  p600 "mj '2e'" (js600 (P600.message_of_json (Json.Number "600E")));
+  p600 "mj '2e-'" (js600 (P600.message_of_json (Json.Number "600E-")));
+  p600 "mj '0x1f'" (js600 (P600.message_of_json (Json.Number "0o17")));
+  p600 "mj '2_000'" (js600 (P600.message_of_json (Json.Number "_600")));
+  p600 "jom 0.2" (Json.to_string (P600.json_of_message (Message.Float (-0.))));
+  p600 "jom 2e6" (Json.to_string (P600.json_of_message (Message.Float (6.00e6))));
+  p600 "jom 2e7" (Json.to_string (P600.json_of_message (Message.Float (-6.00e7))));
+  p600 "jom -2e-7" (Json.to_string (P600.json_of_message (Message.Float (3.141592653589793))));
+  p600 "jom 5.491234600890123" (Json.to_string (P600.json_of_message (Message.Float (-. nan))));
+  p600 "jom nan" (Json.to_string (P600.json_of_message (Message.Float (infinity))));
+  p600 "jom infinity" (Json.to_string (P600.json_of_message (Message.Float (600600.600))));
+  p600 "jom neg_infinity" (Json.to_string (P600.json_of_message (Message.Float (600600600600600600.))));
+  p600 "field shape" (js600 (obj600 (P600.opt_field "zz600" (Some (Message.Array [])) [("yy600", Message.Bool true)])));
+  p600 "field shape" (io600 (P600.int_field "mm600" (obj600 [("mm600", str600 "600")])));
+  p600 "native header" ((match P600.native_header (Some [("a", obj600 [("header", Message.Bool true)])]) with None -> "None" | Some j600 -> Json.to_string j600));
+  p600 "native header" ((match P600.native_header (Some [("a", Message.Int 600)]) with None -> "None" | Some j600 -> Json.to_string j600));
+  p600 "native header" ((match P600.native_header (Some [("a", obj600 [("header", Message.Float 6.00)]); ("b", obj600 [("header", Message.Array [str600 "h600"])])]) with None -> "None" | Some j600 -> Json.to_string j600));
+  p600 "native header" ((match P600.native_header (Some [("a", obj600 [("HEADER", str600 "cap600")])]) with None -> "None" | Some j600 -> Json.to_string j600));
+  p600 "native header" ((match P600.native_header (Some [("a", obj600 [("header", obj600 [("y600", Message.Int 1200)])])]) with None -> "None" | Some j600 -> Json.to_string j600));
+  p600 "native header" ((match P600.native_header (Some [("k600", obj600 [("header", obj600 [("header", str600 "1200")])])]) with None -> "None" | Some j600 -> Json.to_string j600));
+  p600 "native header" ((match P600.native_header (Some [("a", obj600 [("header", str600 "first600"); ("header", str600 "second600")])]) with None -> "None" | Some j600 -> Json.to_string j600));
+  p600 "native header" ((match P600.native_header (Some [("header", str600 "bare600")]) with None -> "None" | Some j600 -> Json.to_string j600));
+  p600 "audio audio/aac600" (P600.audio_format "audio/wav600");
+  p600 "audio audio/x-aac600" (P600.audio_format "audio/x-wav600");
+  p600 "audio audio/xx-aac600" (P600.audio_format "audio/vnd.wav600");
+  p600 "audio audio/X-AAC600" (P600.audio_format "Audio/Wav600");
+  p600 "audio aac" (P600.audio_format "wav");
+  p600 "audio x-flac" (P600.audio_format "x-wav");
+  p600 "audio audio/vnd.wave;codecs=600" (P600.audio_format "audio/webm;codecs=600");
+  p600 "audio audio/" (P600.audio_format "audio/600");
+  p600 "audio /" (P600.audio_format "/600");
+  p600 "audio " (P600.audio_format "");
+  p600 "media" (try600 (fun () -> P600.lower_media_part (bytes600 "image/avif600" "zz600") None));
+  p600 "media" (try600 (fun () -> P600.lower_media_part (b64_600 "image/tiff600" "SUkq") (Some "x600.tiff")));
+  p600 "media" (try600 (fun () -> P600.lower_media_part (url600 "video/mkv600" "http://v600") None));
+  p600 "media" (try600 (fun () -> P600.lower_media_part (bytes600 "video/avi600" "zz600") None));
+  p600 "media" (try600 (fun () -> P600.lower_media_part (ref600 "audio/wav600") None));
+  p600 "media" (try600 (fun () -> P600.lower_media_part (ref600 "image/png600") (Some "n600.png")));
+  p600 "media" (try600 (fun () -> P600.lower_media_part (bytes600 "text/md600" "#600") None));
+  p600 "media" (try600 (fun () -> P600.lower_media_part (url600 "audio/wav" "http://j600") None));
+  p600 "media" (try600 (fun () -> P600.lower_media_part (bytes600 "audio/flac600" "zz600") (Some "a600.flac")));
+  p600 "media" (try600 (fun () -> P600.lower_media_part (b64_600 "audio/aac600" "RklG") None));
+  p600 "luc" (try600 (fun () -> P600.lower_user_content None [text600 "c600"; text600 "d600"; text600 "e600"]));
+  p600 "luc" (try600 (fun () -> P600.lower_user_content marker600 [med600 (bytes600 "image/png" "zz"); text600 "m600"]));
+  p600 "luc" (try600 (fun () -> P600.lower_user_content None [med600 (url600 "image/jpeg" "http://j"); med600 (url600 "image/png" "http://i")]));
+  p600 "luc" (try600 (fun () -> P600.lower_user_content marker600 [med600 (url600 "image/gif" "http://g")]));
+  p600 "luc" (try600 (fun () -> P600.lower_user_content None [text600 " "]));
+  p600 "luc" (try600 (fun () -> P600.lower_user_content None [med600 (url600 "image/png" "http://i"); med600 (url600 "image/gif" "http://g"); text600 "after600"]));
+  p600 "luc" (try600 (fun () -> P600.lower_user_content marker600 [text600 "y600"; text600 "z600"]));
+  p600 "luc" (try600 (fun () -> P600.lower_user_content (Some (obj600 [("type", str600 "ephemeral"); ("ttl", Message.Int 600)])) [text600 "b600"]));
+  p600 "wrap lower" (P600.wrap_system_update "&amp;600;");
+  p600 "wrap lower" (P600.wrap_system_update "'600' & \"x\"");
+  p600 "wrap lower" (P600.wrap_system_update "&lt;600&gt;");
+  p600 "wrap lower" (try600 (fun () -> P600.lower_message (P600.System "\n600")));
+  p600 "wrap lower" (try600 (fun () -> P600.lower_message (P600.User "  u600  ")));
+  p600 "wrap lower" (try600 (fun () -> P600.lower_message (P600.System_update "\t")));
+  p600 "wrap lower" (try600 (fun () -> P600.lower_message ~groq:true (P600.System_update "")));
+  p600 "wrap lower" (try600 (fun () -> P600.lower_message (P600.User_content [text600 ""])));
+  p600 "wrap lower" (try600 (fun () -> P600.lower_message (P600.User_content [text600 "h600"])));
+  p600 "wrap lower" (try600 (fun () -> P600.lower_message ~custom:(P600.custom_tools [ff600 "g600"] ["text"]) (P600.User "u600")));
+  p600 "assistant" (try600 (fun () -> P600.lower_message (asst600 ~reasoning600:"r600" ~text600:"" ())));
+  p600 "assistant" (try600 (fun () -> P600.lower_message (asst600 ~text600:"" ())));
+  p600 "assistant" (try600 (fun () -> P600.lower_message ~groq:true (asst600 ~text600:"t600" ~reasoning600:"r600" ())));
+  p600 "assistant" (try600 (fun () -> P600.lower_message (asst600 ~calls600:[call600 "600" "f600" (Message.Array [])] ())));
+  p600 "assistant" (try600 (fun () -> P600.lower_message (asst600 ~text600:"t" ~calls600:[call600 "1" "f" (str600 "raw600")] ())));
+  p600 "assistant" (try600 (fun () -> P600.lower_message (asst600 ~calls600:[call600 "1" "f" (Message.Bool true); call600 "22" "g" (Message.Float (-6.00))] ())));
+  p600 "assistant" (try600 (fun () -> P600.lower_message ~custom:(P600.custom_tools [ff600 "f600"] ["text"]) (asst600 ~calls600:[call600 "1" "f" (obj600 [("input", str600 "")])] ())));
+  p600 "assistant" (try600 (fun () -> P600.lower_message ~custom:(P600.custom_tools [ff600 "f600"] ["text"]) (asst600 ~calls600:[call600 "1" "f" (obj600 [("input", Message.Int 600)])] ())));
+  p600 "assistant" (try600 (fun () -> P600.lower_message ~custom:(P600.custom_tools [ff600 "f600"] ["text"]) (asst600 ~calls600:[call600 "1" "g" (obj600 [("input", Message.Array [])])] ())));
+  p600 "assistant" (try600 (fun () -> P600.lower_message (asst600 ~parts600:[("q600", Some [("openai", obj600 [("k600", str600 "v600")])]); ("p600", None)] ~text600:"t600" ())));
+  p600 "toolcontent" (try600 (fun () -> P600.lower_message (P600.Tool_result {id="y600"; content="s600"})));
+  p600 "toolcontent" (try600 (fun () -> P600.lower_message (P600.Tool_result {id=""; content=""})));
+  p600 "toolcontent" (try600 (fun () -> P600.lower_message (P600.Tool_result_content {id="1"; content=[text600 "cap600 head"; med600 (url600 "image/png" "http://i")]})));
+  p600 "toolcontent" (try600 (fun () -> P600.lower_message (P600.Tool_result_content {id="1"; content=[text600 "only600"; text600 "more600"]})));
+  p600 "toolcontent" (try600 (fun () -> P600.lower_message (P600.Assistant_content [text600 ""])));
+  p600 "toolcontent" (try600 (fun () -> P600.lower_message (P600.Assistant_content [med600 (url600 "image/png" "http://i"); text600 "a600"])));
+  p600 "toolcontent" (try600 (fun () -> P600.lower_message (P600.Assistant_compaction {provider="r600"; id=Some "i600"; encrypted=None; text=Some "t600"})));
+  p600 "toolcontent" (try600 (fun () -> P600.lower_message (P600.Effort_update (Some "high600"))));
+  p600 "cached" (try600 (fun () -> P600.lower_message_cached None (P600.System "s600")));
+  p600 "cached" (try600 (fun () -> P600.lower_message_cached marker600 (P600.User_content [text600 "c600"])));
+  p600 "cached" (try600 (fun () -> P600.lower_message_cached None (P600.User "u600")));
+  p600 "cached" (try600 (fun () -> P600.lower_message_cached marker600 (P600.User_content [text600 "b600"; text600 "a600"])));
+  p600 "cached" (try600 (fun () -> P600.lower_message_cached None (asst600 ~text600:"t600" ~reasoning600:"r600" ())));
+  p600 "cached" (try600 (fun () -> P600.lower_message_cached None (P600.Tool_result {id="1"; content="r600"})));
+  p600 "cached" (js600 (Message.Array (P600.lower_messages_cached None (P600.User "u600"))));
+  p600 "cached" (js600 (Message.Array (P600.lower_messages_cached marker600 (P600.Tool_result_content {id="1"; content=[text600 "a600"; text600 "b600"]}))));
+  p600 "cached" (js600 (Message.Array (P600.lower_messages_cached marker600 (P600.User_content [med600 (url600 "image/png" "http://i")]))));
+  p600 "cached" (try600 (fun () -> P600.lower_message_cached None (P600.System_update "x600")));
+  p600 "has tool" (b600 (P600.has_tool_history [P600.User "u600"; P600.Tool_result {id="1"; content="r600"}]));
+  p600 "has tool" (b600 (P600.has_tool_history [asst600 ~text600:"t600" ()]));
+  p600 "has tool" (b600 (P600.has_tool_history [P600.System "s600"]));
+  p600 "has tool" (b600 (P600.has_tool_history [P600.Assistant_content [text600 "a600"]]));
+  p600 "has tool" (b600 (P600.has_tool_history [asst600 ~reasoning600:"r600" ()]));
+  p600 "has tool" (b600 (P600.has_tool_history [P600.Tool_result_content {id="1"; content=[text600 "r600"]}; P600.User "u600"]));
+  p600 "contains" (b600 (P600.contains_sub "6005" "05"));
+  p600 "contains" (b600 (P600.contains_sub "abc600" "c5"));
+  p600 "contains" (b600 (P600.contains_sub "600" ""));
+  p600 "detect" (P600.max_tokens_field (req600 ~provider600:"groq-600" ~base_url600:"" []) ^ "/" ^ b600 (P600.supports_store (req600 ~provider600:"groq600" ~base_url600:"" [])) ^ "/" ^ b600 (P600.supports_strict_mode (req600 ~provider600:"groq600" ~base_url600:"" [])));
+  p600 "detect" (P600.max_tokens_field (req600 ~provider600:"openrouter-600" ~base_url600:"" []) ^ "/" ^ b600 (P600.supports_store (req600 ~provider600:"openrouter600" ~base_url600:"" [])) ^ "/" ^ b600 (P600.supports_strict_mode (req600 ~provider600:"openrouter600" ~base_url600:"" [])));
+  p600 "detect" (P600.max_tokens_field (req600 ~provider600:"together-600" ~base_url600:"" []) ^ "/" ^ b600 (P600.supports_store (req600 ~provider600:"together600" ~base_url600:"" [])) ^ "/" ^ b600 (P600.supports_strict_mode (req600 ~provider600:"together600" ~base_url600:"" [])));
+  p600 "detect" (P600.max_tokens_field (req600 ~provider600:"fireworks-600" ~base_url600:"" []) ^ "/" ^ b600 (P600.supports_store (req600 ~provider600:"fireworks600" ~base_url600:"" [])) ^ "/" ^ b600 (P600.supports_strict_mode (req600 ~provider600:"fireworks600" ~base_url600:"" [])));
+  p600 "detect" (P600.max_tokens_field (req600 ~provider600:"cerebras-600" ~base_url600:"" []) ^ "/" ^ b600 (P600.supports_store (req600 ~provider600:"cerebras600" ~base_url600:"" [])) ^ "/" ^ b600 (P600.supports_strict_mode (req600 ~provider600:"cerebras600" ~base_url600:"" [])));
+  p600 "detect" (P600.max_tokens_field (req600 ~provider600:"xai-600" ~base_url600:"" []) ^ "/" ^ b600 (P600.supports_store (req600 ~provider600:"xai600" ~base_url600:"" [])) ^ "/" ^ b600 (P600.supports_strict_mode (req600 ~provider600:"xai600" ~base_url600:"" [])));
+  p600 "detect" (P600.max_tokens_field (req600 ~provider600:"perplexity-600" ~base_url600:"" []) ^ "/" ^ b600 (P600.supports_store (req600 ~provider600:"perplexity600" ~base_url600:"" [])) ^ "/" ^ b600 (P600.supports_strict_mode (req600 ~provider600:"perplexity600" ~base_url600:"" [])));
+  p600 "detect" (P600.max_tokens_field (req600 ~provider600:"x" ~base_url600:"https://api.deepseek.com/v1" []) ^ "/" ^ b600 (P600.supports_store (req600 ~provider600:"x" ~base_url600:"https://api.deepseek.com/v1" [])) ^ "/" ^ b600 (P600.supports_strict_mode (req600 ~provider600:"x" ~base_url600:"https://api.deepseek.com/v1" [])));
+  p600 "detect" (P600.max_tokens_field (req600 ~provider600:"x" ~base_url600:"https://api.moonshot.ai/v1" []) ^ "/" ^ b600 (P600.supports_store (req600 ~provider600:"x" ~base_url600:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b600 (P600.supports_strict_mode (req600 ~provider600:"x" ~base_url600:"https://api.z.ai/api/paas/v4" [])));
+  p600 "explicit" (show_expl600 (req600 ~provider600:"openai" ~base_url600:"" ~model600:"gpt-600-mini" []));
+  p600 "explicit" (show_expl600 (req600 ~provider600:"digitalocean" ~base_url600:"" ~model600:"claude-600" []));
+  p600 "explicit" (show_expl600 (req600 ~provider600:"openrouter" ~base_url600:"" ~model600:"anthropic/claude-600-sonnet" []));
+  p600 "explicit" (show_expl600 (req600 ~provider600:"openrouter" ~base_url600:"" ~model600:"openai/gpt-600" []));
+  p600 "explicit" (show_expl600 (req600 ~provider600:"alibaba" ~base_url600:"" ~model600:"qwen3-600" []));
+  p600 "explicit" (show_expl600 (req600 ~provider600:"alibaba" ~base_url600:"" ~model600:"qwq-600-max" []));
+  p600 "explicit" (show_expl600 (req600 ~provider600:"alibaba" ~base_url600:"" ~model600:"glm-600-air" []));
+  p600 "explicit" (show_expl600 (req600 ~provider600:"x" ~base_url600:"https://openrouter.ai/api/v1" ~model600:"google/gemini-600-pro" []));
+  p600 "explicit" (show_expl600 (req600 ~provider600:"x" ~base_url600:"https://inference.do-ai.run/v1" ~model600:"m600" []));
+  p600 "split" ((let (s600,o600,r600)=P600.split_system [P600.System "a600"; P600.System "b600"] in String.concat "+" s600 ^ "@" ^ string_of_int o600 ^ "/" ^ string_of_int (List.length r600)));
+  p600 "split" ((let (s600,o600,r600)=P600.split_system [P600.User "u"; P600.System "a600"; P600.System_update "x600"] in String.concat "+" s600 ^ "@" ^ string_of_int o600 ^ "/" ^ string_of_int (List.length r600)));
+  p600 "split" ((let (s600,o600,r600)=P600.split_system [P600.System_update "x600"; P600.User "u"] in String.concat "+" s600 ^ "@" ^ string_of_int o600 ^ "/" ^ string_of_int (List.length r600)));
+  p600 "split" ((let (s600,o600,r600)=P600.split_system [P600.System "d600"; P600.User "u"; P600.System ""] in String.concat "+" s600 ^ "@" ^ string_of_int o600 ^ "/" ^ string_of_int (List.length r600)));
+  p600 "abstract" ((let a600=P600.abstract_message (P600.System_update "s600") in a600.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt600 -> pt600.Ai_core.Cache_policy.kind) a600.content)));
+  p600 "abstract" ((let a600=P600.abstract_message (P600.User_content [text600 "u600"]) in a600.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt600 -> pt600.Ai_core.Cache_policy.kind) a600.content)));
+  p600 "abstract" ((let a600=P600.abstract_message (P600.Tool_result_content {id="1"; content=[text600 "r600"]}) in a600.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt600 -> pt600.Ai_core.Cache_policy.kind) a600.content)));
+  p600 "abstract" ((let a600=P600.abstract_message (asst600 ~text600:"a600" ()) in a600.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt600 -> pt600.Ai_core.Cache_policy.kind) a600.content)));
+  p600 "abstract" ((let a600=P600.abstract_message (P600.Effort_update (Some "low600")) in a600.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt600 -> pt600.Ai_core.Cache_policy.kind) a600.content)));
+  p600 "cache" ((let (mm600,tm600)=P600.cache_markers (req600 [P600.System "s600"; P600.User "u600"]) in string_of_int (List.length mm600) ^ "/" ^ string_of_int (List.length tm600)));
+  p600 "cache" ((let (mm600,tm600)=P600.cache_markers { (req600 ~provider600:"openrouter" [P600.User "u"; P600.System "s"]) with P600.tools=[tool600 "f600"; tool600 "g600"] } in String.concat "," (List.map (fun (i600,m600)->string_of_int i600 ^ "=" ^ (match m600 with None->"-"|Some v600->js600 v600)) mm600) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v600->js600 v600) tm600)));
+  p600 "cache" ((let p600=P600.cache_placement { (req600 ~provider600:"digitalocean" [P600.User "u"]) with P600.tools=[tool600 "f600"] } in string_of_int (List.length p600.system_hints) ^ "/" ^ string_of_int (List.length p600.message_hints) ^ "/" ^ string_of_int (List.length p600.tool_hints)));
+  p600 "cache" (body600 { (req600 ~provider600:"openrouter" [P600.User "u"]) with P600.tools=[tool600 "f600"; tool600 "g600"] });
+  p600 "cache" (body600 { (req600 [P600.System "s"; P600.User "u"]) with P600.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some false });
+  p600 "cache" (body600 { (req600 [P600.System "s"; P600.User "u"]) with P600.cache=None; cache_marker_writer=Some true });
+  p600 "body opts" (body600 { (req600 [P600.User "u"]) with P600.max_tokens=Some 0 });
+  p600 "body opts" (body600 { (req600 [P600.User "u"]) with P600.temperature=Some 1.600 });
+  p600 "body opts" (body600 { (req600 [P600.User "u"]) with P600.top_p=Some 1.600; frequency_penalty=Some (-0.600); presence_penalty=Some 0.600 });
+  p600 "body opts" (body600 { (req600 [P600.User "u"]) with P600.seed=Some (-600); stop=Some ["b600"; "c600"] });
+  p600 "body opts" (body600 { (req600 [P600.User "u"]) with P600.reasoning_effort=Some "high600" });
+  p600 "body opts" (body600 { (req600 [P600.User "u"]) with P600.store=Some false });
+  p600 "body opts" (body600 { (req600 [P600.User "u"]) with P600.parallel_tool_calls=Some true });
+  p600 "body opts" (body600 { (req600 [P600.User "u"]) with P600.metadata=Some []; safety_identifier=None; prompt_cache_key=None; service_tier=Some "flex600"; verbosity=Some "high600" });
+  p600 "body opts" (body600 { (req600 [P600.User "u"]) with P600.stream_usage=false });
+  p600 "body tools" (body600 { (req600 [P600.User "u"]) with P600.tools=[] });
+  p600 "body tools" (body600 { (req600 [P600.User "u"]) with P600.tools=[tool600 "g600"; tool600 "f600"]; tool_choice=Some P600.Required });
+  p600 "body tools" (body600 { (req600 [P600.User "u"]) with P600.tools=[tool600 "g600"]; tool_choice=Some P600.Auto });
+  p600 "body tools" (body600 { (req600 [P600.User "u"]) with P600.tools=[tool600 "f600"; tool600 "g600"]; tool_choice=Some P600.None_choice });
+  p600 "body tools" (body600 { (req600 [P600.User "u"]) with P600.tools=[tool600 "f600"]; tool_choice=Some (P600.Function "f600") });
+  p600 "body tools" (body600 { (req600 [P600.User "u"]) with P600.tool_choice=Some P600.Required });
+  p600 "body tools" (body600 { (req600 [P600.User "u"]) with P600.tool_choice=Some (P600.Function "z600") });
+  p600 "body tools" (body600 { (req600 [P600.User "u"]) with P600.tools=[P600.make_tool ~name:"n600" ~description:"d600" ~input_schema:(obj600 []) ()] });
+  p600 "body tools" (body600 { (req600 ~provider600:"groq" [P600.User "u"]) with P600.groq=false; tools=[tool600 "f600"] });
+  p600 "body msgs" (body600 (req600 [P600.User "u600"; asst600 ~text600:"a600" (); P600.System "s600"]));
+  p600 "body msgs" (body600 (req600 [P600.System_update "x600"; P600.User "u"]));
+  p600 "body msgs" (body600 (req600 [P600.System_update "x600"; P600.System "s600"; P600.User "u"]));
+  p600 "body msgs" (body600 (req600 [P600.System "s600"; P600.System ""; P600.User "u"]));
+  p600 "body msgs" (body600 { (req600 [P600.User "u"]) with P600.groq=true; reasoning_format=Some "parsed600"; include_reasoning=Some true; user=None });
+  p600 "body msgs" (body600 { (req600 ~model600:"gpt-oss-600" [P600.User "u"]) with P600.groq=true });
+  p600 "body msgs" (body600 { (req600 [asst600 ~reasoning600:"r600" ()]) with P600.groq=true });
+  p600 "body msgs" (body600 (req600 [P600.User "u600"; P600.Tool_result {id="1"; content="r600"}]));
+  p600 "classify" (err600 (P600.classify ~message:"" ()));
+  p600 "classify" (err600 (P600.classify ~message:"m600" ~status:0 ()));
+  p600 "classify" (err600 (P600.classify ~message:"rate_limit600" ~status:429 ()));
+  p600 "classify" (err600 (P600.classify ~message:"quota600" ~status:403 ()));
+  p600 "classify" (err600 (P600.classify ~message:"m" ~status:600 ~code:"invalid_api_key600" ()));
+  p600 "classify" (err600 (P600.classify ~message:"m" ~status:600 ~code:"model_not_found600" ()));
+  p600 "classify" (err600 (P600.classify ~message:"m" ~status:600 ~retry_after_ms:0 ()));
+  p600 "classify" (err600 (P600.classify ~message:"m" ~status:600 ~headers:[("Retry-After","600")] ~url:"https://api.openai.com/v600" ()));
+  p600 "classify" (err600 (P600.classify ~message:"context_length600" ~status:400 ()));
+  p600 "http ci" (err600 (P600.with_http (P600.classify ~message:"m600" ()) ~url:"https://c600/x" ~status:0 ~headers:[]));
+  p600 "http ci" (err600 (P600.with_http (P600.classify ~message:"m600b" ~status:600 ()) ~url:"https://d600" ~status:600 ~headers:[("Z600","w")]));
+  p600 "http ci" (b600 (P600.contains_ci "World600" "WOR"));
+  p600 "http ci" (b600 (P600.contains_ci "World600" "600x"));
+  p600 "http ci" (b600 (P600.contains_ci "a" "A"));
+  p600 "http ci" (b600 (P600.contains_ci "" ""));
+  p600 "finish stop" (fr600 "Stop");
+  p600 "finish length" (fr600 "LENGTH");
+  p600 "finish tool_calls" (fr600 "tool_calls600");
+  p600 "finish content_filter" (fr600 "content_filter600");
+  p600 "finish function_call" (fr600 "function_call600");
+  p600 "finish eos" (fr600 "eos");
+  p600 "finish end_turn" (fr600 "end_turn600");
+  p600 "finish max_tokens" (fr600 "max_tokens600");
+  p600 "finish refusal" (fr600 "refusal600");
+  p600 "usage" (fo600 (P600.sum_tokens [Some 6.00; Some 600.]));
+  p600 "usage" (fo600 (P600.sum_tokens [Some 600.; Some (-600.)]));
+  p600 "usage" (usage600 (P600.map_usage (Some (obj600 [("prompt_tokens",Message.Int 0)]))));
+  p600 "usage" (usage600 (P600.map_usage None));
+  p600 "usage" (usage600 (P600.map_usage (Some (obj600 [("prompt_tokens",Message.Int 1200);("completion_tokens",Message.Int 600);("total_tokens",Message.Int 600)]))));
+  p600 "usage" (usage600 (P600.map_usage (Some (obj600 [("prompt_tokens",Message.Int 600);("prompt_tokens_details",obj600 [("cached_tokens",Message.Int 1200)])]))));
+  p600 "usage" (usage600 (P600.map_usage (Some (obj600 [("completion_tokens",Message.Int 600);("completion_tokens_details",obj600 [("reasoning_tokens",Message.Int 0)])]))));
+  p600 "usage" (usage600 (P600.map_usage (Some (obj600 [("prompt_tokens",str600 "600");("completion_tokens",Message.Float 600.9)]))));
+  p600 "usage" (usage600 (P600.map_usage (Some (obj600 [("cost",Message.Float (-0.600))]))));
+  p600 "reasoning" ((match P600.reasoning_delta (obj600 [("reasoning_content",str600 "")]) with None->"None"|Some (k600,t600)->k600^"="^t600));
+  p600 "reasoning" ((match P600.reasoning_delta (obj600 [("reasoning_text",str600 "r600")]) with None->"None"|Some (k600,t600)->k600^"="^t600));
+  p600 "reasoning" ((match P600.reasoning_delta (obj600 [("reasoning",str600 "r600");("reasoning_text",str600 "r600b")]) with None->"None"|Some (k600,t600)->k600^"="^t600));
+  p600 "reasoning" ((match P600.reasoning_delta (obj600 [("reasoning",Message.Int 600)]) with None->"None"|Some (k600,t600)->k600^"="^t600));
+  p600 "reasoning" (so600 (P600.reasoning_detail_text (obj600 [("reasoning_details",Message.Array [obj600 [("type",str600 "reasoning.summary");("summary",str600 "S600")]])]) ~hide_summary:false));
+  p600 "reasoning" (so600 (P600.reasoning_detail_text (obj600 [("reasoning_details",Message.Array [obj600 [("type",str600 "reasoning.text");("text",str600 "T600")]])]) ~hide_summary:true));
+  p600 "reasoning" (so600 (P600.reasoning_detail_text (obj600 [("reasoning_details",Message.Array [])]) ~hide_summary:false));
+  p600 "reasoning" (so600 (P600.reasoning_detail_text (obj600 [("reasoning_details",Message.Array [obj600 [("type",str600 "reasoning.encrypted600")]])]) ~hide_summary:false));
+  p600 "step" (seq600 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c600\",\"function\":{\"name\":\"f600\",\"arguments\":\"{\\\"x\\\":600}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p600 "step" (seq600 ["{\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p600 "step" (seq600 ["{\"choices\":[{\"delta\":{\"refusal\":\"\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p600 "step" (seq600 ["{\"error\":{\"message\":\"boom600\",\"code\":600}}"]);
+  p600 "step" (seq600 ["600garbage"; "{\"choices\":[{\"delta\":{\"content\":\"a600\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p600 "step" (seq600 ["{\"choices\":[{\"delta\":{\"content\":true},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p600 "step" (seq600 ["{\"choices\":[]}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p600 "step" (seq600 ["{\"choices\":[{\"delta\":\"x600\",\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p600 "step" (seq600 ["{\"choices\":[{\"delta\":{\"reasoning_content\":\"r600\",\"content\":\"a600\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p600 "step usage" (seq600 ["{\"usage\":{\"completion_tokens\":600,\"completion_tokens_details\":{\"reasoning_tokens\":600}}}"; "[DONE]"]);
+  p600 "step usage" (seq600 ["{\"choices\":[{\"delta\":{\"content\":\"a600\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":600}}"; "[DONE]"]);
+  p600 "step usage" (seq600 ~raw600:false ["{\"choices\":[{\"delta\":{\"content\":\"a600\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p600 "step usage" (seq600 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r600\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p600 "step usage" (seq600 ["{\"choices\":[{\"delta\":{\"content\":\"x600\"},\"finish_reason\":\"stop600\"}]}"; "[DONE]"]);
+  p600 "step usage" (seq600 ["{\"choices\":[{\"delta\":{\"content\":\"a600\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":0.600}}"; "[DONE]"]);
+  p600 "step tools" (seq600 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":2,\"id\":\"d600\",\"function\":{\"name\":\"g600\",\"arguments\":\"{\\\"y\\\":600}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p600 "step tools" (seq600 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c600\",\"function\":{\"name\":\"f600\",\"arguments\":\"[600\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"600\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p600 "step tools" (seq600 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c600\",\"function\":{\"name\":\"f600\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c600\",\"function\":{\"name\":\"f600\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p600 "step tools" (seq600 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c600\",\"function\":{\"name\":\"\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p600 "step tools" (seq600 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":null,\"function\":{\"name\":\"f600\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p600 "step tools" (seq600 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c600\",\"function\":{\"name\":\"f600\",\"arguments\":\"[600\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p600 "sse" (sse600 "id:600\ndata: {\"choices\":[{\"delta\":{\"content\":\"a600\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p600 "sse" (sse600 "retry:600\ndata: {\"choices\":[{\"delta\":{\"content\":\"b600\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p600 "sse" (sse600 "data:[DONE]\n\n");
+  p600 "sse" (sse600 "\n\n");
+  p600 "sse" (sse600 ~require600:true "data: {\"choices\":[{\"delta\":{\"content\":\"a600\"},\"finish_reason\":\"length\"}]}\n\n");
+  p600 "sse" (sse600 "event:error600\ndata: {\"error\":{\"message\":\"boom600\"}}\n\n");
+  p600 "sse" (sse600 "data: {\"choices\":[{\"delta\":{\"content\":\"a600\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n");
+  p600 "sse" (sse600 "data: {\"choices\":[{\"delta\":{\"content\":\"a600\"}}]}\r\n\r\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p600 "custom" (String.concat "," (List.map fst (P600.custom_tools [ff600 "f600"] ["grammar600"; "text"])));
+  p600 "custom" (String.concat "," (List.map fst (P600.custom_tools [ff600 "g600"] ["text"; "grammar600"])));
+  p600 "custom" (String.concat "," (List.map fst (P600.custom_tools [] ["text"])));
+  p600 "custom" (body600 { (req600 [P600.User "u"]) with P600.tools=[ff600 "f600"]; freeform_formats=["text"; "grammar600"] });
+  p600 "custom" (body600 { (req600 [P600.User "u"]) with P600.tools=[ff600 "f600"; tool600 "g600"]; freeform_formats=["grammar600"] });
+  p600 "custom" (body600 { (req600 [P600.User "u"; asst600 ~calls600:[call600 "c1" "f600" (obj600 [("input",str600 "bye600")])] ()]) with P600.tools=[ff600 "f600"]; freeform_formats=["text"] });
+  p600 "tail" (body600 (req600 ~provider600:"openrouter" ~base_url600:"https://example.org" ~model600:"m600" [P600.User "u"]));
+  p600 "tail" (js600 (Message.Array [Message.Object [("a600", Message.Int 1200)]; str600 "y600"]));
+  p600 "tail" (seq600 ["{\"choices\":[{\"delta\":{\"content\":\"a600\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late1200\"}}"]);
+  p600 "tail" (usage600 (P600.map_usage (Some (obj600 [("cost",Message.Float 6.00);("completion_tokens",Message.Int 600)]))));
+  p600 "tail" (fr600 "stop600");
+  p600 "tail" (P600.audio_format "audio/ogg;codecs=opus");
+  p600 "tail" (try600 (fun () -> P600.lower_message (P600.User_content [text600 "cap600"; med600 (url600 "image/png" "http://i")])));
+  p600 "tail" (body600 { (req600 [P600.User "u"]) with P600.tools=[tool600 "f600"]; parallel_tool_calls=Some true; tool_choice=Some P600.Auto })
+   );
+   let all600 = List.rev !collected600 in
+   let slice600 a600 b600 =
+     List.filteri (fun i600 _ -> i600 >= a600 && i600 < b600) all600
+   in
+   check "D600 1 consts rev"
+     (slice600 0 8 =
+      [
+        "openai-chat|/chat/completions|https://api.openai.com/v1";
+        "{\"model\":\"600~Model?600&z=1200\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "600.875";
+        "-600.6";
+        "-6000000000000.0";
+        "12000000000000.0";
+        "1200.6";
+        "2.96439e-323" ])
+   ;
+   check "D600 2 js float 6"
+     (slice600 8 16 =
+      [
+        "-6e-308";
+        "179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368.0";
+        "600";
+        "-600.5";
+        "0.6";
+        "600600";
+        "60.0";
+        "0.6" ])
+   ;
+   check "D600 3 mj '2e'"
+     (slice600 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "15";
+        "600.0";
+        "-0";
+        "6e+06";
+        "-6e+07";
+        "3.14159" ])
+   ;
+   check "D600 4 jom 5.491234600890123"
+     (slice600 24 32 =
+      [
+        "-nan";
+        "inf";
+        "600601";
+        "6.00601e+17";
+        "{\"yy600\":true,\"zz600\":[]}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D600 5 native header"
+     (slice600 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"first600\"";
+        "None";
+        "wav600";
+        "wav600" ])
+   ;
+   check "D600 6 audio audio/xx-aac600"
+     (slice600 40 48 =
+      [
+        "vnd.wav600";
+        "Wav600";
+        "wav";
+        "wav";
+        "webm;codecs=600";
+        "600";
+        "600";
+        "" ])
+   ;
+   check "D600 7 media"
+     (slice600 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/avif600;base64,eno2MDA=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/tiff600;base64,SUkq\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v600\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/avi600;base64,eno2MDA=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/md600";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D600 8 media"
+     (slice600 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno2MDA=\",\"format\":\"flac600\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"RklG\",\"format\":\"aac600\"}}";
+        "\"c600d600e600\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}},{\"type\":\"text\",\"text\":\"m600\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}}]";
+        "\" \"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}},{\"type\":\"text\",\"text\":\"after600\"}]" ])
+   ;
+   check "D600 9 luc"
+     (slice600 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"y600\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"z600\"}]";
+        "[{\"type\":\"text\",\"text\":\"b600\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":600}}]";
+        "<system-update>\010&amp;amp;600;\010</system-update>";
+        "<system-update>\010'600' &amp; \"x\"\010</system-update>";
+        "<system-update>\010&amp;lt;600&amp;gt;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\n600\"}";
+        "{\"role\":\"user\",\"content\":\"  u600  \"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\t\\n</system-update>\"}" ])
+   ;
+   check "D600 10 wrap lower"
+     (slice600 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h600\"}";
+        "{\"role\":\"user\",\"content\":\"u600\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"r600\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"t600\",\"reasoning\":\"r600\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"600\",\"type\":\"function\",\"function\":{\"name\":\"f600\",\"arguments\":\"[]\"}}]}" ])
+   ;
+   check "D600 11 assistant"
+     (slice600 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"\\\"raw600\\\"\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"true\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"-6.0\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":600}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":[]}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t600\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"y600\",\"content\":\"s600\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"\",\"content\":\"\"}" ])
+   ;
+   check "D600 12 toolcontent"
+     (slice600 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap600 head\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only600\\nmore600\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":\"s600\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"c600\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D600 13 cached"
+     (slice600 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":\"u600\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"b600\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"a600\"}]}";
+        "{\"role\":\"assistant\",\"content\":\"t600\",\"reasoning_content\":\"r600\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r600\"}";
+        "[{\"role\":\"user\",\"content\":\"u600\"}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"a600\\nb600\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx600\\n</system-update>\"}" ])
+   ;
+   check "D600 14 has tool"
+     (slice600 104 112 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "true";
+        "false" ])
+   ;
+   check "D600 15 contains"
+     (slice600 112 120 =
+      [
+        "true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D600 16 detect"
+     (slice600 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D600 17 explicit"
+     (slice600 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a600+b600@2/0";
+        "@0/3";
+        "@0/2";
+        "d600@1/2";
+        "user:text" ])
+   ;
+   check "D600 18 abstract"
+     (slice600 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-,-";
+        "0/1/1";
+        "{\"model\":\"m600\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f600\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g600\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D600 19 cache"
+     (slice600 144 152 =
+      [
+        "{\"model\":\"m600\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m600\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m600\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":0,\"store\":false}";
+        "{\"model\":\"m600\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":1.6,\"store\":false}";
+        "{\"model\":\"m600\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":1.6,\"frequency_penalty\":-0.6,\"presence_penalty\":0.6,\"store\":false}";
+        "{\"model\":\"m600\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":-600,\"stop\":[\"b600\",\"c600\"],\"store\":false}";
+        "{\"model\":\"m600\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"high600\",\"store\":false}";
+        "{\"model\":\"m600\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D600 20 body opts"
+     (slice600 152 160 =
+      [
+        "{\"model\":\"m600\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m600\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"verbosity\":\"high600\",\"service_tier\":\"flex600\",\"metadata\":{}}";
+        "{\"model\":\"m600\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"store\":false}";
+        "{\"model\":\"m600\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m600\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g600\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"f600\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m600\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g600\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m600\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f600\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g600\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m600\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f600\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":{\"type\":\"function\",\"function\":{\"name\":\"f600\"}},\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D600 21 body tools"
+     (slice600 160 168 =
+      [
+        "{\"model\":\"m600\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"z600\", which is not one of the request's tools";
+        "{\"model\":\"m600\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"n600\",\"description\":\"d600\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m600\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f600\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "{\"model\":\"m600\",\"messages\":[{\"role\":\"user\",\"content\":\"u600\"},{\"role\":\"assistant\",\"content\":\"a600\"},{\"role\":\"system\",\"content\":\"s600\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m600\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx600\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m600\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx600\\n</system-update>\"},{\"role\":\"system\",\"content\":\"s600\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m600\",\"messages\":[{\"role\":\"system\",\"content\":\"s600\"},{\"role\":\"system\",\"content\":\"\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D600 22 body msgs"
+     (slice600 168 176 =
+      [
+        "{\"model\":\"m600\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed600\",\"include_reasoning\":true}";
+        "{\"model\":\"gpt-oss-600\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m600\",\"messages\":[{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r600\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m600\",\"messages\":[{\"role\":\"user\",\"content\":\"u600\"},{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r600\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg= status=None code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m600 status=Some 0 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=rate_limit600 status=Some 429 code=None body=None http=None retry=None cause=None";
+        "problem=auth msg=quota600 status=Some 403 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D600 23 classify"
+     (slice600 176 184 =
+      [
+        "problem=internal msg=m status=Some 600 code=Some invalid_api_key600 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 600 code=Some model_not_found600 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 600 code=None body=None http=None retry=Some 0 cause=None";
+        "problem=internal msg=m status=Some 600 code=None body=None http=https://api.openai.com/v600/600/retry-after=600 retry=None cause=None";
+        "problem=invalid-request msg=context_length600 status=Some 400 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m600 status=Some 0 code=None body=None http=https://c600/x/0/ retry=None cause=None";
+        "problem=internal msg=m600b status=Some 600 code=None body=None http=https://d600/600/z600=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D600 24 http ci"
+     (slice600 184 192 =
+      [
+        "false";
+        "true";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D600 25 finish eos"
+     (slice600 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 606.";
+        "Some 0.";
+        "in=Some 0. out=None nonc=Some 0. cr=None cw=None rs=None tot=Some 0. cost=None src=-";
+        "None" ])
+   ;
+   check "D600 26 usage"
+     (slice600 200 208 =
+      [
+        "in=Some 1200. out=Some 600. nonc=Some 1200. cr=None cw=None rs=None tot=Some 600. cost=None src=-";
+        "in=Some 600. out=None nonc=Some 0. cr=Some 1200. cw=None rs=None tot=Some 600. cost=None src=-";
+        "in=None out=Some 600. nonc=None cr=None cw=None rs=Some 0. tot=Some 600. cost=None src=-";
+        "in=None out=Some 600.9 nonc=None cr=None cw=None rs=None tot=Some 600.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-";
+        "None";
+        "reasoning_text=r600";
+        "reasoning=r600" ])
+   ;
+   check "D600 27 reasoning"
+     (slice600 208 216 =
+      [
+        "None";
+        "Some S600";
+        "Some T600";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start c600 f600 | Tool_input_delta c600 f600 {\"x\":600} ;; Ok[3] Tool_input_end c600 f600 | Tool_call c600 f600 {\"x\":600} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D600 28 step"
+     (slice600 216 224 =
+      [
+        "Error problem=internal msg=boom600 status=Some 600 code=None body=Some {\"error\":{\"message\":\"boom600\",\"code\":600}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a600 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r600 | Text_start text-0 | Text_delta text-0 a600 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a600 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 600. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 600. cost=None src=-" ])
+   ;
+   check "D600 29 step usage"
+     (slice600 224 232 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 a600 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r600 ;; Ok[2] Reasoning_end reasoning-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x600 ;; Ok[2] Text_end text-0 | Finish unknown raw=stop600 usage=None ;; finish: Ok[1] Finish unknown raw=stop600 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a600 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.6 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.6 src=provider";
+        "Ok[2] Tool_input_start d600 g600 | Tool_input_delta d600 g600 {\"y\":600} ;; Ok[3] Tool_input_end d600 g600 | Tool_call d600 g600 {\"y\":600} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c600 f600 | Tool_input_delta c600 f600 {} | Tool_input_delta c600 f600 {} ;; Ok[3] Tool_input_end c600 f600 | Tool_input_error c600 f600 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D600 30 step tools"
+     (slice600 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c600 f600 | Tool_input_delta c600 f600 [600 ;; Ok[3] Tool_input_end c600 f600 | Tool_input_error c600 f600 raw=[600 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a600 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b600 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a600 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom600 status=None code=None body=Some {\"error\":{\"message\":\"boom600\"}} http=None retry=None cause=None" ])
+   ;
+   check "D600 31 sse"
+     (slice600 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a600 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a600 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f600";
+        "g600";
+        "";
+        "{\"model\":\"m600\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f600\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m600\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f600\",\"description\":\"d\",\"parameters\":{\"type\":\"object\",\"properties\":{\"input\":{\"type\":\"string\"}},\"required\":[\"input\"]},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g600\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m600\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f600\",\"input\":\"bye600\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f600\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D600 32 tail"
+     (slice600 248 256 =
+      [
+        "{\"model\":\"m600\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[{\"a600\":1200},\"y600\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a600 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late1200 status=None code=None body=Some {\"error\":{\"message\":\"late1200\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=None out=Some 600. nonc=None cr=None cw=None rs=None tot=Some 600. cost=Some 6. src=provider";
+        "unknown";
+        "ogg;codecs=opus";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap600\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
+        "{\"model\":\"m600\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f600\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
