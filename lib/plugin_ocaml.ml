@@ -15,7 +15,15 @@
    Entry conventions: a directory plugin ships an executable
    [server] (server part) and/or [tui] (TUI part); [index] is
    accepted as the server entry. A standalone executable file
-   in a plugin/ discovery directory is a server plugin.
+   in a plugin/ discovery directory is a server plugin. On
+   native Windows (mingw, Sys.os_type = "Win32") the entries
+   carry the [.exe] suffix ([server.exe] / [tui.exe]): Windows
+   only launches executables with their extension, and
+   [Unix.access X_OK] there only proves existence, so an
+   extensionless sibling must never shadow the [.exe] entry
+   (same caliber as sqrequest discovery). The plugin packages
+   are platform-parameterized to match (package.sh
+   <version> [platform]).
 
    Package identity: release tarballs carry a [VERSION] file
    (the package version, one line) and a [manifest.json]
@@ -54,11 +62,21 @@ type entry_kind =
   | Ocaml_source
   | Other
 
-let classify path =
+let has_exe_suffix path =
+  String.ends_with ~suffix:".exe" (String.lowercase_ascii path)
+
+(* On Win32 only a [.exe] file can be launched (see the entry
+   convention above), so an extensionless standalone file is
+   [Other] there, not a spawnable OCaml executable. *)
+let classify_for ~os_type path =
   if has_js_extension path then Js_entry
   else if String.ends_with ~suffix:".ml" path then Ocaml_source
-  else if is_executable_file path then Ocaml_executable
+  else if
+    is_executable_file path && (os_type <> "Win32" || has_exe_suffix path)
+  then Ocaml_executable
   else Other
+
+let classify path = classify_for ~os_type:Sys.os_type path
 
 let migration_error path =
   Printf.sprintf
@@ -85,18 +103,42 @@ let source_error path =
      \"tui\") in the plugin directory (see docs/PLUGIN-OCAML.md)."
     path
 
-(* Directory entry resolution for OCaml plugins. *)
-let resolve_entry directory bases =
-  List.find_map
+(* Directory entry resolution for OCaml plugins. The
+   [~os_type] seam lets Linux tests pin the Win32 [.exe]
+   caliber without a Windows runner: Win32 candidates are
+   [base ^ ".exe"] only (an extensionless file there cannot
+   be launched by CreateProcess and must not shadow the real
+   entry); every other OS keeps the extensionless name. *)
+let entry_suffix_for os_type = if os_type = "Win32" then ".exe" else ""
+
+let entry_candidates_for ~os_type directory bases =
+  List.map
     (fun base ->
-      let candidate = Filename.concat directory base in
-      if is_executable_file candidate then Some candidate else None)
+      Filename.concat directory (base ^ entry_suffix_for os_type))
     bases
+
+let resolve_entry_for ~os_type directory bases =
+  List.find_map
+    (fun candidate ->
+      if is_executable_file candidate then Some candidate else None)
+    (entry_candidates_for ~os_type directory bases)
+
+let resolve_entry directory bases =
+  resolve_entry_for ~os_type:Sys.os_type directory bases
 
 let resolve_server_entry directory =
   resolve_entry directory [ "server"; "index"; "plugin" ]
 
 let resolve_tui_entry directory = resolve_entry directory [ "tui" ]
+
+(* Sibling executable shipped beside a plugin part (cxu
+   [frontend], cxu-savmtool [cxu-savm]): same suffix caliber
+   as the entries above. *)
+let sibling_executable_for ~os_type directory base =
+  Filename.concat directory (base ^ entry_suffix_for os_type)
+
+let sibling_executable directory base =
+  sibling_executable_for ~os_type:Sys.os_type directory base
 
 (* Package version from <directory>/VERSION, trimmed.
    None when the file is missing, empty, or unreadable

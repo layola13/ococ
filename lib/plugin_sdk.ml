@@ -1619,7 +1619,11 @@ let serve_tui (plugin : tui_plugin) =
    real plugin TUI, not a host-rendered descriptor/theme. *)
 
 let frontend_renderer_path () =
-  Filename.concat (Filename.dirname Sys.executable_name) "frontend"
+  (* Win32 packages ship [frontend.exe] beside [tui.exe];
+     Windows only launches executables with their extension *)
+  Filename.concat
+    (Filename.dirname Sys.executable_name)
+    (if Sys.os_type = "Win32" then "frontend.exe" else "frontend")
 
 let frontend_layout_json () =
   Json.Object

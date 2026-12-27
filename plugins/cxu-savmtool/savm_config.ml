@@ -802,6 +802,14 @@ let load_config_cached () =
       cache := Some (path, ino, mtime, ctime, size, cfg);
       cfg
 
+(* Engine executable beside this plugin part; Win32 packages
+   ship [cxu-savm.exe] (Windows only launches executables
+   with their extension). *)
+let engine_binary () =
+  Filename.concat
+    (Filename.dirname Sys.executable_name)
+    (if Sys.os_type = "Win32" then "cxu-savm.exe" else "cxu-savm")
+
 (* the engine must be a regular executable file; a present
    but non-executable path (or a directory) must not let
    the hook block native tools the model cannot replace *)
@@ -1099,9 +1107,7 @@ let status_lines cfg =
        ]
      else [])
   @
-  let binary =
-    Filename.concat (Filename.dirname Sys.executable_name) "cxu-savm"
-  in
+  let binary = engine_binary () in
   if engine_usable binary then []
   else
     [

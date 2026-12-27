@@ -5,6 +5,13 @@
 # on demand). OFF state loads no grammar anywhere.
 set -euo pipefail
 cd "$(dirname "$0")"
+
+# Native Windows (mingw) ocamlopt emits <name>.exe and Windows
+# only launches executables with their extension, so every
+# output name carries the toolchain's ext_exe suffix (.exe on
+# Win32, empty elsewhere); the host resolves server[.exe] /
+# tui[.exe] to match (lib/plugin_ocaml.ml).
+EXE="$(ocamlopt -config | sed -n 's/^ext_exe: *//p' | tr -d '\r')"
 # in-repo lib preferred; packaged tarball carries ./lib
 if [ -n "${OCOC_LIB:-}" ]; then LIB="$OCOC_LIB"
 elif [ -f ../../lib/json.ml ]; then LIB="../../lib"
@@ -16,9 +23,9 @@ cp "$LIB/json.ml" "$LIB/plugin_sdk.ml" savm_config.ml savm_treesitter.ml \
 
 # thin parts: no engine, no tree-sitter
 for part in server tui; do
-  (cd "$stage" && ocamlopt -thread -o "$OLDPWD/$part" unix.cmxa \
+  (cd "$stage" && ocamlopt -thread -o "$OLDPWD/$part$EXE" unix.cmxa \
     threads.cmxa str.cmxa json.ml plugin_sdk.ml savm_config.ml "$part.ml")
-  chmod +x "$part"
+  chmod +x "$part$EXE"
 done
 
 # engine: native tree-sitter runtime + grammars. Sources are
@@ -27,13 +34,16 @@ done
 # committed. Fetch failure degrades loudly to a no-grammar
 # stub: AST actions then use the labeled lexer fallback.
 TS_OBJECTS=""
+# mingw toolchain may only ship x86_64-w64-mingw32-gcc (no cc)
+CC="${CC:-cc}"
+command -v "$CC" >/dev/null 2>&1 || CC=x86_64-w64-mingw32-gcc
 if TS_SOURCES="$(./fetch-treesitter.sh 2>"$stage/ts-fetch.log")"; then
   TS_INCLUDE="$(dirname "$(echo "$TS_SOURCES" | head -1)")/../include"
   ocaml_include="$(ocamlc -where)"
   echo "build: tree-sitter grammars from cache (fetch-treesitter.sh)" >&2
   for src in $TS_SOURCES savm_treesitter_stubs.c; do
     obj="$stage/$(echo "$src" | tr '/' '_' | sed 's/\.c$/.o/')"
-    cc -O2 -fPIC -I"$TS_INCLUDE" -I"$(dirname "$src")" \
+    "$CC" -O2 -fPIC -I"$TS_INCLUDE" -I"$(dirname "$src")" \
       -I"$ocaml_include" -c "$src" -o "$obj"
     TS_OBJECTS="$TS_OBJECTS $obj"
   done
@@ -52,15 +62,15 @@ CAMLprim value caml_savm_ts_parse(value language, value source) {
   CAMLreturn(Val_none);
 }
 EOF
-  cc -O2 -fPIC -I"$(ocamlc -where)" \
+  "$CC" -O2 -fPIC -I"$(ocamlc -where)" \
     -c "$stage/savm_treesitter_fallback.c" \
     -o "$stage/savm_treesitter_fallback.o"
   TS_OBJECTS="$stage/savm_treesitter_fallback.o"
 fi
 
-(cd "$stage" && ocamlopt -thread -o "$OLDPWD/cxu-savm" unix.cmxa \
+(cd "$stage" && ocamlopt -thread -o "$OLDPWD/cxu-savm$EXE" unix.cmxa \
   threads.cmxa str.cmxa json.ml savm_config.ml savm_treesitter.ml \
   savm_common.ml cxu_savm.ml $TS_OBJECTS)
-chmod +x cxu-savm
-echo "built: server tui cxu-savm"
-ls -la server tui cxu-savm
+chmod +x "cxu-savm$EXE"
+echo "built: server$EXE tui$EXE cxu-savm$EXE"
+ls -la "server$EXE" "tui$EXE" "cxu-savm$EXE"

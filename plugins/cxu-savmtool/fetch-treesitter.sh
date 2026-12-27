@@ -19,6 +19,15 @@ if [ -z "$CACHE" ]; then
 fi
 mkdir -p "$CACHE/dl" "$CACHE/src"
 
+# macOS ships shasum, not sha256sum
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | cut -d' ' -f1
+  else
+    shasum -a 256 "$1" | cut -d' ' -f1
+  fi
+}
+
 # name repo tag sha256
 SPECS="
 runtime tree-sitter/tree-sitter v0.25.10 ad5040537537012b16ef6e1210a572b927c7cdc2b99d1ee88d44a7dcdc3ff44c
@@ -49,13 +58,13 @@ echo "$SPECS" | while read -r name repo tag sha; do
     mv "$tarball.tmp" "$tarball"
   }
   [ -f "$tarball" ] || fetch
-  actual="$(sha256sum "$tarball" | cut -d' ' -f1)"
+  actual="$(sha256_of "$tarball")"
   if [ "$actual" != "$sha" ]; then
     # corrupt/partial cache entry: drop and retry once
     echo "fetch-treesitter: sha256 mismatch for $name $tag, refetching" >&2
     rm -f "$tarball"
     fetch
-    actual="$(sha256sum "$tarball" | cut -d' ' -f1)"
+    actual="$(sha256_of "$tarball")"
     if [ "$actual" != "$sha" ]; then
       echo "fetch-treesitter: sha256 mismatch for $name $tag: $actual != $sha" >&2
       exit 1
