@@ -261849,5 +261849,793 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap634\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m634\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f634\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D635 Provider_gemini forty-first deep
+     boundary remainder (self-select): rotation
+     D632 gemini fortieth/D633 ai_core
+     forty-first/D634 openai forty-first; muse
+     101805 booked D634 and continued D635.
+     explore measured Provider_gemini 1117 lines
+     with forty prior faces still has a
+     full remainder (180/256 values differ from
+     D632 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     forty-first is taken. Pins flipped
+     spellings/shapes (635/1270 numerics, gen635
+     flips 215/215 gen574 pairs forward a->b,
+     opposite D632 direction): path/consts/legacy/
+     omits/fit/escape/tool/media/contents/calls/
+     generation/body/error/finish/filtered/usage/
+     continued/parser/seq/sse shapes opposite the
+     D632 spellings. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M635 = struct
+   module G635 = Provider_gemini let js635 = Provider_openai.json_to_string let obj635 f635 = Message.Object f635
+   let str635 s635 = Message.String s635 let b635 = string_of_bool
+   let asset635 source635 media_type635 : Ai_core.Media.asset = { source = source635; media_type = media_type635 }
+   let url635 url media_type635 = asset635 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type635 let ref635 provider id media_type635 =
+   asset635 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type635 let b64_635 data media_type635 =
+   asset635 (Ai_core.Media.Base64 { data; media_type = media_type635 }) media_type635
+   let bytes635 data media_type635 = asset635 (Ai_core.Media.Bytes { data; media_type = media_type635 })
+   media_type635 let try635 f635 = try js635 (f635 ()) with Failure m635 -> "Failure: " ^ m635
+   let req635 ?(model635 = "gemini-3-pro") msgs635 =
+   G635.default_request ~provider:"google" ~model:model635 msgs635 let contents635 ?model635 msgs635 =
+   js635 (Message.Array (G635.lower_contents (req635 ?model635 msgs635))) let call635 id635 name635 ?signature635
+   ?(input635 = obj635 [ ("a", Message.Int 1) ]) () : G635.tool_call =
+   { id = id635; name = name635; input = input635; signature = signature635 }
+   let asst635 ?(text635 = "") ?text_signature635 ?reasoning635 ?reasoning_signature635 ?(tool_calls635 = []) () =
+   G635.Assistant { text = text635; text_signature = text_signature635;
+   reasoning = reasoning635; reasoning_signature = reasoning_signature635; tool_calls = tool_calls635 }
+   let mcp635 asset635 = Ai_core.Content_part.Media { asset = asset635; filename = None; native = None }
+   let tcp635 t635 = Ai_core.Content_part.Text t635 let tool635 name635 : G635.tool =
+   Provider_openai.make_tool ~name:name635 ~description:("d-" ^ name635)
+   ~input_schema:(obj635 [ ("type", str635 "object") ]) () let err635 (e635 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e635.problem e635.message
+   (match e635.status with None -> "-" | Some i635 -> string_of_int i635) (Option.value e635.code ~default:"-")
+   (Option.value e635.body ~default:"-") (Option.value e635.cause ~default:"-") let native635 = function
+   | None -> "None" | Some l635 -> String.concat "," (List.map (fun (k635, v635) -> k635 ^ "=" ^ js635 v635) l635)
+   let usage635 = function | None -> "None" | Some u635 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u635.Turn.inputTokens with
+   | None -> "-" | Some f635 -> string_of_float f635) (match u635.outputTokens with
+   | None -> "-" | Some f635 -> string_of_float f635) (match u635.nonCachedInputTokens with
+   | None -> "-" | Some f635 -> string_of_float f635) (match u635.cacheReadInputTokens with
+   | None -> "-" | Some f635 -> string_of_float f635) (match u635.reasoningTokens with
+   | None -> "-" | Some f635 -> string_of_float f635) (match u635.totalTokens with
+   | None -> "-" | Some f635 -> string_of_float f635) (match u635.cost_usd with
+   | None -> "-" | Some f635 -> string_of_float f635) (Option.value u635.cost_source ~default:"-")
+   let norm_id635 id635 = if String.length id635 > 5 && String.sub id635 0 5 = "tool_" then "tool_GEN" else id635
+   let ev635 = function | Turn.Text_start t635 -> "Text_start " ^ t635.id | Turn.Text_delta t635 ->
+   "Text_delta " ^ t635.id ^ " " ^ t635.text ^ " native=" ^ native635 t635.native
+   | Turn.Text_end t635 -> "Text_end " ^ t635.id ^ " native=" ^ native635 t635.native
+   | Turn.Reasoning_start t635 -> "Reasoning_start " ^ t635.id | Turn.Reasoning_delta t635 ->
+   "Reasoning_delta " ^ t635.id ^ " " ^ t635.text ^ " native=" ^ native635 t635.native | Turn.Reasoning_end t635 ->
+   "Reasoning_end " ^ t635.id ^ " native=" ^ native635 t635.native | Turn.Tool_call t635 ->
+   "Tool_call " ^ norm_id635 t635.id ^ " " ^ t635.name ^ " " ^ js635 t635.input
+   ^ " native=" ^ native635 t635.native | Turn.Finish t635 ->
+   "Finish " ^ Turn.finish_reason_to_string t635.finish.reason
+   ^ " raw=" ^ Option.value t635.finish.raw ~default:"-" ^ " usage=" ^ usage635 t635.usage
+   ^ " native=" ^ native635 t635.native | Turn.Raw r635 -> "Raw " ^ js635 r635 | _ -> "Other" let evs635 = function
+   | Error e635 -> "Error " ^ err635 e635 | Ok es635 -> Printf.sprintf "Ok[%d] %s" (List.length es635)
+   (String.concat " | " (List.map ev635 es635))
+   let step1_635 payload635 = evs635 (G635.step (G635.create_parser ()) payload635) let seq635 payloads635 =
+   let parser635 = G635.create_parser () in
+   let steps635 = List.map (fun p635 -> evs635 (G635.step parser635 p635)) payloads635 in
+   String.concat " ;; " steps635 ^ " ;; finish: " ^ evs635 (Ok (G635.finish_events parser635))
+   let seqnr635 items635 = let parser635 = G635.create_parser () in let steps635 = List.map (fun item635 ->
+   match item635 with | `S s635 -> evs635 (G635.step parser635 s635)
+   | `N -> "next:" ^ evs635 (Ok (G635.next_request parser635))) items635 in String.concat " ;; " steps635
+   ^ " ;; finish: " ^ evs635 (Ok (G635.finish_events parser635)) let cand635 parts635 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts635 let gen635 r635 =
+   js635 (Option.value (G635.generation_config r635) ~default:Message.Null)
+   let body635 r635 = js635 (G635.body r635) let contains635 needle635 hay635 =
+   let n635 = String.length needle635 and h635 = String.length hay635 in let rec go635 i635 = i635 + n635 <= h635
+   && (String.sub hay635 i635 n635 = needle635 || go635 (i635 + 1)) in go635 0 let collected635 = ref []
+   let p635 _label635 value635 = let buf635 = Buffer.create (String.length value635) in String.iter (function
+   | '\n' -> Buffer.add_string buf635 "\\n" | '\t' -> Buffer.add_string buf635 "\\t"
+   | '\r' -> Buffer.add_string buf635 "\\r" | c635 -> Buffer.add_char buf635 c635) value635;
+   collected635 := Buffer.contents buf635 :: !collected635
+   let () =
+   (* A path consts (8) *)
+   p635 "path slash" (G635.path "m635;x"); p635 "path paren" (G635.path "m635(y)");
+   p635 "path star" (G635.path "m635&x"); p635 "path dquote" (G635.path "m635%q");
+   p635 "path models nested" (G635.path "models//m635");
+   p635 "consts base sentinel min" (G635.skip_thought_signature_validator ^ "|" ^ string_of_int (G635.min_thinking_budget + 1270)
+   ^ "|" ^ G635.default_base_url);
+   p635 "native keys order" (String.concat ";" (List.rev G635.native_keys));
+   p635 "lower starts edges" (G635.lower "GeMiNi635" ^ " " ^ b635 (G635.starts_with "gemini-635" "gemini")
+   ^ " " ^ b635 (G635.starts_with "" "") ^ " " ^ b635 (G635.starts_with "g635" "g635x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p635 ("routes " ^ m) (b635 (G635.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.635"; "gemini-2.5-pro-635x"; "gemini-2.5-flash_635"; "gemini-2.5;635";
+   "gemini-2.5,635"; "gemini-2.5(635)"; "gemini-2.5[635]"; "gemini-2.5<635>";
+   "gemini-2.5.6351"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash635"; "gemini-live635-2.5"; "Gemini-2.5-Pro635"; "gemini-2.5\t635" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p635 ("omits " ^ m) (b635 (G635.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-635x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-635-pro"; "gemma-6"; "gemini-1270"; "gemini-635 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro635"; "gemini-live-3-pro-635" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p635 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G635.fit_thinking_budget b m)))
+   [ (1270, Some 635); (635, Some 1270); (635, Some 576); (635, Some 566);
+   (32768, None); (32767, None); (-635, Some 635); (5, Some 635);
+   (635, Some (-1270)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p635 "escape quotes" (G635.escape_system_update_text "\"635\"&<>");
+   p635 "escape double amp" (G635.escape_system_update_text "&quot;635&quot;");
+   p635 "wrap space only" (String.escaped (G635.wrap_system_update " \t "));
+   p635 "wrap crlf" (String.escaped (G635.wrap_system_update "\ra635\nb635"));
+   p635 "text part sig empty" (js635 (G635.text_part ~signature:" " "v635 "));
+   p635 "text part empty sig" (js635 (G635.text_part ~signature:"s635" ""));
+   p635 "lower tool schema string" (js635 (G635.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str635 "635" ]) ())));
+   p635 "lower tool schema null" (js635 (G635.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p635 "lower tool schema float" (js635 (G635.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str635 "635") ())));
+   p635 "tool config required" (js635 (G635.lower_tool_config (G635.Function "f635 ")));
+   p635 "tool config none" (js635 (G635.lower_tool_config G635.Auto));
+   p635 "tool config function spaces" (js635 (G635.lower_tool_config (G635.Function " f635")));
+   p635 "escape unicode lt" (G635.escape_system_update_text "\240\159\152\128&635");
+   p635 "wrap nested tags" (G635.wrap_system_update "<<635>>");
+   p635 "lower tool desc empty" (js635 (G635.lower_tool
+   (Provider_openai.make_tool ~name:"f635" ~description:"" ~input_schema:(obj635 [ ("type", str635 "string635") ]) ())));
+   p635 "lower content part text" (js635 (G635.lower_content_part (tcp635 " ")));
+   (* F media part (16) *)
+   p635 "media video Gs mixed" (try635 (fun () -> G635.media_part (url635 "gs://b635/v635.avi" "video/x-msvideo")));
+   p635 "media image https url" (try635 (fun () -> G635.media_part (url635 "https://h635/i635.gif?x=635" "image/gif")));
+   p635 "media pdf http url" (try635 (fun () -> G635.media_part (url635 "http://h635/a635.wav" "audio/wav")));
+   p635 "media data uri video" (try635 (fun () -> G635.media_part (url635 "data:audio/mpeg;base64,AA635" "audio/mpeg")));
+   p635 "media ref google video" (try635 (fun () -> G635.media_part (ref635 "google" "files/635" "image/png")));
+   p635 "media bytes wav" (try635 (fun () -> G635.media_part (bytes635 "\137PNG635" "image/png")));
+   p635 "media b64 pdf" (try635 (fun () -> G635.media_part (b64_635 "AA635" "application/json")));
+   p635 "media url audio mp3" (try635 (fun () -> G635.media_part (url635 "gs://b635/a635.mp3" "audio/mpeg")));
+   p635 "media type svg" (try635 (fun () -> G635.media_part (b64_635 "AA635" "image/bmp")));
+   p635 "media type empty" (try635 (fun () -> G635.media_part (b64_635 "====" "image/png")));
+   p635 "media type slash only" (try635 (fun () -> G635.media_part (b64_635 "AA635" "/png")));
+   p635 "media bytes empty video" (try635 (fun () -> G635.media_part (bytes635 "" "audio/ogg")));
+   p635 "media ref other provider" (try635 (fun () -> G635.media_part (ref635 "anthropic" "file-635" "application/pdf")));
+   p635 "media gs pdf url" (try635 (fun () -> G635.media_part (url635 "gs://b635/d635.csv" "text/csv")));
+   p635 "media b64 webp" (try635 (fun () -> G635.media_part (b64_635 "AA635" "image/x-icon")));
+   p635 "media video gs query" (try635 (fun () -> G635.media_part (url635 "gs://b635/v635.mp4?x=635#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p635 "contents system only" (contents635 [ G635.System "s635"; G635.System "t635"; G635.System "u635" ]);
+   p635 "contents user assistant" (contents635 [ G635.User "u635"; G635.User "v635" ]);
+   p635 "contents reasoning sig" (contents635 [ asst635 ~reasoning635:"r635" () ]);
+   p635 "contents text sig reasoning sig" (contents635 [ asst635 ~text635:"t635" ~reasoning635:"r635" () ]);
+   p635 "contents user content media only" (contents635
+   [ G635.User_content [ mcp635 (b64_635 "AA635" "image/png"); tcp635 "x635" ] ]);
+   p635 "contents assistant content text only" ((try contents635 [ G635.Assistant_content [ mcp635 (b64_635 "AA635" "image/png") ] ] with Failure m635 -> "Failure: " ^ m635));
+   p635 "contents result then assistant" (contents635
+   [ G635.Tool_result { id = "c635"; name = "f"; content = "r635" }; asst635 ~text635:"a635" () ]);
+   p635 "contents system user system user" (contents635
+   [ G635.System "s635"; asst635 ~text635:"a635" (); G635.System "t635" ]);
+   p635 "contents reasoning sig only empty" (contents635 [ asst635 ~text_signature635:"ts635" ~reasoning_signature635:"rs635" () ]);
+   p635 "contents empty assistant" (contents635 [ G635.User "" ]);
+   p635 "contents user spaces" (contents635 [ G635.System "" ]);
+   p635 "contents system tab merge" (contents635 [ G635.User "\r635\t" ]);
+   p635 "contents two results diff" (contents635
+   [ G635.Tool_result { id = "c1"; name = "f"; content = "r635" };
+   G635.Tool_result { id = "c2"; name = "f"; content = "s635" } ]);
+   p635 "contents user content empty" (contents635 [ G635.User_content [] ]);
+   p635 "contents assistant content empty" (contents635 [ G635.Assistant_content [] ]);
+   p635 "contents live3 call keep" (contents635 ~model635:"gemini-4-pro"
+   [ asst635 ~tool_calls635:[ call635 "id635" "f" () ] () ]);
+   p635 "contents gemini2 call omit" (contents635 ~model635:"gemini-2-flash"
+   [ asst635 ~tool_calls635:[ call635 "id635" "f" () ] () ]);
+   p635 "contents user emoji" (contents635 [ G635.System "\240\159\152\128635 & \"q\"" ]);
+   p635 "contents system tags" (contents635 [ G635.User " 635 " ]);
+   p635 "contents assistant text spaces" (contents635 [ asst635 ~reasoning635:"\n635\t" () ]);
+   (* H calls results tool content (24) *)
+   p635 "calls four unsigned" (contents635 [ asst635 ~tool_calls635:
+   [ call635 "c1" "a" ~signature635:"s1" (); call635 "c2" "b" ~signature635:"s2" () ] () ]);
+   p635 "calls signed first only" (contents635 [ asst635 ~tool_calls635:
+   [ call635 "c1" "a" (); call635 "c2" "b" (); call635 "c3" "c" ~signature635:"s635" () ] () ]);
+   p635 "calls signed last only" (contents635 [ asst635 ~tool_calls635:
+   [ call635 "c1" "a" ~signature635:" " (); call635 "c2" "b" ~signature635:"\t" () ] () ]);
+   p635 "call input string" (contents635 [ asst635 ~tool_calls635:[ call635 "c635" "f" ~input635:(str635 "635") () ] () ]);
+   p635 "call input int" (contents635 [ asst635 ~tool_calls635:[ call635 "c635" "f" ~input635:(Message.Int 635) () ] () ]);
+   p635 "call input bool" (contents635 [ asst635 ~tool_calls635:[ call635 "c635" "f" ~input635:(Message.Bool true) () ] () ]);
+   p635 "call input nested array" (contents635 [ asst635 ~tool_calls635:[ call635 "c635" "f"
+   ~input635:(Message.Array [ Message.Int 635; str635 "x635" ]) () ] () ]);
+   p635 "result spaces content" (contents635 [ G635.Tool_result { id = "c635"; name = "f"; content = " " } ]);
+   p635 "result json like" (contents635 [ G635.Tool_result { id = "c635"; name = "f"; content = "{\"x\":635}" } ]);
+   p635 "results same id diff name" (contents635
+   [ G635.Tool_result { id = "c635"; name = "f"; content = "r635" };
+   G635.Tool_result { id = "c635"; name = "g"; content = "r635" } ]);
+   p635 "tool content media only modern" (contents635 [ G635.Tool_result_content { id = "c635"; name = "f";
+   content = [ mcp635 (b64_635 "AA635" "image/png") ] } ]);
+   p635 "tool content legacy text only" (contents635 ~model635:"gemini-2.5-pro"
+   [ G635.Tool_result_content { id = "c635"; name = "f"; content = [ tcp635 "a635"; mcp635 (b64_635 "AA635" "image/png") ] } ]);
+   p635 "pending flush by user" ((try contents635 [ G635.Tool_result_content { id = "c635"; name = "f";
+   content = [ mcp635 (url635 "gs://b635/v635.mp4" "video/mp4") ] }; asst635 ~text635:"next635" () ] with Failure m635 -> "Failure: " ^ m635));
+   p635 "pending flush by result" (contents635 [ G635.Tool_result_content { id = "c635"; name = "f";
+   content = [ mcp635 (b64_635 "AA635" "image/png") ] };
+   G635.User "u635" ]);
+   p635 "result omit gemini2" (contents635 ~model635:"gemini-2.5-flash"
+   [ G635.Tool_result { id = "c635"; name = "f"; content = "r635" } ]);
+   p635 "result keep gemini3" (contents635 ~model635:"gemini-4-pro"
+   [ G635.Tool_result { id = "c635"; name = "f"; content = "r635" } ]);
+   p635 "call name unicode" (contents635 [ asst635 ~tool_calls635:[ call635 "c635" "f635/g" () ] () ]);
+   p635 "call id spaces" (contents635 [ asst635 ~tool_calls635:[ call635 " c635 " "f635" () ] () ]);
+   p635 "result name empty" (contents635 [ G635.Tool_result { id = "c635"; name = ""; content = "r635" } ]);
+   p635 "tool content three texts" (contents635 [ G635.Tool_result_content { id = "c635"; name = "f";
+   content = [ mcp635 (b64_635 "AA635" "image/png"); mcp635 (b64_635 "BB635" "image/jpeg") ] } ]);
+   p635 "tool content media text media" (contents635 [ G635.Tool_result_content { id = "c635"; name = "f";
+   content = [ tcp635 "pre635"; mcp635 (b64_635 "AA635" "image/png") ] } ]);
+   p635 "tool content legacy bytes text" ((try contents635 ~model635:"gemini-2.5-flash"
+   [ G635.Tool_result_content { id = "c635"; name = "f"; content =
+   [ tcp635 "head635"; mcp635 (url635 "gs://b635/a635.mp3" "audio/mpeg") ] } ] with Failure m635 -> "Failure: " ^ m635));
+   p635 "tool content modern ref inline" ((try contents635 [ G635.Tool_result_content { id = "c635"; name = "f";
+   content = [ mcp635 (ref635 "google" "files/635" "image/png"); tcp635 "cap635" ] } ] with Failure m635 -> "Failure: " ^ m635));
+   p635 "calls text reasoning calls" (contents635 [ asst635 ~text635:"t635"
+   ~tool_calls635:[ call635 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req635 [ G635.User "hi635" ] in
+   p635 "gen temp zero" (gen635 { req0 with temperature = Some 0.635 });
+   p635 "gen temp negative" (gen635 { req0 with temperature = Some (-1.) });
+   p635 "gen top p one" (gen635 { req0 with top_p = Some 1. });
+   p635 "gen top k zero" (gen635 { req0 with top_k = Some 0 });
+   p635 "gen seed negative" (gen635 { req0 with seed = Some (-635) });
+   p635 "gen max zero" (gen635 { req0 with max_tokens = Some 0 });
+   p635 "gen penalties zero" (gen635 { req0 with frequency_penalty = Some (-0.635); presence_penalty = Some 0.635 });
+   p635 "gen stop empty list" (gen635 { req0 with stop = Some [ ""; "" ] });
+   p635 "gen stop one empty" (gen635 { req0 with stop = Some [ "a635"; "a635"; "b635" ] });
+   p635 "gen budget zero" (gen635 { req0 with options = { G635.default_options with thinking_config =
+   Some { G635.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p635 "gen budget negative" (gen635 { req0 with options = { G635.default_options with thinking_config =
+   Some { G635.thinking_budget = Some (-635); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p635 "gen include false" (gen635 { req0 with options = { G635.default_options with thinking_config =
+   Some { G635.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p635 "gen level high" (gen635 { req0 with options = { G635.default_options with thinking_config =
+   Some { G635.thinking_budget = None; include_thoughts = None; thinking_level = Some "low635" } } });
+   p635 "gen level High caps" (gen635 { req0 with options = { G635.default_options with thinking_config =
+   Some { G635.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p635 "gen level empty" (gen635 { req0 with options = { G635.default_options with thinking_config =
+   Some { G635.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p635 "body cached spaces" (body635 { req0 with options = { G635.default_options with cached_content = Some "cachedContents/abc635" } });
+   p635 "body tier flex" (body635 { req0 with options = { G635.default_options with service_tier = Some "flex635" } });
+   p635 "body tier unknown" (body635 { req0 with options = { G635.default_options with service_tier = Some "priority" } });
+   p635 "body labels empty key val" (body635 { req0 with options = { G635.default_options with
+   labels = [ ("", "v635"); ("k635", "") ] } });
+   p635 "body safety array" (body635 { req0 with options = { G635.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p635 "body safety null" (body635 { req0 with options = { G635.default_options with
+   safety_settings = Some Message.Null } });
+   p635 "body safety int" (body635 { req0 with options = { G635.default_options with
+   safety_settings = Some (Message.Int 635) } });
+   p635 "body system one empty" (body635 { req0 with system = [ ""; "" ] });
+   p635 "body tools two" (body635 { req0 with tools = [ tool635 "f635"; tool635 "g635" ] });
+   p635 "body choice required no tools" (body635 { req0 with tool_choice = Some G635.Auto });
+   p635 "body choice auto tools" (body635 { req0 with tools = [ tool635 "f635" ]; tool_choice = Some (G635.Function "f635") });
+   p635 "body model legacy" (body635 (req635 ~model635:"gemini-2.0-flash" [ G635.User "hi635" ]));
+   p635 "gen all fields" (gen635 { req0 with max_tokens = Some 1270; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 635; stop = Some [ "x635" ] });
+   (* J error of event (16) *)
+   let eoe s = err635 (G635.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p635 "err code 400 plain" (eoe {|{"error":{"message":"ia635","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p635 "err code 401" (eoe {|{"error":{"message":"ua635","code":401,"status":"UNAUTHENTICATED"}}|});
+   p635 "err code 403 plain" (eoe {|{"error":{"message":"pd635","code":403}}|});
+   p635 "err code 429 plain" (eoe {|{"error":{"message":"rl635","code":429}}|});
+   p635 "err code 500 plain" (eoe {|{"error":{"message":"int635","code":500}}|});
+   p635 "err code 502" (eoe {|{"error":{"message":"bg635","code":502}}|});
+   p635 "err code 503 no status" (eoe {|{"error":{"message":"de635","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p635 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc635","code":499}}|});
+   p635 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p635 "err code string numeric" (eoe {|{"error":{"message":"m635","code":"429"}}|});
+   p635 "err code float" (eoe {|{"error":{"message":"m635","code":400.5}}|});
+   p635 "err null fields" (eoe {|{"error":[]}|});
+   p635 "err empty object" (eoe {|{"error":635}|});
+   p635 "err details message" (eoe {|{"error":{"message":"m635","code":400,"details":[{"x":635}]}}|});
+   p635 "err status lowercase" (eoe {|{"error":{"message":"m635","code":400,"status":"invalid_argument"}}|});
+   p635 "err top level string" (eoe {|"e635"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G635.map_finish_reason r tc) in
+   p635 "fin stop no tools" (fin (Some "STOP") false);
+   p635 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p635 "fin safety no tools" (fin (Some "SAFETY") true);
+   p635 "fin recitation" (fin (Some "RECITATION") false);
+   p635 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p635 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p635 "fin spii" (fin (Some "SPII") false);
+   p635 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p635 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p635 "fin other" (fin (Some "OTHER") false);
+   p635 "fin unspecified no tools" (fin None false);
+   p635 "terminal stop" (match G635.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p635 "terminal max tokens" (match G635.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p635 "terminal other" (match G635.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p635 "terminal none" (match G635.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p635 "filtered recitation" (b635 (G635.content_filtered (Some "IMAGE_SAFETY")));
+   p635 "filtered blocklist" (b635 (G635.content_filtered (Some "SPII")));
+   p635 "filtered spii" (b635 (G635.content_filtered (Some "BLOCKLIST")));
+   p635 "filtered none" (b635 (G635.content_filtered (Some "MAX_TOKENS")));
+   p635 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G635.content_filter_reasons)
+   (List.length G635.error_finish_reasons) (List.length G635.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage635 (G635.map_usage (Stream.Json.parse_opt s)) in
+   p635 "usage prompt only" (mu {|{"promptTokenCount":1270,"candidatesTokenCount":635}|});
+   p635 "usage candidates only" (mu {|{"candidatesTokenCount":1270,"thoughtsTokenCount":635}|});
+   p635 "usage total only" (mu {|{"totalTokenCount":1270,"promptTokenCount":635}|});
+   p635 "usage thoughts only" (mu {|{"promptTokenCount":635,"cachedContentTokenCount":1270,"thoughtsTokenCount":635}|});
+   p635 "usage cached only" (mu {|{"toolUsePromptTokenCount":635,"thoughtsTokenCount":635,"candidatesTokenCount":635}|});
+   p635 "usage tooluse only" (mu {|{"promptTokenCount":-635,"candidatesTokenCount":635}|});
+   p635 "usage negative prompt" (mu {|{"totalTokenCount":635.9,"promptTokenCount":1270.5}|});
+   p635 "usage float counts" (mu {|{"promptTokenCount":635,"cost":635}|});
+   p635 "usage cost string" (mu {|{"trafficType":"ON_DEMAND635","promptTokenCount":635}|});
+   p635 "usage empty object" (mu {|null|});
+   p635 "usage null json" (mu {|{"promptTokenCount":635,"candidatesTokenCount":635,"totalTokenCount":1270,"cachedContentTokenCount":635,"thoughtsTokenCount":635,"toolUsePromptTokenCount":635,"cost":0.635}|});
+   p635 "usage extra fields" (mu {|{"candidatesTokenCount":635,"totalTokenCount":635}|});
+   let cont ss = usage635 (G635.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p635 "continued empty" (cont [ {|{"candidatesTokenCount":635,"cost":1.635}|} ]);
+   p635 "continued single" (cont [ {|{"promptTokenCount":635,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1270,"candidatesTokenCount":6}|}; {|{"promptTokenCount":635,"candidatesTokenCount":7}|} ]);
+   p635 "continued three cost" (cont
+   [ {|{"promptTokenCount":635,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p635 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":635,"totalTokenCount":1270}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":635}|} ]);
+   p635 "continued cached sum" (cont
+   [ {|{"promptTokenCount":635,"cost":0.635}|}; {|{"promptTokenCount":1270,"cost":0.444}|} ]);
+   p635 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":635}|}; {|{"candidatesTokenCount":1270}|} ]);
+   p635 "sum tokens empty" (match G635.sum_tokens [ Some 1270.; Some (-635.) ] with None -> "none" | Some f -> string_of_float f);
+   p635 "sum tokens single neg" (match G635.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p635 "step text finish same" (seq635
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi635","thought":true}]}}]}|} ]);
+   p635 "step call finish same" (seq635
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre635"},{"functionCall":{"id":"c635","name":"f","args":{"x":635}}}]}}]}|} ]);
+   p635 "step reasoning only frame" (step1_635 (cand635 {|{"thoughtSignature":"ts635"}|}));
+   p635 "step two calls same frame" (step1_635 (cand635
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":635}}}|}));
+   p635 "step thought sig only part" (step1_635 (cand635 {|{"text":"t635","thought":true,"thoughtSignature":"sig635"}|}));
+   p635 "step text empty no thought" (seq635 [ cand635 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p635 "step call args string" (step1_635 (cand635 {|{"functionCall":{"id":"c635","name":"f","args":"635"}}|}));
+   p635 "step call args int" (step1_635 (cand635 {|{"functionCall":{"id":"c635","name":"f","args":[635]}}|}));
+   p635 "step call args null" (step1_635 (cand635 {|{"functionCall":{"id":"c635","name":"f","args":null}}|}));
+   p635 "step call args array" (step1_635 (cand635 {|{"functionCall":{"id":635,"name":"f","args":{}}}|}));
+   p635 "step call id numeric" (step1_635 (cand635 {|{"functionCall":{"id":"c635","name":635,"args":{}}}|}));
+   p635 "step call name numeric" (step1_635 (cand635 {|{"functionCall":{"id":"c635","name":"f"}}|}));
+   p635 "step executable code part" (step1_635 (cand635 {|{"executableCode":{"language":"PYTHON","code":"x=635"}}|}));
+   p635 "step inline missing mime" (step1_635 (cand635 {|{"inlineData":{"data":"AA635"}}|}));
+   p635 "step inline missing data" (step1_635 (cand635 {|{"inlineData":{"mimeType":"image/png","data":635}}|}));
+   p635 "step file data part" (step1_635 (cand635 {|{"fileData":{"fileUri":"gs://b635/v635.mp4"}}|}));
+   p635 "step candidate index" (step1_635
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p635 "step finish numeric" (seq635 [ {|{"candidates":[{"finishReason":635}]}|} ]);
+   p635 "step usage only frame" (seq635 [ {|{"usageMetadata":"u635"}|} ]);
+   p635 "step feedback other" (seq635 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p635 "step error code string" (step1_635 {|{"error":{"message":"m635","code":503,"status":"UNAVAILABLE"}}|});
+   p635 "step candidates empty" (seq635 [ {|{"candidates":[{}]}|} ]);
+   p635 "step candidates null" (seq635 [ {|{"candidates":[635]}|} ]);
+   p635 "step top array" (step1_635 {|[]|});
+   p635 "step top number" (step1_635 {|635|});
+   p635 "step role MODEL caps" (step1_635 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi635"}]}}]}|});
+   p635 "step text thought false" (step1_635 (cand635 {|{"text":"hi635","thought":"true"}|}));
+   p635 "step text thought string" (step1_635 (cand635 {|{"text":"hi635"},{"functionCall":{"id":"c635","name":"f","args":{}},"thoughtSignature":"cs635"}|}));
+   (* N seq finish next sse (16) *)
+   p635 "seq text then error" (seq635 [ cand635 {|{"text":"hi635","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p635 "seq call finish max" (seq635 [ cand635 {|{"functionCall":{"id":"c635","name":"f","args":{}}}|};
+   {|{"error":{"message":"m635","code":500}}|} ]);
+   p635 "seq next before any" (seqnr635 [ `N; `S {|{"text":"hi635"}|}; `N ]);
+   p635 "seq next after finish" (seqnr635 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late635"}|} ]);
+   p635 "sse crlf" (evs635 (G635.parse_sse ("data: " ^ cand635 {|{"text":"hi635"}|} ^ "\r\n\r\n")));
+   p635 "sse multiline data" (evs635 (G635.parse_sse ("event: message635\ndata: " ^ cand635 {|{"text":"hi635"}|} ^ "\n\n")));
+   p635 "sse done marker" (evs635 (G635.parse_sse "data: [DONE] \n\n"));
+   p635 "sse empty body" (evs635 (G635.parse_sse ": only635\n\n"));
+   p635 "sse include raw error" (evs635 (G635.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m635\",\"code\":503}}\n\n"));
+   p635 "seq two finishes" (seq635 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p635 "seq feedback then finish" (seq635 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p635 "seq usage twice finish" (seq635
+   [ {|{"usageMetadata":{"promptTokenCount":635,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":1270,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p635 "sse custom route valid" (evs635 (G635.parse_sse ~route:"vertex/generate635"
+   ("data: " ^ cand635 {|{"text":"hi635"}|} ^ "\n\n")));
+   p635 "sse custom metadata key" (evs635 (G635.parse_sse ~metadata_key:"vertex635"
+   ("data: " ^ cand635 {|{"text":"hi635"}|} ^ "\n\n")));
+   p635 "seq reasoning call sig" (seq635 [ cand635 {|{"text":"r635","thought":true,"thoughtSignature":"rs635"}|};
+   cand635 {|{"functionCall":{"id":"c635","name":"f","args":{}},"thoughtSignature":"cs635"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p635 "finish events empty parser" (evs635 (Ok (G635.finish_events (G635.create_parser ()))))
+   end in
+   let all635 = List.rev !M635.collected635 in
+   let slice635 a635 b635 =
+     List.filteri (fun i635 _ -> i635 >= a635 && i635 < b635) all635
+   in
+   check "D635 1 path consts"
+     (slice635 0 8 =
+      [
+        "/models/m635;x:streamGenerateContent?alt=sse";
+        "/models/m635(y):streamGenerateContent?alt=sse";
+        "/models/m635&x:streamGenerateContent?alt=sse";
+        "/models/m635%q:streamGenerateContent?alt=sse";
+        "/models/models//m635:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|1782|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini635 false true true" ])
+   ;
+   check "D635 2 legacy suffix punct"
+     (slice635 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D635 3 legacy version caps"
+     (slice635 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D635 4 omits majors"
+     (slice635 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D635 5 omits live gemma"
+     (slice635 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D635 6 fit escape wrap"
+     (slice635 40 48 =
+      [
+        "512";
+        "635";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-635";
+        "5" ])
+   ;
+   check "D635 7 escape tool schema"
+     (slice635 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"635\"&amp;&lt;&gt;";
+        "&amp;quot;635&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra635\\nb635\\n</system-update>" ])
+   ;
+   check "D635 8 tool config media"
+     (slice635 56 64 =
+      [
+        "{\"text\":\"v635 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s635\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"635\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"635\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f635 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f635\"]}}" ])
+   ;
+   check "D635 9 media ref bytes"
+     (slice635 64 72 =
+      [
+        "\240\159\152\128&amp;635";
+        "<system-update>\\n&lt;&lt;635&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f635\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string635\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b635/v635.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D635 10 media types gs"
+     (slice635 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/635\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzYzNQ==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA635\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA635\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA635\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D635 11 contents system sig"
+     (slice635 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA635\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b635/v635.mp4?x=635#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns635\\n</system-update>\"},{\"text\":\"<system-update>\\nt635\\n</system-update>\"},{\"text\":\"<system-update>\\nu635\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u635\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v635\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r635\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r635\",\"thought\":true},{\"text\":\"t635\"}]}]" ])
+   ;
+   check "D635 12 contents empty lists"
+     (slice635 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA635\"}},{\"text\":\"x635\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA635\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c635\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r635\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a635\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns635\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a635\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt635\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r635\\t\"}]}]" ])
+   ;
+   check "D635 13 contents omit emoji"
+     (slice635 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r635\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s635\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id635\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\128635 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 635 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n635\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D635 14 calls signed inputs"
+     (slice635 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s635\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c635\",\"name\":\"f\",\"args\":\"635\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c635\",\"name\":\"f\",\"args\":635},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c635\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c635\",\"name\":\"f\",\"args\":[635,\"x635\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c635\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D635 15 call inputs results"
+     (slice635 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c635\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":635}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c635\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r635\"}}},{\"functionResponse\":{\"id\":\"c635\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r635\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c635\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA635\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a635\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA635\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c635\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b635/v635.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next635\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c635\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA635\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u635\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r635\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c635\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r635\"}}}]}]" ])
+   ;
+   check "D635 16 tool content pending"
+     (slice635 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c635\",\"name\":\"f635/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c635 \",\"name\":\"f635\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c635\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r635\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c635\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA635\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB635\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c635\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre635\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA635\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c635\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap635\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/635\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t635\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D635 17 result omit keep"
+     (slice635 128 136 =
+      [
+        "{\"temperature\":0.635}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-635}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-0.635,\"presencePenalty\":0.635}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D635 18 tool content order"
+     (slice635 136 144 =
+      [
+        "{\"stopSequences\":[\"a635\",\"a635\",\"b635\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-635,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low635\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc635\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi635\"}]}]}" ])
+   ;
+   check "D635 19 gen temp top seed"
+     (slice635 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi635\"}]}],\"serviceTier\":\"flex635\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi635\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi635\"}]}],\"labels\":{\"\":\"v635\",\"k635\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi635\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi635\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi635\"}]}],\"safetySettings\":635}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi635\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi635\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f635\",\"description\":\"d-f635\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g635\",\"description\":\"d-g635\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D635 20 gen budget level body"
+     (slice635 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi635\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi635\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f635\",\"description\":\"d-f635\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f635\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi635\"}]}]}";
+        "{\"maxOutputTokens\":1270,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":635,\"stopSequences\":[\"x635\"]}";
+        "problem=invalid-request message=ia635 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia635\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua635 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua635\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd635 status=403 code=- body={\"error\":{\"message\":\"pd635\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl635 status=429 code=- body={\"error\":{\"message\":\"rl635\",\"code\":429}} cause=-" ])
+   ;
+   check "D635 21 body tier labels safety"
+     (slice635 160 168 =
+      [
+        "problem=internal message=int635 status=500 code=- body={\"error\":{\"message\":\"int635\",\"code\":500}} cause=-";
+        "problem=internal message=bg635 status=502 code=- body={\"error\":{\"message\":\"bg635\",\"code\":502}} cause=-";
+        "problem=internal message=de635 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de635\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc635 status=499 code=- body={\"error\":{\"message\":\"cc635\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m635 status=- code=429 body={\"error\":{\"message\":\"m635\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m635 status=400 code=- body={\"error\":{\"message\":\"m635\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D635 22 body system tools choice"
+     (slice635 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":635} cause=-";
+        "problem=invalid-request message=m635 status=400 code=- body={\"error\":{\"message\":\"m635\",\"code\":400,\"details\":[{\"x\":635}]}} cause=-";
+        "problem=invalid-request message=m635 status=400 code=invalid_argument body={\"error\":{\"message\":\"m635\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e635\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D635 23 error codes status"
+     (slice635 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D635 24 error fields top"
+     (slice635 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D635 25 finish mapping terminal"
+     (slice635 192 200 =
+      [
+        "in=1270. out=635. noncached=1270. cached=- reasoning=- total=1905. cost=- src=-";
+        "in=- out=1905. noncached=- cached=- reasoning=635. total=1905. cost=- src=-";
+        "in=635. out=- noncached=635. cached=- reasoning=- total=1270. cost=- src=-";
+        "in=635. out=- noncached=0. cached=1270. reasoning=635. total=635. cost=- src=-";
+        "in=635. out=1270. noncached=635. cached=- reasoning=635. total=1905. cost=- src=-";
+        "in=-635. out=635. noncached=-635. cached=- reasoning=- total=0. cost=- src=-";
+        "in=1270.5 out=- noncached=1270.5 cached=- reasoning=- total=635.9 cost=- src=-";
+        "in=635. out=- noncached=635. cached=- reasoning=- total=635. cost=635. src=provider" ])
+   ;
+   check "D635 26 filtered usage single"
+     (slice635 200 208 =
+      [
+        "in=635. out=- noncached=635. cached=- reasoning=- total=635. cost=- src=-";
+        "None";
+        "in=1270. out=1270. noncached=635. cached=635. reasoning=635. total=1270. cost=0.635 src=provider";
+        "in=- out=635. noncached=- cached=- reasoning=- total=635. cost=- src=-";
+        "in=- out=635. noncached=- cached=- reasoning=- total=635. cost=1.635 src=provider";
+        "in=635. out=18. noncached=635. cached=- reasoning=- total=653. cost=- src=-";
+        "in=635. out=3. noncached=535. cached=100. reasoning=- total=638. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=685. total=- cost=- src=-" ])
+   ;
+   check "D635 27 usage combos continued"
+     (slice635 208 216 =
+      [
+        "in=635. out=- noncached=635. cached=- reasoning=- total=635. cost=1.079 src=provider";
+        "in=- out=1905. noncached=- cached=- reasoning=- total=1905. cost=- src=-";
+        "635.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi635 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre635 native=None | Text_end text-0 native=None | Tool_call c635 f {\"x\":635} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":635} native=None" ])
+   ;
+   check "D635 28 continued sum parser"
+     (slice635 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t635 native=google={\"thoughtSignature\":\"sig635\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c635 f \"635\" native=None";
+        "Ok[1] Tool_call c635 f [635] native=None";
+        "Ok[1] Tool_call c635 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c635 f {} native=None" ])
+   ;
+   check "D635 29 parser calls args"
+     (slice635 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA635\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":635}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D635 30 parser parts candidates"
+     (slice635 232 240 =
+      [
+        "Error problem=internal message=m635 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m635\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi635 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi635 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi635 native=None | Text_end text-0 native=None | Tool_call c635 f {} native=google={\"thoughtSignature\":\"cs635\"}" ])
+   ;
+   check "D635 31 seq next sse"
+     (slice635 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi635 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c635 f {} native=None ;; Error problem=internal message=m635 status=500 code=- body={\"error\":{\"message\":\"m635\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi635 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi635 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D635 32 sse seq text finish"
+     (slice635 248 256 =
+      [
+        "Error problem=internal message=m635 status=503 code=- body={\"error\":{\"message\":\"m635\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=1270. out=2. noncached=1270. cached=- reasoning=- total=1272. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi635 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi635 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r635 native=google={\"thoughtSignature\":\"rs635\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs635\"} | Tool_call c635 f {} native=google={\"thoughtSignature\":\"cs635\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
