@@ -76,6 +76,29 @@ let known_env_names = function
   | "baseten" -> Some [ "BASETEN_API_KEY" ]
   | "cerebras" -> Some [ "CEREBRAS_API_KEY" ]
   | "deepinfra" -> Some [ "DEEPINFRA_API_KEY" ]
+  (* Remaining provider package auth env singles. typesafe-ai,
+     deepgram, cartesia and assemblyai have no models.dev snapshot
+     entry, so without these the catalog fallback is empty and an
+     env credential is never found; the rest pin the package name
+     over the snapshot list like the singles above. Id variants
+     sharing the package env (alibaba-cn, minimax coding plans,
+     zhipuai via the zai package) resolve the same names; plan
+     ids whose snapshot env is a distinct key (alibaba coding /
+     token plans, kimi code plans) keep the catalog list. *)
+  | "typesafe-ai" -> Some [ "TYPESAFE_API_KEY" ]
+  | "deepgram" -> Some [ "DEEPGRAM_API_KEY" ]
+  | "cartesia" -> Some [ "CARTESIA_API_KEY" ]
+  | "assemblyai" -> Some [ "ASSEMBLYAI_API_KEY" ]
+  | "elevenlabs" -> Some [ "ELEVENLABS_API_KEY" ]
+  | "byteplus" -> Some [ "BYTEPLUS_API_KEY" ]
+  | "cohere" -> Some [ "COHERE_API_KEY" ]
+  | "venice" -> Some [ "VENICE_API_KEY" ]
+  | "volcengine" -> Some [ "ARK_API_KEY" ]
+  | "alibaba-cn" -> Some [ "DASHSCOPE_API_KEY"; "ALIBABA_API_KEY" ]
+  | "minimax-coding-plan" | "minimax-cn-coding-plan" ->
+      Some [ "MINIMAX_API_KEY" ]
+  | "zhipuai" | "zhipuai-coding-plan" ->
+      Some [ "ZAI_API_KEY"; "ZHIPU_API_KEY" ]
   | _ -> None
 
 (* Configured providers.<id>.env replaces the built-in list, matching

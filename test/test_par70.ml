@@ -372,6 +372,37 @@ let () =
       ("baseten", [ "BASETEN_API_KEY" ], [ "BASETEN_API_KEY" ]);
       ("cerebras", [ "CEREBRAS_API_KEY" ], [ "CEREBRAS_API_KEY" ]);
       ("deepinfra", [ "DEEPINFRA_API_KEY" ], [ "DEEPINFRA_API_KEY" ]);
+      (* Package auth singles with no snapshot entry: empty
+         catalog fallback still resolves the package env name. *)
+      ("typesafe-ai", [], [ "TYPESAFE_API_KEY" ]);
+      ("deepgram", [], [ "DEEPGRAM_API_KEY" ]);
+      ("cartesia", [], [ "CARTESIA_API_KEY" ]);
+      ("assemblyai", [], [ "ASSEMBLYAI_API_KEY" ]);
+      ("elevenlabs", [ "ELEVENLABS_API_KEY" ], [ "ELEVENLABS_API_KEY" ]);
+      ("byteplus", [ "BYTEPLUS_API_KEY" ], [ "BYTEPLUS_API_KEY" ]);
+      ("cohere", [ "COHERE_API_KEY" ], [ "COHERE_API_KEY" ]);
+      ("venice", [ "VENICE_API_KEY" ], [ "VENICE_API_KEY" ]);
+      ("volcengine", [ "ARK_API_KEY" ], [ "ARK_API_KEY" ]);
+      ( "alibaba-cn",
+        [ "DASHSCOPE_API_KEY" ],
+        [ "DASHSCOPE_API_KEY"; "ALIBABA_API_KEY" ] );
+      ( "minimax-coding-plan",
+        [ "MINIMAX_API_KEY" ],
+        [ "MINIMAX_API_KEY" ] );
+      ( "minimax-cn-coding-plan",
+        [ "MINIMAX_API_KEY" ],
+        [ "MINIMAX_API_KEY" ] );
+      ("zhipuai", [ "ZHIPU_API_KEY" ], [ "ZAI_API_KEY"; "ZHIPU_API_KEY" ]);
+      ( "zhipuai-coding-plan",
+        [ "ZHIPU_API_KEY" ],
+        [ "ZAI_API_KEY"; "ZHIPU_API_KEY" ] );
+      (* Plan ids with a distinct snapshot key keep the catalog. *)
+      ( "alibaba-coding-plan",
+        [ "ALIBABA_CODING_PLAN_API_KEY" ],
+        [ "ALIBABA_CODING_PLAN_API_KEY" ] );
+      ( "kimi-code-plan-global",
+        [ "KIMI_API_KEY" ],
+        [ "KIMI_API_KEY" ] );
       (* Unknown providers keep the catalog list unchanged. *)
       ("custom-provider", [ "CUSTOM_API_KEY" ], [ "CUSTOM_API_KEY" ]);
     ];
