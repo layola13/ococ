@@ -5062,6 +5062,168 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
        && contains reply {|\"command\":\"pw|}
        && contains reply {|d\"}|});
 
+    (* Anthropic bash tool, older version (type
+       bash_20241022, name bash): the October 2024
+       computer-use beta form of the same client tool --
+       schema-less definition, same {command} /
+       {restart:true} input as bash_20250124, differing
+       only in the computer-use-2024-10-22 beta header it
+       needs upstream (inbound anthropic-beta passes
+       through) and the retired model it works with. The
+       siblings share name and input fields, so the
+       synthesised schema names its version in the command
+       description -- that is what lets exact-schema
+       recognition restore bash_20241022 instead of
+       bash_20250124, whose schema stays unmarked. A
+       custom tool merely named bash is never rewritten *)
+    let bash_old_schema =
+      {|{"type":"object","properties":{"command":{"type":"string","description":"The bash command to run (Anthropic bash_20241022); required unless restart is true"},"restart":{"type":"boolean","description":"Set to true to restart the bash session"}}}|}
+    in
+    let anthropic_bash_old =
+      {|{"model":"m1","max_tokens":64,"tools":[{"type":"bash_20241022","name":"bash","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":"list files"},{"role":"assistant","content":[{"type":"tool_use","id":"toolu_bash0","name":"bash","input":{"command":"ls -la"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_bash0","content":"file-a.txt file-b.txt"}]},{"role":"user","content":"continue"}]}|}
+    in
+    let reply =
+      post_path "a2c1" "/v1/messages" anthropic_bash_old
+    in
+    check "xp bash 20241022 -> chat function declaration"
+      (contains (a2c_capture ()) {|"name": "bash"|}
+       && contains (a2c_capture ()) "persistent bash session"
+       && contains (a2c_capture ()) "bash_20241022"
+       && contains (a2c_capture ()) {|"command"|}
+       && contains (a2c_capture ()) {|"restart"|}
+       && contains (a2c_capture ()) {|"type": "boolean"|}
+       && not
+            (contains (a2c_capture ())
+               {|"type": "bash_20241022"|})
+       && not (contains (a2c_capture ()) "bash_20250124")
+       && contains (a2c_capture ()) {|\"command\":\"ls -la\"|}
+       && contains (a2c_capture ()) "file-a.txt file-b.txt"
+       && contains reply "hello text");
+    let reply =
+      post_path "xpchatresp" "/v1/messages" anthropic_bash_old
+    in
+    check "xp bash 20241022 -> responses declaration"
+      (contains (xp_capture ()) {|"name": "bash"|}
+       && contains (xp_capture ()) "persistent bash session"
+       && contains (xp_capture ()) "bash_20241022"
+       && contains (xp_capture ()) {|"restart"|}
+       && not
+            (contains (xp_capture ())
+               {|"type": "bash_20241022"|})
+       && contains (xp_capture ()) {|"type": "function_call"|}
+       && contains (xp_capture ()) {|\"command\":\"ls -la\"|}
+       && contains (xp_capture ()) "file-a.txt file-b.txt"
+       && contains reply "resp hello");
+    let reply =
+      post_path "xpgem1" "/v1/messages" anthropic_bash_old
+    in
+    check "xp bash 20241022 -> gemini declaration"
+      (contains (xp_capture ()) {|"functionDeclarations"|}
+       && contains (xp_capture ()) {|"name": "bash"|}
+       && contains (xp_capture ()) "persistent bash session"
+       && contains (xp_capture ()) "bash_20241022"
+       && contains (xp_capture ()) {|"restart"|}
+       && not
+            (contains (xp_capture ())
+               {|"type": "bash_20241022"|})
+       && contains (xp_capture ()) {|"functionCall"|}
+       && contains (xp_capture ()) {|"command": "ls -la"|}
+       && contains (xp_capture ()) {|"functionResponse"|}
+       && contains (xp_capture ()) "file-a.txt file-b.txt"
+       && contains reply "gem hello");
+    (* function form re-entry restores the old version,
+       never the 20250124 sibling, history untouched *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","tools":[{"type":"function","function":{"name":"bash","description":"Bash tool","parameters":|}
+        ^ bash_old_schema
+        ^ {|}}],"messages":[{"role":"user","content":"list files"},{"role":"assistant","content":null,"tool_calls":[{"id":"call_bash0","type":"function","function":{"name":"bash","arguments":"{\"command\":\"ls -la\"}"}}]},{"role":"tool","tool_call_id":"call_bash0","content":"file-a.txt file-b.txt"}]}|})
+    in
+    check "xp bash 20241022 fn -> anthropic native restore"
+      (contains (xp_capture ()) {|"type": "bash_20241022"|}
+       && not (contains (xp_capture ()) "bash_20250124")
+       && contains (xp_capture ()) {|"name": "bash"|}
+       && not (contains (xp_capture ()) {|"input_schema"|})
+       && contains (xp_capture ()) {|"type": "tool_use"|}
+       && contains (xp_capture ()) {|"command": "ls -la"|}
+       && contains (xp_capture ()) "file-a.txt file-b.txt"
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpant1" "/v1/responses"
+        ({|{"model":"m1","tools":[{"type":"function","name":"bash","description":"Bash tool","parameters":|}
+        ^ bash_old_schema
+        ^ {|}],"input":[{"type":"message","role":"user","content":"list files"},{"type":"function_call","call_id":"call_bash0","name":"bash","arguments":"{\"restart\":true}"},{"type":"function_call_output","call_id":"call_bash0","output":"bash session restarted"}]}|})
+    in
+    check "xp bash 20241022 responses fn -> anthropic native"
+      (contains (xp_capture ()) {|"type": "bash_20241022"|}
+       && not (contains (xp_capture ()) "bash_20250124")
+       && not (contains (xp_capture ()) {|"input_schema"|})
+       && contains (xp_capture ()) {|"restart": true|}
+       && contains (xp_capture ()) "bash session restarted"
+       && contains reply "ant hello");
+    (* tolerated Anthropic definition on a Chat request
+       restores verbatim, cache_control included *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"bash_20241022","name":"bash","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":"list files"}]}|}
+    in
+    check "xp bash 20241022 definition verbatim -> anthropic"
+      (contains (xp_capture ()) {|"type": "bash_20241022"|}
+       && not (contains (xp_capture ()) "bash_20250124")
+       && contains (xp_capture ()) {|"cache_control"|}
+       && not (contains (xp_capture ()) {|"input_schema"|})
+       && contains reply "ant hello");
+    (* a custom tool merely named bash keeps its own
+       description/schema on every wire, old version or
+       not *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"function","function":{"name":"bash","description":"custom shell","parameters":{"type":"object","properties":{"script":{"type":"string"}}}}}],"messages":[{"role":"user","content":"run it"}]}|}
+    in
+    check "xp custom bash tool -> anthropic not 20241022"
+      (not (contains (xp_capture ()) "bash_20241022")
+       && contains (xp_capture ()) "custom shell"
+       && contains (xp_capture ()) {|"input_schema"|}
+       && contains reply "ant hello");
+    (* near-miss schema (version marker but no restart)
+       is not the synthesised declaration and stays
+       custom *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"function","function":{"name":"bash","description":"run a command","parameters":{"type":"object","properties":{"command":{"type":"string","description":"The bash command to run (Anthropic bash_20241022); required unless restart is true"}}}}}],"messages":[{"role":"user","content":"run it"}]}|}
+    in
+    check "xp near-miss bash 20241022 schema -> custom"
+      (not
+         (contains (xp_capture ()) {|"type": "bash_20241022"|})
+       && contains (xp_capture ()) {|"input_schema"|}
+       && contains reply "ant hello");
+    (* versioned type under a wrong name is not the bash
+       tool and gets no synthesised declaration *)
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"tools":[{"type":"bash_20241022","name":"shell"}],"messages":[{"role":"user","content":"run it"}]}|}
+    in
+    check "xp bash 20241022 wrong name -> not synthesised"
+      (contains (a2c_capture ()) {|"name": "shell"|}
+       && not (contains (a2c_capture ()) {|"restart"|})
+       && not (contains (a2c_capture ()) "persistent bash")
+       && contains reply "hello text");
+    (* restart call and error tool_result stay visible *)
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"tools":[{"type":"bash_20241022","name":"bash"}],"messages":[{"role":"assistant","content":[{"type":"tool_use","id":"toolu_bash0","name":"bash","input":{"restart":true}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_bash0","content":"bash session restarted"}]},{"role":"assistant","content":[{"type":"tool_use","id":"toolu_bash1","name":"bash","input":{"command":"frobnicate"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_bash1","is_error":true,"content":"bash: frobnicate: command not found"}]}]}|}
+    in
+    check "xp bash 20241022 restart+error -> chat visible"
+      (contains (a2c_capture ()) {|\"restart\":true|}
+       && contains (a2c_capture ()) "bash session restarted"
+       && contains (a2c_capture ())
+            "bash: frobnicate: command not found"
+       && contains reply "hello text");
+    (* same-protocol Anthropic passthrough is verbatim *)
+    let reply = post_messages "ant1" anthropic_bash_old in
+    check "xp bash 20241022 anthropic passthrough verbatim"
+      (reply = anthropic_bash_old);
+
     (* Anthropic text editor tool: client-side, schema-less
        definitions {type:text_editor_<date>, name:...}. The
        20241022/20250124 versions are named

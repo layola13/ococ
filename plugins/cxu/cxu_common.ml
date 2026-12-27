@@ -10431,25 +10431,36 @@ let rec a2c_json_equal left right =
       && List.for_all2 a2c_json_equal left_items right_items
   | _ -> left = right
 
-(* Anthropic bash tool (type bash_20250124, name bash):
-   the same client-tool shape as memory above --
-   schema-less definition {type:bash_20250124, name:bash}
-   (no description or input_schema, no beta header), an
-   ordinary tool_use named bash whose input is {command}
+(* Anthropic bash tool: the same client-tool shape as
+   memory above, in two dated versions, both named
+   bash. bash_20250124 is the current version (no beta
+   header); bash_20241022 is the October 2024
+   computer-use beta form, needing the
+   computer-use-2024-10-22 beta header upstream (an
+   inbound anthropic-beta header passes through) and
+   working only with the retired October 2024 Sonnet
+   3.5. Both are schema-less definitions
+   {type:bash_<date>, name:bash} (no description or
+   input_schema) with the same input: an ordinary
+   tool_use named bash whose input is {command}
    (command required unless restarting) or
    {restart:true} to restart the persistent bash session
    (working directory, environment variables and running
    processes are cleared), and an ordinary tool_result
-   back (is_error on failure). Flattening the definition
+   back (is_error on failure). Flattening a definition
    to a bare function named bash with empty parameters
    leaves a non-Anthropic model unable to emit a command
-   or a restart, so it rides the same canonical form as
-   memory: verbatim Anthropic definition kept, equivalent
-   function declaration below on Chat/Responses/Gemini,
-   exact-schema function recognised on re-entry. A custom
-   tool merely named bash is never rewritten. *)
-let a2c_bash_tool_type = "bash_20250124"
-
+   or a restart, so each version rides the same
+   canonical form as memory: verbatim Anthropic
+   definition kept, equivalent function declaration
+   below on Chat/Responses/Gemini, exact-schema function
+   recognised on re-entry. The siblings share name and
+   input fields, so the bash_20241022 schema names its
+   version in the command description -- that is what
+   lets exact-schema recognition restore the version
+   the declaration came from instead of the sibling,
+   whose schema stays unmarked. A custom tool merely
+   named bash is never rewritten. *)
 let a2c_bash_function_description =
   "Bash tool: run shell commands in a persistent bash \
    session; working directory and environment variables \
@@ -10458,7 +10469,7 @@ let a2c_bash_function_description =
    directory, environment variables and running \
    processes are cleared)."
 
-let a2c_bash_function_schema =
+let a2c_bash_function_schema type_ =
   Json.Object
     [ ("type", Json.String "object");
       ( "properties",
@@ -10468,8 +10479,14 @@ let a2c_bash_function_schema =
                 [ ("type", Json.String "string");
                   ( "description",
                     Json.String
-                      "The bash command to run; required \
-                       unless restart is true" ) ] );
+                      (if type_ = "bash_20241022" then
+                         "The bash command to run \
+                          (Anthropic bash_20241022); \
+                          required unless restart is true"
+                       else
+                         "The bash command to run; \
+                          required unless restart is true")
+                  ) ] );
             ( "restart",
               Json.Object
                 [ ("type", Json.String "boolean");
@@ -10477,6 +10494,12 @@ let a2c_bash_function_schema =
                     Json.String
                       "Set to true to restart the bash \
                        session" ) ] ) ] ) ]
+
+let a2c_bash_client_tool type_ =
+  ( type_,
+    "bash",
+    a2c_bash_function_description,
+    a2c_bash_function_schema type_ )
 
 (* Anthropic text editor tool: the same client-tool
    shape as memory/bash above, in four dated versions.
@@ -10926,10 +10949,8 @@ let a2c_client_tools =
       "memory",
       a2c_memory_function_description,
       a2c_memory_function_schema );
-    ( a2c_bash_tool_type,
-      "bash",
-      a2c_bash_function_description,
-      a2c_bash_function_schema );
+    a2c_bash_client_tool "bash_20241022";
+    a2c_bash_client_tool "bash_20250124";
     a2c_text_editor_client_tool "text_editor_20241022"
       "str_replace_editor" true;
     a2c_text_editor_client_tool "text_editor_20250124"
