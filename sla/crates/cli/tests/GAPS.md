@@ -522,3 +522,4 @@
   S395 session/auth import fortysixpath probe on seg295 carrier, all green, not numbered per Muse ruling.
   S396 session/auth import fortysevenpath probe on seg295 carrier, all green, not numbered per Muse ruling.
   S397 session/auth import fortyeightpath probe on seg295 carrier, all green, not numbered per Muse ruling.
+  S398 session/auth import fortyninepath probe on seg295 carrier, all green, not numbered per Muse ruling.
