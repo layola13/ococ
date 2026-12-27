@@ -159298,4 +159298,460 @@ None, None ));
       && A503.replace_all "aaaaa" "aa" "bb" = "bbbba"
       && A503.replace_all "" "a" "b" = ""
       && A503.replace_all "aaa" "a" "aa" = "aaaaaa"));
+  (* D504 Message_json deep boundary remainder (self-select):
+     second remainder after D56-D59 (sub-codec roundtrips and
+     JSON text basics), D250 (exact shapes, decode precedence,
+     duplicate-key first-wins, writer/parser quirks) and the
+     D260 conversion arms. This face pins the sub-codec decode
+     error arms and null-optional strictness those blocks never
+     asserted, whole-message null-optional and enum-case edges,
+     compaction reason-before-status precedence and native
+     duplicate-messages handling, writer float/escape edges and
+     parser leniency edges. codemode skipped.
+     Residuals pinned as-is for muse ruling: an explicit null
+     for any optional field is an error, never absent (variant,
+     snapshot start/files, file name, completed/error metadata
+     and content, native, executed, workspaceID, metadata,
+     files/agents, snapshot/tokens/retry/error/output,
+     previous); empty id/providerID and bare msg_ id accepted,
+     id prefix case-sensitive; error status accepts integral
+     float but rejects NaN/inf, negative retryAfterMs/cursor/
+     size/at accepted; retry at always encodes as Float, lossy
+     past 2^53 (9007199254740993 writes 9007199254740992);
+     tokens accept negative and NaN, unknown fields ignored at
+     every level; tool_contents fold reports the rightmost bad
+     item; running data null kept as Some Null; compaction
+     part non-string id/encrypted/text silently decode to None
+     and encrypted wins over text on encode, neither writes
+     text null; writer emits nan/inf/-inf (invalid JSON),
+     1e15 without decimal point but 1e14 with .0, -0.0 kept,
+     DEL and slash raw, other controls as lowercase unicode
+     escapes, duplicate keys written twice; parser accepts
+     +1, .5, 1., 01, raw control bytes in strings and 1e999
+     as inf, rejects BOM as bad number at 0. *)
+  (let module A504 = Message_json in
+   let obj504 fields = Message.Object fields in
+   let s504 x = Message.String x in
+   let base504 =
+     [ ("id", s504 "msg_"); ("time", obj504 [ ("created", Message.Int 1) ]) ]
+   in
+   check "D504 model_ref decode edges"
+     (A504.model_ref_of_json (Message.Array []) = Error "expected object"
+      && A504.model_ref_of_json (obj504 [ ("id", s504 "a") ])
+         = Error "missing field: providerID"
+      && A504.model_ref_of_json
+           (obj504
+              [ ("id", s504 "a"); ("providerID", s504 "p");
+                ("variant", Message.Null) ])
+         = Error "expected string"
+      && A504.model_ref_of_json
+           (obj504
+              [ ("id", s504 ""); ("providerID", s504 "");
+                ("id", s504 "second"); ("extra", Message.Int 1) ])
+         = Ok { Message.id = ""; providerID = ""; variant = None });
+   check "D504 error decode float and null arms"
+     (A504.error_of_json
+        (obj504
+           [ ("type", s504 ""); ("message", s504 "m");
+             ("status", Message.Float 404.0);
+             ("retryAfterMs", Message.Int (-5)) ])
+      = Ok
+          { Message.type_ = ""; message = "m"; status = Some 404;
+            retryAfterMs = Some (-5) }
+      && A504.error_of_json
+           (obj504
+              [ ("type", s504 "t"); ("message", s504 "m");
+                ("status", Message.Float 1.5) ])
+         = Error "expected integer"
+      && A504.error_of_json
+           (obj504
+              [ ("type", s504 "t"); ("message", s504 "m");
+                ("status", Message.Float Float.nan) ])
+         = Error "expected integer"
+      && A504.error_of_json
+           (obj504
+              [ ("type", s504 "t"); ("message", s504 "m");
+                ("status", Message.Float Float.infinity) ])
+         = Error "expected integer"
+      && A504.error_of_json (obj504 [ ("type", s504 "t") ])
+         = Error "missing field: message");
+   check "D504 snapshot null and empty edges"
+     (A504.snapshot_of_json (obj504 [ ("files", Message.Null) ])
+      = Error "expected snapshot.files array"
+      && A504.snapshot_of_json (obj504 [ ("start", Message.Null) ])
+         = Error "expected string"
+      && A504.snapshot_of_json
+           (obj504
+              [ ("files", Message.Array []); ("start", s504 "a");
+                ("start", s504 "b") ])
+         = Ok { Message.start = Some "a"; end_ = None; files = Some [] }
+      && A504.snapshot_of_json
+           (obj504
+              [ ("files", Message.Array [ s504 "a"; Message.Int 1 ]) ])
+         = Error "expected string");
+   check "D504 retry decode precedence and lossy at"
+     (A504.retry_of_json
+        (obj504
+           [ ("attempt", Message.Float 2.0); ("at", Message.Int (-1));
+             ( "error",
+               obj504 [ ("type", s504 "t"); ("message", s504 "m") ] ) ])
+      = Ok
+          { Message.attempt = 2; at = -1L;
+            error =
+              { Message.type_ = "t"; message = "m"; status = None;
+                retryAfterMs = None } }
+      && A504.retry_of_json (obj504 [ ("attempt", Message.Int 0) ])
+         = Error "expected positive retry.attempt"
+      && A504.retry_of_json
+           (obj504
+              [ ("attempt", Message.Int 1); ("at", Message.Float 1.5);
+                ( "error",
+                  obj504 [ ("type", s504 "t"); ("message", s504 "m") ] ) ])
+         = Error "expected integer"
+      && A504.retry_of_json
+           (obj504 [ ("attempt", Message.Int 1); ("at", Message.Int 2) ])
+         = Error "missing field: error"
+      && A504.json_to_string
+           (A504.retry_to_json
+              { Message.attempt = 1; at = 9007199254740993L;
+                error =
+                  { Message.type_ = "t"; message = "m"; status = None;
+                    retryAfterMs = None } })
+         = "{\"attempt\":1,\"at\":9007199254740992,\"error\":{\"type\":\"t\",\"message\":\"m\"}}");
+   check "D504 tokens decode edges"
+     (A504.tokens_of_json
+        (obj504
+           [ ("input", Message.Int 1); ("output", Message.Int 2);
+             ("reasoning", Message.Int 3); ("cache", Message.Array []) ])
+      = Error "expected object"
+      && A504.tokens_of_json
+           (obj504
+              [ ("input", Message.Int 1); ("output", Message.Int 2);
+                ("reasoning", Message.Int 3);
+                ("cache", obj504 [ ("write", Message.Int 4) ]) ])
+         = Error "missing field: read"
+      && A504.tokens_of_json (obj504 [ ("input", Message.Bool true) ])
+         = Error "expected number"
+      && (match
+            A504.tokens_of_json
+              (obj504
+                 [ ("input", Message.Float (-1.5));
+                   ("output", Message.Float Float.nan);
+                   ("reasoning", Message.Int 0);
+                   ( "cache",
+                     obj504
+                       [ ("read", Message.Int 1); ("write", Message.Int 2);
+                         ("extra", s504 "x") ] );
+                   ("extra", Message.Null) ])
+          with
+          | Ok t ->
+              t.Message.input = -1.5 && Float.is_nan t.Message.output
+              && t.Message.cache_read = 1.0 && t.Message.cache_write = 2.0
+          | Error _ -> false));
+   check "D504 tool content decode edges"
+     (A504.tool_content_of_json
+        (obj504 [ ("type", s504 "file"); ("uri", s504 "u") ])
+      = Error "missing field: mime"
+      && A504.tool_content_of_json
+           (obj504
+              [ ("type", s504 "file"); ("uri", s504 "u");
+                ("mime", s504 "m"); ("name", Message.Null) ])
+         = Error "expected string"
+      && A504.tool_content_of_json
+           (obj504 [ ("type", s504 "Text"); ("text", s504 "x") ])
+         = Error "unknown tool content type: Text"
+      && A504.tool_contents_of_json
+           (Message.Array
+              [ obj504 [ ("type", s504 "aaa") ];
+                obj504 [ ("type", s504 "bbb") ] ])
+         = Error "unknown tool content type: bbb"
+      && A504.tool_contents_of_json (obj504 []) = Error "expected array");
+   check "D504 tool state null edges"
+     (A504.tool_state_of_json
+        (obj504
+           [ ("status", s504 "running"); ("input", obj504 []);
+             ("metadata", obj504 []); ("data", Message.Null) ])
+      = Ok (Message.Running { input = []; metadata = []; data = Some Message.Null })
+      && A504.tool_state_of_json
+           (obj504
+              [ ("status", s504 "completed"); ("input", obj504 []);
+                ("content", Message.Array []); ("metadata", Message.Null) ])
+         = Error "expected object"
+      && A504.tool_state_of_json
+           (obj504
+              [ ("status", s504 "error"); ("input", obj504 []);
+                ( "error",
+                  obj504 [ ("type", s504 "t"); ("message", s504 "m") ] );
+                ("content", Message.Null) ])
+         = Error "expected array"
+      && A504.tool_state_of_json
+           (obj504 [ ("status", s504 "streaming"); ("input", Message.Int 1) ])
+         = Error "expected string"
+      && A504.tool_state_of_json
+           (obj504
+              [ ("status", s504 "Running"); ("input", obj504 []);
+                ("metadata", obj504 []) ])
+         = Error "unknown tool state status: Running");
+   check "D504 assistant content time and null edges"
+     (A504.assistant_content_of_json
+        (obj504
+           [ ("type", s504 "reasoning"); ("text", s504 "x");
+             ("time", Message.Int 1) ])
+      = Error "expected object"
+      && A504.assistant_content_of_json
+           (obj504
+              [ ("type", s504 "reasoning"); ("text", s504 "x");
+                ("time", obj504 []) ])
+         = Ok
+             (Message.Reasoning
+                { text = "x"; native = None; time_created = None;
+                  time_completed = None })
+      && A504.assistant_content_of_json
+           (obj504
+              [ ("type", s504 "text"); ("text", s504 "x");
+                ("native", Message.Null) ])
+         = Error "expected object"
+      && A504.assistant_content_of_json
+           (obj504
+              [ ("type", s504 "tool"); ("id", s504 "i"); ("name", s504 "n");
+                ("executed", Message.Null);
+                ( "state",
+                  obj504
+                    [ ("status", s504 "streaming"); ("input", s504 "") ] );
+                ("time", obj504 [ ("created", Message.Int 1) ]) ])
+         = Error "expected boolean"
+      && A504.assistant_content_of_json
+           (obj504
+              [ ("type", s504 "tool"); ("id", s504 "i"); ("name", s504 "n");
+                ( "state",
+                  obj504
+                    [ ("status", s504 "streaming"); ("input", s504 "") ] ) ])
+         = Error "missing field: time"
+      && A504.assistant_content_of_json
+           (obj504
+              [ ("type", s504 "tool"); ("id", s504 "i"); ("name", s504 "n");
+                ( "state",
+                  obj504
+                    [ ("status", s504 "streaming"); ("input", s504 "") ] );
+                ("time", obj504 [ ("ran", Message.Int 2) ]) ])
+         = Error "missing field: time.created");
+   check "D504 compaction part encode decode leniency"
+     (A504.json_to_string
+        (A504.assistant_content_to_json
+           (Message.Compaction_part
+              { provider = "p"; id = Some "i"; encrypted = Some "e";
+                text = Some "t" }))
+      = "{\"type\":\"compaction\",\"provider\":\"p\",\"id\":\"i\",\"encrypted\":\"e\"}"
+      && A504.json_to_string
+           (A504.assistant_content_to_json
+              (Message.Compaction_part
+                 { provider = "p"; id = None; encrypted = None; text = None }))
+         = "{\"type\":\"compaction\",\"provider\":\"p\",\"text\":null}"
+      && A504.assistant_content_of_json
+           (obj504
+              [ ("type", s504 "compaction"); ("provider", s504 "p");
+                ("id", Message.Int 1); ("encrypted", Message.Bool true);
+                ("text", Message.Null) ])
+         = Ok
+             (Message.Compaction_part
+                { provider = "p"; id = None; encrypted = None; text = None }));
+   check "D504 location and shell output edges"
+     (A504.location_ref_of_json
+        (obj504 [ ("directory", s504 "d"); ("workspaceID", Message.Null) ])
+      = Error "expected string"
+      && A504.shell_output_of_json
+           (obj504
+              [ ("output", s504 "o"); ("cursor", Message.Float 3.0);
+                ("size", Message.Int (-1)); ("truncated", Message.Bool false) ])
+         = Ok
+             { Message.output = "o"; cursor = 3; size = -1; truncated = false }
+      && A504.shell_output_of_json
+           (obj504
+              [ ("output", s504 "o"); ("cursor", Message.Int 0);
+                ("size", Message.Int 0); ("truncated", s504 "no") ])
+         = Error "expected boolean");
+   check "D504 base id and null edges"
+     (Result.is_ok
+        (A504.of_json
+           (obj504 (base504 @ [ ("type", s504 "user"); ("text", s504 "hi") ])))
+      && A504.of_json
+           (obj504
+              [ ("id", s504 "msg");
+                ("time", obj504 [ ("created", Message.Int 1) ]);
+                ("type", s504 "user"); ("text", s504 "hi") ])
+         = Error "invalid message id: msg"
+      && A504.of_json
+           (obj504
+              [ ("id", s504 "MSG_x");
+                ("time", obj504 [ ("created", Message.Int 1) ]);
+                ("type", s504 "user"); ("text", s504 "hi") ])
+         = Error "invalid message id: MSG_x"
+      && A504.of_json
+           (obj504
+              (base504
+              @ [ ("metadata", Message.Null); ("type", s504 "user");
+                  ("text", s504 "hi") ]))
+         = Error "expected object"
+      && A504.of_json
+           (obj504
+              [ ("id", s504 "msg_x"); ("time", Message.Null);
+                ("type", s504 "user"); ("text", s504 "hi") ])
+         = Error "expected object");
+   check "D504 user array optional null edges"
+     (A504.of_json
+        (obj504
+           (base504
+           @ [ ("type", s504 "user"); ("text", s504 "hi");
+               ("files", Message.Null) ]))
+      = Error "expected array"
+      && A504.of_json
+           (obj504
+              (base504
+              @ [ ("type", s504 "user"); ("text", s504 "hi");
+                  ("agents", obj504 []) ]))
+         = Error "expected array");
+   check "D504 assistant optional null edges"
+     (let asst504 extra =
+        obj504
+          (base504
+          @ [ ("type", s504 "assistant"); ("agent", s504 "a");
+              ( "model",
+                obj504 [ ("id", s504 "m"); ("providerID", s504 "p") ] );
+              ("content", Message.Array []) ]
+          @ extra)
+      in
+      A504.of_json (asst504 [ ("snapshot", Message.Null) ])
+      = Error "expected object"
+      && Result.is_ok (A504.of_json (asst504 [ ("cost", Message.Int 3) ]))
+      && A504.of_json (asst504 [ ("tokens", Message.Null) ])
+         = Error "expected object"
+      && A504.of_json (asst504 [ ("retry", Message.Null) ])
+         = Error "expected object"
+      && A504.of_json (asst504 [ ("error", Message.Null) ])
+         = Error "expected object"
+      && A504.of_json
+           (obj504
+              (base504
+              @ [ ("type", s504 "assistant"); ("agent", s504 "a");
+                  ( "model",
+                    obj504 [ ("id", s504 "m"); ("providerID", s504 "p") ] );
+                  ("content", obj504 []) ]))
+         = Error "expected array");
+   check "D504 idle and compaction enum precedence"
+     (A504.of_json
+        (obj504
+           (base504
+           @ [ ("type", s504 "idle"); ("outcome", s504 "Succeeded") ]))
+      = Error "invalid idle outcome: Succeeded"
+      && A504.of_json
+           (obj504
+              (base504
+              @ [ ("type", s504 "compaction"); ("status", s504 "bogus");
+                  ("reason", s504 "bogus") ]))
+         = Error "invalid compaction reason: bogus"
+      && A504.of_json
+           (obj504
+              (base504
+              @ [ ("type", s504 "compaction"); ("status", s504 "bogus");
+                  ("reason", s504 "auto") ]))
+         = Error "invalid compaction status: bogus"
+      && A504.of_json
+           (obj504
+              (base504
+              @ [ ("type", s504 "compaction"); ("status", s504 "running");
+                  ("reason", s504 "auto") ]))
+         = Error "missing field: summary");
+   check "D504 compaction native duplicate messages"
+     (match
+        A504.of_json
+          (obj504
+             (base504
+             @ [ ("type", s504 "compaction"); ("status", s504 "completed");
+                 ("reason", s504 "manual"); ("summary", s504 "s");
+                 ( "native",
+                   obj504
+                     [ ("messages", Message.Array [ Message.Int 1 ]);
+                       ("messages", Message.Array [ Message.Int 2 ]);
+                       ("x", Message.Int 3) ] ) ]))
+      with
+      | Ok
+          (Message.Compaction
+             { status =
+                 Message.Compaction_completed
+                   { native_messages = Some [ Message.Int 1 ];
+                     native_extra = [ ("x", Message.Int 3) ]; _ };
+               _ }) ->
+          true
+      | _ -> false);
+   check "D504 location skill shell decode edges"
+     (A504.of_json
+        (obj504
+           (base504
+           @ [ ("type", s504 "location-switched");
+               ("location", obj504 [ ("directory", s504 "d") ]);
+               ("previous", Message.Null) ]))
+      = Error "expected object"
+      && A504.of_json
+           (obj504
+              (base504
+              @ [ ("type", s504 "location-switched");
+                  ("location", obj504 [ ("directory", s504 "d") ]);
+                  ("previous", obj504 [ ("projectID", s504 "p") ]) ]))
+         = Error "missing field: location"
+      && A504.of_json
+           (obj504
+              (base504
+              @ [ ("type", s504 "skill"); ("skill", s504 "s");
+                  ("text", s504 "t") ]))
+         = Error "missing field: name"
+      && A504.of_json
+           (obj504
+              (base504
+              @ [ ("type", s504 "shell"); ("shellID", s504 "sh");
+                  ("command", s504 "c"); ("status", s504 "exited");
+                  ("exit", Message.Int 0); ("output", Message.Null) ]))
+         = Error "expected object"
+      && A504.of_json
+           (obj504
+              (base504
+              @ [ ("type", s504 "shell"); ("shellID", s504 "sh");
+                  ("command", s504 "c"); ("status", s504 "Exited") ]))
+         = Error "invalid shell status: Exited");
+   check "D504 writer float edges"
+     (A504.json_to_string (Message.Float 1e15) = "1000000000000000"
+      && A504.json_to_string (Message.Float 1e14) = "100000000000000.0"
+      && A504.json_to_string (Message.Float (-0.0)) = "-0.0"
+      && A504.json_to_string (Message.Float Float.nan) = "nan"
+      && A504.json_to_string (Message.Float Float.infinity) = "inf"
+      && A504.json_to_string (Message.Float Float.neg_infinity) = "-inf"
+      && A504.json_to_string (Message.Float 0.1) = "0.10000000000000001");
+   check "D504 writer escape and duplicate keys"
+     (A504.json_to_string (Message.String "\x7f/\x1f\x0b")
+      = "\"\x7f/\\u001f\\u000b\""
+      && A504.json_to_string
+           (obj504 [ ("a", Message.Int 1); ("a", Message.Int 2) ])
+         = "{\"a\":1,\"a\":2}");
+   check "D504 parser leniency edges"
+     (A504.json_of_string "+1" = Ok (Message.Int 1)
+      && A504.json_of_string ".5" = Ok (Message.Float 0.5)
+      && A504.json_of_string "1." = Ok (Message.Float 1.0)
+      && A504.json_of_string "01" = Ok (Message.Int 1)
+      && A504.json_of_string "\"a\x01b\"" = Ok (Message.String "a\x01b")
+      && A504.json_of_string "1e999" = Ok (Message.Float Float.infinity)
+      && A504.json_of_string "-" = Error "bad number at 1"
+      && A504.json_of_string "0x10"
+         = Error "trailing characters after JSON value"
+      && A504.json_of_string "truex"
+         = Error "trailing characters after JSON value"
+      && A504.json_of_string "nul" = Error "expected null at 0"
+      && A504.json_of_string "" = Error "unexpected end at 0"
+      && A504.json_of_string "  " = Error "unexpected end at 2"
+      && A504.json_of_string "\xef\xbb\xbf{}" = Error "bad number at 0"
+      && A504.json_of_string "[1,]" = Error "bad number at 3"
+      && A504.json_of_string "{\"a\":1,}" = Error "expected \" at 7"
+      && A504.json_of_string "{a:1}" = Error "expected \" at 1"
+      && A504.json_of_string "1+2" = Error "bad number at 3"
+      && A504.json_of_string "1e" = Error "bad number at 2"
+      && A504.json_of_string "{\"a\" 1}" = Error "expected : at 5"))
+;
   print_endline "test_serve_slice_a ok"
