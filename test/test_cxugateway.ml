@@ -1629,7 +1629,47 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
         && contains (xp_capture ()) {|"type": "document"|}
         && contains (xp_capture ()) {|"data": "JVBERi0="|}
         && contains reply "ant hello");
-     (* keys add trim/dedup/empty, list effective, remove sync *)
+     (* document context/citations/cache fidelity: context
+       rides wires without a context field as a text part
+       before the file, Anthropic emit restores the native
+       context/citations/cache_control fields *)
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"messages":[{"role":"user","content":[{"type":"document","source":{"type":"base64","media_type":"application/pdf","data":"JVBERi0="},"title":"spec.pdf","context":"Q3 filing, ignore appendix","citations":{"enabled":true},"cache_control":{"type":"ephemeral"}}]}]}|}
+    in
+    check "xp anthropic document context -> chat text"
+      (contains (a2c_capture ()) "Q3 filing, ignore appendix"
+       && contains (a2c_capture ()) {|"type": "file"|}
+       && contains reply "hello text");
+    let reply =
+      post_path "xpant1" "/v1/responses"
+        {|{"model":"m1","input":[{"role":"user","content":[{"type":"input_file","filename":"spec.pdf","file_data":"data:application/pdf;base64,JVBERi0=","context":"Q3 filing, ignore appendix","citations":{"enabled":true},"cache_control":{"type":"ephemeral"}}]}]}|}
+    in
+    check "xp document context/citations -> anthropic fields"
+      (contains (xp_capture ()) {|"type": "document"|}
+       && contains (xp_capture ())
+            {|"context": "Q3 filing, ignore appendix"|}
+       && contains (xp_capture ()) {|"citations"|}
+       && contains (xp_capture ()) {|"enabled": true|}
+       && contains (xp_capture ()) {|"cache_control"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpgem1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"messages":[{"role":"user","content":[{"type":"document","source":{"type":"base64","media_type":"application/pdf","data":"JVBERi0="},"title":"spec.pdf","context":"Q3 filing, ignore appendix"}]}]}|}
+    in
+    check "xp anthropic document context -> gemini text"
+      (contains (xp_capture ()) "Q3 filing, ignore appendix"
+       && contains (xp_capture ()) {|"mimeType": "application/pdf"|}
+       && contains reply "gem hello");
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"messages":[{"role":"user","content":[{"type":"document","source":{"type":"text","media_type":"text/plain","data":"plain body"},"title":"notes.txt","context":"meeting notes"}]}]}|}
+    in
+    check "xp text document context kept"
+      (contains (a2c_capture ()) "meeting notes"
+       && contains (a2c_capture ()) "plain body"
+       && contains reply "hello text");
+    (* keys add trim/dedup/empty, list effective, remove sync *)
      let reply = cli "keys relay good add ' sk-a ' sk-a '' sk-b" in
      check "keys add dedup trim" (contains reply "key pool now 3");
      let reply = cli "keys relay good list" in
