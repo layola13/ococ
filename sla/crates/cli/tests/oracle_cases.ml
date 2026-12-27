@@ -1609,6 +1609,9 @@ let setups : (string * setup) list = [
 
   ("ab7-session-import-thirtyeightpath-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-auth-import-thirtyeightpath-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-session-import-thirtyninepath-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-auth-import-thirtyninepath-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -6652,5 +6655,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-auth-import-thirtyeightpath-probe", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["auth"; "import"; "......................................"]))
+  );
+  ("ab7-session-import-thirtyninepath-probe", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "import"; "......................................."]))
+  );
+  ("ab7-auth-import-thirtyninepath-probe", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "import"; "......................................."]))
   );
 ]
