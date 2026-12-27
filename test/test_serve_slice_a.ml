@@ -168369,4 +168369,678 @@ None, None ));
                [ {|{"error":{"message":"m","code":"x"}}|} ];
              seq516 ~require516:false [ "[DONE]" ] ]
          = {|Error problem=unknown message=Invalid openai-chat stream event status=- code=- retry=- body=- cause=- http=- ;; Error problem=unknown message=m status=- code=x retry=- body={"error":{"message":"m","code":"x"}} cause=- http=- ;; Ok[1] Finish stop raw=- usage=None|}));
+  (* D517 Provider_anthropic second deep boundary remainder
+     (self-select): D490 pinned constants, scrub, media url/ref/
+     bytes/document/rejects, lower system/tools/user/assistant/
+     content/hosted/compaction/effort/tool-result basics, fit
+     budget, block-binding detection, body default/system/
+     thinking/tool-choice/passthrough/held/context-management,
+     required betas, finish/usage/merge/cache policy, cached
+     marker indices, error_of_event and SSE text/ping/tool/
+     thinking/compaction/hosted/stop basics. This face pins what
+     it never asserted: empty identity and text_block/with_marker/
+     lower_content_block degenerates, media shape degenerates
+     (video ref, empty bytes/base64, empty title, invalid base64
+     text, uppercase VIDEO, image/ and bare image, charset
+     document), lower empties (empty contents, empty thinking
+     with signature, scalar tool inputs, web_fetch hosted, empty
+     compaction/effort, tool-result content), cached lowering for
+     every message kind, abstract messages, cache placement/
+     markers/policy overrides, thinking_json native degenerates
+     and fit edges, body empty/tools/all choices/passthrough
+     nulls, context-management precedence and rejects, held
+     update ordering and acceptance, required-betas degenerates,
+     usage billing/iterations and merge identity, error classify
+     matrix, parser lifecycle/reuse/error-continue, stop-details
+     shapes, block-start index degenerates, hosted results,
+     delta kinds, tool scalar inputs, compaction/signature
+     degenerates, cache budget/manual ttl/explicit targets, and
+     SSE framing. codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 48 lines).
+     Residuals pinned for muse ruling: invalid base64 text/plain
+     decodes to empty data; image/ lowers as image while bare
+     image and empty media type fail; text/plain with charset
+     fails the inline-media message; with_marker on a non-object
+     drops the marker; cached system/effort/hosted/compaction/
+     assistant-content drop markers; native thinking that is a
+     string or null is replaced by adaptive plus drop_block on
+     supported models, a typeless native object gains binding
+     without a type, duplicate budget_tokens fields both get
+     fitted, and a string budget passes through; fit budget
+     jumps to 1024 for max_tokens 0 or negative; empty effort,
+     empty tool name, inf top_p, -0.0 temperature, null
+     cache_control and empty passthrough strings all pass
+     through; context-management float trigger value passes and
+     pauseAfterCompaction wins over the snake_case field; a
+     second message_stop emits a second finish and late blocks
+     still parse; empty stop-details render detail as " ()";
+     negative and float block indices truncate into ids; a
+     thinking_delta on a text block emits reasoning; scalar tool
+     inputs round-trip as calls; an empty signature delta wipes
+     the initial signature; step continues after an error frame;
+     data [DONE] and a trailing frame with no blank line are
+     ignored. *)
+  (let module P = Provider_anthropic in
+   let js = Provider_openai.json_to_string in
+   let obj f = Message.Object f in
+   let str s = Message.String s in
+   let tool ?async_ ?native name =
+     Provider_openai.make_tool ~name ~description:("d-"^name)
+       ~input_schema:(obj [("type",str "object")]) ?async_ ?native () in
+   let call id name input : Provider_openai.tool_call =
+     { Provider_openai.id; name; input; native=None } in
+   let asset mt src : Ai_core.Media.asset = { Ai_core.Media.source=src; media_type=mt } in
+   let url u mt = asset mt (Ai_core.Media.Url {url=u;media_type=None;expires_at=None}) in
+   let refa i mt = asset mt (Ai_core.Media.Ref {provider="p";id=i;media_type=None}) in
+   let bytes d mt = asset mt (Ai_core.Media.Bytes {data=d;media_type=mt}) in
+   let b64 d mt = asset mt (Ai_core.Media.Base64 {data=d;media_type=mt}) in
+   let tryjs f = try js (f ()) with Failure m -> "Failure:"^m in
+   let base = P.default_request ~model:"claude-3" [P.User "hi"] in
+   let body r = tryjs (fun () -> P.body r) in
+   let nat = function None -> "-" | Some l ->
+     String.concat "," (List.map (fun (k,v)->k^":"^js v) l) in
+   let fo = function None -> "-" | Some x -> string_of_float x in
+   let usage = function None -> "None" | Some (u:Turn.usage) ->
+     Printf.sprintf "ctx=%s in=%s out=%s nc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+       (fo u.contextTokens)(fo u.inputTokens)(fo u.outputTokens)
+       (fo u.nonCachedInputTokens)(fo u.cacheReadInputTokens)
+       (fo u.cacheWriteInputTokens)(fo u.reasoningTokens)(fo u.totalTokens)
+       (fo u.cost_usd)(Option.value u.cost_source ~default:"-") in
+   let ev = function
+     | Turn.Text_start t -> "TS "^t.id^" nat="^nat t.native
+     | Turn.Text_delta t -> "TD "^t.id^" ["^t.text^"]"
+     | Turn.Text_end t -> "TE "^t.id
+     | Turn.Reasoning_start t -> "RS "^t.id^" nat="^nat t.native
+     | Turn.Reasoning_delta t -> "RD "^t.id^" ["^t.text^"] nat="^nat t.native
+     | Turn.Reasoning_end t -> "RE "^t.id^" nat="^nat t.native
+     | Turn.Tool_input_start t -> Printf.sprintf "TIS %s %s pe=%s" t.id t.name
+         (match t.providerExecuted with Some b->string_of_bool b|None->"-")
+     | Turn.Tool_input_delta t -> "TID "^t.id^" "^t.name^" ["^t.text^"]"
+     | Turn.Tool_input_end t -> "TIE "^t.id^" "^t.name
+     | Turn.Tool_input_error t -> "TIERR "^t.id^" "^t.name^" ["^t.raw^"]"
+     | Turn.Tool_call t -> Printf.sprintf "CALL %s %s %s pe=%s" t.id t.name (js t.input)
+         (match t.providerExecuted with Some b->string_of_bool b|None->"-")
+     | Turn.Tool_result t -> "TRES "^t.id^" "^t.name^" "^js t.result^" nat="^nat t.native
+     | Turn.Finish t -> Printf.sprintf "FIN %s detail=%s raw=%s usage=%s"
+         (match t.finish.reason with Turn.Stop->"stop"|Turn.Length->"length"
+          |Turn.Tool_calls->"tool"|Turn.Content_filter->"filter"|_->"unknown")
+         (Option.value t.finish.detail ~default:"-")
+         (Option.value t.finish.raw ~default:"-") (usage t.usage)
+     | Turn.Compaction t -> "COMP "^t.provider^" "^
+         (match t.representation with Turn.Summary (Some s)->"["^s^"]"
+          |Turn.Summary None->"none"|_->"other")
+     | Turn.Raw j -> "RAW "^js j
+     | e -> Turn.event_type e in
+   let evs ?mk ?raw b = match P.parse_sse ?metadata_key:mk ?include_raw:raw b with
+     | Ok es -> "Ok["^string_of_int (List.length es)^"] "^String.concat " | " (List.map ev es)
+     | Error e -> "Error "^e.Provider_openai.problem^":"^e.message^" code="^
+         Option.value e.code ~default:"-"^" body="^Option.value e.body ~default:"-" in
+   let seq ?mk ?raw frames =
+     let parser = P.create_parser ?metadata_key:mk ?include_raw:raw () in
+     String.concat " ;; " (List.map (fun f -> match P.step parser f with
+       | Ok es -> "Ok["^string_of_int (List.length es)^"] "^String.concat " | " (List.map ev es)
+       | Error e -> "Error "^e.Provider_openai.problem^":"^e.message) frames) in
+   check "D517 identity helpers"
+    (    (
+     (* identity / helpers *)
+       let d = P.default_request ~provider:"" ~model:"" [] in
+
+     ((Printf.sprintf "%s|%s|%d|%b|%d" d.provider d.model
+         (List.length d.messages) d.cache_auto (List.length d.tool_updates))
+      = {x|||0|true|0|x})
+    )
+     &&
+    (
+     ((js (P.text_block ""))
+      = {x|{"type":"text","text":""}|x})
+    )
+     &&
+    (
+     ((String.concat " ;; " [
+         js (P.with_marker None (obj [("a",Message.Int 1)]));
+         js (P.with_marker (Some (str "m")) (obj [("a",Message.Int 1)]));
+         js (P.with_marker (Some (str "m")) (str "x"));
+         js (P.with_marker (Some Message.Null) Message.Null)])
+      = {x|{"a":1} ;; {"a":1,"cache_control":"m"} ;; "x" ;; null|x})
+    )
+     &&
+    (
+     ((String.concat " ;; " [
+         js (P.lower_content_block (Ai_core.Content_part.Text ""));
+         tryjs (fun () -> P.lower_content_block (Ai_core.Content_part.Media
+           {asset=url "u" "image/png"; filename=Some "f"; native=Some (obj [])}))])
+      = {x|{"type":"text","text":""} ;; {"type":"image","source":{"type":"url","url":"u"}}|x})
+    ));
+   check "D517 media degenerates"
+    (    (
+     ((String.concat " ;; " (List.map (fun (a,fn)->
+           tryjs (fun () -> P.lower_media_part a fn)) [
+         (url "u" "video/mp4", Some "v.mp4"); (refa "i" "video/mp4", None);
+         (bytes "" "image/png", None); (b64 "" "image/png", None);
+         (bytes "AB" "application/pdf", Some ""); (refa "i" "application/pdf", Some "t");
+         (bytes "hi" "text/plain", Some "t.txt"); (b64 "!!!" "text/plain", None);
+         (url "u" "VIDEO/MP4", None); (url "u" "image/", None);
+         (url "u" "image", None); (url "u" "", None);
+         (url "u" "application/pdf;charset=x", Some "t");
+         (url "u" "text/plain;charset=x", None);
+         (bytes "AB" "image/png", Some "ignored.png")]))
+      = {x|{"type":"video","source":{"type":"url","url":"u"}} ;; {"type":"video","source":{"type":"file","file_id":"i"}} ;; {"type":"image","source":{"type":"base64","media_type":"image/png","data":""}} ;; {"type":"image","source":{"type":"base64","media_type":"image/png","data":""}} ;; {"type":"document","source":{"type":"base64","media_type":"application/pdf","data":"QUI="},"title":""} ;; {"type":"document","source":{"type":"file","file_id":"i"},"title":"t"} ;; {"type":"document","source":{"type":"text","media_type":"text/plain","data":"hi"},"title":"t.txt"} ;; {"type":"document","source":{"type":"text","media_type":"text/plain","data":""}} ;; {"type":"video","source":{"type":"url","url":"u"}} ;; {"type":"image","source":{"type":"url","url":"u"}} ;; Failure:Anthropic Messages does not support media type image ;; Failure:Anthropic Messages does not support media type  ;; {"type":"document","source":{"type":"url","url":"u"},"title":"t"} ;; Failure:Anthropic Messages requires inline media (bytes or base64);                url sources must be materialized first ;; {"type":"image","source":{"type":"base64","media_type":"image/png","data":"QUI="}}|x})
+    ));
+   check "D517 lower empties"
+    (    (
+     ((String.concat " ;; " (List.map (fun m ->
+           tryjs (fun () -> P.lower_message m)) [
+         P.User_content []; P.Assistant_content []; P.Assistant_content
+           [Ai_core.Content_part.Text ""; Ai_core.Content_part.Text "\t"];
+         P.Assistant {text="";thinking=Some "";signature=Some "sig";tool_calls=[]};
+         P.Assistant {text="";thinking=None;signature=Some "sig";
+           tool_calls=[call "a" "f" Message.Null; call "b" "g" (Message.Array [])]};
+         P.Assistant_hosted {calls=[];results=[]};
+         P.Assistant_hosted {calls=[];results=[("c","web_fetch",Message.Null)]};
+         P.Assistant_compaction {provider="anthropic";text=Some ""};
+         P.Effort_update (Some ""); P.Effort_update (Some "max");
+         P.Tool_result_content {id="a.b";content=[];is_error=true};
+         P.Tool_result_content {id="a";content=[Ai_core.Content_part.Text "x";
+           Ai_core.Content_part.Media {asset=url "u" "image/png";filename=None;native=None}];
+           is_error=false};
+         P.Tools_update {add=[];remove=["x";"y"];text=Some ""};
+         P.System_update ""]))
+      = {x|{"role":"user","content":[]} ;; {"role":"assistant","content":[]} ;; {"role":"assistant","content":[]} ;; {"role":"assistant","content":[{"type":"thinking","thinking":"","signature":"sig"}]} ;; {"role":"assistant","content":[{"type":"tool_use","id":"a","name":"f","input":null},{"type":"tool_use","id":"b","name":"g","input":[]}]} ;; {"role":"assistant","content":[]} ;; {"role":"assistant","content":[{"type":"web_fetch_tool_result","tool_use_id":"c","content":null}]} ;; {"role":"assistant","content":[{"type":"compaction","content":""}]} ;; {"role":"system","content":[],"output_config":{"effort":""}} ;; {"role":"system","content":[],"output_config":{"effort":"max"}} ;; {"role":"user","content":[{"type":"tool_result","tool_use_id":"a_b","content":[],"is_error":true}]} ;; {"role":"user","content":[{"type":"tool_result","tool_use_id":"a","content":[{"type":"text","text":"x"},{"type":"image","source":{"type":"url","url":"u"}}]}]} ;; {"role":"system","content":[{"type":"tool_removal","tool":{"type":"tool_reference","name":"x"}},{"type":"tool_removal","tool":{"type":"tool_reference","name":"y"}},{"type":"text","text":"","cache_control":null}]} ;; {"role":"system","content":[{"type":"text","text":"","cache_control":null}]}|x})
+    )
+     &&
+    (
+     ((String.concat " ;; " [
+         tryjs (fun () -> P.lower_message ~provider:"other"
+           (P.Assistant_compaction {provider="other";text=Some "s"}));
+         tryjs (fun () -> P.lower_message ~provider:""
+           (P.Assistant_compaction {provider="";text=Some "s"}))])
+      = {x|{"role":"assistant","content":[{"type":"compaction","content":"s"}]} ;; {"role":"assistant","content":[{"type":"compaction","content":"s"}]}|x})
+    ));
+   check "D517 cached lowering"
+    (    (
+     (* cached lowering *)
+       let marker i = Some (obj [("type",str "ephemeral");("i",Message.Int i)]) in
+
+     ((String.concat " ;; " (List.map (fun m ->
+           tryjs (fun () -> P.lower_message_cached marker m)) [
+         P.User "hi"; P.User_content [Ai_core.Content_part.Text "a";
+           Ai_core.Content_part.Media {asset=url "u" "image/png";filename=None;native=None}];
+         P.Assistant {text="";thinking=Some "th";signature=None;
+           tool_calls=[call "c" "f" (obj [])]};
+         P.Assistant {text="";thinking=None;signature=None;tool_calls=[]};
+         P.Tool_result {id="a";content="c";is_error=true};
+         P.Tool_result_content {id="a";content=[Ai_core.Content_part.Text "x"];is_error=true};
+         P.System_update "s"; P.Effort_update None; P.Assistant_content
+           [Ai_core.Content_part.Text "x"];
+         P.Assistant_hosted {calls=[call "c" "web_search" (obj [])];results=[]};
+         P.Assistant_compaction {provider="anthropic";text=Some "s"}]))
+      = {x|{"role":"user","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral","i":0}}]} ;; {"role":"user","content":[{"type":"text","text":"a","cache_control":{"type":"ephemeral","i":0}},{"type":"image","source":{"type":"url","url":"u"},"cache_control":{"type":"ephemeral","i":1}}]} ;; {"role":"assistant","content":[{"type":"thinking","thinking":"th","signature":""},{"type":"tool_use","id":"c","name":"f","input":{},"cache_control":{"type":"ephemeral","i":1}}]} ;; {"role":"assistant","content":[]} ;; {"role":"user","content":[{"type":"tool_result","tool_use_id":"a","content":"c","is_error":true,"cache_control":{"type":"ephemeral","i":0}}]} ;; {"role":"user","content":[{"type":"tool_result","tool_use_id":"a","content":[{"type":"text","text":"x"}],"is_error":true,"cache_control":{"type":"ephemeral","i":0}}]} ;; {"role":"system","content":[{"type":"text","text":"s","cache_control":null}]} ;; {"role":"system","content":[],"output_config":{"effort":"high"}} ;; {"role":"assistant","content":[{"type":"text","text":"x"}]} ;; {"role":"assistant","content":[{"type":"server_tool_use","id":"c","name":"web_search","input":{}}]} ;; {"role":"assistant","content":[{"type":"compaction","content":"s"}]}|x})
+    ));
+   check "D517 abstract cache placement"
+    (    (
+     (* abstract / cache *)
+       let abs m = let a = P.abstract_message m in
+         a.Ai_core.Cache_policy.role^":"^
+         String.concat "," (List.map (fun (x:Ai_core.Cache_policy.part)->x.kind) a.content)^
+         ":"^string_of_bool a.marker in
+
+     ((String.concat " ;; " (List.map abs [
+         P.User "x"; P.User_content []; P.User_content [Ai_core.Content_part.Text "a";
+           Ai_core.Content_part.Media {asset=url "u" "image/png";filename=None;native=None}];
+         P.Assistant {text="";thinking=Some "t";signature=None;tool_calls=[call "c" "f" (obj [])]};
+         P.Assistant_content [Ai_core.Content_part.Text "x"];
+         P.Assistant_hosted {calls=[call "c" "web_search" (obj [])];
+           results=[("c","web_search",Message.Null)]};
+         P.Assistant_compaction {provider="anthropic";text=None};
+         P.Effort_update None; P.System_update "s";
+         P.Tools_update {add=[];remove=[];text=None};
+         P.Tool_result {id="a";content="c";is_error=false}]))
+      = {x|user:text:false ;; user::false ;; user:text,media:false ;; assistant:reasoning,tool-call:false ;; assistant:text:false ;; assistant:tool-call,tool-result:false ;; assistant:compaction:false ;; system::true ;; system:text:false ;; system:text:false ;; tool:tool-result:false|x})
+    )
+     &&
+    (
+     let hints r = let m = P.cache_placement r in
+         Printf.sprintf "tools=%s sys=%s msgs=%s"
+           (String.concat "," (List.map (fun (i,(h:Ai_core.Cache_policy.hint))->
+             string_of_int i^":"^Option.value h.ttl ~default:"-") m.tool_hints))
+           (String.concat "," (List.map (fun (i,(h:Ai_core.Cache_policy.hint))->
+             string_of_int i^":"^Option.value h.ttl ~default:"-") m.system_hints))
+           (String.concat "," (List.map (fun ((a,b),(h:Ai_core.Cache_policy.hint))->
+             string_of_int a^"."^string_of_int b^":"^Option.value h.ttl ~default:"-")
+             m.message_hints)) in
+
+     ((String.concat " ;; " [
+         hints base; hints {base with P.cache_auto=false};
+         hints {base with P.cache=Some Ai_core.Cache_policy.Auto};
+         hints {base with P.cache_explicit=Some Ai_core.Cache_policy.No_explicit};
+         hints {base with P.tools=[tool "f"]; system=["s"]; cache_manual=
+           {Ai_core.Cache_policy.tool_hints=[(0,{Ai_core.Cache_policy.ttl=Some "1h"})];
+            system_hints=[]; message_hints=[((0,0),{Ai_core.Cache_policy.ttl=None})]}}])
+      = {x|tools= sys= msgs=0.0:- ;; tools= sys= msgs= ;; tools= sys= msgs=0.0:- ;; tools= sys= msgs= ;; tools=0:1h sys=0:- msgs=0.0:-|x})
+    )
+     &&
+    (
+     let markers r = let (t,s,m) = P.cache_markers r in
+         let one = function None->"-"|Some j->js j in
+         String.concat "," (List.map one t)^"/"^String.concat "," (List.map one s)^"/"^
+         String.concat ";" (List.map (fun l->String.concat "," (List.map one l)) m) in
+
+     ((String.concat " ;; " [
+         markers base; markers {base with P.cache_auto=false};
+         markers {base with P.tools=[tool "f";tool "g"]; system=["";"s1";"s2"]};
+         markers (P.default_request ~model:"m"
+           [P.Assistant {text="x";thinking=Some "t";signature=None;tool_calls=[]};
+            P.User "y"; P.Effort_update None])])
+      = {x|//{"type":"ephemeral"} ;; //- ;; -,{"type":"ephemeral"}/{"type":"ephemeral"},{"type":"ephemeral"}/{"type":"ephemeral"} ;; //-,-;{"type":"ephemeral"};|x})
+    )
+     &&
+    (
+     ((String.concat " ;; " [
+         (match P.explicit_of_request {base with P.cache_explicit=
+            Some Ai_core.Cache_policy.No_explicit} with
+          | Ai_core.Cache_policy.No_explicit->"no"|_->"other");
+         (match P.policy_of_request {base with P.cache=
+            Some Ai_core.Cache_policy.Auto; cache_auto=false} with
+          | Some Ai_core.Cache_policy.Auto->"auto"|_->"other")])
+      = {x|no ;; auto|x})
+    ));
+   check "D517 thinking json fit"
+    (    (
+     (* thinking_json *)
+       let tj r = match P.thinking_json r 4000 with None->"None"|Some j->js j in
+       let sup = P.default_request ~model:"claude-opus-5-1" [P.User "hi"] in
+
+     ((String.concat " ;; " (List.map tj [
+         base; {base with P.thinking=Some P.Adaptive};
+         {base with P.thinking=Some (P.Enabled 0)};
+         {base with P.thinking=Some (P.Enabled (-5))};
+         {sup with P.native_thinking=Some (str "x")};
+         {sup with P.native_thinking=Some Message.Null};
+         {sup with P.native_thinking=Some (obj [("type",str "enabled")])};
+         {sup with P.native_thinking=Some (obj [("type",str "enabled");
+            ("budget_tokens",Message.Float 99999.)])};
+         {sup with P.native_thinking=Some (obj [("type",str "enabled");
+            ("budget_tokens",str "9")])};
+         {sup with P.native_thinking=Some (obj [("type",str "enabled");
+            ("budget_tokens",Message.Int 99999);("budget_tokens",Message.Int 10)])};
+         {sup with P.native_thinking=Some (obj [("budget_tokens",Message.Int 9)])};
+         {sup with P.native_thinking=Some (obj [("type",str "adaptive");
+            ("block_binding",str "keep")])};
+         {sup with P.native_thinking=Some (obj [("type",str "disabled");
+            ("block_binding",obj [])])};
+         {sup with P.block_binding_capability=Some false};
+         {base with P.block_binding_capability=Some true}]))
+      = {x|None ;; {"type":"adaptive"} ;; {"type":"enabled","budget_tokens":0} ;; {"type":"enabled","budget_tokens":-5} ;; {"type":"adaptive","block_binding":{"prefix_mismatch_behavior":"drop_block"}} ;; {"type":"adaptive","block_binding":{"prefix_mismatch_behavior":"drop_block"}} ;; {"type":"enabled","block_binding":{"prefix_mismatch_behavior":"drop_block"}} ;; {"type":"enabled","budget_tokens":2000,"block_binding":{"prefix_mismatch_behavior":"drop_block"}} ;; {"type":"enabled","budget_tokens":"9","block_binding":{"prefix_mismatch_behavior":"drop_block"}} ;; {"type":"enabled","budget_tokens":2000,"budget_tokens":2000,"block_binding":{"prefix_mismatch_behavior":"drop_block"}} ;; {"budget_tokens":9,"block_binding":{"prefix_mismatch_behavior":"drop_block"}} ;; {"type":"adaptive","block_binding":{"prefix_mismatch_behavior":"drop_block"}} ;; {"type":"disabled","block_binding":{}} ;; None ;; {"type":"adaptive","block_binding":{"prefix_mismatch_behavior":"drop_block"}}|x})
+    )
+     &&
+    (
+     ((String.concat "," (List.map (fun (a,b)->
+         string_of_int (P.fit_thinking_budget a b))
+         [(100,100);(51,101);(52,101);(2048,4096);(2049,4096);(10,0);(10,-100);(-1,-100)]))
+      = {x|1024,1024,1024,2048,2048,1024,1024,1024|x})
+    ));
+   check "D517 body options"
+    (    (
+     ((body (P.default_request ~model:"" []))
+      = {x|{"model":"","messages":[],"stream":true,"max_tokens":32000}|x})
+    )
+     &&
+    (
+     ((String.concat " ;; " (List.map (fun c ->
+         body {base with P.tools=[tool ~async_:true ~native:(obj [("x",Message.Int 1)]) "f"];
+           tool_choice=c})
+         [Some P.Auto; Some P.Any; Some P.None_choice; Some (P.Tool ""); None]))
+      = {x|{"model":"claude-3","messages":[{"role":"user","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral"}}]}],"tools":[{"name":"f","description":"d-f","input_schema":{"type":"object"},"cache_control":{"type":"ephemeral"}}],"tool_choice":{"type":"auto"},"stream":true,"max_tokens":32000} ;; {"model":"claude-3","messages":[{"role":"user","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral"}}]}],"tools":[{"name":"f","description":"d-f","input_schema":{"type":"object"},"cache_control":{"type":"ephemeral"}}],"tool_choice":{"type":"any"},"stream":true,"max_tokens":32000} ;; {"model":"claude-3","messages":[{"role":"user","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral"}}]}],"tools":[{"name":"f","description":"d-f","input_schema":{"type":"object"},"cache_control":{"type":"ephemeral"}}],"tool_choice":{"type":"none"},"stream":true,"max_tokens":32000} ;; {"model":"claude-3","messages":[{"role":"user","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral"}}]}],"tools":[{"name":"f","description":"d-f","input_schema":{"type":"object"},"cache_control":{"type":"ephemeral"}}],"tool_choice":{"type":"tool","name":""},"stream":true,"max_tokens":32000} ;; {"model":"claude-3","messages":[{"role":"user","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral"}}]}],"tools":[{"name":"f","description":"d-f","input_schema":{"type":"object"},"cache_control":{"type":"ephemeral"}}],"stream":true,"max_tokens":32000}|x})
+    )
+     &&
+    (
+     ((body {base with P.system=[" ";""];
+         top_p=Some infinity; temperature=Some (-0.); top_k=Some 0;
+         stop_sequences=Some ["a";"a";""];
+         output_format=Some (obj [("type",str "json")]); output_effort=Some "";
+         cache_control=Some Message.Null; container=Some (obj []);
+         inference_geo=Some ""; metadata=Some (obj []); service_tier=Some "";
+         speed=Some ""})
+      = {x|{"model":"claude-3","system":[{"type":"text","text":" ","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral"}}]}],"stream":true,"max_tokens":32000,"temperature":-0.0,"top_p":inf,"top_k":0,"stop_sequences":["a","a",""],"output_config":{"effort":"","format":{"type":"json"}},"cache_control":null,"container":{},"inference_geo":"","metadata":{},"service_tier":"","speed":""}|x})
+    )
+     &&
+    (
+     ((body {base with
+         P.output_format=Some (str "x")})
+      = {x|{"model":"claude-3","messages":[{"role":"user","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral"}}]}],"stream":true,"max_tokens":32000,"output_config":{"format":"x"}}|x})
+    ));
+   check "D517 context management"
+    (    (
+     (* context management *)
+       let cm j = body {base with P.native_context_management=Some j} in
+       let edit fields = obj [("edits",Message.Array [obj fields])] in
+
+     ((String.concat " ;; " [
+         cm (obj [("edits",Message.Array [obj [("type",str "compact_20260112");
+           ("instructions",str "keep");("pause_after_compaction",Message.Bool false);
+           ("pauseAfterCompaction",Message.Bool true)]]);("junk",Message.Int 1)]);
+         cm (edit [("type",str "compact_20260112");("trigger",obj [("value",Message.Int 60000)])]);
+         cm (edit [("type",str "compact_20260112");("trigger",
+           obj [("type",str "input_tokens");("value",Message.Float 60000.)])]);
+         cm (edit [("type",str "other")]);
+         cm (obj [("edits",str "x")]);
+         cm (obj [("edits",Message.Array [str "x"])]);
+         cm (str "x")])
+      = {x|{"model":"claude-3","messages":[{"role":"user","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral"}}]}],"stream":true,"max_tokens":32000,"context_management":{"edits":[{"type":"compact_20260112","pause_after_compaction":true,"instructions":"keep"}]}} ;; Failure:Anthropic contextManagement trigger type must be input_tokens ;; {"model":"claude-3","messages":[{"role":"user","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral"}}]}],"stream":true,"max_tokens":32000,"context_management":{"edits":[{"type":"compact_20260112","trigger":{"type":"input_tokens","value":60000.0}}]}} ;; Failure:Anthropic contextManagement edit type must be compact_20260112 ;; Failure:Anthropic contextManagement requires edits ;; Failure:Anthropic contextManagement edit type must be compact_20260112 ;; Failure:Anthropic contextManagement requires edits|x})
+    ));
+   check "D517 held updates"
+    (    (
+     (* held updates *)
+       let held model msgs = body (P.default_request ~model msgs) in
+       let asst t = P.Assistant {text=t;thinking=None;signature=None;tool_calls=[]} in
+
+     ((String.concat " ;; " [
+         held "claude-5" [P.User "hi"; P.System_update "a"; P.System_update "b"; asst "yo"];
+         held "claude-3" [P.User "hi"; P.System_update "a"; asst "yo"; P.User "again"];
+         held "claude-3" [P.System_update "a"];
+         held "claude-5" [asst "yo"; P.System_update "a"];
+         held "claude-5" [P.Assistant_hosted {calls=[call "c" "web_search" (obj [])];
+           results=[]}; P.System_update "a"];
+         held "claude-3" [P.User "hi"; P.Tools_update {add=[tool "f"];remove=[];text=Some "note"}];
+         held "CLAUDE-5" [P.User "hi"; P.System_update "a"];
+         body {(P.default_request ~model:"claude-3" [P.User "hi";P.System_update "a"])
+           with P.system_updates=Some true};
+         body {(P.default_request ~model:"claude-5" [P.User "hi";P.System_update "a"])
+           with P.system_updates=Some false};
+         held "claude-opus-4.8" [P.User "hi"; P.System_update "a"];
+         held "claude-opus-4-7" [P.User "hi"; P.System_update "a"]])
+      = {x|{"model":"claude-5","messages":[{"role":"user","content":[{"type":"text","text":"hi"}]},{"role":"system","content":[{"type":"text","text":"a","cache_control":null}]},{"role":"system","content":[{"type":"text","text":"b","cache_control":null}]},{"role":"assistant","content":[{"type":"text","text":"yo","cache_control":{"type":"ephemeral"}}]}],"stream":true,"max_tokens":32000} ;; {"model":"claude-3","messages":[{"role":"user","content":[{"type":"text","text":"hi"},{"type":"text","text":"<system-update>\na\n</system-update>"}]},{"role":"assistant","content":[{"type":"text","text":"yo"}]},{"role":"user","content":[{"type":"text","text":"again","cache_control":{"type":"ephemeral"}}]}],"stream":true,"max_tokens":32000} ;; {"model":"claude-3","messages":[{"role":"user","content":[{"type":"text","text":"<system-update>\na\n</system-update>"}]}],"stream":true,"max_tokens":32000} ;; {"model":"claude-5","messages":[{"role":"assistant","content":[{"type":"text","text":"yo"}]},{"role":"user","content":[{"type":"text","text":"<system-update>\na\n</system-update>"}]}],"stream":true,"max_tokens":32000} ;; {"model":"claude-5","messages":[{"role":"assistant","content":[{"type":"server_tool_use","id":"c","name":"web_search","input":{}}]},{"role":"system","content":[{"type":"text","text":"a","cache_control":null}]}],"stream":true,"max_tokens":32000} ;; {"model":"claude-3","messages":[{"role":"user","content":[{"type":"text","text":"hi"},{"type":"text","text":"<system-update>\nnote\n</system-update>"}]}],"stream":true,"max_tokens":32000} ;; {"model":"CLAUDE-5","messages":[{"role":"user","content":[{"type":"text","text":"hi"}]},{"role":"system","content":[{"type":"text","text":"a","cache_control":null}]}],"stream":true,"max_tokens":32000} ;; {"model":"claude-3","messages":[{"role":"user","content":[{"type":"text","text":"hi"}]},{"role":"system","content":[{"type":"text","text":"a","cache_control":null}]}],"stream":true,"max_tokens":32000} ;; {"model":"claude-5","messages":[{"role":"user","content":[{"type":"text","text":"hi"},{"type":"text","text":"<system-update>\na\n</system-update>"}]}],"stream":true,"max_tokens":32000} ;; {"model":"claude-opus-4.8","messages":[{"role":"user","content":[{"type":"text","text":"hi"}]},{"role":"system","content":[{"type":"text","text":"a","cache_control":null}]}],"stream":true,"max_tokens":32000} ;; {"model":"claude-opus-4-7","messages":[{"role":"user","content":[{"type":"text","text":"hi"},{"type":"text","text":"<system-update>\na\n</system-update>"}]}],"stream":true,"max_tokens":32000}|x})
+    ));
+   check "D517 required betas"
+    (    (
+     (* required betas *)
+       let betas ?existing s = match Stream.Json.parse_opt s with
+         | Some j -> P.required_betas ?existing j | None -> "parsefail" in
+
+     ((String.concat " ;; " [
+         betas "[]"; betas {|{"messages":"x"}|};
+         betas {|{"messages":[{"role":"user","content":[{"type":"compaction"}]}]}|};
+         betas {|{"messages":[{"role":"system","content":"x","output_config":{}}]}|};
+         betas {|{"messages":[{"role":"system","content":[{"type":"tool_addition"}]}]}|};
+         betas ~existing:" interleaved-thinking-2025-05-14 , compact-2026-01-12 "
+           {|{"context_management":{"edits":[{}]}}|};
+         betas {|{"thinking":{"block_binding":{}}}|};
+         betas {|{"speed":false}|};
+         betas {|{"context_management":{"edits":"x"}}|}])
+      = {x|interleaved-thinking-2025-05-14 ;; interleaved-thinking-2025-05-14 ;; interleaved-thinking-2025-05-14,compact-2026-01-12 ;; interleaved-thinking-2025-05-14,mid-conversation-output-config-2026-07-01 ;; interleaved-thinking-2025-05-14,inline-tools-2026-09-15 ;; interleaved-thinking-2025-05-14,compact-2026-01-12 ;; interleaved-thinking-2025-05-14,thinking-binding-controls-2026-08-01 ;; interleaved-thinking-2025-05-14,fast-mode-2026-02-01 ;; interleaved-thinking-2025-05-14|x})
+    ));
+   check "D517 usage merge"
+    (    (
+     (* usage / merge *)
+       let mu s = usage (P.map_usage (Stream.Json.parse_opt s)) in
+
+     ((String.concat " ;; " (List.map mu [
+         {|{"input_tokens":10.5,"output_tokens":2,"cost":0.25}|};
+         {|{"input_tokens":1,"cost":-1,"copilot_usage":{"total_nano_aiu":100000000000}}|};
+         {|{"input_tokens":1,"iterations":"x"}|};
+         {|{"input_tokens":9,"iterations":[42]}|};
+         {|{"iterations":[{"type":"other","input_tokens":3}]}|};
+         {|{"output_tokens_details":"x","output_tokens":2}|};
+         {|{"iterations":[{"type":"message","input_tokens":3},{"type":"message","input_tokens":4}]}|};
+         "[]"; "null"]))
+      = {x|ctx=- in=10.5 out=2. nc=10.5 cr=- cw=- rs=- tot=12.5 cost=0.25 src=provider ;; ctx=- in=1. out=- nc=1. cr=- cw=- rs=- tot=1. cost=1. src=provider ;; ctx=- in=1. out=- nc=1. cr=- cw=- rs=- tot=1. cost=- src=- ;; ctx=- in=- out=- nc=- cr=- cw=- rs=- tot=- cost=- src=- ;; ctx=- in=3. out=- nc=3. cr=- cw=- rs=- tot=3. cost=- src=- ;; ctx=- in=- out=2. nc=- cr=- cw=- rs=- tot=2. cost=- src=- ;; ctx=4. in=7. out=- nc=7. cr=- cw=- rs=- tot=7. cost=- src=- ;; ctx=- in=- out=- nc=- cr=- cw=- rs=- tot=- cost=- src=- ;; ctx=- in=- out=- nc=- cr=- cw=- rs=- tot=- cost=- src=-|x})
+    )
+     &&
+    (
+     ((String.concat " ;; " [
+         usage (P.merge_usage (P.map_usage (Stream.Json.parse_opt
+           {|{"input_tokens":10,"cost":1,"iterations":[{"type":"message","input_tokens":10}]}|}))
+           (P.map_usage (Stream.Json.parse_opt {|{"output_tokens":5}|})));
+         usage (P.merge_usage None (P.map_usage (Stream.Json.parse_opt {|{"input_tokens":1}|})));
+         usage (P.merge_usage (P.map_usage (Stream.Json.parse_opt {|{"input_tokens":1}|})) None)])
+      = {x|ctx=10. in=10. out=5. nc=10. cr=- cw=- rs=- tot=15. cost=1. src=provider ;; ctx=- in=1. out=- nc=1. cr=- cw=- rs=- tot=1. cost=- src=- ;; ctx=- in=1. out=- nc=1. cr=- cw=- rs=- tot=1. cost=- src=-|x})
+    ));
+   check "D517 error of event"
+    (    (
+     (* error_of_event *)
+       let err ?raw s = let e = P.error_of_event ?raw
+           (match Stream.Json.parse_opt s with Some j->j|None->obj []) in
+         Printf.sprintf "%s:%s code=%s body=%s cause=%s" e.problem e.message
+           (Option.value e.code ~default:"-") (Option.value e.body ~default:"-")
+           (Option.value e.cause ~default:"-") in
+
+     ((String.concat " ;; " [
+         err {|{"error":{"type":"rate_limit_error","message":"slow"}}|};
+         err {|{"error":{"type":"authentication_error","message":"bad key"}}|};
+         err ~raw:"RAW" {|{"error":{"message":3}}|};
+         err {|{"error":{"message":"only"}}|};
+         err {|{"error":{"type":"api_error"}}|};
+         err {|{"error":null}|}; err "[]"])
+      = {x|rate-limit:rate_limit_error: slow code=rate_limit_error body={"error":{"type":"rate_limit_error","message":"slow"}} cause=- ;; auth:authentication_error: bad key code=authentication_error body={"error":{"type":"authentication_error","message":"bad key"}} cause=- ;; invalid-output:Invalid anthropic/messages stream event code=- body=RAW cause=error.message: expected string ;; unknown:only code=- body={"error":{"message":"only"}} cause=- ;; internal:api_error code=api_error body={"error":{"type":"api_error"}} cause=- ;; unknown:Anthropic Messages stream error code=- body={"error":null} cause=- ;; unknown:Anthropic Messages stream error code=- body=[] cause=-|x})
+    ));
+   check "D517 parser lifecycle finish"
+    (    (
+     ((String.concat "," P.sse_events)
+      = {x|message,message_start,message_delta,message_stop,content_block_start,content_block_delta,content_block_stop,ping,error|x})
+    )
+     &&
+    (
+     let parser = P.create_parser ~metadata_key:"mk" ~include_raw:true () in
+
+     ((nat (P.native_signature parser "sig")^" ;; "^
+         nat (P.native_redacted parser "data"))
+      = {x|mk:{"signature":"sig"} ;; mk:{"redactedData":"data"}|x})
+    )
+     &&
+    (
+     ((seq [
+         {|{"type":"message_stop"}|}; {|{"type":"message_stop"}|};
+         {|{"type":"content_block_start","index":0,"content_block":{"type":"text","text":"late"}}|};
+         {|{"type":"message_stop"}|}])
+      = {x|Ok[1] FIN unknown detail=- raw=- usage=None ;; Ok[1] FIN unknown detail=- raw=- usage=None ;; Ok[2] TS text-0 nat=- | TD text-0 [late] ;; Ok[2] TE text-0 | FIN unknown detail=- raw=- usage=None|x})
+    )
+     &&
+    (
+     ((seq [
+         {|{"type":"message_delta","delta":{"stop_reason":"end_turn"}}|};
+         {|{"type":"message_delta","delta":{}}|};
+         {|{"type":"message_delta","delta":{"stop_reason":"max_tokens","stop_details":{"category":"cat"}}}|};
+         {|{"type":"message_stop"}|}])
+      = {x|Ok[0]  ;; Ok[0]  ;; Ok[0]  ;; Ok[1] FIN length detail=cat raw=max_tokens usage=None|x})
+    )
+     &&
+    (
+     ((String.concat " ;; " (List.map (fun d -> seq [
+         {|{"type":"message_delta","delta":{"stop_reason":"refusal","stop_details":|} ^ d ^ "}}";
+         {|{"type":"message_stop"}|}])
+         [{|{"explanation":"why"}|}; {|{}|}; {|{"category":3,"explanation":true}|};
+          {|"x"|}; {|{"category":"","explanation":""}|}]))
+      = {x|Ok[0]  ;; Ok[1] FIN filter detail=why raw=refusal usage=None ;; Ok[0]  ;; Ok[1] FIN filter detail=- raw=refusal usage=None ;; Ok[0]  ;; Ok[1] FIN filter detail=- raw=refusal usage=None ;; Ok[0]  ;; Ok[1] FIN filter detail=- raw=refusal usage=None ;; Ok[0]  ;; Ok[1] FIN filter detail= () raw=refusal usage=None|x})
+    ));
+   check "D517 block starts deltas"
+    (    (
+     ((seq [
+         {|{"type":"content_block_start","content_block":{"type":"text","text":""}}|};
+         {|{"type":"content_block_start","index":-2,"content_block":{"type":"thinking","thinking":"","signature":""}}|};
+         {|{"type":"content_block_start","index":1.9,"content_block":{"type":"redacted_thinking"}}|};
+         {|{"type":"content_block_start","index":5,"content_block":{"type":"bogus"}}|};
+         {|{"type":"content_block_start","index":6}|};
+         {|{"type":"message_stop"}|}])
+      = {x|Ok[1] TS text-0 nat=- ;; Ok[1] RS reasoning--2 nat=anthropic:{"signature":""} ;; Ok[1] RS reasoning-1 nat=anthropic:{"redactedData":""} ;; Ok[0]  ;; Ok[0]  ;; Ok[4] RE reasoning--2 nat=anthropic:{"signature":""} | TE text-0 | RE reasoning-1 nat=- | FIN unknown detail=- raw=- usage=None|x})
+    )
+     &&
+    (
+     ((seq [
+         {|{"type":"content_block_start","index":0,"content_block":{"type":"code_execution_tool_result","content":{"type":"CODE_EXECUTION_TOOL_RESULT_ERROR"}}}|};
+         {|{"type":"content_block_start","index":1,"content_block":{"type":"web_fetch_tool_result","tool_use_id":"c2"}}|};
+         {|{"type":"content_block_start","index":2,"content_block":{"type":"web_search_tool_result","tool_use_id":"c3","content":"plain"}}|}])
+      = {x|Ok[1] TRES  code_execution {"type":"error","value":{"type":"CODE_EXECUTION_TOOL_RESULT_ERROR"}} nat=anthropic:{"blockType":"code_execution_tool_result","result":{"type":"CODE_EXECUTION_TOOL_RESULT_ERROR"}} ;; Ok[1] TRES c2 web_fetch {"type":"json","value":null} nat=anthropic:{"blockType":"web_fetch_tool_result","result":null} ;; Ok[1] TRES c3 web_search {"type":"json","value":"plain"} nat=anthropic:{"blockType":"web_search_tool_result","result":"plain"}|x})
+    )
+     &&
+    (
+     ((seq [
+         {|{"type":"content_block_start","index":0,"content_block":{"type":"text","text":"a"}}|};
+         {|{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":""}}|};
+         {|{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"th"}}|};
+         {|{"type":"content_block_delta","index":0,"delta":{"type":"bogus","text":"x"}}|};
+         {|{"type":"content_block_delta","index":0}|};
+         {|{"type":"content_block_stop","index":0}|};
+         {|{"type":"content_block_stop","index":0}|}])
+      = {x|Ok[2] TS text-0 nat=- | TD text-0 [a] ;; Ok[0]  ;; Ok[1] RD reasoning-0 [th] nat=- ;; Ok[0]  ;; Ok[0]  ;; Ok[1] TE text-0 ;; Ok[0] |x})
+    ));
+   check "D517 tool compaction signature"
+    (    (
+     ((String.concat " ;; " (List.map (fun inp -> seq [
+         {|{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"c","name":"f","input":|} ^ inp ^ "}}";
+         {|{"type":"content_block_stop","index":0}|}])
+         ["null";"42";"[1]";{|"str"|};{|{"a":1}|}]))
+      = {x|Ok[1] TIS c f pe=- ;; Ok[2] TIE c f | CALL c f null pe=- ;; Ok[1] TIS c f pe=- ;; Ok[2] TIE c f | CALL c f 42 pe=- ;; Ok[1] TIS c f pe=- ;; Ok[2] TIE c f | CALL c f [1] pe=- ;; Ok[1] TIS c f pe=- ;; Ok[2] TIE c f | CALL c f "str" pe=- ;; Ok[1] TIS c f pe=- ;; Ok[2] TIE c f | CALL c f {"a":1} pe=-|x})
+    )
+     &&
+    (
+     ((seq [
+         {|{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"c","name":"f"}}|};
+         {|{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"  "}}|};
+         {|{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":""}}|};
+         {|{"type":"content_block_stop","index":0}|};
+         {|{"type":"content_block_stop","index":0}|}])
+      = {x|Ok[1] TIS c f pe=- ;; Ok[1] TID c f [  ] ;; Ok[0]  ;; Ok[2] TIE c f | CALL c f {} pe=- ;; Ok[0] |x})
+    )
+     &&
+    (
+     ((seq [
+         {|{"type":"content_block_delta","index":0,"delta":{"type":"compaction_delta","content":"x"}}|};
+         {|{"type":"content_block_start","index":0,"content_block":{"type":"compaction","content":42}}|};
+         {|{"type":"content_block_delta","index":0,"delta":{"type":"compaction_delta","content":42}}|};
+         {|{"type":"content_block_stop","index":0}|};
+         {|{"type":"content_block_stop","index":0}|}])
+      = {x|Ok[0]  ;; Ok[0]  ;; Ok[0]  ;; Ok[1] COMP anthropic none ;; Ok[0] |x})
+    )
+     &&
+    (
+     ((seq ~mk:"mk" [
+         {|{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"pre"}}|};
+         {|{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"t"}}|};
+         {|{"type":"content_block_stop","index":0}|}])
+      = {x|Ok[0]  ;; Ok[2] RS reasoning-0 nat=- | RD reasoning-0 [t] nat=- ;; Ok[1] RE reasoning-0 nat=mk:{"signature":"pre"}|x})
+    ));
+   check "D517 message start framing"
+    (    (
+     ((seq [
+         {|{"type":"message_start"}|};
+         {|{"type":"message_start","message":{"usage":{"input_tokens":10}}}|};
+         {|{"type":"message_start","message":{"usage":{"output_tokens":3}}}|};
+         {|{"type":"message_stop"}|}])
+      = {x|Ok[0]  ;; Ok[0]  ;; Ok[0]  ;; Ok[1] FIN unknown detail=- raw=- usage=ctx=- in=10. out=3. nc=10. cr=- cw=- rs=- tot=13. cost=- src=-|x})
+    )
+     &&
+    (
+     ((seq ~raw:true [{|{"type":"ping"}|}; "{oops";
+         {|{"type":"bogus"}|}])
+      = {x|Ok[1] RAW {"type":"ping"} ;; Error unknown:Invalid anthropic/messages stream event ;; Ok[1] RAW {"type":"bogus"}|x})
+    )
+     &&
+    (
+     ((String.concat " ;; " [
+         evs "data: {\"type\":\"ping\"}\r\n\r\ndata: {\"type\":\"message_stop\"}\r\n\r\n";
+         evs ": comment\ndata: {\"type\":\"message_stop\"}\n\n";
+         evs "event: bogus\ndata: {\"type\":\"message_stop\"}\n\n";
+         evs "data: {\"type\":\ndata: \"message_stop\"}\n\n";
+         evs ~raw:true "event: bogus\ndata: {\"type\":\"message_stop\"}\n\n";
+         evs "data: {\"type\":\"message_stop\"}"])
+      = {x|Ok[1] FIN unknown detail=- raw=- usage=None ;; Ok[1] FIN unknown detail=- raw=- usage=None ;; Ok[0]  ;; Ok[1] FIN unknown detail=- raw=- usage=None ;; Ok[2] RAW {"type":"message_stop"} | FIN unknown detail=- raw=- usage=None ;; Ok[0] |x})
+    ));
+   check "D517 cache budget thinking body"
+    (    (
+     let marker i = Some (obj [("type",str "ephemeral");("i",Message.Int i)]) in
+     ((String.concat " ;; " [
+         tryjs (fun () -> P.lower_message_cached ~provider:"other" marker
+           (P.Assistant_compaction {provider="anthropic";text=Some "s"}));
+         tryjs (fun () -> P.lower_message_cached marker
+           (P.User_content [Ai_core.Content_part.Media
+             {asset=url "u" "image/png";filename=None;native=None}]))])
+      = {x|Failure:Compaction state must be replayed to its originating provider and API ;; {"role":"user","content":[{"type":"image","source":{"type":"url","url":"u"},"cache_control":{"type":"ephemeral","i":0}}]}|x})
+    )
+     &&
+    (
+     ((String.concat " ;; " [
+         body ({base with P.tools=[tool "f"]; system=["s"]; cache_manual=
+           {Ai_core.Cache_policy.tool_hints=[(0,{Ai_core.Cache_policy.ttl=Some "1h"})];
+            system_hints=[(0,{Ai_core.Cache_policy.ttl=Some "5m"})];
+            message_hints=[((0,0),{Ai_core.Cache_policy.ttl=None})]}});
+         body (P.default_request ~model:"m"
+           (List.init 6 (fun i -> P.User ("u"^string_of_int i))));
+         body ({base with P.cache_explicit=Some (Ai_core.Cache_policy.Explicit_targets
+           {targets=["tools"]; max_breakpoints=Some 1}); P.tools=[tool "f"]});
+         body ({base with P.cache=Some (Ai_core.Cache_policy.Object
+           {tools=Some false; system=Some false; messages=Some None; ttl=Some "1h"});
+           P.tools=[tool "f"]; P.system=["s"]})])
+      = {x|{"model":"claude-3","system":[{"type":"text","text":"s","cache_control":{"type":"ephemeral","ttl":"5m"}}],"messages":[{"role":"user","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral"}}]}],"tools":[{"name":"f","description":"d-f","input_schema":{"type":"object"},"cache_control":{"type":"ephemeral","ttl":"1h"}}],"stream":true,"max_tokens":32000} ;; {"model":"m","messages":[{"role":"user","content":[{"type":"text","text":"u0"}]},{"role":"user","content":[{"type":"text","text":"u1"}]},{"role":"user","content":[{"type":"text","text":"u2"}]},{"role":"user","content":[{"type":"text","text":"u3"}]},{"role":"user","content":[{"type":"text","text":"u4"}]},{"role":"user","content":[{"type":"text","text":"u5","cache_control":{"type":"ephemeral"}}]}],"stream":true,"max_tokens":32000} ;; {"model":"claude-3","messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}],"tools":[{"name":"f","description":"d-f","input_schema":{"type":"object"},"cache_control":{"type":"ephemeral"}}],"stream":true,"max_tokens":32000} ;; {"model":"claude-3","system":[{"type":"text","text":"s"}],"messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}],"tools":[{"name":"f","description":"d-f","input_schema":{"type":"object"}}],"stream":true,"max_tokens":32000}|x})
+    )
+     &&
+    (
+     let sup = P.default_request ~model:"claude-opus-5-1" [P.User "hi"] in
+     ((String.concat " ;; " [
+         body {sup with P.thinking=Some (P.Enabled 99999); max_tokens=Some 4000};
+         body {sup with P.native_thinking=Some (obj [("type",str "enabled");
+           ("budget_tokens",Message.Float 100.)])};
+         body {base with P.thinking=Some P.Adaptive}])
+      = {x|{"model":"claude-opus-5-1","messages":[{"role":"user","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral"}}]}],"stream":true,"max_tokens":4000,"thinking":{"type":"enabled","budget_tokens":2000,"block_binding":{"prefix_mismatch_behavior":"drop_block"}}} ;; {"model":"claude-opus-5-1","messages":[{"role":"user","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral"}}]}],"stream":true,"max_tokens":32000,"thinking":{"type":"enabled","budget_tokens":100,"block_binding":{"prefix_mismatch_behavior":"drop_block"}}} ;; {"model":"claude-3","messages":[{"role":"user","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral"}}]}],"stream":true,"max_tokens":32000,"thinking":{"type":"adaptive"}}|x})
+    ));
+   check "D517 betas usage errors more"
+    (    (
+     let betas ?existing s = match Stream.Json.parse_opt s with | Some j -> P.required_betas ?existing j | None -> "parsefail" in
+     ((String.concat " ;; " [
+         betas ~existing:"  , ," "{}";
+         betas {|{"speed":"fast","context_management":{"edits":[{}]},"thinking":{"type":"adaptive","block_binding":{}},"messages":[{"role":"system","content":[{"type":"tool_addition"}],"output_config":{}}]}|}])
+      = {x|interleaved-thinking-2025-05-14 ;; interleaved-thinking-2025-05-14,compact-2026-01-12,mid-conversation-output-config-2026-07-01,inline-tools-2026-09-15,fast-mode-2026-02-01,thinking-binding-controls-2026-08-01|x})
+    )
+     &&
+    (
+     let mu s = usage (P.map_usage (Stream.Json.parse_opt s)) in
+     ((String.concat " ;; " (List.map mu [
+         {|{"input_tokens":1,"cost":0}|};
+         {|{"input_tokens":1,"copilot_usage":{"total_nano_aiu":0}}|};
+         {|{"iterations":[{"type":"fallback_message","input_tokens":2,"cache_creation_input_tokens":3,"output_tokens_details":{"thinking_tokens":1}}]}|};
+         {|{"input_tokens":1e3,"output_tokens":0.5}|}]))
+      = {x|ctx=- in=1. out=- nc=1. cr=- cw=- rs=- tot=1. cost=0. src=provider ;; ctx=- in=1. out=- nc=1. cr=- cw=- rs=- tot=1. cost=0. src=provider ;; ctx=5. in=5. out=- nc=2. cr=- cw=3. rs=1. tot=5. cost=- src=- ;; ctx=- in=1000. out=0.5 nc=1000. cr=- cw=- rs=- tot=1000.5 cost=- src=-|x})
+    )
+     &&
+    (
+     let err ?raw s = let e = P.error_of_event ?raw (match Stream.Json.parse_opt s with Some j->j|None->obj []) in Printf.sprintf "%s:%s code=%s body=%s cause=%s" e.problem e.message (Option.value e.code ~default:"-") (Option.value e.body ~default:"-") (Option.value e.cause ~default:"-") in
+     ((String.concat " ;; " (List.map (fun t ->
+         err ("{\"error\":{\"type\":\""^t^"\",\"message\":\"m\"}}"))
+         ["invalid_request_error";"not_found_error";"permission_error";
+          "timeout_error";"overloaded_error";"billing_error"]))
+      = {x|invalid-request:invalid_request_error: m code=invalid_request_error body={"error":{"type":"invalid_request_error","message":"m"}} cause=- ;; unknown:not_found_error: m code=not_found_error body={"error":{"type":"not_found_error","message":"m"}} cause=- ;; auth:permission_error: m code=permission_error body={"error":{"type":"permission_error","message":"m"}} cause=- ;; unknown:timeout_error: m code=timeout_error body={"error":{"type":"timeout_error","message":"m"}} cause=- ;; internal:overloaded_error: m code=overloaded_error body={"error":{"type":"overloaded_error","message":"m"}} cause=- ;; quota:billing_error: m code=billing_error body={"error":{"type":"billing_error","message":"m"}} cause=-|x})
+    ));
+   check "D517 reuse error continue"
+    (    (
+     ((seq [
+         {|{"type":"content_block_start","index":0,"content_block":{"type":"text","text":"a"}}|};
+         {|{"type":"content_block_stop","index":0}|};
+         {|{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"c","name":"f","input":{}}}|};
+         {|{"type":"content_block_stop","index":0}|};
+         {|{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"t","signature":"s"}}|};
+         {|{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":""}}|};
+         {|{"type":"content_block_stop","index":0}|}])
+      = {x|Ok[2] TS text-0 nat=- | TD text-0 [a] ;; Ok[1] TE text-0 ;; Ok[1] TIS c f pe=- ;; Ok[2] TIE c f | CALL c f {} pe=- ;; Ok[2] RS reasoning-0 nat=anthropic:{"signature":"s"} | RD reasoning-0 [t] nat=anthropic:{"signature":"s"} ;; Ok[0]  ;; Ok[1] RE reasoning-0 nat=anthropic:{"signature":""}|x})
+    )
+     &&
+    (
+     ((seq [
+         {|{"type":"error","error":{"type":"api_error","message":"boom"}}|};
+         {|{"type":"content_block_start","index":0,"content_block":{"type":"text","text":"after"}}|};
+         {|{"error":{"message":"untyped"}}|};
+         {|{"type":42}|};
+         {|{"type":"content_block_start","index":"0","content_block":{"type":"text","text":"x"}}|};
+         {|{"type":"content_block_start","index":1,"content_block":"junk"}|};
+         {|{"type":"message_delta","usage":{"input_tokens":7}}|};
+         {|{"type":"message_stop"}|}])
+      = {x|Error internal:api_error: boom ;; Ok[2] TS text-0 nat=- | TD text-0 [after] ;; Error unknown:untyped ;; Ok[0]  ;; Ok[2] TS text-0 nat=- | TD text-0 [x] ;; Ok[0]  ;; Ok[0]  ;; Ok[2] TE text-0 | FIN unknown detail=- raw=- usage=ctx=- in=7. out=- nc=7. cr=- cw=- rs=- tot=7. cost=- src=-|x})
+    )
+     &&
+    (
+     ((String.concat " ;; " [
+         evs "data: [DONE]\n\n";
+         evs "event: error\ndata: {\"type\":\"error\",\"error\":{\"message\":\"x\"}}\n\n";
+         evs ~raw:true "";
+         evs "data: {\"type\":\"ping\"}\n\ndata: {\"type\":\"ping\"}\n\n"])
+      = {x|Ok[0]  ;; Error unknown:x code=- body={"type":"error","error":{"message":"x"}} ;; Ok[0]  ;; Ok[0] |x})
+    )));
   print_endline "test_serve_slice_a ok"
