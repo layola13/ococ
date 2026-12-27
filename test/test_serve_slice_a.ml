@@ -160286,4 +160286,685 @@ None, None ));
               mk505 "k3" ~parentID:"p" ~upd:20L () ];
           ids505 (S505.children stk "p") = [ "k2"; "k3"; "k1" ])))
 ;
+  (* D506 V1_migration deep boundary remainder (self-select):
+     second remainder after D296 (constants/status basics, JSON
+     helpers, decode matrices, valid_part matrix, percent/file/
+     unavailable, migrate error/finish/tool basics, synthetic/
+     legacy notice basics, transform ordering/warnings/user/
+     assistant/compaction/subtask/legacy/sums, state/path/
+     options/columns lengths/runtime). This face pins what D296
+     never asserted: status negative/zero progress, json_float
+     nan/inf/-0/2^53 and json_int extremes, fint float forms,
+     decode_error float retries and empty message, user empty
+     agent and non-string variant, assistant negative cost and
+     tokens, non-bool summary, non-string finish, negative and
+     float completed, error null rejecting the row, valid_part
+     null metadata and unchecked fields, percent_decode NUL and
+     doubled percent, migrate_file header suffix rules and
+     mention/source fallbacks, unavailable empty labels,
+     migrate_error name-as-message fallback, finish case
+     sensitivity, migrate_tool bare/compacted/attachment and
+     interrupted defaults, synthetic_id empty/16/17-char and
+     pre-seeded collision, legacy notice dedup/order/last
+     compaction, transform duplicate message and part ids,
+     foreign session rows, synthetic combined with file/
+     unavailable/agent, subtask with file/agent, data: without
+     comma vanishing, float agent mention dropped, assistant
+     dropped part types and snapshot fallthrough/files dedup/
+     end-only, compaction manual/tail-self/tail-after, recent
+     serialization of synthetic and empty reasoning, two
+     summaries, latest_user subtask-plus-text, preset agent or
+     model independently, parse_state cursor edges,
+     stored_absolute_path edges, int_of_row spellings and the
+     full next-database column definitions. codemode skipped.
+     Explore-first against the verbatim json/v1_migration plus
+     the D296 provider_bedrock/sqlite_store excerpts.
+     Residuals pinned as-is for muse ruling: json_float prints
+     nan/inf/-inf as bare tokens and -0 as 0; an assistant
+     error:null rejects the whole row while a negative or
+     float time.completed merely drops to None, and negative
+     cost/tokens decode; reasoning time.end, step-finish
+     snapshot type, tool attachments shape and error metadata
+     shape are unchecked by valid_part; migrate_file treats
+     only a trailing ;base64 header suffix as base64, so
+     ;BASE64 or ;base64;charset= payloads are percent-decoded
+     then re-encoded as text; duplicate message ids both
+     project and share parts, and a foreign session_id row
+     projects under its own session while warnings carry the
+     transform session id; a synthetic text beside a file,
+     unavailable attachment or agent splits into a user row
+     plus a synthetic row; subtask beside only a file or agent
+     is not suppressed; a data: file without a comma vanishes
+     with no unavailable note; only the first summary pairs
+     with a compaction, the second projects as a plain
+     assistant; int_of_row accepts +42, 0x10 and 4_2. *)
+  (let module A506 = V1_migration in
+   let js506 j = Json.to_string j in
+   let parse506 s =
+     match Json.parse s with
+     | Ok v -> v
+     | Error e -> failwith (Json.error_to_string e)
+   in
+   let uj506 ?(agent = "build") ?(variant = {|,"variant":"high"|}) created =
+     Printf.sprintf
+       {|{"role":"user","time":{"created":%d},"agent":"%s","model":{"providerID":"anthropic","modelID":"claude-x"%s}}|}
+       created agent variant
+   in
+   let aj506 ?(parent = "msg_u1") ?(finish = {|,"finish":"stop"|})
+       ?(variant = {|,"variant":"high"|}) ?(error = "")
+       ?(completed = {|,"completed":2500|}) ?(cost = "1.5") ?(summary = "")
+       created =
+     Printf.sprintf
+       {|{"role":"assistant","time":{"created":%d%s},"parentID":"%s","modelID":"claude-x","providerID":"anthropic","mode":"build","agent":"build","path":{"cwd":"/w","root":"/w"},"cost":%s,"tokens":{"input":100,"output":50,"reasoning":10,"cache":{"read":20,"write":5}}%s%s%s%s}|}
+       created completed parent cost variant finish error summary
+   in
+   let msg506 ?(ses = "ses1") id tc tu data : A506.source_message =
+     { A506.id; session_id = ses; time_created = tc; time_updated = tu; data }
+   in
+   let part506 pid mid data : A506.source_part =
+     { A506.part_id = pid; message_id = mid; part_session_id = "ses1";
+       part_time_created = 0; part_time_updated = 0; part_data = data }
+   in
+   let sess506 ?agent ?model () : A506.session_row =
+     { A506.id = "ses1"; agent; model }
+   in
+   let show506 (r : A506.transform_result) =
+     let s = r.A506.session in
+     String.concat "\n"
+       ((Printf.sprintf "wm=%d" r.A506.watermark
+         :: List.map
+              (fun (m : A506.projected) ->
+                Printf.sprintf "[%d] %s %s ses=%s %d/%d %s" m.A506.seq
+                  m.A506.id m.A506.type_ m.A506.session_id m.A506.time_created
+                  m.A506.time_updated (js506 m.A506.data))
+              r.A506.messages)
+        @ [ Printf.sprintf "session agent=%s model=%s cost=%g in=%g out=%g"
+              (Option.value s.A506.agent ~default:"-")
+              (match s.A506.model with Some m -> js506 m | None -> "-")
+              s.A506.cost s.A506.tokens_input s.A506.tokens_output ]
+        @ List.map
+            (fun (w : A506.warning) ->
+              Printf.sprintf "warn %s %s %s %s %s" w.A506.reason
+                w.A506.session_id
+                (Option.value w.A506.message_id ~default:"-")
+                (Option.value w.A506.part_id ~default:"-")
+                (Option.value w.A506.observed_type ~default:"-"))
+            r.A506.warnings)
+   in
+   let tr506 ?session messages parts =
+     show506
+       (A506.transform_session
+          ~session:(Option.value session ~default:(sess506 ()))
+          ~messages ~parts)
+   in
+   check "D506 status json helpers deep"
+     (js506
+        (A506.status_to_json
+           (A506.Running
+              { A506.label = ""; numerator = Some (-1);
+                denominator = Some 0 }))
+      = {|{"status":"running","progress":{"label":"","numerator":-1,"denominator":0}}|}
+      && js506 (A506.status_to_json (A506.Error ""))
+         = {|{"status":"error","error":""}|}
+      && List.map (fun f -> js506 (A506.json_float f))
+           [ nan; infinity; neg_infinity; -0.; 9007199254740992.;
+             -9007199254740992.; 1e-7; 123456789.123456789 ]
+         = [ "nan"; "inf"; "-inf"; "0"; "9.00719925474099e+15";
+             "-9.00719925474099e+15"; "1e-07"; "123456789.123457" ]
+      && js506 (A506.json_int max_int) = "4611686018427387903"
+      && js506 (A506.json_int min_int) = "-4611686018427387904"
+      && (let o =
+            parse506
+              {|{"f":7.0,"g":7.5,"s":1,"b":"true","n":null,"neg":-0.0}|}
+          in
+          A506.fint "f" o = Some 7 && A506.fint "g" o = None
+          && A506.fstring "s" o = None && A506.fbool "b" o = None
+          && A506.ffloat "n" o = None && A506.nonneg_int "neg" o = Some 0));
+   check "D506 decode error deep"
+     (List.map
+        (fun s ->
+          match A506.decode_error (parse506 s) with
+          | Some _ -> "ok"
+          | None -> "none")
+        [ {|{"name":"ContextOverflowError","data":{"message":"m"}}|};
+          {|{"name":"MessageOutputLengthError","data":{"x":1}}|};
+          {|{"name":"StructuredOutputError","data":{"message":"m","retries":2.0}}|};
+          {|{"name":"StructuredOutputError","data":{"message":"m","retries":0}}|};
+          {|{"name":"APIError","data":{"message":"m","isRetryable":false}}|};
+          {|{"name":42,"data":{"message":"m"}}|};
+          {|{"name":"UnknownError","data":[]}|};
+          {|{"name":"UnknownError","data":{"message":""}}|} ]
+      = [ "ok"; "ok"; "ok"; "ok"; "ok"; "none"; "none"; "ok" ]);
+   check "D506 decode user deep"
+     ((match A506.decode_message (parse506 (uj506 0)) with
+       | Some (A506.User u) -> u.A506.agent = "build"
+       | _ -> false)
+      && (match
+            A506.decode_message
+              (parse506
+                 {|{"role":"user","time":{"created":1},"agent":"","model":{"providerID":"p","modelID":"m","variant":42}}|})
+          with
+          | Some (A506.User u) ->
+              u.A506.agent = "" && u.A506.model_variant = None
+          | _ -> false)
+      && A506.decode_message
+           (parse506
+              {|{"role":"user","time":{"created":"1"},"agent":"a","model":{"providerID":"p","modelID":"m"}}|})
+         = None
+      && A506.decode_message
+           (parse506
+              {|{"role":"user","time":{"created":1},"agent":"a","model":"m"}|})
+         = None);
+   check "D506 decode assistant deep"
+     ((match A506.decode_message (parse506 (aj506 ~cost:"-2.5" 2000)) with
+       | Some (A506.Assistant a) -> a.A506.cost = -2.5
+       | _ -> false)
+      && (match
+            A506.decode_message
+              (parse506 (aj506 ~summary:{|,"summary":"yes"|} 2000))
+          with
+          | Some (A506.Assistant a) -> a.A506.summary = None
+          | _ -> false)
+      && (match
+            A506.decode_message (parse506 (aj506 ~finish:{|,"finish":42|} 2000))
+          with
+          | Some (A506.Assistant a) -> a.A506.finish = None
+          | _ -> false)
+      && (match
+            A506.decode_message
+              (parse506 (aj506 ~completed:{|,"completed":-5|} 2000))
+          with
+          | Some (A506.Assistant a) -> a.A506.time_completed = None
+          | _ -> false)
+      && (match
+            A506.decode_message
+              (parse506 (aj506 ~completed:{|,"completed":2500.5|} 2000))
+          with
+          | Some (A506.Assistant a) -> a.A506.time_completed = None
+          | _ -> false)
+      && A506.decode_message
+           (parse506 (aj506 ~error:{|,"error":null|} 2000))
+         = None
+      && A506.decode_message
+           (parse506
+              {|{"role":"assistant","time":{"created":2000.5},"parentID":"msg_u","modelID":"m","providerID":"p","mode":"b","agent":"b","path":{"cwd":"/w","root":"/w"},"cost":1,"tokens":{"input":1,"output":2,"reasoning":3,"cache":{"read":4,"write":5}}}|})
+         = None
+      && (match
+            A506.decode_message
+              (parse506
+                 {|{"role":"assistant","time":{"created":1},"parentID":"msg_u","modelID":"m","providerID":"p","mode":"b","agent":"b","path":{"cwd":"/w","root":"/w"},"cost":0,"tokens":{"input":-1,"output":0,"reasoning":0,"cache":{"read":0,"write":0}}}|})
+          with
+          | Some (A506.Assistant a) -> a.A506.tokens_input = -1.
+          | _ -> false));
+   check "D506 valid part deep"
+     (List.map
+        (fun s -> A506.valid_part (parse506 s))
+        [ {|{"type":"text","text":"hi","metadata":null}|};
+          {|{"type":"reasoning","text":"r","time":{"start":5,"end":-1}}|};
+          {|{"type":"reasoning","text":"r","time":{"start":5.0}}|};
+          {|{"type":"compaction","auto":false}|};
+          {|{"type":"retry","attempt":0,"error":{"name":"UnknownError","data":{"message":"m"}},"time":{"created":0}}|};
+          {|{"type":"retry","attempt":1.5,"error":{"name":"UnknownError","data":{"message":"m"}},"time":{"created":5}}|};
+          {|{"type":"step-start","snapshot":42}|};
+          {|{"type":"step-finish","reason":"stop","cost":-1,"tokens":{"input":-1,"output":2,"reasoning":3,"cache":{"read":4,"write":5}},"snapshot":42}|};
+          {|{"type":"snapshot","snapshot":""}|};
+          {|{"type":"patch","hash":"h","files":[]}|};
+          {|{"type":"tool","callID":"c","tool":"read","metadata":"x","state":{"status":"pending","input":{},"raw":""}}|};
+          {|{"type":"tool","callID":"c","tool":"read","state":{"status":"completed","input":{},"output":"","title":"","metadata":{},"time":{"start":9,"end":5},"attachments":"x"}}|};
+          {|{"type":"tool","callID":"c","tool":"read","state":{"status":"error","input":{},"error":"","metadata":"x","time":{"start":5,"end":9}}}|};
+          {|{"type":"agent","name":"x","source":"y"}|};
+          {|{"type":"file","mime":"","url":""}|};
+          {|{"type":"subtask","prompt":"","description":"","agent":""}|} ]
+      = [ false; true; true; true; true; false; true; true; true; true;
+          false; true; true; true; true; true ]);
+   check "D506 percent decode deep"
+     (List.map A506.percent_decode
+        [ "%00"; "%%41"; "%4g"; "ab%41"; "ab%4"; "%"; ""; "%ff%FF"; "a%2" ]
+      = [ "\000"; "%A"; "%4g"; "abA"; "ab%4"; "%"; ""; "\255\255"; "a%2" ]);
+   check "D506 migrate file header source mention"
+     (let mf s =
+        String.concat " | " (List.map js506 (A506.migrate_file (parse506 s)))
+      in
+      mf {|{"type":"file","mime":"text/plain","url":"data:,","filename":""}|}
+      = {|{"data":"","mime":"text/plain","source":{"type":"inline"},"name":""}|}
+      && mf {|{"type":"file","mime":"text/plain","url":"data:;base64,aGk="}|}
+         = {|{"data":"aGk=","mime":"text/plain","source":{"type":"inline"}}|}
+      && mf
+           {|{"type":"file","mime":"text/plain","url":"data:text/plain;BASE64,aGk="}|}
+         = {|{"data":"YUdrPQ==","mime":"text/plain","source":{"type":"inline"}}|}
+      && mf
+           {|{"type":"file","mime":"text/plain","url":"data:text/plain;base64;charset=utf-8,aGk="}|}
+         = {|{"data":"YUdrPQ==","mime":"text/plain","source":{"type":"inline"}}|}
+      && mf {|{"type":"file","mime":"text/plain","url":"data:,a,b"}|}
+         = {|{"data":"YSxi","mime":"text/plain","source":{"type":"inline"}}|}
+      && mf
+           {|{"type":"file","mime":"text/plain","url":"data:,hi","source":{"type":"resource"}}|}
+         = {|{"data":"aGk=","mime":"text/plain","source":{"type":"inline"}}|}
+      && mf
+           {|{"type":"file","mime":"text/plain","url":"data:,hi","source":{"type":"file","uri":"file:///x"}}|}
+         = {|{"data":"aGk=","mime":"text/plain","source":{"type":"inline"}}|}
+      && mf
+           {|{"type":"file","mime":"text/plain","url":"data:,hi","source":{"type":"file","text":{"value":"@a","start":0}}}|}
+         = {|{"data":"aGk=","mime":"text/plain","source":{"type":"inline"}}|}
+      && mf
+           {|{"type":"file","mime":"text/plain","url":"data:,hi","source":{"type":"file","text":{"value":"@a","start":-1,"end":-2}}}|}
+         = {|{"data":"aGk=","mime":"text/plain","source":{"type":"inline"},"mention":{"text":"@a","start":-1,"end":-2}}|}
+      && mf {|{"type":"file","mime":"text/plain"}|} = ""
+      && mf {|{"type":"file","mime":"text/plain","url":"DATA:,hi"}|} = "");
+   check "D506 unavailable migrate error finish deep"
+     (List.map
+        (fun s -> A506.unavailable_file (parse506 s))
+        [ {|{"type":"file","mime":"image/png","url":"https://x","filename":""}|};
+          {|{"type":"file","url":"https://x","source":{"type":"resource","uri":""}}|};
+          {|{"type":"file","mime":"image/png","source":{"type":"file","uri":"file:///x"}}|} ]
+      = [ "[Attachment unavailable after migration:  (image/png)]";
+          "[Attachment unavailable after migration:  ()]";
+          "[Attachment unavailable after migration:  (image/png)]" ]
+      && List.map
+           (fun s -> js506 (A506.migrate_error (parse506 s)))
+           [ {|{"name":"ContextOverflowError","data":{}}|};
+             {|{"name":"UnknownError","data":{"message":42}}|};
+             {|{"name":"APIError","data":null}|};
+             {|{"data":{"message":"m"}}|};
+             {|{"name":"MessageAbortedError","data":{"message":""}}|} ]
+         = [ {|{"type":"provider.invalid-request","message":"ContextOverflowError"}|};
+             {|{"type":"unknown","message":"UnknownError"}|};
+             {|{"type":"provider.error","message":"APIError"}|};
+             {|{"type":"unknown","message":"m"}|};
+             {|{"type":"aborted","message":""}|} ]
+      && List.map
+           (fun s -> A506.normalize_finish (Some s))
+           [ "Stop"; " stop"; "STOP"; "tool_calls" ]
+         = [ Some "unknown"; Some "unknown"; Some "unknown"; Some "unknown" ]);
+   check "D506 migrate tool completed deep"
+     (let mt s = js506 (A506.migrate_tool (parse506 s) 777) in
+      mt {|{"type":"tool","callID":"c","tool":"read","state":{"status":"completed"}}|}
+      = {|{"type":"tool","id":"c","name":"read","state":{"status":"completed","input":null,"content":[{"type":"text","text":""}],"metadata":null},"time":{"created":0,"completed":0}}|}
+      && mt
+           {|{"type":"tool","callID":"c","tool":"read","state":{"status":"completed","input":{},"output":"o","title":"t","metadata":{},"time":{"start":5,"end":9,"compacted":0}}}|}
+         = {|{"type":"tool","id":"c","name":"read","state":{"status":"completed","input":{},"content":[{"type":"text","text":"[Old tool result content cleared]"}],"metadata":{}},"time":{"created":5,"completed":9}}|}
+      && mt
+           {|{"type":"tool","callID":"c","tool":"read","state":{"status":"completed","input":{},"output":"o","title":"t","metadata":{},"time":{"start":5,"end":9,"compacted":-1}}}|}
+         = {|{"type":"tool","id":"c","name":"read","state":{"status":"completed","input":{},"content":[{"type":"text","text":"o"}],"metadata":{}},"time":{"created":5,"completed":9}}|}
+      && mt
+           {|{"type":"tool","callID":"c","tool":"read","state":{"status":"completed","input":{},"output":"o","title":"t","metadata":{},"time":{"start":5,"end":9},"attachments":{}}}|}
+         = {|{"type":"tool","id":"c","name":"read","state":{"status":"completed","input":{},"content":[{"type":"text","text":"o"}],"metadata":{}},"time":{"created":5,"completed":9}}|}
+      && mt
+           {|{"type":"tool","callID":"c","tool":"read","state":{"status":"completed","input":{},"output":"o","title":"t","metadata":{},"time":{"start":5,"end":9},"attachments":[{}]}}|}
+         = {|{"type":"tool","id":"c","name":"read","state":{"status":"completed","input":{},"content":[{"type":"text","text":"o"},{"type":"file","uri":"","mime":""}],"metadata":{}},"time":{"created":5,"completed":9}}|}
+      && mt
+           {|{"type":"tool","callID":"c","tool":"read","state":{"status":"completed","input":{},"output":"o","title":"t","metadata":{},"time":{"start":-5,"end":-9}}}|}
+         = {|{"type":"tool","id":"c","name":"read","state":{"status":"completed","input":{},"content":[{"type":"text","text":"o"}],"metadata":{}},"time":{"created":0,"completed":0}}|});
+   check "D506 migrate tool error interrupted deep"
+     (let mt s = js506 (A506.migrate_tool (parse506 s) 777) in
+      mt
+        {|{"type":"tool","callID":"c","tool":"read","state":{"status":"error","input":{},"error":"e","metadata":{"output":""},"time":{"start":5,"end":9}}}|}
+      = {|{"type":"tool","id":"c","name":"read","state":{"status":"error","input":{},"error":{"type":"tool.execution","message":"e"},"content":[{"type":"text","text":""}],"metadata":{"output":""}},"time":{"created":5,"completed":9}}|}
+      && mt
+           {|{"type":"tool","callID":"c","tool":"read","state":{"status":"error","input":{},"error":"e","metadata":"x","time":{"start":5,"end":9}}}|}
+         = {|{"type":"tool","id":"c","name":"read","state":{"status":"error","input":{},"error":{"type":"tool.execution","message":"e"},"metadata":"x"},"time":{"created":5,"completed":9}}|}
+      && mt
+           {|{"type":"tool","callID":"c","tool":"read","state":{"status":"running","input":{},"metadata":null}}|}
+         = {|{"type":"tool","id":"c","name":"read","state":{"status":"error","input":{},"error":{"type":"tool.interrupted","message":"Tool execution was interrupted before V2 migration"},"metadata":null},"time":{"created":777}}|}
+      && mt
+           {|{"type":"tool","callID":"c","tool":"read","state":{"status":"pending","input":{},"raw":"{}","time":{"start":42}}}|}
+         = {|{"type":"tool","id":"c","name":"read","state":{"status":"error","input":{},"error":{"type":"tool.interrupted","message":"Tool execution was interrupted before V2 migration"}},"time":{"created":777}}|}
+      && mt
+           {|{"type":"tool","callID":"c","tool":"read","state":{"status":"weird","input":{},"metadata":{"x":1},"time":{"start":42}}}|}
+         = {|{"type":"tool","id":"c","name":"read","state":{"status":"error","input":{},"error":{"type":"tool.interrupted","message":"Tool execution was interrupted before V2 migration"}},"time":{"created":777}}|}
+      && mt
+           {|{"type":"tool","callID":"c","tool":"read","metadata":null,"state":{"status":"pending","input":{},"raw":"{}"}}|}
+         = {|{"type":"tool","id":"c","name":"read","native":null,"state":{"status":"error","input":{},"error":{"type":"tool.interrupted","message":"Tool execution was interrupted before V2 migration"}},"time":{"created":777}}|});
+   check "D506 synthetic id deep"
+     (A506.synthetic_id "" (ref []) = "id3zezg0YonjjV"
+      && A506.synthetic_id "1234567890abcdef" (ref [])
+         = "1234567890abcdef77ILmiBLsimNgx"
+      && A506.synthetic_id "1234567890abcdefg" (ref [])
+         = "1234567890abcdefCJpv4zLz1Ur3Mi"
+      && A506.synthetic_id "msg_u1" (ref [ "msg_u1s7tgJ3tThYopbl" ])
+         = "msg_u1sfCtCfF0a2taVZ");
+   check "D506 legacy notice deep"
+     (let proj id type_ data : A506.projected =
+        { A506.id; session_id = "ses1"; type_; seq = 0; time_created = 0;
+          time_updated = 0; data }
+      in
+      let wt names =
+        proj "a1" "assistant"
+          (Json.Object
+             [ ( "content",
+                 Json.Array
+                   (List.map
+                      (fun n ->
+                        Json.Object
+                          [ ("type", Json.String "tool");
+                            ("name", Json.String n) ])
+                      names) ) ])
+      in
+      let notice ms =
+        Option.value (A506.legacy_tool_notice ms) ~default:"-"
+      in
+      notice [ wt [ "bash"; "bash" ] ]
+      = "The available tools have changed.\n\nThe `bash` tool is now \
+         `shell` and must be called by that name."
+      && notice [ wt [ "apply_patch"; "bash" ] ]
+         = "The available tools have changed.\n\nThe following tools were \
+            renamed and must be called by their new names: `bash` is now \
+            `shell`; `apply_patch` is now `patch`."
+      && notice [ wt [ "write" ] ]
+         = "The available tools have changed.\n\nThe `write` tool now takes \
+            `path` instead of `filePath`."
+      && notice [ wt [ "write"; "edit" ] ]
+         = "The available tools have changed.\n\nThe following tools now \
+            take `path` instead of `filePath`: `edit`, `write`."
+      && notice [ proj "a1" "assistant" (Json.Object [ ("content", Json.String "x") ]) ]
+         = "-"
+      && notice
+           [ proj "a1" "assistant"
+               (Json.Object
+                  [ ( "content",
+                      Json.Array
+                        [ Json.Object
+                            [ ("type", Json.String "tool");
+                              ("name", Json.Number "42") ] ] ) ]) ]
+         = "-"
+      && notice
+           [ wt [ "bash" ]; proj "c1" "compaction" (Json.Object []);
+             wt [ "read" ]; proj "c2" "compaction" (Json.Object []);
+             wt [ "skill" ] ]
+         = "The available tools have changed.\n\nThe `skill` tool now takes \
+            `id` instead of `name`."
+      && notice [] = "-");
+   check "D506 transform duplicate foreign"
+     (tr506
+        [ msg506 "msg_u1" 1000 1100 (uj506 1000);
+          msg506 "msg_u1" 1000 1200 (uj506 ~agent:"plan" 1000) ]
+        [ part506 "prt_1" "msg_u1" {|{"type":"text","text":"hi"}|} ]
+      = "wm=1\n\
+         [0] msg_u1 user ses=ses1 1000/1100 {\"text\":\"hi\",\"time\":{\"created\":1000}}\n\
+         [1] msg_u1 user ses=ses1 1000/1200 {\"text\":\"hi\",\"time\":{\"created\":1000}}\n\
+         session agent=plan \
+         model={\"id\":\"claude-x\",\"providerID\":\"anthropic\",\"variant\":\"high\"} \
+         cost=0 in=0 out=0"
+      && tr506 [ msg506 "msg_u1" 1000 1100 (uj506 1000) ]
+           [ part506 "prt_1" "msg_u1" {|{"type":"text","text":"first"}|};
+             part506 "prt_1" "msg_u1" {|{"type":"text","text":"second"}|} ]
+         = "wm=0\n\
+            [0] msg_u1 user ses=ses1 1000/1100 \
+            {\"text\":\"first\\n\\nsecond\",\"time\":{\"created\":1000}}\n\
+            session agent=build \
+            model={\"id\":\"claude-x\",\"providerID\":\"anthropic\",\"variant\":\"high\"} \
+            cost=0 in=0 out=0"
+      && tr506
+           [ msg506 ~ses:"other" "msg_u1" 1000 1100 (uj506 1000);
+             msg506 ~ses:"other" "msg_bad" 1500 1500 {|{"role":"user"}|} ]
+           [ part506 "prt_1" "msg_u1" {|{"type":"text","text":"hi"}|} ]
+         = "wm=0\n\
+            [0] msg_u1 user ses=other 1000/1100 \
+            {\"text\":\"hi\",\"time\":{\"created\":1000}}\n\
+            session agent=build \
+            model={\"id\":\"claude-x\",\"providerID\":\"anthropic\",\"variant\":\"high\"} \
+            cost=0 in=0 out=0\n\
+            warn invalid-message ses1 msg_bad - -");
+   check "D506 transform synthetic combos"
+     (tr506 [ msg506 "msg_u1" 1000 1100 (uj506 1000) ]
+        [ part506 "prt_1" "msg_u1"
+            {|{"type":"text","text":"synth","synthetic":true}|};
+          part506 "prt_2" "msg_u1"
+            {|{"type":"file","mime":"text/plain","url":"data:,aGk=","filename":"a.txt"}|} ]
+      = "wm=1\n\
+         [0] msg_u1 user ses=ses1 1000/1100 \
+         {\"text\":\"\",\"files\":[{\"data\":\"YUdrPQ==\",\"mime\":\"text/plain\",\"source\":{\"type\":\"inline\"},\"name\":\"a.txt\"}],\"time\":{\"created\":1000}}\n\
+         [1] msg_u1s7tgJ3tThYopbl synthetic ses=ses1 1000/1100 \
+         {\"text\":\"synth\",\"time\":{\"created\":1000}}\n\
+         session agent=build \
+         model={\"id\":\"claude-x\",\"providerID\":\"anthropic\",\"variant\":\"high\"} \
+         cost=0 in=0 out=0"
+      && tr506 [ msg506 "msg_u1" 1000 1100 (uj506 1000) ]
+           [ part506 "prt_1" "msg_u1"
+               {|{"type":"text","text":"synth","synthetic":true}|};
+             part506 "prt_2" "msg_u1"
+               {|{"type":"file","mime":"image/png","url":"https://x/y.png","filename":"y.png"}|} ]
+         = "wm=1\n\
+            [0] msg_u1 user ses=ses1 1000/1100 \
+            {\"text\":\"[Attachment unavailable after migration: y.png \
+            (image/png)]\",\"time\":{\"created\":1000}}\n\
+            [1] msg_u1s7tgJ3tThYopbl synthetic ses=ses1 1000/1100 \
+            {\"text\":\"synth\",\"time\":{\"created\":1000}}\n\
+            session agent=build \
+            model={\"id\":\"claude-x\",\"providerID\":\"anthropic\",\"variant\":\"high\"} \
+            cost=0 in=0 out=0"
+      && tr506 [ msg506 "msg_u1" 1000 1100 (uj506 1000) ]
+           [ part506 "prt_1" "msg_u1"
+               {|{"type":"text","text":"synth","synthetic":true}|};
+             part506 "prt_2" "msg_u1" {|{"type":"agent","name":"explore"}|} ]
+         = "wm=1\n\
+            [0] msg_u1 user ses=ses1 1000/1100 \
+            {\"text\":\"\",\"agents\":[{\"name\":\"explore\"}],\"time\":{\"created\":1000}}\n\
+            [1] msg_u1s7tgJ3tThYopbl synthetic ses=ses1 1000/1100 \
+            {\"text\":\"synth\",\"time\":{\"created\":1000}}\n\
+            session agent=build \
+            model={\"id\":\"claude-x\",\"providerID\":\"anthropic\",\"variant\":\"high\"} \
+            cost=0 in=0 out=0"
+      && tr506 [ msg506 "msg_u1" 1000 1100 (uj506 1000) ]
+           [ part506 "prt_1" "msg_u1"
+               {|{"type":"text","text":"both","synthetic":true,"ignored":true}|} ]
+         = "wm=0\n\
+            [0] msg_u1 user ses=ses1 1000/1100 \
+            {\"text\":\"\",\"time\":{\"created\":1000}}\n\
+            session agent=build \
+            model={\"id\":\"claude-x\",\"providerID\":\"anthropic\",\"variant\":\"high\"} \
+            cost=0 in=0 out=0");
+   check "D506 transform subtask file agent vanish"
+     (tr506 [ msg506 "msg_u1" 1000 1100 (uj506 1000) ]
+        [ part506 "prt_1" "msg_u1"
+            {|{"type":"subtask","prompt":"p","description":"d","agent":"explore"}|};
+          part506 "prt_2" "msg_u1"
+            {|{"type":"file","mime":"text/plain","url":"data:,aGk="}|} ]
+      = "wm=0\n\
+         [0] msg_u1 user ses=ses1 1000/1100 \
+         {\"text\":\"\",\"files\":[{\"data\":\"YUdrPQ==\",\"mime\":\"text/plain\",\"source\":{\"type\":\"inline\"}}],\"time\":{\"created\":1000}}\n\
+         session agent=build \
+         model={\"id\":\"claude-x\",\"providerID\":\"anthropic\",\"variant\":\"high\"} \
+         cost=0 in=0 out=0"
+      && tr506 [ msg506 "msg_u1" 1000 1100 (uj506 1000) ]
+           [ part506 "prt_1" "msg_u1"
+               {|{"type":"subtask","prompt":"p","description":"d","agent":"explore"}|};
+             part506 "prt_2" "msg_u1" {|{"type":"agent","name":"explore"}|} ]
+         = "wm=0\n\
+            [0] msg_u1 user ses=ses1 1000/1100 \
+            {\"text\":\"\",\"agents\":[{\"name\":\"explore\"}],\"time\":{\"created\":1000}}\n\
+            session agent=build \
+            model={\"id\":\"claude-x\",\"providerID\":\"anthropic\",\"variant\":\"high\"} \
+            cost=0 in=0 out=0"
+      && tr506 [ msg506 "msg_u1" 1000 1100 (uj506 1000) ]
+           [ part506 "prt_1" "msg_u1" {|{"type":"text","text":"hi"}|};
+             part506 "prt_2" "msg_u1"
+               {|{"type":"file","mime":"text/plain","url":"data:text/plain"}|} ]
+         = "wm=0\n\
+            [0] msg_u1 user ses=ses1 1000/1100 \
+            {\"text\":\"hi\",\"time\":{\"created\":1000}}\n\
+            session agent=build \
+            model={\"id\":\"claude-x\",\"providerID\":\"anthropic\",\"variant\":\"high\"} \
+            cost=0 in=0 out=0"
+      && tr506 [ msg506 "msg_u1" 1000 1100 (uj506 1000) ]
+           [ part506 "prt_1" "msg_u1"
+               {|{"type":"agent","name":"explore","source":{"value":"@e","start":0.5,"end":2}}|} ]
+         = "wm=0\n\
+            [0] msg_u1 user ses=ses1 1000/1100 \
+            {\"text\":\"\",\"agents\":[{\"name\":\"explore\"}],\"time\":{\"created\":1000}}\n\
+            session agent=build \
+            model={\"id\":\"claude-x\",\"providerID\":\"anthropic\",\"variant\":\"high\"} \
+            cost=0 in=0 out=0");
+   check "D506 transform assistant dropped snapshot"
+     (tr506 [ msg506 "msg_a1" 2000 2600 (aj506 2000) ]
+        [ part506 "prt_1" "msg_a1"
+            {|{"type":"retry","attempt":1,"error":{"name":"UnknownError","data":{"message":"m"}},"time":{"created":5}}|};
+          part506 "prt_2" "msg_a1"
+            {|{"type":"file","mime":"text/plain","url":"data:,hi"}|};
+          part506 "prt_3" "msg_a1" {|{"type":"agent","name":"explore"}|};
+          part506 "prt_4" "msg_a1" {|{"type":"text","text":""}|};
+          part506 "prt_5" "msg_a1"
+            {|{"type":"reasoning","text":"r","time":{"start":2200,"end":2100}}|} ]
+      = "wm=0\n\
+         [0] msg_a1 assistant ses=ses1 2000/2600 \
+         {\"agent\":\"build\",\"model\":{\"providerID\":\"anthropic\",\"id\":\"claude-x\",\"variant\":\"high\"},\"content\":[{\"type\":\"text\",\"text\":\"\"},{\"type\":\"reasoning\",\"text\":\"r\",\"time\":{\"created\":2200,\"completed\":2100}}],\"finish\":\"stop\",\"cost\":1.5,\"tokens\":{\"input\":100,\"output\":50,\"reasoning\":10,\"cache\":{\"read\":20,\"write\":5}},\"time\":{\"created\":2000,\"completed\":2600}}\n\
+         session agent=- model=- cost=1.5 in=100 out=50"
+      && tr506 [ msg506 "msg_a1" 2000 2600 (aj506 2000) ]
+           [ part506 "prt_1" "msg_a1" {|{"type":"step-start"}|};
+             part506 "prt_2" "msg_a1"
+               {|{"type":"snapshot","snapshot":"snap-plain"}|};
+             part506 "prt_3" "msg_a1"
+               {|{"type":"patch","hash":"ph","files":["b.ml","a.ml"]}|};
+             part506 "prt_4" "msg_a1"
+               {|{"type":"patch","hash":"ph2","files":["a.ml","c.ml"]}|} ]
+         = "wm=0\n\
+            [0] msg_a1 assistant ses=ses1 2000/2600 \
+            {\"agent\":\"build\",\"model\":{\"providerID\":\"anthropic\",\"id\":\"claude-x\",\"variant\":\"high\"},\"content\":[],\"snapshot\":{\"start\":\"snap-plain\",\"files\":[\"b.ml\",\"a.ml\",\"c.ml\"]},\"finish\":\"stop\",\"cost\":1.5,\"tokens\":{\"input\":100,\"output\":50,\"reasoning\":10,\"cache\":{\"read\":20,\"write\":5}},\"time\":{\"created\":2000,\"completed\":2600}}\n\
+            session agent=- model=- cost=1.5 in=100 out=50"
+      && tr506 [ msg506 "msg_a1" 2000 2600 (aj506 2000) ]
+           [ part506 "prt_1" "msg_a1"
+               {|{"type":"step-finish","reason":"stop","snapshot":"snap-end","cost":1,"tokens":{"input":1,"output":2,"reasoning":3,"cache":{"read":4,"write":5}}}|};
+             part506 "prt_2" "msg_a1"
+               {|{"type":"step-finish","reason":"stop","cost":1,"tokens":{"input":1,"output":2,"reasoning":3,"cache":{"read":4,"write":5}}}|} ]
+         = "wm=0\n\
+            [0] msg_a1 assistant ses=ses1 2000/2600 \
+            {\"agent\":\"build\",\"model\":{\"providerID\":\"anthropic\",\"id\":\"claude-x\",\"variant\":\"high\"},\"content\":[],\"snapshot\":{\"end\":\"snap-end\"},\"finish\":\"stop\",\"cost\":1.5,\"tokens\":{\"input\":100,\"output\":50,\"reasoning\":10,\"cache\":{\"read\":20,\"write\":5}},\"time\":{\"created\":2000,\"completed\":2600}}\n\
+            session agent=- model=- cost=1.5 in=100 out=50");
+   check "D506 compaction manual tail edges"
+     (tr506
+        [ msg506 "msg_u1" 1000 1100 (uj506 1000);
+          msg506 "msg_sum" 2000 2600
+            (aj506 ~parent:"msg_u1" ~summary:{|,"summary":true|} 2000) ]
+        [ part506 "prt_1" "msg_u1"
+            {|{"type":"compaction","auto":false,"tail_start_id":"msg_u1"}|};
+          part506 "prt_2" "msg_sum" {|{"type":"text","text":"sum"}|} ]
+      = "wm=0\n\
+         [0] msg_u1 compaction ses=ses1 1000/2600 \
+         {\"status\":\"completed\",\"reason\":\"manual\",\"summary\":\"sum\",\"time\":{\"created\":1000}}\n\
+         session agent=- model=- cost=1.5 in=100 out=50"
+      && tr506
+           [ msg506 "msg_u0" 100 100 (uj506 100);
+             msg506 "msg_u1" 1000 1100 (uj506 1000);
+             msg506 "msg_sum" 2000 2600
+               (aj506 ~parent:"msg_u1" ~summary:{|,"summary":true|} 2000) ]
+           [ part506 "prt_1" "msg_u0" {|{"type":"text","text":"old"}|};
+             part506 "prt_2" "msg_u1"
+               {|{"type":"compaction","auto":true,"tail_start_id":"msg_sum"}|};
+             part506 "prt_3" "msg_sum" {|{"type":"text","text":"sum"}|} ]
+         = "wm=1\n\
+            [0] msg_u0 user ses=ses1 100/100 \
+            {\"text\":\"old\",\"time\":{\"created\":100}}\n\
+            [1] msg_u1 compaction ses=ses1 1000/2600 \
+            {\"status\":\"completed\",\"reason\":\"auto\",\"summary\":\"sum\",\"time\":{\"created\":1000}}\n\
+            session agent=build \
+            model={\"id\":\"claude-x\",\"providerID\":\"anthropic\",\"variant\":\"high\"} \
+            cost=1.5 in=100 out=50");
+   check "D506 compaction recent two summaries"
+     (tr506
+        [ msg506 "msg_u0" 100 100 (uj506 100);
+          msg506 "msg_a0" 200 300 (aj506 ~parent:"msg_u0" 200);
+          msg506 "msg_u1" 1000 1100 (uj506 1000);
+          msg506 "msg_sum" 2000 2600
+            (aj506 ~parent:"msg_u1" ~summary:{|,"summary":true|} 2000) ]
+        [ part506 "prt_1" "msg_u0"
+            {|{"type":"text","text":"synth old","synthetic":true}|};
+          part506 "prt_2" "msg_u0"
+            {|{"type":"text","text":"ignored old","ignored":true}|};
+          part506 "prt_3" "msg_a0"
+            {|{"type":"reasoning","text":"","time":{"start":210}}|};
+          part506 "prt_4" "msg_u1"
+            {|{"type":"compaction","auto":true,"tail_start_id":"msg_u0"}|};
+          part506 "prt_5" "msg_sum" {|{"type":"text","text":""}|} ]
+      = "wm=2\n\
+         [0] msg_u0 synthetic ses=ses1 100/100 \
+         {\"text\":\"synth old\",\"time\":{\"created\":100}}\n\
+         [1] msg_a0 assistant ses=ses1 200/300 \
+         {\"agent\":\"build\",\"model\":{\"providerID\":\"anthropic\",\"id\":\"claude-x\",\"variant\":\"high\"},\"content\":[{\"type\":\"reasoning\",\"text\":\"\",\"time\":{\"created\":210}}],\"finish\":\"stop\",\"cost\":1.5,\"tokens\":{\"input\":100,\"output\":50,\"reasoning\":10,\"cache\":{\"read\":20,\"write\":5}},\"time\":{\"created\":200,\"completed\":300}}\n\
+         [2] msg_u1 compaction ses=ses1 1000/2600 \
+         {\"status\":\"completed\",\"reason\":\"auto\",\"summary\":\"\",\"metadata\":{\"recent\":\"[User]: synth old\"},\"time\":{\"created\":1000}}\n\
+         session agent=build \
+         model={\"id\":\"claude-x\",\"providerID\":\"anthropic\",\"variant\":\"high\"} \
+         cost=3 in=200 out=100"
+      && tr506
+           [ msg506 "msg_u1" 1000 1100 (uj506 1000);
+             msg506 "msg_s1" 2000 2600
+               (aj506 ~parent:"msg_u1" ~summary:{|,"summary":true|} 2000);
+             msg506 "msg_s2" 3000 3600
+               (aj506 ~parent:"msg_u1" ~summary:{|,"summary":true|} 3000) ]
+           [ part506 "prt_1" "msg_u1" {|{"type":"compaction","auto":true}|};
+             part506 "prt_2" "msg_s1" {|{"type":"text","text":"first sum"}|};
+             part506 "prt_3" "msg_s2" {|{"type":"text","text":"second sum"}|} ]
+         = "wm=1\n\
+            [0] msg_u1 compaction ses=ses1 1000/2600 \
+            {\"status\":\"completed\",\"reason\":\"auto\",\"summary\":\"first sum\",\"time\":{\"created\":1000}}\n\
+            [1] msg_s2 assistant ses=ses1 3000/3600 \
+            {\"agent\":\"build\",\"model\":{\"providerID\":\"anthropic\",\"id\":\"claude-x\",\"variant\":\"high\"},\"content\":[{\"type\":\"text\",\"text\":\"second sum\"}],\"finish\":\"stop\",\"cost\":1.5,\"tokens\":{\"input\":100,\"output\":50,\"reasoning\":10,\"cache\":{\"read\":20,\"write\":5}},\"time\":{\"created\":3000,\"completed\":3600}}\n\
+            session agent=- model=- cost=3 in=200 out=100");
+   check "D506 latest preset independent"
+     (tr506
+        [ msg506 "msg_u0" 100 100 (uj506 ~agent:"plan" 100);
+          msg506 "msg_u1" 1000 1100 (uj506 1000) ]
+        [ part506 "prt_1" "msg_u0" {|{"type":"text","text":"hi"}|};
+          part506 "prt_2" "msg_u1"
+            {|{"type":"subtask","prompt":"p","description":"d","agent":"explore"}|};
+          part506 "prt_3" "msg_u1" {|{"type":"text","text":"go"}|} ]
+      = "wm=1\n\
+         [0] msg_u0 user ses=ses1 100/100 {\"text\":\"hi\",\"time\":{\"created\":100}}\n\
+         [1] msg_u1 user ses=ses1 1000/1100 \
+         {\"text\":\"go\",\"time\":{\"created\":1000}}\n\
+         session agent=build \
+         model={\"id\":\"claude-x\",\"providerID\":\"anthropic\",\"variant\":\"high\"} \
+         cost=0 in=0 out=0"
+      && tr506 ~session:(sess506 ~agent:"preset" ())
+           [ msg506 "msg_u1" 1000 1100 (uj506 ~variant:"" 1000) ]
+           [ part506 "prt_1" "msg_u1" {|{"type":"text","text":"hi"}|} ]
+         = "wm=0\n\
+            [0] msg_u1 user ses=ses1 1000/1100 \
+            {\"text\":\"hi\",\"time\":{\"created\":1000}}\n\
+            session agent=preset \
+            model={\"id\":\"claude-x\",\"providerID\":\"anthropic\",\"variant\":\"default\"} \
+            cost=0 in=0 out=0"
+      && tr506 ~session:(sess506 ~model:(parse506 {|{"id":"m0"}|}) ())
+           [ msg506 "msg_u1" 1000 1100 (uj506 1000) ]
+           [ part506 "prt_1" "msg_u1" {|{"type":"text","text":"hi"}|} ]
+         = "wm=0\n\
+            [0] msg_u1 user ses=ses1 1000/1100 \
+            {\"text\":\"hi\",\"time\":{\"created\":1000}}\n\
+            session agent=build model={\"id\":\"m0\"} cost=0 in=0 out=0");
+   check "D506 state path introw columns full"
+     ((let ps s =
+         match A506.parse_state (parse506 s) with
+         | Some A506.Completed_state -> "completed"
+         | Some (A506.Sessions None) -> "sessions-none"
+         | Some (A506.Sessions (Some c)) -> "sessions:" ^ c
+         | None -> "none"
+       in
+       List.map ps
+         [ {|{"phase":"completed","cursor":"x"}|};
+           {|{"phase":"sessions","cursor":null}|};
+           {|{"phase":"Sessions"}|};
+           {|{"phase":"sessions","cursor":""}|} ]
+       = [ "completed"; "none"; "none"; "sessions:" ])
+      && List.map A506.stored_absolute_path
+           [ "//x"; "C:/"; "C:"; "\\server"; "\\\\"; "z:\\"; ":/x"; "a:/x";
+             "ab:/x" ]
+         = [ Some "//x"; Some "C:/"; None; None; Some "\\\\"; Some "z:\\";
+             None; Some "a:/x"; None ]
+      && List.map
+           (fun s -> A506.int_of_row (Some [ Some s ]))
+           [ " 42"; "+42"; "0x10"; ""; "42 "; "-7"; "4_2" ]
+         = [ None; Some 42; Some 16; None; None; Some (-7); Some 42 ]
+      && (let strat = function
+            | A506.Required -> "R"
+            | A506.Nullable -> "N"
+            | A506.Fallback f -> "F:" ^ f
+          in
+          let cols l =
+            String.concat "," (List.map (fun (n, s) -> n ^ ":" ^ strat s) l)
+          in
+          cols A506.next_project_columns
+          = "id:R,worktree:R,vcs:N,name:N,icon_url:N,icon_url_override:F:icon_url,icon_color:N,time_created:R,time_updated:R,time_initialized:N,sandboxes:R,commands:N"
+          && cols A506.next_session_columns
+             = "id:R,project_id:R,workspace_id:N,parent_id:N,fork_session_id:N,fork_boundary:N,slug:R,directory:R,path:N,title:N,version:R,share_url:N,summary_additions:N,summary_deletions:N,summary_files:N,summary_diffs:N,metadata:N,cost:R,tokens_input:R,tokens_output:R,tokens_reasoning:R,tokens_cache_read:R,tokens_cache_write:R,revert:N,permission:N,agent:N,model:N,time_created:R,time_updated:R,time_compacting:N,time_archived:N,time_suspended:N")))
+;
   print_endline "test_serve_slice_a ok"
