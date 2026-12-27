@@ -466,3 +466,4 @@
   S339 session/auth import chain-symlink probe on seg295 carrier, all green, not numbered per Muse ruling.
   S340 session/auth import devnull-symlink probe on seg295 carrier, all green, not numbered per Muse ruling.
   S341 session/auth import empty-symlink probe on seg295 carrier, all green, not numbered per Muse ruling.
+  S342 session/auth import dot-symlink probe on seg295 carrier, all green, not numbered per Muse ruling.
