@@ -161601,4 +161601,550 @@ None, None ));
           ("x-amz-date", "20261227T010000Z");
           ("x-amz-security-token", "tok") ]))
 ;
+  (* D508 Sqlite_store second deep boundary remainder
+     (self-select): D482 pinned error/hex/sql literals, encoded
+     row codec, schema/bootstrap, int/title/hash/delta helpers,
+     stats_scope/number, asset_basename, worktree_absolute,
+     open/exec/query/exists, instruction_entries, project upsert
+     conflict, worktree claim/replace, credential lifecycle,
+     event append/read/scan, transaction, session create
+     dup/parent/fk, messages append/order/limit/type,
+     list/search/children, update/save/metadata, delete/remove
+     cascade and bad-sql respawn/memory death. This face pins
+     what D482 never asserted: model/json/metadata/revert/fork
+     column codecs, session_of_row 37-column decode (bad
+     cost/tokens read as 0, partial fork dropped), session_sets
+     global-project location omission, message_data_sql
+     id/type stripping and assistant content externalisation to
+     parts, message/part insert SQL, release_refs_sql and empty
+     blob_refs_sql, asset_row_of_columns/asset_row_equal,
+     find_asset_file_with failed/raising/timeout scans,
+     put_session insert-without-location refusal,
+     session_environment_ready, decode_message_row error
+     shapes, instruction values save/load, epoch advance and
+     instruction_at, fork seeding, advance_epoch_current with
+     no events, stats compaction/main/activity/models/tools
+     aggregation and sessions_present, worktree list/find/remove,
+     asset list/all/catch_up diff and follow watermark, and
+     blob file release ref/unref. codemode skipped.
+     Explore-first against the verbatim 41-module closure
+     (explore.out 114 lines).
+     Residuals pinned as-is for muse ruling: model_of_sql
+     defaults a missing variant to "default"; metadata_of_sql
+     reads an empty object and any non-object as None but bad
+     JSON is a Decode_error; revert_of_sql renames legacy file
+     path to file, drops a non-string partID, and a non-array
+     files reads as None; session_of_row reads bad cost and
+     bad token cells as 0 while bad/missing time_created is a
+     Decode_error, and a fork_session_id without a decodable
+     boundary drops the fork; session_sets for a global-project
+     session without location omits project/workspace/directory/
+     path entirely and formats cost with %g (0.1+.0.2 as 0.3);
+     find_asset_file_with reads a failing or raising check and
+     a timeout all as Asset_unchecked, never absent;
+     session_environment_ready is true for an unknown session
+     and false only for a workspace session;
+     instruction_advance_epoch on an unknown session is a
+     silent no-op, and advance_epoch_current with no events
+     resets epoch_start to 0; stats_sessions_present is false
+     for duplicate ids and for the empty list, stats compaction
+     clamps negative token cells per row, ignores non-compaction
+     and undecodable usage rows, and an unknown session still
+     returns Some zeros; worktree_remove of a missing row is
+     Ok false; catch_up_session_assets deletes directly
+     inserted asset rows the messages do not reproduce
+     (removed diff) and records the follow watermark;
+     referenced_hashes with a bad where clause reads as [];
+     release_blob_files ignores non-hash names and keeps a
+     file any blob_v2 row still names. *)
+  (let module S508 = Sqlite_store in
+   let ok508 = function Ok _ -> true | Error _ -> false in
+   let m508 : Message.model_ref =
+     { id = "m1"; providerID = "p1"; variant = None }
+   in
+   check "D508 model codec variant default"
+     (S508.model_to_sql None = "NULL"
+      && S508.model_to_sql (Some m508)
+         = "CAST(x'7b226964223a226d31222c2270726f76696465724944223a227031227d' AS TEXT)"
+      && (match S508.model_of_sql (Some {|{"id":"m1","providerID":"p1"}|}) with
+          | Ok (Some r) -> r.Message.variant = Some "default"
+          | _ -> false)
+      && (match
+            S508.model_of_sql
+              (Some {|{"id":"m1","providerID":"p1","variant":"hi"}|})
+          with
+          | Ok (Some r) -> r.Message.variant = Some "hi"
+          | _ -> false)
+      && (match S508.model_of_sql (Some "{") with
+          | Error (S508.Decode_error _) -> true
+          | _ -> false)
+      && (match S508.model_of_sql (Some {|{"id":"m1"}|}) with
+          | Error (S508.Decode_error "missing field: providerID") -> true
+          | _ -> false)
+      && S508.model_of_sql None = Ok None);
+   check "D508 json metadata codec"
+     (S508.json_to_sql None = "NULL"
+      && (match S508.json_of_sql (Some "[") with
+          | Error (S508.Decode_error _) -> true
+          | _ -> false)
+      && S508.metadata_of_sql (Some "{}") = Ok None
+      && S508.metadata_of_sql (Some "[1]") = Ok None
+      && S508.metadata_of_sql None = Ok None
+      && (match S508.metadata_of_sql (Some "{") with
+          | Error (S508.Decode_error _) -> true
+          | _ -> false)
+      && (match S508.metadata_of_sql (Some {|{"a":1}|}) with
+          | Ok (Some fields) -> List.length fields = 1
+          | _ -> false)
+      && S508.metadata_to_sql None = "NULL"
+      && S508.metadata_to_sql (Some [ ("a", Json.Number "1") ])
+         = "CAST(x'7b2261223a317d' AS TEXT)");
+   check "D508 revert fork opt int64 codec"
+     ((match
+         S508.revert_of_sql
+           (Some
+              {|{"messageID":"msg_1","partID":3,"snapshot":"snap","files":[{"path":"a.txt","additions":1},{"file":"b.txt"},"junk"]}|})
+       with
+       | Ok (Some r) ->
+           r.Session.messageID = "msg_1" && r.Session.partID = None
+           && r.Session.snapshot = Some "snap"
+           && (match r.Session.files with
+               | Some fs ->
+                   Json.to_string (Json.Array fs)
+                   = {|[{"file":"a.txt","additions":1},{"file":"b.txt"},"junk"]|}
+               | None -> false)
+       | _ -> false)
+      && S508.revert_of_sql (Some {|{"partID":"x"}|}) = Ok None
+      && (match S508.revert_of_sql (Some {|{"messageID":"m","files":{}}|}) with
+          | Ok (Some r) -> r.Session.files = None
+          | _ -> false)
+      && S508.revert_of_sql (Some "\"x\"") = Ok None
+      && S508.fork_boundary_of_sql (Some {|{"type":"before","messageID":"msg_9"}|})
+         = Some ("before", "msg_9")
+      && S508.fork_boundary_of_sql (Some {|{"type":1,"messageID":"m"}|}) = None
+      && S508.fork_boundary_of_sql (Some "{") = None
+      && S508.fork_boundary_of_sql None = None
+      && S508.fork_boundary_to_sql None = "NULL"
+      && (match S508.opt_int64 (Some "x") with
+          | Error (S508.Decode_error "bad integer: x") -> true
+          | _ -> false)
+      && S508.opt_int64 None = Ok None
+      && S508.opt_int64_sql (Some 42L) = "42"
+      && S508.opt_int64_sql None = "NULL");
+   let row508 = List.init 37 (fun _ -> None) in
+   let set508 i v r = List.mapi (fun j x -> if j = i then v else x) r in
+   let base508 =
+     row508 |> set508 0 (Some "ses_x") |> set508 1 (Some "prj")
+     |> set508 7 (Some "/work") |> set508 27 (Some "1000")
+     |> set508 28 (Some "2000")
+   in
+   check "D508 session of row decode"
+     (List.length S508.session_columns = 37
+      && (match S508.session_of_row base508 with
+          | Ok s ->
+              s.Session.id = "ses_x" && s.Session.cost = 0.
+              && s.Session.tokens.Session.input = 0
+              && s.Session.time_created = 1000L
+          | Error _ -> false)
+      && (match S508.session_of_row [ Some "a" ] with
+          | Error (S508.Decode_error "bad session row") -> true
+          | _ -> false)
+      && (match S508.session_of_row (set508 7 None base508) with
+          | Error (S508.Decode_error "bad session row") -> true
+          | _ -> false)
+      && (match S508.session_of_row (set508 27 (Some "zz") base508) with
+          | Error (S508.Decode_error "bad integer: zz") -> true
+          | _ -> false)
+      && (match S508.session_of_row (set508 27 None base508) with
+          | Error (S508.Decode_error "missing integer") -> true
+          | _ -> false));
+   check "D508 session of row bad cells fork"
+     ((match
+         S508.session_of_row
+           (base508 |> set508 17 (Some "abc") |> set508 18 (Some "zz")
+           |> set508 19 (Some "7"))
+       with
+       | Ok s ->
+           s.Session.cost = 0. && s.Session.tokens.Session.input = 0
+           && s.Session.tokens.Session.output = 7
+       | Error _ -> false)
+      && (match S508.session_of_row (set508 4 (Some "ses_parent") base508) with
+          | Ok s -> s.Session.fork = None
+          | Error _ -> false)
+      && (match
+            S508.session_of_row
+              (base508 |> set508 4 (Some "ses_parent")
+              |> set508 5 (Some {|{"type":"at","messageID":"msg_1"}|}))
+          with
+          | Ok s -> (
+              match s.Session.fork with
+              | Some f ->
+                  f.Session.sessionID = "ses_parent"
+                  && f.Session.boundary_type = "at"
+                  && f.Session.boundary_messageID = "msg_1"
+              | None -> false)
+          | Error _ -> false));
+   let gs508 = Session.create ~time_created:1L ~time_updated:2L "ses_g" in
+   let loc508g : S508.session_location =
+     { project_id = "prj"; directory = "/work"; slug = "sl"; version = "1";
+       workspace_id = Some "ws1"; path = Some "sub" }
+   in
+   check "D508 session sets global location omission"
+     (List.map fst (S508.session_sets gs508)
+      = [ "parent_id"; "fork_session_id"; "fork_boundary"; "title";
+          "metadata"; "cost"; "tokens_input"; "tokens_output";
+          "tokens_reasoning"; "tokens_cache_read"; "tokens_cache_write";
+          "revert"; "permission"; "agent"; "model"; "time_updated";
+          "time_busy"; "time_idle"; "time_viewed"; "idle_outcome";
+          "time_archived" ]
+      && List.map fst (S508.session_sets ~location:loc508g gs508)
+         = [ "project_id"; "workspace_id"; "directory"; "path"; "parent_id";
+             "fork_session_id"; "fork_boundary"; "title"; "metadata"; "cost";
+             "tokens_input"; "tokens_output"; "tokens_reasoning";
+             "tokens_cache_read"; "tokens_cache_write"; "revert";
+             "permission"; "agent"; "model"; "time_updated"; "time_busy";
+             "time_idle"; "time_viewed"; "idle_outcome"; "time_archived" ]
+      && List.assoc "cost" (S508.session_sets { gs508 with Session.cost = 0.1 +. 0.2 })
+         = "0.3");
+   let user508 = Message.user ~id:"msg_u1" ~time_created:111L "hello508" in
+   let asst508 =
+     Message.assistant ~id:"msg_a1" ~time_created:222L ~agent:"ag"
+       ~model:m508 [ Message.Text { text = "hi"; native = None } ]
+   in
+   check "D508 message data insert sql"
+     (S508.message_data_sql user508
+      = ({|{"time":{"created":111},"text":"hello508"}|}, [])
+      && (let data, parts = S508.message_data_sql asst508 in
+          data
+          = {|{"time":{"created":222},"agent":"ag","model":{"id":"m1","providerID":"p1"},"content":[]}|}
+          && List.length parts = 1)
+      && S508.message_insert_sql "ses_x" 3 user508
+         = "INSERT INTO session_message (id, session_id, type, seq, \
+            time_created, time_updated, data) VALUES \
+            (CAST(x'6d73675f7531' AS TEXT), CAST(x'7365735f78' AS TEXT), \
+            CAST(x'75736572' AS TEXT), 3, 111, 111, \
+            CAST(x'7b2274696d65223a7b2263726561746564223a3131317d2c2274657874223a2268656c6c6f353038227d' AS TEXT));\n"
+      && S508.part_insert_sql "ses_x" "msg_a1" 0
+           (Message.Text { text = "hi"; native = None }) 5L 6L
+         = "INSERT INTO session_part (message_id, session_id, ordinal, \
+            type, call_id, time_created, time_updated, data) VALUES \
+            (CAST(x'6d73675f6131' AS TEXT), CAST(x'7365735f78' AS TEXT), 0, \
+            CAST(x'74657874' AS TEXT), NULL, 5, 6, \
+            CAST(x'7b2274797065223a2274657874222c2274657874223a226869227d' AS TEXT));");
+   check "D508 release refs sql shape"
+     (let sql = S508.release_refs_sql "message_id = 'x'" in
+      String.length sql > 0
+      && (try
+            ignore (Str.search_forward (Str.regexp_string "_lion_rel") sql 0);
+            true
+          with Not_found -> false)
+      && (try
+            ignore
+              (Str.search_forward
+                 (Str.regexp_string "session_asset a WHERE a.blob_id")
+                 sql 0);
+            true
+          with Not_found -> false));
+   let arow508 =
+     [ Some "id1"; Some "ses"; Some "msg_1"; Some "2"; Some "0"; None;
+       Some "tool"; Some "image"; Some "image/png"; Some "a.png"; Some "k1";
+       None; Some "/a.png"; Some "local"; Some "zz"; None; Some "10"; None;
+       None; Some "100"; Some "200" ]
+   in
+   check "D508 asset row codec equal"
+     ((match S508.asset_row_of_columns arow508 with
+       | Some r ->
+           r.S508.asset_id = "id1" && r.S508.asset_seq = 2
+           && r.S508.asset_bytes = None && r.S508.asset_width = None
+           && r.S508.asset_height = Some 10
+           && r.S508.asset_time_created = 100L
+           && S508.asset_row_equal r { r with S508.asset_time_updated = 999L }
+           && not (S508.asset_row_equal r { r with S508.asset_seq = 3 })
+       | None -> false)
+      && S508.asset_row_of_columns (set508 3 (Some "zz") arow508) = None
+      && S508.asset_row_of_columns [ Some "a" ] = None
+      && S508.asset_row_of_columns (set508 0 None arow508) = None);
+   check "D508 find asset file with scans"
+     (S508.find_asset_file_with ~check:(fun _ -> `Failed) ~timeout_ms:1000
+        [ "a" ]
+      = S508.Asset_unchecked
+      && S508.find_asset_file_with
+           ~check:(fun _ -> failwith "boom") ~timeout_ms:1000 [ "a" ]
+         = S508.Asset_unchecked
+      && S508.find_asset_file_with
+           ~check:(fun c -> if c = "a" then `Absent else `Found (c, 7))
+           ~timeout_ms:1000 [ "a"; "b" ]
+         = S508.Asset_found ("b", 7)
+      && S508.find_asset_file_with
+           ~check:(fun _ -> Thread.delay 0.5; `Found ("slow", 1))
+           ~timeout_ms:50 [ "a" ]
+         = S508.Asset_unchecked
+      && S508.find_asset_file_with ~check:(fun _ -> `Failed) ~timeout_ms:1000
+           []
+         = S508.Asset_absent
+      && S508.asset_file_check "/tmp" = `Absent
+      && S508.asset_file_check "/nonexistent508/x" = `Absent);
+   let dir508 =
+     Filename.concat (Filename.get_temp_dir_name ())
+       ("d508-pin-" ^ string_of_int (Unix.getpid ()))
+   in
+   let path508 = Filename.concat dir508 "store.db" in
+   let db508 =
+     match S508.open_store path508 with
+     | Ok db -> db
+     | Error e -> failwith (S508.error_to_string e)
+   in
+   let loc508 : S508.session_location =
+     { project_id = "prj508"; directory = "/work508"; slug = "work508";
+       version = "1"; workspace_id = None; path = None }
+   in
+   check "D508 put session no location env ready"
+     (ok508 (S508.upsert_project db508 ~id:"prj508" ~worktree:"/work508" ())
+      && (match
+            S508.put_session db508
+              (Session.create ~time_created:1L ~time_updated:2L "ses_new508")
+          with
+          | Error (S508.Invalid _) -> true
+          | _ -> false)
+      && (match
+            S508.create_session db508 ~id:"ses508" ~title:"T508"
+              ~location:loc508 ()
+          with
+          | Ok s -> s.Session.id = "ses508"
+          | Error _ -> false)
+      && S508.session_environment_ready db508 "ses508"
+      && S508.session_environment_ready db508 "nope508"
+      && ok508
+           (S508.create_session db508 ~id:"ses508ws"
+              ~location:{ loc508 with S508.workspace_id = Some "ws508" } ())
+      && not (S508.session_environment_ready db508 "ses508ws"));
+   check "D508 append seq decode errors"
+     (S508.append_message db508 "ses508" user508 = Ok 0
+      && S508.append_message db508 "ses508" asst508 = Ok 1
+      && S508.message_seq db508 "ses508" "msg_a1" = Some 1
+      && S508.message_seq db508 "ses508" "msg_zz" = None
+      && (match
+            S508.decode_message_row db508
+              [ Some "msg_z"; Some "ses508"; Some "user"; Some "9"; Some "{" ]
+          with
+          | Error (S508.Decode_error _) -> true
+          | _ -> false)
+      && (match
+            S508.decode_message_row db508
+              [ Some "msg_z"; Some "ses508"; Some "user"; Some "9";
+                Some "[1]" ]
+          with
+          | Error
+              (S508.Decode_error "session_message.data is not an object") ->
+              true
+          | _ -> false)
+      && (match S508.decode_message_row db508 [ Some "msg_z" ] with
+          | Error (S508.Decode_error "bad session_message row") -> true
+          | _ -> false));
+   check "D508 instruction values save load"
+     ((S508.instruction_values_save db508 "ses508"
+         [ ("k1", Json.String "v1"); ("k2", Json.Number "2") ];
+       List.sort compare (S508.instruction_values_load db508 "ses508")
+       = [ ("k1", Json.String "v1"); ("k2", Json.Number "2") ])
+      && S508.instruction_values_load db508 "nope508" = []
+      && S508.instruction_epoch_start db508 "ses508" = Some 0);
+   check "D508 instruction epoch at advance"
+     ((S508.instruction_advance_epoch db508 "ses508" 5;
+       S508.instruction_epoch_start db508 "ses508" = Some 5)
+      && S508.instruction_at db508 "ses508" 4 = None
+      && (match S508.instruction_at db508 "ses508" 99 with
+          | Some at ->
+              at.S508.at_epoch_start = 5 && at.S508.at_through_seq = 5
+              && at.S508.at_initial = at.S508.at_current
+          | None -> false)
+      && (S508.instruction_advance_epoch db508 "nope508" 3;
+          S508.instruction_epoch_start db508 "nope508" = None)
+      && S508.instruction_at db508 "nope508" 99 = None);
+   check "D508 instruction fork seed"
+     (ok508
+        (S508.instruction_entry_put db508 "ses508" "ek"
+           (Some (Json.String "ev")))
+      && ok508
+           (S508.create_session db508 ~id:"ses508child" ~location:loc508 ())
+      && (S508.instruction_fork_seed db508 ~parent_id:"ses508"
+            ~child_id:"ses508child" ~copied_seq:(-1);
+          (match S508.instruction_entries db508 "ses508child" with
+           | Ok entries -> List.map fst entries = [ "ek" ]
+           | Error _ -> false)
+          && S508.instruction_epoch_start db508 "ses508child" = Some 0
+          && List.length (S508.instruction_values_load db508 "ses508child")
+             = 2)
+      && (S508.instruction_fork_seed db508 ~parent_id:"ses508"
+            ~child_id:"ses508child" ~copied_seq:99;
+          S508.instruction_epoch_start db508 "ses508child" = Some 0));
+   check "D508 advance epoch current no events"
+     (S508.instruction_advance_epoch_current db508 "ses508" = 0
+      && S508.instruction_epoch_start db508 "ses508" = Some 0);
+   let usage508 src cost inp =
+     Json.Object
+       [ ("source", Json.String src); ("cost", Json.Number cost);
+         ( "tokens",
+           Json.Object
+             [ ("input", Json.Number inp); ("output", Json.Number "3");
+               ("reasoning", Json.Number "1");
+               ( "cache",
+                 Json.Object
+                   [ ("read", Json.Number "4"); ("write", Json.Number "5") ]
+               ) ] ) ]
+   in
+   let now508 = Int64.to_int (S508.now_ms ()) in
+   check "D508 stats compaction clamp"
+     (ok508
+        (S508.event_append db508 ~aggregate_id:"ses508"
+           ~type_:"session.usage.recorded" ~data:(usage508 "compaction" "0.5" "10"))
+      && ok508
+           (S508.event_append db508 ~aggregate_id:"ses508"
+              ~type_:"session.usage.recorded"
+              ~data:(usage508 "compaction" "0.25" "-4"))
+      && ok508
+           (S508.event_append db508 ~aggregate_id:"ses508"
+              ~type_:"session.usage.recorded" ~data:(usage508 "turn" "9" "100"))
+      && ok508
+           (S508.event_append db508 ~aggregate_id:"ses508"
+              ~type_:"session.usage.recorded"
+              ~data:(Json.Object [ ("source", Json.String "compaction") ]))
+      && (match
+            S508.stats_compaction_usage db508 ~session_ids:[ "ses508" ]
+              ~from_ms:0 ~to_ms:(now508 + 100000)
+          with
+          | Some u ->
+              u.S508.usage_input = 10. && u.S508.usage_output = 6.
+              && u.S508.usage_cost = 0.75
+          | None -> false)
+      && S508.stats_compaction_usage db508 ~session_ids:[] ~from_ms:0
+           ~to_ms:now508
+         = None
+      && (match
+            S508.stats_compaction_usage db508 ~session_ids:[ "nope508" ]
+              ~from_ms:0 ~to_ms:(now508 + 100000)
+          with
+          | Some u -> u.S508.usage_input = 0. && u.S508.usage_cost = 0.
+          | None -> false));
+   check "D508 stats present main"
+     (S508.stats_sessions_present db508 [ "ses508"; "ses508ws" ]
+      && not (S508.stats_sessions_present db508 [ "ses508"; "nope508" ])
+      && not (S508.stats_sessions_present db508 [ "ses508"; "ses508" ])
+      && not (S508.stats_sessions_present db508 [])
+      && (match
+            S508.stats_main_usage db508 ~session_ids:[ "ses508" ] ~from_ms:0
+              ~to_ms:(now508 + 100000)
+          with
+          | Some s ->
+              s.S508.main_sessions = 1 && s.S508.main_subagents = 0
+              && s.S508.main_prompts = 1 && s.S508.main_steps = 1
+              && s.S508.main_input = 0. && s.S508.main_cost = 0.
+          | None -> false)
+      && S508.stats_main_usage db508 ~session_ids:[] ~from_ms:0 ~to_ms:now508
+         = None);
+   check "D508 stats activity models tools"
+     (S508.stats_activity db508 ~session_ids:[ "ses508" ] ~from_ms:0
+        ~to_ms:(now508 + 100000)
+        ~day_expr:"date(m.time_created/1000,'unixepoch')"
+      = Some [ ("1970-01-01", 1) ]
+      && S508.stats_activity db508 ~session_ids:[ "nope508" ] ~from_ms:0
+           ~to_ms:now508 ~day_expr:"'d'"
+         = None
+      && (match
+            S508.stats_models db508 ~session_ids:[ "ses508" ] ~from_ms:0
+              ~to_ms:(now508 + 100000)
+          with
+          | Some [ mo ] ->
+              mo.S508.model_provider = "p1" && mo.S508.model_id = "m1"
+              && mo.S508.model_steps = 1
+          | _ -> false)
+      && S508.stats_tools db508 ~session_ids:[ "ses508" ] ~from_ms:0
+           ~to_ms:(now508 + 100000)
+         = Some []);
+   check "D508 worktree list find remove"
+     (S508.worktree_create db508 ~project_id:"prj508"
+        ~directory:"/work508/wt1" ~strategy:"copy" ()
+      = Ok true
+      && S508.worktree_create db508 ~project_id:"prj508"
+           ~directory:"/work508/wt2" ()
+         = Ok true
+      && (match S508.worktree_list db508 ~project_id:"prj508" with
+          | Ok es ->
+              List.sort compare
+                (List.map
+                   (fun (e : S508.worktree_entry) ->
+                     e.S508.directory ^ ":"
+                     ^ Option.value e.S508.strategy ~default:"-")
+                   es)
+              = [ "/work508/wt1:copy"; "/work508/wt2:-" ]
+          | Error _ -> false)
+      && (match
+            S508.worktree_find db508 ~project_id:"prj508"
+              ~directory:"/work508/wt1"
+          with
+          | Ok (Some e) -> e.S508.strategy = Some "copy"
+          | _ -> false)
+      && S508.worktree_find db508 ~project_id:"prj508" ~directory:"/nope"
+         = Ok None
+      && S508.worktree_remove db508 ~project_id:"prj508"
+           ~directory:"/work508/wt1"
+         = Ok true
+      && S508.worktree_remove db508 ~project_id:"prj508"
+           ~directory:"/work508/wt1"
+         = Ok false
+      && (match S508.worktree_list db508 ~project_id:"prj508" with
+          | Ok es -> List.length es = 1
+          | Error _ -> false));
+   check "D508 asset list catch up watermark"
+     (ok508
+        (S508.exec db508
+           "INSERT INTO session_asset (id,session_id,message_id,seq,position,source,type,mime,key,time_created,time_updated) VALUES \
+            ('a1','ses508','msg_u1',0,0,'tool','image','image/png','k1',100,100),\
+            ('a2','ses508','msg_a1',1,0,'tool','image','image/png','k2',200,200);")
+      && (match S508.list_session_assets db508 "ses508" with
+          | Ok rs -> List.map (fun r -> r.S508.asset_id) rs = [ "a1"; "a2" ]
+          | Error _ -> false)
+      && List.map (fun r -> r.S508.asset_id) (S508.all_session_assets db508 "ses508")
+         = [ "a1"; "a2" ]
+      && S508.all_session_assets db508 "nope508" = []
+      && (match S508.catch_up_session_assets db508 "ses508" with
+          | Ok d ->
+              d.S508.added = [] && d.S508.updated = []
+              && List.length d.S508.removed = 2
+          | Error _ -> false)
+      && S508.asset_follow_watermark db508 "ses508" = Some (1, 2)
+      && S508.session_unchecked_message_ids db508 "ses508" = []
+      && S508.session_unchecked_message_ids db508 "nope508" = []);
+   check "D508 blob release externalize"
+     (S508.referenced_hashes db508 "r.nope = 1" = []
+      && (let blobdir = S508.blob_dir_of db508 in
+          (try Unix.mkdir blobdir 0o755 with _ -> ());
+          let hash = String.make 64 'a' in
+          let write () =
+            let oc = open_out (Filename.concat blobdir hash) in
+            output_string oc "bytes";
+            close_out oc
+          in
+          write ();
+          S508.release_blob_files db508 [ "not-a-hash"; hash ];
+          let unref_gone =
+            not (Sys.file_exists (Filename.concat blobdir hash))
+          in
+          write ();
+          ignore
+            (S508.exec db508
+               ("INSERT INTO blob_v2 (id,session_id,hash,mime,bytes,time_created,time_updated) VALUES ('blob_x','ses508','"
+               ^ hash ^ "','image/png',5,0,0);"));
+          S508.release_blob_files db508 [ hash ];
+          unref_gone && Sys.file_exists (Filename.concat blobdir hash))
+      && (match S508.externalize_for_store db508 user508 with
+          | Ok (m, blobs) -> Message.id m = "msg_u1" && blobs = []
+          | Error _ -> false)
+      && (S508.set_media_blob db508 ~enabled:true
+            ~blob_dir:(Some (S508.blob_dir_of db508));
+          match S508.externalize_for_store db508 user508 with
+          | Ok (m, blobs) -> Message.id m = "msg_u1" && blobs = []
+          | Error _ -> false)
+      && S508.blob_refs_sql db508 "ses508" 0 user508 [] = "");
+   S508.close db508)
+;
   print_endline "test_serve_slice_a ok"
