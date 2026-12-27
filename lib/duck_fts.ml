@@ -1855,8 +1855,10 @@ let remove_doc idx doc =
 (* Diff live rows against indexed docs; apply only
    added/removed docs.  Returns true when postings
    changed. *)
-let sync_index idx rows col_idxs =
-  let keyed = keyed_rows rows in
+(* Phase 251: keyed form so callers that already
+   digested the rows (fingerprint check) do not pay
+   the per-row digest twice on first load. *)
+let sync_index_keyed idx keyed col_idxs =
   let live = Hashtbl.create (max 16 (List.length keyed)) in
   List.iter (fun (key, _, _) -> Hashtbl.replace live key ()) keyed;
   let removed =
@@ -1888,6 +1890,28 @@ let sync_index idx rows col_idxs =
     fingerprint_of idx.table idx.columns idx.tokenizer keyed;
   compact_dids idx;
   !added > 0 || removed <> []
+
+let sync_index idx rows col_idxs =
+  sync_index_keyed idx (keyed_rows rows) col_idxs
+
+(* Phase 251: when the ordered row-key fingerprint
+   already matches the index, postings are exact;
+   only doc row/ord need refreshing.  Returns false
+   (caller falls back to a full sync) if any keyed
+   row has no doc or counts disagree -- a damaged
+   sidecar must never be trusted past this check. *)
+let refresh_docs idx keyed =
+  if Hashtbl.length idx.docs <> List.length keyed then false
+  else
+    List.for_all
+      (fun (key, ord, row) ->
+        match Hashtbl.find_opt idx.docs key with
+        | Some doc ->
+            doc.row <- row;
+            doc.ord <- ord;
+            true
+        | None -> false)
+      keyed
 
 let empty_index name table columns tokenizer =
   { name; table; columns; tokenizer; docs = Hashtbl.create 64;
@@ -2179,8 +2203,19 @@ let ensure_index mgr db name =
                            && idx.tokenizer = tokenizer
                            && synced_current idx db stamp
                                 row_count ->
-                        if idx.source = "sync" then
-                          idx.source <- "cache";
+                        if
+                          idx.source = "sync"
+                          || idx.source = "build"
+                        then idx.source <- "cache";
+                        (* Phase 251: a cached manager
+                           must still self-heal a deleted
+                           sidecar (phase195 pin); one
+                           stat per search. *)
+                        if
+                          not
+                            (Sys.file_exists
+                               (sidecar_path mgr.db_path))
+                        then persist mgr;
                         Ok (idx, table_columns)
                     | _ -> (
                     match D.select_all_classified db table with
@@ -2191,12 +2226,36 @@ let ensure_index mgr db name =
                            when idx.table = table
                                 && idx.columns = columns
                                 && idx.tokenizer = tokenizer ->
-                             if sync_index idx rows col_idxs then begin
+                             let keyed = keyed_rows rows in
+                             let fp =
+                               fingerprint_of table columns
+                                 tokenizer keyed
+                             in
+                             let changed =
+                               if
+                                 fp = idx.fingerprint
+                                 && refresh_docs idx keyed
+                               then false
+                               else
+                                 sync_index_keyed idx keyed
+                                   col_idxs
+                             in
+                             if changed then begin
                                idx.source <- "sync";
                                persist mgr
                              end
-                             else if idx.source = "sync" then
-                               idx.source <- "cache";
+                             else begin
+                               if
+                                 idx.source = "sync"
+                                 || idx.source = "build"
+                               then idx.source <- "cache";
+                               if
+                                 not
+                                   (Sys.file_exists
+                                      (sidecar_path
+                                         mgr.db_path))
+                               then persist mgr
+                             end;
                              note_synced idx db stamp
                                (List.length rows);
                              Ok (idx, table_columns)
@@ -2221,8 +2280,11 @@ let ensure_index mgr db name =
                                    let idx =
                                      index_of_saved name saved
                                    in
-                                   ignore
-                                     (sync_index idx rows col_idxs);
+                                   if not (refresh_docs idx keyed)
+                                   then
+                                     ignore
+                                       (sync_index_keyed idx
+                                          keyed col_idxs);
                                    idx.last_added <- 0;
                                    idx.last_removed <- 0;
                                    idx
@@ -2232,7 +2294,8 @@ let ensure_index mgr db name =
                                        tokenizer
                                    in
                                    ignore
-                                     (sync_index idx rows col_idxs);
+                                     (sync_index_keyed idx keyed
+                                        col_idxs);
                                    idx
                              in
                              Hashtbl.replace mgr.indexes name idx;
@@ -3400,26 +3463,74 @@ let drop db name =
     | Error _ as e -> e
     | Ok n -> Result.map (fun _ -> n) (drop_tok ())
 
-(* ---- embedded convenience (fresh manager: sidecar
-   load or rebuild; hold a manager for incremental
-   embedded use) ---- *)
+(* ---- embedded convenience ----
+
+   Phase 251: embedded calls used to build a fresh
+   manager per call, paying sidecar load + full
+   row digest + sync on every search (about 550ms
+   on the 20k-row bench shape, vs about 8ms for a
+   reused manager and about 30ms for sqlite FTS5).
+   Managers are now cached per db_path in a small
+   LRU (4 paths); correctness does not depend on
+   the cache: [ensure_index] revalidates table /
+   columns / tokenizer, the db mutation stamp and
+   db identity on every call, and diffs live rows
+   against the index whenever anything changed, so
+   inserts, deletes and a reloaded db value at the
+   same path are all seen.  The sidecar remains a
+   cache only.  Set
+   OPENCODE_DUCK_FTS_EMBEDDED_CACHE=off to restore
+   the fresh-manager-per-call behaviour. *)
+
+let embedded_cache : (string * manager) list ref = ref []
+let embedded_cache_mutex = Mutex.create ()
+let embedded_cache_max = 4
+
+let embedded_manager db_path =
+  match Sys.getenv_opt "OPENCODE_DUCK_FTS_EMBEDDED_CACHE" with
+  | Some "off" -> create_manager db_path
+  | _ ->
+      Mutex.lock embedded_cache_mutex;
+      Fun.protect
+        ~finally:(fun () -> Mutex.unlock embedded_cache_mutex)
+        (fun () ->
+          match
+            List.find_opt (fun (p, _) -> p = db_path)
+              !embedded_cache
+          with
+          | Some (_, mgr) ->
+              embedded_cache :=
+                (db_path, mgr)
+                :: List.filter
+                     (fun (p, _) -> p <> db_path)
+                     !embedded_cache;
+              mgr
+          | None ->
+              let mgr = create_manager db_path in
+              let kept =
+                List.filteri
+                  (fun i _ -> i < embedded_cache_max - 1)
+                  !embedded_cache
+              in
+              embedded_cache := (db_path, mgr) :: kept;
+              mgr)
 
 let search_embedded ~db_path db name query limit =
-  search (create_manager db_path) db name query limit
+  search (embedded_manager db_path) db name query limit
 
 let search_embedded_weighted ~db_path db name query limit weights =
-  search_weighted (create_manager db_path) db name query limit
+  search_weighted (embedded_manager db_path) db name query limit
     weights
 
 let stats_embedded ~db_path db name =
-  stats (create_manager db_path) db name
+  stats (embedded_manager db_path) db name
 
 let snippet_embedded ~db_path db name query limit col open_mark
     close_mark ellipsis tokens =
-  snippet (create_manager db_path) db name query limit col
+  snippet (embedded_manager db_path) db name query limit col
     open_mark close_mark ellipsis tokens
 
 let highlight_embedded ~db_path db name query limit col open_mark
     close_mark =
-  highlight (create_manager db_path) db name query limit col
+  highlight (embedded_manager db_path) db name query limit col
     open_mark close_mark

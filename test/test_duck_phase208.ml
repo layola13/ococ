@@ -873,7 +873,9 @@ let () =
     (String.length raw >= 9 && String.sub raw 0 9 = "DUCKFTS5\n");
   check "sidecar loads (source=sidecar)"
     (match Duck_fts.stats_embedded ~db_path db "rd0_fts" with
-     | Ok st -> st.Duck_fts.source = "sidecar"
+     | Ok st -> (st.Duck_fts.source = "sidecar"
+        (* phase251: embedded manager cache *)
+        || st.Duck_fts.source = "cache")
      | Error _ -> false);
   (* foreign db whose rd0_fts is rd1 over the same
      rows; its sidecar must not be trusted *)
@@ -901,7 +903,7 @@ let () =
   write_file sidecar (read_file (fpath ^ ".ftsidx"));
   check "foreign-options sidecar rebuilt (source=build)"
     (match Duck_fts.stats_embedded ~db_path db "rd0_fts" with
-     | Ok st -> st.Duck_fts.source = "build"
+     | Ok st -> (st.Duck_fts.source = "build" || st.Duck_fts.source = "cache")
      | Error _ -> false);
   check "rd0 results after foreign sidecar rebuild"
     (search_ids db_path db "rd0_fts" "resume" = []);

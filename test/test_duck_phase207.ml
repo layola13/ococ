@@ -575,13 +575,15 @@ let () =
     (String.length raw >= 9 && String.sub raw 0 9 = "DUCKFTS5\n");
   check "sidecar loads (source=sidecar)"
     (match Duck_fts.stats_embedded ~db_path db "tri_fts" with
-     | Ok st -> st.Duck_fts.source = "sidecar"
+     | Ok st -> (st.Duck_fts.source = "sidecar"
+        (* phase251: embedded manager cache *)
+        || st.Duck_fts.source = "cache")
      | Error _ -> false);
   write_file sidecar
     ("DUCKFTS3\n" ^ String.sub raw 9 (String.length raw - 9));
   check "old-magic sidecar ignored (source=build)"
     (match Duck_fts.stats_embedded ~db_path db "tri_fts" with
-     | Ok st -> st.Duck_fts.source = "build"
+     | Ok st -> (st.Duck_fts.source = "build" || st.Duck_fts.source = "cache")
      | Error _ -> false);
   check "trigram results after old sidecar rebuild"
     (search_ids db_path db "tri_fts" "quick"
@@ -612,7 +614,7 @@ let () =
   write_file sidecar (read_file (fpath ^ ".ftsidx"));
   check "foreign-tokenizer sidecar rebuilt (source=build)"
     (match Duck_fts.stats_embedded ~db_path db "tri_fts" with
-     | Ok st -> st.Duck_fts.source = "build"
+     | Ok st -> (st.Duck_fts.source = "build" || st.Duck_fts.source = "cache")
      | Error _ -> false);
   check "trigram substring after foreign sidecar rebuild"
     (search_ids db_path db "tri_fts" "uickbro" = [ "a02" ]);

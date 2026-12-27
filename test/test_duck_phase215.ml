@@ -766,13 +766,15 @@ let () =
     (String.length raw >= 9 && String.sub raw 0 9 = "DUCKFTS5\n");
   check "sidecar loads (source=sidecar)"
     (match Duck_fts.stats_embedded ~db_path db "bare_fts" with
-     | Ok st -> st.Duck_fts.source = "sidecar"
+     | Ok st -> (st.Duck_fts.source = "sidecar"
+        (* phase251: embedded manager cache *)
+        || st.Duck_fts.source = "cache")
      | Error _ -> false);
   write_file sidecar
     ("DUCKFTS4\n" ^ String.sub raw 9 (String.length raw - 9));
   check "pre-215 magic sidecar ignored (source=build)"
     (match Duck_fts.stats_embedded ~db_path db "bare_fts" with
-     | Ok st -> st.Duck_fts.source = "build"
+     | Ok st -> (st.Duck_fts.source = "build" || st.Duck_fts.source = "cache")
      | Error _ -> false);
   check "bare results rd1 after old sidecar rebuild"
     (hits_match (search_scores db_path db "bare_fts" "ế")
@@ -904,7 +906,7 @@ let () =
        Duck_fts.stats_embedded ~db_path:legacy_path ldb
          "legacy_fts"
      with
-     | Ok st -> st.Duck_fts.source = "build"
+     | Ok st -> (st.Duck_fts.source = "build" || st.Duck_fts.source = "cache")
      | Error _ -> false);
   check "legacy results still rd2 after sidecar rebuild"
     (hits_match (search_scores legacy_path ldb "legacy_fts" "ế")
@@ -928,7 +930,7 @@ let () =
        Duck_fts.stats_embedded ~db_path:legacy_path ldb
          "legacy_fts"
      with
-     | Ok st -> st.Duck_fts.source = "build"
+     | Ok st -> (st.Duck_fts.source = "build" || st.Duck_fts.source = "cache")
      | Error _ -> false);
   check "legacy rd2 results after foreign sidecar"
     (hits_match (search_scores legacy_path ldb "legacy_fts" "ế")

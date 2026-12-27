@@ -25568,3 +25568,134 @@ PIE 钉死）。全量 test_duck_* 233 个可执行
 项（worst bulk save vs compaction），单跑
 复核见提交说明；名义合计 = 13449 + 25 =
 13474。TMPDIR 钉 .tmp250 并清理。
+
+## 第二百五十一阶段（2026-12-27，攻 phase250 落后项：embedded manager 缓存、daemon FTS GC 自适应、journal 滑动窗口 replay、并发三曲线，保持 PIE）
+
+用户定调：继续完成 Linux 版本，全面超越
+sqlite。lion 意见并入：并发先量三组曲线再
+决定优化、daemon 单独 RSS 守成不攻、reload
+先看冷启动路径、bulk 多次取中位数、FTS 验
+单词/AND/OR/前缀防过拟合、phase77 计时项
+隔离。不冒充全面超越，落后如实列。
+
+本阶段修复：
+- embedded FTS（lib/duck_fts.ml）：search_
+  embedded 等每调用新 manager，20k 行形每
+  次约 550ms（sidecar 加载+全行 digest+sync）。
+  改 per-db_path LRU 缓存 manager（4 路径，
+  OPENCODE_DUCK_FTS_EMBEDDED_CACHE=off 恢复
+  旧行为）；ensure_index 每调用仍校验表/列/
+  tokenizer、mutation stamp 与 db 身份，变更
+  时 diff 同步，插入/删除/同路径重载均可见
+  （测试钉死唯一词出现/消失）。同指纹时
+  refresh_docs 只刷 row/ord，免二次 digest。
+  repeat 短语 549.9 -> 8.2ms（reps15 中位），
+  单词 6.2、AND 9.5、OR 9.8、前缀 7.2ms，
+  与 manager 复用同级、均低于 sqlite FTS5
+  同机 29.8ms。首次调用仍约 534ms（sidecar
+  加载+建索引），未攻，仍落后 sqlite 冷查询。
+- daemon FTS（lib/duck_serve.ml）：daemon
+  RSS 优先 GC（minor 2k、space_overhead 7）
+  使 FTS 约 38-40ms/次。首个 fts_* op 时若
+  进程仍是 daemon 调优签名，一次性升至
+  minor 32k/space_overhead 20（host 进程
+  GC 不动、非 FTS daemon RSS 不动）。daemon
+  fts_search x20 中位 806 -> 297ms（约
+  14.8ms/次，reps5），仍约 embedded 2 倍；
+  s=64k/o=40 实验约 14ms、host 默认 GC 约
+  7.8ms，未取（RSS 守成）。
+- journal replay（lib/duck_db.ml）：逐帧
+  streamed 约 6 次 lseek+read/帧。改 256KiB
+  滑动窗口 replay，峰值额外内存为窗口+一帧，
+  语义/错误消息/偏移/torn-tail 不变。churn
+  reload（8000 帧形）中位约 300 -> 185-260ms
+  （reps7，磁盘负载下波动）；冷启动路径核查：
+  daemon serve reload 与 embedded load 同走
+  deserialize journal replay，是冷启动必经，
+  但 daemon commit 会压实 journal，实测
+  churn 文件经 daemon 后冷 spawn-to-ping
+  50.9ms；大 journal 未压实冷开仍百毫秒级，
+  sqlite crash reopen 2.3ms 不同口径不声称
+  超越。materialized 单键拼接去掉重复扫描
+  （prepare 已证唯一）：update x100 中位
+  151 -> 约 100ms，仍 O(n)。
+- phase77 计时项隔离：worst 单 save 改
+  median bulk save 与 compaction 对比
+  （fsync 抖动不再误红，journal 帧数检查
+  仍证无 bulk save 压实）。
+
+并发三曲线（daemon，20k 行形，亲测）：
+- 并发读扩展：1/2/4/8 客户端 x200 row_get
+  wall 24.6/14.3/25.1/46.8ms，吞吐约
+  8.1k/27.9k/31.9k/34.2k ops/s（1 客户端
+  含热身）；4 客户端读延迟 p50 0.051ms、
+  p95 0.126ms。读扩展到 8 仍涨，未饱和
+  到串行瓶颈。
+- 并发写争用：8x50 row_put wall 7401ms、
+  54 ops/s，单 put 延迟 p50 101.5ms、
+  p95 348.7ms、max 1204.7ms——daemon 串行
+  化 + 每写 save-before-ack（fsync）是瓶颈，
+  排队延迟随并发线性涨。sqlite WAL 8 写
+  进程 x50 同机 wall 10059ms 且暴露 BUSY；
+  duck wall 更低、无 BUSY 暴露面，但单写
+  延迟分布仍差，量完结论：优化点在每写
+  fsync/压实节奏，不在本阶段猜改。
+- 读写混合：4 读 x200 + 2 写 x50 wall
+  2308ms，读延迟 p50 0.203ms、p95 1.104ms
+  （纯读 p50 0.051/p95 0.126），max
+  2176ms——写确实阻塞读（排他锁+save），
+  长尾来自写 save/压实期间读排队。
+
+逐项对比（中位数，合成数据，同机）：
+- FTS 短语 limit100：duck embedded repeat
+  8.2 / manager 7.8 / daemon 约 14.8ms 每
+  次；sqlite 进程内 29.8ms。单词/AND/OR/
+  前缀 duck 6.2/9.5/9.8/7.2ms。embedded
+  首次 534ms 仍落后。
+- 批量写 5000 插入+save+清理删除+save：
+  duck reps5 中位 93.9ms；sqlite reps3
+  中位 144.1ms。fsync 主导、跨轮波动大，
+  只报中位数读数，不声称稳定反超。
+- reload churn 后中位 185-260ms；daemon
+  冷 spawn-to-ping（journal 已压实）50.9ms。
+- materialized update x100 约 100ms，仍
+  O(n)；daemon/lazy 为生产口径。
+- daemon 单独 RSS 守成：小 fixture idle
+  VmHWM 4540KiB < 4864 预算门（测试钉死）；
+  20k churn 文件 idle 12940KiB、FTS 后
+  223980KiB（索引驻留+同步峰值），不声称
+  daemon 单独打平 sqlite，预算门盯不回退。
+
+仍落后项（不掩盖）：embedded 首次调用约
+534ms；daemon FTS 约 14.8ms/次高于 embedded
+8.2ms；大 journal reload 百毫秒级；
+materialized 单键 O(n)；并发写单 put p50
+101.5ms 排队延迟、混合读长尾 max 2176ms；
+daemon FTS 后 RSS 224MB 级。
+
+未验证/诚实界：真实 opencode.db 本体差分
+未满足（合成数据，未跑模型，未碰真实库/
+真实密钥）；FTS 真实语料同序未验、CJK 为
+超集偏离；Windows/macOS 真机未验（CI 草案
+未实跑，本阶段只验 Linux）；真断电耐久
+未验；geopoly 实验性无 oracle；全量
+runtest 未跑（本地只跑 test_duck_*）；多机
+共享同一库文件不支持；不声称 lion 合并
+门槛满足，不声称全面超越 sqlite——embedded
+repeat 与 daemon FTS 本阶段大幅缩小/反超
+sqlite 同机读数，首次调用、reload、
+materialized、并发写延迟、daemon FTS 后
+RSS 仍落后，如上逐项。
+
+验证：新增 test_duck_phase251 45/45 ok
+（embedded repeat/单词/AND/OR/前缀计数与
+唯一词失效、bulk 清理、reload 样本、
+materialized 更新/删除、daemon FTS、并发
+读扩展/写争用/读写混合全 ack、daemon 小
+fixture RSS 预算门、冷 spawn-to-ping、PIE
+钉死）。phase77 计时项改 median 隔离后
+18/18 ok；embedded 缓存使 stats source
+可为 cache，phase202/206/207/208/215
+相应期望更新。全量 test_duck_* 234 个
+可执行文件亲跑 13519 ok/0 fail，全绿。
+TMPDIR 钉 .tmp251 并清理。

@@ -1565,7 +1565,40 @@ let apply_op_attach srv name path read_only =
    Returns payload fields; writes only mark [dirty] --
    the caller decides when to save (single op: now;
    batch: once at frame end). *)
+(* Phase 251: the daemon binary runs with RSS-first
+   GC tuning (minor heap 2k words, space_overhead 7;
+   see bin/duck_main.ml), which makes allocation-
+   heavy FTS evaluation several times slower than
+   the embedded path (about 40ms vs 8ms per phrase
+   search on the 20k-doc bench shape; s=32k/o=20
+   measured about 14ms, host-default GC about 8ms).
+   The FTS index resident set already dwarfs the
+   GC headroom, so on the first fts_* op -- and
+   only when the process still carries the daemon
+   tuning signature, never in a host process with
+   its own GC settings -- raise the minor heap and
+   space overhead once.  Non-FTS daemon RSS and
+   the idle/point budgets are untouched. *)
+let fts_gc_bumped = ref false
+
+let maybe_bump_fts_gc op =
+  if
+    (not !fts_gc_bumped)
+    && String.length op >= 4
+    && String.sub op 0 4 = "fts_"
+  then begin
+    fts_gc_bumped := true;
+    let gc = Gc.get () in
+    if gc.Gc.minor_heap_size <= 4096 && gc.Gc.space_overhead <= 10
+    then
+      Gc.set
+        { gc with
+          Gc.minor_heap_size = 32768;
+          Gc.space_overhead = 20 }
+  end
+
 let apply_op srv op args =
+  maybe_bump_fts_gc op;
   let db = srv.db in
   match (op, args) with
   | "ping", [] -> Ok [ "pong" ]

@@ -9867,7 +9867,120 @@ let deserialize_v34 format fd path file_size =
      [snapshot_end] itself. *)
   let pos = ref snapshot_end in
   let torn = ref false in
-  while (not !torn) && !pos < file_size do
+  (* Phase 251: the journal tail is replayed through
+     a 256 KiB sliding window instead of the streamed
+     per-frame path, which costs about six lseek+read
+     pairs per frame (length, leading byte, verify
+     length / payload / trailer, decode refill) and
+     dominated churn reload (about 300ms for 8000
+     frames on the bench shape).  Peak extra memory
+     is the window plus one frame, however long the
+     tail.  Semantics are identical: torn-tail drop,
+     invalid-length and checksum errors with the same
+     messages and journal offsets, ops applied only
+     after their frame checksum verifies, ref offsets
+     absolute.  Batch frames still count toward
+     [load_journal_streamed_bytes] as before. *)
+  let buffered_tail = format >= 4 in
+  if buffered_tail then begin
+    let tail_len = file_size - snapshot_end in
+    let window = ref "" in
+    let win_start = ref 0 in
+    (* ensure [window] covers [rel, rel+n) or to EOF *)
+    let ensure rel n =
+      let avail = String.length !window - (rel - !win_start) in
+      if avail < n && rel + avail < tail_len then begin
+        let keep_from = rel - !win_start in
+        let want =
+          min (tail_len - rel) (max (256 * 1024) n)
+        in
+        let chunk =
+          read_exact_at fd (snapshot_end + rel) want
+        in
+        ignore keep_from;
+        window := chunk;
+        win_start := rel
+      end
+    in
+    let rel = ref 0 in
+    while (not !torn) && !rel < tail_len do
+      if tail_len - !rel < 4 then torn := true
+      else begin
+        ensure !rel 4;
+        let len =
+          u32_of_string !window (!rel - !win_start)
+        in
+        if len < 1 || len > max_record_bytes then
+          raise
+            (Corrupt
+               (Printf.sprintf
+                  "log record length out of range at journal \
+                   offset %d (file size %d); tail garbage is \
+                   not auto-dropped, file left untouched"
+                  (snapshot_end + !rel) file_size));
+        if tail_len - !rel < 4 + len + trailer then
+          torn := true
+        else if len > 65536 then begin
+          (* large frames keep the streamed path and
+             its allocation bound (phase152/156) *)
+          ensure !rel 5;
+          let leading = (!window).[!rel - !win_start + 4] in
+          let verify_error msg =
+            Printf.sprintf
+              "%s at journal offset %d (file size %d); \
+               tail garbage is not auto-dropped, file \
+               left untouched"
+              msg (snapshot_end + !rel) file_size
+          in
+          let applied =
+            if len >= 5 && leading = 'A' then
+              replay_batch_frame_streamed db fd
+                (snapshot_end + !rel) len verify_error
+            else
+              replay_single_frame_streamed db fd
+                (snapshot_end + !rel) len verify_error
+          in
+          db.journal_base_frames <-
+            db.journal_base_frames + applied;
+          db.journal_base_real_frames <-
+            db.journal_base_real_frames + 1;
+          rel := !rel + 4 + len + trailer
+        end
+        else begin
+          ensure !rel (4 + len + trailer);
+          let base = !rel - !win_start in
+          let payload = String.sub !window (base + 4) len in
+          if
+            lane64_sub payload 0 len
+            <> String.get_int64_be !window (base + 4 + len)
+          then
+            raise
+              (Corrupt
+                 (Printf.sprintf
+                    "frame checksum mismatch at journal \
+                     offset %d (file size %d); tail garbage \
+                     is not auto-dropped, file left untouched"
+                    (snapshot_end + !rel) file_size));
+          db.load_journal_streamed_bytes <-
+            db.load_journal_streamed_bytes + len;
+          let applied =
+            apply_op_at db
+              ~ref_offset:(Some (snapshot_end + !rel + 4))
+              payload
+          in
+          db.journal_base_frames <-
+            db.journal_base_frames + applied;
+          db.journal_base_real_frames <-
+            db.journal_base_real_frames + 1;
+          rel := !rel + 4 + len + trailer
+        end
+      end
+    done;
+    pos := snapshot_end + !rel
+  end;
+  while
+    (not buffered_tail) && (not !torn) && !pos < file_size
+  do
     if file_size - !pos < 4 then torn := true
     else begin
       let len = u32_of_string (read_exact_at fd !pos 4) 0 in
@@ -15374,12 +15487,14 @@ let keyed_apply db t col prepared =
                     Some (prefix_rev, rest)
                   else find (row :: prefix_rev) rest
             in
+            (* Phase 251: no duplicate scan of [rest]:
+               keyed_prepare already proved exactly one
+               row matches this key through the index,
+               and prepare/apply run in one locked call
+               with no mutation between, so a second
+               match cannot exist. *)
             (match find [] t.rows with
-             | Some (prefix_rev, rest)
-               when not
-                      (List.exists
-                         (fun row -> key_at row = Some kp.kp_key)
-                         rest) ->
+             | Some (prefix_rev, rest) ->
                  t.rows <-
                    List.rev_append prefix_rev
                      (match kp.kp_new with

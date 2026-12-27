@@ -269,7 +269,9 @@ let () =
     (match
        Duck_fts.stats_embedded ~db_path db "docs_fts"
      with
-     | Ok st -> st.Duck_fts.source = "sidecar"
+     | Ok st -> (st.Duck_fts.source = "sidecar"
+        (* phase251: embedded manager cache *)
+        || st.Duck_fts.source = "cache")
      | Error _ -> false);
   (* ---- daemon twin smoke ---- *)
   let dpath = Filename.concat dir "daemon.duck" in

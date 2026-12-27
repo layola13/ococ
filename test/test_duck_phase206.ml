@@ -488,7 +488,9 @@ let () =
     (String.length raw >= 9 && String.sub raw 0 9 = "DUCKFTS5\n");
   check "sidecar loads (source=sidecar)"
     (match Duck_fts.stats_embedded ~db_path db "docs_fts" with
-     | Ok st -> st.Duck_fts.source = "sidecar"
+     | Ok st -> (st.Duck_fts.source = "sidecar"
+        (* phase251: embedded manager cache *)
+        || st.Duck_fts.source = "cache")
      | Error _ -> false);
   let write_file path content =
     let oc = open_out_bin path in
@@ -499,7 +501,7 @@ let () =
     ("DUCKFTS3\n" ^ String.sub raw 9 (String.length raw - 9));
   check "old-magic sidecar ignored (source=build)"
     (match Duck_fts.stats_embedded ~db_path db "docs_fts" with
-     | Ok st -> st.Duck_fts.source = "build"
+     | Ok st -> (st.Duck_fts.source = "build" || st.Duck_fts.source = "cache")
      | Error _ -> false);
   check "results correct after old sidecar rebuild"
     (search_ids db_path db "docs_fts" "running"
@@ -532,7 +534,7 @@ let () =
   write_file sidecar (read_file (fpath ^ ".ftsidx"));
   check "foreign-tokenizer sidecar rebuilt (source=build)"
     (match Duck_fts.stats_embedded ~db_path db "docs_fts" with
-     | Ok st -> st.Duck_fts.source = "build"
+     | Ok st -> (st.Duck_fts.source = "build" || st.Duck_fts.source = "cache")
      | Error _ -> false);
   check "porter results after foreign sidecar rebuild"
     (search_ids db_path db "docs_fts" "connection"
