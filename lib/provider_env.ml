@@ -23,8 +23,10 @@ let known_env_names = function
   | "opencode" -> Some [ "OPENCODE_API_KEY" ]
   | "anthropic" -> Some [ "ANTHROPIC_API_KEY" ]
   | "openai" -> Some [ "OPENAI_API_KEY" ]
+  (* providers/google.ts auth order, not the snapshot order. *)
   | "google" ->
-      Some [ "GOOGLE_API_KEY"; "GOOGLE_GENERATIVE_AI_API_KEY"; "GEMINI_API_KEY" ]
+      Some
+        [ "GOOGLE_GENERATIVE_AI_API_KEY"; "GEMINI_API_KEY"; "GOOGLE_API_KEY" ]
   | "google-vertex" -> Some [ "GOOGLE_VERTEX_API_KEY" ]
   | "github-copilot" -> Some [ "COPILOT_GITHUB_TOKEN" ]
   | "azure" ->

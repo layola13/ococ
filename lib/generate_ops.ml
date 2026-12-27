@@ -189,7 +189,7 @@ let env_names env provider =
       | "openai" -> [ "OPENAI_API_KEY" ]
       | "xai" -> [ "XAI_API_KEY" ]
       | "google" ->
-          [ "GEMINI_API_KEY"; "GOOGLE_GENERATIVE_AI_API_KEY"; "GOOGLE_API_KEY" ]
+          [ "GOOGLE_GENERATIVE_AI_API_KEY"; "GEMINI_API_KEY"; "GOOGLE_API_KEY" ]
       | "opencode" -> [ "OPENCODE_API_KEY" ]
       | _ -> [])
 

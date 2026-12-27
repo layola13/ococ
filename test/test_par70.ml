@@ -344,6 +344,13 @@ let () =
       check ("credential env " ^ provider)
         (Provider_env.credential_env_names provider catalog = expected))
     [
+      ( "google",
+        [ "GOOGLE_API_KEY" ],
+        [
+          "GOOGLE_GENERATIVE_AI_API_KEY";
+          "GEMINI_API_KEY";
+          "GOOGLE_API_KEY";
+        ] );
       ( "digitalocean",
         [ "DIGITALOCEAN_ACCESS_TOKEN" ],
         [
