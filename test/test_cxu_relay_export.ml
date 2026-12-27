@@ -503,6 +503,57 @@ let () =
   check "kilo defaults for unknown model"
     (contains kilo_config "\"context\": 128000"
     && contains kilo_config "\"output\": 8192");
+  (* codex catalog: full ModelsResponse beside config.toml,
+     caps context per model, defaults for unknown, off
+     removes the generated catalog *)
+  let out, ok =
+    run_in caps_home "relay-client codex on caps default"
+  in
+  check ("codex caps on: " ^ out) ok;
+  let codex_config =
+    read_file (caps_home ^ "/.codex/config.toml")
+  in
+  check "codex catalog pointed"
+    (contains codex_config "model_catalog_json = \""
+    && contains codex_config "cxu-relay-catalog.json\"");
+  check "codex context window from caps"
+    (contains codex_config "model_context_window = 200000");
+  let catalog =
+    read_file (caps_home ^ "/.codex/cxu-relay-catalog.json")
+  in
+  check "catalog slug + caps context"
+    (contains catalog "\"slug\": \"m1\""
+    && contains catalog "\"context_window\": 200000"
+    && contains catalog "\"max_context_window\": 200000");
+  check "catalog default context + picker visibility"
+    (contains catalog "\"slug\": \"m2\""
+    && contains catalog "\"context_window\": 128000"
+    && contains catalog "\"visibility\": \"list\""
+    && contains catalog "\"shell_type\": \"shell_command\""
+    && contains catalog "\"instructions_template\"");
+  let _, ok = run_in caps_home "relay-client codex off" in
+  check "codex caps off" ok;
+  check "catalog removed on off"
+    (not
+       (Sys.file_exists
+          (caps_home ^ "/.codex/cxu-relay-catalog.json")));
+  (* a pre-existing user catalog is backed up and restored *)
+  write_file
+    (caps_home ^ "/.codex/cxu-relay-catalog.json")
+    "{\"models\":[]} user catalog\n";
+  let _, ok =
+    run_in caps_home "relay-client codex on caps default"
+  in
+  check "codex on over user catalog" ok;
+  check "user catalog backed up"
+    (read_file
+       (caps_home ^ "/.codex/cxu-relay-catalog.json.bak")
+     = "{\"models\":[]} user catalog\n");
+  let _, ok = run_in caps_home "relay-client codex off" in
+  check "codex off restores user catalog" ok;
+  check "user catalog restored"
+    (read_file (caps_home ^ "/.codex/cxu-relay-catalog.json")
+     = "{\"models\":[]} user catalog\n");
   let _, ok = run_in caps_home "gateway stop" in
   check "caps gateway stop" ok;
   let _, ok = run "gateway stop" in

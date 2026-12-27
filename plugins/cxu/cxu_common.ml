@@ -16220,7 +16220,7 @@ let relay_clients =
   [
     { rc_id = "codex"; rc_label = "Codex"; rc_icon = "⌘";
       rc_kind = `Codex;
-      rc_note = "writes ~/.codex/config.toml model_providers (wire_api=responses)" };
+      rc_note = "writes ~/.codex/config.toml model_providers (wire_api=responses) + cxu-relay-catalog.json" };
     { rc_id = "claude"; rc_label = "Claude Code"; rc_icon = "✳";
       rc_kind = `Claude;
       rc_note = "writes ~/.claude/settings.json env ANTHROPIC_*" };
@@ -17020,6 +17020,79 @@ let relay_model_limits group id ~default_context
   in
   (context, output)
 
+(* Codex model catalog (model_catalog_json): codex only
+   knows its bundled slugs, so relay models fell back to
+   synthetic metadata (visibility none, fixed 272k context)
+   and never showed in its picker. Write the full catalog
+   beside config.toml in codex ModelsResponse shape:
+   required ModelInfo fields mirror codex
+   model_info_from_slug fallback, except visibility list
+   and context_window from group caps (relay_model_limits,
+   same precedence as pi/kilo). No reasoning levels are
+   claimed: unknown upstreams may reject reasoning effort,
+   and codex treats an empty list as no picker. *)
+let codex_catalog_path path =
+  Filename.concat (Filename.dirname path)
+    "cxu-relay-catalog.json"
+
+let codex_catalog_models ~model ~models =
+  (if model = "" then models else model :: models)
+  |> dedup_strings
+
+let codex_catalog_content group ~model ~models =
+  match codex_catalog_models ~model ~models with
+  | [] -> None
+  | ids ->
+      let entry index id =
+        let context, _output =
+          relay_model_limits group id ~default_context:128000
+            ~default_output:8192
+        in
+        Json.Object
+          [ ("slug", Json.String id);
+            ("display_name", Json.String id);
+            ("description", Json.String "cxu relay model");
+            ("supported_reasoning_levels", Json.Array []);
+            ("shell_type", Json.String "shell_command");
+            ("visibility", Json.String "list");
+            ("supported_in_api", Json.Bool true);
+            ("priority", num_int (index + 1));
+            ("availability_nux", Json.Null);
+            ("upgrade", Json.Null);
+            (* codex rejects catalog models without an
+               instruction source (base_instructions or
+               model_messages.instructions_template); unknown
+               slugs get codex fallback instructions, catalog
+               models must carry their own *)
+            ( "model_messages",
+              Json.Object
+                [ ( "instructions_template",
+                    Json.String
+                      "You are a coding agent running in the Codex CLI, a terminal-based coding assistant. You and the user share a workspace, and your job is to collaborate with them until their intended goal is completely handled.\n\nBe precise, safe, and helpful. Communicate efficiently, keep the user informed about ongoing actions without unnecessary detail, and prioritize actionable guidance.\n\n# How you work\n\n- Read AGENTS.md files in the workspace and follow them; deeper files win, and the user's direct instructions outrank them all.\n- Explore before editing: read the relevant code and tests, then make the smallest change that fully handles the task.\n- Use the shell tool to inspect, build, and test. Prefer fast search tools such as rg when available.\n- Respect the sandbox and approval settings you are given; when a command needs approval, request it instead of working around it.\n- Never revert or overwrite changes you did not make unless the user asks.\n- Verify your work: run the relevant tests or checks, and report what you actually ran and what it showed.\n- Do not claim success you have not verified; state remaining gaps plainly.\n\n# Final answer\n\nBe concise and direct. Summarize what changed, where, and how it was verified. Mention anything left undone or blocked." ) ] );
+            ("support_verbosity", Json.Bool false);
+            ("default_verbosity", Json.Null);
+            ("apply_patch_tool_type", Json.Null);
+            ("web_search_tool_type", Json.String "text");
+            ( "truncation_policy",
+              Json.Object
+                [ ("mode", Json.String "bytes");
+                  ("limit", num_int 10000) ] );
+            ("context_window", num_int context);
+            ("max_context_window", num_int context);
+            ("effective_context_window_percent", num_int 95);
+            ("experimental_supported_tools", Json.Array []);
+            ( "input_modalities",
+              Json.Array [ Json.String "text" ] );
+            ( "supports_reasoning_summary_parameter",
+              Json.Bool false ) ]
+      in
+      Some
+        (Json.to_string_pretty
+           (Json.Object
+              [ ( "models",
+                  Json.Array (List.mapi entry ids) ) ])
+        ^ "\n")
+
 let relay_client_content client ~path ~base ~token ~model ~models
     ~protocol ~provider_id ~group_id ~group =
   let existing =
@@ -17390,6 +17463,12 @@ let relay_client_content client ~path ~base ~token ~model ~models
              [ "# top-level:";
                "model_provider = \"" ^ provider_key ^ "\"";
                "model = \"" ^ model ^ "\"" ])
+        @ (match codex_catalog_content group ~model ~models with
+           | None -> []
+           | Some _ ->
+               [ "model_catalog_json = \""
+                 ^ codex_catalog_path path ^ "\"";
+                 "model_context_window = <group caps>" ])
       in
       let lines =
         match existing with
@@ -17418,7 +17497,7 @@ let relay_client_content client ~path ~base ~token ~model ~models
       in
       let lines = strip false lines in
       (* top-level model/model_provider before first section *)
-      let set_top key value lines =
+      let set_top_raw key rendered lines =
         let rec go seen_section = function
           | [] -> ([], false)
           | line :: rest ->
@@ -17434,7 +17513,7 @@ let relay_client_content client ~path ~base ~token ~model ~models
                     in
                     String.length rest_trim > 0
                     && rest_trim.[0] = '=')
-              then ((key ^ " = \"" ^ value ^ "\"") :: rest, true)
+              then ((key ^ " = " ^ rendered) :: rest, true)
               else
                 let rest, done_ =
                   go
@@ -17447,7 +17526,17 @@ let relay_client_content client ~path ~base ~token ~model ~models
         in
         match go false lines with
         | lines, true -> lines
-        | lines, false -> (key ^ " = \"" ^ value ^ "\"") :: lines
+        | lines, false -> (key ^ " = " ^ rendered) :: lines
+      in
+      let toml_string value =
+        "\""
+        ^ replace_all
+            (replace_all value "\\" "\\\\")
+            "\"" "\\\""
+        ^ "\""
+      in
+      let set_top key value lines =
+        set_top_raw key (toml_string value) lines
       in
       let lines =
         if model = "" then lines
@@ -17455,6 +17544,25 @@ let relay_client_content client ~path ~base ~token ~model ~models
           lines
           |> set_top "model" model
           |> set_top "model_provider" provider_key
+      in
+      let lines =
+        match codex_catalog_content group ~model ~models with
+        | None -> lines
+        | Some _ ->
+            let context, _output =
+              relay_model_limits group
+                (if model = "" then
+                   match models with
+                   | first :: _ -> first
+                   | [] -> ""
+                 else model)
+                ~default_context:128000 ~default_output:8192
+            in
+            lines
+            |> set_top "model_catalog_json"
+                 (codex_catalog_path path)
+            |> set_top_raw "model_context_window"
+                 (string_of_int context)
       in
       let body =
         String.concat "\n" lines |> String.trim
@@ -18045,6 +18153,57 @@ let relay_client_on store client provider_group =
           if had_original && not already_on then
             write_file ~perm:0o600 (path ^ ".bak") (read_file path);
           write_file ~perm:0o600 path content;
+          (* codex catalog beside config.toml: back up a
+             pre-existing catalog once (same rule as the
+             config backup), record digest so off can tell
+             our file from user edits *)
+          let catalog_fields, catalog_lines =
+            if client.rc_id <> "codex" then ([], [])
+            else
+              match
+                codex_catalog_content group ~model ~models
+              with
+              | None -> ([], [])
+              | Some catalog ->
+                  let catalog_path = codex_catalog_path path in
+                  let previous_catalog =
+                    match previous with
+                    | Some state
+                      when get_string "catalogPath" state
+                           = Some catalog_path ->
+                        Some state
+                    | _ -> None
+                  in
+                  let catalog_had_original =
+                    match previous_catalog with
+                    | Some state ->
+                        get_bool "catalogHadOriginal" state
+                        = Some true
+                    | None -> Sys.file_exists catalog_path
+                  in
+                  if
+                    catalog_had_original
+                    && previous_catalog = None
+                  then
+                    write_file ~perm:0o600
+                      (catalog_path ^ ".bak")
+                      (read_file catalog_path);
+                  write_file ~perm:0o600 catalog_path catalog;
+                  ( [ ("catalogPath", Json.String catalog_path);
+                      ( "catalogHadOriginal",
+                        Json.Bool catalog_had_original );
+                      ( "catalogDigest",
+                        Json.String
+                          (Digest.to_hex
+                             (Digest.string catalog)) ) ],
+                    [ "wrote: " ^ catalog_path
+                      ^ " (codex model catalog, "
+                      ^ string_of_int
+                          (List.length
+                             (codex_catalog_models ~model
+                                ~models))
+                      ^ " models)" ] )
+          in
           let launch_lines, launch_fields =
             relay_install_launch client ~path ~base ~token ~model
               ~models ~protocol
@@ -18066,7 +18225,7 @@ let relay_client_on store client provider_group =
                        Json.String
                          (Digest.to_hex (Digest.string content)) );
                      ("at", num_int (now_ms ())) ]
-                  @ launch_fields
+                  @ launch_fields @ catalog_fields
                   @ [ ( "launchModel",
                         Json.String
                           (relay_launch_model ~model ~models) );
@@ -18094,7 +18253,7 @@ let relay_client_on store client provider_group =
                client.rc_note;
                "off restores the original config";
              ]
-            @ launch_lines
+            @ catalog_lines @ launch_lines
             @ (match protocol_warning client protocol with
                | Some warning -> [ warning ]
                | None -> [])))
@@ -18146,6 +18305,42 @@ let relay_client_off_config client =
                ^ " changed since on and there was no original backup; refusing to delete your edits -- remove the cxu entry manually, then run off again after deleting state file "
                ^ relay_clients_state_path ()))
 
+(* remove/restore the codex catalog written by on; only
+   called after the config restore succeeded, so a config
+   still pointing at the catalog never loses it *)
+let relay_remove_codex_catalog ~state =
+  match state with
+  | Some state -> (
+      match get_string "catalogPath" state with
+      | None -> []
+      | Some catalog_path ->
+          if get_bool "catalogHadOriginal" state = Some true
+          then
+            if Sys.file_exists (catalog_path ^ ".bak") then begin
+              write_file ~perm:0o600 catalog_path
+                (read_file (catalog_path ^ ".bak"));
+              [ "restored " ^ catalog_path ^ " from "
+                ^ catalog_path ^ ".bak" ]
+            end
+            else
+              [ "WARNING: catalog backup missing: "
+                ^ catalog_path ^ ".bak; catalog left as-is" ]
+          else if not (Sys.file_exists catalog_path) then []
+          else
+            let digest =
+              Digest.to_hex
+                (Digest.string (read_file catalog_path))
+            in
+            if Some digest = get_string "catalogDigest" state
+            then begin
+              Sys.remove catalog_path;
+              [ "removed generated " ^ catalog_path ]
+            end
+            else
+              [ "WARNING: " ^ catalog_path
+                ^ " changed since on; left as-is" ])
+  | None -> []
+
 let relay_client_off client =
   let state = relay_client_state client.rc_id in
   match relay_client_off_config client with
@@ -18153,7 +18348,10 @@ let relay_client_off client =
       Ok
         (("WARNING: " ^ message)
          :: relay_remove_launch client ~state)
-  | Ok lines -> Ok (lines @ relay_remove_launch client ~state)
+  | Ok lines ->
+      Ok
+        (lines @ relay_remove_codex_catalog ~state
+       @ relay_remove_launch client ~state)
 
 let relay_client_status client =
   match relay_client_state client.rc_id with
@@ -18177,6 +18375,12 @@ let relay_client_status client =
                " backup: " ^ path ^ ".bak"
              else " no original file");
           client.rc_note ]
+        @ (match get_string "catalogPath" state with
+           | Some catalog_path ->
+               [ "catalog: " ^ catalog_path
+                 ^ (if Sys.file_exists catalog_path then ""
+                    else " (MISSING; run on again)") ]
+           | None -> [])
         @ (let wrapper =
              get_string_default "wrapper"
                (relay_wrapper_path client) state
