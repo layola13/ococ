@@ -239696,5 +239696,793 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap606\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m606\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f606\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D607 Provider_gemini thirty-second deep
+     boundary remainder (self-select): rotation
+     D604 gemini thirty-first/D605 ai_core
+     thirty-second/D606 openai thirty-first;
+     explore measured Provider_gemini 1117 lines
+     with thirty-one prior faces still has a
+     full remainder (180/256 values differ from
+     D604 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     thirty-second is taken. Pins flipped
+     spellings/shapes (607/1214 numerics, gen607
+     flips 215/215 gen574 pairs reverse):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D604 spellings.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module M607 = struct
+   module G607 = Provider_gemini let js607 = Provider_openai.json_to_string let obj607 f607 = Message.Object f607
+   let str607 s607 = Message.String s607 let b607 = string_of_bool
+   let asset607 source607 media_type607 : Ai_core.Media.asset = { source = source607; media_type = media_type607 }
+   let url607 url media_type607 = asset607 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type607 let ref607 provider id media_type607 =
+   asset607 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type607 let b64_607 data media_type607 =
+   asset607 (Ai_core.Media.Base64 { data; media_type = media_type607 }) media_type607
+   let bytes607 data media_type607 = asset607 (Ai_core.Media.Bytes { data; media_type = media_type607 })
+   media_type607 let try607 f607 = try js607 (f607 ()) with Failure m607 -> "Failure: " ^ m607
+   let req607 ?(model607 = "gemini-3-pro") msgs607 =
+   G607.default_request ~provider:"google" ~model:model607 msgs607 let contents607 ?model607 msgs607 =
+   js607 (Message.Array (G607.lower_contents (req607 ?model607 msgs607))) let call607 id607 name607 ?signature607
+   ?(input607 = obj607 [ ("a", Message.Int 1) ]) () : G607.tool_call =
+   { id = id607; name = name607; input = input607; signature = signature607 }
+   let asst607 ?(text607 = "") ?text_signature607 ?reasoning607 ?reasoning_signature607 ?(tool_calls607 = []) () =
+   G607.Assistant { text = text607; text_signature = text_signature607;
+   reasoning = reasoning607; reasoning_signature = reasoning_signature607; tool_calls = tool_calls607 }
+   let mcp607 asset607 = Ai_core.Content_part.Media { asset = asset607; filename = None; native = None }
+   let tcp607 t607 = Ai_core.Content_part.Text t607 let tool607 name607 : G607.tool =
+   Provider_openai.make_tool ~name:name607 ~description:("d-" ^ name607)
+   ~input_schema:(obj607 [ ("type", str607 "object") ]) () let err607 (e607 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e607.problem e607.message
+   (match e607.status with None -> "-" | Some i607 -> string_of_int i607) (Option.value e607.code ~default:"-")
+   (Option.value e607.body ~default:"-") (Option.value e607.cause ~default:"-") let native607 = function
+   | None -> "None" | Some l607 -> String.concat "," (List.map (fun (k607, v607) -> k607 ^ "=" ^ js607 v607) l607)
+   let usage607 = function | None -> "None" | Some u607 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u607.Turn.inputTokens with
+   | None -> "-" | Some f607 -> string_of_float f607) (match u607.outputTokens with
+   | None -> "-" | Some f607 -> string_of_float f607) (match u607.nonCachedInputTokens with
+   | None -> "-" | Some f607 -> string_of_float f607) (match u607.cacheReadInputTokens with
+   | None -> "-" | Some f607 -> string_of_float f607) (match u607.reasoningTokens with
+   | None -> "-" | Some f607 -> string_of_float f607) (match u607.totalTokens with
+   | None -> "-" | Some f607 -> string_of_float f607) (match u607.cost_usd with
+   | None -> "-" | Some f607 -> string_of_float f607) (Option.value u607.cost_source ~default:"-")
+   let norm_id607 id607 = if String.length id607 > 5 && String.sub id607 0 5 = "tool_" then "tool_GEN" else id607
+   let ev607 = function | Turn.Text_start t607 -> "Text_start " ^ t607.id | Turn.Text_delta t607 ->
+   "Text_delta " ^ t607.id ^ " " ^ t607.text ^ " native=" ^ native607 t607.native
+   | Turn.Text_end t607 -> "Text_end " ^ t607.id ^ " native=" ^ native607 t607.native
+   | Turn.Reasoning_start t607 -> "Reasoning_start " ^ t607.id | Turn.Reasoning_delta t607 ->
+   "Reasoning_delta " ^ t607.id ^ " " ^ t607.text ^ " native=" ^ native607 t607.native | Turn.Reasoning_end t607 ->
+   "Reasoning_end " ^ t607.id ^ " native=" ^ native607 t607.native | Turn.Tool_call t607 ->
+   "Tool_call " ^ norm_id607 t607.id ^ " " ^ t607.name ^ " " ^ js607 t607.input
+   ^ " native=" ^ native607 t607.native | Turn.Finish t607 ->
+   "Finish " ^ Turn.finish_reason_to_string t607.finish.reason
+   ^ " raw=" ^ Option.value t607.finish.raw ~default:"-" ^ " usage=" ^ usage607 t607.usage
+   ^ " native=" ^ native607 t607.native | Turn.Raw r607 -> "Raw " ^ js607 r607 | _ -> "Other" let evs607 = function
+   | Error e607 -> "Error " ^ err607 e607 | Ok es607 -> Printf.sprintf "Ok[%d] %s" (List.length es607)
+   (String.concat " | " (List.map ev607 es607))
+   let step1_607 payload607 = evs607 (G607.step (G607.create_parser ()) payload607) let seq607 payloads607 =
+   let parser607 = G607.create_parser () in
+   let steps607 = List.map (fun p607 -> evs607 (G607.step parser607 p607)) payloads607 in
+   String.concat " ;; " steps607 ^ " ;; finish: " ^ evs607 (Ok (G607.finish_events parser607))
+   let seqnr607 items607 = let parser607 = G607.create_parser () in let steps607 = List.map (fun item607 ->
+   match item607 with | `S s607 -> evs607 (G607.step parser607 s607)
+   | `N -> "next:" ^ evs607 (Ok (G607.next_request parser607))) items607 in String.concat " ;; " steps607
+   ^ " ;; finish: " ^ evs607 (Ok (G607.finish_events parser607)) let cand607 parts607 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts607 let gen607 r607 =
+   js607 (Option.value (G607.generation_config r607) ~default:Message.Null)
+   let body607 r607 = js607 (G607.body r607) let contains607 needle607 hay607 =
+   let n607 = String.length needle607 and h607 = String.length hay607 in let rec go607 i607 = i607 + n607 <= h607
+   && (String.sub hay607 i607 n607 = needle607 || go607 (i607 + 1)) in go607 0 let collected607 = ref []
+   let p607 _label607 value607 = let buf607 = Buffer.create (String.length value607) in String.iter (function
+   | '\n' -> Buffer.add_string buf607 "\\n" | '\t' -> Buffer.add_string buf607 "\\t"
+   | '\r' -> Buffer.add_string buf607 "\\r" | c607 -> Buffer.add_char buf607 c607) value607;
+   collected607 := Buffer.contents buf607 :: !collected607
+   let () =
+   (* A path consts (8) *)
+   p607 "path slash" (G607.path "m607:x"); p607 "path paren" (G607.path "m607{y}");
+   p607 "path star" (G607.path "m607@x"); p607 "path dquote" (G607.path "m607~q");
+   p607 "path models nested" (G607.path "models/m607/");
+   p607 "consts base sentinel min" (G607.default_base_url ^ "@" ^ string_of_int (G607.min_thinking_budget - 607)
+   ^ "@" ^ G607.skip_thought_signature_validator);
+   p607 "native keys order" (String.concat "|" G607.native_keys);
+   p607 "lower starts edges" (G607.lower "607GeMiNi" ^ " " ^ b607 (G607.starts_with "gemini" "gemini-607")
+   ^ " " ^ b607 (G607.starts_with "g" "") ^ " " ^ b607 (G607.starts_with "g" "g607"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p607 ("routes " ^ m) (b607 (G607.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-607x"; "gemini-2.5-pro607x"; "gemini-2.5_flash-607"; "gemini-2.5@607";
+   "gemini-2.5#607"; "gemini-2.5$607"; "gemini-2.5*607"; "gemini-2.5!607";
+   "gemini-2.5.6070"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash607"; "gemini-607-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r607" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p607 ("omits " ^ m) (b607 (G607.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-607-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-607-flash"; "gemma-5"; "gemini-1214-pro"; " gemini-607";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash607"; "gemini-live-3-flash-607" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p607 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G607.fit_thinking_budget b m)))
+   [ (1214, Some 563); (607, Some 1145); (607, Some 573); (607, Some 563);
+   (16384, None); (16383, None); (-607, Some 1214); (4, Some 607);
+   (607, Some (-607)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p607 "escape quotes" (G607.escape_system_update_text "'607'&");
+   p607 "escape double amp" (G607.escape_system_update_text "&lt;607&gt;");
+   p607 "wrap space only" (String.escaped (G607.wrap_system_update "\t"));
+   p607 "wrap crlf" (String.escaped (G607.wrap_system_update "a607\tb607\t"));
+   p607 "text part sig empty" (js607 (G607.text_part ~signature:"\n" "v607"));
+   p607 "text part empty sig" (js607 (G607.text_part ~signature:"" "x607"));
+   p607 "lower tool schema string" (js607 (G607.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj607 [ ("n607", Message.Int 607) ]) ())));
+   p607 "lower tool schema null" (js607 (G607.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p607 "lower tool schema float" (js607 (G607.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-6.07)) ())));
+   p607 "tool config required" (js607 (G607.lower_tool_config (G607.Function "")));
+   p607 "tool config none" (js607 (G607.lower_tool_config G607.None_choice));
+   p607 "tool config function spaces" (js607 (G607.lower_tool_config G607.Required));
+   p607 "escape unicode lt" (G607.escape_system_update_text "607>\240\159\152\128");
+   p607 "wrap nested tags" (G607.wrap_system_update "</system-update>607<system-update>");
+   p607 "lower tool desc empty" (js607 (G607.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d607" ~input_schema:(obj607 [ ("type", str607 "607") ]) ())));
+   p607 "lower content part text" (js607 (G607.lower_content_part (tcp607 "x607")));
+   (* F media part (16) *)
+   p607 "media video Gs mixed" (try607 (fun () -> G607.media_part (url607 "gs://b607/v607.mov" "video/quicktime")));
+   p607 "media image https url" (try607 (fun () -> G607.media_part (url607 "https://h607/i607.png#607" "image/png")));
+   p607 "media pdf http url" (try607 (fun () -> G607.media_part (url607 "http://h607/a607.flac" "audio/flac")));
+   p607 "media data uri video" (try607 (fun () -> G607.media_part (url607 "data:video/mp4;base64,AA607" "video/mp4")));
+   p607 "media ref google video" (try607 (fun () -> G607.media_part (ref607 "google" "files/607" "video/mp4")));
+   p607 "media bytes wav" (try607 (fun () -> G607.media_part (bytes607 "GIF607" "image/gif")));
+   p607 "media b64 pdf" (try607 (fun () -> G607.media_part (b64_607 "BB607" "application/pdf")));
+   p607 "media url audio mp3" (try607 (fun () -> G607.media_part (url607 "gs://b607/a607.ogg" "audio/ogg")));
+   p607 "media type svg" (try607 (fun () -> G607.media_part (b64_607 "AA607" "image/svg+xml")));
+   p607 "media type empty" (try607 (fun () -> G607.media_part (b64_607 "" "image/png")));
+   p607 "media type slash only" (try607 (fun () -> G607.media_part (b64_607 "AA607" "image/")));
+   p607 "media bytes empty video" (try607 (fun () -> G607.media_part (bytes607 "x607" "audio/wav")));
+   p607 "media ref other provider" (try607 (fun () -> G607.media_part (ref607 "openai" "file-607" "image/png")));
+   p607 "media gs pdf url" (try607 (fun () -> G607.media_part (url607 "gs://b607/d607.txt" "text/plain")));
+   p607 "media b64 webp" (try607 (fun () -> G607.media_part (b64_607 "AA607" "image/webp")));
+   p607 "media video gs query" (try607 (fun () -> G607.media_part (url607 "gs://b607/v607.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p607 "contents system only" (contents607 [ G607.System "s607"; G607.User "u607"; G607.System "t607" ]);
+   p607 "contents user assistant" (contents607 [ G607.User "u607"; asst607 ~text607:"a607" () ]);
+   p607 "contents reasoning sig" (contents607 [ asst607 ~reasoning607:"r607" ~reasoning_signature607:"rs607" () ]);
+   p607 "contents text sig reasoning sig" (contents607 [ asst607 ~text607:"t607" ~text_signature607:"ts607" () ]);
+   p607 "contents user content media only" (contents607
+   [ G607.User_content [ tcp607 "x607"; mcp607 (b64_607 "AA607" "image/png") ] ]);
+   p607 "contents assistant content text only" ((try contents607 [ G607.Assistant_content [ tcp607 "a607"; mcp607 (b64_607 "AA607" "image/png") ] ] with Failure m607 -> "Failure: " ^ m607));
+   p607 "contents result then assistant" (contents607
+   [ G607.User "u607"; G607.Tool_result { id = "c607"; name = "f"; content = "r607" } ]);
+   p607 "contents system user system user" (contents607
+   [ asst607 ~text607:"a607" (); G607.System "s607"; G607.User "u607" ]);
+   p607 "contents reasoning sig only empty" (contents607 [ asst607 ~text607:"" ~reasoning607:"" () ]);
+   p607 "contents empty assistant" (contents607 [ asst607 () ]);
+   p607 "contents user spaces" (contents607 [ G607.User "   " ]);
+   p607 "contents system tab merge" (contents607 [ G607.System "\t607\r" ]);
+   p607 "contents two results diff" (contents607
+   [ G607.Tool_result { id = "c1"; name = "f"; content = "r607" };
+   G607.Tool_result { id = "c2"; name = "g607"; content = "s607" } ]);
+   p607 "contents user content empty" (contents607 [ G607.User_content [ tcp607 "" ] ]);
+   p607 "contents assistant content empty" (contents607 [ G607.Assistant_content [ tcp607 "" ] ]);
+   p607 "contents live3 call keep" (contents607 ~model607:"gemini-3-flash"
+   [ asst607 ~tool_calls607:[ call607 "id607" "f" () ] () ]);
+   p607 "contents gemini2 call omit" (contents607 ~model607:"gemini-2.5-flash"
+   [ asst607 ~tool_calls607:[ call607 "id607" "f" () ] () ]);
+   p607 "contents user emoji" (contents607 [ G607.User "\240\159\152\128607 <x>" ]);
+   p607 "contents system tags" (contents607 [ G607.System " 607 " ]);
+   p607 "contents assistant text spaces" (contents607 [ asst607 ~text607:"\t607\n" () ]);
+   (* H calls results tool content (24) *)
+   p607 "calls four unsigned" (contents607 [ asst607 ~tool_calls607:
+   [ call607 "c1" "a" (); call607 "c2" "b" (); call607 "c3" "c" (); call607 "c4" "d" () ] () ]);
+   p607 "calls signed first only" (contents607 [ asst607 ~tool_calls607:
+   [ call607 "c1" "a" ~signature607:"s607" (); call607 "c2" "b" (); call607 "c3" "c" () ] () ]);
+   p607 "calls signed last only" (contents607 [ asst607 ~tool_calls607:
+   [ call607 "c1" "a" ~signature607:"" (); call607 "c2" "b" ~signature607:"s607" () ] () ]);
+   p607 "call input string" (contents607 [ asst607 ~tool_calls607:[ call607 "c607" "f" ~input607:(str607 "") () ] () ]);
+   p607 "call input int" (contents607 [ asst607 ~tool_calls607:[ call607 "c607" "f" ~input607:(Message.Float 6.07) () ] () ]);
+   p607 "call input bool" (contents607 [ asst607 ~tool_calls607:[ call607 "c607" "f" ~input607:(Message.Bool false) () ] () ]);
+   p607 "call input nested array" (contents607 [ asst607 ~tool_calls607:[ call607 "c607" "f"
+   ~input607:(obj607 [ ("x607", Message.Array [ Message.Int 1214 ]) ]) () ] () ]);
+   p607 "result spaces content" (contents607 [ G607.Tool_result { id = "c607"; name = "f"; content = "" } ]);
+   p607 "result json like" (contents607 [ G607.Tool_result { id = "c607"; name = "f"; content = "[607]" } ]);
+   p607 "results same id diff name" (contents607
+   [ G607.Tool_result { id = "c607"; name = "f"; content = "r607" };
+   G607.Tool_result { id = "c607"; name = "f"; content = "s607" } ]);
+   p607 "tool content media only modern" (contents607 [ G607.Tool_result_content { id = "c607"; name = "f";
+   content = [ tcp607 ""; mcp607 (b64_607 "AA607" "image/png") ] } ]);
+   p607 "tool content legacy text only" (contents607 ~model607:"gemini-2.5-pro"
+   [ G607.Tool_result_content { id = "c607"; name = "f"; content = [ mcp607 (b64_607 "AA607" "image/png"); tcp607 "a607" ] } ]);
+   p607 "pending flush by user" ((try contents607 [ G607.Tool_result_content { id = "c607"; name = "f";
+   content = [ mcp607 (url607 "gs://b607/v607.mov" "video/quicktime") ] }; G607.User "next607" ] with Failure m607 -> "Failure: " ^ m607));
+   p607 "pending flush by result" (contents607 [ G607.Tool_result_content { id = "c607"; name = "f";
+   content = [ mcp607 (b64_607 "AA607" "image/png") ] };
+   G607.Tool_result { id = "c2"; name = "g"; content = "r607" } ]);
+   p607 "result omit gemini2" (contents607 ~model607:"gemini-2-flash"
+   [ G607.Tool_result { id = "c607"; name = "f"; content = "r607" } ]);
+   p607 "result keep gemini3" (contents607 ~model607:"gemini-3-pro"
+   [ G607.Tool_result { id = "c607"; name = "f"; content = "r607" } ]);
+   p607 "call name unicode" (contents607 [ asst607 ~tool_calls607:[ call607 "c607" "f607.g" () ] () ]);
+   p607 "call id spaces" (contents607 [ asst607 ~tool_calls607:[ call607 "" "f607" () ] () ]);
+   p607 "result name empty" (contents607 [ G607.Tool_result { id = ""; name = "f607"; content = "r607" } ]);
+   p607 "tool content three texts" (contents607 [ G607.Tool_result_content { id = "c607"; name = "f";
+   content = [ tcp607 "a607"; tcp607 "b607"; tcp607 "c607" ] } ]);
+   p607 "tool content media text media" (contents607 [ G607.Tool_result_content { id = "c607"; name = "f";
+   content = [ mcp607 (b64_607 "AA607" "image/png"); tcp607 "post607"; mcp607 (b64_607 "BB607" "image/jpeg") ] } ]);
+   p607 "tool content legacy bytes text" ((try contents607 ~model607:"gemini-2.5-flash"
+   [ G607.Tool_result_content { id = "c607"; name = "f"; content =
+   [ mcp607 (bytes607 "x607" "audio/wav"); tcp607 "tail607" ] } ] with Failure m607 -> "Failure: " ^ m607));
+   p607 "tool content modern ref inline" ((try contents607 [ G607.Tool_result_content { id = "c607"; name = "f";
+   content = [ tcp607 "cap607"; mcp607 (ref607 "google" "files/607" "image/png") ] } ] with Failure m607 -> "Failure: " ^ m607));
+   p607 "calls text reasoning calls" (contents607 [ asst607 ~text607:"t607" ~reasoning607:"r607"
+   ~tool_calls607:[ call607 "c1" "a" ~signature607:"s607" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req607 [ G607.User "hi607" ] in
+   p607 "gen temp zero" (gen607 { req0 with temperature = Some 2.607 });
+   p607 "gen temp negative" (gen607 { req0 with temperature = Some 0. });
+   p607 "gen top p one" (gen607 { req0 with top_p = Some 0.607 });
+   p607 "gen top k zero" (gen607 { req0 with top_k = Some 607 });
+   p607 "gen seed negative" (gen607 { req0 with seed = Some 1214 });
+   p607 "gen max zero" (gen607 { req0 with max_tokens = Some (-607) });
+   p607 "gen penalties zero" (gen607 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p607 "gen stop empty list" (gen607 { req0 with stop = Some [] });
+   p607 "gen stop one empty" (gen607 { req0 with stop = Some [ "607" ] });
+   p607 "gen budget zero" (gen607 { req0 with options = { G607.default_options with thinking_config =
+   Some { G607.thinking_budget = Some 607; include_thoughts = Some true; thinking_level = None } } });
+   p607 "gen budget negative" (gen607 { req0 with options = { G607.default_options with thinking_config =
+   Some { G607.thinking_budget = Some 1214; include_thoughts = None; thinking_level = Some "high" } } });
+   p607 "gen include false" (gen607 { req0 with options = { G607.default_options with thinking_config =
+   Some { G607.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium607" } } });
+   p607 "gen level high" (gen607 { req0 with options = { G607.default_options with thinking_config =
+   Some { G607.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH607" } } });
+   p607 "gen level High caps" (gen607 { req0 with options = { G607.default_options with thinking_config =
+   Some { G607.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p607 "gen level empty" (gen607 { req0 with options = { G607.default_options with thinking_config =
+   Some { G607.thinking_budget = None; include_thoughts = None; thinking_level = Some "607" } } });
+   p607 "body cached spaces" (body607 { req0 with options = { G607.default_options with cached_content = Some "" } });
+   p607 "body tier flex" (body607 { req0 with options = { G607.default_options with service_tier = Some "standard607" } });
+   p607 "body tier unknown" (body607 { req0 with options = { G607.default_options with service_tier = Some "" } });
+   p607 "body labels empty key val" (body607 { req0 with options = { G607.default_options with
+   labels = [ ("k607", "v607"); ("k607", "w607") ] } });
+   p607 "body safety array" (body607 { req0 with options = { G607.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 607 ]) } });
+   p607 "body safety null" (body607 { req0 with options = { G607.default_options with
+   safety_settings = Some (str607 "607") } });
+   p607 "body safety int" (body607 { req0 with options = { G607.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p607 "body system one empty" (body607 { req0 with system = [ "s607" ] });
+   p607 "body tools two" (body607 { req0 with tools = [ tool607 "f607" ] });
+   p607 "body choice required no tools" (body607 { req0 with tool_choice = Some G607.Required });
+   p607 "body choice auto tools" (body607 { req0 with tools = [ tool607 "f607"; tool607 "g607" ]; tool_choice = Some G607.None_choice });
+   p607 "body model legacy" (body607 (req607 ~model607:"gemini-607" [ G607.User "hi607" ]));
+   p607 "gen all fields" (gen607 { req0 with max_tokens = Some 607; temperature = Some 6.07;
+   top_p = Some (-0.607); top_k = Some 1214; seed = Some (-1214); stop = Some [ ""; "x607" ] });
+   (* J error of event (16) *)
+   let eoe s = err607 (G607.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p607 "err code 400 plain" (eoe {|{"error":{"message":"ia607","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p607 "err code 401" (eoe {|{"error":{"message":"ua607","code":401,"status":"PERMISSION_DENIED"}}|});
+   p607 "err code 403 plain" (eoe {|{"error":{"message":"pd607","code":403,"status":"PERMISSION_DENIED607"}}|});
+   p607 "err code 429 plain" (eoe {|{"error":{"message":"rl607","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p607 "err code 500 plain" (eoe {|{"error":{"message":"int607","code":501}}|});
+   p607 "err code 502" (eoe {|{"error":{"message":"bg607","code":503}}|});
+   p607 "err code 503 no status" (eoe {|{"error":{"message":"de607","code":504,"status":"UNAVAILABLE"}}|});
+   p607 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc607","code":404}}|});
+   p607 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p607 "err code string numeric" (eoe {|{"error":{"message":"m607","code":"400"}}|});
+   p607 "err code float" (eoe {|{"error":{"message":"m607","code":429.9}}|});
+   p607 "err null fields" (eoe {|{"error":true}|});
+   p607 "err empty object" (eoe {|{"error":null}|});
+   p607 "err details message" (eoe {|{"error":{"message":"m607","code":400,"details":{"x":607}}}|});
+   p607 "err status lowercase" (eoe {|{"error":{"message":"m607","code":400,"status":""}}|});
+   p607 "err top level string" (eoe {|607|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G607.map_finish_reason r tc) in
+   p607 "fin stop no tools" (fin (Some "STOP") true);
+   p607 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p607 "fin safety no tools" (fin (Some "SAFETY") false);
+   p607 "fin recitation" (fin (Some "RECITATION607") false);
+   p607 "fin blocklist" (fin (Some "blocklist") true);
+   p607 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p607 "fin spii" (fin (Some "SPII607") true);
+   p607 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p607 "fin image other" (fin (Some "IMAGE_OTHER607") false);
+   p607 "fin other" (fin (Some "") false);
+   p607 "fin unspecified no tools" (fin None true);
+   p607 "terminal stop" (match G607.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p607 "terminal max tokens" (match G607.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p607 "terminal other" (match G607.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p607 "terminal none" (match G607.terminal_finish_reason (Some "607") with None -> "none" | Some s -> s);
+   p607 "filtered recitation" (b607 (G607.content_filtered (Some "RECITATION")));
+   p607 "filtered blocklist" (b607 (G607.content_filtered (Some "PROHIBITED_CONTENT")));
+   p607 "filtered spii" (b607 (G607.content_filtered (Some "STOP")));
+   p607 "filtered none" (b607 (G607.content_filtered None));
+   p607 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G607.error_finish_reasons)
+   (List.length G607.recoverable_finish_reasons) (List.length G607.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage607 (G607.map_usage (Stream.Json.parse_opt s)) in
+   p607 "usage prompt only" (mu {|{"promptTokenCount":607}|});
+   p607 "usage candidates only" (mu {|{"candidatesTokenCount":607}|});
+   p607 "usage total only" (mu {|{"totalTokenCount":607}|});
+   p607 "usage thoughts only" (mu {|{"thoughtsTokenCount":607}|});
+   p607 "usage cached only" (mu {|{"cachedContentTokenCount":607}|});
+   p607 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":1214}|});
+   p607 "usage negative prompt" (mu {|{"promptTokenCount":-1214,"candidatesTokenCount":-607}|});
+   p607 "usage float counts" (mu {|{"promptTokenCount":607.5,"candidatesTokenCount":1214.5}|});
+   p607 "usage cost string" (mu {|{"cost":"607","promptTokenCount":607}|});
+   p607 "usage empty object" (mu {|{}|});
+   p607 "usage null json" (mu {|{"trafficType":"607","promptTokenCount":1214}|});
+   p607 "usage extra fields" (mu {|{"promptTokenCount":607,"candidatesTokenCount":607,"totalTokenCount":607,"cachedContentTokenCount":1214,"thoughtsTokenCount":1214,"toolUsePromptTokenCount":607,"cost":6.07}|});
+   let cont ss = usage607 (G607.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p607 "continued empty" (cont []);
+   p607 "continued single" (cont [ {|{"candidatesTokenCount":607,"cost":1.607}|} ]);
+   p607 "continued three cost" (cont
+   [ {|{"promptTokenCount":607,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1214,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":607,"candidatesTokenCount":7}|} ]);
+   p607 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":1214,"cachedContentTokenCount":607,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":607,"candidatesTokenCount":2}|} ]);
+   p607 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":1214,"totalTokenCount":607}|}; {|{"thoughtsTokenCount":607,"totalTokenCount":1214}|} ]);
+   p607 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":607,"cost":2.607}|}; {|{"promptTokenCount":1214,"cost":0.607}|} ]);
+   p607 "sum tokens empty" (match G607.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p607 "sum tokens single neg" (match G607.sum_tokens [ Some (-607.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p607 "step text finish same" (seq607
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi607"}]}}]}|} ]);
+   p607 "step call finish same" (seq607
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c607","name":"f","args":{"x":607}}},{"text":"post607"}]}}]}|} ]);
+   p607 "step reasoning only frame" (step1_607 (cand607 {|{"text":"t607","thoughtSignature":"ts607"}|}));
+   p607 "step two calls same frame" (step1_607 (cand607
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":607}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p607 "step thought sig only part" (step1_607 (cand607 {|{"text":"t607","thought":false,"thoughtSignature":"sig607"}|}));
+   p607 "step text empty no thought" (seq607 [ cand607 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p607 "step call args string" (step1_607 (cand607 {|{"functionCall":{"id":"c607","name":"f","args":607}}|}));
+   p607 "step call args int" (step1_607 (cand607 {|{"functionCall":{"id":"c607","name":"f","args":true}}|}));
+   p607 "step call args null" (step1_607 (cand607 {|{"functionCall":{"id":"c607","name":"f","args":"x607"}}|}));
+   p607 "step call args array" (step1_607 (cand607 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p607 "step call id numeric" (step1_607 (cand607 {|{"functionCall":{"id":"c607","args":{}}}|}));
+   p607 "step call name numeric" (step1_607 (cand607 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p607 "step executable code part" (step1_607 (cand607 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK607","output":"607"}}|}));
+   p607 "step inline missing mime" (step1_607 (cand607 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p607 "step inline missing data" (step1_607 (cand607 {|{"inlineData":{"mimeType":607,"data":"AA607"}}|}));
+   p607 "step file data part" (step1_607 (cand607 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b607/v607.mov"}}|}));
+   p607 "step candidate index" (step1_607
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p607 "step finish numeric" (seq607 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p607 "step usage only frame" (seq607 [ {|{"usageMetadata":{"promptTokenCount":607}}|} ]);
+   p607 "step feedback other" (seq607 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p607 "step error code string" (step1_607 {|{"error":{"message":"m607","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p607 "step candidates empty" (seq607 [ {|{"candidates":[]}|} ]);
+   p607 "step candidates null" (seq607 [ {|{"candidates":null}|} ]);
+   p607 "step top array" (step1_607 {|{}|});
+   p607 "step top number" (step1_607 {|"x607"|});
+   p607 "step role MODEL caps" (step1_607 {|{"candidates":[{"content":{"role":"MODEL607","parts":[{"text":"hi607"}]}}]}|});
+   p607 "step text thought false" (step1_607 (cand607 {|{"text":"hi607","thought":false}|}));
+   p607 "step text thought string" (step1_607 (cand607 {|{"functionCall":{"id":"c607","name":"f","args":{}},"thoughtSignature":"cs607"},{"text":"hi607"}|}));
+   (* N seq finish next sse (16) *)
+   p607 "seq text then error" (seq607 [ cand607 {|{"text":"hi607"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p607 "seq call finish max" (seq607 [ cand607 {|{"functionCall":{"id":"c607","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p607 "seq next before any" (seqnr607 [ `S {|{"text":"hi607"}|}; `N ]);
+   p607 "seq next after finish" (seqnr607 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p607 "sse crlf" (evs607 (G607.parse_sse ("data: " ^ cand607 {|{"text":"hi607"}|} ^ "\n")));
+   p607 "sse multiline data" (evs607 (G607.parse_sse ("id: 607\ndata: " ^ cand607 {|{"text":"hi607"}|} ^ "\n\n")));
+   p607 "sse done marker" (evs607 (G607.parse_sse "data: [DONE]\n\n"));
+   p607 "sse empty body" (evs607 (G607.parse_sse ""));
+   p607 "sse include raw error" (evs607 (G607.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m607\",\"code\":500}}\n\n"));
+   p607 "seq two finishes" (seq607 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p607 "seq feedback then finish" (seq607 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p607 "seq usage twice finish" (seq607
+   [ {|{"usageMetadata":{"promptTokenCount":1214,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":607,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p607 "sse custom route valid" (evs607 (G607.parse_sse ~route:"google/generate607"
+   ("data: " ^ cand607 {|{"text":"hi607"}|} ^ "\n\n")));
+   p607 "sse custom metadata key" (evs607 (G607.parse_sse ~metadata_key:"google607"
+   ("data: " ^ cand607 {|{"text":"hi607"}|} ^ "\n\n")));
+   p607 "seq reasoning call sig" (seq607 [ cand607 {|{"functionCall":{"id":"c607","name":"f","args":{}},"thoughtSignature":"cs607"}|};
+   cand607 {|{"text":"r607","thought":true,"thoughtSignature":"rs607"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p607 "finish events empty parser" (evs607 (Ok (G607.next_request (G607.create_parser ()))))
+   end in
+   let all607 = List.rev !M607.collected607 in
+   let slice607 a607 b607 =
+     List.filteri (fun i607 _ -> i607 >= a607 && i607 < b607) all607
+   in
+   check "D607 1 path consts"
+     (slice607 0 8 =
+      [
+        "/models/m607:x:streamGenerateContent?alt=sse";
+        "/models/m607{y}:streamGenerateContent?alt=sse";
+        "/models/m607@x:streamGenerateContent?alt=sse";
+        "/models/m607~q:streamGenerateContent?alt=sse";
+        "/models/models/m607/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-95@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "607gemini true false true" ])
+   ;
+   check "D607 2 legacy suffix punct"
+     (slice607 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D607 3 legacy version caps"
+     (slice607 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D607 4 omits majors"
+     (slice607 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D607 5 omits live gemma"
+     (slice607 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D607 6 fit escape wrap"
+     (slice607 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-607";
+        "4" ])
+   ;
+   check "D607 7 escape tool schema"
+     (slice607 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'607'&amp;";
+        "&amp;lt;607&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na607\\tb607\\t\\n</system-update>" ])
+   ;
+   check "D607 8 tool config media"
+     (slice607 56 64 =
+      [
+        "{\"text\":\"v607\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x607\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n607\":607}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-6.07}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D607 9 media ref bytes"
+     (slice607 64 72 =
+      [
+        "607&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;607&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d607\",\"parametersJsonSchema\":{\"type\":\"607\"}}";
+        "{\"text\":\"x607\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b607/v607.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D607 10 media types gs"
+     (slice607 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/607\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGNjA3\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB607\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA607\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA607\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDYwNw==\"}}" ])
+   ;
+   check "D607 11 contents system sig"
+     (slice607 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA607\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b607/v607.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns607\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u607\"},{\"text\":\"<system-update>\\nt607\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u607\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a607\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r607\",\"thought\":true,\"thoughtSignature\":\"rs607\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t607\",\"thoughtSignature\":\"ts607\"}]}]" ])
+   ;
+   check "D607 12 contents empty lists"
+     (slice607 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x607\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA607\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a607\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA607\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u607\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c607\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r607\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a607\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns607\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u607\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t607\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D607 13 contents omit emoji"
+     (slice607 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r607\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g607\",\"response\":{\"name\":\"g607\",\"content\":\"s607\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id607\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\128607 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 607 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t607\\n\"}]}]" ])
+   ;
+   check "D607 14 calls signed inputs"
+     (slice607 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s607\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s607\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c607\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c607\",\"name\":\"f\",\"args\":6.07},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c607\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c607\",\"name\":\"f\",\"args\":{\"x607\":[1214]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c607\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D607 15 call inputs results"
+     (slice607 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c607\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[607]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c607\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r607\"}}},{\"functionResponse\":{\"id\":\"c607\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s607\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c607\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA607\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a607\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA607\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c607\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b607/v607.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next607\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c607\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA607\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r607\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r607\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c607\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r607\"}}}]}]" ])
+   ;
+   check "D607 16 tool content pending"
+     (slice607 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c607\",\"name\":\"f607.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f607\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f607\",\"response\":{\"name\":\"f607\",\"content\":\"r607\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c607\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a607\\nb607\\nc607\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c607\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post607\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA607\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB607\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail607\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDYwNw==\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c607\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap607\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/607\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r607\",\"thought\":true},{\"text\":\"t607\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s607\"}]}]" ])
+   ;
+   check "D607 17 result omit keep"
+     (slice607 128 136 =
+      [
+        "{\"temperature\":2.607}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":0.607}";
+        "{\"topK\":607}";
+        "{\"seed\":1214}";
+        "{\"maxOutputTokens\":-607}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D607 18 tool content order"
+     (slice607 136 144 =
+      [
+        "{\"stopSequences\":[\"607\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":607,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1214,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium607\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH607\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"607\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi607\"}]}]}" ])
+   ;
+   check "D607 19 gen temp top seed"
+     (slice607 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi607\"}]}],\"serviceTier\":\"standard607\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi607\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi607\"}]}],\"labels\":{\"k607\":\"v607\",\"k607\":\"w607\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi607\"}]}],\"safetySettings\":[607]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi607\"}]}],\"safetySettings\":\"607\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi607\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi607\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s607\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi607\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f607\",\"description\":\"d-f607\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D607 20 gen budget level body"
+     (slice607 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi607\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi607\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f607\",\"description\":\"d-f607\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g607\",\"description\":\"d-g607\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi607\"}]}]}";
+        "{\"maxOutputTokens\":607,\"temperature\":6.07,\"topP\":-0.607,\"topK\":1214,\"seed\":-1214,\"stopSequences\":[\"\",\"x607\"]}";
+        "problem=invalid-request message=ia607 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia607\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua607 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua607\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd607 status=403 code=PERMISSION_DENIED607 body={\"error\":{\"message\":\"pd607\",\"code\":403,\"status\":\"PERMISSION_DENIED607\"}} cause=-";
+        "problem=rate-limit message=rl607 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl607\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D607 21 body tier labels safety"
+     (slice607 160 168 =
+      [
+        "problem=internal message=int607 status=501 code=- body={\"error\":{\"message\":\"int607\",\"code\":501}} cause=-";
+        "problem=internal message=bg607 status=503 code=- body={\"error\":{\"message\":\"bg607\",\"code\":503}} cause=-";
+        "problem=internal message=de607 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de607\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc607 status=404 code=- body={\"error\":{\"message\":\"cc607\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m607 status=- code=400 body={\"error\":{\"message\":\"m607\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m607 status=429 code=- body={\"error\":{\"message\":\"m607\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D607 22 body system tools choice"
+     (slice607 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m607 status=400 code=- body={\"error\":{\"message\":\"m607\",\"code\":400,\"details\":{\"x\":607}}} cause=-";
+        "problem=invalid-request message=m607 status=400 code= body={\"error\":{\"message\":\"m607\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=607 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D607 23 error codes status"
+     (slice607 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D607 24 error fields top"
+     (slice607 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "607";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D607 25 finish mapping terminal"
+     (slice607 192 200 =
+      [
+        "in=607. out=- noncached=607. cached=- reasoning=- total=607. cost=- src=-";
+        "in=- out=607. noncached=- cached=- reasoning=- total=607. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=607. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=607. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=607. reasoning=- total=- cost=- src=-";
+        "in=1214. out=- noncached=1214. cached=- reasoning=- total=1214. cost=- src=-";
+        "in=-1214. out=-607. noncached=-1214. cached=- reasoning=- total=-1821. cost=- src=-";
+        "in=607.5 out=1214.5 noncached=607.5 cached=- reasoning=- total=1822. cost=- src=-" ])
+   ;
+   check "D607 26 filtered usage single"
+     (slice607 200 208 =
+      [
+        "in=607. out=- noncached=607. cached=- reasoning=- total=607. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=1214. out=- noncached=1214. cached=- reasoning=- total=1214. cost=- src=-";
+        "in=1214. out=1821. noncached=0. cached=1214. reasoning=1214. total=607. cost=6.07 src=provider";
+        "None";
+        "in=- out=607. noncached=- cached=- reasoning=- total=607. cost=1.607 src=provider";
+        "in=607. out=18. noncached=607. cached=- reasoning=- total=625. cost=- src=-";
+        "in=1214. out=3. noncached=607. cached=607. reasoning=- total=1217. cost=- src=-" ])
+   ;
+   check "D607 27 usage combos continued"
+     (slice607 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=1821. total=- cost=- src=-";
+        "in=607. out=- noncached=607. cached=- reasoning=- total=607. cost=3.214 src=provider";
+        "none";
+        "-607.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi607 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c607 f {\"x\":607} native=None | Text_start text-0 | Text_delta text-0 post607 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t607 native=google={\"thoughtSignature\":\"ts607\"}";
+        "Ok[2] Tool_call c1 f {\"y\":607} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D607 28 continued sum parser"
+     (slice607 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t607 native=google={\"thoughtSignature\":\"sig607\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c607 f 607 native=None";
+        "Ok[1] Tool_call c607 f true native=None";
+        "Ok[1] Tool_call c607 f \"x607\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D607 29 parser calls args"
+     (slice607 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":607,\"data\":\"AA607\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=607. out=- noncached=607. cached=- reasoning=- total=607. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D607 30 parser parts candidates"
+     (slice607 232 240 =
+      [
+        "Error problem=rate-limit message=m607 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m607\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi607 native=None";
+        "Ok[3] Tool_call c607 f {} native=google={\"thoughtSignature\":\"cs607\"} | Text_start text-0 | Text_delta text-0 hi607 native=None" ])
+   ;
+   check "D607 31 seq next sse"
+     (slice607 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi607 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c607 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi607 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D607 32 sse seq text finish"
+     (slice607 248 256 =
+      [
+        "Error problem=internal message=m607 status=500 code=- body={\"error\":{\"message\":\"m607\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=607. out=1. noncached=607. cached=- reasoning=- total=608. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi607 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi607 native=None";
+        "Ok[1] Tool_call c607 f {} native=google={\"thoughtSignature\":\"cs607\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r607 native=google={\"thoughtSignature\":\"rs607\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs607\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
