@@ -221528,5 +221528,788 @@ finish") reqh with
         "Ok[1] Tool_call c583 f {} native=google={\"thoughtSignature\":\"cs583\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r583 native=google={\"thoughtSignature\":\"rs583\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs583\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D584 Ai_core twenty-fifth deep boundary remainder
+     (self-select): rotation D581 Ai_core twenty-fourth/
+     D582 Provider_openai twenty-third/D583 Provider_
+     gemini twenty-fourth, next Ai_core twenty-fifth;
+     explore measured Ai_core 3060 lines with twenty-four
+     prior faces still has a full remainder (167/256
+     values differ from D581 after rotation numeric
+     normalization, generic-numeric 149/256), so no
+     fallback. Pins flipped spellings/shapes vs D581
+     with 584/1168 values (gen584 flips 189/190 gen572
+     pairs forward; pair142 reversed and pair187 merged
+     into 156 per D581 cascade leftovers, see gen584.py):
+     token/visible arithmetic edges, tool-result/is-value
+     shapes, sanitize surrogate/overlong, Allow combos,
+     repair, parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/source/
+     asset, gateway/cache resolve/select/manual/
+     breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256 values).
+     Residuals pinned as-is for muse ruling: see
+     report.md. *)
+  (let module A584 = Ai_core in
+   let module M584 = Ai_core.Media in
+   let module C584 = Ai_core.Cache_policy in
+   let js584 = Json.to_string in
+   let parse584 s584 =
+     match Json.parse s584 with Ok j584 -> j584 | Error _ -> failwith s584
+   in
+   let b584 = string_of_bool in
+   let mjs584 =
+     let rec go584 = function
+       | Message.Null -> "null"
+       | Message.Bool x584 -> string_of_bool x584
+       | Message.Int i584 -> string_of_int i584
+       | Message.Float f584 -> string_of_float f584
+       | Message.String s584 -> "\"" ^ s584 ^ "\""
+       | Message.Array xs584 ->
+           "[" ^ String.concat "," (List.map go584 xs584) ^ "]"
+       | Message.Object fs584 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k584, v584) -> "\"" ^ k584 ^ "\":" ^ go584 v584) fs584)
+           ^ "}"
+     in
+     go584
+   in
+   let fo584 = function None -> "None" | Some f584 -> string_of_float f584 in
+   let hex584 s584 =
+     String.concat ""
+       (List.init (String.length s584)
+          (fun i584 -> Printf.sprintf "%02x" (Char.code s584.[i584])))
+   in
+   let collected584 = ref [] in
+   let p584 _label584 v584 = collected584 := v584 :: !collected584 in
+  (
+  (* token *)
+  p584 "sub zero neg" (fo584 (A584.subtract_tokens (Some 0.) (Some (-584.))));
+  p584 "sub inf neginf" (fo584 (A584.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p584 "sub nan" (fo584 (A584.subtract_tokens (Some nan) (Some nan)));
+  p584 "sub tiny" (fo584 (A584.subtract_tokens (Some 1168.) (Some 584.5)));
+  p584 "sum frac pair" (fo584 (A584.sum_tokens [Some 584.5; Some (-584.5); None]));
+  p584 "sum big" (fo584 (A584.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p584 "sum two none" (fo584 (A584.sum_tokens [None; None]));
+  p584 "sum cancel" (fo584 (A584.sum_tokens [Some 1.584; Some (-0.584); Some 1168.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p584 "visible neg o" (string_of_float (A584.visible_output_tokens (usage (Some 1168.) (Some 1168.))));
+  p584 "visible r half" (string_of_float (A584.visible_output_tokens (usage (Some (-584.)) (Some 0.))));
+  p584 "visible neg pos r" (string_of_float (A584.visible_output_tokens (usage None None)));
+  p584 "visible none r" (string_of_float (A584.visible_output_tokens (usage (Some 584.) (Some (-1168.)))));
+  (* tool result *)
+  p584 "trv text type" (js584 (A584.tool_result_value ~result_type:"error" (Json.String "e584")));
+  p584 "trv default type" (js584 (A584.tool_result_value (Json.Array [Json.Number "584"])));
+  p584 "trv empty type" (js584 (A584.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p584 "trv caps error" (js584 (A584.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p584 ("is_trv2 "^s) (b584 (A584.is_tool_result_value (parse584 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"584"}|};
+     {|{"type":"content","value":584}|}; {|{"type":"content","value":[{"type":"file","uri":"u584"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|584|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p584 ("san2 "^l) (hex584 (A584.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny584");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p584 "sanjson str top" (js584 (A584.sanitize_json (Json.String "a584\xed\xb0\x80")));
+  p584 "sanjson key surrogate" (js584 (A584.sanitize_json (Json.Object [("k584\xed\xa0\x80",Json.String "v584")])));
+  p584 "sanjson nested arr" (js584 (A584.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b584",Json.Array [Json.Object [("c584",Json.String "\xed\xb0\x80584")]])]])])));
+  (* allow *)
+  p584 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A584.Allow.atom lor A584.Allow.collection) (A584.Allow.all land A584.Allow.special) (A584.Allow.bool land A584.Allow.str) (lnot 584) (A584.Allow.infinity land A584.Allow.neg_infinity) (A584.Allow.arr lor A584.Allow.obj) (A584.Allow.num land A584.Allow.bool) (A584.Allow.str lor A584.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p584 ("repair2 "^String.escaped s) (String.escaped (A584.repair_json s)))
+    [{|{"i":584,}|}; "{'j':1168}"; {|"\udc00\ud800"|}; {|"\u584"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js584 (match allow with None -> A584.parse_partial s | Some a -> A584.parse_partial ~allow:a s)
+    with A584.Partial_json m -> "Partial:"^m | A584.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p584 ("pp2 "^String.escaped s) (pp s))
+    ["0x584"; "[584,1168)"; {|{"a":584)}|}; "\"x584\"z"; "[584:1168]"; "null584"; "true584"; "false584";
+     "[.584]"; "+584"; "584e+"; ".584"; "\"t584"; "[584,1168;]"; {|{'a':584}|};
+     "[584e999]"; "\t[584]\r"];
+  p584 "pp allow num str2" (pp ~allow:A584.Allow.num "true");
+  p584 "pp allow str num2" (pp ~allow:A584.Allow.str "null");
+  p584 "pp allow arr obj2" (pp ~allow:A584.Allow.arr "{\"a\":584}");
+  p584 "pp allow obj arr2" (pp ~allow:A584.Allow.obj "\"s584\"");
+  p584 "pp allow inf neg2" (pp ~allow:A584.Allow.infinity "-Infinity");
+  p584 "pp allow neginf pos2" (pp ~allow:A584.Allow.neg_infinity "Infinity");
+  p584 "pp allow zero arr2" (pp ~allow:0 "true");
+  p584 "pp allow atom arr2" (pp ~allow:A584.Allow.atom "{\"a\":584}");
+  (* merge *)
+  p584 "merge patch scalar over obj" (js584 (A584.merge_json (parse584 {|{"a":584}|}) (parse584 {|{"a":{"b":1168}}|})));
+  p584 "merge arr over arr" (js584 (A584.merge_json (parse584 {|{"a":[584]}|}) (parse584 {|{"a":584}|})));
+  p584 "merge empty obj patch" (js584 (A584.merge_json (parse584 {|{"a":584}|}) (parse584 {|{}|})));
+  p584 "merge null base" (js584 (A584.merge_json Json.Null (parse584 {|{"a":584}|})));
+  p584 "merge deep keep sibling" (js584 (A584.merge_json (parse584 {|{"a":{"b":584,"c":1168}}|}) (parse584 {|{"a":{"c":1752}}|})));
+  p584 "merge when in patch only" (js584 (A584.merge_json (parse584 {|{"when":{"x":584},"a":584}|}) (parse584 {|{"a":1168}|})));
+  p584 "merge num base obj patch" (js584 (A584.merge_json (Json.String "s584") (parse584 {|{"a":584}|})));
+  (* cost_matches *)
+  let cm w facts = match A584.cost_matches (parse584 w) facts with None -> "None" | Some v -> b584 v in
+  p584 "cm any empty2" (cm {|{"any":[]}|} []);
+  p584 "cm all both true" (cm {|{"all":[{"x":{"equals":584}},{"y":{"equals":1168}}]}|} [("x",A584.Fact_number 584.);("y",A584.Fact_number 584.)]);
+  p584 "cm any missing fact" (cm {|{"any":[{"x":{"equals":584}},{"y":{"equals":1168}}]}|} [("y",A584.Fact_number 1168.)]);
+  p584 "cm not missing" (cm {|{"not":{"x":{"equals":584}}}|} [("x",A584.Fact_number 584.)]);
+  p584 "cm not scalar" (cm {|{"not":"x584"}|} []);
+  p584 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A584.Fact_number 584.)]);
+  p584 "cm equals num vs str" (cm {|{"x":{"equals":584}}|} [("x",A584.Fact_string "584")]);
+  p584 "cm in nums" (cm {|{"x":{"in":[584,1168]}}|} [("x",A584.Fact_number 1168.)]);
+  p584 "cm lt str bound" (cm {|{"x":{"lt":584}}|} [("x",A584.Fact_number 584.)]);
+  p584 "cm gte eq bound" (cm {|{"x":{"gte":1168}}|} [("x",A584.Fact_number 584.)]);
+  p584 "cm lte over" (cm {|{"x":{"lte":1168}}|} [("x",A584.Fact_number 1168.)]);
+  p584 "cm unknown key cond" (cm {|{"x":{"neq":584}}|} [("x",A584.Fact_number 1168.)]);
+  (* override/factor *)
+  p584 "override overrides null" (js584 (A584.cost_override (parse584 {|{"price":584,"overrides":null}|}) []));
+  p584 "override string item" (js584 (A584.cost_override (parse584 {|{"price":584,"overrides":["x584"]}|}) []));
+  p584 "override no when match" (js584 (A584.cost_override (parse584 {|{"price":584,"overrides":[{"when":{"x":{"equals":1}},"price":1168},{"price":1752}]}|}) []));
+  p584 "override when missing fact" (js584 (A584.cost_override (parse584 {|{"price":584,"overrides":[{"when":{"x":{"equals":584}},"price":1168},{"price":1752}]}|}) []));
+  let cf f path = string_of_float (A584.cost_factor_at (parse584 f) path) in
+  p584 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p584 "cf deep num" (cf {|{"a":{"b":1168}}|} ["a";"b"]);
+  p584 "cf scalar mid path" (cf {|{"a":584}|} ["a";"b"]);
+  p584 "cf numeric string" (cf {|{"a":"x584"}|} ["a"]);
+  p584 "cf empty path obj" (cf {|584|} []);
+  p584 "cf arr leaf" (cf {|{"a":[584,1168]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A584.estimate_cost (parse584 cost) u facts) in
+  let u = A584.empty_cost_usage in
+  p584 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1168.; cache_read_input_tokens=Some 1168.} []);
+  p584 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p584 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 584.; reasoning_tokens=Some 1168.} []);
+  p584 "est websearch zero" (est {|{"webSearch":{"price":584}}|} {u with web_searches=Some 2.} []);
+  p584 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":584}]}|}
+    {u with input_tokens=Some 584.} [("x",A584.Fact_number 1.)]);
+  p584 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":584}}}|} {u with media=[("audio","input",[("seconds",1168.)])]} []);
+  p584 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 584000.; input_tokens=Some 1168.} []);
+  p584 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A584.Fact_string s->s|A584.Fact_number n->string_of_float n|A584.Fact_bool x->b584 x))
+    (A584.cost_facts ~usage:usg ~body:(parse584 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p584 "facts tier string" (facts {|{"service_tier":"flex584","speed":"fast584"}|} Turn.empty_usage None);
+  p584 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p584 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1168.; cacheReadInputTokens=Some 1168.} None);
+  p584 "trim no slash" (String.escaped (A584.trim_base_url "http://h584/api/"));
+  p584 "trim empty" (String.escaped (A584.trim_base_url "/"));
+  p584 "encode reserved" (A584.encode_uri_component "a+b=c&d");
+  p584 "encode tilde bang" (A584.encode_uri_component "!584*()");
+  p584 "encode space pct" (A584.encode_uri_component "x@y:z584");
+  List.iter (fun s -> p584 ("valid2 "^s) (b584 (A584.valid_url s)))
+    ["http://h584:80/x"; "wss://h/x584"; "https://h/%2"; "http://h584-";
+     "https://h/p#584"; "http://[::1]"; "http://h:0"; "http://.h584"];
+  p584 "query append second" (A584.apply_query "http://h/p#frag" [("z",["584"])]);
+  p584 "query empty val" (A584.apply_query "http://h/p?b=0" [("b",[""])]);
+  p584 "query dup keys list" (A584.apply_query "http://h/p?a=0" [("a",["584";"1168"])]);
+  p584 "query multi vals2" (A584.apply_query "http://h/p" [("a",[]);("b",["584"])]);
+  p584 "render slash path" (match A584.endpoint_render ~base_url:"http://h/api/" ~path:"v584" () with Ok s->s|Error e->e);
+  p584 "render query list" (match A584.endpoint_render ~base_url:"http://h/" ~path:"/v584" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p584 "render no base path" (match A584.endpoint_render ~base_url:"" ~path:"/v584" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A584.history_message = { role; content } in
+  let call id name ns pe = A584.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A584.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A584.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A584.History_text t -> "text:"^t | A584.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A584.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js584 r.result | A584.History_file j -> "file:"^js584 j) m.content)^"]") msgs) in
+  let txt v = parse584 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p584 "norm call result same msg" (show (A584.normalize_tool_history [msg "assistant" [A584.History_text "first584"]; msg "assistant" [call "c584" "f584" None false];
+    msg "tool" [res "c584" "f584" None false (txt "ok584")]]));
+  p584 "norm pe call only" (show (A584.normalize_tool_history [msg "assistant" [call "584" "h584" (Some "ns584") true]; msg "tool" [res "584" "h584" (Some "ns584") true (txt "ok584")]]));
+  p584 "norm dup result" (show (A584.normalize_tool_history [msg "assistant" [call "584" "f" None false; call "1168" "g" None true];
+    msg "tool" [res "584" "f" None false (txt "a584"); res "1168" "g" None true (txt "dup584")]]));
+  p584 "norm system only" (show (A584.normalize_tool_history [msg "system" [A584.History_text "dev584"]]));
+  p584 "norm file part" (show (A584.normalize_tool_history [msg "user" [A584.History_file (parse584 {|{"uri":"u584.png","mime":"image/png"}|})]]));
+  p584 "norm ns mismatch" (show (A584.normalize_tool_history [msg "assistant" [call "584" "f" (Some "a584") false];
+    msg "tool" [res "584" "f" None false (txt "x584")]]));
+  p584 "norm assistant mid" (show (A584.normalize_tool_history [msg "assistant" [A584.History_text "mid584"]; msg "tool" [res "584" "f" None false (txt "x584")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A584.Fold_text t -> "T:"^t.text | A584.Fold_reasoning r -> "R:"^r.text
+    | A584.Fold_tool_call c -> "C:"^c.id^":"^c.name | A584.Fold_tool_result r -> "Res:"^r.id
+    | A584.Fold_compaction c -> "Comp:"^c.provider) (A584.fold_content st)) in
+  let fold evs = let st = A584.fold_empty () in List.iter (fun e -> ignore (A584.fold_reduce st e)) evs; st in
+  p584 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="584";text="a584";native=None};
+    Turn.Reasoning_delta{id="1168";text="r584";native=None}; Turn.Text_delta{id="584";text="b584";native=None}]));
+  p584 "fold complete stop" (match A584.fold_complete (fold [Turn.Text_delta{id="1";text="yo584";native=None};
+    Turn.Text_delta{id="1";text="more584";native=None}]) with Some _ -> "some" | None -> "none");
+  p584 "fold partial reasoning" (match A584.partial_of_fold (fold [Turn.Reasoning_delta{id="584";text="part584";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p584 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t584a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t584b";name="g584";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A584.fold_tool_call) -> c.id) (A584.fold_tool_calls st)));
+  p584 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p584 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b584";native=None}]));
+  p584 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au584 = A584.Auth in
+  p584 "secret placeholder2" (b584 (A584.Secret.is_placeholder (A584.Secret.make "placeholder584")) ^ b584 (A584.Secret.is_placeholder (A584.Secret.make ""))
+    ^ A584.Secret.to_string (A584.Secret.make "sk-584") ^ js584 (A584.Secret.to_json (A584.Secret.make "sk-584")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au584.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p584 "auth get header exact" (match Au584.get_header [("X-A","584");("x-a","1168")] "x-a" with Some v -> v | None -> "none");
+  p584 "auth set replace dup" (hdrs (Au584.set_header [("X-A","584");("x-a","1168")] "X-A" "1752"));
+  p584 "auth remove exact" (hdrs (Au584.remove_header [("X-A","584");("X-B","1168")] "x-b"));
+  p584 "auth bearer value" (apply (Au584.bearer "tok584") []);
+  p584 "auth header empty name" (apply (Au584.header "X-584" "") []);
+  p584 "auth api_key env first" (apply (Au584.from_authentication ~env:(fun n -> if n="K2" then Some "v584" else None) (Au584.api_key ["K1";"K2"]) None) []);
+  p584 "auth api_key env none" (apply (Au584.from_authentication ~env:(fun _ -> Some "env584") (Au584.api_key ["K584"]) None) []);
+  p584 "auth api_key explicit none" (apply (Au584.from_authentication ~env:(fun _ -> Some "env584") (Au584.api_key ["K"]) (Some (Some "tok584"))) []);
+  p584 "auth custom error" (apply (Au584.custom (fun hs -> Ok hs)) [("a584","b584")]);
+  p584 "auth and_then both ok" (apply (Au584.and_then (Au584.header "a" "584") (Au584.header "a" "1168")) []);
+  p584 "auth or_else second" (apply (Au584.or_else (Au584.custom (fun _ -> Error (Au584.missing "x584"))) (Au584.header "c" "1168")) []);
+  p584 "auth to_ai_error named" (let (t,m) = Au584.to_ai_error (Au584.missing "K584") in t^":"^m);
+  p584 "auth config env set" (apply (Au584.credential_bearer (Au584.config ~env:(fun _ -> Some "env584") "K584")) []);
+  (* media *)
+  p584 "kind forms4" (String.concat "," (List.map M584.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p584 ("detect2 "^l) (match M584.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf584","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p584 ("ext2 "^s) (match M584.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p584 "filetype upper ext" (match M584.file_media_type "junk584" "photo584.PNG" with Some t -> t | None -> "none");
+  p584 "filetype dotfile" (match M584.file_media_type "junk584" "noext584" with Some t -> t | None -> "none");
+  let asset a = a.M584.media_type ^ "|" ^ (match a.M584.source with M584.Bytes r -> "bytes:"^hex584 r.data | M584.Base64 r -> "b64:"^r.data | M584.Url r -> "url:"^r.url | M584.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M584.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p584 ("dataurl4 "^s) (tryasset (fun () -> M584.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p584 "parse data url b64" (match M584.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p584 ("isb64d "^String.escaped s) (b584 (M584.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p584 ("decodeheadd "^String.escaped s) (hex584 (M584.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p584 "b64 encode3" (String.concat "," (List.map M584.base64_encode [""; "a"; "ab"; "\x00\x01"; "1168"]));
+  p584 "make string url" (tryasset (fun () -> M584.make (M584.String_input "https://h/x584.jpg")));
+  p584 "make bytes png" (tryasset (fun () -> M584.make (M584.Bytes_input "GIF89a584")));
+  p584 "image data url" (tryasset (fun () -> M584.image (M584.String_input "https://h/x584.mp4")));
+  p584 "inline bytes2" (match M584.inline (M584.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p584 "inline url" (match M584.inline (M584.url ~media_type:"video/mp4" "https://h/i584.mp4") with Some _ -> "some" | None -> "none");
+  p584 "is_image forms2" (String.concat "," (List.map (fun mt -> b584 (M584.is_image_asset (M584.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p584 "source b64 json" (js584 (M584.source_to_json (M584.Base64 {data="QQ==";media_type="image/gif"})));
+  p584 "source ref json" (js584 (M584.source_to_json (M584.Ref {provider="openai";id="f584";media_type=Some "image/png"})));
+  p584 "source of json ref" (match M584.source_of_json (parse584 {|{"type":"url","url":"https://h/z584.png"}|}) with Some s -> js584 (M584.source_to_json s) | None -> "none");
+  p584 "asset json plain" (js584 (M584.asset_to_json (M584.bytes ~media_type:"image/gif" "GIF89a")));
+  p584 "local https ok" (match M584.local_file_rejection (M584.url "file:///tmp/x584.png") with Some m -> m | None -> "none");
+  p584 "expires set" (fo584 (M584.expires_at (M584.url ~expires_at:584. "https://h/x")));
+  p584 "from tool file https" (asset (M584.from_tool_file ~uri:"https://h/t584.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C584.No_explicit -> "none" | C584.Explicit_all -> "all" | C584.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p584 ("gateway4 "^s) (expl (C584.gateway_cache s)))
+    ["anthropic/claude-584"; "azure/gpt-584"; "vertex/gemini-584"; "cohere/x584"; "xai/x584"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C584.r_tools r.C584.r_system
+    (match r.C584.r_messages with None -> "none" | Some C584.Latest_user_message -> "user" | Some C584.Latest_assistant -> "asst" | Some (C584.Tail n) -> "tail"^string_of_int n) in
+  p584 "resolve object tail" (resolved (C584.resolve (Some (C584.Object {tools=Some true;system=Some true;messages=Some (Some (C584.Tail 0));ttl=Some "1h"}))));
+  p584 "resolve object none-msg" (resolved (C584.resolve (Some (C584.Object {tools=Some true;system=Some true;messages=Some (Some C584.Latest_assistant);ttl=Some "24h"}))));
+  p584 "resolve absent" (resolved (C584.resolve None));
+  p584 "select no-explicit auto" (resolved (C584.select_policy C584.No_explicit None));
+  p584 "select targets auto2" (resolved (C584.select_policy (C584.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C584.part = { kind; cache } in
+  let hint ttl : C584.hint = { ttl } in
+  let req tools system messages cache explicit : C584.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p584:C584.part) = p584.kind^(match p584.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C584.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C584.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C584.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C584.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C584.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C584.messages)^"]" in
+  let msgc role kinds : C584.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p584 "cache auto tools sys" (showreq (C584.apply (req [C584.Tool{name="b584";cache=None};C584.Namespace{name="ns584";tools=[C584.Tool{name="a584";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C584.Auto) C584.Explicit_all)));
+  p584 "cache manual tool hint2" (showreq (C584.with_manual (req [C584.Tool{name="t584";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C584.Explicit_all)
+    {C584.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p584 "cache manual mixed oob" (showreq (C584.with_manual (req [] [] [] None C584.Explicit_all)
+    {C584.tool_hints=[(-1,hint None)];system_hints=[(584,hint None)];message_hints=[((0,584),hint None)]}));
+  p584 "breakpoints cap0" (let bp = C584.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C584.max_breakpoints);
+  p584 "cache control hint5m" (let bp = C584.new_breakpoints () in
+    match C584.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs584 j | None -> "none");
+  p584 "cache control drain" (let bp = C584.new_breakpoints ~cap:2 () in
+    let first = C584.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C584.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p584 "places none policy" (b584 (C584.places_markers (req [] [] [] None C584.No_explicit)));
+  p584 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs584 v) (C584.openai_ttl_fields C584.Explicit_all (Some (C584.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p584 "manual of applied2" (let r = C584.apply (req [C584.Tool{name="t584";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C584.Auto) C584.Explicit_all) in
+    let m = C584.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p584 "partial to json2" (js584 (A584.partial_to_json {A584.text=""}));
+  p584 "partial of json text" (match A584.partial_of_json (parse584 {|{"text":"hi584"}|}) with Some x -> x.text | None -> "none");
+  p584 "partial of json scalar" (match A584.partial_of_json (parse584 {|{"text":584}|}) with Some x -> x.text | None -> "none");
+  p584 "with partial set" (let e = {A584.reason_tag="Y584";message="m584";partial=None} in
+    match (A584.with_partial e (Some {A584.text=""})).partial with Some x -> x.text | None -> "none");
+  p584 "with partial keep" (let e = {A584.reason_tag="Y584";message="m584";partial=Some {A584.text=""}} in
+    match (A584.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E584 = A584.Extraction in
+  p584 "ext consts2" (E584.provider ^ "|" ^ E584.route_name ^ "|" ^ string_of_int (List.length E584.answer_types));
+  p584 "ext endpoint plain" (E584.endpoint_path "/a/b584/" ^ "|" ^ E584.endpoint_path "");
+  p584 "ext body plain" (js584 (E584.body ~model_id:"m584" ~input:"" ~fields:[] ()));
+  p584 "ext validate bogus" (match E584.validate_fields [("f584", parse584 {|{"type":"bogus584"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p584 "ext is answer3" (String.concat "," (List.map (fun t -> b584 (E584.is_answer_type t)) ["boolean";"estimate";"bogus584";""]));
+  let dec t s = match E584.decode_answer t (parse584 s) with Ok j -> js584 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p584 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":584}|}); ("number",{|{"value":"584"}|});
+     ("date",{|{"value":584}|}); ("list",{|{"value":"x584"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E584.decode_response ~fields (parse584 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js584 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo584 u.inputTokens^"/"^fo584 u.outputTokens^"/"^fo584 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p584 "ext resp two fields" (resp [("f",parse584 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b584"}}}}|});
+  p584 "ext resp extra answer" (resp [("f",parse584 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":584}}}}|});
+  p584 "ext resp empty env" (resp [("f",parse584 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp584 = A584.Compaction in
+  p584 "comp part full" (match Cp584.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q584");("encrypted",Message.String "enc584")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p584 "comp part summary only2" (match Cp584.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p584")]) with
+    Some c -> c.provider | None -> "none");
+  p584 "comp part null" (match Cp584.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p584 "comp resp with usage" (match Cp584.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b584 (u <> None) | None -> "none");
+  p584 "comp resp scalar" (match Cp584.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p584 "comp can forms2" (String.concat "," (List.map (fun m -> b584 (Cp584.can_compact ?mechanism:m Cp584.no_compact_api))
+    [Some "endpoint"; Some "trigger584"; Some ""]));
+  p584 "comp unsupported trigger2" (match Cp584.unsupported_compaction ~provider:"p584" ~route:"r584" ~mechanism:"endpoint584" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p584 "comp unsupported endpoint2" (match Cp584.unsupported_compaction ~provider:"p584" ~route:"r584" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re584 = A584.Request_encoding in
+  p584 "enc of valid2" (String.concat "," (List.map (fun s -> match Re584.of_string s with Some e -> Re584.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p584 "enc threshold2" (string_of_int (Re584.fast_gzip_threshold / 584));
+  p584 "enc headers gzip" (let (hs, body) = Re584.headers ~encoding:Re584.Zstd "hi584" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p584 "enc compress small" (match Re584.compress "x584" (Some Re584.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p584 "enc compress none enc" (match Re584.compress "x584" (Some Re584.None_encoding) with Some _ -> "some" | None -> "none");
+  p584 "enc decompress plain" (match Re584.decompress Re584.Gzip "not-gzip584" with Some s -> s | None -> "none");
+  (* route *)
+  let module R584 = A584.Route_adapter in
+  let proto : (Json.t, string, int) R584.protocol = { id="p584";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R584.http ~name:"n584" ~kind:"k584" ~protocol:proto ~path:"v584" in
+  let model = { R584.id="m584"; provider="prov584"; api } in
+  let reqh = R584.request ~model:{model with api=R584.with_base_url api "http://h/base584/"} ~prompt:"hi584" in
+  p584 "route compile slash" (match R584.compile reqh with Ok pr -> pr.url ^ " " ^ js584 pr.body | Error e -> e.message);
+  p584 "route terminal ok" (match R584.require_terminal ~route:"r584"
+      [Turn.Text_delta{id="1";text="hi584";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p584 "route terminal no finish" (match R584.require_terminal ~route:"r584"
+      [Turn.Text_delta{id="1";text="hi584";native=None}; Turn.Text_delta{id="2";text="more584";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p584 "route stream empty" (match R584.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p584 "route generate finish2" (match R584.generate ~send:(fun ~url:_ ~body:_ -> "a584\nb584\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all584 = List.rev !collected584 in
+   let slice584 a584 b584 =
+     List.filteri (fun i584 _ -> i584 >= a584 && i584 < b584) all584
+   in
+   check "D584 1 token sub sum"
+     (slice584 0 8 =
+      [
+        "584.";
+        "0.";
+        "nan";
+        "583.5";
+        "0.";
+        "-inf";
+        "None";
+        "1169." ])
+   ;
+   check "D584 2 visible tool-result"
+     (slice584 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "1752.";
+        "{\"type\":\"error\",\"value\":\"e584\"}";
+        "{\"type\":\"json\",\"value\":[584]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D584 3 is-value sanitize"
+     (slice584 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D584 4 sanitize json allow repair"
+     (slice584 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D584 5 repair parse-partial"
+     (slice584 32 40 =
+      [
+        "780d0a79353834";
+        "0b1b";
+        "e29da4";
+        "\"a584\239\191\189\"";
+        "{\"k584\239\191\189\":\"v584\"}";
+        "{\"a\":[{\"b584\":[{\"c584\":\"\239\191\189584\"}]}]}";
+        "511 496 0 -585 0 12 0 13";
+        "{\\\"i\\\":584,}" ])
+   ;
+   check "D584 6 parse-partial shapes"
+     (slice584 40 48 =
+      [
+        "{'j':1168}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u584\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[584]";
+        "{}" ])
+   ;
+   check "D584 7 parse-partial allow merge"
+     (slice584 48 56 =
+      [
+        "\"x584\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "584" ])
+   ;
+   check "D584 8 merge cost-matches"
+     (slice584 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t584\"";
+        "[584]";
+        "{}";
+        "[584e999]";
+        "[584]";
+        "true";
+        "null" ])
+   ;
+   check "D584 9 cost-matches ops"
+     (slice584 64 72 =
+      [
+        "{\"a\":584}";
+        "\"s584\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":584}";
+        "{\"a\":{\"b\":1168}}";
+        "{\"a\":584}" ])
+   ;
+   check "D584 10 override factor"
+     (slice584 72 80 =
+      [
+        "{\"a\":584}";
+        "{\"a\":584}";
+        "{\"a\":{\"b\":584,\"c\":1752}}";
+        "{\"when\":{\"x\":584},\"a\":1168}";
+        "{\"a\":584}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D584 11 factor estimate"
+     (slice584 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D584 12 estimate facts trim encode"
+     (slice584 88 96 =
+      [
+        "false";
+        "{\"price\":584,\"overrides\":null}";
+        "{\"price\":584,\"overrides\":[\"x584\"]}";
+        "{\"price\":584,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1168},{\"price\":1752}]}";
+        "{\"price\":584,\"overrides\":[{\"when\":{\"x\":{\"equals\":584}},\"price\":1168},{\"price\":1752}]}";
+        "1.";
+        "1168.";
+        "584." ])
+   ;
+   check "D584 13 encode valid-url"
+     (slice584 96 104 =
+      [
+        "1.";
+        "584.";
+        "1.";
+        "0.";
+        "0.";
+        "1168.";
+        "1.168";
+        "1168." ])
+   ;
+   check "D584 14 valid-url query endpoint"
+     (slice584 104 112 =
+      [
+        "682112.";
+        "584.";
+        "inf";
+        "serviceTier=flex584,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1168.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h584/api";
+        "" ])
+   ;
+   check "D584 15 endpoint normalize"
+     (slice584 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!584*()";
+        "x%40y%3Az584";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D584 16 normalize fold"
+     (slice584 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=584";
+        "http://h/p?b=";
+        "http://h/p?a=584&a=1168";
+        "http://h/p?b=584";
+        "http://h/apiv584" ])
+   ;
+   check "D584 17 fold secret auth"
+     (slice584 128 136 =
+      [
+        "http://h/v584?";
+        "InvalidRequest: Invalid request URL: /v584";
+        "assistant:[text:first584] | assistant:[call:c584/f584] | tool:[res:c584/f584={\"type\":\"text\",\"value\":\"ok584\"}]";
+        "assistant:[call:584/h584] | tool:[res:584/h584={\"type\":\"text\",\"value\":\"ok584\"}]";
+        "assistant:[call:584/f,call:1168/g] | tool:[res:584/f={\"type\":\"text\",\"value\":\"a584\"},res:1168/g={\"type\":\"text\",\"value\":\"dup584\"}]";
+        "system:[text:dev584]";
+        "user:[file:{\"uri\":\"u584.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:584/f] | tool:[res:584/f={\"type\":\"text\",\"value\":\"x584\"}]" ])
+   ;
+   check "D584 18 auth headers api-key"
+     (slice584 136 144 =
+      [
+        "assistant:[text:mid584] | tool:[res:584/f={\"type\":\"text\",\"value\":\"x584\"}]";
+        "T:a584b584,R:r584";
+        "none";
+        "None";
+        "t584a,t584b";
+        "";
+        "T:ab584";
+        "R:r" ])
+   ;
+   check "D584 19 auth custom media kind"
+     (slice584 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "584";
+        "x-a=1752";
+        "X-A=584";
+        "Ok authorization=Bearer tok584";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v584";
+        "Ok authorization=Bearer env584" ])
+   ;
+   check "D584 20 media detect extension"
+     (slice584 152 160 =
+      [
+        "Ok authorization=Bearer tok584";
+        "Ok a584=b584";
+        "Ok a=1168";
+        "Ok c=1168";
+        "Authentication:Missing auth credential: K584";
+        "Ok authorization=Bearer env584";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D584 21 media data-url base64"
+     (slice584 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D584 22 base64 make inline"
+     (slice584 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D584 23 inline source asset"
+     (slice584 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D584 24 asset gateway resolve"
+     (slice584 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTE2OA==";
+        "application/octet-stream|url:https://h/x584.jpg";
+        "image/gif|bytes:474946383961353834";
+        "application/octet-stream|url:https://h/x584.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D584 25 resolve select cache"
+     (slice584 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f584\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z584.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "584.";
+        "audio/mpeg|url:https://h/t584.mp3";
+        "all" ])
+   ;
+   check "D584 26 cache manual breakpoints"
+     (slice584 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D584 27 breakpoints places partial"
+     (slice584 208 216 =
+      [
+        "false true none";
+        "tools[b584,ns584(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t584] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D584 28 partial extraction"
+     (slice584 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi584";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D584 29 extraction decode response"
+     (slice584 224 232 =
+      [
+        "//a/b584/|/";
+        "{\"model\":\"m584\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D584 30 compaction encoding"
+     (slice584 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b584\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q584/-";
+        "none";
+        "none" ])
+   ;
+   check "D584 31 encoding route"
+     (slice584 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint584";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "3591";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D584 32 route terminal stream"
+     (slice584 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base584/v584 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
