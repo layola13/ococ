@@ -712,10 +712,14 @@ let is_cjk cp =
    a separator otherwise.  The CJK layer applies
    to CJK codepoints classified as token
    characters. *)
-let tokenize_spans_u61 (opts : unicode61_options) text =
+(* Phase 258: emit-callback core so the index
+   build path ([tokenize_with]) collects bare
+   token strings instead of (token, lo, hi)
+   tuples plus a mapping pass -- about 125
+   transient words per doc on the 20k shape.
+   Emission order and spans are unchanged. *)
+let tokenize_u61_gen emit (opts : unicode61_options) text =
   let rd = opts.Duck_tokenizer.u61_remove_diacritics in
-  let tokens = ref [] in
-  let emit token lo hi = tokens := (token, lo, hi) :: !tokens in
   let word = Buffer.create 16 in
   (* a token started by a standalone mark under
      rd >= 1 emits nothing yet but is a token
@@ -757,8 +761,81 @@ let tokenize_spans_u61 (opts : unicode61_options) text =
   in
   let n = String.length text in
   let i = ref 0 in
+  (* Phase 258: ASCII run fast path for the plain
+     options shape (default categories, no
+     tokenchars/separators overrides -- the
+     registered default and every bare unicode61 /
+     porter index).  For cp < 128 the general path
+     below reduces to exactly this: never a dropped
+     mark (marks start at 0x300), token character
+     iff [0-9A-Za-z] (the first probed ranges),
+     fold A-Z by +32 at every remove_diacritics,
+     never CJK.  A maximal ASCII alnum run joins
+     any word in progress (including one started
+     by a standalone mark) after flushing a CJK
+     run; a maximal ASCII separator run flushes
+     both.  Spans and emission order are the
+     general path's.  This was about 1.0s of the
+     1.3s full build on the 20k-doc shape: three
+     table searches plus a decode tuple per
+     character. *)
+  let plain =
+    opts.Duck_tokenizer.u61_categories = None
+    && opts.Duck_tokenizer.u61_overrides = []
+  in
+  let is_ascii_alnum b =
+    (b >= 0x30 && b <= 0x39)
+    || (b >= 0x41 && b <= 0x5a)
+    || (b >= 0x61 && b <= 0x7a)
+  in
   while !i < n do
     let lo = !i in
+    let byte = Char.code text.[lo] in
+    if plain && byte < 128 then begin
+      if is_ascii_alnum byte then begin
+        let j = ref lo in
+        let has_upper = ref false in
+        while
+          !j < n
+          &&
+          let b = Char.code text.[!j] in
+          b < 128 && is_ascii_alnum b
+        do
+          let b = Char.code text.[!j] in
+          if b >= 0x41 && b <= 0x5a then has_upper := true;
+          incr j
+        done;
+        flush_run ();
+        if not !word_started && Buffer.length word = 0 then
+          word_lo := lo;
+        word_started := true;
+        word_hi := !j;
+        if !has_upper then
+          for k = lo to !j - 1 do
+            let b = Char.code text.[k] in
+            Buffer.add_char word
+              (Char.chr
+                 (if b >= 0x41 && b <= 0x5a then b + 32
+                  else b))
+          done
+        else Buffer.add_substring word text lo (!j - lo);
+        i := !j
+      end
+      else begin
+        flush_all ();
+        let j = ref lo in
+        while
+          !j < n
+          &&
+          let b = Char.code text.[!j] in
+          b < 128 && not (is_ascii_alnum b)
+        do
+          incr j
+        done;
+        i := !j
+      end
+    end
+    else
     let cp, len = Duck_tokenizer.fts_utf8_decode text !i in
     i := !i + len;
     if cp < 0 then flush_all ()
@@ -816,7 +893,13 @@ let tokenize_spans_u61 (opts : unicode61_options) text =
     end
     else flush_all ()
   done;
-  flush_all ();
+  flush_all ()
+
+let tokenize_spans_u61 opts text =
+  let tokens = ref [] in
+  tokenize_u61_gen
+    (fun token lo hi -> tokens := (token, lo, hi) :: !tokens)
+    opts text;
   List.rev !tokens
 
 let tokenize_spans text =
@@ -945,9 +1028,23 @@ let tokenize_spans_with tokenizer text =
         (tokenize_spans_u61 opts text)
 
 let tokenize_with tokenizer text =
-  List.map
-    (fun (token, _, _) -> token)
-    (tokenize_spans_with tokenizer text)
+  match tokenizer with
+  | Ascii | Trigram _ ->
+      List.map
+        (fun (token, _, _) -> token)
+        (tokenize_spans_with tokenizer text)
+  | Unicode61 | Porter | Unicode61_opts _ ->
+      let opts =
+        match u61_of_tokenizer tokenizer with
+        | Some (_, opts) -> opts
+        | None -> default_u61_options
+      in
+      let tokens = ref [] in
+      tokenize_u61_gen
+        (fun token _lo _hi ->
+          tokens := stem_token tokenizer token :: !tokens)
+        opts text;
+      List.rev !tokens
 
 (* Phase 203 query grammar (FTS5 shape).  A [leaf]
    is a term, a prefix, or a phrase (optionally a
@@ -1750,20 +1847,35 @@ let lazy_dir_entries lz =
    key on [did] alone).  Capacity grows by
    doubling and is trimmed back toward [p_len]
    when a removal or a persist leaves it more
-   than twice the live size. *)
+   than twice the live size.
+   Phase 258: [p_token] is the canonical token
+   string doc [terms] share, replacing the
+   separate intern hashtable (one entry plus a
+   bucket share per token, and a second hash
+   lookup per distinct token in [add_doc]).
+   Initial capacity 8 words: a single-occurrence
+   entry is 5 words, and on the 20k-doc shape
+   most tokens occur in one doc, so 16 wasted
+   about 1.3MB live.  Trim threshold tightened
+   to 5/4 of live (persist encodes every cell,
+   so a build leaves buffers near-exact instead
+   of up to 2x; regrowth on the next add
+   doubles from the trimmed size). *)
 type posting_cell = {
+  p_token : string;
   mutable p_buf : int array;
   mutable p_len : int;
   mutable p_count : int;
 }
 
-let new_posting_cell () =
-  { p_buf = Array.make 16 0; p_len = 0; p_count = 0 }
+let new_posting_cell token =
+  { p_token = token; p_buf = Array.make 8 0; p_len = 0;
+    p_count = 0 }
 
 let posting_ensure cell extra =
   let need = cell.p_len + extra in
   if need > Array.length cell.p_buf then begin
-    let cap = ref (max 16 (Array.length cell.p_buf)) in
+    let cap = ref (max 8 (Array.length cell.p_buf)) in
     while !cap < need do
       cap := !cap * 2
     done;
@@ -1775,7 +1887,7 @@ let posting_ensure cell extra =
 let posting_trim cell =
   if
     Array.length cell.p_buf > 64
-    && Array.length cell.p_buf > 2 * cell.p_len
+    && Array.length cell.p_buf > cell.p_len + cell.p_len / 4
   then cell.p_buf <- Array.sub cell.p_buf 0 cell.p_len
 
 type index = {
@@ -1783,10 +1895,11 @@ type index = {
   table : string;
   columns : string list;
   tokenizer : tokenizer;
-  docs : (string, doc) Hashtbl.t;
+  (* mutable so a rows-lazy index can drop the
+     map (entries and bucket array) between syncs,
+     phase 258 *)
+  mutable docs : (string, doc) Hashtbl.t;
   postings : (string, posting_cell) Hashtbl.t;
-  (* canonical token strings for doc [terms] *)
-  intern : (string, string) Hashtbl.t;
   mutable next_did : int;
   (* did -> doc; [None] for removed docs and for
      orphan posting ids from a damaged sidecar
@@ -1919,23 +2032,90 @@ let create_manager db_path =
 
 let sidecar_path db_path = db_path ^ sidecar_suffix
 
+(* Phase 258: exact-size Bytes assembly instead of
+   a Buffer plus [Buffer.contents] copy plus two
+   [string_of_int] allocations per row; the digest
+   input bytes are identical (same framing), so
+   doc keys, fingerprints and sidecars are
+   unchanged.  Runs once per row per sync. *)
 let row_key_base row =
-  let buf = Buffer.create 64 in
+  let digits_of_int n =
+    let rec go n acc =
+      if n < 10 then acc + 1 else go (n / 10) (acc + 1)
+    in
+    go n 0
+  in
+  let digits_of_int64 i =
+    let rec go i acc =
+      if i < 10L && i > -10L then acc + 1
+      else go (Int64.div i 10L) (acc + 1)
+    in
+    go i 0 + if i < 0L then 1 else 0
+  in
+  let size =
+    List.fold_left
+      (fun acc -> function
+        | D.Null -> acc + 2
+        | D.Int i -> acc + 2 + digits_of_int64 i
+        | D.Text s ->
+            acc + 3 + digits_of_int (String.length s)
+            + String.length s)
+      0 row
+  in
+  let bytes = Bytes.create size in
+  let at = ref 0 in
+  let put_char c =
+    Bytes.unsafe_set bytes !at c;
+    incr at
+  in
+  let put_int n =
+    let d = digits_of_int n in
+    let rec go n k =
+      if k > 0 then begin
+        Bytes.unsafe_set bytes (!at + k - 1)
+          (Char.chr (0x30 + (n mod 10)));
+        go (n / 10) (k - 1)
+      end
+    in
+    go n d;
+    at := !at + d
+  in
+  let put_int64 i =
+    if i < 0L then put_char '-';
+    let d = digits_of_int64 i - if i < 0L then 1 else 0 in
+    let rec go i k =
+      if k > 0 then begin
+        let digit = Int64.rem i 10L in
+        let digit =
+          if digit < 0L then Int64.neg digit else digit
+        in
+        Bytes.unsafe_set bytes (!at + k - 1)
+          (Char.chr (0x30 + Int64.to_int digit));
+        go (Int64.div i 10L) (k - 1)
+      end
+    in
+    go i d;
+    at := !at + d
+  in
   List.iter
     (function
-      | D.Null -> Buffer.add_string buf "N;"
+      | D.Null ->
+          put_char 'N';
+          put_char ';'
       | D.Int i ->
-          Buffer.add_string buf "I";
-          Buffer.add_string buf (Int64.to_string i);
-          Buffer.add_char buf ';'
+          put_char 'I';
+          put_int64 i;
+          put_char ';'
       | D.Text s ->
-          Buffer.add_string buf "T";
-          Buffer.add_string buf (string_of_int (String.length s));
-          Buffer.add_char buf ':';
-          Buffer.add_string buf s;
-          Buffer.add_char buf ';')
+          put_char 'T';
+          put_int (String.length s);
+          put_char ':';
+          Bytes.blit_string s 0 bytes !at (String.length s);
+          at := !at + String.length s;
+          put_char ';')
     row;
-  Digest.to_hex (Digest.string (Buffer.contents buf))
+  Digest.to_hex
+    (Digest.string (Bytes.unsafe_to_string bytes))
 
 (* Doc keys are row-content digests with an occurrence
    suffix, so identical duplicate rows are distinct
@@ -2063,6 +2243,10 @@ let compact_dids idx =
    [docs_by_id] on first mutation-sync need. *)
 let ensure_docs_hash idx =
   if idx.docs_lazy then begin
+    (* phase 258: presize the rebuilt map; the
+       dropped map is a 16-bucket placeholder *)
+    if Hashtbl.length idx.docs = 0 && idx.n_docs > 64 then
+      idx.docs <- Hashtbl.create idx.n_docs;
     Array.iter
       (function
         | Some doc -> Hashtbl.replace idx.docs doc.key doc
@@ -2073,100 +2257,154 @@ let ensure_docs_hash idx =
 
 let add_doc idx key ord row col_idxs =
   ensure_docs_hash idx;
-  (* positions per (token, column) *)
-  let positions = Hashtbl.create 16 in
-  let total = ref 0 in
-  List.iteri
-    (fun col_pos col_idx ->
-      let tokens =
-        tokenize_with idx.tokenizer (cell_text row col_idx)
-      in
-      total := !total + List.length tokens;
-      List.iteri
-        (fun pos token ->
-          let per_col =
-            match Hashtbl.find_opt positions token with
-            | Some per_col -> per_col
-            | None ->
-                let per_col = Hashtbl.create 2 in
-                Hashtbl.replace positions token per_col;
-                per_col
-          in
-          let cur =
-            match Hashtbl.find_opt per_col col_pos with
-            | Some ps -> ps
-            | None -> []
-          in
-          Hashtbl.replace per_col col_pos (pos :: cur))
-        tokens)
-    col_idxs;
   let did = alloc_did idx in
-  let terms = Array.make (Hashtbl.length positions) "" in
-  let term_i = ref 0 in
-  Hashtbl.iter
-    (fun token per_col ->
-      (* intern: doc terms share one string per
-         token with every other doc *)
-      let token =
-        match Hashtbl.find_opt idx.intern token with
-        | Some canonical -> canonical
-        | None ->
-            Hashtbl.add idx.intern token token;
-            token
-      in
-      terms.(!term_i) <- token;
-      incr term_i;
-      (* flat entry (phase 257): column order is
-         the old [Hashtbl.fold] order reversed by
-         consing, preserved so weighted-tf float
-         accumulation order is unchanged *)
-      let cols =
-        Hashtbl.fold
-          (fun col_pos ps acc -> (col_pos, List.rev ps) :: acc)
-          per_col []
-      in
-      let size =
-        List.fold_left
-          (fun acc (_, ps) -> acc + 2 + List.length ps)
-          2 cols
-      in
-      let cell =
-        match !postings_of_hook idx token with
-        | Some cell -> cell
-        | None ->
-            let cell = new_posting_cell () in
-            Hashtbl.add idx.postings token cell;
-            cell
-      in
-      posting_ensure cell size;
-      let buf = cell.p_buf in
-      let base = cell.p_len in
-      buf.(base) <- did;
-      buf.(base + 1) <- size;
-      let at = ref (base + 2) in
-      List.iter
-        (fun (col_pos, ps) ->
-          buf.(!at) <- col_pos;
-          buf.(!at + 1) <- List.length ps;
-          at := !at + 2;
-          List.iter
-            (fun pos ->
-              buf.(!at) <- pos;
-              incr at)
-            ps)
-        cols;
-      cell.p_len <- base + size;
-      cell.p_count <- cell.p_count + 1)
-    positions;
+  let cell_of token =
+    match !postings_of_hook idx token with
+    | Some cell -> cell
+    | None ->
+        let cell = new_posting_cell token in
+        Hashtbl.add idx.postings token cell;
+        cell
+  in
+  (* Phase 258: single-column fast path.  The old
+     shape built a positions hashtable plus one
+     per-column hashtable per distinct token for
+     every doc -- about 220k small hashtables on
+     the 20k-doc build, the largest remaining
+     slice after the tokenizer fast path.  A doc's
+     distinct tokens are few (about 11 on that
+     shape), so an association list of reversed
+     position lists groups them with no table
+     allocation; entry layout ([did; size; 0;
+     npos; positions ascending]) and doc [len]
+     are exactly the general path's single-column
+     result.  Multi-column indexes keep the
+     hashtable shape below, including its column
+     segment order. *)
+  let total, terms =
+    match col_idxs with
+    | [ col_idx ] ->
+        let tokens =
+          tokenize_with idx.tokenizer (cell_text row col_idx)
+        in
+        let distinct = ref [] in
+        let rec bump token pos = function
+          | [] -> distinct := (token, ref [ pos ]) :: !distinct
+          | (t, ps) :: _ when t = token -> ps := pos :: !ps
+          | _ :: rest -> bump token pos rest
+        in
+        List.iteri (fun pos token -> bump token pos !distinct)
+          tokens;
+        let terms = Array.make (List.length !distinct) "" in
+        let term_i = ref 0 in
+        List.iter
+          (fun (token, ps_rev) ->
+            let cell = cell_of token in
+            terms.(!term_i) <- cell.p_token;
+            incr term_i;
+            let n_pos = List.length !ps_rev in
+            let size = 4 + n_pos in
+            posting_ensure cell size;
+            let buf = cell.p_buf in
+            let base = cell.p_len in
+            buf.(base) <- did;
+            buf.(base + 1) <- size;
+            buf.(base + 2) <- 0;
+            buf.(base + 3) <- n_pos;
+            let at = ref (base + 4 + n_pos - 1) in
+            List.iter
+              (fun pos ->
+                buf.(!at) <- pos;
+                decr at)
+              !ps_rev;
+            cell.p_len <- base + size;
+            cell.p_count <- cell.p_count + 1)
+          !distinct;
+        (List.length tokens, terms)
+    | _ ->
+        (* positions per (token, column) *)
+        let positions = Hashtbl.create 16 in
+        let total = ref 0 in
+        List.iteri
+          (fun col_pos col_idx ->
+            let tokens =
+              tokenize_with idx.tokenizer (cell_text row col_idx)
+            in
+            total := !total + List.length tokens;
+            List.iteri
+              (fun pos token ->
+                let per_col =
+                  match Hashtbl.find_opt positions token with
+                  | Some per_col -> per_col
+                  | None ->
+                      let per_col = Hashtbl.create 2 in
+                      Hashtbl.replace positions token per_col;
+                      per_col
+                in
+                let cur =
+                  match Hashtbl.find_opt per_col col_pos with
+                  | Some ps -> ps
+                  | None -> []
+                in
+                Hashtbl.replace per_col col_pos (pos :: cur))
+              tokens)
+          col_idxs;
+        let terms = Array.make (Hashtbl.length positions) "" in
+        let term_i = ref 0 in
+        Hashtbl.iter
+          (fun token per_col ->
+            let cell = cell_of token in
+            (* doc terms share the cell's canonical
+               token string with every other doc *)
+            terms.(!term_i) <- cell.p_token;
+            incr term_i;
+            (* flat entry (phase 257): column order is
+               the old [Hashtbl.fold] order reversed by
+               consing, preserved so weighted-tf float
+               accumulation order is unchanged *)
+            let cols =
+              Hashtbl.fold
+                (fun col_pos ps acc ->
+                  (col_pos, List.rev ps) :: acc)
+                per_col []
+            in
+            let size =
+              List.fold_left
+                (fun acc (_, ps) -> acc + 2 + List.length ps)
+                2 cols
+            in
+            posting_ensure cell size;
+            let buf = cell.p_buf in
+            let base = cell.p_len in
+            buf.(base) <- did;
+            buf.(base + 1) <- size;
+            let at = ref (base + 2) in
+            List.iter
+              (fun (col_pos, ps) ->
+                buf.(!at) <- col_pos;
+                buf.(!at + 1) <- List.length ps;
+                at := !at + 2;
+                List.iter
+                  (fun pos ->
+                    buf.(!at) <- pos;
+                    incr at)
+                  ps)
+              cols;
+            cell.p_len <- base + size;
+            cell.p_count <- cell.p_count + 1)
+          positions;
+        (!total, terms)
+  in
   let doc =
     { key; did;
       row = (if idx.rows_lazy then [] else row);
-      ord; len = !total; terms }
+      ord; len = total; terms }
   in
   idx.docs_by_id.(did) <- Some doc;
   Hashtbl.replace idx.docs key doc;
   idx.n_docs <- idx.n_docs + 1;
-  idx.total_len <- idx.total_len + doc.len
+  idx.total_len <- idx.total_len + doc.len;
+  did
 
 let remove_doc idx doc =
   ensure_docs_hash idx;
@@ -2189,10 +2427,8 @@ let remove_doc idx doc =
             read := !read + entry_len
           done;
           cell.p_len <- !write;
-          if cell.p_count = 0 then begin
-            Hashtbl.remove idx.postings token;
-            Hashtbl.remove idx.intern token
-          end
+          if cell.p_count = 0 then
+            Hashtbl.remove idx.postings token
           else posting_trim cell)
     doc.terms;
   if doc.did < Array.length idx.docs_by_id then
@@ -2239,7 +2475,7 @@ let sync_index_keyed idx keyed col_idxs =
           doc.ord <- ord
       | None ->
           incr added;
-          add_doc idx key ord row col_idxs)
+          ignore (add_doc idx key ord row col_idxs))
     keyed;
   (* last_* describe the most recent change, so a
      no-change sync (e.g. stats right after search)
@@ -2312,9 +2548,13 @@ let refresh_docs idx keyed =
    before serving -- the same self-heal the old
    shape relied on for ord/row mutation during
    a failed fold. *)
-let sync_index_streaming idx db table col_idxs =
+let sync_index_streaming ?(seen_hint = 64) idx db table
+    col_idxs =
   ensure_docs_hash idx;
-  let seen_base = Hashtbl.create 64 in
+  (* phase 258: presized by the caller-known row
+     count; growing from 64 rehashed 20k base
+     digests about nine times per build *)
+  let seen_base = Hashtbl.create (max 64 seen_hint) in
   let seen_did =
     ref (Bytes.make (max 1 (Array.length idx.docs_by_id)) '\000')
   in
@@ -2353,10 +2593,7 @@ let sync_index_streaming idx db table col_idxs =
              doc.ord <- !count
          | None ->
              incr added;
-             add_doc idx key !count row col_idxs;
-             (match Hashtbl.find_opt idx.docs key with
-              | Some doc -> mark_seen doc.did
-              | None -> ()));
+             mark_seen (add_doc idx key !count row col_idxs));
         incr count)
   with
   | Error _ as e -> e
@@ -2391,9 +2628,15 @@ let empty_index ?(docs_hint = 64) ?(postings_hint = 64) name
   { name; table; columns; tokenizer;
     docs = Hashtbl.create (max 16 docs_hint);
     postings = Hashtbl.create (max 16 postings_hint);
-    intern = Hashtbl.create 16;
     next_did = 0;
-    docs_by_id = [||]; total_len = 0;
+    (* phase 258: a hinted fresh build sizes
+       [docs_by_id] once instead of doubling-copy
+       through 64..16384 (and lands exact, not at
+       the next power of two) *)
+    docs_by_id =
+      (if docs_hint > 64 then Array.make docs_hint None
+       else [||]);
+    total_len = 0;
     fingerprint = ""; last_added = 0; last_removed = 0;
     source = "build"; synced_db = None; synced_stamp = [];
     synced_rows = -1; scratch_pool = []; scratch_busy = false;
@@ -2427,15 +2670,24 @@ let empty_index ?(docs_hint = 64) ?(postings_hint = 64) name
 
 exception Sidecar_bad
 
+(* Phase 258: the recursive closure allocated per
+   call and most values (column, position count,
+   position deltas, lengths) are one or two bytes;
+   write those directly.  Bytes unchanged. *)
 let put_varint buf n =
-  let rec go n =
-    if n < 128 then Buffer.add_char buf (Char.chr n)
-    else begin
-      Buffer.add_char buf (Char.chr ((n land 127) lor 128));
-      go (n lsr 7)
-    end
-  in
-  go n
+  if n < 128 then Buffer.add_char buf (Char.chr n)
+  else if n < 16384 then begin
+    Buffer.add_char buf (Char.chr ((n land 127) lor 128));
+    Buffer.add_char buf (Char.chr (n lsr 7))
+  end
+  else begin
+    let n = ref n in
+    while !n >= 128 do
+      Buffer.add_char buf (Char.chr ((!n land 127) lor 128));
+      n := !n lsr 7
+    done;
+    Buffer.add_char buf (Char.chr !n)
+  end
 
 let put_str buf s =
   put_varint buf (String.length s);
@@ -2457,32 +2709,48 @@ let hex_val c =
   | 'a' .. 'f' -> Char.code c - Char.code 'a' + 10
   | _ -> -1
 
+(* Phase 258: manual occurrence parse and direct
+   byte writes; the old shape allocated a substring,
+   an [int_of_string_opt] parse, a [string_of_int]
+   round-trip check and a 16-byte block per doc.
+   Compact form is still exactly a 32-char lowercase
+   hex digest, '#', and a canonical non-negative
+   decimal occurrence (no sign, no leading zero
+   unless the occurrence is exactly "0"). *)
 let put_key buf key =
   let n = String.length key in
-  let compact =
-    if n >= 34 && key.[32] = '#' then
-      let occ_s = String.sub key 33 (n - 33) in
-      match int_of_string_opt occ_s with
-      | Some occ
-        when occ >= 0
-             && string_of_int occ = occ_s ->
-          let raw = Bytes.create 16 in
-          let ok = ref true in
-          for i = 0 to 15 do
-            let hi = hex_val key.[2 * i] in
-            let lo = hex_val key.[2 * i + 1] in
-            if hi < 0 || lo < 0 then ok := false
-            else Bytes.set raw i (Char.chr ((hi lsl 4) lor lo))
-          done;
-          if !ok then Some (Bytes.unsafe_to_string raw, occ)
-          else None
-      | _ -> None
+  let occ =
+    if n >= 34 && key.[32] = '#' then begin
+      let valid = ref true in
+      for i = 0 to 31 do
+        if hex_val key.[i] < 0 then valid := false
+      done;
+      let occ = ref 0 in
+      if n > 34 && key.[33] = '0' then valid := false;
+      (* occurrence must fit an int without wrap:
+         18 digits always does on 64-bit *)
+      if n - 33 > 18 then valid := false;
+      for i = 33 to n - 1 do
+        let c = key.[i] in
+        if c < '0' || c > '9' then valid := false
+        else begin
+          occ := (!occ * 10) + (Char.code c - 0x30);
+          if !occ < 0 then valid := false
+        end
+      done;
+      if !valid then Some !occ else None
+    end
     else None
   in
-  match compact with
-  | Some (raw, occ) ->
+  match occ with
+  | Some occ ->
       Buffer.add_char buf '\001';
-      Buffer.add_string buf raw;
+      for i = 0 to 15 do
+        Buffer.add_char buf
+          (Char.chr
+             ((hex_val key.[2 * i] lsl 4)
+              lor hex_val key.[2 * i + 1]))
+      done;
       put_varint buf occ
   | None ->
       Buffer.add_char buf '\000';
@@ -2539,6 +2807,12 @@ let encode_index_blob idx =
     |> List.sort (fun (a, _) (b, _) -> String.compare a b)
   in
   put_varint buf (List.length tokens);
+  (* phase 258: one entry buffer reused for every
+     token instead of a fresh [Buffer.create 256]
+     per token (20k allocations per persist);
+     capacity settles at the largest token's
+     entries and is freed with the encode *)
+  let ebuf = Buffer.create 4096 in
   List.iter
     (fun (token, kind) ->
       put_str buf token;
@@ -2556,7 +2830,7 @@ let encode_index_blob idx =
       (* entries byte length first, so the lazy
          directory can skip a token's entries
          without decoding them *)
-      let ebuf = Buffer.create 256 in
+      Buffer.clear ebuf;
       put_varint ebuf cell.p_count;
       (* flat buffer order is oldest-first, the
          order the sidecar has always carried;
@@ -2566,6 +2840,31 @@ let encode_index_blob idx =
       let at = ref 0 in
       while !at < cell.p_len do
         let entry_end = !at + pbuf.(!at + 1) in
+        (* phase 258: single-column entry shape
+           [did; 4+npos; 0; npos; pos...] writes
+           directly; the general segment scan below
+           is the multi-column form.  Bytes
+           unchanged. *)
+        if
+          entry_end - !at >= 4
+          && pbuf.(!at + 2) = 0
+          && entry_end - !at = 4 + pbuf.(!at + 3)
+        then begin
+          put_varint ebuf pbuf.(!at);
+          Buffer.add_char ebuf '\001';
+          Buffer.add_char ebuf '\000';
+          let n_pos = pbuf.(!at + 3) in
+          put_varint ebuf n_pos;
+          let prev = ref 0 in
+          for i = 0 to n_pos - 1 do
+            let pos = pbuf.(!at + 4 + i) in
+            put_varint ebuf
+              (if i = 0 then pos else pos - !prev);
+            prev := pos
+          done;
+          at := entry_end
+        end
+        else begin
         put_varint ebuf pbuf.(!at);
         let n_cols = ref 0 in
         let seg = ref (!at + 2) in
@@ -2589,6 +2888,7 @@ let encode_index_blob idx =
           seg := !seg + 2 + n_pos
         done;
         at := entry_end
+        end
       done;
           put_varint buf (Buffer.length ebuf);
           Buffer.add_buffer buf ebuf)
@@ -2900,7 +3200,7 @@ let decode_lazy_entries idx lz token offset =
   let stamp = lz.lz_stamp in
   let docs_by_id = idx.docs_by_id in
   let n_entries = bounded (varint ()) in
-  let cell = new_posting_cell () in
+  let cell = new_posting_cell token in
   for _ = 1 to n_entries do
     let did = varint () in
     if did >= lz.lz_slots then raise Sidecar_bad;
@@ -2973,9 +3273,7 @@ let rebuild_terms idx =
        term list is ever consed *)
     let counts = Array.make (Array.length idx.docs_by_id) 0 in
     Hashtbl.iter
-      (fun token cell ->
-        if not (Hashtbl.mem idx.intern token) then
-          Hashtbl.add idx.intern token token;
+      (fun _token cell ->
         let buf = cell.p_buf in
         let at = ref 0 in
         while !at < cell.p_len do
@@ -3220,14 +3518,15 @@ let persist mgr =
        Fun.protect
          ~finally:(fun () -> Unix.close fd)
          (fun () ->
+           (* phase 258: write_substring, no
+              [Bytes.of_string] copy of the payload *)
            let write_all data =
-             let bytes = Bytes.of_string data in
              let rec go off =
-               if off < Bytes.length bytes then
+               if off < String.length data then
                  go
                    (off
-                   + Unix.write fd bytes off
-                       (Bytes.length bytes - off))
+                   + Unix.write_substring fd data off
+                       (String.length data - off))
              in
              go 0
            in
@@ -3490,8 +3789,19 @@ let ensure_index mgr db name =
                                     name;
                                   (idx, true)
                               | None, None ->
-                                  ( empty_index name table
-                                      columns tokenizer,
+                                  (* phase 258: presize by
+                                     the known row count
+                                     instead of growing
+                                     docs/postings tables
+                                     from 64 through nine
+                                     rehashes *)
+                                  ( empty_index
+                                      ~docs_hint:
+                                        (max 64 row_count)
+                                      ~postings_hint:
+                                        (max 64 row_count)
+                                      name table columns
+                                      tokenizer,
                                     false )
                             in
                             if
@@ -3506,7 +3816,8 @@ let ensure_index mgr db name =
                                 idx.docs_by_id
                             end;
                             (match
-                               sync_index_streaming idx db
+                               sync_index_streaming
+                                 ~seen_hint:row_count idx db
                                  table col_idxs
                              with
                              | Error _ as e -> e
@@ -3516,6 +3827,72 @@ let ensure_index mgr db name =
                                    && idx.trust_stat <> trust
                                  in
                                  idx.trust_stat <- trust;
+                                 (* Phase 258: a rows-lazy
+                                    index (daemon/helper
+                                    managers, sidecar-
+                                    decoded embedded) does
+                                    not retain the key ->
+                                    doc hash between
+                                    syncs: queries read
+                                    [docs_by_id], and the
+                                    next mutation sync
+                                    rebuilds the map via
+                                    [ensure_docs_hash]
+                                    (the phase-255 lazy
+                                    shape, now also after
+                                    a build).  Saves the
+                                    hash entries plus
+                                    bucket array, about
+                                    1MB live on the 20k
+                                    shape, in helper RSS.
+                                    [docs_by_id] excess
+                                    capacity trims the
+                                    same way. *)
+                                 if idx.rows_lazy then begin
+                                   idx.docs <-
+                                     Hashtbl.create 16;
+                                   idx.docs_lazy <- true;
+                                   (* build-shaped sync:
+                                      doc [terms] arrays
+                                      (about 1.9MB live
+                                      on the 20k shape)
+                                      defer to the
+                                      phase-256 rebuild,
+                                      which the first
+                                      removal sync runs
+                                      via materialize;
+                                      small syncs keep
+                                      exact terms so
+                                      churn does not
+                                      rebuild per sync *)
+                                   if
+                                     changed
+                                     && idx.n_docs > 1024
+                                     && idx.last_added
+                                        > idx.n_docs / 2
+                                   then begin
+                                     Array.iter
+                                       (function
+                                         | Some doc ->
+                                             doc.terms <-
+                                               [||]
+                                         | None -> ())
+                                       idx.docs_by_id;
+                                     idx.terms_deferred <-
+                                       true
+                                   end;
+                                   if
+                                     Array.length
+                                       idx.docs_by_id
+                                     > idx.next_did
+                                       + idx.next_did / 4
+                                     && idx.next_did > 64
+                                   then
+                                     idx.docs_by_id <-
+                                       Array.sub
+                                         idx.docs_by_id 0
+                                         idx.next_did
+                                 end;
                                  Hashtbl.replace mgr.indexes
                                    name idx;
                                  (match existing with

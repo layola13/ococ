@@ -533,12 +533,27 @@ let fts_in_ranges ranges cp =
   done;
   !found
 
+(* Phase 258: ASCII guards.  The probed tables say
+   exactly this for cp < 128 -- token ranges start
+   (0x30,0x39) (0x41,0x5a) (0x61,0x7a) and every
+   fold table starts (0x41,0x5a,32) with the next
+   run at 0xb5 -- but the binary searches below ran
+   per character and were most of the full-build
+   cost on ASCII text (about 1.0s of a 1.3s build
+   on the 20k-doc shape). *)
 let fts_is_token_cp cp =
-  if cp >= 0x30000 then
+  if cp < 128 then
+    (cp >= 0x30 && cp <= 0x39)
+    || (cp >= 0x41 && cp <= 0x5a)
+    || (cp >= 0x61 && cp <= 0x7a)
+  else if cp >= 0x30000 then
     not (cp >= 0xe0000 && cp <= 0xe0fff)
   else fts_in_ranges fts_token_ranges cp
 
 let fts_fold_cp rd cp =
+  if cp < 128 then
+    if cp >= 0x41 && cp <= 0x5a then cp + 32 else cp
+  else
   let runs =
     match rd with
     | 0 -> fts_fold_rd0
@@ -561,7 +576,11 @@ let fts_fold_cp rd cp =
   !result
 
 let fts_is_dropped_mark cp =
-  Array.exists (fun m -> m = cp) fts_dropped_marks
+  (* phase 258: every dropped mark lies in
+     [0x300, 0x331]; the linear scan ran per
+     character before this guard *)
+  cp >= 0x300 && cp <= 0x331
+  && Array.exists (fun m -> m = cp) fts_dropped_marks
 
 (* UTF-8 decode at [i]: (codepoint, length), or
    (-1, 1) for an invalid byte, which the tokenizer
