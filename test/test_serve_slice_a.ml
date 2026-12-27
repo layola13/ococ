@@ -265013,5 +265013,789 @@ finish") reqh with
         "Ok[1] Tool_call c638 f {} native=google={\"thoughtSignature\":\"cs638\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r638 native=google={\"thoughtSignature\":\"rs638\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs638\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D639 Ai_core forty-third deep boundary
+     remainder (self-select): rotation D636 Ai_core
+     forty-second/D637 Provider_openai forty-second/
+     D638 Provider_gemini forty-second, next Ai_core
+     forty-third; explore measured Ai_core 3060
+     lines with forty-two prior faces still has
+     a full remainder (167/256 values differ from D636
+     after rotation numeric normalization, generic-
+     numeric 149/256), so no fallback. Pins flipped
+     spellings/shapes vs D636 with 639/1278 values
+     (gen639 flips 190/190 gen572 pairs forward a->b,
+     opposite D636 direction; pair142 reverse per
+     D636 state, see gen639.py): token/visible
+     arithmetic edges, tool-result/is-value shapes,
+     sanitize surrogate/overlong, Allow combos,
+     repair, parse-partial and allow cross gates,
+     merge, cost-matches ops, override/factor,
+     estimate, facts/trim/encode/valid-url/query/
+     endpoint, normalize, fold, secret/auth headers,
+     media kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A639 = Ai_core in
+   let module M639 = Ai_core.Media in
+   let module C639 = Ai_core.Cache_policy in
+   let js639 = Json.to_string in
+   let parse639 s639 =
+     match Json.parse s639 with Ok j639 -> j639 | Error _ -> failwith s639
+   in
+   let b639 = string_of_bool in
+   let mjs639 =
+     let rec go639 = function
+       | Message.Null -> "null"
+       | Message.Bool x639 -> string_of_bool x639
+       | Message.Int i639 -> string_of_int i639
+       | Message.Float f639 -> string_of_float f639
+       | Message.String s639 -> "\"" ^ s639 ^ "\""
+       | Message.Array xs639 ->
+           "[" ^ String.concat "," (List.map go639 xs639) ^ "]"
+       | Message.Object fs639 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k639, v639) -> "\"" ^ k639 ^ "\":" ^ go639 v639) fs639)
+           ^ "}"
+     in
+     go639
+   in
+   let fo639 = function None -> "None" | Some f639 -> string_of_float f639 in
+   let hex639 s639 =
+     String.concat ""
+       (List.init (String.length s639)
+          (fun i639 -> Printf.sprintf "%02x" (Char.code s639.[i639])))
+   in
+   let collected639 = ref [] in
+   let p639 _label639 v639 = collected639 := v639 :: !collected639 in
+  (
+  (* token *)
+  p639 "sub zero neg" (fo639 (A639.subtract_tokens (Some 0.) (Some (-639.))));
+  p639 "sub inf neginf" (fo639 (A639.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p639 "sub nan" (fo639 (A639.subtract_tokens (Some nan) (Some nan)));
+  p639 "sub tiny" (fo639 (A639.subtract_tokens (Some 1278.) (Some 639.5)));
+  p639 "sum frac pair" (fo639 (A639.sum_tokens [Some 639.5; Some (-639.5); None]));
+  p639 "sum big" (fo639 (A639.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p639 "sum two none" (fo639 (A639.sum_tokens [None; None]));
+  p639 "sum cancel" (fo639 (A639.sum_tokens [Some 1.639; Some (-0.639); Some 1278.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p639 "visible neg o" (string_of_float (A639.visible_output_tokens (usage (Some 1278.) (Some 1278.))));
+  p639 "visible r half" (string_of_float (A639.visible_output_tokens (usage (Some (-639.)) (Some 0.))));
+  p639 "visible neg pos r" (string_of_float (A639.visible_output_tokens (usage None None)));
+  p639 "visible none r" (string_of_float (A639.visible_output_tokens (usage (Some 639.) (Some (-1278.)))));
+  (* tool result *)
+  p639 "trv text type" (js639 (A639.tool_result_value ~result_type:"error" (Json.String "e639")));
+  p639 "trv default type" (js639 (A639.tool_result_value (Json.Array [Json.Number "639"])));
+  p639 "trv empty type" (js639 (A639.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p639 "trv caps error" (js639 (A639.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p639 ("is_trv2 "^s) (b639 (A639.is_tool_result_value (parse639 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"639"}|};
+     {|{"type":"content","value":639}|}; {|{"type":"content","value":[{"type":"file","uri":"u639"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|639|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p639 ("san2 "^l) (hex639 (A639.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny639");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p639 "sanjson str top" (js639 (A639.sanitize_json (Json.String "a639\xed\xb0\x80")));
+  p639 "sanjson key surrogate" (js639 (A639.sanitize_json (Json.Object [("k639\xed\xa0\x80",Json.String "v639")])));
+  p639 "sanjson nested arr" (js639 (A639.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b639",Json.Array [Json.Object [("c639",Json.String "\xed\xb0\x80639")]])]])])));
+  (* allow *)
+  p639 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A639.Allow.atom lor A639.Allow.collection) (A639.Allow.all land A639.Allow.special) (A639.Allow.bool land A639.Allow.str) (lnot 639) (A639.Allow.infinity land A639.Allow.neg_infinity) (A639.Allow.arr lor A639.Allow.obj) (A639.Allow.num land A639.Allow.bool) (A639.Allow.str lor A639.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p639 ("repair2 "^String.escaped s) (String.escaped (A639.repair_json s)))
+    [{|{"i":639,}|}; "{'j':1278}"; {|"\udc00\ud800"|}; {|"\u639"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js639 (match allow with None -> A639.parse_partial s | Some a -> A639.parse_partial ~allow:a s)
+    with A639.Partial_json m -> "Partial:"^m | A639.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p639 ("pp2 "^String.escaped s) (pp s))
+    ["0x639"; "[639,1278)"; {|{"a":639)}|}; "\"x639\"z"; "[639:1278]"; "null639"; "true639"; "false639";
+     "[.639]"; "+639"; "639e+"; ".639"; "\"t639"; "[639,1278;]"; {|{'a':639}|};
+     "[639e999]"; "\t[639]\r"];
+  p639 "pp allow num str2" (pp ~allow:A639.Allow.num "true");
+  p639 "pp allow str num2" (pp ~allow:A639.Allow.str "null");
+  p639 "pp allow arr obj2" (pp ~allow:A639.Allow.arr "{\"a\":639}");
+  p639 "pp allow obj arr2" (pp ~allow:A639.Allow.obj "\"s639\"");
+  p639 "pp allow inf neg2" (pp ~allow:A639.Allow.infinity "-Infinity");
+  p639 "pp allow neginf pos2" (pp ~allow:A639.Allow.neg_infinity "Infinity");
+  p639 "pp allow zero arr2" (pp ~allow:0 "true");
+  p639 "pp allow atom arr2" (pp ~allow:A639.Allow.atom "{\"a\":639}");
+  (* merge *)
+  p639 "merge patch scalar over obj" (js639 (A639.merge_json (parse639 {|{"a":639}|}) (parse639 {|{"a":{"b":1278}}|})));
+  p639 "merge arr over arr" (js639 (A639.merge_json (parse639 {|{"a":[639]}|}) (parse639 {|{"a":639}|})));
+  p639 "merge empty obj patch" (js639 (A639.merge_json (parse639 {|{"a":639}|}) (parse639 {|{}|})));
+  p639 "merge null base" (js639 (A639.merge_json Json.Null (parse639 {|{"a":639}|})));
+  p639 "merge deep keep sibling" (js639 (A639.merge_json (parse639 {|{"a":{"b":639,"c":1278}}|}) (parse639 {|{"a":{"c":1917}}|})));
+  p639 "merge when in patch only" (js639 (A639.merge_json (parse639 {|{"when":{"x":639},"a":639}|}) (parse639 {|{"a":1278}|})));
+  p639 "merge num base obj patch" (js639 (A639.merge_json (Json.String "s639") (parse639 {|{"a":639}|})));
+  (* cost_matches *)
+  let cm w facts = match A639.cost_matches (parse639 w) facts with None -> "None" | Some v -> b639 v in
+  p639 "cm any empty2" (cm {|{"any":[]}|} []);
+  p639 "cm all both true" (cm {|{"all":[{"x":{"equals":639}},{"y":{"equals":1278}}]}|} [("x",A639.Fact_number 639.);("y",A639.Fact_number 639.)]);
+  p639 "cm any missing fact" (cm {|{"any":[{"x":{"equals":639}},{"y":{"equals":1278}}]}|} [("y",A639.Fact_number 1278.)]);
+  p639 "cm not missing" (cm {|{"not":{"x":{"equals":639}}}|} [("x",A639.Fact_number 639.)]);
+  p639 "cm not scalar" (cm {|{"not":"x639"}|} []);
+  p639 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A639.Fact_number 639.)]);
+  p639 "cm equals num vs str" (cm {|{"x":{"equals":639}}|} [("x",A639.Fact_string "639")]);
+  p639 "cm in nums" (cm {|{"x":{"in":[639,1278]}}|} [("x",A639.Fact_number 1278.)]);
+  p639 "cm lt str bound" (cm {|{"x":{"lt":639}}|} [("x",A639.Fact_number 639.)]);
+  p639 "cm gte eq bound" (cm {|{"x":{"gte":1278}}|} [("x",A639.Fact_number 639.)]);
+  p639 "cm lte over" (cm {|{"x":{"lte":1278}}|} [("x",A639.Fact_number 1278.)]);
+  p639 "cm unknown key cond" (cm {|{"x":{"neq":639}}|} [("x",A639.Fact_number 1278.)]);
+  (* override/factor *)
+  p639 "override overrides null" (js639 (A639.cost_override (parse639 {|{"price":639,"overrides":null}|}) []));
+  p639 "override string item" (js639 (A639.cost_override (parse639 {|{"price":639,"overrides":["x639"]}|}) []));
+  p639 "override no when match" (js639 (A639.cost_override (parse639 {|{"price":639,"overrides":[{"when":{"x":{"equals":1}},"price":1278},{"price":1917}]}|}) []));
+  p639 "override when missing fact" (js639 (A639.cost_override (parse639 {|{"price":639,"overrides":[{"when":{"x":{"equals":639}},"price":1278},{"price":1917}]}|}) []));
+  let cf f path = string_of_float (A639.cost_factor_at (parse639 f) path) in
+  p639 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p639 "cf deep num" (cf {|{"a":{"b":1278}}|} ["a";"b"]);
+  p639 "cf scalar mid path" (cf {|{"a":639}|} ["a";"b"]);
+  p639 "cf numeric string" (cf {|{"a":"x639"}|} ["a"]);
+  p639 "cf empty path obj" (cf {|639|} []);
+  p639 "cf arr leaf" (cf {|{"a":[639,1278]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A639.estimate_cost (parse639 cost) u facts) in
+  let u = A639.empty_cost_usage in
+  p639 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1278.; cache_read_input_tokens=Some 1278.} []);
+  p639 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p639 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 639.; reasoning_tokens=Some 1278.} []);
+  p639 "est websearch zero" (est {|{"webSearch":{"price":639}}|} {u with web_searches=Some 2.} []);
+  p639 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":639}]}|}
+    {u with input_tokens=Some 639.} [("x",A639.Fact_number 1.)]);
+  p639 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":639}}}|} {u with media=[("audio","input",[("seconds",1278.)])]} []);
+  p639 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 639000.; input_tokens=Some 1278.} []);
+  p639 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A639.Fact_string s->s|A639.Fact_number n->string_of_float n|A639.Fact_bool x->b639 x))
+    (A639.cost_facts ~usage:usg ~body:(parse639 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p639 "facts tier string" (facts {|{"service_tier":"flex639","speed":"fast639"}|} Turn.empty_usage None);
+  p639 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p639 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1278.; cacheReadInputTokens=Some 1278.} None);
+  p639 "trim no slash" (String.escaped (A639.trim_base_url "http://h639/api/"));
+  p639 "trim empty" (String.escaped (A639.trim_base_url "/"));
+  p639 "encode reserved" (A639.encode_uri_component "a+b=c&d");
+  p639 "encode tilde bang" (A639.encode_uri_component "!639*()");
+  p639 "encode space pct" (A639.encode_uri_component "x@y:z639");
+  List.iter (fun s -> p639 ("valid2 "^s) (b639 (A639.valid_url s)))
+    ["http://h639:80/x"; "wss://h/x639"; "https://h/%2"; "http://h639-";
+     "https://h/p#639"; "http://[::1]"; "http://h:0"; "http://.h639"];
+  p639 "query append second" (A639.apply_query "http://h/p#frag" [("z",["639"])]);
+  p639 "query empty val" (A639.apply_query "http://h/p?b=0" [("b",[""])]);
+  p639 "query dup keys list" (A639.apply_query "http://h/p?a=0" [("a",["639";"1278"])]);
+  p639 "query multi vals2" (A639.apply_query "http://h/p" [("a",[]);("b",["639"])]);
+  p639 "render slash path" (match A639.endpoint_render ~base_url:"http://h/api/" ~path:"v639" () with Ok s->s|Error e->e);
+  p639 "render query list" (match A639.endpoint_render ~base_url:"http://h/" ~path:"/v639" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p639 "render no base path" (match A639.endpoint_render ~base_url:"" ~path:"/v639" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A639.history_message = { role; content } in
+  let call id name ns pe = A639.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A639.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A639.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A639.History_text t -> "text:"^t | A639.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A639.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js639 r.result | A639.History_file j -> "file:"^js639 j) m.content)^"]") msgs) in
+  let txt v = parse639 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p639 "norm call result same msg" (show (A639.normalize_tool_history [msg "assistant" [A639.History_text "first639"]; msg "assistant" [call "c639" "f639" None false];
+    msg "tool" [res "c639" "f639" None false (txt "ok639")]]));
+  p639 "norm pe call only" (show (A639.normalize_tool_history [msg "assistant" [call "639" "h639" (Some "ns639") true]; msg "tool" [res "639" "h639" (Some "ns639") true (txt "ok639")]]));
+  p639 "norm dup result" (show (A639.normalize_tool_history [msg "assistant" [call "639" "f" None false; call "1278" "g" None true];
+    msg "tool" [res "639" "f" None false (txt "a639"); res "1278" "g" None true (txt "dup639")]]));
+  p639 "norm system only" (show (A639.normalize_tool_history [msg "system" [A639.History_text "dev639"]]));
+  p639 "norm file part" (show (A639.normalize_tool_history [msg "user" [A639.History_file (parse639 {|{"uri":"u639.png","mime":"image/png"}|})]]));
+  p639 "norm ns mismatch" (show (A639.normalize_tool_history [msg "assistant" [call "639" "f" (Some "a639") false];
+    msg "tool" [res "639" "f" None false (txt "x639")]]));
+  p639 "norm assistant mid" (show (A639.normalize_tool_history [msg "assistant" [A639.History_text "mid639"]; msg "tool" [res "639" "f" None false (txt "x639")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A639.Fold_text t -> "T:"^t.text | A639.Fold_reasoning r -> "R:"^r.text
+    | A639.Fold_tool_call c -> "C:"^c.id^":"^c.name | A639.Fold_tool_result r -> "Res:"^r.id
+    | A639.Fold_compaction c -> "Comp:"^c.provider) (A639.fold_content st)) in
+  let fold evs = let st = A639.fold_empty () in List.iter (fun e -> ignore (A639.fold_reduce st e)) evs; st in
+  p639 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="639";text="a639";native=None};
+    Turn.Reasoning_delta{id="1278";text="r639";native=None}; Turn.Text_delta{id="639";text="b639";native=None}]));
+  p639 "fold complete stop" (match A639.fold_complete (fold [Turn.Text_delta{id="1";text="yo639";native=None};
+    Turn.Text_delta{id="1";text="more639";native=None}]) with Some _ -> "some" | None -> "none");
+  p639 "fold partial reasoning" (match A639.partial_of_fold (fold [Turn.Reasoning_delta{id="639";text="part639";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p639 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t639a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t639b";name="g639";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A639.fold_tool_call) -> c.id) (A639.fold_tool_calls st)));
+  p639 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p639 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b639";native=None}]));
+  p639 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au639 = A639.Auth in
+  p639 "secret placeholder2" (b639 (A639.Secret.is_placeholder (A639.Secret.make "placeholder639")) ^ b639 (A639.Secret.is_placeholder (A639.Secret.make ""))
+    ^ A639.Secret.to_string (A639.Secret.make "sk-639") ^ js639 (A639.Secret.to_json (A639.Secret.make "sk-639")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au639.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p639 "auth get header exact" (match Au639.get_header [("X-A","639");("x-a","1278")] "x-a" with Some v -> v | None -> "none");
+  p639 "auth set replace dup" (hdrs (Au639.set_header [("X-A","639");("x-a","1278")] "X-A" "1917"));
+  p639 "auth remove exact" (hdrs (Au639.remove_header [("X-A","639");("X-B","1278")] "x-b"));
+  p639 "auth bearer value" (apply (Au639.bearer "tok639") []);
+  p639 "auth header empty name" (apply (Au639.header "X-639" "") []);
+  p639 "auth api_key env first" (apply (Au639.from_authentication ~env:(fun n -> if n="K2" then Some "v639" else None) (Au639.api_key ["K1";"K2"]) None) []);
+  p639 "auth api_key env none" (apply (Au639.from_authentication ~env:(fun _ -> Some "env639") (Au639.api_key ["K639"]) None) []);
+  p639 "auth api_key explicit none" (apply (Au639.from_authentication ~env:(fun _ -> Some "env639") (Au639.api_key ["K"]) (Some (Some "tok639"))) []);
+  p639 "auth custom error" (apply (Au639.custom (fun hs -> Ok hs)) [("a639","b639")]);
+  p639 "auth and_then both ok" (apply (Au639.and_then (Au639.header "a" "639") (Au639.header "a" "1278")) []);
+  p639 "auth or_else second" (apply (Au639.or_else (Au639.custom (fun _ -> Error (Au639.missing "x639"))) (Au639.header "c" "1278")) []);
+  p639 "auth to_ai_error named" (let (t,m) = Au639.to_ai_error (Au639.missing "K639") in t^":"^m);
+  p639 "auth config env set" (apply (Au639.credential_bearer (Au639.config ~env:(fun _ -> Some "env639") "K639")) []);
+  (* media *)
+  p639 "kind forms4" (String.concat "," (List.map M639.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p639 ("detect2 "^l) (match M639.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf639","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p639 ("ext2 "^s) (match M639.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p639 "filetype upper ext" (match M639.file_media_type "junk639" "photo639.PNG" with Some t -> t | None -> "none");
+  p639 "filetype dotfile" (match M639.file_media_type "junk639" "noext639" with Some t -> t | None -> "none");
+  let asset a = a.M639.media_type ^ "|" ^ (match a.M639.source with M639.Bytes r -> "bytes:"^hex639 r.data | M639.Base64 r -> "b64:"^r.data | M639.Url r -> "url:"^r.url | M639.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M639.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p639 ("dataurl4 "^s) (tryasset (fun () -> M639.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p639 "parse data url b64" (match M639.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p639 ("isb64d "^String.escaped s) (b639 (M639.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p639 ("decodeheadd "^String.escaped s) (hex639 (M639.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p639 "b64 encode3" (String.concat "," (List.map M639.base64_encode [""; "a"; "ab"; "\x00\x01"; "1278"]));
+  p639 "make string url" (tryasset (fun () -> M639.make (M639.String_input "https://h/x639.jpg")));
+  p639 "make bytes png" (tryasset (fun () -> M639.make (M639.Bytes_input "GIF89a639")));
+  p639 "image data url" (tryasset (fun () -> M639.image (M639.String_input "https://h/x639.mp4")));
+  p639 "inline bytes2" (match M639.inline (M639.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p639 "inline url" (match M639.inline (M639.url ~media_type:"video/mp4" "https://h/i639.mp4") with Some _ -> "some" | None -> "none");
+  p639 "is_image forms2" (String.concat "," (List.map (fun mt -> b639 (M639.is_image_asset (M639.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p639 "source b64 json" (js639 (M639.source_to_json (M639.Base64 {data="QQ==";media_type="image/gif"})));
+  p639 "source ref json" (js639 (M639.source_to_json (M639.Ref {provider="openai";id="f639";media_type=Some "image/png"})));
+  p639 "source of json ref" (match M639.source_of_json (parse639 {|{"type":"url","url":"https://h/z639.png"}|}) with Some s -> js639 (M639.source_to_json s) | None -> "none");
+  p639 "asset json plain" (js639 (M639.asset_to_json (M639.bytes ~media_type:"image/gif" "GIF89a")));
+  p639 "local https ok" (match M639.local_file_rejection (M639.url "file:///tmp/x639.png") with Some m -> m | None -> "none");
+  p639 "expires set" (fo639 (M639.expires_at (M639.url ~expires_at:639. "https://h/x")));
+  p639 "from tool file https" (asset (M639.from_tool_file ~uri:"https://h/t639.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C639.No_explicit -> "none" | C639.Explicit_all -> "all" | C639.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p639 ("gateway4 "^s) (expl (C639.gateway_cache s)))
+    ["anthropic/claude-639"; "azure/gpt-639"; "vertex/gemini-639"; "cohere/x639"; "xai/x639"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C639.r_tools r.C639.r_system
+    (match r.C639.r_messages with None -> "none" | Some C639.Latest_user_message -> "user" | Some C639.Latest_assistant -> "asst" | Some (C639.Tail n) -> "tail"^string_of_int n) in
+  p639 "resolve object tail" (resolved (C639.resolve (Some (C639.Object {tools=Some true;system=Some true;messages=Some (Some (C639.Tail 0));ttl=Some "1h"}))));
+  p639 "resolve object none-msg" (resolved (C639.resolve (Some (C639.Object {tools=Some true;system=Some true;messages=Some (Some C639.Latest_assistant);ttl=Some "24h"}))));
+  p639 "resolve absent" (resolved (C639.resolve None));
+  p639 "select no-explicit auto" (resolved (C639.select_policy C639.No_explicit None));
+  p639 "select targets auto2" (resolved (C639.select_policy (C639.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C639.part = { kind; cache } in
+  let hint ttl : C639.hint = { ttl } in
+  let req tools system messages cache explicit : C639.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p639:C639.part) = p639.kind^(match p639.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C639.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C639.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C639.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C639.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C639.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C639.messages)^"]" in
+  let msgc role kinds : C639.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p639 "cache auto tools sys" (showreq (C639.apply (req [C639.Tool{name="b639";cache=None};C639.Namespace{name="ns639";tools=[C639.Tool{name="a639";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C639.Auto) C639.Explicit_all)));
+  p639 "cache manual tool hint2" (showreq (C639.with_manual (req [C639.Tool{name="t639";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C639.Explicit_all)
+    {C639.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p639 "cache manual mixed oob" (showreq (C639.with_manual (req [] [] [] None C639.Explicit_all)
+    {C639.tool_hints=[(-1,hint None)];system_hints=[(639,hint None)];message_hints=[((0,639),hint None)]}));
+  p639 "breakpoints cap0" (let bp = C639.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C639.max_breakpoints);
+  p639 "cache control hint5m" (let bp = C639.new_breakpoints () in
+    match C639.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs639 j | None -> "none");
+  p639 "cache control drain" (let bp = C639.new_breakpoints ~cap:2 () in
+    let first = C639.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C639.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p639 "places none policy" (b639 (C639.places_markers (req [] [] [] None C639.No_explicit)));
+  p639 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs639 v) (C639.openai_ttl_fields C639.Explicit_all (Some (C639.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p639 "manual of applied2" (let r = C639.apply (req [C639.Tool{name="t639";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C639.Auto) C639.Explicit_all) in
+    let m = C639.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p639 "partial to json2" (js639 (A639.partial_to_json {A639.text=""}));
+  p639 "partial of json text" (match A639.partial_of_json (parse639 {|{"text":"hi639"}|}) with Some x -> x.text | None -> "none");
+  p639 "partial of json scalar" (match A639.partial_of_json (parse639 {|{"text":639}|}) with Some x -> x.text | None -> "none");
+  p639 "with partial set" (let e = {A639.reason_tag="Y639";message="m639";partial=None} in
+    match (A639.with_partial e (Some {A639.text=""})).partial with Some x -> x.text | None -> "none");
+  p639 "with partial keep" (let e = {A639.reason_tag="Y639";message="m639";partial=Some {A639.text=""}} in
+    match (A639.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E639 = A639.Extraction in
+  p639 "ext consts2" (E639.provider ^ "|" ^ E639.route_name ^ "|" ^ string_of_int (List.length E639.answer_types));
+  p639 "ext endpoint plain" (E639.endpoint_path "/a/b639/" ^ "|" ^ E639.endpoint_path "");
+  p639 "ext body plain" (js639 (E639.body ~model_id:"m639" ~input:"" ~fields:[] ()));
+  p639 "ext validate bogus" (match E639.validate_fields [("f639", parse639 {|{"type":"bogus639"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p639 "ext is answer3" (String.concat "," (List.map (fun t -> b639 (E639.is_answer_type t)) ["boolean";"estimate";"bogus639";""]));
+  let dec t s = match E639.decode_answer t (parse639 s) with Ok j -> js639 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p639 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":639}|}); ("number",{|{"value":"639"}|});
+     ("date",{|{"value":639}|}); ("list",{|{"value":"x639"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E639.decode_response ~fields (parse639 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js639 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo639 u.inputTokens^"/"^fo639 u.outputTokens^"/"^fo639 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p639 "ext resp two fields" (resp [("f",parse639 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b639"}}}}|});
+  p639 "ext resp extra answer" (resp [("f",parse639 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":639}}}}|});
+  p639 "ext resp empty env" (resp [("f",parse639 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp639 = A639.Compaction in
+  p639 "comp part full" (match Cp639.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q639");("encrypted",Message.String "enc639")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p639 "comp part summary only2" (match Cp639.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p639")]) with
+    Some c -> c.provider | None -> "none");
+  p639 "comp part null" (match Cp639.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p639 "comp resp with usage" (match Cp639.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b639 (u <> None) | None -> "none");
+  p639 "comp resp scalar" (match Cp639.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p639 "comp can forms2" (String.concat "," (List.map (fun m -> b639 (Cp639.can_compact ?mechanism:m Cp639.no_compact_api))
+    [Some "endpoint"; Some "trigger639"; Some ""]));
+  p639 "comp unsupported trigger2" (match Cp639.unsupported_compaction ~provider:"p639" ~route:"r639" ~mechanism:"endpoint639" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p639 "comp unsupported endpoint2" (match Cp639.unsupported_compaction ~provider:"p639" ~route:"r639" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re639 = A639.Request_encoding in
+  p639 "enc of valid2" (String.concat "," (List.map (fun s -> match Re639.of_string s with Some e -> Re639.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p639 "enc threshold2" (string_of_int (Re639.fast_gzip_threshold / 639));
+  p639 "enc headers gzip" (let (hs, body) = Re639.headers ~encoding:Re639.Zstd "hi639" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p639 "enc compress small" (match Re639.compress "x639" (Some Re639.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p639 "enc compress none enc" (match Re639.compress "x639" (Some Re639.None_encoding) with Some _ -> "some" | None -> "none");
+  p639 "enc decompress plain" (match Re639.decompress Re639.Gzip "not-gzip639" with Some s -> s | None -> "none");
+  (* route *)
+  let module R639 = A639.Route_adapter in
+  let proto : (Json.t, string, int) R639.protocol = { id="p639";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R639.http ~name:"n639" ~kind:"k639" ~protocol:proto ~path:"v639" in
+  let model = { R639.id="m639"; provider="prov639"; api } in
+  let reqh = R639.request ~model:{model with api=R639.with_base_url api "http://h/base639/"} ~prompt:"hi639" in
+  p639 "route compile slash" (match R639.compile reqh with Ok pr -> pr.url ^ " " ^ js639 pr.body | Error e -> e.message);
+  p639 "route terminal ok" (match R639.require_terminal ~route:"r639"
+      [Turn.Text_delta{id="1";text="hi639";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p639 "route terminal no finish" (match R639.require_terminal ~route:"r639"
+      [Turn.Text_delta{id="1";text="hi639";native=None}; Turn.Text_delta{id="2";text="more639";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p639 "route stream empty" (match R639.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p639 "route generate finish2" (match R639.generate ~send:(fun ~url:_ ~body:_ -> "a639\nb639\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all639 = List.rev !collected639 in
+   let slice639 a639 b639 =
+     List.filteri (fun i639 _ -> i639 >= a639 && i639 < b639) all639
+   in
+   check "D639 1 token sub sum"
+     (slice639 0 8 =
+      [
+        "639.";
+        "0.";
+        "nan";
+        "638.5";
+        "0.";
+        "-inf";
+        "None";
+        "1279." ])
+   ;
+   check "D639 2 visible tool-result"
+     (slice639 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "1917.";
+        "{\"type\":\"error\",\"value\":\"e639\"}";
+        "{\"type\":\"json\",\"value\":[639]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D639 3 is-value sanitize"
+     (slice639 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D639 4 sanitize json allow repair"
+     (slice639 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D639 5 repair parse-partial"
+     (slice639 32 40 =
+      [
+        "780d0a79363339";
+        "0b1b";
+        "e29da4";
+        "\"a639\239\191\189\"";
+        "{\"k639\239\191\189\":\"v639\"}";
+        "{\"a\":[{\"b639\":[{\"c639\":\"\239\191\189639\"}]}]}";
+        "511 496 0 -640 0 12 0 13";
+        "{\\\"i\\\":639,}" ])
+   ;
+   check "D639 6 parse-partial shapes"
+     (slice639 40 48 =
+      [
+        "{'j':1278}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u639\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[639]";
+        "{}" ])
+   ;
+   check "D639 7 parse-partial allow merge"
+     (slice639 48 56 =
+      [
+        "\"x639\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "639" ])
+   ;
+   check "D639 8 merge cost-matches"
+     (slice639 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t639\"";
+        "[639]";
+        "{}";
+        "[639e999]";
+        "[639]";
+        "true";
+        "null" ])
+   ;
+   check "D639 9 cost-matches ops"
+     (slice639 64 72 =
+      [
+        "{\"a\":639}";
+        "\"s639\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":639}";
+        "{\"a\":{\"b\":1278}}";
+        "{\"a\":639}" ])
+   ;
+   check "D639 10 override factor"
+     (slice639 72 80 =
+      [
+        "{\"a\":639}";
+        "{\"a\":639}";
+        "{\"a\":{\"b\":639,\"c\":1917}}";
+        "{\"when\":{\"x\":639},\"a\":1278}";
+        "{\"a\":639}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D639 11 factor estimate"
+     (slice639 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D639 12 estimate facts trim encode"
+     (slice639 88 96 =
+      [
+        "false";
+        "{\"price\":639,\"overrides\":null}";
+        "{\"price\":639,\"overrides\":[\"x639\"]}";
+        "{\"price\":639,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1278},{\"price\":1917}]}";
+        "{\"price\":639,\"overrides\":[{\"when\":{\"x\":{\"equals\":639}},\"price\":1278},{\"price\":1917}]}";
+        "1.";
+        "1278.";
+        "639." ])
+   ;
+   check "D639 13 encode valid-url"
+     (slice639 96 104 =
+      [
+        "1.";
+        "639.";
+        "1.";
+        "0.";
+        "0.";
+        "1278.";
+        "1.278";
+        "1278." ])
+   ;
+   check "D639 14 valid-url query endpoint"
+     (slice639 104 112 =
+      [
+        "816642.";
+        "639.";
+        "inf";
+        "serviceTier=flex639,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1278.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h639/api";
+        "" ])
+   ;
+   check "D639 15 endpoint normalize"
+     (slice639 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!639*()";
+        "x%40y%3Az639";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D639 16 normalize fold"
+     (slice639 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=639";
+        "http://h/p?b=";
+        "http://h/p?a=639&a=1278";
+        "http://h/p?b=639";
+        "http://h/apiv639" ])
+   ;
+   check "D639 17 fold secret auth"
+     (slice639 128 136 =
+      [
+        "http://h/v639?";
+        "InvalidRequest: Invalid request URL: /v639";
+        "assistant:[text:first639] | assistant:[call:c639/f639] | tool:[res:c639/f639={\"type\":\"text\",\"value\":\"ok639\"}]";
+        "assistant:[call:639/h639] | tool:[res:639/h639={\"type\":\"text\",\"value\":\"ok639\"}]";
+        "assistant:[call:639/f,call:1278/g] | tool:[res:639/f={\"type\":\"text\",\"value\":\"a639\"},res:1278/g={\"type\":\"text\",\"value\":\"dup639\"}]";
+        "system:[text:dev639]";
+        "user:[file:{\"uri\":\"u639.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:639/f] | tool:[res:639/f={\"type\":\"text\",\"value\":\"x639\"}]" ])
+   ;
+   check "D639 18 auth headers api-key"
+     (slice639 136 144 =
+      [
+        "assistant:[text:mid639] | tool:[res:639/f={\"type\":\"text\",\"value\":\"x639\"}]";
+        "T:a639b639,R:r639";
+        "none";
+        "None";
+        "t639a,t639b";
+        "";
+        "T:ab639";
+        "R:r" ])
+   ;
+   check "D639 19 auth custom media kind"
+     (slice639 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "639";
+        "x-a=1917";
+        "X-A=639";
+        "Ok authorization=Bearer tok639";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v639";
+        "Ok authorization=Bearer env639" ])
+   ;
+   check "D639 20 media detect extension"
+     (slice639 152 160 =
+      [
+        "Ok authorization=Bearer tok639";
+        "Ok a639=b639";
+        "Ok a=1278";
+        "Ok c=1278";
+        "Authentication:Missing auth credential: K639";
+        "Ok authorization=Bearer env639";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D639 21 media data-url base64"
+     (slice639 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D639 22 base64 make inline"
+     (slice639 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D639 23 inline source asset"
+     (slice639 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D639 24 asset gateway resolve"
+     (slice639 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTI3OA==";
+        "application/octet-stream|url:https://h/x639.jpg";
+        "image/gif|bytes:474946383961363339";
+        "application/octet-stream|url:https://h/x639.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D639 25 resolve select cache"
+     (slice639 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f639\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z639.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "639.";
+        "audio/mpeg|url:https://h/t639.mp3";
+        "all" ])
+   ;
+   check "D639 26 cache manual breakpoints"
+     (slice639 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D639 27 breakpoints places partial"
+     (slice639 208 216 =
+      [
+        "false true none";
+        "tools[b639,ns639(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t639] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D639 28 partial extraction"
+     (slice639 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi639";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D639 29 extraction decode response"
+     (slice639 224 232 =
+      [
+        "//a/b639/|/";
+        "{\"model\":\"m639\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D639 30 compaction encoding"
+     (slice639 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b639\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q639/-";
+        "none";
+        "none" ])
+   ;
+   check "D639 31 encoding route"
+     (slice639 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint639";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "3281";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D639 32 route terminal stream"
+     (slice639 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base639/v639 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
