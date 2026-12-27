@@ -7471,7 +7471,14 @@ let async_image_result ~submit_url ~headers ~query_key ~submit_status
    passthrough. ---- *)
 
 type a2c_part =
-  | A2c_text of string * Json.t option
+  (* text, cache_control, annotations: citation objects
+     (url_citation / file_citation / ...) carried verbatim
+     from Chat text parts and Responses input_text /
+     output_text parts; Chat and Responses re-emit them,
+     Anthropic and Gemini have no annotation spelling, so
+     those emits append a visible citation line instead of
+     dropping them silently *)
+  | A2c_text of string * Json.t option * Json.t list
   (* refusal: assistant refusal text, cache_control.
      Chat and Responses spell it {type:refusal,
      refusal:text} on assistant messages; Anthropic and
@@ -7568,11 +7575,72 @@ let a2c_parse_arguments value =
   | Ok _ -> Json.Object []
   | Error _ -> Json.Object [ ("input", Json.String value) ]
 
+(* annotations array on a text part, verbatim; absent or
+   non-array means none *)
+let a2c_annotations_of item =
+  match get "annotations" item with
+  | Some (Json.Array items) -> items
+  | _ -> []
+
+(* visible citation line for wires without an annotation
+   spelling; an annotation with no title/url/file field
+   rides as its compact JSON rather than vanishing *)
+let a2c_annotation_citation annotation =
+  let nonempty = function
+    | Some text when text <> "" -> Some text
+    | _ -> None
+  in
+  let title =
+    match nonempty (get_string "title" annotation) with
+    | Some _ as value -> value
+    | None -> (
+        match nonempty (get_string "filename" annotation) with
+        | Some _ as value -> value
+        | None -> nonempty (get_string "name" annotation))
+  in
+  let url = nonempty (get_string "url" annotation) in
+  let file_id = nonempty (get_string "file_id" annotation) in
+  match (title, url, file_id) with
+  | Some title, Some url, _ ->
+      "[Source: " ^ title ^ " (" ^ url ^ ")]"
+  | Some title, None, Some file_id ->
+      "[Source: " ^ title ^ " (file " ^ file_id ^ ")]"
+  | Some title, None, None -> "[Source: " ^ title ^ "]"
+  | None, Some url, _ -> "[Source: " ^ url ^ "]"
+  | None, None, Some file_id -> "[Source: file " ^ file_id ^ "]"
+  | None, None, None ->
+      "[Source: " ^ Json.to_string annotation ^ "]"
+
+let a2c_text_with_citations text annotations =
+  match annotations with
+  | [] -> text
+  | _ ->
+      let citations =
+        String.concat "\n"
+          (List.map a2c_annotation_citation annotations)
+      in
+      if text = "" then citations else text ^ "\n" ^ citations
+
+(* Chat wire text part; the annotations key appears only
+   when annotations are present, so an unannotated part is
+   byte-identical to before *)
+let a2c_chat_text_block text cache annotations =
+  Json.Object
+    ([ ("type", Json.String "text"); ("text", Json.String text) ]
+    @ (match annotations with
+       | [] -> []
+       | _ -> [ ("annotations", Json.Array annotations) ])
+    @
+    match cache with
+    | Some cache -> [ ("cache_control", cache) ]
+    | None -> [])
+
 let a2c_content_text parts =
   String.concat "\n"
     (List.map
        (function
-         | A2c_text (text, _) -> text
+         | A2c_text (text, _, annotations) ->
+             a2c_text_with_citations text annotations
          | A2c_refusal (text, _) -> text
          | A2c_image _ -> "[Image attached]"
          | A2c_audio _ -> "[Audio attached]"
@@ -7683,7 +7751,7 @@ let a2c_document_of_json item cache =
             | Some context -> context ^ "\n" ^ text
             | None -> text
           in
-          Some (A2c_text (text, cache))
+          Some (A2c_text (text, cache, []))
       | _ ->
           let file_id =
             match get_string "file_id" item with
@@ -7703,7 +7771,7 @@ let a2c_document_of_json item cache =
                     ( "[Document attached: "
                       ^ a2c_document_filename "" filename
                       ^ "]",
-                      cache ))
+                      cache, [] ))
            | None -> None))
 
 (* audio blocks: Chat/Responses {type:input_audio,
@@ -7894,7 +7962,7 @@ let a2c_expand_document_context messages =
               | A2c_document
                   (url, filename, cache, Some context, citations)
                 when context <> "" ->
-                  [ A2c_text (context, None);
+                  [ A2c_text (context, None, []);
                     A2c_document
                       (url, filename, cache, None, citations) ]
               | part -> [ part ])
@@ -7909,12 +7977,12 @@ let a2c_expand_document_context messages =
 let a2c_parse_content value =
   match value with
   | None | Some Json.Null -> []
-  | Some (Json.String text) -> [ A2c_text (text, None) ]
+  | Some (Json.String text) -> [ A2c_text (text, None, []) ]
   | Some (Json.Array items) ->
       List.filter_map
         (fun item ->
           match item with
-          | Json.String text -> Some (A2c_text (text, None))
+          | Json.String text -> Some (A2c_text (text, None, []))
           | Json.Object _ ->
               let cache =
                 match get "cache_control" item with
@@ -7959,7 +8027,9 @@ let a2c_parse_content value =
               then
                 Some
                   (A2c_text
-                     (Option.value text ~default:"", cache))
+                     ( Option.value text ~default:"",
+                       cache,
+                       a2c_annotations_of item ))
               else
                 let url =
                   match get_string "image_url" item with
@@ -8021,7 +8091,7 @@ let a2c_parse_content value =
                  | _ -> None)
           | _ -> None)
         items
-  | Some other -> [ A2c_text (a2c_js_string other, None) ]
+  | Some other -> [ A2c_text (a2c_js_string other, None, []) ]
 
 (* repairCanonicalToolPairs: a tool result with no pending
    call becomes a user message; calls left unanswered when
@@ -8036,7 +8106,7 @@ let a2c_repair_tool_pairs messages =
         out :=
           {
             a2c_role = "tool";
-            a2c_parts = [ A2c_text (synthetic_tool_result, None) ];
+            a2c_parts = [ A2c_text (synthetic_tool_result, None, []) ];
             a2c_tool_call_id = Some id;
             a2c_tool_calls = [];
           }
@@ -8260,7 +8330,10 @@ let a2c_translate_request body model =
                   in
                   let text = Option.value text ~default:"" in
                   if text <> "" then
-                    parts := A2c_text (text, cache) :: !parts
+                    parts :=
+                      A2c_text
+                        (text, cache, a2c_annotations_of part)
+                      :: !parts
               | Some ("image" | "image_url") ->
                   let source =
                     match get "source" part with
@@ -8360,7 +8433,7 @@ let a2c_translate_request body model =
         if messages = [] then
           [ {
               a2c_role = "user";
-              a2c_parts = [ A2c_text ("(empty request)", None) ];
+              a2c_parts = [ A2c_text ("(empty request)", None, []) ];
               a2c_tool_call_id = None;
               a2c_tool_calls = [];
             } ]
@@ -8477,7 +8550,8 @@ let a2c_translate_request body model =
                       true
                   | A2c_refusal _ ->
                       message.a2c_role = "assistant"
-                  | A2c_text _ -> false)
+                  | A2c_text (_, _, annotations) ->
+                      annotations <> [])
                 message.a2c_parts
             in
             let content =
@@ -8488,16 +8562,11 @@ let a2c_translate_request body model =
                        | A2c_refusal (text, _)
                          when message.a2c_role = "assistant" ->
                            a2c_refusal_block text
-                       | A2c_refusal (text, cache)
-                       | A2c_text (text, cache) ->
-                           Json.Object
-                             ([ ("type", Json.String "text");
-                                ("text", Json.String text) ]
-                             @
-                             match cache with
-                             | Some cache ->
-                                 [ ("cache_control", cache) ]
-                             | None -> [])
+                       | A2c_refusal (text, cache) ->
+                           a2c_chat_text_block text cache []
+                       | A2c_text (text, cache, annotations) ->
+                           a2c_chat_text_block text cache
+                             annotations
                        | A2c_image (url, _) ->
                            Json.Object
                              [ ("type", Json.String "image_url");
@@ -8514,7 +8583,7 @@ let a2c_translate_request body model =
                      message.a2c_parts)
               else
                 match message.a2c_parts with
-                | A2c_text (_, Some cache) :: _ ->
+                | A2c_text (_, Some cache, _) :: _ ->
                     Json.Array
                       [ Json.Object
                           [ ("type", Json.String "text");
@@ -9416,7 +9485,10 @@ let xp_parse_anthropic record model =
               in
               (match text with
                | Some text when text <> "" ->
-                   parts := A2c_text (text, None) :: !parts
+                   parts :=
+                      A2c_text
+                        (text, None, a2c_annotations_of part)
+                      :: !parts
                | _ -> ())
           | Some
               ( "image" | "image_url" | "document"
@@ -9579,7 +9651,7 @@ let xp_parse_responses record model =
   in
   (match get "input" record with
    | Some (Json.String text) ->
-       push "user" [ A2c_text (text, None) ] []
+       push "user" [ A2c_text (text, None, []) ] []
    | Some (Json.Array items) ->
        List.iter
          (fun item ->
@@ -9730,7 +9802,8 @@ let xp_emit_chat req =
             (function
               | A2c_image _ | A2c_audio _ | A2c_video _ | A2c_document _ -> true
               | A2c_refusal _ -> message.a2c_role = "assistant"
-              | A2c_text _ -> false)
+              | A2c_text (_, _, annotations) ->
+                  annotations <> [])
             message.a2c_parts
         in
         let content =
@@ -9741,11 +9814,10 @@ let xp_emit_chat req =
                    | A2c_refusal (text, _)
                      when message.a2c_role = "assistant" ->
                        a2c_refusal_block text
-                   | A2c_refusal (text, _)
-                   | A2c_text (text, _) ->
-                       Json.Object
-                         [ ("type", Json.String "text");
-                           ("text", Json.String text) ]
+                   | A2c_refusal (text, _) ->
+                       a2c_chat_text_block text None []
+                   | A2c_text (text, _, annotations) ->
+                       a2c_chat_text_block text None annotations
                    | A2c_image (url, _) ->
                        Json.Object
                          [ ("type", Json.String "image_url");
@@ -9940,11 +10012,22 @@ let xp_emit_responses req =
                          | A2c_refusal (text, _)
                            when message.a2c_role = "assistant" ->
                              a2c_refusal_block text
-                         | A2c_refusal (text, _)
-                         | A2c_text (text, _) ->
+                         | A2c_refusal (text, _) ->
                              Json.Object
                                [ ("type", Json.String text_type);
                                  ("text", Json.String text) ]
+                         | A2c_text (text, _, annotations) ->
+                             Json.Object
+                               ([ ("type", Json.String text_type);
+                                  ("text", Json.String text) ]
+                               @
+                               if
+                                 text_type = "output_text"
+                                 || annotations <> []
+                               then
+                                 [ ( "annotations",
+                                     Json.Array annotations ) ]
+                               else [])
                          | A2c_image (url, _) ->
                              Json.Object
                                [ ( "type",
@@ -10167,11 +10250,17 @@ let xp_emit_anthropic req =
         let blocks =
           List.map
             (function
-              | A2c_refusal (text, _)
-              | A2c_text (text, _) ->
+              | A2c_refusal (text, _) ->
                   Json.Object
                     [ ("type", Json.String "text");
                       ("text", Json.String text) ]
+              | A2c_text (text, _, annotations) ->
+                  Json.Object
+                    [ ("type", Json.String "text");
+                      ( "text",
+                        Json.String
+                          (a2c_text_with_citations text
+                             annotations) ) ]
               | A2c_image (url, _) ->
                   xp_anthropic_image_block url
               | A2c_audio _ ->
@@ -10400,8 +10489,15 @@ let xp_emit_gemini req =
         let parts =
           List.filter_map
             (function
-              | A2c_refusal (text, _)
-              | A2c_text (text, _) ->
+              | A2c_refusal (text, _) ->
+                  if text = "" then None
+                  else
+                    Some
+                      (Json.Object [ ("text", Json.String text) ])
+              | A2c_text (text, _, annotations) ->
+                  let text =
+                    a2c_text_with_citations text annotations
+                  in
                   if text = "" then None
                   else
                     Some
