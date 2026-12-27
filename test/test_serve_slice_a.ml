@@ -280052,5 +280052,807 @@ finish") reqh with
         "Provider:The provider response ended unexpectedly.";
         "ok parts=1" ]))
   ;
+  (* D658 Provider_openai forty-ninth deep boundary
+     remainder (self-select): rotation D655 openai
+     forty-eighth/D656 gemini forty-eighth/D657
+     ai_core forty-ninth, next openai
+     forty-ninth;
+     explore measured Provider_openai 2004 lines
+     with forty-eight prior faces still has a full
+     remainder (160/256 values differ from D655
+     after rotation numeric normalization,
+     generic-numeric 137/256), so Provider_openai
+     forty-ninth is taken. Pins flipped
+     spellings/shapes with 658/1316 values
+     (255/255 gen573 shapes flipped reverse b->a,
+     opposite D655 direction, same as D652): consts order and
+     model body, json float, message_of_json,
+     json_of_message, opt/int field, native header,
+     audio, media, lower_user_content, wrap,
+     assistant, tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body658.inc /
+     labels658.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P658 = Provider_openai in
+  let js658 = P658.json_to_string in
+  let obj658 f658 = Message.Object f658 in
+  let str658 s658 = Message.String s658 in
+  let so658 = function None -> "None" | Some s658 -> "Some " ^ s658 in
+  let fo658 = function
+    | None -> "None" | Some f658 -> "Some " ^ string_of_float f658 in
+  let io658 = function
+    | None -> "None" | Some i658 -> "Some " ^ string_of_int i658 in
+  let b658 = string_of_bool in
+  let req658 ?(provider658 = "openai") ?(base_url658 = "")
+      ?(model658 = "m658") msgs658 =
+    { (P658.default_request ~provider:provider658 ~model:model658 msgs658)
+      with P658.base_url = base_url658 } in
+  let err658 (e658 : P658.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e658.problem e658.message (io658 e658.status) (so658 e658.code)
+      (so658 e658.body)
+      (match e658.http with
+       | None -> "None"
+       | Some h658 ->
+           h658.Provider_error.url ^ "/" ^ string_of_int h658.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k658, v658) -> k658 ^ "=" ^ v658) h658.headers))
+      (io658 e658.retry_after_ms) (so658 e658.cause) in
+  let usage658 = function
+    | None -> "None"
+    | Some (u658 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo658 u658.inputTokens) (fo658 u658.outputTokens)
+          (fo658 u658.nonCachedInputTokens) (fo658 u658.cacheReadInputTokens)
+          (fo658 u658.cacheWriteInputTokens) (fo658 u658.reasoningTokens)
+          (fo658 u658.totalTokens) (fo658 u658.cost_usd)
+          (match u658.cost_source with None -> "-" | Some s658 -> s658) in
+  let ev658 = function
+    | Turn.Text_start t658 -> "Text_start " ^ t658.id
+    | Turn.Text_delta t658 -> "Text_delta " ^ t658.id ^ " " ^ t658.text
+    | Turn.Text_end t658 -> "Text_end " ^ t658.id
+    | Turn.Reasoning_start t658 -> "Reasoning_start " ^ t658.id
+    | Turn.Reasoning_delta t658 ->
+        "Reasoning_delta " ^ t658.id ^ " " ^ t658.text
+    | Turn.Reasoning_end t658 -> "Reasoning_end " ^ t658.id
+    | Turn.Tool_input_start t658 -> "Tool_input_start " ^ t658.id ^ " " ^ t658.name
+    | Turn.Tool_input_delta t658 ->
+        "Tool_input_delta " ^ t658.id ^ " " ^ t658.name ^ " " ^ t658.text
+    | Turn.Tool_input_end t658 -> "Tool_input_end " ^ t658.id ^ " " ^ t658.name
+    | Turn.Tool_input_error t658 ->
+        "Tool_input_error " ^ t658.id ^ " " ^ t658.name ^ " raw=" ^ t658.raw
+    | Turn.Tool_call t658 ->
+        "Tool_call " ^ t658.id ^ " " ^ t658.name ^ " " ^ js658 t658.input
+        ^ " pe=" ^ (match t658.providerExecuted with
+                    | None -> "-" | Some x658 -> b658 x658)
+        ^ " nat=" ^ (match t658.native with
+                     | None -> "-" | Some ns658 -> js658 (obj658 ns658))
+    | Turn.Finish t658 ->
+        "Finish " ^ Turn.finish_reason_to_string t658.finish.Turn.reason
+        ^ " raw=" ^ Option.value t658.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage658 t658.usage
+    | Turn.Raw r658 -> "Raw " ^ js658 r658
+    | _ -> "Other" in
+  let evs658 = function
+    | Ok es658 ->
+        "Ok[" ^ string_of_int (List.length es658) ^ "] "
+        ^ String.concat " | " (List.map ev658 es658)
+    | Error e658 -> "Error " ^ err658 e658 in
+  let seq658 ?(require658 = true) ?(raw658 = false) payloads658 =
+    let parser658 =
+      P658.create_parser ~require_finish_reason:require658
+        ~include_raw:raw658 () in
+    let steps658 =
+      List.map (fun p658 -> evs658 (P658.step parser658 p658)) payloads658 in
+    String.concat " ;; " steps658
+    ^ " ;; finish: " ^ evs658 (P658.finish_events parser658) in
+  let sse658 ?(require658 = true) ?(raw658 = false) body658 =
+    evs658
+      (P658.parse_sse ~require_finish_reason:require658 ~include_raw:raw658
+         body658) in
+  let expl658 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t658 ->
+        "targets[" ^ String.concat "," t658.targets ^ "]cap="
+        ^ io658 t658.max_breakpoints in
+  let asset658 source658 mt658 : Ai_core.Media.asset =
+    { source = source658; media_type = mt658 } in
+  let bytes658 mt658 data658 =
+    asset658 (Ai_core.Media.Bytes { data = data658; media_type = mt658 }) mt658 in
+  let b64_658 mt658 data658 =
+    asset658 (Ai_core.Media.Base64 { data = data658; media_type = mt658 }) mt658 in
+  let url658 mt658 u658 =
+    asset658
+      (Ai_core.Media.Url { url = u658; media_type = Some mt658; expires_at = None })
+      mt658 in
+  let ref658 mt658 =
+    asset658
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt658 })
+      mt658 in
+  let try658 f658 = try js658 (f658 ()) with Failure m658 -> "Failure:" ^ m658 in
+  let text658 t658 = Ai_core.Content_part.Text t658 in
+  let med658 ?filename658 a658 =
+    Ai_core.Content_part.Media { asset = a658; filename = filename658; native = None } in
+  let marker658 = Some (obj658 [ ("type", str658 "ephemeral") ]) in
+  let asst658 ?(text658 = "") ?reasoning658 ?(parts658 = []) ?(calls658 = []) () =
+    P658.Assistant
+      { text = text658; reasoning = reasoning658; reasoning_parts = parts658;
+        tool_calls = calls658 } in
+  let call658 id658 name658 input658 : P658.tool_call =
+    { id = id658; name = name658; input = input658; native = None } in
+  let tool658 name658 =
+    P658.make_tool ~name:name658 ~description:"d" ~input_schema:(obj658 []) () in
+  let body658 r658 = try658 (fun () -> P658.body r658) in
+  let schema658 =
+    obj658
+      [ ("type", str658 "object");
+        ("properties", obj658 [ ("input", obj658 [ ("type", str658 "string") ]) ]);
+        ("required", Message.Array [ str658 "input" ]) ] in
+  let ff658 name658 =
+    P658.make_tool ~name:name658 ~description:"d" ~input_schema:schema658
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl658 r658 = expl658 (P658.explicit_of_request r658) in
+  let fr658 r658 =
+    match P658.map_finish_reason r658 with
+    | Ok f658 -> Turn.finish_reason_to_string f658
+    | Error e658 -> "Error:" ^ e658.problem ^ ":" ^ e658.message in
+   let collected658 = ref [] in
+   let p658 _label658 value658 = collected658 := value658 :: !collected658 in
+  (
+  p658 "consts rev" (P658.adapter ^ "|" ^ P658.path ^ "|" ^ P658.default_base_url);
+  p658 "body empty model slash" (body658 (req658 ~model658:"658~Model?658&z=1316" []));
+  p658 "js float 0" (js658 (Message.Float (658.875)));
+  p658 "js float 1" (js658 (Message.Float (-658.658)));
+  p658 "js float 2" (js658 (Message.Float (-6.58e12)));
+  p658 "js float 3" (js658 (Message.Float (1.316e13)));
+  p658 "js float 4" (js658 (Message.Float (1316.658)));
+  p658 "js float 5" (js658 (Message.Float (3e-323)));
+  p658 "js float 6" (js658 (Message.Float (-6.58e-308)));
+  p658 "js float 7" (js658 (Message.Float (1.7976931348623157e308)));
+  p658 "mj '00'" (js658 (P658.message_of_json (Json.Number "00658")));
+  p658 "mj '-00'" (js658 (P658.message_of_json (Json.Number "-658.5")));
+  p658 "mj '+2'" (js658 (P658.message_of_json (Json.Number "658e-3")));
+  p658 "mj '007'" (js658 (P658.message_of_json (Json.Number "658__658")));
+  p658 "mj '2.'" (js658 (P658.message_of_json (Json.Number ".658e2")));
+  p658 "mj '.25'" (js658 (P658.message_of_json (Json.Number "+.658")));
+  p658 "mj '2e'" (js658 (P658.message_of_json (Json.Number "658E")));
+  p658 "mj '2e-'" (js658 (P658.message_of_json (Json.Number "658E-")));
+  p658 "mj '0x1f'" (js658 (P658.message_of_json (Json.Number "0o17")));
+  p658 "mj '2_000'" (js658 (P658.message_of_json (Json.Number "_658")));
+  p658 "jom 0.2" (Json.to_string (P658.json_of_message (Message.Float (-0.))));
+  p658 "jom 2e6" (Json.to_string (P658.json_of_message (Message.Float (6.58e6))));
+  p658 "jom 2e7" (Json.to_string (P658.json_of_message (Message.Float (-6.58e7))));
+  p658 "jom -2e-7" (Json.to_string (P658.json_of_message (Message.Float (3.141592653589793))));
+  p658 "jom 5.491234658890123" (Json.to_string (P658.json_of_message (Message.Float (-. nan))));
+  p658 "jom nan" (Json.to_string (P658.json_of_message (Message.Float (infinity))));
+  p658 "jom infinity" (Json.to_string (P658.json_of_message (Message.Float (658658.658))));
+  p658 "jom neg_infinity" (Json.to_string (P658.json_of_message (Message.Float (658658658658658658.))));
+  p658 "field shape" (js658 (obj658 (P658.opt_field "zz658" (Some (Message.Array [])) [("yy658", Message.Bool true)])));
+  p658 "field shape" (io658 (P658.int_field "mm658" (obj658 [("mm658", str658 "658")])));
+  p658 "native header" ((match P658.native_header (Some [("a", obj658 [("header", Message.Bool true)])]) with None -> "None" | Some j658 -> Json.to_string j658));
+  p658 "native header" ((match P658.native_header (Some [("a", Message.Int 658)]) with None -> "None" | Some j658 -> Json.to_string j658));
+  p658 "native header" ((match P658.native_header (Some [("a", obj658 [("header", Message.Float 6.58)]); ("b", obj658 [("header", Message.Array [str658 "h658"])])]) with None -> "None" | Some j658 -> Json.to_string j658));
+  p658 "native header" ((match P658.native_header (Some [("a", obj658 [("HEADER", str658 "cap658")])]) with None -> "None" | Some j658 -> Json.to_string j658));
+  p658 "native header" ((match P658.native_header (Some [("a", obj658 [("header", obj658 [("y658", Message.Int 1316)])])]) with None -> "None" | Some j658 -> Json.to_string j658));
+  p658 "native header" ((match P658.native_header (Some [("k658", obj658 [("header", obj658 [("header", str658 "1316")])])]) with None -> "None" | Some j658 -> Json.to_string j658));
+  p658 "native header" ((match P658.native_header (Some [("a", obj658 [("header", str658 "first658"); ("header", str658 "second658")])]) with None -> "None" | Some j658 -> Json.to_string j658));
+  p658 "native header" ((match P658.native_header (Some [("header", str658 "bare658")]) with None -> "None" | Some j658 -> Json.to_string j658));
+  p658 "audio audio/aac658" (P658.audio_format "audio/wav658");
+  p658 "audio audio/x-aac658" (P658.audio_format "audio/x-wav658");
+  p658 "audio audio/xx-aac658" (P658.audio_format "audio/vnd.wav658");
+  p658 "audio audio/X-AAC658" (P658.audio_format "Audio/Wav658");
+  p658 "audio aac" (P658.audio_format "wav");
+  p658 "audio x-flac" (P658.audio_format "x-wav");
+  p658 "audio audio/vnd.wave;codecs=658" (P658.audio_format "audio/webm;codecs=658");
+  p658 "audio audio/" (P658.audio_format "audio/658");
+  p658 "audio /" (P658.audio_format "/658");
+  p658 "audio " (P658.audio_format "");
+  p658 "media" (try658 (fun () -> P658.lower_media_part (bytes658 "image/avif658" "zz658") None));
+  p658 "media" (try658 (fun () -> P658.lower_media_part (b64_658 "image/tiff658" "SUkq") (Some "x658.tiff")));
+  p658 "media" (try658 (fun () -> P658.lower_media_part (url658 "video/mkv658" "http://v658") None));
+  p658 "media" (try658 (fun () -> P658.lower_media_part (bytes658 "video/avi658" "zz658") None));
+  p658 "media" (try658 (fun () -> P658.lower_media_part (ref658 "audio/wav658") None));
+  p658 "media" (try658 (fun () -> P658.lower_media_part (ref658 "image/png658") (Some "n658.png")));
+  p658 "media" (try658 (fun () -> P658.lower_media_part (bytes658 "text/md658" "#658") None));
+  p658 "media" (try658 (fun () -> P658.lower_media_part (url658 "audio/wav" "http://j658") None));
+  p658 "media" (try658 (fun () -> P658.lower_media_part (bytes658 "audio/flac658" "zz658") (Some "a658.flac")));
+  p658 "media" (try658 (fun () -> P658.lower_media_part (b64_658 "audio/aac658" "RklG") None));
+  p658 "luc" (try658 (fun () -> P658.lower_user_content None [text658 "c658"; text658 "d658"; text658 "e658"]));
+  p658 "luc" (try658 (fun () -> P658.lower_user_content marker658 [med658 (bytes658 "image/png" "zz"); text658 "m658"]));
+  p658 "luc" (try658 (fun () -> P658.lower_user_content None [med658 (url658 "image/jpeg" "http://j"); med658 (url658 "image/png" "http://i")]));
+  p658 "luc" (try658 (fun () -> P658.lower_user_content marker658 [med658 (url658 "image/gif" "http://g")]));
+  p658 "luc" (try658 (fun () -> P658.lower_user_content None [text658 " "]));
+  p658 "luc" (try658 (fun () -> P658.lower_user_content None [med658 (url658 "image/png" "http://i"); med658 (url658 "image/gif" "http://g"); text658 "after658"]));
+  p658 "luc" (try658 (fun () -> P658.lower_user_content marker658 [text658 "y658"; text658 "z658"]));
+  p658 "luc" (try658 (fun () -> P658.lower_user_content (Some (obj658 [("type", str658 "ephemeral"); ("ttl", Message.Int 658)])) [text658 "b658"]));
+  p658 "wrap lower" (P658.wrap_system_update "&amp;658;");
+  p658 "wrap lower" (P658.wrap_system_update "'658' & \"x\"");
+  p658 "wrap lower" (P658.wrap_system_update "&lt;658&gt;");
+  p658 "wrap lower" (try658 (fun () -> P658.lower_message (P658.System "\n658")));
+  p658 "wrap lower" (try658 (fun () -> P658.lower_message (P658.User "  u658  ")));
+  p658 "wrap lower" (try658 (fun () -> P658.lower_message (P658.System_update "\t")));
+  p658 "wrap lower" (try658 (fun () -> P658.lower_message ~groq:true (P658.System_update "")));
+  p658 "wrap lower" (try658 (fun () -> P658.lower_message (P658.User_content [text658 ""])));
+  p658 "wrap lower" (try658 (fun () -> P658.lower_message (P658.User_content [text658 "h658"])));
+  p658 "wrap lower" (try658 (fun () -> P658.lower_message ~custom:(P658.custom_tools [ff658 "g658"] ["text"]) (P658.User "u658")));
+  p658 "assistant" (try658 (fun () -> P658.lower_message (asst658 ~reasoning658:"r658" ~text658:"" ())));
+  p658 "assistant" (try658 (fun () -> P658.lower_message (asst658 ~text658:"" ())));
+  p658 "assistant" (try658 (fun () -> P658.lower_message ~groq:true (asst658 ~text658:"t658" ~reasoning658:"r658" ())));
+  p658 "assistant" (try658 (fun () -> P658.lower_message (asst658 ~calls658:[call658 "658" "f658" (Message.Array [])] ())));
+  p658 "assistant" (try658 (fun () -> P658.lower_message (asst658 ~text658:"t" ~calls658:[call658 "1" "f" (str658 "raw658")] ())));
+  p658 "assistant" (try658 (fun () -> P658.lower_message (asst658 ~calls658:[call658 "1" "f" (Message.Bool true); call658 "22" "g" (Message.Float (-6.58))] ())));
+  p658 "assistant" (try658 (fun () -> P658.lower_message ~custom:(P658.custom_tools [ff658 "f658"] ["text"]) (asst658 ~calls658:[call658 "1" "f" (obj658 [("input", str658 "")])] ())));
+  p658 "assistant" (try658 (fun () -> P658.lower_message ~custom:(P658.custom_tools [ff658 "f658"] ["text"]) (asst658 ~calls658:[call658 "1" "f" (obj658 [("input", Message.Int 658)])] ())));
+  p658 "assistant" (try658 (fun () -> P658.lower_message ~custom:(P658.custom_tools [ff658 "f658"] ["text"]) (asst658 ~calls658:[call658 "1" "g" (obj658 [("input", Message.Array [])])] ())));
+  p658 "assistant" (try658 (fun () -> P658.lower_message (asst658 ~parts658:[("q658", Some [("openai", obj658 [("k658", str658 "v658")])]); ("p658", None)] ~text658:"t658" ())));
+  p658 "toolcontent" (try658 (fun () -> P658.lower_message (P658.Tool_result {id="y658"; content="s658"})));
+  p658 "toolcontent" (try658 (fun () -> P658.lower_message (P658.Tool_result {id=""; content=""})));
+  p658 "toolcontent" (try658 (fun () -> P658.lower_message (P658.Tool_result_content {id="1"; content=[text658 "cap658 head"; med658 (url658 "image/png" "http://i")]})));
+  p658 "toolcontent" (try658 (fun () -> P658.lower_message (P658.Tool_result_content {id="1"; content=[text658 "only658"; text658 "more658"]})));
+  p658 "toolcontent" (try658 (fun () -> P658.lower_message (P658.Assistant_content [text658 ""])));
+  p658 "toolcontent" (try658 (fun () -> P658.lower_message (P658.Assistant_content [med658 (url658 "image/png" "http://i"); text658 "a658"])));
+  p658 "toolcontent" (try658 (fun () -> P658.lower_message (P658.Assistant_compaction {provider="r658"; id=Some "i658"; encrypted=None; text=Some "t658"})));
+  p658 "toolcontent" (try658 (fun () -> P658.lower_message (P658.Effort_update (Some "high658"))));
+  p658 "cached" (try658 (fun () -> P658.lower_message_cached None (P658.System "s658")));
+  p658 "cached" (try658 (fun () -> P658.lower_message_cached marker658 (P658.User_content [text658 "c658"])));
+  p658 "cached" (try658 (fun () -> P658.lower_message_cached None (P658.User "u658")));
+  p658 "cached" (try658 (fun () -> P658.lower_message_cached marker658 (P658.User_content [text658 "b658"; text658 "a658"])));
+  p658 "cached" (try658 (fun () -> P658.lower_message_cached None (asst658 ~text658:"t658" ~reasoning658:"r658" ())));
+  p658 "cached" (try658 (fun () -> P658.lower_message_cached None (P658.Tool_result {id="1"; content="r658"})));
+  p658 "cached" (js658 (Message.Array (P658.lower_messages_cached None (P658.User "u658"))));
+  p658 "cached" (js658 (Message.Array (P658.lower_messages_cached marker658 (P658.Tool_result_content {id="1"; content=[text658 "a658"; text658 "b658"]}))));
+  p658 "cached" (js658 (Message.Array (P658.lower_messages_cached marker658 (P658.User_content [med658 (url658 "image/png" "http://i")]))));
+  p658 "cached" (try658 (fun () -> P658.lower_message_cached None (P658.System_update "x658")));
+  p658 "has tool" (b658 (P658.has_tool_history [P658.User "u658"; P658.Tool_result {id="1"; content="r658"}]));
+  p658 "has tool" (b658 (P658.has_tool_history [asst658 ~text658:"t658" ()]));
+  p658 "has tool" (b658 (P658.has_tool_history [P658.System "s658"]));
+  p658 "has tool" (b658 (P658.has_tool_history [P658.Assistant_content [text658 "a658"]]));
+  p658 "has tool" (b658 (P658.has_tool_history [asst658 ~reasoning658:"r658" ()]));
+  p658 "has tool" (b658 (P658.has_tool_history [P658.Tool_result_content {id="1"; content=[text658 "r658"]}; P658.User "u658"]));
+  p658 "contains" (b658 (P658.contains_sub "6585" "05"));
+  p658 "contains" (b658 (P658.contains_sub "abc658" "c5"));
+  p658 "contains" (b658 (P658.contains_sub "658" ""));
+  p658 "detect" (P658.max_tokens_field (req658 ~provider658:"groq-658" ~base_url658:"" []) ^ "/" ^ b658 (P658.supports_store (req658 ~provider658:"groq658" ~base_url658:"" [])) ^ "/" ^ b658 (P658.supports_strict_mode (req658 ~provider658:"groq658" ~base_url658:"" [])));
+  p658 "detect" (P658.max_tokens_field (req658 ~provider658:"openrouter-658" ~base_url658:"" []) ^ "/" ^ b658 (P658.supports_store (req658 ~provider658:"openrouter658" ~base_url658:"" [])) ^ "/" ^ b658 (P658.supports_strict_mode (req658 ~provider658:"openrouter658" ~base_url658:"" [])));
+  p658 "detect" (P658.max_tokens_field (req658 ~provider658:"together-658" ~base_url658:"" []) ^ "/" ^ b658 (P658.supports_store (req658 ~provider658:"together658" ~base_url658:"" [])) ^ "/" ^ b658 (P658.supports_strict_mode (req658 ~provider658:"together658" ~base_url658:"" [])));
+  p658 "detect" (P658.max_tokens_field (req658 ~provider658:"fireworks-658" ~base_url658:"" []) ^ "/" ^ b658 (P658.supports_store (req658 ~provider658:"fireworks658" ~base_url658:"" [])) ^ "/" ^ b658 (P658.supports_strict_mode (req658 ~provider658:"fireworks658" ~base_url658:"" [])));
+  p658 "detect" (P658.max_tokens_field (req658 ~provider658:"cerebras-658" ~base_url658:"" []) ^ "/" ^ b658 (P658.supports_store (req658 ~provider658:"cerebras658" ~base_url658:"" [])) ^ "/" ^ b658 (P658.supports_strict_mode (req658 ~provider658:"cerebras658" ~base_url658:"" [])));
+  p658 "detect" (P658.max_tokens_field (req658 ~provider658:"xai-658" ~base_url658:"" []) ^ "/" ^ b658 (P658.supports_store (req658 ~provider658:"xai658" ~base_url658:"" [])) ^ "/" ^ b658 (P658.supports_strict_mode (req658 ~provider658:"xai658" ~base_url658:"" [])));
+  p658 "detect" (P658.max_tokens_field (req658 ~provider658:"perplexity-658" ~base_url658:"" []) ^ "/" ^ b658 (P658.supports_store (req658 ~provider658:"perplexity658" ~base_url658:"" [])) ^ "/" ^ b658 (P658.supports_strict_mode (req658 ~provider658:"perplexity658" ~base_url658:"" [])));
+  p658 "detect" (P658.max_tokens_field (req658 ~provider658:"x" ~base_url658:"https://api.deepseek.com/v1" []) ^ "/" ^ b658 (P658.supports_store (req658 ~provider658:"x" ~base_url658:"https://api.deepseek.com/v1" [])) ^ "/" ^ b658 (P658.supports_strict_mode (req658 ~provider658:"x" ~base_url658:"https://api.deepseek.com/v1" [])));
+  p658 "detect" (P658.max_tokens_field (req658 ~provider658:"x" ~base_url658:"https://api.moonshot.ai/v1" []) ^ "/" ^ b658 (P658.supports_store (req658 ~provider658:"x" ~base_url658:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b658 (P658.supports_strict_mode (req658 ~provider658:"x" ~base_url658:"https://api.z.ai/api/paas/v4" [])));
+  p658 "explicit" (show_expl658 (req658 ~provider658:"openai" ~base_url658:"" ~model658:"gpt-658-mini" []));
+  p658 "explicit" (show_expl658 (req658 ~provider658:"digitalocean" ~base_url658:"" ~model658:"claude-658" []));
+  p658 "explicit" (show_expl658 (req658 ~provider658:"openrouter" ~base_url658:"" ~model658:"anthropic/claude-658-sonnet" []));
+  p658 "explicit" (show_expl658 (req658 ~provider658:"openrouter" ~base_url658:"" ~model658:"openai/gpt-658" []));
+  p658 "explicit" (show_expl658 (req658 ~provider658:"alibaba" ~base_url658:"" ~model658:"qwen3-658" []));
+  p658 "explicit" (show_expl658 (req658 ~provider658:"alibaba" ~base_url658:"" ~model658:"qwq-658-max" []));
+  p658 "explicit" (show_expl658 (req658 ~provider658:"alibaba" ~base_url658:"" ~model658:"glm-658-air" []));
+  p658 "explicit" (show_expl658 (req658 ~provider658:"x" ~base_url658:"https://openrouter.ai/api/v1" ~model658:"google/gemini-658-pro" []));
+  p658 "explicit" (show_expl658 (req658 ~provider658:"x" ~base_url658:"https://inference.do-ai.run/v1" ~model658:"m658" []));
+  p658 "split" ((let (s658,o658,r658)=P658.split_system [P658.System "a658"; P658.System "b658"] in String.concat "+" s658 ^ "@" ^ string_of_int o658 ^ "/" ^ string_of_int (List.length r658)));
+  p658 "split" ((let (s658,o658,r658)=P658.split_system [P658.User "u"; P658.System "a658"; P658.System_update "x658"] in String.concat "+" s658 ^ "@" ^ string_of_int o658 ^ "/" ^ string_of_int (List.length r658)));
+  p658 "split" ((let (s658,o658,r658)=P658.split_system [P658.System_update "x658"; P658.User "u"] in String.concat "+" s658 ^ "@" ^ string_of_int o658 ^ "/" ^ string_of_int (List.length r658)));
+  p658 "split" ((let (s658,o658,r658)=P658.split_system [P658.System "d658"; P658.User "u"; P658.System ""] in String.concat "+" s658 ^ "@" ^ string_of_int o658 ^ "/" ^ string_of_int (List.length r658)));
+  p658 "abstract" ((let a658=P658.abstract_message (P658.System_update "s658") in a658.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt658 -> pt658.Ai_core.Cache_policy.kind) a658.content)));
+  p658 "abstract" ((let a658=P658.abstract_message (P658.User_content [text658 "u658"]) in a658.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt658 -> pt658.Ai_core.Cache_policy.kind) a658.content)));
+  p658 "abstract" ((let a658=P658.abstract_message (P658.Tool_result_content {id="1"; content=[text658 "r658"]}) in a658.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt658 -> pt658.Ai_core.Cache_policy.kind) a658.content)));
+  p658 "abstract" ((let a658=P658.abstract_message (asst658 ~text658:"a658" ()) in a658.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt658 -> pt658.Ai_core.Cache_policy.kind) a658.content)));
+  p658 "abstract" ((let a658=P658.abstract_message (P658.Effort_update (Some "low658")) in a658.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt658 -> pt658.Ai_core.Cache_policy.kind) a658.content)));
+  p658 "cache" ((let (mm658,tm658)=P658.cache_markers (req658 [P658.System "s658"; P658.User "u658"]) in string_of_int (List.length mm658) ^ "/" ^ string_of_int (List.length tm658)));
+  p658 "cache" ((let (mm658,tm658)=P658.cache_markers { (req658 ~provider658:"openrouter" [P658.User "u"; P658.System "s"]) with P658.tools=[tool658 "f658"; tool658 "g658"] } in String.concat "," (List.map (fun (i658,m658)->string_of_int i658 ^ "=" ^ (match m658 with None->"-"|Some v658->js658 v658)) mm658) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v658->js658 v658) tm658)));
+  p658 "cache" ((let p658=P658.cache_placement { (req658 ~provider658:"digitalocean" [P658.User "u"]) with P658.tools=[tool658 "f658"] } in string_of_int (List.length p658.system_hints) ^ "/" ^ string_of_int (List.length p658.message_hints) ^ "/" ^ string_of_int (List.length p658.tool_hints)));
+  p658 "cache" (body658 { (req658 ~provider658:"openrouter" [P658.User "u"]) with P658.tools=[tool658 "f658"; tool658 "g658"] });
+  p658 "cache" (body658 { (req658 [P658.System "s"; P658.User "u"]) with P658.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some false });
+  p658 "cache" (body658 { (req658 [P658.System "s"; P658.User "u"]) with P658.cache=None; cache_marker_writer=Some true });
+  p658 "body opts" (body658 { (req658 [P658.User "u"]) with P658.max_tokens=Some 0 });
+  p658 "body opts" (body658 { (req658 [P658.User "u"]) with P658.temperature=Some 1.658 });
+  p658 "body opts" (body658 { (req658 [P658.User "u"]) with P658.top_p=Some 1.658; frequency_penalty=Some (-0.658); presence_penalty=Some 0.658 });
+  p658 "body opts" (body658 { (req658 [P658.User "u"]) with P658.seed=Some (-658); stop=Some ["b658"; "c658"] });
+  p658 "body opts" (body658 { (req658 [P658.User "u"]) with P658.reasoning_effort=Some "high658" });
+  p658 "body opts" (body658 { (req658 [P658.User "u"]) with P658.store=Some false });
+  p658 "body opts" (body658 { (req658 [P658.User "u"]) with P658.parallel_tool_calls=Some true });
+  p658 "body opts" (body658 { (req658 [P658.User "u"]) with P658.metadata=Some []; safety_identifier=None; prompt_cache_key=None; service_tier=Some "flex658"; verbosity=Some "high658" });
+  p658 "body opts" (body658 { (req658 [P658.User "u"]) with P658.stream_usage=false });
+  p658 "body tools" (body658 { (req658 [P658.User "u"]) with P658.tools=[] });
+  p658 "body tools" (body658 { (req658 [P658.User "u"]) with P658.tools=[tool658 "g658"; tool658 "f658"]; tool_choice=Some P658.Required });
+  p658 "body tools" (body658 { (req658 [P658.User "u"]) with P658.tools=[tool658 "g658"]; tool_choice=Some P658.Auto });
+  p658 "body tools" (body658 { (req658 [P658.User "u"]) with P658.tools=[tool658 "f658"; tool658 "g658"]; tool_choice=Some P658.None_choice });
+  p658 "body tools" (body658 { (req658 [P658.User "u"]) with P658.tools=[tool658 "f658"]; tool_choice=Some (P658.Function "f658") });
+  p658 "body tools" (body658 { (req658 [P658.User "u"]) with P658.tool_choice=Some P658.Required });
+  p658 "body tools" (body658 { (req658 [P658.User "u"]) with P658.tool_choice=Some (P658.Function "z658") });
+  p658 "body tools" (body658 { (req658 [P658.User "u"]) with P658.tools=[P658.make_tool ~name:"n658" ~description:"d658" ~input_schema:(obj658 []) ()] });
+  p658 "body tools" (body658 { (req658 ~provider658:"groq" [P658.User "u"]) with P658.groq=false; tools=[tool658 "f658"] });
+  p658 "body msgs" (body658 (req658 [P658.User "u658"; asst658 ~text658:"a658" (); P658.System "s658"]));
+  p658 "body msgs" (body658 (req658 [P658.System_update "x658"; P658.User "u"]));
+  p658 "body msgs" (body658 (req658 [P658.System_update "x658"; P658.System "s658"; P658.User "u"]));
+  p658 "body msgs" (body658 (req658 [P658.System "s658"; P658.System ""; P658.User "u"]));
+  p658 "body msgs" (body658 { (req658 [P658.User "u"]) with P658.groq=true; reasoning_format=Some "parsed658"; include_reasoning=Some true; user=None });
+  p658 "body msgs" (body658 { (req658 ~model658:"gpt-oss-658" [P658.User "u"]) with P658.groq=true });
+  p658 "body msgs" (body658 { (req658 [asst658 ~reasoning658:"r658" ()]) with P658.groq=true });
+  p658 "body msgs" (body658 (req658 [P658.User "u658"; P658.Tool_result {id="1"; content="r658"}]));
+  p658 "classify" (err658 (P658.classify ~message:"" ()));
+  p658 "classify" (err658 (P658.classify ~message:"m658" ~status:0 ()));
+  p658 "classify" (err658 (P658.classify ~message:"rate_limit658" ~status:429 ()));
+  p658 "classify" (err658 (P658.classify ~message:"quota658" ~status:403 ()));
+  p658 "classify" (err658 (P658.classify ~message:"m" ~status:658 ~code:"invalid_api_key658" ()));
+  p658 "classify" (err658 (P658.classify ~message:"m" ~status:658 ~code:"model_not_found658" ()));
+  p658 "classify" (err658 (P658.classify ~message:"m" ~status:658 ~retry_after_ms:0 ()));
+  p658 "classify" (err658 (P658.classify ~message:"m" ~status:658 ~headers:[("Retry-After","658")] ~url:"https://api.openai.com/v658" ()));
+  p658 "classify" (err658 (P658.classify ~message:"context_length658" ~status:400 ()));
+  p658 "http ci" (err658 (P658.with_http (P658.classify ~message:"m658" ()) ~url:"https://c658/x" ~status:0 ~headers:[]));
+  p658 "http ci" (err658 (P658.with_http (P658.classify ~message:"m658b" ~status:658 ()) ~url:"https://d658" ~status:658 ~headers:[("Z658","w")]));
+  p658 "http ci" (b658 (P658.contains_ci "World658" "WOR"));
+  p658 "http ci" (b658 (P658.contains_ci "World658" "658x"));
+  p658 "http ci" (b658 (P658.contains_ci "a" "A"));
+  p658 "http ci" (b658 (P658.contains_ci "" ""));
+  p658 "finish stop" (fr658 "Stop");
+  p658 "finish length" (fr658 "LENGTH");
+  p658 "finish tool_calls" (fr658 "tool_calls658");
+  p658 "finish content_filter" (fr658 "content_filter658");
+  p658 "finish function_call" (fr658 "function_call658");
+  p658 "finish eos" (fr658 "eos");
+  p658 "finish end_turn" (fr658 "end_turn658");
+  p658 "finish max_tokens" (fr658 "max_tokens658");
+  p658 "finish refusal" (fr658 "refusal658");
+  p658 "usage" (fo658 (P658.sum_tokens [Some 6.58; Some 658.]));
+  p658 "usage" (fo658 (P658.sum_tokens [Some 658.; Some (-658.)]));
+  p658 "usage" (usage658 (P658.map_usage (Some (obj658 [("prompt_tokens",Message.Int 0)]))));
+  p658 "usage" (usage658 (P658.map_usage None));
+  p658 "usage" (usage658 (P658.map_usage (Some (obj658 [("prompt_tokens",Message.Int 1316);("completion_tokens",Message.Int 658);("total_tokens",Message.Int 658)]))));
+  p658 "usage" (usage658 (P658.map_usage (Some (obj658 [("prompt_tokens",Message.Int 658);("prompt_tokens_details",obj658 [("cached_tokens",Message.Int 1316)])]))));
+  p658 "usage" (usage658 (P658.map_usage (Some (obj658 [("completion_tokens",Message.Int 658);("completion_tokens_details",obj658 [("reasoning_tokens",Message.Int 0)])]))));
+  p658 "usage" (usage658 (P658.map_usage (Some (obj658 [("prompt_tokens",str658 "658");("completion_tokens",Message.Float 658.9)]))));
+  p658 "usage" (usage658 (P658.map_usage (Some (obj658 [("cost",Message.Float (-0.658))]))));
+  p658 "reasoning" ((match P658.reasoning_delta (obj658 [("reasoning_content",str658 "")]) with None->"None"|Some (k658,t658)->k658^"="^t658));
+  p658 "reasoning" ((match P658.reasoning_delta (obj658 [("reasoning_text",str658 "r658")]) with None->"None"|Some (k658,t658)->k658^"="^t658));
+  p658 "reasoning" ((match P658.reasoning_delta (obj658 [("reasoning",str658 "r658");("reasoning_text",str658 "r658b")]) with None->"None"|Some (k658,t658)->k658^"="^t658));
+  p658 "reasoning" ((match P658.reasoning_delta (obj658 [("reasoning",Message.Int 658)]) with None->"None"|Some (k658,t658)->k658^"="^t658));
+  p658 "reasoning" (so658 (P658.reasoning_detail_text (obj658 [("reasoning_details",Message.Array [obj658 [("type",str658 "reasoning.summary");("summary",str658 "S658")]])]) ~hide_summary:false));
+  p658 "reasoning" (so658 (P658.reasoning_detail_text (obj658 [("reasoning_details",Message.Array [obj658 [("type",str658 "reasoning.text");("text",str658 "T658")]])]) ~hide_summary:true));
+  p658 "reasoning" (so658 (P658.reasoning_detail_text (obj658 [("reasoning_details",Message.Array [])]) ~hide_summary:false));
+  p658 "reasoning" (so658 (P658.reasoning_detail_text (obj658 [("reasoning_details",Message.Array [obj658 [("type",str658 "reasoning.encrypted658")]])]) ~hide_summary:false));
+  p658 "step" (seq658 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c658\",\"function\":{\"name\":\"f658\",\"arguments\":\"{\\\"x\\\":658}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p658 "step" (seq658 ["{\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p658 "step" (seq658 ["{\"choices\":[{\"delta\":{\"refusal\":\"\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p658 "step" (seq658 ["{\"error\":{\"message\":\"boom658\",\"code\":658}}"]);
+  p658 "step" (seq658 ["658garbage"; "{\"choices\":[{\"delta\":{\"content\":\"a658\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p658 "step" (seq658 ["{\"choices\":[{\"delta\":{\"content\":true},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p658 "step" (seq658 ["{\"choices\":[]}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p658 "step" (seq658 ["{\"choices\":[{\"delta\":\"x658\",\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p658 "step" (seq658 ["{\"choices\":[{\"delta\":{\"reasoning_content\":\"r658\",\"content\":\"a658\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p658 "step usage" (seq658 ["{\"usage\":{\"completion_tokens\":658,\"completion_tokens_details\":{\"reasoning_tokens\":658}}}"; "[DONE]"]);
+  p658 "step usage" (seq658 ["{\"choices\":[{\"delta\":{\"content\":\"a658\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":658}}"; "[DONE]"]);
+  p658 "step usage" (seq658 ~raw658:false ["{\"choices\":[{\"delta\":{\"content\":\"a658\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p658 "step usage" (seq658 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r658\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p658 "step usage" (seq658 ["{\"choices\":[{\"delta\":{\"content\":\"x658\"},\"finish_reason\":\"stop658\"}]}"; "[DONE]"]);
+  p658 "step usage" (seq658 ["{\"choices\":[{\"delta\":{\"content\":\"a658\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":0.658}}"; "[DONE]"]);
+  p658 "step tools" (seq658 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":2,\"id\":\"d658\",\"function\":{\"name\":\"g658\",\"arguments\":\"{\\\"y\\\":658}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p658 "step tools" (seq658 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c658\",\"function\":{\"name\":\"f658\",\"arguments\":\"[658\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"658\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p658 "step tools" (seq658 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c658\",\"function\":{\"name\":\"f658\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c658\",\"function\":{\"name\":\"f658\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p658 "step tools" (seq658 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c658\",\"function\":{\"name\":\"\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p658 "step tools" (seq658 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":null,\"function\":{\"name\":\"f658\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p658 "step tools" (seq658 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c658\",\"function\":{\"name\":\"f658\",\"arguments\":\"[658\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p658 "sse" (sse658 "id:658\ndata: {\"choices\":[{\"delta\":{\"content\":\"a658\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p658 "sse" (sse658 "retry:658\ndata: {\"choices\":[{\"delta\":{\"content\":\"b658\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p658 "sse" (sse658 "data:[DONE]\n\n");
+  p658 "sse" (sse658 "\n\n");
+  p658 "sse" (sse658 ~require658:true "data: {\"choices\":[{\"delta\":{\"content\":\"a658\"},\"finish_reason\":\"length\"}]}\n\n");
+  p658 "sse" (sse658 "event:error658\ndata: {\"error\":{\"message\":\"boom658\"}}\n\n");
+  p658 "sse" (sse658 "data: {\"choices\":[{\"delta\":{\"content\":\"a658\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n");
+  p658 "sse" (sse658 "data: {\"choices\":[{\"delta\":{\"content\":\"a658\"}}]}\r\n\r\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p658 "custom" (String.concat "," (List.map fst (P658.custom_tools [ff658 "f658"] ["grammar658"; "text"])));
+  p658 "custom" (String.concat "," (List.map fst (P658.custom_tools [ff658 "g658"] ["text"; "grammar658"])));
+  p658 "custom" (String.concat "," (List.map fst (P658.custom_tools [] ["text"])));
+  p658 "custom" (body658 { (req658 [P658.User "u"]) with P658.tools=[ff658 "f658"]; freeform_formats=["text"; "grammar658"] });
+  p658 "custom" (body658 { (req658 [P658.User "u"]) with P658.tools=[ff658 "f658"; tool658 "g658"]; freeform_formats=["grammar658"] });
+  p658 "custom" (body658 { (req658 [P658.User "u"; asst658 ~calls658:[call658 "c1" "f658" (obj658 [("input",str658 "bye658")])] ()]) with P658.tools=[ff658 "f658"]; freeform_formats=["text"] });
+  p658 "tail" (body658 (req658 ~provider658:"openrouter" ~base_url658:"https://example.org" ~model658:"m658" [P658.User "u"]));
+  p658 "tail" (js658 (Message.Array [Message.Object [("a658", Message.Int 1316)]; str658 "y658"]));
+  p658 "tail" (seq658 ["{\"choices\":[{\"delta\":{\"content\":\"a658\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late1316\"}}"]);
+  p658 "tail" (usage658 (P658.map_usage (Some (obj658 [("cost",Message.Float 6.58);("completion_tokens",Message.Int 658)]))));
+  p658 "tail" (fr658 "stop658");
+  p658 "tail" (P658.audio_format "audio/ogg;codecs=opus");
+  p658 "tail" (try658 (fun () -> P658.lower_message (P658.User_content [text658 "cap658"; med658 (url658 "image/png" "http://i")])));
+  p658 "tail" (body658 { (req658 [P658.User "u"]) with P658.tools=[tool658 "f658"]; parallel_tool_calls=Some true; tool_choice=Some P658.Auto })
+   );
+   let all658 = List.rev !collected658 in
+   let slice658 a658 b658 =
+     List.filteri (fun i658 _ -> i658 >= a658 && i658 < b658) all658
+   in
+   check "D658 1 consts rev"
+     (slice658 0 8 =
+      [
+        "openai-chat|/chat/completions|https://api.openai.com/v1";
+        "{\"model\":\"658~Model?658&z=1316\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "658.875";
+        "-658.658";
+        "-6580000000000.0";
+        "13160000000000.0";
+        "1316.66";
+        "2.96439e-323" ])
+   ;
+   check "D658 2 js float 6"
+     (slice658 8 16 =
+      [
+        "-6.58e-308";
+        "179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368.0";
+        "658";
+        "-658.5";
+        "0.658";
+        "658658";
+        "65.8";
+        "0.658" ])
+   ;
+   check "D658 3 mj '2e'"
+     (slice658 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "15";
+        "658.0";
+        "-0";
+        "6.58e+06";
+        "-6.58e+07";
+        "3.14159" ])
+   ;
+   check "D658 4 jom 5.491234658890123"
+     (slice658 24 32 =
+      [
+        "-nan";
+        "inf";
+        "658659";
+        "6.58659e+17";
+        "{\"yy658\":true,\"zz658\":[]}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D658 5 native header"
+     (slice658 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"first658\"";
+        "None";
+        "wav658";
+        "wav658" ])
+   ;
+   check "D658 6 audio audio/xx-aac658"
+     (slice658 40 48 =
+      [
+        "vnd.wav658";
+        "Wav658";
+        "wav";
+        "wav";
+        "webm;codecs=658";
+        "658";
+        "658";
+        "" ])
+   ;
+   check "D658 7 media"
+     (slice658 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/avif658;base64,eno2NTg=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/tiff658;base64,SUkq\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v658\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/avi658;base64,eno2NTg=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/md658";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D658 8 media"
+     (slice658 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno2NTg=\",\"format\":\"flac658\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"RklG\",\"format\":\"aac658\"}}";
+        "\"c658d658e658\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}},{\"type\":\"text\",\"text\":\"m658\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}}]";
+        "\" \"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}},{\"type\":\"text\",\"text\":\"after658\"}]" ])
+   ;
+   check "D658 9 luc"
+     (slice658 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"y658\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"z658\"}]";
+        "[{\"type\":\"text\",\"text\":\"b658\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":658}}]";
+        "<system-update>\010&amp;amp;658;\010</system-update>";
+        "<system-update>\010'658' &amp; \"x\"\010</system-update>";
+        "<system-update>\010&amp;lt;658&amp;gt;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\n658\"}";
+        "{\"role\":\"user\",\"content\":\"  u658  \"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\t\\n</system-update>\"}" ])
+   ;
+   check "D658 10 wrap lower"
+     (slice658 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h658\"}";
+        "{\"role\":\"user\",\"content\":\"u658\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"r658\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"t658\",\"reasoning\":\"r658\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"658\",\"type\":\"function\",\"function\":{\"name\":\"f658\",\"arguments\":\"[]\"}}]}" ])
+   ;
+   check "D658 11 assistant"
+     (slice658 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"\\\"raw658\\\"\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"true\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"-6.58\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":658}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":[]}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t658\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"y658\",\"content\":\"s658\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"\",\"content\":\"\"}" ])
+   ;
+   check "D658 12 toolcontent"
+     (slice658 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap658 head\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only658\\nmore658\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":\"s658\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"c658\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D658 13 cached"
+     (slice658 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":\"u658\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"b658\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"a658\"}]}";
+        "{\"role\":\"assistant\",\"content\":\"t658\",\"reasoning_content\":\"r658\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r658\"}";
+        "[{\"role\":\"user\",\"content\":\"u658\"}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"a658\\nb658\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx658\\n</system-update>\"}" ])
+   ;
+   check "D658 14 has tool"
+     (slice658 104 112 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false" ])
+   ;
+   check "D658 15 contains"
+     (slice658 112 120 =
+      [
+        "true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D658 16 detect"
+     (slice658 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D658 17 explicit"
+     (slice658 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a658+b658@2/0";
+        "@0/3";
+        "@0/2";
+        "d658@1/2";
+        "user:text" ])
+   ;
+   check "D658 18 abstract"
+     (slice658 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-,-";
+        "0/1/1";
+        "{\"model\":\"m658\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f658\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g658\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D658 19 cache"
+     (slice658 144 152 =
+      [
+        "{\"model\":\"m658\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m658\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m658\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":0,\"store\":false}";
+        "{\"model\":\"m658\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":1.658,\"store\":false}";
+        "{\"model\":\"m658\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":1.658,\"frequency_penalty\":-0.658,\"presence_penalty\":0.658,\"store\":false}";
+        "{\"model\":\"m658\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":-658,\"stop\":[\"b658\",\"c658\"],\"store\":false}";
+        "{\"model\":\"m658\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"high658\",\"store\":false}";
+        "{\"model\":\"m658\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D658 20 body opts"
+     (slice658 152 160 =
+      [
+        "{\"model\":\"m658\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m658\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"verbosity\":\"high658\",\"service_tier\":\"flex658\",\"metadata\":{}}";
+        "{\"model\":\"m658\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"store\":false}";
+        "{\"model\":\"m658\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m658\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g658\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"f658\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m658\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g658\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m658\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f658\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g658\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m658\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f658\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":{\"type\":\"function\",\"function\":{\"name\":\"f658\"}},\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D658 21 body tools"
+     (slice658 160 168 =
+      [
+        "{\"model\":\"m658\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"z658\", which is not one of the request's tools";
+        "{\"model\":\"m658\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"n658\",\"description\":\"d658\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m658\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f658\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "{\"model\":\"m658\",\"messages\":[{\"role\":\"user\",\"content\":\"u658\"},{\"role\":\"assistant\",\"content\":\"a658\"},{\"role\":\"system\",\"content\":\"s658\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m658\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx658\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m658\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx658\\n</system-update>\"},{\"role\":\"system\",\"content\":\"s658\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m658\",\"messages\":[{\"role\":\"system\",\"content\":\"s658\"},{\"role\":\"system\",\"content\":\"\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D658 22 body msgs"
+     (slice658 168 176 =
+      [
+        "{\"model\":\"m658\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed658\",\"include_reasoning\":true}";
+        "{\"model\":\"gpt-oss-658\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m658\",\"messages\":[{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r658\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m658\",\"messages\":[{\"role\":\"user\",\"content\":\"u658\"},{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r658\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg= status=None code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m658 status=Some 0 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=rate_limit658 status=Some 429 code=None body=None http=None retry=None cause=None";
+        "problem=auth msg=quota658 status=Some 403 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D658 23 classify"
+     (slice658 176 184 =
+      [
+        "problem=internal msg=m status=Some 658 code=Some invalid_api_key658 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 658 code=Some model_not_found658 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 658 code=None body=None http=None retry=Some 0 cause=None";
+        "problem=internal msg=m status=Some 658 code=None body=None http=https://api.openai.com/v658/658/retry-after=658 retry=None cause=None";
+        "problem=invalid-request msg=context_length658 status=Some 400 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m658 status=Some 0 code=None body=None http=https://c658/x/0/ retry=None cause=None";
+        "problem=internal msg=m658b status=Some 658 code=None body=None http=https://d658/658/z658=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D658 24 http ci"
+     (slice658 184 192 =
+      [
+        "false";
+        "true";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D658 25 finish eos"
+     (slice658 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 664.58";
+        "Some 0.";
+        "in=Some 0. out=None nonc=Some 0. cr=None cw=None rs=None tot=Some 0. cost=None src=-";
+        "None" ])
+   ;
+   check "D658 26 usage"
+     (slice658 200 208 =
+      [
+        "in=Some 1316. out=Some 658. nonc=Some 1316. cr=None cw=None rs=None tot=Some 658. cost=None src=-";
+        "in=Some 658. out=None nonc=Some 0. cr=Some 1316. cw=None rs=None tot=Some 658. cost=None src=-";
+        "in=None out=Some 658. nonc=None cr=None cw=None rs=Some 0. tot=Some 658. cost=None src=-";
+        "in=None out=Some 658.9 nonc=None cr=None cw=None rs=None tot=Some 658.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-";
+        "None";
+        "reasoning_text=r658";
+        "reasoning=r658" ])
+   ;
+   check "D658 27 reasoning"
+     (slice658 208 216 =
+      [
+        "None";
+        "Some S658";
+        "Some T658";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start c658 f658 | Tool_input_delta c658 f658 {\"x\":658} ;; Ok[3] Tool_input_end c658 f658 | Tool_call c658 f658 {\"x\":658} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D658 28 step"
+     (slice658 216 224 =
+      [
+        "Error problem=internal msg=boom658 status=Some 658 code=None body=Some {\"error\":{\"message\":\"boom658\",\"code\":658}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a658 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r658 | Text_start text-0 | Text_delta text-0 a658 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a658 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 658. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 658. cost=None src=-" ])
+   ;
+   check "D658 29 step usage"
+     (slice658 224 232 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 a658 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r658 ;; Ok[2] Reasoning_end reasoning-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x658 ;; Ok[2] Text_end text-0 | Finish unknown raw=stop658 usage=None ;; finish: Ok[1] Finish unknown raw=stop658 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a658 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.658 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.658 src=provider";
+        "Ok[2] Tool_input_start d658 g658 | Tool_input_delta d658 g658 {\"y\":658} ;; Ok[3] Tool_input_end d658 g658 | Tool_call d658 g658 {\"y\":658} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c658 f658 | Tool_input_delta c658 f658 {} | Tool_input_delta c658 f658 {} ;; Ok[3] Tool_input_end c658 f658 | Tool_input_error c658 f658 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D658 30 step tools"
+     (slice658 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c658 f658 | Tool_input_delta c658 f658 [658 ;; Ok[3] Tool_input_end c658 f658 | Tool_input_error c658 f658 raw=[658 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a658 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b658 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a658 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom658 status=None code=None body=Some {\"error\":{\"message\":\"boom658\"}} http=None retry=None cause=None" ])
+   ;
+   check "D658 31 sse"
+     (slice658 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a658 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a658 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f658";
+        "g658";
+        "";
+        "{\"model\":\"m658\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f658\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m658\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f658\",\"description\":\"d\",\"parameters\":{\"type\":\"object\",\"properties\":{\"input\":{\"type\":\"string\"}},\"required\":[\"input\"]},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g658\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m658\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f658\",\"input\":\"bye658\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f658\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D658 32 tail"
+     (slice658 248 256 =
+      [
+        "{\"model\":\"m658\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[{\"a658\":1316},\"y658\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a658 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late1316 status=None code=None body=Some {\"error\":{\"message\":\"late1316\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=None out=Some 658. nonc=None cr=None cw=None rs=None tot=Some 658. cost=Some 6.58 src=provider";
+        "unknown";
+        "ogg;codecs=opus";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap658\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
+        "{\"model\":\"m658\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f658\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
