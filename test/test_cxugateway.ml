@@ -200,6 +200,8 @@ class H(http.server.BaseHTTPRequestHandler):
             ce_probe='code-execution-probe' in raw.decode('utf-8','ignore')
             ts_block={'type':'tool_search_tool_result','tool_use_id':'srvtoolu_12','content':{'type':'tool_search_tool_search_result','tool_references':[{'type':'tool_reference','tool_name':'get_weather'},{'type':'tool_reference','tool_name':'search_docs'}]}}
             ts_probe='tool-search-probe' in raw.decode('utf-8','ignore')
+            adv_block={'type':'advisor_tool_result','tool_use_id':'srvtoolu_16','content':{'type':'advisor_result','text':'advise: split the work','stop_reason':'end_turn'}}
+            adv_probe='advisor-probe' in raw.decode('utf-8','ignore')
             open(%S,'w').write(json.dumps({'path':self.path,'req':req,'xkey':self.headers.get('x-api-key')}))
             if self.path.endswith('/messages'):
                 self.reply(200,json.dumps({'id':'msg_c','type':'message','role':'assistant','model':req.get('model'),'content':[{'type':'text','text':'native claude'}],'stop_reason':'end_turn','usage':{'input_tokens':3,'output_tokens':2}}).encode())
@@ -219,6 +221,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 if wf_probe: evs.insert(5,{'type':'response.output_item.done','output_index':2,'item':wf_block})
                 if ce_probe: evs.insert(5,{'type':'response.output_item.done','output_index':2,'item':ce_block})
                 if ts_probe: evs.insert(5,{'type':'response.output_item.done','output_index':2,'item':ts_block})
+                if adv_probe: evs.insert(5,{'type':'response.output_item.done','output_index':2,'item':adv_block})
                 body=(''.join('data: '+json.dumps(e)+'\n\n' for e in evs)+'data: [DONE]\n\n').encode()
                 self.send_response(200); self.send_header('Content-Type','text/event-stream'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
             else:
@@ -233,6 +236,8 @@ class H(http.server.BaseHTTPRequestHandler):
                     d=json.loads(body); d['output'][1]['content'].append(ce_block); body=json.dumps(d).encode()
                 if ts_probe:
                     d=json.loads(body); d['output'][1]['content'].append(ts_block); body=json.dumps(d).encode()
+                if adv_probe:
+                    d=json.loads(body); d['output'][1]['content'].append(adv_block); body=json.dumps(d).encode()
                 self.reply(200,body)
         elif self.path.startswith('/xpant'):
             req=json.loads(raw or b'{}')
@@ -258,6 +263,10 @@ class H(http.server.BaseHTTPRequestHandler):
             ts_err_block={'type':'tool_search_tool_result','tool_use_id':'srvtoolu_13','content':{'type':'tool_search_tool_result_error','error_code':'tool_search_unavailable'}}
             ts_probe='tool-search-probe' in raw.decode('utf-8','ignore')
             ts_err_probe='tool-search-error-probe' in raw.decode('utf-8','ignore')
+            adv_block={'type':'advisor_tool_result','tool_use_id':'srvtoolu_16','content':{'type':'advisor_result','text':'advise: split the work','stop_reason':'end_turn'}}
+            adv_probe='advisor-probe' in raw.decode('utf-8','ignore')
+            adv_err_block={'type':'advisor_tool_result','tool_use_id':'srvtoolu_18','content':{'type':'advisor_tool_result_error','error_code':'overloaded'}}
+            adv_err_probe='advisor-error-probe' in raw.decode('utf-8','ignore')
             if req.get('stream'):
                 evs=[('message_start',{'type':'message_start','message':{'id':'msg_a','model':'ant-model','usage':{'input_tokens':30,'output_tokens':0}}}),
                  ('content_block_delta',{'type':'content_block_delta','index':0,'delta':{'type':'thinking_delta','thinking':'ant think'}}),
@@ -277,6 +286,8 @@ class H(http.server.BaseHTTPRequestHandler):
                     evs.insert(5,('content_block_start',{'type':'content_block_start','index':3,'content_block':ce_block}))
                 if ts_probe:
                     evs.insert(5,('content_block_start',{'type':'content_block_start','index':3,'content_block':ts_block}))
+                if adv_probe:
+                    evs.insert(5,('content_block_start',{'type':'content_block_start','index':3,'content_block':adv_block}))
                 if st_probe:
                     evs[5:5]=[('content_block_start',{'type':'content_block_start','index':3,'content_block':{'type':'server_tool_use','id':'srvtoolu_1','name':'web_search','input':{}}}),('content_block_delta',{'type':'content_block_delta','index':3,'delta':{'type':'input_json_delta','partial_json':'{"query":"ocaml docs","options":{"limit":3,'}}),('content_block_delta',{'type':'content_block_delta','index':3,'delta':{'type':'input_json_delta','partial_json':'"safe":true}}'}}),('content_block_stop',{'type':'content_block_stop','index':3})]
                 body=(''.join('event: '+k+'\ndata: '+json.dumps(e)+'\n\n' for k,e in evs)).encode()
@@ -293,6 +304,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 if ce_err_probe: content.insert(2,ce_err_block)
                 if ts_probe: content.insert(2,ts_block)
                 if ts_err_probe: content.insert(2,ts_err_block)
+                if adv_probe: content.insert(2,adv_block)
+                if adv_err_probe: content.insert(2,adv_err_block)
                 body=json.dumps({'id':'msg_a','type':'message','role':'assistant','model':'ant-model','content':content,'stop_reason':'tool_use','usage':{'input_tokens':30,'output_tokens':8,'cache_read_input_tokens':5,'cache_creation_input_tokens':1}}).encode()
                 self.reply(200,body)
         elif self.path.startswith('/xpgem'):
@@ -342,10 +355,12 @@ class H(http.server.BaseHTTPRequestHandler):
             ce_probe='code-execution-probe' in raw.decode('utf-8','ignore')
             ts_block={'type':'tool_search_tool_result','tool_use_id':'srvtoolu_12','content':{'type':'tool_search_tool_search_result','tool_references':[{'type':'tool_reference','tool_name':'get_weather'},{'type':'tool_reference','tool_name':'search_docs'}]}}
             ts_probe='tool-search-probe' in raw.decode('utf-8','ignore')
+            adv_block={'type':'advisor_tool_result','tool_use_id':'srvtoolu_16','content':{'type':'advisor_result','text':'advise: split the work','stop_reason':'end_turn'}}
+            adv_probe='advisor-probe' in raw.decode('utf-8','ignore')
             if req.get('stream'):
                 chunks=[
                  {'model':'chat-model','choices':[{'index':0,'delta':{'content':'cite hello'},'finish_reason':None}]},
-                 {'model':'chat-model','choices':[{'index':0,'delta':({'content':[st_block]} if st_probe else ({'content':[ts_block]} if ts_probe else ({'content':[ce_block]} if ce_probe else ({'content':[wf_block]} if wf_probe else ({'content':[ws_block]} if ws_probe else ({'content':[sr_block]} if sr_probe else {'annotations':cite})))))),'finish_reason':'stop'}]},
+                 {'model':'chat-model','choices':[{'index':0,'delta':({'content':[st_block]} if st_probe else ({'content':[adv_block]} if adv_probe else ({'content':[ts_block]} if ts_probe else ({'content':[ce_block]} if ce_probe else ({'content':[wf_block]} if wf_probe else ({'content':[ws_block]} if ws_probe else ({'content':[sr_block]} if sr_probe else {'annotations':cite}))))))),'finish_reason':'stop'}]},
                  {'model':'chat-model','choices':[],'usage':{'prompt_tokens':10,'completion_tokens':3}}]
                 body=(''.join('data: '+json.dumps(c)+'\n\n' for c in chunks)+'data: [DONE]\n\n').encode()
                 self.send_response(200)
@@ -354,7 +369,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(body); self.wfile.flush()
             else:
-                message={'role':'assistant','content':([{'type':'text','text':'cite hello'},st_block] if st_probe else ([{'type':'text','text':'cite hello'},ts_block] if ts_probe else ([{'type':'text','text':'cite hello'},ce_block] if ce_probe else ([{'type':'text','text':'cite hello'},wf_block] if wf_probe else ([{'type':'text','text':'cite hello'},ws_block] if ws_probe else ([{'type':'text','text':'cite hello'},sr_block] if sr_probe else 'cite hello')))))),'annotations':([] if (sr_probe or ws_probe or st_probe or wf_probe or ce_probe or ts_probe) else cite)}
+                message={'role':'assistant','content':([{'type':'text','text':'cite hello'},st_block] if st_probe else ([{'type':'text','text':'cite hello'},adv_block] if adv_probe else ([{'type':'text','text':'cite hello'},ts_block] if ts_probe else ([{'type':'text','text':'cite hello'},ce_block] if ce_probe else ([{'type':'text','text':'cite hello'},wf_block] if wf_probe else ([{'type':'text','text':'cite hello'},ws_block] if ws_probe else ([{'type':'text','text':'cite hello'},sr_block] if sr_probe else 'cite hello'))))))),'annotations':([] if (sr_probe or ws_probe or st_probe or wf_probe or ce_probe or ts_probe or adv_probe) else cite)}
                 body=json.dumps({'id':'chatc','model':'chat-model','choices':[{'index':0,'message':message,'finish_reason':'stop'}],'usage':{'prompt_tokens':10,'completion_tokens':3}}).encode()
                 self.reply(200,body)
         elif self.path.startswith('/a2cchat'):
@@ -3937,8 +3952,7 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
        line carrying the content object verbatim as an
        annotation, Gemini reads the tool names out
        visibly, and result/stream blocks surface text +
-       annotations. Other server tool results are not
-       carried yet *)
+       annotations *)
     let ts_block =
       {|{"type":"tool_search_tool_result","tool_use_id":"srvtoolu_12","cache_control":{"type":"ephemeral"},"content":{"type":"tool_search_tool_search_result","tool_references":[{"type":"tool_reference","tool_name":"get_weather"},{"type":"tool_reference","tool_name":"search_docs"}]}}|}
     in
@@ -4241,6 +4255,356 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
          "[Tool search result: get_weather, search_docs]"
        && contains reply {|"type":"tool_search_tool_search_result"|}
        && contains reply {|"tool_name":"search_docs"|}
+       && contains reply {|"content":"Hel"|});
+
+    (* Anthropic advisor_tool_result blocks: content (one
+       advisor_result {text} or advisor_redacted_result
+       {encrypted_content}, either possibly carrying
+       stop_reason, or one advisor_tool_result_error
+       {error_code}) rides verbatim, the Anthropic emit
+       restores tool_use_id/content natively (also inside
+       tool_result), Chat/Responses flatten to an advisor
+       line carrying the content object verbatim as an
+       annotation, Gemini reads the advice /
+       encrypted_content / stop_reason out visibly, and
+       result/stream blocks surface text + annotations.
+       Other server tool results are not carried yet *)
+    let adv_block =
+      {|{"type":"advisor_tool_result","tool_use_id":"srvtoolu_16","cache_control":{"type":"ephemeral"},"content":{"type":"advisor_result","text":"advise: split the work","stop_reason":"end_turn"}}|}
+    in
+    let adv_redacted_block =
+      {|{"type":"advisor_tool_result","tool_use_id":"srvtoolu_17","content":{"type":"advisor_redacted_result","encrypted_content":"enc-adv-blob","stop_reason":"max_tokens"}}|}
+    in
+    let adv_error_block =
+      {|{"type":"advisor_tool_result","tool_use_id":"srvtoolu_18","content":{"type":"advisor_tool_result_error","error_code":"overloaded"}}|}
+    in
+    let anthropic_adv =
+      {|{"model":"m1","max_tokens":64,"messages":[{"role":"user","content":"plan it"},{"role":"assistant","content":[{"type":"text","text":"asking"},|}
+      ^ adv_block
+      ^ {|,{"type":"text","text":"following"}]}]}|}
+    in
+    let reply = post_path "a2c1" "/v1/messages" anthropic_adv in
+    check "xp advisor_tool_result -> chat annotations"
+      (contains (a2c_capture ()) "[Advisor result]"
+       && contains (a2c_capture ()) "advise: split the work"
+       && contains (a2c_capture ()) {|"annotations": [|}
+       && contains (a2c_capture ())
+            {|"type": "advisor_result"|}
+       && contains (a2c_capture ())
+            {|"text": "advise: split the work"|}
+       && contains (a2c_capture ())
+            {|"stop_reason": "end_turn"|}
+       && not (contains (a2c_capture ())
+                 {|"type": "advisor_tool_result"|})
+       && contains reply "hello text");
+    let reply = post_path "xpchatresp" "/v1/messages" anthropic_adv in
+    check "xp advisor_tool_result -> responses annotations"
+      (contains (xp_capture ()) {|"type": "input_text"|}
+       && contains (xp_capture ()) "[Advisor result]"
+       && contains (xp_capture ()) "advise: split the work"
+       && contains (xp_capture ()) {|"annotations": [|}
+       && contains (xp_capture ())
+            {|"type": "advisor_result"|}
+       && contains (xp_capture ())
+            {|"stop_reason": "end_turn"|}
+       && not (contains (xp_capture ())
+                 {|"type": "advisor_tool_result"|})
+       && contains reply "resp hello");
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":[|}
+        ^ adv_block
+        ^ {|,{"type":"text","text":"following"}]}]}|})
+    in
+    check "xp advisor_tool_result -> anthropic native"
+      (contains (xp_capture ())
+         {|"type": "advisor_tool_result"|}
+       && contains (xp_capture ())
+            {|"tool_use_id": "srvtoolu_16"|}
+       && contains (xp_capture ())
+            {|"type": "advisor_result"|}
+       && contains (xp_capture ())
+            {|"text": "advise: split the work"|}
+       && contains (xp_capture ())
+            {|"stop_reason": "end_turn"|}
+       && contains (xp_capture ()) {|"cache_control"|}
+       && not (contains (xp_capture ()) {|"annotations"|})
+       && contains reply "ant hello");
+    let reply = post_path "xpgem1" "/v1/messages" anthropic_adv in
+    check "xp advisor_tool_result -> gemini visible"
+      (contains (xp_capture ()) "[Advisor result]"
+       && contains (xp_capture ()) "advise: split the work"
+       && contains (xp_capture ()) "stop_reason"
+       && contains (xp_capture ()) "end_turn"
+       && not (contains (xp_capture ()) {|"annotations"|})
+       && contains reply "gem hello");
+    (* redacted variant: encrypted_content rides the
+       annotation / native restore / visible form *)
+    let anthropic_adv_redacted =
+      {|{"model":"m1","max_tokens":64,"messages":[{"role":"assistant","content":[|}
+      ^ adv_redacted_block ^ {|]}]}|}
+    in
+    let reply =
+      post_path "a2c1" "/v1/messages" anthropic_adv_redacted
+    in
+    check "xp advisor redacted -> chat visible + annotation"
+      (contains (a2c_capture ()) "[Advisor result (redacted)]"
+       && contains (a2c_capture ())
+            {|"type": "advisor_redacted_result"|}
+       && contains (a2c_capture ())
+            {|"encrypted_content": "enc-adv-blob"|}
+       && contains (a2c_capture ())
+            {|"stop_reason": "max_tokens"|}
+       && contains reply "hello text");
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":[|}
+        ^ adv_redacted_block ^ {|]}]}|})
+    in
+    check "xp advisor redacted -> anthropic native restore"
+      (contains (xp_capture ())
+         {|"type": "advisor_tool_result"|}
+       && contains (xp_capture ())
+            {|"tool_use_id": "srvtoolu_17"|}
+       && contains (xp_capture ())
+            {|"type": "advisor_redacted_result"|}
+       && contains (xp_capture ())
+            {|"encrypted_content": "enc-adv-blob"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpgem1" "/v1/messages" anthropic_adv_redacted
+    in
+    check "xp advisor redacted -> gemini visible"
+      (contains (xp_capture ()) "[Advisor result (redacted)]"
+       && contains (xp_capture ()) "encrypted_content"
+       && contains (xp_capture ()) "enc-adv-blob"
+       && contains (xp_capture ()) "max_tokens"
+       && not (contains (xp_capture ()) {|"annotations"|})
+       && contains reply "gem hello");
+    (* unknown fields stay visible on gemini, verbatim in
+       the annotation on chat *)
+    let adv_extra_block =
+      {|{"type":"advisor_tool_result","tool_use_id":"srvtoolu_19","content":{"type":"advisor_result","text":"advise: split the work","note":"adv-note"}}|}
+    in
+    let reply =
+      post_path "xpgem1" "/v1/messages"
+        ({|{"model":"m1","max_tokens":64,"messages":[{"role":"assistant","content":[|}
+        ^ adv_extra_block ^ {|]}]}|})
+    in
+    check "xp advisor unknown fields -> gemini visible"
+      (contains (xp_capture ()) "[Advisor result]"
+       && contains (xp_capture ()) "advise: split the work"
+       && contains (xp_capture ()) "note:"
+       && contains (xp_capture ()) "adv-note"
+       && contains reply "gem hello");
+    (* error shape on each wire *)
+    let anthropic_adv_error =
+      {|{"model":"m1","max_tokens":64,"messages":[{"role":"assistant","content":[|}
+      ^ adv_error_block ^ {|]}]}|}
+    in
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":[|}
+        ^ adv_error_block ^ {|]}]}|})
+    in
+    check "xp advisor error -> anthropic native restore"
+      (contains (xp_capture ())
+         {|"type": "advisor_tool_result"|}
+       && contains (xp_capture ())
+            {|"tool_use_id": "srvtoolu_18"|}
+       && contains (xp_capture ())
+            {|"type": "advisor_tool_result_error"|}
+       && contains (xp_capture ())
+            {|"error_code": "overloaded"|}
+       && contains reply "ant hello");
+    let reply = post_path "a2c1" "/v1/messages" anthropic_adv_error in
+    check "xp advisor error -> chat visible + annotation"
+      (contains (a2c_capture ()) "[Advisor error: overloaded]"
+       && contains (a2c_capture ())
+            {|"type": "advisor_tool_result_error"|}
+       && contains (a2c_capture ())
+            {|"error_code": "overloaded"|}
+       && contains reply "hello text");
+    let reply =
+      post_path "xpchatresp" "/v1/messages" anthropic_adv_error
+    in
+    check "xp advisor error -> responses visible + ann."
+      (contains (xp_capture ()) "[Advisor error: overloaded]"
+       && contains (xp_capture ())
+            {|"type": "advisor_tool_result_error"|}
+       && contains reply "resp hello");
+    let reply =
+      post_path "xpgem1" "/v1/messages" anthropic_adv_error
+    in
+    check "xp advisor error -> gemini visible"
+      (contains (xp_capture ()) "[Advisor error: overloaded]"
+       && not (contains (xp_capture ()) {|"annotations"|})
+       && contains reply "gem hello");
+    (* tool_result-nested advisor_tool_result *)
+    let anthropic_tool_adv =
+      {|{"model":"m1","max_tokens":64,"messages":[{"role":"user","content":"plan"},{"role":"assistant","content":[{"type":"tool_use","id":"toolu_adv","name":"plan","input":{}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_adv","content":[|}
+      ^ adv_block ^ {|]}]}]}|}
+    in
+    let reply =
+      post_path "xpchatresp" "/v1/messages" anthropic_tool_adv
+    in
+    check "xp tool-result advisor -> responses annotations"
+      (contains (xp_capture ()) {|"type": "function_call_output"|}
+       && contains (xp_capture ()) "[Advisor result]"
+       && contains (xp_capture ()) "advise: split the work"
+       && contains (xp_capture ()) {|"annotations": [|}
+       && contains (xp_capture ())
+            {|"type": "advisor_result"|}
+       && contains reply "resp hello");
+    let reply = post_path "a2c1" "/v1/messages" anthropic_tool_adv in
+    check "xp tool-result advisor -> chat visible"
+      (contains (a2c_capture ()) {|"role": "tool"|}
+       && contains (a2c_capture ()) "[Advisor result]"
+       && contains (a2c_capture ()) "advise: split the work"
+       && contains reply "hello text");
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":"plan"},{"role":"assistant","content":null,"tool_calls":[{"id":"call_adv","type":"function","function":{"name":"plan","arguments":"{}"}}]},{"role":"tool","tool_call_id":"call_adv","content":[|}
+        ^ adv_block ^ {|]}]}|})
+    in
+    check "xp tool-result advisor -> anthropic native"
+      (contains (xp_capture ()) {|"type": "tool_result"|}
+       && contains (xp_capture ())
+            {|"type": "advisor_tool_result"|}
+       && contains (xp_capture ())
+            {|"tool_use_id": "srvtoolu_16"|}
+       && contains (xp_capture ())
+            {|"text": "advise: split the work"|}
+       && contains reply "ant hello");
+    (* content absent still restores, no invented fields *)
+    let empty_adv_block =
+      {|{"type":"advisor_tool_result","tool_use_id":"srvtoolu_20"}|}
+    in
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":[|}
+        ^ empty_adv_block ^ {|]}]}|})
+    in
+    check "xp empty advisor -> anthropic native restore"
+      (contains (xp_capture ())
+         {|"type": "advisor_tool_result"|}
+       && contains (xp_capture ())
+            {|"tool_use_id": "srvtoolu_20"|}
+       && not (contains (xp_capture ()) {|"advisor_result"|})
+       && not (contains (xp_capture ()) {|"content": { |})
+       && contains reply "ant hello");
+    (* empty advice text still surfaces, annotation kept *)
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"messages":[{"role":"assistant","content":[{"type":"advisor_tool_result","tool_use_id":"srvtoolu_21","content":{"type":"advisor_result","text":""}}]}]}|}
+    in
+    check "xp empty advisor text -> chat visible + annotation"
+      (contains (a2c_capture ()) "[Advisor result]"
+       && contains (a2c_capture ())
+            {|"type": "advisor_result"|}
+       && contains reply "hello text");
+    (* tolerated Responses inbound top-level item *)
+    let reply =
+      post_path "xpant1" "/v1/responses"
+        ({|{"model":"m1","input":[|} ^ adv_block ^ {|]}|})
+    in
+    check "xp responses item advisor -> anthropic native"
+      (contains (xp_capture ())
+         {|"type": "advisor_tool_result"|}
+       && contains (xp_capture ())
+            {|"tool_use_id": "srvtoolu_16"|}
+       && contains (xp_capture ())
+            {|"text": "advise: split the work"|}
+       && contains reply "ant hello");
+    (* result path: upstream advisor_tool_result block
+       surfaces advisor line + content object as
+       annotation / visible *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":"advisor-probe"}]}|}
+    in
+    check "xp anthropic result advisor -> chat annotations"
+      (contains reply "[Advisor result]"
+       && contains reply "advise: split the work"
+       && contains reply {|"type":"advisor_result"|}
+       && contains reply {|"stop_reason":"end_turn"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpant1" "/v1/responses"
+        {|{"model":"m1","input":"advisor-probe"}|}
+    in
+    check "xp anthropic result advisor -> responses ann."
+      (contains reply "[Advisor result]"
+       && contains reply "advise: split the work"
+       && contains reply {|"annotations":[{|}
+       && contains reply {|"type":"advisor_result"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":"advisor-error-probe"}]}|}
+    in
+    check "xp anthropic result advisor error -> chat"
+      (contains reply "[Advisor error: overloaded]"
+       && contains reply
+            {|"type":"advisor_tool_result_error"|}
+       && contains reply {|"error_code":"overloaded"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "a2ccite1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"messages":[{"role":"user","content":"advisor-probe"}]}|}
+    in
+    check "xp chat result advisor -> anthropic visible"
+      (contains reply "[Advisor result]"
+       && contains reply "advise: split the work"
+       && contains reply "cite hello");
+    let reply =
+      post_path "xpchatresp" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":"advisor-probe"}]}|}
+    in
+    check "xp responses result advisor -> chat annotations"
+      (contains reply "[Advisor result]"
+       && contains reply "advise: split the work"
+       && contains reply {|"type":"advisor_result"|}
+       && contains reply "resp hello");
+    (* stream path: content_block_start
+       advisor_tool_result (arrives fully formed, no
+       deltas) / chat delta part / responses
+       output_item.done *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","stream":true,"messages":[{"role":"user","content":"advisor-probe"}]}|}
+    in
+    check "xp anthropic stream advisor -> chat annotations"
+      (contains reply "[Advisor result]"
+       && contains reply "advise: split the work"
+       && contains reply
+            {|"annotations":[{"type":"advisor_result"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpant1" "/v1/responses"
+        {|{"model":"m1","stream":true,"input":"advisor-probe"}|}
+    in
+    check "xp anthropic stream advisor -> responses ann."
+      (contains reply "response.output_text.annotation.added"
+       && contains reply {|"type":"advisor_result"|}
+       && contains reply "advise: split the work"
+       && contains reply "ant hello");
+    let reply =
+      post_path "a2ccite1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"stream":true,"messages":[{"role":"user","content":"advisor-probe"}]}|}
+    in
+    check "xp chat stream advisor -> anthropic visible"
+      (contains reply "[Advisor result]"
+       && contains reply "advise: split the work"
+       && contains reply "cite hello");
+    let reply =
+      post_path "xpchatresp" "/v1/chat/completions"
+        {|{"model":"m1","stream":true,"messages":[{"role":"user","content":"advisor-probe"}]}|}
+    in
+    check "xp responses stream advisor -> chat annotations"
+      (contains reply "[Advisor result]"
+       && contains reply "advise: split the work"
+       && contains reply {|"type":"advisor_result"|}
        && contains reply {|"content":"Hel"|});
 
     (* keys add trim/dedup/empty, list effective, remove sync *)
