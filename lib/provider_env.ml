@@ -101,6 +101,18 @@ let known_env_names = function
       Some [ "MINIMAX_API_KEY" ]
   | "zhipuai" | "zhipuai-coding-plan" ->
       Some [ "ZAI_API_KEY"; "ZHIPU_API_KEY" ]
+  (* Provider plugin env methods (plugin/provider/*.ts) whose
+     snapshot entry carries the same single name: pinning them
+     here keeps env_names non-empty before the catalog loads,
+     so an env-only connection still resolves. modal reads
+     MODAL_PROXY_TOKEN directly, gitlab registers GITLAB_TOKEN
+     beside its OAuth method, sap-ai-core registers
+     AICORE_SERVICE_KEY; poe has no env method in the plugin
+     (browser login) but the snapshot env is POE_API_KEY. *)
+  | "modal" -> Some [ "MODAL_PROXY_TOKEN" ]
+  | "gitlab" -> Some [ "GITLAB_TOKEN" ]
+  | "sap-ai-core" -> Some [ "AICORE_SERVICE_KEY" ]
+  | "poe" -> Some [ "POE_API_KEY" ]
   | _ -> None
 
 (* Configured providers.<id>.env replaces the built-in list, matching
