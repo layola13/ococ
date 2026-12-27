@@ -3087,9 +3087,14 @@ let route_of_package package =
       "@opencode/ai/providers/xai";
       "@opencode/ai/providers/azure/chat";
       "@opencode/ai/providers/cohere/chat";
+      (* providers/digitalocean.ts and providers/moonshot.ts: the
+         bare package's first language API is OpenAIChat, same as
+         the /chat shape. *)
+      "@opencode/ai/providers/digitalocean";
       "@opencode/ai/providers/digitalocean/chat";
       "@opencode/ai/providers/meta/chat";
       "@opencode/ai/providers/minimax/chat";
+      "@opencode/ai/providers/moonshot";
       "@opencode/ai/providers/moonshot/chat";
       "aisdk:@ai-sdk/openai-compatible";
       "@ai-sdk/openai-compatible";
@@ -3115,6 +3120,9 @@ let route_of_package package =
     Some Alibaba_messages
   else if
     List.mem package anthropic_packages
+    (* providers/minimax.ts: the bare package's first language API
+       is AnthropicMessages, same as minimax/messages (chat second). *)
+    || package = "@opencode/ai/providers/minimax"
     || ends_with "/messages" package
        && starts_with "@opencode/ai/providers/" package
        && not (contains "google-vertex" package)

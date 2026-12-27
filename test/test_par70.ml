@@ -243,6 +243,22 @@ let () =
   check "xai responses package"
     (RR.route_of_package "@opencode/ai/providers/xai/responses"
      = Some RR.Openai_responses);
+  (* providers/digitalocean.ts / providers/moonshot.ts: bare package
+     defaults to OpenAIChat, like the /chat shape. *)
+  check "digitalocean bare package"
+    (RP.route_of_package "@opencode/ai/providers/digitalocean"
+     = Some RP.Openai_chat);
+  check "moonshot bare package"
+    (RP.route_of_package "@opencode/ai/providers/moonshot"
+     = Some RP.Openai_chat);
+  (* providers/minimax.ts: bare package defaults to AnthropicMessages,
+     like minimax/messages (chat is the second language API). *)
+  check "minimax bare package"
+    (RP.route_of_package "@opencode/ai/providers/minimax"
+     = Some RP.Anthropic_messages);
+  check "minimax chat package"
+    (RP.route_of_package "@opencode/ai/providers/minimax/chat"
+     = Some RP.Openai_chat);
   check "google interactions package"
     (RR.route_of_package "@opencode/ai/providers/google/interactions"
      = Some RR.Google_interactions);
