@@ -7472,6 +7472,12 @@ let async_image_result ~submit_url ~headers ~query_key ~submit_status
 
 type a2c_part =
   | A2c_text of string * Json.t option
+  (* refusal: assistant refusal text, cache_control.
+     Chat and Responses spell it {type:refusal,
+     refusal:text} on assistant messages; Anthropic and
+     Gemini have no refusal spelling, so those emits carry
+     it as plain visible text instead of dropping it *)
+  | A2c_refusal of string * Json.t option
   | A2c_image of string * Json.t option
   (* audio: data URI (audio/wav, audio/mp3, ...) or URL,
      cache_control. Chat/Responses spell it input_audio
@@ -7567,6 +7573,7 @@ let a2c_content_text parts =
     (List.map
        (function
          | A2c_text (text, _) -> text
+         | A2c_refusal (text, _) -> text
          | A2c_image _ -> "[Image attached]"
          | A2c_audio _ -> "[Audio attached]"
          | A2c_video _ -> "[Video attached]"
@@ -7847,6 +7854,13 @@ let a2c_video_url_block url =
     [ ("type", Json.String "video_url");
       ("video_url", Json.Object [ ("url", Json.String url) ]) ]
 
+(* Chat/Responses wire refusal block for a canonical
+   refusal part (assistant messages only on those wires) *)
+let a2c_refusal_block text =
+  Json.Object
+    [ ("type", Json.String "refusal");
+      ("refusal", Json.String text) ]
+
 (* wires without a video spelling carry a visible
    placeholder; a plain URL rides along, a data URI does
    not dump its base64 into the text *)
@@ -7917,7 +7931,12 @@ let a2c_parse_content value =
                     | None -> get_string "input_text" item)
               in
               let kind = get_string "type" item in
-              if
+              if kind = Some "refusal" then
+                match get_string "refusal" item with
+                | Some text when text <> "" ->
+                    Some (A2c_refusal (text, cache))
+                | _ -> None
+              else if
                 List.mem kind
                   [ Some "input_audio"; Some "audio";
                     Some "audio_url" ]
@@ -8278,7 +8297,7 @@ let a2c_translate_request body model =
               | Some
                   ( "document" | "input_audio" | "audio"
                   | "audio_url" | "video_url" | "input_video"
-                  | "video" ) ->
+                  | "video" | "refusal" ) ->
                   let parsed =
                     a2c_parse_content (Some (Json.Array [ part ]))
                   in
@@ -8440,7 +8459,7 @@ let a2c_translate_request body model =
                       Some (a2c_video_url_block url)
                   | A2c_document (url, filename, _, _, _) ->
                       Some (a2c_chat_file_block url filename)
-                  | A2c_text _ -> None)
+                  | A2c_text _ | A2c_refusal _ -> None)
                 message.a2c_parts
             in
             if media <> [] then
@@ -8456,6 +8475,8 @@ let a2c_translate_request body model =
                 (function
                   | A2c_image _ | A2c_audio _ | A2c_video _ | A2c_document _ ->
                       true
+                  | A2c_refusal _ ->
+                      message.a2c_role = "assistant"
                   | A2c_text _ -> false)
                 message.a2c_parts
             in
@@ -8464,6 +8485,10 @@ let a2c_translate_request body model =
                 Json.Array
                   (List.map
                      (function
+                       | A2c_refusal (text, _)
+                         when message.a2c_role = "assistant" ->
+                           a2c_refusal_block text
+                       | A2c_refusal (text, cache)
                        | A2c_text (text, cache) ->
                            Json.Object
                              ([ ("type", Json.String "text");
@@ -9396,7 +9421,8 @@ let xp_parse_anthropic record model =
           | Some
               ( "image" | "image_url" | "document"
               | "input_audio" | "audio" | "audio_url"
-              | "video_url" | "input_video" | "video" ) ->
+              | "video_url" | "input_video" | "video"
+              | "refusal" ) ->
               let parsed =
                 a2c_parse_content (Some (Json.Array [ part ]))
               in
@@ -9688,7 +9714,7 @@ let xp_emit_chat req =
                   Some (a2c_video_url_block url)
               | A2c_document (url, filename, _, _, _) ->
                   Some (a2c_chat_file_block url filename)
-              | A2c_text _ -> None)
+              | A2c_text _ | A2c_refusal _ -> None)
             message.a2c_parts
         in
         if media <> [] then
@@ -9703,6 +9729,7 @@ let xp_emit_chat req =
           List.exists
             (function
               | A2c_image _ | A2c_audio _ | A2c_video _ | A2c_document _ -> true
+              | A2c_refusal _ -> message.a2c_role = "assistant"
               | A2c_text _ -> false)
             message.a2c_parts
         in
@@ -9711,6 +9738,10 @@ let xp_emit_chat req =
             Json.Array
               (List.map
                  (function
+                   | A2c_refusal (text, _)
+                     when message.a2c_role = "assistant" ->
+                       a2c_refusal_block text
+                   | A2c_refusal (text, _)
                    | A2c_text (text, _) ->
                        Json.Object
                          [ ("type", Json.String "text");
@@ -9863,7 +9894,7 @@ let xp_emit_responses req =
                              (a2c_video_placeholder url) ) ])
               | A2c_document (url, filename, _, _, _) ->
                   Some (xp_responses_file_block url filename)
-              | A2c_text _ -> None)
+              | A2c_text _ | A2c_refusal _ -> None)
             message.a2c_parts
         in
         let output =
@@ -9906,6 +9937,10 @@ let xp_emit_responses req =
                   Json.Array
                     (List.map
                        (function
+                         | A2c_refusal (text, _)
+                           when message.a2c_role = "assistant" ->
+                             a2c_refusal_block text
+                         | A2c_refusal (text, _)
                          | A2c_text (text, _) ->
                              Json.Object
                                [ ("type", Json.String text_type);
@@ -10099,7 +10134,8 @@ let xp_emit_anthropic req =
                     Some
                       (xp_anthropic_document_block url filename
                          cache context citations)
-                | A2c_audio _ | A2c_video _ | A2c_text _ -> None)
+                | A2c_audio _ | A2c_video _ | A2c_text _
+                | A2c_refusal _ -> None)
               message.a2c_parts
           in
           if images = [] then
@@ -10131,6 +10167,7 @@ let xp_emit_anthropic req =
         let blocks =
           List.map
             (function
+              | A2c_refusal (text, _)
               | A2c_text (text, _) ->
                   Json.Object
                     [ ("type", Json.String "text");
@@ -10351,7 +10388,7 @@ let xp_emit_gemini req =
                   Some (xp_gemini_video_part url)
               | A2c_document (url, _, _, _, _) ->
                   Some (xp_gemini_document_part url)
-              | A2c_text _ -> None)
+              | A2c_text _ | A2c_refusal _ -> None)
             message.a2c_parts
         in
         add "user" (parts @ images)
@@ -10363,6 +10400,7 @@ let xp_emit_gemini req =
         let parts =
           List.filter_map
             (function
+              | A2c_refusal (text, _)
               | A2c_text (text, _) ->
                   if text = "" then None
                   else
