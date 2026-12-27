@@ -28,6 +28,29 @@ let () =
   write (Filename.concat dir "VERSION") "  \n";
   check "empty VERSION is None"
     (Plugin_ocaml.read_version dir = None);
+  (* plugin list VERSION column: a local plugin directory with
+     a VERSION file shows the real package version; without
+     one it keeps the original "local" wording. *)
+  let local_info =
+    {
+      Plugin.id = Some "cxu";
+      source = Plugin.Local dir;
+      features = Plugin.no_features;
+      state = Plugin.Active;
+    }
+  in
+  let contains haystack needle =
+    let n = String.length needle and h = String.length haystack in
+    let rec go i =
+      i + n <= h && (String.sub haystack i n = needle || go (i + 1))
+    in
+    go 0
+  in
+  check "list shows local without VERSION"
+    (contains (Plugin.format_list [ local_info ] []) "local");
+  write (Filename.concat dir "VERSION") "0.1.205\n";
+  check "list shows VERSION file version"
+    (contains (Plugin.format_list [ local_info ] []) "0.1.205");
   (* the five shipped plugins' package.sh must write both
      identity files into the staged package root *)
   let root =

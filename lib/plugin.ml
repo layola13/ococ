@@ -1099,7 +1099,15 @@ let format_list ?(builtin = false) (plugins : info list)
              match plugin.source with
              | Package { target; version; _ } ->
                  (Option.value version ~default:"-", target)
-             | Local path -> ("local", path)
+             | Local path ->
+                 (* OCaml plugin tarballs carry a VERSION file
+                    (Plugin_ocaml.read_version); show the real
+                    package version when present. Older/local
+                    plugins without one keep the original
+                    "local" wording exactly. *)
+                 ( Option.value (Plugin_ocaml.read_version path)
+                     ~default:"local",
+                   path )
              | Builtin -> ("-", "builtin")
              | Sdk -> ("-", "sdk")
            in
