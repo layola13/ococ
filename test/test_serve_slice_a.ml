@@ -171004,4 +171004,631 @@ None, None ));
           && pp520 "tru" = "true"
           && pp520 "fals" = "false"
           && pp520 "nul" = "null")));
+  (* D521 Provider_openai third deep boundary remainder
+     (self-select): Ai_core (3060 lines) now has D484 plus D519
+     plus D520 with 65 checks, while 2004-line Provider_openai
+     has D489 plus D516 with 47, so this third remainder pins
+     what neither asserted: contains_sub/sum_tokens degenerates,
+     the full map_finish_reason table (end/sensitive/function_
+     call/model_context_window_exceeded/error/network_error and
+     case/space sensitivity), reasoning_delta priority with empty
+     and non-string fields, reasoning_detail_text type/hide
+     matrix, split_system/abstract_message/has_tool_history
+     shapes, assistant reasoning_parts being ignored in chat
+     lowering, groq reasoning key with null content, tool-result
+     newline joining, empty Assistant_content, effort/compaction
+     rejection, text_content marker shape, json_of_message float
+     formatting, native_header entry scanning, audio_format
+     multi-slash shapes, explicit derivation for digitalocean/
+     alibaba-qwen prefix shapes, full body field order with every
+     option set, parallel_tool_calls dropped without tools, tool
+     history forcing tools:[], groq gpt-oss/include_reasoning
+     reasoning_format suppression, non-groq user/reasoning options
+     ignored, cache_markers writer override shapes, classify
+     header retention gates and framing_error/contains_ci, and
+     parser shapes: native_finish_reason overriding raw, usage
+     in choice vs top level, error code float/int mapping to
+     status, error:null passthrough, missing/empty/non-array
+     choices, second choice ignored, missing delta, non-string
+     content dropped, refusal rewriting stop to content-filter
+     but not length, stop with tools rewriting to tool-calls,
+     length dropping pending tools, pending missing-name error,
+     text after finish, empty vs non-empty tool delta after
+     finish, second finish ignored, unknown finish reason,
+     malformed/empty tool arguments, index-less tool id matching
+     and slot-collision fresh index, reasoning/content event
+     order, detail-over-scalar and bare-summary hiding, and
+     parse_sse no-DONE/empty bodies with and without
+     require_finish_reason. codemode skipped. Explore-first
+     against the verbatim lib copy (probe/explore.out, 77 lines).
+     Residuals pinned for muse ruling: reasoning_parts native
+     metadata is silently dropped in chat lowering; a text delta
+     after the finish reason is accepted and emitted (only tool
+     deltas are policed), while an empty tool delta after finish
+     still creates a pending tool that errors at DONE; only the
+     first choice is read, later choices are silently ignored;
+     native_finish_reason replaces the raw finish string;
+     a float error code truncates to an HTTP status (429.9 to
+     429 rate-limit); classify drops headers entirely when no
+     status accompanies them; cache_marker_writer=true with no
+     explicit policy spends no markers; audio_format keeps a
+     multi-slash subtype verbatim (a/b/c); explicit qwen
+     derivation is a case-insensitive 4-char model prefix. *)
+  (let module P521 = Provider_openai in
+   let js521 = P521.json_to_string in
+   let obj521 fields521 = Message.Object fields521 in
+   let str521 s521 = Message.String s521 in
+   let try_js521 f521 =
+     try js521 (f521 ()) with Failure m521 -> "Failure: " ^ m521
+   in
+   let req521 ?(provider521 = "openai") ?(base_url521 = "")
+       ?(model521 = "m521") msgs521 =
+     { (P521.default_request ~provider:provider521 ~model:model521 msgs521)
+       with P521.base_url = base_url521 }
+   in
+   let tool521 name521 =
+     P521.make_tool ~name:name521 ~description:("d-" ^ name521)
+       ~input_schema:(obj521 [ ("type", str521 "object") ]) ()
+   in
+   let asst521 ?(text521 = "") ?reasoning521 ?(parts521 = [])
+       ?(calls521 = []) () =
+     P521.Assistant
+       { text = text521; reasoning = reasoning521;
+         reasoning_parts = parts521; tool_calls = calls521 }
+   in
+   let call521 id521 name521 input521 : P521.tool_call =
+     { id = id521; name = name521; input = input521; native = None }
+   in
+   let textp521 t521 = Ai_core.Content_part.Text t521 in
+   let err521 (e521 : P521.error) =
+     Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s http=%s"
+       e521.problem e521.message
+       (match e521.status with None -> "-" | Some i521 -> string_of_int i521)
+       (Option.value e521.code ~default:"-")
+       (Option.value e521.body ~default:"-")
+       (match e521.http with
+        | None -> "-"
+        | Some h521 ->
+            h521.Provider_error.url ^ "/" ^ string_of_int h521.status ^ "/"
+            ^ String.concat ","
+                (List.map (fun (k521, v521) -> k521 ^ "=" ^ v521) h521.headers))
+   in
+   let ev521 = function
+     | Turn.Text_start t521 -> "Text_start " ^ t521.id
+     | Turn.Text_delta t521 -> "Text_delta " ^ t521.id ^ " " ^ t521.text
+     | Turn.Text_end t521 -> "Text_end " ^ t521.id
+     | Turn.Reasoning_start t521 -> "Reasoning_start " ^ t521.id
+     | Turn.Reasoning_delta t521 ->
+         "Reasoning_delta " ^ t521.id ^ " " ^ t521.text
+     | Turn.Reasoning_end t521 -> "Reasoning_end " ^ t521.id
+     | Turn.Tool_input_start t521 ->
+         "Tool_input_start " ^ t521.id ^ " " ^ t521.name
+     | Turn.Tool_input_delta t521 ->
+         "Tool_input_delta " ^ t521.id ^ " " ^ t521.name ^ " " ^ t521.text
+     | Turn.Tool_input_end t521 -> "Tool_input_end " ^ t521.id ^ " " ^ t521.name
+     | Turn.Tool_input_error t521 ->
+         "Tool_input_error " ^ t521.id ^ " " ^ t521.name ^ " raw=" ^ t521.raw
+     | Turn.Tool_call t521 ->
+         "Tool_call " ^ t521.id ^ " " ^ t521.name ^ " " ^ js521 t521.input
+         ^ " native="
+         ^ (match t521.native with
+            | None -> "-"
+            | Some l521 ->
+                String.concat ","
+                  (List.map (fun (k521, v521) -> k521 ^ "=" ^ js521 v521) l521))
+     | Turn.Finish t521 ->
+         "Finish " ^ Turn.finish_reason_to_string t521.finish.Turn.reason
+         ^ " raw=" ^ Option.value t521.finish.Turn.raw ~default:"-"
+         ^ " usage="
+         ^ (match t521.usage with
+            | None -> "None"
+            | Some u521 -> (
+                match u521.Turn.totalTokens with
+                | Some f521 -> string_of_float f521
+                | None -> "u-"))
+     | e521 -> Turn.event_type e521
+   in
+   let evs521 = function
+     | Ok l521 ->
+         "Ok[" ^ string_of_int (List.length l521) ^ "] "
+         ^ String.concat " | " (List.map ev521 l521)
+     | Error e521 -> "Error " ^ err521 e521
+   in
+   let seq521 ?require521 payloads521 =
+     let q521 = P521.create_parser ?require_finish_reason:require521 () in
+     String.concat " ;; " (List.map (fun x521 -> evs521 (P521.step q521 x521)) payloads521)
+   in
+   check "D521 contains sum degenerates"
+     (List.map string_of_bool
+        [ P521.contains_sub "" ""; P521.contains_sub "abc" "";
+          P521.contains_sub "" "a"; P521.contains_sub "abc" "abcd";
+          P521.contains_sub "aaaa" "aa"; P521.contains_sub "abc" "c" ]
+      = [ "true"; "true"; "false"; "false"; "true"; "true" ]
+      && List.map
+           (function None -> "None" | Some f521 -> string_of_float f521)
+           [ P521.sum_tokens []; P521.sum_tokens [ None; None ];
+             P521.sum_tokens [ Some 1.5; None; Some 2. ];
+             P521.sum_tokens [ Some (-3.); Some 1. ] ]
+         = [ "None"; "None"; "3.5"; "-2." ]);
+   check "D521 finish reason table"
+     (String.concat " ;; "
+        (List.map
+           (fun s521 ->
+             s521 ^ ":"
+             ^ (match P521.map_finish_reason s521 with
+                | Ok r521 -> Turn.finish_reason_to_string r521
+                | Error e521 -> err521 e521))
+           [ "stop"; "end"; "length"; "model_context_window_exceeded";
+             "content_filter"; "sensitive"; "function_call"; "tool_calls";
+             "error"; "network_error"; "STOP"; ""; "stop " ])
+      = "stop:stop ;; end:stop ;; length:length ;; \
+         model_context_window_exceeded:length ;; \
+         content_filter:content-filter ;; sensitive:content-filter ;; \
+         function_call:tool-calls ;; tool_calls:tool-calls ;; \
+         error:problem=unknown message=Provider reported an error \
+         (finish_reason: error) status=- code=- body=- http=- ;; \
+         network_error:problem=internal message=Provider reported a \
+         network error (finish_reason: network_error) status=- code=- \
+         body=- http=- ;; STOP:unknown ;; :unknown ;; stop :unknown");
+   check "D521 reasoning delta detail"
+     (String.concat " ;; "
+        (List.map
+           (function None -> "None" | Some (k521, v521) -> k521 ^ "=" ^ v521)
+           [ P521.reasoning_delta
+               (obj521 [ ("reasoning_content", str521 "a");
+                         ("reasoning", str521 "b") ]);
+             P521.reasoning_delta
+               (obj521 [ ("reasoning_content", str521 "");
+                         ("reasoning", str521 "b");
+                         ("reasoning_text", str521 "c") ]);
+             P521.reasoning_delta (obj521 [ ("reasoning_text", str521 "c") ]);
+             P521.reasoning_delta (obj521 [ ("reasoning", Message.Int 3) ]);
+             P521.reasoning_delta (obj521 []);
+             P521.reasoning_delta Message.Null ])
+      = "reasoning_content=a ;; reasoning=b ;; reasoning_text=c ;; None ;; \
+         None ;; None"
+      && (let details521 =
+            obj521
+              [ ( "reasoning_details",
+                  Message.Array
+                    [ obj521 [ ("type", str521 "reasoning.text");
+                               ("text", str521 "T1") ];
+                      obj521 [ ("type", str521 "reasoning.summary");
+                               ("summary", str521 "S1") ];
+                      obj521 [ ("type", str521 "summary");
+                               ("summary", str521 "bare") ];
+                      obj521 [ ("type", str521 "other");
+                               ("text", str521 "X") ];
+                      obj521 [ ("type", str521 "reasoning.text");
+                               ("text", str521 "") ];
+                      obj521 [ ("type", str521 "reasoning.text") ];
+                      str521 "junk" ] ) ]
+          in
+          let det521 hide521 j521 =
+            match P521.reasoning_detail_text j521 ~hide_summary:hide521 with
+            | None -> "None"
+            | Some s521 -> s521
+          in
+          det521 false details521 = "T1S1bare"
+          && det521 true details521 = "T1S1"
+          && det521 false (obj521 [ ("reasoning_details", str521 "x") ])
+             = "None"
+          && det521 false (obj521 []) = "None"));
+   check "D521 split abstract history"
+     ((let s521, i521, r521 =
+         P521.split_system
+           [ P521.System "a"; P521.System "b"; P521.User "u";
+             P521.System "c" ]
+       in
+       String.concat "," s521 ^ "/" ^ string_of_int i521 ^ "/"
+       ^ string_of_int (List.length r521))
+      = "a,b/2/2"
+      && (let s521, i521, r521 = P521.split_system [ P521.User "u" ] in
+          string_of_int (List.length s521) ^ "/" ^ string_of_int i521 ^ "/"
+          ^ string_of_int (List.length r521))
+         = "0/0/1"
+      && (let abs521 m521 =
+            let a521 = P521.abstract_message m521 in
+            a521.Ai_core.Cache_policy.role ^ ":"
+            ^ String.concat ","
+                (List.map
+                   (fun (p521 : Ai_core.Cache_policy.part) -> p521.kind)
+                   a521.content)
+          in
+          String.concat " ;; "
+            (List.map abs521
+               [ P521.System "s"; P521.System_update "s"; P521.User "u";
+                 P521.User_content [ textp521 "a" ];
+                 asst521 ~text521:"t" ~reasoning521:"r"
+                   ~calls521:[ call521 "1" "f" Message.Null ] ();
+                 asst521 (); asst521 ~reasoning521:"r" ();
+                 P521.Assistant_content [ textp521 "a" ];
+                 P521.Assistant_compaction
+                   { provider = "p"; id = None; encrypted = None;
+                     text = None };
+                 P521.Effort_update None;
+                 P521.Tool_result { id = "1"; content = "c" };
+                 P521.Tool_result_content
+                   { id = "1"; content = [ textp521 "a" ] } ]))
+         = "system:text ;; user:text ;; user:text ;; user:text ;; \
+            assistant:reasoning,text,tool-call ;; assistant: ;; \
+            assistant:reasoning ;; assistant:text ;; assistant:compaction \
+            ;; system:effort ;; tool:tool-result ;; tool:tool-result"
+      && List.map string_of_bool
+           [ P521.has_tool_history []; P521.has_tool_history [ P521.User "u" ];
+             P521.has_tool_history [ asst521 () ];
+             P521.has_tool_history
+               [ asst521 ~calls521:[ call521 "1" "f" Message.Null ] () ];
+             P521.has_tool_history
+               [ P521.Tool_result { id = "1"; content = "c" } ] ]
+         = [ "false"; "false"; "false"; "true"; "true" ]);
+   check "D521 lower assistant tool shapes"
+     (try_js521 (fun () ->
+          P521.lower_message
+            (asst521 ~text521:"t" ~reasoning521:"r"
+               ~parts521:
+                 [ ("p1", None); ("p2", Some [ ("k", str521 "v") ]) ] ()))
+      = {|{"role":"assistant","content":"t","reasoning_content":"r"}|}
+      && try_js521 (fun () ->
+             P521.lower_message ~groq:true
+               (asst521 ~reasoning521:"r"
+                  ~calls521:
+                    [ call521 "1" "f"
+                        (obj521 [ ("a", Message.Int 1) ]) ] ()))
+         = {|{"role":"assistant","content":null,"reasoning":"r","tool_calls":[{"id":"1","type":"function","function":{"name":"f","arguments":"{\"a\":1}"}}]}|}
+      && try_js521 (fun () ->
+             P521.lower_message
+               (P521.Tool_result_content
+                  { id = "9";
+                    content = [ textp521 "a"; textp521 ""; textp521 "b" ] }))
+         = {|{"role":"tool","tool_call_id":"9","content":"a\n\nb"}|}
+      && try_js521 (fun () -> P521.lower_message (P521.Assistant_content []))
+         = {|{"role":"assistant","content":""}|}
+      && try_js521 (fun () ->
+             P521.lower_message (P521.Effort_update (Some "high")))
+         = "Failure: OpenAI Chat does not support effort updates"
+      && try_js521 (fun () ->
+             P521.lower_message
+               (P521.Assistant_compaction
+                  { provider = "p"; id = Some "i"; encrypted = Some "e";
+                    text = Some "t" }))
+         = "Failure: OpenAI Chat assistant messages only support text, \
+            reasoning, and tool-call content for now");
+   check "D521 text content json native audio"
+     (js521 (P521.text_content "hi" None) = {|"hi"|}
+      && js521
+           (P521.text_content "hi"
+              (Some (obj521 [ ("type", str521 "ephemeral") ])))
+         = {|[{"type":"text","text":"hi","cache_control":{"type":"ephemeral"}}]|}
+      && Json.to_string
+           (P521.json_of_message
+              (obj521
+                 [ ("a", Message.Float 1.5); ("b", Message.Float 2.);
+                   ("c", Message.Array [ Message.Int 3 ]) ]))
+         = {|{"a":1.5,"b":2,"c":[3]}|}
+      && String.concat " ;; "
+           (List.map
+              (function None -> "None" | Some j521 -> Json.to_string j521)
+              [ P521.native_header None; P521.native_header (Some []);
+                P521.native_header
+                  (Some
+                     [ ("k", obj521 [ ("header", Message.Int 3) ]);
+                       ("k2", obj521 [ ("header", str521 "H") ]) ]);
+                P521.native_header (Some [ ("k", str521 "junk") ]) ])
+         = {|None ;; None ;; "H" ;; None|}
+      && String.concat ","
+           (List.map P521.audio_format
+              [ "audio/mpeg"; "audio/wave"; "audio/vnd.wave"; "audio/x-wav";
+                "audio/x-"; "mpeg"; "a/b/c"; "" ])
+         = "mp3,wav,wav,wav,,mp3,a/b/c,");
+   check "D521 explicit derivation shapes"
+     (String.concat " ;; "
+        (List.map
+           (fun (p521, u521, m521) ->
+             p521 ^ "/" ^ m521 ^ ":"
+             ^ (match
+                  P521.explicit_of_request
+                    (req521 ~provider521:p521 ~base_url521:u521
+                       ~model521:m521 [])
+                with
+                | Ai_core.Cache_policy.No_explicit -> "none"
+                | Ai_core.Cache_policy.Explicit_all -> "all"
+                | _ -> "other"))
+           [ ("digitalocean", "", "m");
+             ("x", "https://inference.do-ai.run/v1", "m");
+             ("alibaba", "", "qwen3"); ("alibaba", "", "QWEN3");
+             ("alibaba", "", "qw"); ("alibaba", "", "llama");
+             ("openrouter", "", "openai/gpt-4"); ("openai", "", "m") ])
+      = "digitalocean/m:all ;; x/m:all ;; alibaba/qwen3:other ;; \
+         alibaba/QWEN3:other ;; alibaba/qw:none ;; alibaba/llama:none ;; \
+         openrouter/openai/gpt-4:none ;; openai/m:none");
+   check "D521 body full field order"
+     (try_js521 (fun () ->
+          P521.body
+            { (req521 [ P521.System "s"; P521.User "u" ]) with
+              P521.tools = [ tool521 "f" ];
+              tool_choice = Some P521.Auto;
+              max_tokens = Some 10;
+              temperature = Some 0.5;
+              top_p = Some 0.9;
+              frequency_penalty = Some 0.1;
+              presence_penalty = Some 0.2;
+              seed = Some 42;
+              stop = Some [ "END" ];
+              reasoning_effort = Some "high";
+              stream_usage = false;
+              store = Some true;
+              prompt_cache_key = Some "k";
+              service_tier = Some "flex";
+              parallel_tool_calls = Some false;
+              metadata = Some [ ("a", "1") ];
+              safety_identifier = Some "sid";
+              verbosity = Some "low" })
+      = {|{"model":"m521","messages":[{"role":"system","content":"s"},{"role":"user","content":"u"}],"tools":[{"type":"function","function":{"name":"f","description":"d-f","parameters":{"type":"object"},"strict":false}}],"tool_choice":"auto","stream":true,"max_completion_tokens":10,"temperature":0.5,"top_p":0.9,"frequency_penalty":0.1,"presence_penalty":0.2,"seed":42,"stop":["END"],"reasoning_effort":"high","store":true,"prompt_cache_key":"k","verbosity":"low","service_tier":"flex","parallel_tool_calls":false,"metadata":{"a":"1"},"safety_identifier":"sid"}|});
+   check "D521 body tool history parallel"
+     (try_js521 (fun () ->
+          P521.body
+            { (req521 [ P521.User "u" ]) with
+              P521.parallel_tool_calls = Some true })
+      = {|{"model":"m521","messages":[{"role":"user","content":"u"}],"stream":true,"stream_options":{"include_usage":true},"store":false}|}
+      && try_js521 (fun () ->
+             P521.body
+               (req521 [ P521.Tool_result { id = "1"; content = "c" } ]))
+         = {|{"model":"m521","messages":[{"role":"tool","tool_call_id":"1","content":"c"}],"tools":[],"stream":true,"stream_options":{"include_usage":true},"store":false}|}
+      && try_js521 (fun () ->
+             P521.body
+               (req521
+                  [ asst521 ~calls521:[ call521 "1" "f" Message.Null ] () ]))
+         = {|{"model":"m521","messages":[{"role":"assistant","content":null,"tool_calls":[{"id":"1","type":"function","function":{"name":"f","arguments":"null"}}]}],"tools":[],"stream":true,"stream_options":{"include_usage":true},"store":false}|});
+   check "D521 body groq option shapes"
+     (try_js521 (fun () ->
+          P521.body
+            { (req521 ~model521:"gpt-oss-120b" [ P521.User "u" ]) with
+              P521.groq = true; user = Some "u1" })
+      = {|{"model":"gpt-oss-120b","messages":[{"role":"user","content":"u"}],"stream":true,"stream_options":{"include_usage":true},"store":false,"user":"u1"}|}
+      && try_js521 (fun () ->
+             P521.body
+               { (req521 [ P521.User "u" ]) with
+                 P521.groq = true; include_reasoning = Some false })
+         = {|{"model":"m521","messages":[{"role":"user","content":"u"}],"stream":true,"stream_options":{"include_usage":true},"store":false,"include_reasoning":false}|}
+      && try_js521 (fun () ->
+             P521.body
+               { (req521 [ P521.User "u" ]) with
+                 P521.user = Some "u1";
+                 reasoning_format = Some "raw";
+                 include_reasoning = Some true })
+         = {|{"model":"m521","messages":[{"role":"user","content":"u"}],"stream":true,"stream_options":{"include_usage":true},"store":false}|});
+   check "D521 cache markers writer"
+     ((let cm521 r521 =
+         let mm521, tm521 = P521.cache_markers r521 in
+         string_of_int (List.length mm521) ^ "/"
+         ^ string_of_int (List.length tm521) ^ ":"
+         ^ String.concat ","
+             (List.map
+                (fun (i521, m521) ->
+                  string_of_int i521 ^ "="
+                  ^ (match m521 with None -> "-" | Some j521 -> js521 j521))
+                mm521)
+         ^ " tools="
+         ^ String.concat ","
+             (List.map (function None -> "-" | Some j521 -> js521 j521) tm521)
+       in
+       cm521 (req521 [ P521.User "u" ]) = "0/0: tools="
+       && cm521
+            { (req521 ~provider521:"digitalocean"
+                 [ P521.System "s"; P521.User "u" ]) with
+              P521.cache_marker_writer = Some false;
+              tools = [ tool521 "f" ] }
+          = "0/1: tools=-"
+       && cm521
+            { (req521 [ P521.System "s"; P521.User "u" ]) with
+              P521.cache_marker_writer = Some true;
+              tools = [ tool521 "f" ] }
+          = "2/1:0=-,1=- tools=-"));
+   check "D521 classify framing contains_ci"
+     (err521 (P521.classify ~message:"boom" ~headers:[ ("X-Retry", "1") ] ())
+      = "problem=unknown message=boom status=- code=- body=- http=-"
+      && err521
+           (P521.classify ~message:"boom" ~status:500 ~url:"https://x"
+              ~headers:[ ("X-Foo", "Bar"); ("content-type", "text") ] ())
+         = "problem=internal message=boom status=500 code=- body=- \
+            http=https://x/500/x-foo=Bar,content-type=text"
+      && Option.value
+           (P521.classify ~message:"boom" ~cause:"decode" ()).cause
+           ~default:"-"
+         = "decode"
+      && err521 (P521.framing_error "bad frame")
+         = "problem=invalid-output message=bad frame status=- code=- \
+            body=- http=-"
+      && List.map string_of_bool
+           [ P521.contains_ci "Hello" "ELL"; P521.contains_ci "Hello" "";
+             P521.contains_ci "" "a"; P521.contains_ci "abc" "ABCD" ]
+         = [ "true"; "true"; "false"; "false" ]);
+   check "D521 parser native finish usage"
+     (seq521
+        [ {|{"choices":[{"delta":{"content":"hi"},"finish_reason":"stop","native_finish_reason":"end_turn"}]}|};
+          "[DONE]" ]
+      = "Ok[2] Text_start text-0 | Text_delta text-0 hi ;; Ok[2] Text_end \
+         text-0 | Finish stop raw=end_turn usage=None"
+      && seq521
+           [ {|{"choices":[{"delta":{},"finish_reason":"stop","usage":{"prompt_tokens":3,"completion_tokens":2,"total_tokens":5}}]}|};
+             "[DONE]" ]
+         = "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=5."
+      && seq521
+           [ {|{"usage":{"prompt_tokens":10,"completion_tokens":1,"total_tokens":11},"choices":[{"delta":{},"finish_reason":"stop","usage":{"prompt_tokens":3,"completion_tokens":2,"total_tokens":5}}]}|};
+             "[DONE]" ]
+         = "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=11.");
+   check "D521 parser error frames"
+     (seq521 [ {|{"error":{"message":"m","code":429.9}}|} ]
+      = {|Error problem=rate-limit message=m status=429 code=- body={"error":{"message":"m","code":429.9}} http=-|}
+      && seq521 [ {|{"error":{"message":"m","code":500}}|} ]
+         = {|Error problem=internal message=m status=500 code=- body={"error":{"message":"m","code":500}} http=-|}
+      && seq521
+           [ {|{"error":null,"choices":[{"delta":{"content":"hi"},"finish_reason":"stop"}]}|};
+             "[DONE]" ]
+         = "Ok[2] Text_start text-0 | Text_delta text-0 hi ;; Ok[2] \
+            Text_end text-0 | Finish stop raw=stop usage=None");
+   check "D521 parser choices shapes"
+     (seq521 [ {|{"id":"x"}|}; "[DONE]" ]
+      = "Ok[0]  ;; Error problem=incomplete-stream message=OpenAI Chat \
+         stream ended without finish_reason status=- code=- body=- http=-"
+      && seq521 [ {|{"choices":[]}|}; "[DONE]" ]
+         = "Ok[0]  ;; Error problem=incomplete-stream message=OpenAI Chat \
+            stream ended without finish_reason status=- code=- body=- http=-"
+      && seq521 [ {|{"choices":{}}|}; "[DONE]" ]
+         = "Ok[0]  ;; Error problem=incomplete-stream message=OpenAI Chat \
+            stream ended without finish_reason status=- code=- body=- http=-"
+      && seq521
+           [ {|{"choices":[{"delta":{"content":"first"},"finish_reason":null},{"delta":{"content":"second"},"finish_reason":"stop"}]}|};
+             {|{"choices":[{"delta":{},"finish_reason":"stop"}]}|};
+             "[DONE]" ]
+         = "Ok[2] Text_start text-0 | Text_delta text-0 first ;; Ok[0]  ;; \
+            Ok[2] Text_end text-0 | Finish stop raw=stop usage=None"
+      && seq521 [ {|{"choices":[{"finish_reason":"stop"}]}|}; "[DONE]" ]
+         = "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None"
+      && seq521
+           [ {|{"choices":[{"delta":{"content":42},"finish_reason":"stop"}]}|};
+             "[DONE]" ]
+         = "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None");
+   check "D521 parser refusal stop tools"
+     (seq521
+        [ {|{"choices":[{"delta":{"refusal":"no"},"finish_reason":null}]}|};
+          {|{"choices":[{"delta":{},"finish_reason":"stop"}]}|}; "[DONE]" ]
+      = "Ok[2] Text_start text-0 | Text_delta text-0 no ;; Ok[0]  ;; Ok[2] \
+         Text_end text-0 | Finish content-filter raw=refusal usage=None"
+      && seq521
+           [ {|{"choices":[{"delta":{"refusal":"no"},"finish_reason":"length"}]}|};
+             "[DONE]" ]
+         = "Ok[2] Text_start text-0 | Text_delta text-0 no ;; Ok[2] \
+            Text_end text-0 | Finish length raw=length usage=None"
+      && seq521
+           [ {|{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"f","arguments":"{}"}}]},"finish_reason":"stop"}]}|};
+             "[DONE]" ]
+         = "Ok[2] Tool_input_start c1 f | Tool_input_delta c1 f {} ;; \
+            Ok[3] Tool_input_end c1 f | Tool_call c1 f {} native=- | \
+            Finish tool-calls raw=stop usage=None");
+   check "D521 parser pending truncation"
+     (seq521
+        [ {|{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{"}}]},"finish_reason":"length"}]}|};
+          "[DONE]" ]
+      = "Ok[0]  ;; Ok[1] Finish length raw=length usage=None"
+      && seq521
+           [ {|{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"arguments":"{}"}}]},"finish_reason":"tool_calls"}]}|};
+             "[DONE]" ]
+         = "Ok[0]  ;; Error problem=invalid-output message=OpenAI Chat \
+            tool call delta is missing id or name status=- code=- body=- \
+            http=-");
+   check "D521 parser after finish"
+     (seq521
+        [ {|{"choices":[{"delta":{},"finish_reason":"stop"}]}|};
+          {|{"choices":[{"delta":{"content":"late"},"finish_reason":null}]}|};
+          "[DONE]" ]
+      = "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 late ;; \
+         Ok[2] Text_end text-0 | Finish stop raw=stop usage=None"
+      && seq521
+           [ {|{"choices":[{"delta":{},"finish_reason":"stop"}]}|};
+             {|{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":""}}]},"finish_reason":null}]}|};
+             "[DONE]" ]
+         = "Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output message=OpenAI \
+            Chat tool call delta is missing id or name status=- code=- \
+            body=- http=-"
+      && seq521
+           [ {|{"choices":[{"delta":{},"finish_reason":"stop"}]}|};
+             {|{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"x"}}]},"finish_reason":null}]}|};
+             "[DONE]" ]
+         = {|Ok[0]  ;; Error problem=invalid-output message=OpenAI Chat received content after the finish reason status=- code=- body={"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"x"}}]},"finish_reason":null}]} http=- ;; Ok[1] Finish stop raw=stop usage=None|}
+      && seq521
+           [ {|{"choices":[{"delta":{},"finish_reason":"length"}]}|};
+             {|{"choices":[{"delta":{},"finish_reason":"stop"}]}|}; "[DONE]" ]
+         = "Ok[0]  ;; Ok[0]  ;; Ok[1] Finish length raw=length usage=None");
+   check "D521 parser finish error unknown"
+     (seq521 [ {|{"choices":[{"delta":{},"finish_reason":"error"}]}|} ]
+      = "Error problem=unknown message=Provider reported an error \
+         (finish_reason: error) status=- code=- body=- http=-"
+      && seq521
+           [ {|{"choices":[{"delta":{},"finish_reason":"network_error"}]}|} ]
+         = "Error problem=internal message=Provider reported a network \
+            error (finish_reason: network_error) status=- code=- body=- \
+            http=-"
+      && seq521
+           [ {|{"choices":[{"delta":{},"finish_reason":"weird"}]}|};
+             "[DONE]" ]
+         = "Ok[0]  ;; Ok[1] Finish unknown raw=weird usage=None");
+   check "D521 parser tool input settle"
+     (seq521
+        [ {|{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"f","arguments":"{oops"}}]},"finish_reason":"tool_calls"}]}|};
+          "[DONE]" ]
+      = "Ok[2] Tool_input_start c1 f | Tool_input_delta c1 f {oops ;; \
+         Ok[3] Tool_input_end c1 f | Tool_input_error c1 f raw={oops | \
+         Finish tool-calls raw=tool_calls usage=None"
+      && seq521
+           [ {|{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"f","arguments":""}}]},"finish_reason":"tool_calls"}]}|};
+             "[DONE]" ]
+         = "Ok[1] Tool_input_start c1 f ;; Ok[3] Tool_input_end c1 f | \
+            Tool_call c1 f {} native=- | Finish tool-calls raw=tool_calls \
+            usage=None");
+   check "D521 parser tool index identity"
+     (seq521
+        [ {|{"choices":[{"delta":{"tool_calls":[{"id":"c1","function":{"name":"f","arguments":"{\"a\":"}}]},"finish_reason":null}]}|};
+          {|{"choices":[{"delta":{"tool_calls":[{"id":"c1","function":{"arguments":"1}"}}]},"finish_reason":"tool_calls"}]}|};
+          "[DONE]" ]
+      = {|Ok[2] Tool_input_start c1 f | Tool_input_delta c1 f {"a": ;; Ok[1] Tool_input_delta c1 f 1} ;; Ok[3] Tool_input_end c1 f | Tool_call c1 f {"a":1} native=- | Finish tool-calls raw=tool_calls usage=None|}
+      && seq521
+           [ {|{"choices":[{"delta":{"tool_calls":[{"id":"c1","function":{"name":"f","arguments":"{}"}}]},"finish_reason":null}]}|};
+             {|{"choices":[{"delta":{"tool_calls":[{"id":"c2","function":{"name":"g","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}|};
+             "[DONE]" ]
+         = "Ok[2] Tool_input_start c1 f | Tool_input_delta c1 f {} ;; \
+            Ok[2] Tool_input_start c2 g | Tool_input_delta c2 g {} ;; \
+            Ok[5] Tool_input_end c1 f | Tool_call c1 f {} native=- | \
+            Tool_input_end c2 g | Tool_call c2 g {} native=- | Finish \
+            tool-calls raw=tool_calls usage=None");
+   check "D521 parser reasoning order detail"
+     (seq521
+        [ {|{"choices":[{"delta":{"reasoning_content":"think","content":"hi"},"finish_reason":"stop"}]}|};
+          "[DONE]" ]
+      = "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 \
+         think | Text_start text-0 | Text_delta text-0 hi ;; Ok[3] \
+         Reasoning_end reasoning-0 | Text_end text-0 | Finish stop \
+         raw=stop usage=None"
+      && seq521
+           [ {|{"choices":[{"delta":{"reasoning_content":"scalar","reasoning_details":[{"type":"reasoning.text","text":"detail"}]},"finish_reason":"stop"}]}|};
+             "[DONE]" ]
+         = "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta \
+            reasoning-0 detail ;; Ok[2] Reasoning_end reasoning-0 | Finish \
+            stop raw=stop usage=None"
+      && seq521
+           [ {|{"choices":[{"delta":{"reasoning_content":"scalar"},"finish_reason":null}]}|};
+             {|{"choices":[{"delta":{"reasoning_details":[{"type":"summary","summary":"bare"}]},"finish_reason":"stop"}]}|};
+             "[DONE]" ]
+         = "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta \
+            reasoning-0 scalar ;; Ok[0]  ;; Ok[2] Reasoning_end \
+            reasoning-0 | Finish stop raw=stop usage=None"
+      && seq521
+           [ {|{"choices":[{"delta":{"reasoning_details":[{"type":"summary","summary":"bare"}]},"finish_reason":"stop"}]}|};
+             "[DONE]" ]
+         = "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta \
+            reasoning-0 bare ;; Ok[2] Reasoning_end reasoning-0 | Finish \
+            stop raw=stop usage=None");
+   check "D521 sse done empty usage null"
+     (evs521
+        (P521.parse_sse
+           "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":null}]}\n\n")
+      = "Error problem=incomplete-stream message=OpenAI Chat stream ended \
+         without finish_reason status=- code=- body=- http=-"
+      && evs521
+           (P521.parse_sse ~require_finish_reason:false
+              "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":null}]}\n\n")
+         = "Ok[4] Text_start text-0 | Text_delta text-0 hi | Text_end \
+            text-0 | Finish stop raw=- usage=None"
+      && evs521 (P521.parse_sse "")
+         = "Error problem=incomplete-stream message=OpenAI Chat stream \
+            ended without finish_reason status=- code=- body=- http=-"
+      && evs521 (P521.parse_sse ~require_finish_reason:false "")
+         = "Ok[1] Finish stop raw=- usage=None"
+      && (match P521.map_usage (Some Message.Null) with
+          | None -> true
+          | Some _ -> false)
+      && (match P521.map_usage (Some (obj521 [])) with
+          | Some u521 -> u521.Turn.totalTokens = None
+          | None -> false)));
   print_endline "test_serve_slice_a ok"
