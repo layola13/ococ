@@ -190842,5 +190842,832 @@ None, None ));
         "{\"model\":\"m546\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}"
  ]))
   ;
+  (* D547 Provider_gemini twelfth deep boundary
+     remainder (self-select): D546 suggested
+     Provider_gemini twelfth or Ai_core thirteenth;
+     explore measured Provider_gemini 1117 lines with
+     D270+D514+D518+D524+D527+D530+D533+D535+D538+D541+
+     D544 eleven faces and 312 checks still has a full
+     remainder, so Provider_gemini twelfth is taken.
+     Pins new spellings/shapes none asserted: path
+     semicolon/brackets/backslash/pct-slash/colon-port
+     and native-keys reverse/adapter-api/lower-starts,
+     legacy routing 547x/dot-suffix/double-dot/double-
+     dash/dot-dash/embedded/caps/02.5/2.05/e-suffix/
+     utf8-suffix, omission punctuation suffixes
+     underscore/colon/tilde/at/hash/pct/comma/semicolon/
+     parens/brackets/braces/pipe, fit 547 exact-half/
+     below-half/513-1025/1024-2047/negatives/none,
+     escape entity/wrap empty-spaces-newline/text sig-
+     spaces unicode/lower-tool name-spaces array-int-
+     bool schema/tool-config none function-empty-unicode,
+     media GS-HTTP caps/ftp/blob/ref empty-id Google-
+     caps google-vertex/bytes-b64 empty/gif/ogg/image-
+     gs/pdf-https/VIDEO caps/charset/space-subtype,
+     contents user-system-user/two-systems/reasoning-
+     empty/text-empty-sig/empty-text parts/media order/
+     system after media/result-user-system/all-three/
+     unicode/spaces/two-assistants/empty-twice/live2-
+     omit, calls three-unsigned/signed-middle/all-signed/
+     float-null-array-empty-deep inputs/result empty-
+     unicode/same-id twice/legacy-media/pending flush
+     by system-assistant-content/omit-live2 keep-live3/
+     name-spaces/empty ids/spaces join/text-media-text/
+     modern filedata-inline, generation temp-top-p-top-k-
+     seed-max 547/penalty extremes/stop pair/budget 547
+     fit/level minimal-space variants, body cached-tier
+     empty/priority/labels dup-unicode/safety bool-
+     string/system three/tools choice none-function/
+     continuation empty/empty messages, error codes
+     408/409/422/429-diff/503/504/501/403-diff/404/402/
+     failed-precondition/message-status spaces/code
+     bool-array/details-only, finish error reasons with
+     tools/recoverable list/unspecified-tools/unknown-
+     empty-spaces-lower/terminal variants/filtered
+     membership, usage prompt-tooluse/cached equal-zero/
+     thoughts-visible/total diff/cost neg-float-int/
+     string-bool fields/array-string json/continued
+     prompt-first thoughts cached cost four-entry null-
+     first/sum-tokens, parser text-call order/reasoning-
+     call/two-texts/thought-empty/args bool-float/id-
+     empty name-spaces/text-sig numeric/inline-call
+     string/two-candidates/content-parts null entries/
+     role user-empty/finish stop-max-safety/feedback
+     empty-no-block/usage-finish/error-string, seq
+     usage dup-call next-twice/sse data spacing blanks
+     comment event second-error include-raw/sig pair/
+     feedback-text/malformed no-image/custom route.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256 values).
+     Residuals pinned as-is for muse ruling: see
+     report.md. *)
+  (let module M547 = struct
+   module G547 = Provider_gemini let js547 = Provider_openai.json_to_string let obj547 f547 = Message.Object f547
+   let str547 s547 = Message.String s547 let b547 = string_of_bool
+   let asset547 source547 media_type547 : Ai_core.Media.asset = { source = source547; media_type = media_type547 }
+   let url547 url media_type547 = asset547 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type547 let ref547 provider id media_type547 =
+   asset547 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type547 let b64_547 data media_type547 =
+   asset547 (Ai_core.Media.Base64 { data; media_type = media_type547 }) media_type547
+   let bytes547 data media_type547 = asset547 (Ai_core.Media.Bytes { data; media_type = media_type547 })
+   media_type547 let try547 f547 = try js547 (f547 ()) with Failure m547 -> "Failure: " ^ m547
+   let req547 ?(model547 = "gemini-3-pro") msgs547 =
+   G547.default_request ~provider:"google" ~model:model547 msgs547 let contents547 ?model547 msgs547 =
+   js547 (Message.Array (G547.lower_contents (req547 ?model547 msgs547))) let call547 id547 name547 ?signature547
+   ?(input547 = obj547 [ ("a", Message.Int 1) ]) () : G547.tool_call =
+   { id = id547; name = name547; input = input547; signature = signature547 }
+   let asst547 ?(text547 = "") ?text_signature547 ?reasoning547 ?reasoning_signature547 ?(tool_calls547 = []) () =
+   G547.Assistant { text = text547; text_signature = text_signature547;
+   reasoning = reasoning547; reasoning_signature = reasoning_signature547; tool_calls = tool_calls547 }
+   let mcp547 asset547 = Ai_core.Content_part.Media { asset = asset547; filename = None; native = None }
+   let tcp547 t547 = Ai_core.Content_part.Text t547 let tool547 name547 : G547.tool =
+   Provider_openai.make_tool ~name:name547 ~description:("d-" ^ name547)
+   ~input_schema:(obj547 [ ("type", str547 "object") ]) () let err547 (e547 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e547.problem e547.message
+   (match e547.status with None -> "-" | Some i547 -> string_of_int i547) (Option.value e547.code ~default:"-")
+   (Option.value e547.body ~default:"-") (Option.value e547.cause ~default:"-") let native547 = function
+   | None -> "None" | Some l547 -> String.concat "," (List.map (fun (k547, v547) -> k547 ^ "=" ^ js547 v547) l547)
+   let usage547 = function | None -> "None" | Some u547 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u547.Turn.inputTokens with
+   | None -> "-" | Some f547 -> string_of_float f547) (match u547.outputTokens with
+   | None -> "-" | Some f547 -> string_of_float f547) (match u547.nonCachedInputTokens with
+   | None -> "-" | Some f547 -> string_of_float f547) (match u547.cacheReadInputTokens with
+   | None -> "-" | Some f547 -> string_of_float f547) (match u547.reasoningTokens with
+   | None -> "-" | Some f547 -> string_of_float f547) (match u547.totalTokens with
+   | None -> "-" | Some f547 -> string_of_float f547) (match u547.cost_usd with
+   | None -> "-" | Some f547 -> string_of_float f547) (Option.value u547.cost_source ~default:"-")
+   let norm_id547 id547 = if String.length id547 > 5 && String.sub id547 0 5 = "tool_" then "tool_GEN" else id547
+   let ev547 = function | Turn.Text_start t547 -> "Text_start " ^ t547.id | Turn.Text_delta t547 ->
+   "Text_delta " ^ t547.id ^ " " ^ t547.text ^ " native=" ^ native547 t547.native
+   | Turn.Text_end t547 -> "Text_end " ^ t547.id ^ " native=" ^ native547 t547.native
+   | Turn.Reasoning_start t547 -> "Reasoning_start " ^ t547.id | Turn.Reasoning_delta t547 ->
+   "Reasoning_delta " ^ t547.id ^ " " ^ t547.text ^ " native=" ^ native547 t547.native | Turn.Reasoning_end t547 ->
+   "Reasoning_end " ^ t547.id ^ " native=" ^ native547 t547.native | Turn.Tool_call t547 ->
+   "Tool_call " ^ norm_id547 t547.id ^ " " ^ t547.name ^ " " ^ js547 t547.input
+   ^ " native=" ^ native547 t547.native | Turn.Finish t547 ->
+   "Finish " ^ Turn.finish_reason_to_string t547.finish.reason
+   ^ " raw=" ^ Option.value t547.finish.raw ~default:"-" ^ " usage=" ^ usage547 t547.usage
+   ^ " native=" ^ native547 t547.native | Turn.Raw r547 -> "Raw " ^ js547 r547 | _ -> "Other" let evs547 = function
+   | Error e547 -> "Error " ^ err547 e547 | Ok es547 -> Printf.sprintf "Ok[%d] %s" (List.length es547)
+   (String.concat " | " (List.map ev547 es547))
+   let step1_547 payload547 = evs547 (G547.step (G547.create_parser ()) payload547) let seq547 payloads547 =
+   let parser547 = G547.create_parser () in
+   let steps547 = List.map (fun p547 -> evs547 (G547.step parser547 p547)) payloads547 in
+   String.concat " ;; " steps547 ^ " ;; finish: " ^ evs547 (Ok (G547.finish_events parser547))
+   let seqnr547 items547 = let parser547 = G547.create_parser () in let steps547 = List.map (fun item547 ->
+   match item547 with | `S s547 -> evs547 (G547.step parser547 s547)
+   | `N -> "next:" ^ evs547 (Ok (G547.next_request parser547))) items547 in String.concat " ;; " steps547
+   ^ " ;; finish: " ^ evs547 (Ok (G547.finish_events parser547)) let cand547 parts547 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts547 let gen547 r547 =
+   js547 (Option.value (G547.generation_config r547) ~default:Message.Null)
+   let body547 r547 = js547 (G547.body r547) let contains547 needle547 hay547 =
+   let n547 = String.length needle547 and h547 = String.length hay547 in let rec go547 i547 = i547 + n547 <= h547
+   && (String.sub hay547 i547 n547 = needle547 || go547 (i547 + 1)) in go547 0 let collected547 = ref []
+   let p547 _label547 value547 = let buf547 = Buffer.create (String.length value547) in String.iter (function
+   | '\n' -> Buffer.add_string buf547 "\\n" | '\t' -> Buffer.add_string buf547 "\\t"
+   | '\r' -> Buffer.add_string buf547 "\\r" | c547 -> Buffer.add_char buf547 c547) value547;
+   collected547 := Buffer.contents buf547 :: !collected547
+   let () =
+   (* A path consts (8) *)
+   p547 "path semicolon" (G547.path "m547;x=1"); p547 "path brackets" (G547.path "m[547]");
+   p547 "path backslash" (G547.path "a\\b547"); p547 "path pct slash" (G547.path "a%2Fb547");
+   p547 "path colon port" (G547.path "host:547/m"); p547 "native keys rev" (String.concat ","
+   (List.map (fun k -> k ^ "=" ^ b547 (List.mem k G547.native_keys))
+   [ "serviceTier"; "safetySettings"; "toolConfig"; "generationConfig"; "systemInstruction" ]));
+   p547 "adapter api" (G547.adapter ^ "/" ^ G547.api_name); p547 "lower starts" (G547.lower "AbC547" ^ " "
+   ^ b547 (G547.starts_with "gem" "gemini") ^ " " ^ b547 (G547.starts_with "gemini" "gem")
+   ^ " " ^ b547 (G547.starts_with "" "x547"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p547 ("routes " ^ m) (b547 (G547.routes_legacy_tool_media m)))
+   [ "gemini-2.5-547x"; "gemini-2-5.547"; "gemini-2.5..547"; "gemini-2.5--547";
+   "gemini-2.5.-547"; "gemini-2.5-.547"; "agemini-2.5"; "gemini-2.5gemini-2.5";
+   "gemini-2.5-gemini-2.5"; "GEMINI-2-5-547"; "Gemini-2.5-547"; "gemini-02.5";
+   "gemini-2.05"; "gemini-2.5e547"; "gemini-2.5E547"; "gemini-2.5\195\159" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p547 ("omits " ^ m) (b547 (G547.omits_function_call_ids m)))
+   [ "gemini-2_547"; "gemini-2:547"; "gemini-live-2_547"; "gemini-2~547";
+   "gemini-2@547"; "gemini-2#547"; "gemini-2%547"; "gemini-2,547";
+   "gemini-2;547"; "gemini-2(547"; "gemini-2)547"; "gemini-2[547";
+   "gemini-2]547"; "gemini-2{547"; "gemini-2}547"; "gemini-2|547" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p547 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G547.fit_thinking_budget b m)))
+   [ (547, Some 1094); (547, Some 1093); (1094, Some 2188); (1095, Some 2188);
+   (513, Some 1025); (512, Some 1025); (1024, Some 2047); (1024, Some 2048);
+   (2048, Some 4095); (-547, Some 100); (547, Some (-1094)); (547, None) ];
+   (* E escape wrap text tool config (16) *)
+   p547 "escape entity lt" (G547.escape_system_update_text "&lt;547&gt;");
+   p547 "wrap empty" (G547.wrap_system_update ""); p547 "wrap spaces" (G547.wrap_system_update "   ");
+   p547 "wrap newline only" (G547.wrap_system_update "\n"); p547 "text part sig spaces"
+   (js547 (G547.text_part ~signature:" s547 " "t")); p547 "text part unicode"
+   (js547 (G547.text_part "caf\195\169547")); p547 "lower tool name spaces" (js547
+   (G547.lower_tool (Provider_openai.make_tool ~name:"my tool 547" ~description:"d"
+   ~input_schema:(obj547 []) ()))); p547 "lower tool schema array" (js547 (G547.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array []) ())));
+   p547 "lower tool schema int" (js547 (G547.lower_tool (Provider_openai.make_tool ~name:"f"
+   ~description:"d" ~input_schema:(Message.Int 547) ()))); p547 "lower tool schema bool" (js547
+   (G547.lower_tool (Provider_openai.make_tool ~name:"f" ~description:"d"
+   ~input_schema:(Message.Bool false) ()))); p547 "tool config none" (js547 (G547.lower_tool_config G547.None_choice));
+   p547 "tool config function empty" (js547 (G547.lower_tool_config (G547.Function "")));
+   p547 "tool config function unicode" (js547 (G547.lower_tool_config (G547.Function "caf\195\169547")));
+   p547 "escape tab" (String.escaped (G547.escape_system_update_text "a\t<b>547"));
+   p547 "wrap tab amp" (G547.wrap_system_update "a\t&b547"); p547 "lower tool desc unicode" (js547
+   (G547.lower_tool (Provider_openai.make_tool ~name:"f547" ~description:"caf\195\169"
+   ~input_schema:(obj547 [ ("type", str547 "object") ]) ())));
+   (* F media part (16) *)
+   p547 "media video GS caps" (try547 (fun () -> G547.media_part (url547 "GS://b/v547.mp4" "video/mp4")));
+   p547 "media video HTTP caps" (try547 (fun () -> G547.media_part (url547 "HTTP://h/v547" "video/webm")));
+   p547 "media video ftp" (try547 (fun () -> G547.media_part (url547 "ftp://h/v547" "video/mp4")));
+   p547 "media video blob" (try547 (fun () -> G547.media_part (url547 "blob:https://h/547" "video/mp4")));
+   p547 "media ref google empty id" (try547 (fun () -> G547.media_part (ref547 "google" "" "image/png")));
+   p547 "media ref Google caps" (try547 (fun () -> G547.media_part (ref547 "Google" "files/547" "video/mp4")));
+   p547 "media ref google vertex" (try547 (fun () -> G547.media_part (ref547 "google-vertex" "files/547" "video/mp4")));
+   p547 "media bytes empty" (try547 (fun () -> G547.media_part (bytes547 "" "image/png")));
+   p547 "media b64 empty" (try547 (fun () -> G547.media_part (b64_547 "" "image/png")));
+   p547 "media b64 gif" (try547 (fun () -> G547.media_part (b64_547 "R0lGOD547" "image/gif")));
+   p547 "media bytes ogg" (try547 (fun () -> G547.media_part (bytes547 "OggS547" "audio/ogg")));
+   p547 "media image gs url" (try547 (fun () -> G547.media_part (url547 "gs://b/i547.png" "image/png")));
+   p547 "media pdf https url" (try547 (fun () -> G547.media_part (url547 "https://h/d547.pdf" "application/pdf")));
+   p547 "media type VIDEO caps" (try547 (fun () -> G547.media_part (url547 "https://h/v547" "VIDEO/mp4")));
+   p547 "media type video charset" (try547 (fun () -> G547.media_part (url547 "https://h/v547" "video/mp4;charset=utf-8")));
+   p547 "media type video space subtype" (try547 (fun () -> G547.media_part (url547 "https://h/v547" "video/ mp4")));
+   (* G contents basic system (20) *)
+   p547 "contents user system user" (contents547 [ G547.User "u547"; G547.System "s547"; G547.User "u2" ]);
+   p547 "contents two systems only" (contents547 [ G547.System "s1"; G547.System "s2" ]);
+   p547 "contents reasoning empty text" (contents547 [ asst547 ~text547:"ans547" ~reasoning547:"" () ]);
+   p547 "contents text empty sig only" (contents547 [ asst547 ~text_signature547:"ts547" () ]);
+   p547 "contents user content text empty" (contents547 [ G547.User_content [ tcp547 "a547"; tcp547 "" ] ]);
+   p547 "contents assistant content empty text" (contents547 [ G547.Assistant_content [ tcp547 ""; tcp547 "b547" ] ]);
+   p547 "contents user content bytes text" (contents547
+   [ G547.User_content [ mcp547 (bytes547 "zz547" "text/plain"); tcp547 "tail547" ] ]);
+   p547 "contents system after user media" (contents547
+   [ G547.User_content [ mcp547 (b64_547 "AA547" "image/png") ]; G547.System "upd547" ]);
+   p547 "contents result user system" (contents547
+   [ G547.Tool_result { id = "c547"; name = "f"; content = "r547" }; G547.User "u547"; G547.System "s547" ]);
+   p547 "contents assistant all three" (contents547 [ asst547 ~text547:"t547" ~reasoning547:"r547"
+   ~tool_calls547:[ call547 "c547" "f" () ] () ]);
+   p547 "contents user unicode" (contents547 [ G547.User "caf\195\169547" ]);
+   p547 "contents system unicode escape" (contents547 [ G547.User "u"; G547.System "caf\195\169 <&> 547" ]);
+   p547 "contents reasoning spaces" (contents547 [ asst547 ~reasoning547:"   " () ]);
+   p547 "contents two assistants" (contents547 [ asst547 ~text547:"a547" (); asst547 ~text547:"b547" () ]);
+   p547 "contents user empty twice" (contents547 [ G547.User ""; G547.User "" ]);
+   p547 "contents system empty merge" (contents547 [ G547.User "u547"; G547.System "" ]);
+   p547 "contents system spaces merge" (contents547 [ G547.User "u547"; G547.System "   " ]);
+   p547 "contents assistant content two media" (contents547 [ G547.Assistant_content
+   [ mcp547 (b64_547 "AA547" "image/png"); mcp547 (bytes547 "zz547" "audio/wav") ] ]);
+   p547 "contents user content two texts" (contents547 [ G547.User_content [ tcp547 "a547"; tcp547 "b547" ] ]);
+   p547 "contents live2 call omit" (contents547 ~model547:"gemini-live-2-flash"
+   [ asst547 ~tool_calls547:[ call547 "id547" "f" () ] () ]);
+   (* H calls results tool content (24) *)
+   p547 "calls three unsigned" (contents547 [ asst547 ~tool_calls547:
+   [ call547 "c1" "a" (); call547 "c2" "b" (); call547 "c3" "c" () ] () ]);
+   p547 "calls signed middle" (contents547 [ asst547 ~tool_calls547:
+   [ call547 "c1" "a" (); call547 "c2" "b" ~signature547:"s547" (); call547 "c3" "c" () ] () ]);
+   p547 "calls all signed" (contents547 [ asst547 ~tool_calls547:
+   [ call547 "c1" "a" ~signature547:"s1" (); call547 "c2" "b" ~signature547:"s2" () ] () ]);
+   p547 "call input float" (contents547 [ asst547 ~tool_calls547:[ call547 "c547" "f" ~input547:(Message.Float 5.47) () ] () ]);
+   p547 "call input null" (contents547 [ asst547 ~tool_calls547:[ call547 "c547" "f" ~input547:Message.Null () ] () ]);
+   p547 "call input array" (contents547 [ asst547 ~tool_calls547:[ call547 "c547" "f" ~input547:(Message.Array [ Message.Int 547 ]) () ] () ]);
+   p547 "call input empty obj" (contents547 [ asst547 ~tool_calls547:[ call547 "c547" "f" ~input547:(obj547 []) () ] () ]);
+   p547 "call input deep nested" (contents547 [ asst547 ~tool_calls547:[ call547 "c547" "f" ~input547:(obj547
+   [ ("a", obj547 [ ("b", obj547 [ ("c", Message.Int 547) ]) ]) ]) () ] () ]);
+   p547 "result empty content" (contents547 [ G547.Tool_result { id = "c547"; name = "f"; content = "" } ]);
+   p547 "result unicode" (contents547 [ G547.Tool_result { id = "c547"; name = "f"; content = "caf\195\169547" } ]);
+   p547 "results same id twice" (contents547
+   [ G547.Tool_result { id = "c547"; name = "f"; content = "r1" };
+   G547.Tool_result { id = "c547"; name = "f"; content = "r2" } ]);
+   p547 "tool content empty text media" (contents547 [ G547.Tool_result_content { id = "c547"; name = "f";
+   content = [ tcp547 ""; mcp547 (b64_547 "AA547" "image/png") ] } ]);
+   p547 "tool content legacy two media text" (contents547 ~model547:"gemini-2.5-flash"
+   [ G547.Tool_result_content { id = "c547"; name = "f"; content =
+   [ mcp547 (b64_547 "AA547" "image/png"); mcp547 (b64_547 "BB547" "image/jpeg"); tcp547 "tail547" ] } ]);
+   p547 "pending flush by system" (contents547 [ G547.Tool_result_content { id = "c547"; name = "f";
+   content = [ mcp547 (url547 "https://h/v547.mp4" "video/mp4") ] }; G547.System "s547" ]);
+   p547 "pending flush by assistant content" (contents547 [ G547.Tool_result_content { id = "c547"; name = "f";
+   content = [ mcp547 (url547 "https://h/v547.mp4" "video/mp4") ] };
+   G547.Assistant_content [ tcp547 "gen547" ] ]);
+   p547 "result omit live2" (contents547 ~model547:"gemini-live-2-flash"
+   [ G547.Tool_result { id = "c547"; name = "f"; content = "r547" } ]);
+   p547 "result keep live3" (contents547 ~model547:"gemini-live-3-flash"
+   [ G547.Tool_result { id = "c547"; name = "f"; content = "r547" } ]);
+   p547 "call name spaces" (contents547 [ asst547 ~tool_calls547:[ call547 "c547" "my func 547" () ] () ]);
+   p547 "call id empty" (contents547 [ asst547 ~tool_calls547:[ call547 "" "f547" () ] () ]);
+   p547 "result id empty" (contents547 [ G547.Tool_result { id = ""; name = "f547"; content = "r547" } ]);
+   p547 "tool content spaces join" (contents547 [ G547.Tool_result_content { id = "c547"; name = "f";
+   content = [ tcp547 " a "; tcp547 " b " ] } ]);
+   p547 "tool content text media text" (contents547 [ G547.Tool_result_content { id = "c547"; name = "f";
+   content = [ tcp547 "pre547"; mcp547 (b64_547 "AA547" "image/png"); tcp547 "post547" ] } ]);
+   p547 "tool content legacy inline order" (contents547 ~model547:"gemini-2-5-pro"
+   [ G547.Tool_result_content { id = "c547"; name = "f"; content =
+   [ tcp547 "t547"; mcp547 (bytes547 "zz547" "audio/wav") ] } ]);
+   p547 "tool content modern filedata inline" (contents547 [ G547.Tool_result_content { id = "c547"; name = "f";
+   content = [ mcp547 (b64_547 "AA547" "image/png"); mcp547 (url547 "https://h/v547.mp4" "video/mp4") ] } ]);
+   (* I generation body (28) *)
+   let req0 = req547 [ G547.User "hi547" ] in
+   p547 "gen temp 2.547" (gen547 { req0 with temperature = Some 2.547 });
+   p547 "gen top p 0.547" (gen547 { req0 with top_p = Some 0.547 });
+   p547 "gen top k 547" (gen547 { req0 with top_k = Some 547 });
+   p547 "gen seed 547" (gen547 { req0 with seed = Some 547 });
+   p547 "gen max 547" (gen547 { req0 with max_tokens = Some 547 });
+   p547 "gen penalties extremes" (gen547 { req0 with frequency_penalty = Some (-2.); presence_penalty = Some 2. });
+   p547 "gen stop two" (gen547 { req0 with stop = Some [ "a547"; "b547" ] });
+   p547 "gen budget 547 max 1094" (gen547 { req0 with max_tokens = Some 1094; options =
+   { G547.default_options with thinking_config = Some
+   { G547.thinking_budget = Some 547; include_thoughts = None; thinking_level = None } } });
+   p547 "gen budget 547 max 1093" (gen547 { req0 with max_tokens = Some 1093; options =
+   { G547.default_options with thinking_config = Some
+   { G547.thinking_budget = Some 547; include_thoughts = None; thinking_level = None } } });
+   p547 "gen include true" (gen547 { req0 with options = { G547.default_options with thinking_config =
+   Some { G547.thinking_budget = None; include_thoughts = Some true; thinking_level = None } } });
+   p547 "gen level minimal" (gen547 { req0 with options = { G547.default_options with thinking_config =
+   Some { G547.thinking_budget = None; include_thoughts = None; thinking_level = Some "minimal" } } });
+   p547 "gen level low space" (gen547 { req0 with options = { G547.default_options with thinking_config =
+   Some { G547.thinking_budget = None; include_thoughts = None; thinking_level = Some "low " } } });
+   p547 "gen level space medium" (gen547 { req0 with options = { G547.default_options with thinking_config =
+   Some { G547.thinking_budget = None; include_thoughts = None; thinking_level = Some " medium" } } });
+   p547 "body cached empty" (body547 { req0 with options = { G547.default_options with cached_content = Some "" } });
+   p547 "body tier empty" (body547 { req0 with options = { G547.default_options with service_tier = Some "" } });
+   p547 "body tier priority" (body547 { req0 with options = { G547.default_options with service_tier = Some "priority" } });
+   p547 "body labels dup keys" (body547 { req0 with options = { G547.default_options with
+   labels = [ ("k547", "v1"); ("k547", "v2") ] } });
+   p547 "body labels unicode" (body547 { req0 with options = { G547.default_options with
+   labels = [ ("caf\195\169", "v547") ] } });
+   p547 "body safety bool" (body547 { req0 with options = { G547.default_options with
+   safety_settings = Some (Message.Bool true) } });
+   p547 "body safety string" (body547 { req0 with options = { G547.default_options with
+   safety_settings = Some (str547 "BLOCK547") } });
+   p547 "body system three" (body547 { req0 with system = [ "s1"; "s2"; "s3" ] });
+   p547 "body tools one no choice" (body547 { req0 with tools = [ tool547 "f547" ] });
+   p547 "body choice none tools" (body547 { req0 with tools = [ tool547 "f547" ]; tool_choice = Some G547.None_choice });
+   p547 "body function choice no tools" (body547 { req0 with tool_choice = Some (G547.Function "f547") });
+   p547 "body continuation empty" (body547 { req0 with options = { G547.default_options with
+   continuation_token = Some "" } });
+   p547 "body empty messages" (body547 (req547 []));
+   p547 "body user gen all" (body547 { req0 with max_tokens = Some 547; temperature = Some 0.547;
+   tools = [ tool547 "f547" ]; tool_choice = Some G547.Auto });
+   p547 "gen empty request" (gen547 req0);
+   (* J error of event (16) *)
+   let eoe s = err547 (G547.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p547 "err code 408" (eoe {|{"error":{"message":"timeout547","code":408,"status":"DEADLINE_EXCEEDED"}}|});
+   p547 "err code 409" (eoe {|{"error":{"message":"conflict547","code":409,"status":"ABORTED"}}|});
+   p547 "err code 422" (eoe {|{"error":{"message":"unproc547","code":422}}|});
+   p547 "err code 429 status diff" (eoe {|{"error":{"message":"slow547","code":429,"status":"UNAVAILABLE"}}|});
+   p547 "err code 503" (eoe {|{"error":{"message":"down547","code":503,"status":"UNAVAILABLE"}}|});
+   p547 "err code 504" (eoe {|{"error":{"message":"gateway547","code":504}}|});
+   p547 "err code 501" (eoe {|{"error":{"message":"unimpl547","code":501,"status":"UNIMPLEMENTED"}}|});
+   p547 "err code 403 status diff" (eoe {|{"error":{"message":"denied547","code":403,"status":"UNAUTHENTICATED"}}|});
+   p547 "err code 404" (eoe {|{"error":{"message":"missing547","code":404,"status":"NOT_FOUND"}}|});
+   p547 "err code 402" (eoe {|{"error":{"message":"pay547","code":402}}|});
+   p547 "err code 400 failed precondition" (eoe {|{"error":{"message":"state547","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p547 "err message spaces" (eoe {|{"error":{"message":"   ","code":500,"status":"INTERNAL"}}|});
+   p547 "err status spaces" (eoe {|{"error":{"message":"m547","code":500,"status":"   "}}|});
+   p547 "err code bool" (eoe {|{"error":{"message":"m547","code":true}}|});
+   p547 "err code array" (eoe {|{"error":{"message":"m547","code":[500]}}|});
+   p547 "err details only" (eoe {|{"error":{"details":[{"reason":"R547"}]}}|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G547.map_finish_reason r tc) in
+   List.iter (fun r -> p547 ("fin error tools " ^ r) (fin (Some r) true)) G547.error_finish_reasons;
+   p547 "fin recoverable list" (String.concat "," G547.recoverable_finish_reasons);
+   p547 "fin unspecified tools" (fin (Some "FINISH_REASON_UNSPECIFIED") true);
+   p547 "fin max tokens no tools" (fin (Some "MAX_TOKENS") false);
+   p547 "fin stop tools" (fin (Some "STOP") true); p547 "fin safety tools" (fin (Some "SAFETY") true);
+   p547 "fin unknown new reason" (fin (Some "NEW_REASON_547") false);
+   p547 "fin empty reason" (fin (Some "") false ^ "/" ^ fin (Some "") true);
+   p547 "fin spaces reason" (fin (Some "   ") false);
+   p547 "fin lower max tokens" (fin (Some "max_tokens") false);
+   p547 "terminal safety" (match G547.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p547 "terminal unspecified lower" (match G547.terminal_finish_reason (Some "finish_reason_unspecified") with
+   None -> "none" | Some s -> "some:" ^ s);
+   p547 "filtered image safety" (b547 (G547.content_filtered (Some "IMAGE_SAFETY")));
+   p547 "filtered language" (b547 (G547.content_filtered (Some "LANGUAGE")));
+   p547 "filter lists sum" (string_of_int (List.length G547.content_filter_reasons
+   + List.length G547.error_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage547 (G547.map_usage (Stream.Json.parse_opt s)) in
+   p547 "usage prompt tooluse" (mu {|{"promptTokenCount":547,"toolUsePromptTokenCount":53}|});
+   p547 "usage cached equals prompt" (mu {|{"promptTokenCount":547,"cachedContentTokenCount":547}|});
+   p547 "usage cached zero" (mu {|{"promptTokenCount":547,"cachedContentTokenCount":0}|});
+   p547 "usage thoughts visible" (mu {|{"candidatesTokenCount":547,"thoughtsTokenCount":53}|});
+   p547 "usage total explicit diff" (mu {|{"promptTokenCount":10,"candidatesTokenCount":5,"totalTokenCount":547}|});
+   p547 "usage cost negative" (mu {|{"promptTokenCount":547,"cost":-0.5}|});
+   p547 "usage cost float" (mu {|{"promptTokenCount":547,"cost":0.547}|});
+   p547 "usage cost int" (mu {|{"promptTokenCount":547,"cost":2}|});
+   p547 "usage prompt string" (mu {|{"promptTokenCount":"547","candidatesTokenCount":5}|});
+   p547 "usage candidates bool" (mu {|{"promptTokenCount":10,"candidatesTokenCount":true}|});
+   p547 "usage array json" (mu {|[547]|}); p547 "usage string json" (mu {|"lots547"|});
+   let cont ss = usage547 (G547.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p547 "continued prompt first diff" (cont
+   [ {|{"promptTokenCount":547,"candidatesTokenCount":1}|}; {|{"promptTokenCount":1,"candidatesTokenCount":2}|} ]);
+   p547 "continued thoughts sum" (cont
+   [ {|{"candidatesTokenCount":1,"thoughtsTokenCount":547}|}; {|{"candidatesTokenCount":2,"thoughtsTokenCount":53}|} ]);
+   p547 "continued cached over" (cont
+   [ {|{"promptTokenCount":10,"cachedContentTokenCount":547,"candidatesTokenCount":1}|};
+   {|{"candidatesTokenCount":2}|} ]);
+   p547 "continued cost sum pos" (cont
+   [ {|{"candidatesTokenCount":1,"cost":0.547}|}; {|{"candidatesTokenCount":2,"cost":0.453}|} ]);
+   p547 "continued four entries" (cont
+   [ {|{"promptTokenCount":547,"candidatesTokenCount":1}|}; {|{"candidatesTokenCount":2}|};
+   {|{"candidatesTokenCount":4}|}; {|{"candidatesTokenCount":8}|} ]);
+   p547 "continued first null" (cont [ "null"; {|{"promptTokenCount":547,"candidatesTokenCount":5}|} ]);
+   p547 "sum tokens some none" (match G547.sum_tokens [ Some 547.; None; Some 53. ] with
+   None -> "none" | Some f -> string_of_float f);
+   p547 "sum tokens all none" (match G547.sum_tokens [ None; None ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p547 "step text call same frame" (step1_547 (cand547
+   {|{"text":"hi547"},{"functionCall":{"id":"c547","name":"f","args":{}}}|}));
+   p547 "step call text same frame" (step1_547 (cand547
+   {|{"functionCall":{"id":"c547","name":"f","args":{}}},{"text":"after547"}|}));
+   p547 "step reasoning call same frame" (step1_547 (cand547
+   {|{"text":"think547","thought":true},{"functionCall":{"id":"c547","name":"f","args":{}}}|}));
+   p547 "step two texts same frame" (step1_547 (cand547 {|{"text":"a547"},{"text":"b547"}|}));
+   p547 "step thought empty" (seq547 [ cand547 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p547 "step text spaces" (step1_547 (cand547 {|{"text":"   "}|}));
+   p547 "step call args bool" (step1_547 (cand547 {|{"functionCall":{"id":"c547","name":"f","args":true}}|}));
+   p547 "step call args float" (step1_547 (cand547 {|{"functionCall":{"id":"c547","name":"f","args":5.47}}|}));
+   p547 "step call id empty" (step1_547 (cand547 {|{"functionCall":{"id":"","name":"f547","args":{}}}|}));
+   p547 "step call name spaces" (step1_547 (cand547 {|{"functionCall":{"id":"c547","name":"  ","args":{}}}|}));
+   p547 "step part text numeric" (step1_547 (cand547 {|{"text":547}|}));
+   p547 "step sig numeric" (step1_547 (cand547 {|{"text":"hi547","thoughtSignature":547}|}));
+   p547 "step inline string" (step1_547 (cand547 {|{"inlineData":"AA547"}|}));
+   p547 "step function call string" (step1_547 (cand547 {|{"functionCall":"f547"}|}));
+   p547 "step two candidates" (step1_547
+   {|{"candidates":[{"content":{"role":"model","parts":[{"text":"first547"}]}},{"content":{"role":"model","parts":[{"text":"second547"}]}}]}|});
+   p547 "step content null" (step1_547 {|{"candidates":[{"content":null}]}|});
+   p547 "step parts null" (step1_547 {|{"candidates":[{"content":{"role":"model","parts":null}}]}|});
+   p547 "step parts null entry" (step1_547 {|{"candidates":[{"content":{"role":"model","parts":[null]}}]}|});
+   p547 "step parts string entry" (step1_547 {|{"candidates":[{"content":{"role":"model","parts":["x547"]}}]}|});
+   p547 "step role user" (step1_547 {|{"candidates":[{"content":{"role":"user","parts":[{"text":"hi547"}]}}]}|});
+   p547 "step role empty" (step1_547 {|{"candidates":[{"content":{"role":"","parts":[{"text":"hi547"}]}}]}|});
+   p547 "step finish stop text same" (seq547
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi547"}]}}]}|} ]);
+   p547 "step finish max tokens" (seq547 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p547 "step finish safety text" (seq547
+   [ {|{"candidates":[{"finishReason":"SAFETY","content":{"role":"model","parts":[{"text":"hi547"}]}}]}|} ]);
+   p547 "step feedback empty block" (seq547 [ {|{"promptFeedback":{"blockReason":""}}|} ]);
+   p547 "step feedback no block" (seq547 [ {|{"promptFeedback":{"safetyRatings":[]}}|} ]);
+   p547 "step usage finish" (seq547
+   [ {|{"usageMetadata":{"promptTokenCount":547,"candidatesTokenCount":53},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p547 "step error string frame" (step1_547 {|{"error":"oops547"}|});
+   (* N seq finish next sse (16) *)
+   p547 "seq text text usage finish" (seq547 [ cand547 {|{"text":"a547"}|}; cand547 {|{"text":"b547"}|};
+   {|{"usageMetadata":{"promptTokenCount":547,"candidatesTokenCount":53},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p547 "seq dup call diff name" (seq547 [ cand547 {|{"functionCall":{"id":"c547","name":"f","args":{}}}|};
+   cand547 {|{"functionCall":{"id":"c547","name":"g","args":{}}}|} ]);
+   p547 "seq next twice" (seqnr547 [ `S {|{"usageMetadata":{"promptTokenCount":547,"candidatesTokenCount":1}}|};
+   `N; `S {|{"usageMetadata":{"candidatesTokenCount":2}}|}; `N;
+   `S {|{"usageMetadata":{"candidatesTokenCount":4},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p547 "seq next usage sum" (seqnr547 [ `S {|{"usageMetadata":{"promptTokenCount":547,"candidatesTokenCount":10,"cost":0.5}}|};
+   `N; `S {|{"usageMetadata":{"promptTokenCount":999,"candidatesTokenCount":20,"cost":0.25},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p547 "sse data no space" (evs547 (G547.parse_sse ("data:" ^ cand547 {|{"text":"hi547"}|} ^ "\n\n")));
+   p547 "sse data extra spaces" (evs547 (G547.parse_sse ("data:   " ^ cand547 {|{"text":"hi547"}|} ^ "\n\n")));
+   p547 "sse many blank lines" (evs547 (G547.parse_sse ("\n\n\ndata: " ^ cand547 {|{"text":"hi547"}|} ^ "\n\n\n\n")));
+   p547 "sse comment only" (evs547 (G547.parse_sse ": keepalive547\n\n"));
+   p547 "sse event comment data" (evs547 (G547.parse_sse
+   ("event: message\n: ping547\ndata: " ^ cand547 {|{"text":"hi547"}|} ^ "\n\n")));
+   p547 "sse second frame error" (evs547 (G547.parse_sse
+   ("data: " ^ cand547 {|{"text":"hi547"}|} ^ "\n\ndata: {\"error\":{\"message\":\"m547\",\"code\":503}}\n\n")));
+   p547 "sse include raw text" (evs547 (G547.parse_sse ~include_raw:true
+   ("data: " ^ cand547 {|{"text":"hi547"}|} ^ "\n\n")));
+   p547 "seq reasoning sig text sig" (seq547 [ cand547 {|{"text":"r547","thought":true,"thoughtSignature":"rs547"}|};
+   cand547 {|{"text":"t547","thoughtSignature":"ts547"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p547 "seq feedback text finish" (seq547 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|};
+   cand547 {|{"text":"hi547"}|}; {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p547 "seq malformed function call" (seq547 [ {|{"candidates":[{"finishReason":"MALFORMED_FUNCTION_CALL"}]}|} ]);
+   p547 "seq no image" (seq547 [ {|{"candidates":[{"finishReason":"NO_IMAGE"}]}|} ]);
+   p547 "sse custom route invalid" (evs547 (G547.parse_sse ~route:"vertex/generate547" "data: notjson547\n\n"))
+   end in
+   let all547 = List.rev !M547.collected547 in
+   let slice547 a547 b547 =
+     List.filteri (fun i547 _ -> i547 >= a547 && i547 < b547) all547
+   in
+   check "D547 1 path semicolon brackets"
+     (slice547 0 8 =
+      [
+        "/models/m547;x=1:streamGenerateContent?alt=sse";
+        "/models/m[547]:streamGenerateContent?alt=sse";
+        "/models/a\\b547:streamGenerateContent?alt=sse";
+        "/models/a%2Fb547:streamGenerateContent?alt=sse";
+        "/models/host:547/m:streamGenerateContent?alt=sse";
+        "serviceTier=true,safetySettings=true,toolConfig=false,generationConfig=false,systemInstruction=false";
+        "gemini/generate-content";
+        "abc547 true false true"
+      ]);
+   check "D547 2 legacy suffix 547x"
+     (slice547 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true"
+      ]);
+   check "D547 3 legacy embedded caps"
+     (slice547 16 24 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false"
+      ]);
+   check "D547 4 omits punct underscore"
+     (slice547 24 32 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true"
+      ]);
+   check "D547 5 omits punct brackets"
+     (slice547 32 40 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true"
+      ]);
+   check "D547 6 fit 547 bounds"
+     (slice547 40 48 =
+      [
+        "547";
+        "546";
+        "1094";
+        "1094";
+        "512";
+        "512";
+        "1023";
+        "1024"
+      ]);
+   check "D547 7 escape entity wrap"
+     (slice547 48 56 =
+      [
+        "2047";
+        "-547";
+        "512";
+        "547";
+        "&amp;lt;547&amp;gt;";
+        "<system-update>\\n\\n</system-update>";
+        "<system-update>\\n   \\n</system-update>";
+        "<system-update>\\n\\n\\n</system-update>"
+      ]);
+   check "D547 8 text tool config"
+     (slice547 56 64 =
+      [
+        "{\"text\":\"t\",\"thoughtSignature\":\" s547 \"}";
+        "{\"text\":\"caf\195\169547\"}";
+        "{\"name\":\"my tool 547\",\"description\":\"d\",\"parametersJsonSchema\":{}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":547}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}"
+      ]);
+   check "D547 9 media caps schemes"
+     (slice547 64 72 =
+      [
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"caf\195\169547\"]}}";
+        "a\\t&lt;b&gt;547";
+        "<system-update>\\na\\t&amp;b547\\n</system-update>";
+        "{\"name\":\"f547\",\"description\":\"caf\195\169\",\"parametersJsonSchema\":{\"type\":\"object\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"GS://b/v547.mp4\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"HTTP://h/v547\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first"
+      ]);
+   check "D547 10 media ref bytes b64"
+     (slice547 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGOD547\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"T2dnUzU0Nw==\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first"
+      ]);
+   check "D547 11 media type caps charset"
+     (slice547 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"fileData\":{\"mimeType\":\"video/mp4;charset=utf-8\",\"fileUri\":\"https://h/v547\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/ mp4\",\"fileUri\":\"https://h/v547\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u547\"},{\"text\":\"<system-update>\\ns547\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u2\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns1\\n</system-update>\"},{\"text\":\"<system-update>\\ns2\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true},{\"text\":\"ans547\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]"
+      ]);
+   check "D547 12 contents system merges"
+     (slice547 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"a547\"},{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"},{\"text\":\"b547\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"text/plain\",\"data\":\"eno1NDc=\"}},{\"text\":\"tail547\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA547\"}},{\"text\":\"<system-update>\\nupd547\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c547\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r547\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u547\"},{\"text\":\"<system-update>\\ns547\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r547\",\"thought\":true},{\"text\":\"t547\"},{\"functionCall\":{\"id\":\"c547\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"caf\195\169547\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u\"},{\"text\":\"<system-update>\\ncaf\195\169 &lt;&amp;&gt; 547\\n</system-update>\"}]}]"
+      ]);
+   check "D547 13 contents unicode sig"
+     (slice547 96 104 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"   \",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a547\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"b547\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u547\"},{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u547\"},{\"text\":\"<system-update>\\n   \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA547\"}},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eno1NDc=\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"a547\"},{\"text\":\"b547\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]"
+      ]);
+   check "D547 14 contents live2 omit"
+     (slice547 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s547\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c547\",\"name\":\"f\",\"args\":5.47},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c547\",\"name\":\"f\",\"args\":null},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c547\",\"name\":\"f\",\"args\":[547]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c547\",\"name\":\"f\",\"args\":{}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c547\",\"name\":\"f\",\"args\":{\"a\":{\"b\":{\"c\":547}}}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]"
+      ]);
+   check "D547 15 calls unsigned signed"
+     (slice547 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c547\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c547\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"caf\195\169547\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c547\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1\"}}},{\"functionResponse\":{\"id\":\"c547\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r2\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c547\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA547\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail547\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA547\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB547\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c547\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"https://h/v547.mp4\"}},{\"text\":\"<system-update>\\ns547\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c547\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"https://h/v547.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"gen547\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r547\"}}}]}]"
+      ]);
+   check "D547 16 call inputs scalar"
+     (slice547 120 128 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c547\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r547\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c547\",\"name\":\"my func 547\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f547\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f547\",\"response\":{\"name\":\"f547\",\"content\":\"r547\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c547\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" a \\n b \"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c547\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre547\\npost547\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA547\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"t547\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eno1NDc=\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c547\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA547\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"https://h/v547.mp4\"}}]}]"
+      ]);
+   check "D547 17 results same id pending"
+     (slice547 128 136 =
+      [
+        "{\"temperature\":2.547}";
+        "{\"topP\":0.547}";
+        "{\"topK\":547}";
+        "{\"seed\":547}";
+        "{\"maxOutputTokens\":547}";
+        "{\"frequencyPenalty\":-2.0,\"presencePenalty\":2.0}";
+        "{\"stopSequences\":[\"a547\",\"b547\"]}";
+        "{\"maxOutputTokens\":1094,\"thinkingConfig\":{\"thinkingBudget\":547,\"includeThoughts\":true}}"
+      ]);
+   check "D547 18 pending flush omit keep"
+     (slice547 136 144 =
+      [
+        "{\"maxOutputTokens\":1093,\"thinkingConfig\":{\"thinkingBudget\":546,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" medium\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi547\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi547\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi547\"}]}],\"serviceTier\":\"priority\"}"
+      ]);
+   check "D547 19 call result empty ids"
+     (slice547 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi547\"}]}],\"labels\":{\"k547\":\"v1\",\"k547\":\"v2\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi547\"}]}],\"labels\":{\"caf\195\169\":\"v547\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi547\"}]}],\"safetySettings\":true}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi547\"}]}],\"safetySettings\":\"BLOCK547\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi547\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s1\"},{\"text\":\"s2\"},{\"text\":\"s3\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi547\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f547\",\"description\":\"d-f547\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi547\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f547\",\"description\":\"d-f547\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi547\"}]}]}"
+      ]);
+   check "D547 20 gen temp top seed"
+     (slice547 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi547\"}]}],\"continuationToken\":\"\"}";
+        "{\"contents\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi547\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f547\",\"description\":\"d-f547\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"AUTO\"}},\"generationConfig\":{\"maxOutputTokens\":547,\"temperature\":0.547}}";
+        "null";
+        "problem=internal message=timeout547 status=408 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"timeout547\",\"code\":408,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=internal message=conflict547 status=409 code=ABORTED body={\"error\":{\"message\":\"conflict547\",\"code\":409,\"status\":\"ABORTED\"}} cause=-";
+        "problem=invalid-request message=unproc547 status=422 code=- body={\"error\":{\"message\":\"unproc547\",\"code\":422}} cause=-";
+        "problem=rate-limit message=slow547 status=429 code=UNAVAILABLE body={\"error\":{\"message\":\"slow547\",\"code\":429,\"status\":\"UNAVAILABLE\"}} cause=-"
+      ]);
+   check "D547 21 gen budget level"
+     (slice547 160 168 =
+      [
+        "problem=internal message=down547 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"down547\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=internal message=gateway547 status=504 code=- body={\"error\":{\"message\":\"gateway547\",\"code\":504}} cause=-";
+        "problem=internal message=unimpl547 status=501 code=UNIMPLEMENTED body={\"error\":{\"message\":\"unimpl547\",\"code\":501,\"status\":\"UNIMPLEMENTED\"}} cause=-";
+        "problem=auth message=denied547 status=403 code=UNAUTHENTICATED body={\"error\":{\"message\":\"denied547\",\"code\":403,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=invalid-request message=missing547 status=404 code=NOT_FOUND body={\"error\":{\"message\":\"missing547\",\"code\":404,\"status\":\"NOT_FOUND\"}} cause=-";
+        "problem=quota message=pay547 status=402 code=- body={\"error\":{\"message\":\"pay547\",\"code\":402}} cause=-";
+        "problem=invalid-request message=state547 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"state547\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=internal message=    status=500 code=INTERNAL body={\"error\":{\"message\":\"   \",\"code\":500,\"status\":\"INTERNAL\"}} cause=-"
+      ]);
+   check "D547 22 body cached tier labels"
+     (slice547 168 176 =
+      [
+        "problem=internal message=m547 status=500 code=    body={\"error\":{\"message\":\"m547\",\"code\":500,\"status\":\"   \"}} cause=-";
+        "problem=unknown message=m547 status=- code=- body={\"error\":{\"message\":\"m547\",\"code\":true}} cause=-";
+        "problem=unknown message=m547 status=- code=- body={\"error\":{\"message\":\"m547\",\"code\":[500]}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=R547 body={\"error\":{\"details\":[{\"reason\":\"R547\"}]}} cause=-";
+        "error";
+        "error";
+        "error";
+        "error"
+      ]);
+   check "D547 23 body safety system tools"
+     (slice547 176 184 =
+      [
+        "error";
+        "error";
+        "MALFORMED_RESPONSE,MALFORMED_FUNCTION_CALL,UNEXPECTED_TOOL_CALL";
+        "unknown";
+        "length";
+        "tool-calls";
+        "content-filter";
+        "unknown"
+      ]);
+   check "D547 24 body choice continuation"
+     (slice547 184 192 =
+      [
+        "unknown/unknown";
+        "unknown";
+        "unknown";
+        "SAFETY";
+        "some:finish_reason_unspecified";
+        "true";
+        "true";
+        "16"
+      ]);
+   check "D547 25 error codes 408-422"
+     (slice547 192 200 =
+      [
+        "in=600. out=- noncached=600. cached=- reasoning=- total=600. cost=- src=-";
+        "in=547. out=- noncached=0. cached=547. reasoning=- total=547. cost=- src=-";
+        "in=547. out=- noncached=547. cached=0. reasoning=- total=547. cost=- src=-";
+        "in=- out=600. noncached=- cached=- reasoning=53. total=600. cost=- src=-";
+        "in=10. out=5. noncached=10. cached=- reasoning=- total=547. cost=- src=-";
+        "in=547. out=- noncached=547. cached=- reasoning=- total=547. cost=- src=-";
+        "in=547. out=- noncached=547. cached=- reasoning=- total=547. cost=0.547 src=provider";
+        "in=547. out=- noncached=547. cached=- reasoning=- total=547. cost=2. src=provider"
+      ]);
+   check "D547 26 error codes 429-501"
+     (slice547 200 208 =
+      [
+        "in=- out=5. noncached=- cached=- reasoning=- total=5. cost=- src=-";
+        "in=10. out=- noncached=10. cached=- reasoning=- total=10. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=547. out=3. noncached=547. cached=- reasoning=- total=550. cost=- src=-";
+        "in=- out=603. noncached=- cached=- reasoning=600. total=603. cost=- src=-";
+        "in=10. out=3. noncached=0. cached=547. reasoning=- total=13. cost=- src=-";
+        "in=- out=3. noncached=- cached=- reasoning=- total=3. cost=1. src=provider"
+      ]);
+   check "D547 27 error spaces bool details"
+     (slice547 208 216 =
+      [
+        "in=547. out=15. noncached=547. cached=- reasoning=- total=562. cost=- src=-";
+        "in=- out=5. noncached=- cached=- reasoning=- total=5. cost=- src=-";
+        "600.";
+        "none";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi547 native=None | Text_end text-0 native=None | Tool_call c547 f {} native=None";
+        "Ok[3] Tool_call c547 f {} native=None | Text_start text-0 | Text_delta text-0 after547 native=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 think547 native=None | Reasoning_end reasoning-0 native=None | Tool_call c547 f {} native=None";
+        "Ok[3] Text_start text-0 | Text_delta text-0 a547 native=None | Text_delta text-0 b547 native=None"
+      ]);
+   check "D547 28 parser feedback seq"
+     (slice547 216 224 =
+      [
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0     native=None";
+        "Ok[1] Tool_call c547 f true native=None";
+        "Ok[1] Tool_call c547 f 5.47 native=None";
+        "Ok[1] Tool_call  f547 {} native=None";
+        "Ok[1] Tool_call c547    {} native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi547 native=None"
+      ]);
+   check "D547 29 parser inline parts"
+     (slice547 224 232 =
+      [
+        "Ok[1] Raw {\"inlineData\":\"AA547\"}";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 first547 native=None";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi547 native=None"
+      ]);
+   check "D547 30 parser role finish"
+     (slice547 232 240 =
+      [
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi547 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi547 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw= usage=None native=google={\"promptFeedback\":{\"blockReason\":\"\"}}";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=547. out=53. noncached=547. cached=- reasoning=- total=600. cost=- src=- native=None";
+        "Error problem=invalid-output message=Invalid google/generate-content stream event status=- code=- body={\"error\":\"oops547\"} cause=error: expected record"
+      ]);
+   check "D547 31 seq usage sse"
+     (slice547 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 a547 native=None ;; Ok[1] Text_delta text-0 b547 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish stop raw=STOP usage=in=547. out=53. noncached=547. cached=- reasoning=- total=600. cost=- src=- native=None";
+        "Ok[1] Tool_call c547 f {} native=None ;; Ok[1] Tool_call tool_GEN g {} native=None ;; finish: Ok[0] ";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=547. out=7. noncached=547. cached=- reasoning=- total=554. cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=547. out=30. noncached=547. cached=- reasoning=- total=577. cost=0.75 src=provider native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi547 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi547 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi547 native=None";
+        "Ok[0] "
+      ]);
+   check "D547 32 sse seq sig feedback"
+     (slice547 248 256 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi547 native=None";
+        "Error problem=internal message=m547 status=503 code=- body={\"error\":{\"message\":\"m547\",\"code\":503}} cause=-";
+        "Ok[3] Raw {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"hi547\"}]}}]} | Text_start text-0 | Text_delta text-0 hi547 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r547 native=google={\"thoughtSignature\":\"rs547\"} ;; Ok[3] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs547\"} | Text_start text-0 | Text_delta text-0 t547 native=google={\"thoughtSignature\":\"ts547\"} ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 hi547 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Error problem=incomplete-stream message=Gemini stopped with MALFORMED_FUNCTION_CALL status=- code=MALFORMED_FUNCTION_CALL body=- cause=- ;; finish: Ok[1] Finish error raw=MALFORMED_FUNCTION_CALL usage=None native=None";
+        "Error problem=invalid-output message=Gemini stopped with NO_IMAGE status=- code=NO_IMAGE body=- cause=- ;; finish: Ok[1] Finish error raw=NO_IMAGE usage=None native=None";
+        "Error problem=unknown message=Invalid vertex/generate547 stream event status=- code=- body=- cause=-"
+      ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
