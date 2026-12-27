@@ -158419,4 +158419,472 @@ None, None ));
       && A501.vstr (j501 "{\"a\":\"x\"}") "a" = Some "x"
       && A501.vnum (j501 "{\"a\":\"3\"}") "a" = None))
 ;
+  (* D502 Instructions deep boundary remainder (self-select):
+     the module (2500 lines) only had the D223 face (contains/
+     ancestors/is_url/glob/render/canonical/mcp/summary/source
+     algebra); this remainder pins the skill layer D223 left:
+     YAML 1.1 plain-scalar resolution in frontmatter (booleans,
+     nulls, hex/octal/binary/sexagesimal numbers, timestamps,
+     anchors/aliases/merge keys, flow and block scalars),
+     parse_markdown framing (BOM/CRLF/unclosed/duplicate keys),
+     parse_skill_file id/name/autoinvoke derivation and skip
+     shapes, boolean_value, skill address/uri safety, source
+     resolution, merge/available/guidance, prepare/execute_tool,
+     scan/load on a temp tree.
+     Residuals pinned as-is for muse ruling: single y/n resolve
+     as booleans; underscore numbers accept leading/trailing/
+     doubled underscores (_1, 1_, 1__2 all numeric); an invalid
+     calendar date 2024-13-45 still becomes a timestamp string
+     and 25:61:61 a sexagesimal number; 08 and 0o8 stay strings;
+     an unclosed quote stays a literal string and a leading
+     hash value keeps the hash; duplicate frontmatter keys make
+     the whole document unparseable (None), as does an unknown
+     alias, while an unclosed frontmatter is not frontmatter at
+     all (whole content is body); CRLF body keeps its CRs; a
+     flat SKILL.md in the scan root takes the parent directory
+     name as id; name/description null or non-string skips the
+     skill; autoinvoke number 2 / word maybe read as None and
+     disable-model-invocation false also reads None (only true
+     maps); parse_address accepts a space in the id and keeps
+     %20 undecoded in the id while rejecting decoded dotdot in
+     the file part; uri with empty file keeps the trailing
+     slash; decode_uri_component accepts %00; has_url_scheme
+     claims C:\x and a:b as schemes while is_win32_absolute
+     only knows the C:/ spelling; render_guidance hides
+     autoinvoke=false skills entirely; scan_skills does not
+     descend into a directory that already yielded SKILL.md
+     (nested skill invisible) and yields flat .md files;
+     yaml_to_json emits bare nan/inf number tokens. *)
+  (let module I502 = Instructions in
+   let rec yv502 = function
+     | I502.YString s -> Printf.sprintf "S(%S)" s
+     | I502.YBool b -> Printf.sprintf "B(%b)" b
+     | I502.YNumber n -> Printf.sprintf "N(%g)" n
+     | I502.YNull -> "Null"
+     | I502.YOther -> "Other"
+     | I502.YInvalid -> "Invalid"
+     | I502.YList l -> "L[" ^ String.concat ";" (List.map yv502 l) ^ "]"
+     | I502.YMap m ->
+         "M{"
+         ^ String.concat ";" (List.map (fun (k, v) -> k ^ "=" ^ yv502 v) m)
+         ^ "}"
+   in
+   let fm502 c =
+     match I502.parse_markdown c with
+     | None -> "None"
+     | Some (f, body) ->
+         Printf.sprintf "fields=%s meta=%s body=%S"
+           (yv502 (I502.YMap f.I502.fields))
+           (yv502 (I502.YMap f.I502.metadata))
+           body
+   in
+   let k502 v = fm502 ("---\nk: " ^ v ^ "\n---\nbody") in
+   let sk502 dir fp c =
+     match I502.parse_skill_file ~directory:dir ~filepath:fp c with
+     | I502.Skipped_markdown -> "SkipMd"
+     | I502.Skipped_frontmatter -> "SkipFm"
+     | I502.Parsed s ->
+         Printf.sprintf "Parsed id=%S name=%S desc=%s auto=%s path=%S content=%S"
+           s.I502.id s.I502.name
+           (Option.value s.I502.description ~default:"-")
+           (match s.I502.autoinvoke with
+            | None -> "-"
+            | Some b -> string_of_bool b)
+           s.I502.path s.I502.content
+   in
+   let mk502 id desc auto : I502.skill =
+     { I502.id; name = id ^ "-name"; description = desc; autoinvoke = auto;
+       path = "/p/" ^ id; content = "content-" ^ id; files = [];
+       origin_server = None }
+   in
+   check "D502 yaml boolean and null spellings"
+     (k502 "yes" = "fields=M{k=B(true)} meta=M{} body=\"body\""
+      && k502 "YES" = k502 "yes" && k502 "on" = k502 "yes"
+      && k502 "y" = k502 "yes" && k502 "Off" = k502 "n"
+      && k502 "False" = k502 "n"
+      && k502 "null" = "fields=M{k=Null} meta=M{} body=\"body\""
+      && k502 "~" = k502 "null" && k502 "NULL" = k502 "null"
+      && k502 "" = k502 "null"
+      && k502 "yesn't" = "fields=M{k=S(\"yesn't\")} meta=M{} body=\"body\"");
+   check "D502 yaml number spellings"
+     (k502 "0x1F" = "fields=M{k=N(31)} meta=M{} body=\"body\""
+      && k502 "0o17" = "fields=M{k=N(15)} meta=M{} body=\"body\""
+      && k502 "017" = k502 "0o17"
+      && k502 "0b101" = "fields=M{k=N(5)} meta=M{} body=\"body\""
+      && k502 "1_000" = "fields=M{k=N(1000)} meta=M{} body=\"body\""
+      && k502 "_1" = "fields=M{k=N(1)} meta=M{} body=\"body\""
+      && k502 "1_" = k502 "_1" && k502 "1__2" = "fields=M{k=N(12)} meta=M{} body=\"body\""
+      && k502 "+12" = "fields=M{k=N(12)} meta=M{} body=\"body\""
+      && k502 "-0" = "fields=M{k=N(-0)} meta=M{} body=\"body\""
+      && k502 "1.5e3" = "fields=M{k=N(1500)} meta=M{} body=\"body\""
+      && k502 ".inf" = "fields=M{k=N(inf)} meta=M{} body=\"body\""
+      && k502 "-.inf" = "fields=M{k=N(-inf)} meta=M{} body=\"body\""
+      && k502 ".nan" = "fields=M{k=N(nan)} meta=M{} body=\"body\""
+      && k502 "0x" = "fields=M{k=S(\"0x\")} meta=M{} body=\"body\""
+      && k502 "08" = "fields=M{k=S(\"08\")} meta=M{} body=\"body\""
+      && k502 "0o8" = "fields=M{k=S(\"0o8\")} meta=M{} body=\"body\""
+      && k502 "1.2.3" = "fields=M{k=S(\"1.2.3\")} meta=M{} body=\"body\"");
+   check "D502 yaml sexagesimal and timestamps"
+     (k502 "1:30" = "fields=M{k=N(90)} meta=M{} body=\"body\""
+      && k502 "12:34:56" = "fields=M{k=N(45296)} meta=M{} body=\"body\""
+      && k502 "1:2:3" = "fields=M{k=N(3723)} meta=M{} body=\"body\""
+      && k502 "25:61:61" = "fields=M{k=N(93721)} meta=M{} body=\"body\""
+      && k502 "2024-01-02"
+         = "fields=M{k=S(\"2024-01-02T00:00:00.000Z\")} meta=M{} body=\"body\""
+      && k502 "2024-01-02T03:04:05Z"
+         = "fields=M{k=S(\"2024-01-02T03:04:05Z\")} meta=M{} body=\"body\""
+      && k502 "2024-13-45"
+         = "fields=M{k=S(\"2024-13-45T00:00:00.000Z\")} meta=M{} body=\"body\"");
+   check "D502 yaml quoted and comment scalars"
+     (k502 "'it''s'" = "fields=M{k=S(\"it's\")} meta=M{} body=\"body\""
+      && k502 "\"a\\nb\"" = "fields=M{k=S(\"a\\nb\")} meta=M{} body=\"body\""
+      && k502 "\"a\\qb\"" = "fields=M{k=S(\"a\\\\qb\")} meta=M{} body=\"body\""
+      && k502 "'unclosed" = "fields=M{k=S(\"'unclosed\")} meta=M{} body=\"body\""
+      && k502 "a # comment" = "fields=M{k=S(\"a\")} meta=M{} body=\"body\""
+      && k502 "a#b" = "fields=M{k=S(\"a#b\")} meta=M{} body=\"body\""
+      && k502 "#only" = "fields=M{k=S(\"#only\")} meta=M{} body=\"body\"");
+   check "D502 yaml flow anchors tags"
+     (k502 "[1, two, true]"
+      = "fields=M{k=L[N(1);S(\"two\");B(true)]} meta=M{} body=\"body\""
+      && k502 "{a: 1, b: [x]}"
+         = "fields=M{k=M{a=N(1);b=L[S(\"x\")]}} meta=M{} body=\"body\""
+      && k502 "[]" = "fields=M{k=L[]} meta=M{} body=\"body\""
+      && k502 "{}" = "fields=M{k=M{}} meta=M{} body=\"body\""
+      && k502 "[1,2" = "None" && k502 "{a:1" = "None"
+      && k502 "&anch v" = "fields=M{k=S(\"v\")} meta=M{} body=\"body\""
+      && k502 "*anch" = "None"
+      && k502 "!tag v" = k502 "&anch v"
+      && fm502 "---\nk: [1,\n  2,\n  3]\n---\nB"
+         = "fields=M{k=L[N(1);N(2);N(3)]} meta=M{} body=\"B\"");
+   check "D502 frontmatter framing"
+     (fm502 "hello\nworld" = "fields=M{} meta=M{} body=\"hello\\nworld\""
+      && fm502 "---\n---\nbody" = "fields=M{} meta=M{} body=\"body\""
+      && fm502 "---\nk: v\nbody"
+         = "fields=M{} meta=M{} body=\"---\\nk: v\\nbody\""
+      && fm502 "\xef\xbb\xbf---\nk: v\n---\nB"
+         = "fields=M{k=S(\"v\")} meta=M{} body=\"B\""
+      && fm502 "---\r\nk: v\r\n---\r\nB\r\n"
+         = "fields=M{k=S(\"v\")} meta=M{} body=\"B\\r\\n\""
+      && fm502 "---\nk: v\n...\nB" = "fields=M{k=S(\"v\")} meta=M{} body=\"B\""
+      && fm502 "---\nk: 1\nk: 2\n---\nB" = "None"
+      && fm502 "---\njust text\n---\nB" = "None"
+      && fm502 "---\n\tk: v\n---\nB" = "fields=M{k=S(\"v\")} meta=M{} body=\"B\"");
+   check "D502 frontmatter nested and block scalars"
+     (fm502 "---\nmetadata:\n  a: 1\n  b: two\nlist:\n  - x\n  - 2\n---\nB"
+      = "fields=M{metadata=M{a=N(1);b=S(\"two\")};list=L[S(\"x\");N(2)]} \
+         meta=M{a=N(1);b=S(\"two\")} body=\"B\""
+      && fm502 "---\nitems:\n  - name: a\n    v: 1\n  - name: b\n---\nB"
+         = "fields=M{items=L[M{name=S(\"a\");v=N(1)};M{name=S(\"b\")}]} \
+            meta=M{} body=\"B\""
+      && fm502 "---\nk: |\n  line1\n  line2\n---\nB"
+         = "fields=M{k=S(\"line1\\nline2\\n\")} meta=M{} body=\"B\""
+      && fm502 "---\nk: >\n  line1\n  line2\n\n  para2\n---\nB"
+         = "fields=M{k=S(\"line1 line2\\npara2\\n\")} meta=M{} body=\"B\""
+      && k502 "|" = "fields=M{k=S(\"\")} meta=M{} body=\"body\""
+      && k502 ">+" = k502 "|"
+      && fm502 "---\nk: a:b:c\nurl: http://x/y\n---\nB"
+         = "fields=M{k=S(\"a:b:c\");url=S(\"http://x/y\")} meta=M{} body=\"B\""
+      && fm502 "---\n\"my key\": v\n'another': w\n---\nB"
+         = "fields=M{my key=S(\"v\");another=S(\"w\")} meta=M{} body=\"B\"");
+   check "D502 frontmatter anchors and merge key"
+     (fm502 "---\na: &x hello\nb: *x\n---\nB"
+      = "fields=M{a=S(\"hello\");b=S(\"hello\")} meta=M{} body=\"B\""
+      && fm502 "---\nb: *nope\n---\nB" = "None"
+      && fm502
+           "---\nbase: &b\n  x: 1\n  y: 2\nderived:\n  <<: *b\n  y: 3\n---\nB"
+         = "fields=M{base=M{x=N(1);y=N(2)};derived=M{y=N(3);x=N(1)}} \
+            meta=M{} body=\"B\"");
+   check "D502 skill file id and name derivation"
+     (sk502 "/d/myskill" "/d/myskill/SKILL.md"
+        "---\nname: My Skill\ndescription: does things\n---\nBody text"
+      = "Parsed id=\"myskill\" name=\"My Skill\" desc=does things auto=- \
+         path=\"/d/myskill/SKILL.md\" content=\"Body text\""
+      && sk502 "/d/foo" "/d/foo/SKILL.md" "just body"
+         = "Parsed id=\"foo\" name=\"foo\" desc=- auto=- \
+            path=\"/d/foo/SKILL.md\" content=\"just body\""
+      && sk502 "/d" "/d/bar.md" "---\ndescription: x\n---\nB"
+         = "Parsed id=\"bar\" name=\"bar\" desc=x auto=- path=\"/d/bar.md\" \
+            content=\"B\""
+      && sk502 "/d" "/d/SKILL.md" "B"
+         = "Parsed id=\"d\" name=\"d\" desc=- auto=- path=\"/d/SKILL.md\" \
+            content=\"B\"");
+   check "D502 skill file skip shapes"
+     (sk502 "/d/foo" "/d/foo/SKILL.md" "---\nname: 42\n---\nB" = "SkipFm"
+      && sk502 "/d/foo" "/d/foo/SKILL.md" "---\ndescription: true\n---\nB"
+         = "SkipFm"
+      && sk502 "/d/foo" "/d/foo/SKILL.md" "---\nname: null\n---\nB" = "SkipFm"
+      && sk502 "/d/foo" "/d/foo/SKILL.md" "---\n: bad: [\n---\nB" = "SkipMd"
+      && sk502 "/d/foo" "/d/foo/SKILL.md" "---\nmetadata: hello\n---\nB"
+         = "Parsed id=\"foo\" name=\"foo\" desc=- auto=- \
+            path=\"/d/foo/SKILL.md\" content=\"B\"");
+   check "D502 skill autoinvoke derivation"
+     (let auto502 c =
+        match I502.parse_skill_file ~directory:"/d/foo"
+                ~filepath:"/d/foo/SKILL.md" c with
+        | I502.Parsed s -> s.I502.autoinvoke
+        | _ -> Some true
+      in
+      let meta502 v =
+        auto502 ("---\nmetadata:\n  opencode/autoinvoke: " ^ v ^ "\n---\nB")
+      in
+      meta502 "true" = Some true && meta502 "false" = Some false
+      && meta502 "yes" = Some true && meta502 "1" = Some true
+      && meta502 "0" = Some false && meta502 "2" = None
+      && meta502 "\"yes\"" = Some true && meta502 "\" TRUE \"" = Some true
+      && meta502 "off" = Some false && meta502 "maybe" = None
+      && auto502 "---\ndisable-model-invocation: true\n---\nB" = Some false
+      && auto502 "---\ndisable-model-invocation: yes\n---\nB" = Some false
+      && auto502 "---\ndisable-model-invocation: false\n---\nB" = None
+      && auto502
+           "---\ndisable-model-invocation: true\nmetadata:\n  \
+            opencode/autoinvoke: true\n---\nB"
+         = Some true);
+   check "D502 boolean_value shapes"
+     (I502.boolean_value (I502.YBool true) = Some true
+      && I502.boolean_value (I502.YNumber 1.) = Some true
+      && I502.boolean_value (I502.YNumber 0.) = Some false
+      && I502.boolean_value (I502.YNumber 0.5) = None
+      && I502.boolean_value (I502.YNumber nan) = None
+      && I502.boolean_value (I502.YString " On ") = Some true
+      && I502.boolean_value (I502.YString "2") = None
+      && I502.boolean_value I502.YNull = None
+      && I502.boolean_value (I502.YList []) = None
+      && I502.boolean_value I502.YOther = None
+      && I502.boolean_value I502.YInvalid = None);
+   check "D502 skill address parsing"
+     (let addr502 v =
+        match I502.parse_address v with
+        | None -> "None"
+        | Some a ->
+            Printf.sprintf "%S file=%s uri=%S" a.I502.address_id
+              (Option.value a.I502.file ~default:"-") a.I502.address_uri
+      in
+      addr502 "skill://foo" = "\"foo\" file=- uri=\"skill://foo\""
+      && addr502 "skill://foo/bar.md"
+         = "\"foo\" file=bar.md uri=\"skill://foo/bar.md\""
+      && addr502 "skill://foo/" = addr502 "skill://foo"
+      && addr502 "skill://foo//" = addr502 "skill://foo"
+      && addr502 "skill://" = "None"
+      && addr502 "skill://a b" = "\"a b\" file=- uri=\"skill://a b\""
+      && addr502 "skill://a%20b" = "\"a%20b\" file=- uri=\"skill://a%20b\""
+      && addr502 "skill://a/%2e%2e/x" = "None"
+      && addr502 "skill://a/../x" = "None"
+      && addr502 "skill://a/./x" = "None"
+      && addr502 "skill://a//x" = "None"
+      && addr502 "SKILL://a" = "None" && addr502 "skill:/a" = "None"
+      && addr502 "skill://a/b/c.txt"
+         = "\"a\" file=b/c.txt uri=\"skill://a/b/c.txt\""
+      && addr502 "skill://.." = "None" && addr502 "skill://." = "None");
+   check "D502 uri and path safety helpers"
+     (not (I502.is_safe_segment "") && I502.is_safe_segment "a b"
+      && I502.is_safe_segment "a%20b" && not (I502.is_safe_segment "a/b")
+      && I502.uri "foo" = "skill://foo"
+      && I502.uri ~file:"x/y.md" "foo" = "skill://foo/x/y.md"
+      && I502.uri ~file:"" "foo" = "skill://foo/"
+      && I502.is_uri "skill://a" && not (I502.is_uri "skill:/a")
+      && I502.decode_uri_component "a%20b" = Some "a b"
+      && I502.decode_uri_component "%zz" = None
+      && I502.decode_uri_component "%2" = None
+      && I502.decode_uri_component "%" = None
+      && I502.decode_uri_component "a+b" = Some "a+b"
+      && I502.decode_uri_component "%00x" = Some "\000x"
+      && I502.has_url_scheme "a:b" && I502.has_url_scheme "C:\\x"
+      && not (I502.has_url_scheme "/abs")
+      && I502.is_win32_absolute "C:/x"
+      && not (I502.is_win32_absolute "C:\\x")
+      && not (I502.is_win32_absolute "c:x")
+      && I502.is_safe_relative_path "rel/path"
+      && not (I502.is_safe_relative_path "../up")
+      && not (I502.is_safe_relative_path "./x")
+      && not (I502.is_safe_relative_path "a//b")
+      && not (I502.is_safe_relative_path ""));
+   check "D502 source resolution"
+     (List.map I502.source_key
+        (I502.resolve_sources ~config_directories:[ "/cfg"; "/cfg" ]
+           ~configured:
+             [ "https://x/skills"; "~/mine"; "rel/dir"; "/abs/dir"; "~/mine";
+               "https://x/skills" ]
+           ~home:"/home/u" ~location:"/proj")
+      = [ "directory:/cfg/skill"; "directory:/cfg/skills";
+          "url:https://x/skills"; "directory:/home/u/mine";
+          "directory:/proj/rel/dir"; "directory:/abs/dir" ]
+      && I502.compatibility_directories ~claude:[ "/c" ] ~agents:[ "/a"; "/b" ]
+         = [ "/c/skills"; "/a/skills"; "/b/skills" ]
+      && I502.ignored_directories
+         = [ "node_modules"; ".git"; ".venv"; "venv"; "__pycache__" ]
+      && I502.source_key (I502.Embedded_source (mk502 "emb" None None))
+         = "embedded:emb");
+   check "D502 merge origin and instructions text"
+     (let merged502 =
+        I502.merge_skills
+          [ [ mk502 "a" (Some "da") None; mk502 "b" None None ];
+            [ mk502 "a" (Some "da2") (Some false); mk502 "c" (Some "dc") None ] ]
+      in
+      List.map
+        (fun s -> s.I502.id ^ ":" ^ Option.value s.I502.description ~default:"-")
+        merged502
+      = [ "a:da2"; "b:-"; "c:dc" ]
+      && I502.merge_skills [] = []
+      && (I502.register_origin_version "d502x" "1.0";
+          I502.register_origin_version "d502x" "2.0";
+          I502.origin_version_of "d502x" = Some "2.0"
+          && I502.origin_version_of "d502-absent" = None)
+      && I502.instructions_text
+           { (mk502 "a" None None) with I502.origin_server = Some "srv" }
+         = "This skill comes from MCP server \"srv\", not from this \
+            machine.\n\ncontent-a"
+      && I502.instructions_text (mk502 "a" None None) = "content-a");
+   check "D502 available and guidance"
+     (let merged502 =
+        I502.merge_skills
+          [ [ mk502 "a" (Some "da") (Some false); mk502 "b" None None;
+              mk502 "c" (Some "dc") None ] ]
+      in
+      let pol502 =
+        Permission.Rules
+          [ { Permission.action = "skill"; resource = "b";
+              effect = Permission.Deny } ]
+      in
+      List.map (fun s -> s.I502.id) (I502.available pol502 merged502)
+      = [ "a"; "c" ]
+      && List.map (fun s -> s.I502.id)
+           (I502.available (Permission.Rules []) merged502)
+         = [ "a"; "b"; "c" ]
+      && I502.render_guidance merged502
+         = "Skills provide specialized instructions and workflows for \
+            specific tasks.\nUse the skill tool to load a skill when a \
+            task matches its description.\nThe user may also invoke a \
+            skill directly. When that happens, its instructions appear \
+            in the conversation as a <skill_content> block, the same \
+            shape the skill tool returns. A skill that is already \
+            present this way does not need to be invoked again.\n\
+            <available_skills>\n  <skill>\n    <id>c</id>\n    \
+            <name>c-name</name>\n    <description>dc</description>\n  \
+            </skill>\n</available_skills>"
+      && I502.render_guidance [ mk502 "b" None None ]
+         = I502.render_guidance []
+      && String.length (I502.render_guidance []) > 0);
+   check "D502 model output and prepare"
+     (I502.skill_directory (mk502 "a" None None) = "/p"
+      && I502.skill_directory { (mk502 "a" None None) with I502.path = "SKILL.md" }
+         = "."
+      && I502.to_model_output (mk502 "a" (Some "da") None) [ "x.txt"; "sub/y.md" ]
+         = "<skill_content name=\"a-name\">\n# Skill: a-name\n\ncontent-a\n\n\
+            Base directory for this skill: /p\nRelative paths in this \
+            skill (e.g., scripts/, reference/) are relative to this base \
+            directory.\nNote: file list is sampled.\n\n<skill_files>\n\
+            <file>x.txt</file>\n<file>sub/y.md</file>\n</skill_files>\n\
+            </skill_content>"
+      && fst (I502.prepare { (mk502 "a" None None) with I502.path = "skill://a" })
+         = "skill://a"
+      && (let many502 =
+            { (mk502 "a" None None) with
+              I502.files =
+                List.init 12 (fun i -> (Printf.sprintf "f%02d.txt" (11 - i), "x")) }
+          in
+          snd (I502.prepare many502)
+          = "<skill_content name=\"a-name\">\n# Skill: a-name\n\ncontent-a\n\n\
+             Base directory for this skill: /p\nRelative paths in this \
+             skill (e.g., scripts/, reference/) are relative to this base \
+             directory.\nNote: file list is sampled.\n\n<skill_files>\n\
+             <file>/p/f00.txt</file>\n<file>/p/f01.txt</file>\n\
+             <file>/p/f02.txt</file>\n<file>/p/f03.txt</file>\n\
+             <file>/p/f04.txt</file>\n<file>/p/f05.txt</file>\n\
+             <file>/p/f06.txt</file>\n<file>/p/f07.txt</file>\n\
+             <file>/p/f08.txt</file>\n<file>/p/f09.txt</file>\n\
+             </skill_files>\n</skill_content>")
+      && I502.tool_name = "skill" && I502.tool_id = "opencode.tool.skill"
+      && not I502.tool_codemode
+      && String.length I502.tool_description = 220
+      && String.length I502.tool_input_description = 73);
+   check "D502 execute_tool shapes"
+     (let show502 = function
+        | Ok (o : I502.tool_output) ->
+            Printf.sprintf "Ok dir=%S name=%S mdir=%S clen=%d" o.I502.directory
+              o.I502.metadata_name o.I502.metadata_directory
+              (String.length o.I502.content)
+        | Error e -> "Err " ^ e
+      in
+      let seen502 = ref [] in
+      let auth502 ~action ~resources ~save =
+        seen502 := (action, resources, save) :: !seen502;
+        Ok ()
+      in
+      show502
+        (I502.execute_tool ~skills:[ mk502 "a" None None ] ~authorize:auth502 "a")
+      = "Ok dir=\"/p\" name=\"a-name\" mdir=\"/p\" clen=261"
+      && !seen502 = [ ("skill", [ "a" ], [ "a" ]) ]
+      && show502
+           (I502.execute_tool ~skills:[ mk502 "a" None None ]
+              ~authorize:auth502 "zz")
+         = "Err Unable to load skill zz"
+      && show502
+           (I502.execute_tool ~skills:[ mk502 "a" None None ]
+              ~authorize:(fun ~action:_ ~resources:_ ~save:_ -> Error "no") "a")
+         = "Err Unable to load skill a"
+      && show502
+           (I502.execute_tool
+              ~skills:
+                [ mk502 "a" None None;
+                  { (mk502 "a" None None) with I502.name = "second" } ]
+              ~authorize:auth502 "a")
+         = "Ok dir=\"/p\" name=\"a-name\" mdir=\"/p\" clen=261");
+   check "D502 yaml_to_json and flow scan"
+     (Json.to_string
+        (I502.yaml_to_json
+           (I502.YMap
+              [ ("a", I502.YNumber 1.5);
+                ("b", I502.YList [ I502.YBool true; I502.YNull ]);
+                ("c", I502.YOther); ("d", I502.YInvalid);
+                ("e", I502.YNumber nan); ("f", I502.YNumber infinity) ]))
+      = "{\"a\":1.5,\"b\":[true,null],\"c\":null,\"d\":null,\"e\":nan,\"f\":inf}"
+      && I502.scan_flow "[1,2]" = I502.Flow_closed 4
+      && I502.scan_flow "[1,2" = I502.Flow_open && I502.flow_open "[1,2"
+      && I502.scan_flow "[1]]" = I502.Flow_closed 2
+      && I502.scan_flow "{a: [1]}" = I502.Flow_closed 7
+      && I502.scan_flow "]" = I502.Flow_invalid
+      && not (I502.flow_open "\"[\"")
+      && I502.scan_flow "[a, 'b]c']" = I502.Flow_closed 9
+      && yv502 (I502.yaml_scalar " plain ") = "S(\"plain\")"
+      && yv502 (I502.yaml_scalar "&a v") = "S(\"v\")"
+      && yv502 (I502.yaml_scalar "*a") = "S(\"v\")");
+   check "D502 scan and load temp tree"
+     (let root502 = Filename.temp_file "d502" "" in
+      Sys.remove root502;
+      Unix.mkdir root502 0o755;
+      let mkdir502 p = Unix.mkdir p 0o755 in
+      let write502 p c =
+        let oc = open_out p in
+        output_string oc c;
+        close_out oc
+      in
+      mkdir502 (root502 ^ "/one");
+      write502 (root502 ^ "/one/SKILL.md")
+        "---\nname: One\ndescription: first\n---\nBody1";
+      mkdir502 (root502 ^ "/two");
+      write502 (root502 ^ "/two/SKILL.md") "---\nname: 42\n---\nBad";
+      mkdir502 (root502 ^ "/node_modules");
+      mkdir502 (root502 ^ "/node_modules/three");
+      write502 (root502 ^ "/node_modules/three/SKILL.md")
+        "---\ndescription: hidden\n---\nB3";
+      mkdir502 (root502 ^ "/one/nested");
+      write502 (root502 ^ "/one/nested/SKILL.md")
+        "---\ndescription: nested\n---\nBN";
+      write502 (root502 ^ "/flat.md") "---\ndescription: flat\n---\nBF";
+      List.map
+        (fun s ->
+          String.sub s (String.length root502)
+            (String.length s - String.length root502))
+        (I502.scan_skills root502)
+      = [ "/flat.md"; "/one/SKILL.md"; "/two/SKILL.md" ]
+      && I502.scan_skills (root502 ^ "/nope") = []
+      && List.map (fun s -> s.I502.id) (I502.load_skill_directory root502)
+         = [ "flat"; "one" ]
+      && List.map (fun s -> s.I502.id)
+           (I502.load_skills
+              ~pull:(fun u -> if u = "https://x" then [ root502 ] else [])
+              [ I502.Url_source "https://x";
+                I502.Embedded_source (mk502 "emb" None None);
+                I502.Directory_source (root502 ^ "/nope") ])
+         = [ "flat"; "one"; "emb" ]));
   print_endline "test_serve_slice_a ok"
