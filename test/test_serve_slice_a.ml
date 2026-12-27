@@ -181458,5 +181458,842 @@ None, None ));
         "f"; "f";
         "Failure:Tool choice names \"ghost\", which is not one of the request's tools"; "Ok[6] Tool_input_start a g | Tool_input_delta a g {\"input\":\"hi | Tool_input_delta a g \"} | Tool_input_end a g | Tool_call a g {\"input\":\"hi\"} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None"
       ]);
+  (* D537 Ai_core ninth deep boundary remainder
+     (self-select): D536 suggested Ai_core ninth or
+     Provider_gemini ninth; explore measured Ai_core
+     3060 lines with D484+D519+D520+D522+D525+D528+D531+
+     D534 eight faces and 207 checks still has a full
+     remainder, so Ai_core ninth is taken. Pins what
+     none asserted: token negative-overflow/neg-inf/
+     inf-inf-inf/nan-nan sums and visible negative/
+     reasoning-nan/inf-finite, tool-result text/empty
+     type/default-null and content file-no-uri/text-
+     numeric/null/empty and json-null/numeric-type
+     shapes, sanitize c1bf/lone-high/lone-low/trunc3/
+     valid2/valid3/overlong4/mid-high/cont-after-ascii/
+     f4-trunc and json key+value sanitize, repair
+     reversed surrogate pair/control/short unicode,
+     parse_partial 1e999/neg-zero/exp-plus/12e/truex/
+     lone-surrogate string/deep-open/mismatched close/
+     falsey/nullx/NaN/neg-Infinity/trailing-comma and
+     allow obj-arr-collection-nan gates, merge object-
+     over-array/triple-duplicate/when-object/deep-null/
+     scalar-array/null base, cost_matches all-empty/gt/
+     in-mixed/bool-false/multi-missing/all-nonarray/
+     not-object/lte/string-when/nan fact, override
+     double-empty-when/null-when and factor null/deep-
+     past-leaf/scalar/array-index/string-negative,
+     estimate cache-over-input/reasoning-over-output/
+     negative websearch/write-only cache/zero factor/
+     second-page media/zero price, cost_facts priority-
+     fast/zero context/nan context, endpoint trim path/
+     empty, encode reserved/utf8, valid_url ftp/port0/
+     unclosed-ipv6/space/uppercase/backslash-at/percent-
+     host/empty-host/scheme-relative, apply_query
+     fragment/existing-question/trailing-amp, endpoint
+     render empty path/no-base-empty/empty base,
+     normalize duplicate call/name mismatch/user result/
+     user-held/duplicate result/empty tool/file mime,
+     fold pe-false/shared-id reasoning/finish-only/
+     finish-twice-second-usage/end-none-then-final/
+     reasoning-first, partial nonempty fold, auth set-
+     empty/remove-missing/or_else empty-header/with_key
+     none/env-missing/none-empty/remove-empty/and_then
+     same-header/api_key empty fields/empty credential/
+     empty header name/empty bearer, media kind audio-
+     video-font-model-slash, detect bmp-tiff-wave-zip-
+     one-byte-svg, extension gif-webp-wav-webm-txt-
+     charset, filetype uppercase-ext/tar-gz/trailing-dot,
+     data-url unpadded/bad-b64/empty-mime/empty-data/
+     uppercase scheme, parse_data_url charset-plain/
+     http, is_base64 empty/one/bad-pad/trailing-space/
+     leading-space/newline/cr, decode-head empty/short/
+     junk, base64 encode lengths/nul, make https/empty,
+     image jpeg/empty, inline data-url/base64, is_image
+     svg-icon/pdf/empty, source url-no-url/null/bytes-
+     json/url-expires json, asset info, local file-url/
+     https, negative expires, audio kind, tool-file
+     data-url/file-url, cache gateway bare-anthropic/
+     claude/bedrock/vertex/openrouter/empty, resolve
+     object forms, select qwen/empty-targets, empty ttl,
+     empty namespace/latest-assistant-first/tail0/
+     compaction-effort only/auto-no-explicit, manual
+     negative system/message oob, breakpoints negative
+     cap/cap2, cache-control none/bogus-ttl, places
+     none-policy/qwen, openai ttl 1h, partial duplicate
+     text/null text/with empty, extraction empty body/
+     empty reference-date/time-datetime-duration-forecast
+     types/empty fields/scalar field, decode time/
+     datetime/duration/number-null/text-null/list-scalar/
+     forecast, response extra answers/null result/wire
+     total, compaction empty provider/summary-none/
+     empty id-encrypted/both representations/empty
+     replacement-usage/trigger/bogus mechanism, encoding
+     reversed names/uppercase-spaced-identity/none
+     headers/decompress none, route empty base/text-
+     then-finish/empty stream/no-finish generate.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 252 lines).
+     Residuals pinned for muse ruling: subtract
+     negative-overflow clamps to 0 and visible negative
+     output clamps to 0 while reasoning nan propagates;
+     empty tool-result type passes through and empty
+     content list is a valid tool result; sanitize
+     passes c1bf, truncated and overlong sequences
+     through unchanged; repair keeps reversed surrogate
+     escapes verbatim; parse_partial keeps 1e999/-0/
+     0.5e+2 verbatim, truncates 12e to 12, accepts
+     truex/falsey/nullx atoms, NaN and -Infinity, and
+     trailing commas; merge triple-duplicate base keys
+     all become the first value and scalar base with
+     array patch yields the patch; cost_matches
+     all-empty and non-array all are true, string when
+     is true, nan equals is false; override double
+     empty when keeps the last and leaks when, null
+     when still applies; factor past a numeric leaf
+     keeps the leaf and empty-path scalar is itself;
+     estimate cache-over-input still prices, negative
+     websearch subtracts, second/page media price 0;
+     valid_url accepts ftp, port 0, unclosed ipv6,
+     uppercase scheme, backslash-at and percent host;
+     apply_query appends after fragment; endpoint
+     render empty path drops the base path; normalize
+     duplicate call keeps both, name-mismatched result
+     still lands, user-held call synthesizes missing
+     before the real result; fold finish twice keeps
+     second usage, end-none then final replaces;
+     auth or_else empty header value wins, empty
+     credential wins over fallback, empty header name
+     is a missing-credential error; media detect
+     riff-wave is audio/wav, bmp/tiff/zip/svg undetected,
+     data-url bad/empty base64 accepted, uppercase
+     DATA scheme accepted, is_base64 accepts empty,
+     single char, surrounding whitespace and newlines;
+     make https string is octet-stream url; local
+     file-url rejected but https not; tool-file
+     file-url passes as url asset; cache gateway bare
+     anthropic/claude/bedrock/vertex/openrouter all
+     No_explicit, tail0 and compaction-effort-only mark
+     nothing, auto with No_explicit marks nothing,
+     negative breakpoint cap stays negative, cache-
+     control none/bogus ttl yield none, openai ttl 1h
+     emits no fields; extraction empty model/input/
+     fields body emitted, scalar field validates,
+     duration/forecast answers always Error, number/
+     text null answers pass, extra answers dropped;
+     compaction both encrypted+text is not compaction,
+     empty id/encrypted emitted; encoding of_string
+     rejects uppercase/spaced/identity, decompress
+     none returns body verbatim; route empty base
+     compiles to bare path. *)
+  (let module A537 = Ai_core in
+   let module M537 = Ai_core.Media in
+   let module C537 = Ai_core.Cache_policy in
+   let js537 = Json.to_string in
+   let parse537 s537 =
+     match Json.parse s537 with Ok j537 -> j537 | Error _ -> failwith s537
+   in
+   let b537 = string_of_bool in
+   let mjs537 =
+     let rec go537 = function
+       | Message.Null -> "null"
+       | Message.Bool x537 -> string_of_bool x537
+       | Message.Int i537 -> string_of_int i537
+       | Message.Float f537 -> string_of_float f537
+       | Message.String s537 -> "\"" ^ s537 ^ "\""
+       | Message.Array xs537 ->
+           "[" ^ String.concat "," (List.map go537 xs537) ^ "]"
+       | Message.Object fs537 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k537, v537) -> "\"" ^ k537 ^ "\":" ^ go537 v537) fs537)
+           ^ "}"
+     in
+     go537
+   in
+   let fo537 = function None -> "None" | Some f537 -> string_of_float f537 in
+   let hex537 s537 =
+     String.concat ""
+       (List.init (String.length s537)
+          (fun i537 -> Printf.sprintf "%02x" (Char.code s537.[i537])))
+   in
+   let collected537 = ref [] in
+   let p537 _label537 v537 = collected537 := v537 :: !collected537 in
+   (
+  (* token *)
+  p537 "sub overflow" (fo537 (A537.subtract_tokens (Some (-1e308)) (Some 1e308)));
+  p537 "sub inf inf" (fo537 (A537.subtract_tokens (Some neg_infinity) (Some neg_infinity)));
+  p537 "sum inf neginf" (fo537 (A537.sum_tokens [Some infinity; Some infinity; Some neg_infinity]));
+  p537 "sum nan mid" (fo537 (A537.sum_tokens [Some nan; Some nan]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p537 "visible out nan" (string_of_float (A537.visible_output_tokens (usage (Some (-5.)) (Some 2.))));
+  p537 "visible r over" (string_of_float (A537.visible_output_tokens (usage (Some 10.) (Some nan))));
+  p537 "visible inf inf" (string_of_float (A537.visible_output_tokens (usage (Some infinity) (Some 5.))));
+  (* tool result *)
+  p537 "trv error str" (js537 (A537.tool_result_value ~result_type:"text" (Json.Number "7")));
+  p537 "trv unknown type" (js537 (A537.tool_result_value ~result_type:"" (Json.Bool true)));
+  p537 "trv default arr" (js537 (A537.tool_result_value Json.Null));
+  List.iter (fun s -> p537 ("is_trv "^s) (b537 (A537.is_tool_result_value (parse537 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"content","value":[{"type":"file","mime":"image/png"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":5}]}|}; {|{"type":"content","value":null}|};
+     {|{"type":"json","value":null}|}; {|{"type":5,"value":"x"}|}; {|{"type":"text","value":5}|};
+     {|{"type":"content","value":[]}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p537 ("san "^l) (hex537 (A537.sanitize_surrogates s)))
+    [("c1bf","\xc1\xbf");("lone high","\xed\xa0\x80");("lone low","\xed\xb0\x80");
+     ("trunc3","\xe2\x82");("valid2","\xc3\xa9");("valid3","\xe2\x82\xac");
+     ("overlong4","\xf0\x80\x80\x80");("mid high","a\xed\xa0\x80b");("cont after ascii","a\x80b");("f4 trunc","\xf4\x8f")];
+  p537 "sanjson key" (js537 (A537.sanitize_json (Json.Object [("\xed\xb0\x80", Json.String "\xed\xa0\x80")])));
+  p537 "sanjson nested arr" (js537 (A537.sanitize_json (parse537 {|{"a":{"b":[true,null]}}|})));
+  let clean = Json.String "ok" in
+  p537 "sanjson clean share" (b537 (A537.sanitize_json clean == clean));
+  (* allow/repair *)
+  p537 "allow composite" (Printf.sprintf "%d %d %d %d %d" A537.Allow.str A537.Allow.inf A537.Allow.special A537.Allow.atom A537.Allow.collection);
+  p537 "allow all" (string_of_int A537.Allow.all);
+  List.iter (fun s -> p537 ("repair "^String.escaped s) (String.escaped (A537.repair_json s)))
+    [{|"\n\t\"\\"|}; {|"\ud83d\ude00"|}; {|"\ude00\ud83d"|}; "\"a\x01b\""; {|"\u004"|}; "\"\\"; "\"a\\\nb\""];
+  (* parse_partial *)
+  let pp ?allow s = try js537 (match allow with None -> A537.parse_partial s | Some a -> A537.parse_partial ~allow:a s)
+    with A537.Partial_json m -> "Partial:"^m | A537.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p537 ("pp "^String.escaped s) (pp s))
+    ["[1e999]"; "[-0]"; "[0.5e+2]"; "12e"; "[truex]"; "\"a\\ud800\""; "[[[[";
+     {|{"a":[1,2}|}; "truex"; "falsey"; "nullx"; "NaN"; "[-Infinity]"; "{\"a\":1,}"; "\"a\\u0041\""];
+  p537 "pp str allow num" (pp ~allow:A537.Allow.obj "[1]");
+  p537 "pp num allow str" (pp ~allow:A537.Allow.arr "{\"a\":1}");
+  p537 "pp arr allow atom" (pp ~allow:A537.Allow.collection "5");
+  p537 "pp true allow bool" (pp ~allow:A537.Allow.nan "NaN");
+  (* merge *)
+  p537 "merge arr over obj" (js537 (A537.merge_json (parse537 {|{"a":[1,2]}|}) (parse537 {|{"a":{"x":1}}|})));
+  p537 "merge base dup" (js537 (A537.merge_json (Json.Object [("a",Json.Number "1");("a",Json.Number "2");("a",Json.Number "3")]) (parse537 {|{"b":3}|})));
+  p537 "merge when arr" (js537 (A537.merge_json (parse537 {|{"when":{"x":1}}|}) (parse537 {|{"when":{"y":2}}|})));
+  p537 "merge nested null" (js537 (A537.merge_json (parse537 {|{"o":{"a":{"deep":1}}}|}) (parse537 {|{"o":{"a":null}}|})));
+  p537 "merge scalar base" (js537 (A537.merge_json (Json.String "s") (Json.Array [])));
+  p537 "merge arr base patch obj" (js537 (A537.merge_json Json.Null (parse537 {|{"a":1}|})));
+  (* cost_matches *)
+  let cm w facts = match A537.cost_matches (parse537 w) facts with None -> "None" | Some v -> b537 v in
+  p537 "cm any empty cond" (cm {|{"all":[],"x":{"equals":1}}|} [("x",A537.Fact_number 1.)]);
+  p537 "cm lt eq" (cm {|{"x":{"gt":5}}|} [("x",A537.Fact_number 5.)]);
+  p537 "cm in empty" (cm {|{"x":{"in":[1,"a"]}}|} [("x",A537.Fact_string "a")]);
+  p537 "cm bool equals str" (cm {|{"x":{"equals":true}}|} [("x",A537.Fact_bool false)]);
+  p537 "cm missing fact" (cm {|{"x":{"equals":1},"y":{"equals":2}}|} [("x",A537.Fact_number 1.)]);
+  p537 "cm any nonarray" (cm {|{"all":{"x":{"equals":1}}}|} [("x",A537.Fact_number 1.)]);
+  p537 "cm not scalar" (cm {|{"not":{"x":{"equals":1}}}|} [("x",A537.Fact_number 1.)]);
+  p537 "cm unknown op" (cm {|{"x":{"lte":1}}|} [("x",A537.Fact_number 1.)]);
+  p537 "cm scalar when" (cm {|"str"|} []);
+  p537 "cm gte bool fact str" (cm {|{"x":{"equals":1}}|} [("x",A537.Fact_number nan)]);
+  (* override/factor *)
+  p537 "override false then true" (js537 (A537.cost_override (parse537 {|{"price":1,"overrides":[{"when":{},"price":2},{"when":{},"price":3}]}|}) [("x",A537.Fact_number 1.)]));
+  p537 "override when scalar" (js537 (A537.cost_override (parse537 {|{"price":1,"overrides":[{"when":null,"price":2}]}|}) []));
+  let cf f path = string_of_float (A537.cost_factor_at (parse537 f) path) in
+  p537 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p537 "cf deep missing" (cf {|{"a":{"b":2}}|} ["a";"b";"c"]);
+  p537 "cf empty path obj" (cf {|5|} []);
+  p537 "cf arr node" (cf {|{"a":[3]}|} ["a";"0"]);
+  p537 "cf nan-ish str" (cf {|{"a":"-2.5"}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A537.estimate_cost (parse537 cost) u facts) in
+  let u = A537.empty_cost_usage in
+  p537 "est read write both" (est {|{"text":{"input":{"price":1000000,"cache":{"read":500000,"write":2000000}}}}|}
+    {u with input_tokens=Some 4.; cache_read_input_tokens=Some 10.; cache_write_input_tokens=Some 2.} []);
+  p537 "est reasoning unpriced" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 4.; reasoning_tokens=Some 10.} []);
+  p537 "est websearch zero" (est {|{"webSearch":{"price":1000}}|} {u with web_searches=Some (-2.)} []);
+  p537 "est input none cache" (est {|{"text":{"input":{"price":1000000,"cache":{"read":500000}}}}|} {u with cache_write_input_tokens=Some 4.} []);
+  p537 "est mult when false" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":9}},"factor":0}]}|}
+    {u with input_tokens=Some 10.} [("x",A537.Fact_number 1.)]);
+  p537 "est media minute" (est {|{"audio":{"input":{"unit":"second","price":2}}}|} {u with media=[("audio","input",[("minutes",3.)])]} []);
+  p537 "est media character" (est {|{"text":{"input":{"unit":"page","price":2}}}|} {u with media=[("text","input",[("characters",3.)])]} []);
+  p537 "est negative price" (est {|{"text":{"input":{"price":0}}}|} {u with input_tokens=Some 10.} []);
+  p537 "est output cache read" (est {|{"text":{"output":{"price":1000000,"cache":{"read":1}}}}|} {u with output_tokens=Some 10.; cache_read_input_tokens=Some 4.} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A537.Fact_string s->s|A537.Fact_number n->string_of_float n|A537.Fact_bool x->b537 x))
+    (A537.cost_facts ~usage:usg ~body:(parse537 body) ~date:"2026-01-02" ~utc_days:"5" ~utc_hours:"3" ?cache_ttl:ttl ())) in
+  p537 "facts tier numeric" (facts {|{"service_tier":"priority","speed":"fast"}|} Turn.empty_usage None);
+  p537 "facts ctx negative" (facts {|{}|} {Turn.empty_usage with contextTokens=Some 0.; inputTokens=Some 0.} (Some "1h"));
+  p537 "facts ctx inf" (facts {|{}|} {Turn.empty_usage with contextTokens=Some nan} None);
+  p537 "trim tab nl" (String.escaped (A537.trim_base_url "http://h/a//"));
+  p537 "trim only slashes" (A537.trim_base_url "");
+  p537 "encode punct" (A537.encode_uri_component "a/b?c#d");
+  p537 "encode space plus" (A537.encode_uri_component "\xc3\xa9");
+  List.iter (fun s -> p537 ("valid "^s) (b537 (A537.valid_url s)))
+    ["ftp://h/p"; "http://h:0"; "http://[::1"; "http://h/p with space";
+     "HTTPS://h"; "http://h\\@evil"; "http://%41"; "http://"; "//h/p"];
+  p537 "query dup keys" (A537.apply_query "http://h/p#frag" [("a",["x y"])]);
+  p537 "query empty vals" (A537.apply_query "http://h/p?" [("a",["1"])]);
+  p537 "query noeq existing" (A537.apply_query "http://h/p?a=1&" [("b",["2"])]);
+  p537 "render path noslash" (match A537.endpoint_render ~base_url:"http://h/" ~path:"" () with Ok s->s|Error e->e);
+  p537 "render no base" (match A537.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  p537 "render base trailing" (match A537.endpoint_render ~base_url:"" ~path:"/p" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A537.history_message = { role; content } in
+  let call id name ns pe = A537.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A537.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A537.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A537.History_text t -> "text:"^t | A537.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A537.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js537 r.result | A537.History_file j -> "file:"^js537 j) m.content)^"]") msgs) in
+  let txt v = parse537 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p537 "norm id reuse" (show (A537.normalize_tool_history [msg "assistant" [call "1" "f" None false; call "1" "f" None false];
+    msg "tool" [res "1" "f" None false (txt "a")]]));
+  p537 "norm ns mismatch" (show (A537.normalize_tool_history [msg "assistant" [call "1" "f" (Some "ns") false];
+    msg "tool" [res "1" "g" (Some "ns") false (txt "ok")]]));
+  p537 "norm pe orphan result" (show (A537.normalize_tool_history [msg "user" [res "1" "f" None false (txt "ok")]]));
+  p537 "norm held assistant" (show (A537.normalize_tool_history [msg "assistant" [call "1" "f" None false];
+    msg "user" [A537.History_text "mid"]; msg "tool" [res "1" "f" None false (txt "ok")]]));
+  p537 "norm two calls one msg partial" (show (A537.normalize_tool_history [msg "assistant" [call "1" "f" None false; call "2" "g" None false];
+    msg "tool" [res "2" "g" None false (txt "b"); res "2" "g" None false (txt "b2")]; msg "user" [A537.History_text "u"]]));
+  p537 "norm empty assistant" (show (A537.normalize_tool_history [msg "tool" []; msg "assistant" [A537.History_text "a"]]));
+  p537 "norm file part" (show (A537.normalize_tool_history [msg "user" [A537.History_file (parse537 {|{"uri":"u","mime":"image/png"}|})]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A537.Fold_text t -> "T:"^t.text | A537.Fold_reasoning r -> "R:"^r.text
+    | A537.Fold_tool_call c -> "C:"^c.id^":"^c.name | A537.Fold_tool_result r -> "Res:"^r.id
+    | A537.Fold_compaction c -> "Comp:"^c.provider) (A537.fold_content st)) in
+  let fold evs = let st = A537.fold_empty () in List.iter (fun e -> ignore (A537.fold_reduce st e)) evs; st in
+  let fin = Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=Some "STOP"};
+    usage=Some {Turn.empty_usage with inputTokens=Some 2.};native=None} in
+  p537 "fold tool call result" (showfold (fold [
+    Turn.Tool_call{id="1";name="f";namespace=None;input=Message.Object [];providerExecuted=Some false;native=None};
+    Turn.Tool_result{id="1";name="f";namespace=None;result=Message.String "ok";providerExecuted=None;native=None;metadata=None}]));
+  p537 "fold accessors" (let st = fold [Turn.Reasoning_delta{id="1";text="r1";native=None};
+      Turn.Text_delta{id="1";text="a";native=None}; Turn.Reasoning_delta{id="1";text="r2";native=None};
+      Turn.Tool_call{id="9";name="f";namespace=None;input=Message.Null;providerExecuted=None;native=None}] in
+    A537.fold_text st ^ "|" ^ A537.fold_reasoning st ^ "|" ^ string_of_int (List.length (A537.fold_tool_calls st)) ^ "|" ^ A537.fold_partial st);
+  p537 "fold complete" (match A537.fold_complete (fold [fin]) with
+    Some r -> r.text ^ " ev=" ^ string_of_int (List.length r.events) ^ " usage=" ^
+      (match r.usage with Some u -> fo537 u.inputTokens | None -> "none") | None -> "none");
+  p537 "fold finish twice" (let st = fold [fin;
+      Turn.Finish{finish={Turn.reason=Turn.Length;detail=None;raw=None};usage=Some {Turn.empty_usage with inputTokens=Some 9.};native=None}] in
+    match A537.fold_complete st with Some r -> (match r.finish.reason with Turn.Length -> "length" | _ -> "other")
+      ^ " usage=" ^ (match r.usage with Some u -> fo537 u.inputTokens | None -> "none") | None -> "none");
+  p537 "fold end replaces chunks" (showfold (fold [Turn.Text_delta{id="1";text="ab";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_end{id="1";text=Some "z2";native=None}]));
+  p537 "fold start only" (showfold (fold [Turn.Reasoning_start{id="1";native=None}; Turn.Reasoning_delta{id="1";text="r";native=None}; Turn.Text_start{id="1";native=None}]));
+  p537 "partial empty fold" (match A537.partial_of_fold (fold [Turn.Text_delta{id="1";text="hi";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  (* auth *)
+  let module Au537 = A537.Auth in
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au537.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p537 "auth set replace case" (hdrs (Au537.set_header [] "X-A" "9"));
+  p537 "auth remove case dup" (hdrs (Au537.remove_header [("b","3")] "X-A"));
+  p537 "auth or_else first ok" (apply (Au537.or_else (Au537.header "" "v") (Au537.header "x-k" "v2")) []);
+  p537 "auth with_key" (let d = Au537.with_key Au537.none (fun cred -> Au537.credential_bearer cred) in
+    apply d [] ^ " wk=" ^ b537 (d.Au537.with_key <> None) ^ " " ^
+    (match d.Au537.with_key with Some f -> apply (f (Au537.optional None)) [] | None -> "none"));
+  p537 "auth with_key false" (apply (Au537.from_authentication ~env:(fun _ -> None) (Au537.api_key ["K"]) None) []);
+  p537 "auth none apply" (apply Au537.none []);
+  p537 "auth remove def" (apply (Au537.remove "") [("","1");("b","2")]);
+  p537 "auth and_then both" (apply (Au537.and_then (Au537.header "a" "1") (Au537.header "a" "2")) []);
+  let fmt = Au537.api_key ~header:"" ~prefix:"" ["K";"K2"] in
+  p537 "auth api_key custom" (fmt.header ^ "|" ^ fmt.prefix);
+  p537 "auth cred or_else" (apply (Au537.credential_bearer (Au537.credential_or_else (Au537.optional (Some "")) (Au537.optional (Some "k2")))) []);
+  p537 "auth header empty key" (apply (Au537.header "x-k" "") []);
+  p537 "auth bearer spaces" (apply (Au537.bearer "") []);
+  (* media *)
+  p537 "kind forms2" (String.concat "," (List.map M537.kind_of ["audio/mpeg";"video/mp4";"font/woff2";"model/gltf";"/png";"image/"]));
+  List.iter (fun (l,s) -> p537 ("detect "^l) (match M537.detect_media_type s with Some t -> t | None -> "none"))
+    [("bmp","BMxxxx");("tiff","II*\x00");("riff-wave","RIFF\x00\x00\x00\x00WAVE");("zip","PK\x03\x04");("one","\x89");("svg","<svg></svg>")];
+  List.iter (fun s -> p537 ("ext "^s) (match M537.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/gif";"image/webp";"audio/wav";"video/webm";"text/plain";"image/png;charset=x"];
+  List.iter (fun (l,s) -> p537 ("filetype "^l) (match M537.file_media_type s "x.PNG" with Some t -> t | None -> "none"))
+    [("pngmagic","\x89PNG\r\n\x1a\n")];
+  p537 "filetype noext" (match M537.file_media_type "junk" "x.tar.gz" with Some t -> t | None -> "none");
+  p537 "filetype dotfile" (match M537.file_media_type "junk" "x." with Some t -> t | None -> "none");
+  let asset a = a.M537.media_type ^ "|" ^ (match a.M537.source with M537.Bytes r -> "bytes:"^hex537 r.data | M537.Base64 r -> "b64:"^r.data | M537.Url r -> "url:"^r.url | M537.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M537.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p537 ("dataurl2 "^s) (tryasset (fun () -> M537.from_data_url s)))
+    ["data:image/png;base64,QQ"; "data:image/png;base64,!!!"; "data:;base64,QQ==";
+     "data:image/png;base64,"; "DATA:image/png;base64,QQ=="];
+  p537 "parse data url" (match M537.parse_data_url "data:text/plain;charset=utf-8,hi%20there" with
+    Some a -> asset a | None -> "none");
+  p537 "parse data url no b64" (match M537.parse_data_url "http://h/x.png" with
+    Some a -> asset a | None -> "none");
+  List.iter (fun s -> p537 ("isb64b "^String.escaped s) (b537 (M537.is_base64 s)))
+    [""; "Q"; "QQ=Q"; "QQ== "; " QQ=="; "AB\nCD"; "AB\rCD"];
+  List.iter (fun s -> p537 ("decodeheadb "^String.escaped s) (hex537 (M537.base64_decode_head s)))
+    [""; "QQ"; "QQQ"; "!!!!"];
+  p537 "b64 encode" (String.concat "," (List.map M537.base64_encode ["foob"; "fooba"; "foobar"; "\x00\x00\x00"]));
+  p537 "make data url string" (tryasset (fun () -> M537.make (M537.String_input "https://h/x.png")));
+  p537 "make rel path" (tryasset (fun () -> M537.make (M537.String_input "")));
+  p537 "image bytes png" (tryasset (fun () -> M537.image (M537.Bytes_input "\xff\xd8\xff\xe0rest")));
+  p537 "image bytes junk" (tryasset (fun () -> M537.image (M537.Bytes_input "")));
+  p537 "inline url" (match M537.inline (M537.url ~media_type:"image/png" "data:image/png;base64,QQ==") with Some _ -> "some" | None -> "none");
+  p537 "inline ref" (match M537.inline (M537.base64 "QQ==" "image/png") with Some _ -> "some" | None -> "none");
+  p537 "is_image forms" (String.concat "," (List.map (fun mt -> b537 (M537.is_image_asset (M537.url ~media_type:mt "http://h")))
+    ["image/svg+xml";"image/x-icon";"application/pdf";""]));
+  p537 "source unknown type" (match M537.source_of_json (parse537 {|{"type":"url"}|}) with Some _ -> "some" | None -> "none");
+  p537 "source scalar" (match M537.source_of_json Json.Null with Some _ -> "some" | None -> "none");
+  p537 "source b64 json" (js537 (M537.source_to_json (M537.Bytes {data="hi";media_type="text/plain"})));
+  p537 "source ref json" (js537 (M537.source_to_json (M537.Url {url="http://h";media_type=None;expires_at=Some 9.})));
+  p537 "asset json plain" (js537 (M537.asset_to_json ~info:(Json.Object [("w",Json.Number "3")]) (M537.base64 "QQ==" "image/png")));
+  p537 "local rel" (match M537.local_file_rejection (M537.url "file:///tmp/x.png") with Some m -> m | None -> "none");
+  p537 "local abs path" (match M537.local_file_rejection (M537.url "https://h/x.png") with Some _ -> "some" | None -> "none");
+  p537 "expires url" (fo537 (M537.expires_at (M537.url ~expires_at:(-1.) "http://h")));
+  p537 "kind asset" (M537.kind (M537.base64 "QQ==" "audio/mpeg"));
+  p537 "from tool file https" (asset (M537.from_tool_file ~uri:"data:image/png;base64,QQ==" ~mime:"image/png"));
+  p537 "from tool file empty mime" (asset (M537.from_tool_file ~uri:"file:///tmp/x" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C537.No_explicit -> "none" | C537.Explicit_all -> "all" | C537.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p537 ("gateway2 "^s) (expl (C537.gateway_cache s)))
+    ["anthropic"; "claude-3"; "bedrock/anthropic.claude"; "vertex/claude"; "openrouter/anthropic/claude"; ""];
+  let resolved r = Printf.sprintf "%b %b %s" r.C537.r_tools r.C537.r_system
+    (match r.C537.r_messages with None -> "none" | Some C537.Latest_user_message -> "user" | Some C537.Latest_assistant -> "asst" | Some (C537.Tail n) -> "tail"^string_of_int n) in
+  p537 "resolve none" (resolved (C537.resolve (Some (C537.Object {tools=Some true;system=Some false;messages=Some (Some (C537.Tail 3));ttl=Some "1h"}))));
+  p537 "resolve bool true" (resolved (C537.resolve (Some (C537.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p537 "resolve bool false" (resolved (C537.resolve (Some (C537.Object {tools=Some false;system=Some true;messages=Some None;ttl=None}))));
+  p537 "select no explicit" (resolved (C537.select_policy C537.qwen (Some C537.Auto)));
+  p537 "select all bool false" (resolved (C537.select_policy (C537.Explicit_targets {targets=[];max_breakpoints=Some 0}) (Some C537.Auto)));
+  p537 "request ttl" (match C537.request_ttl {C537.tools=[];system=[];messages=[];cache=Some (C537.Object {tools=None;system=None;messages=None;ttl=Some ""});explicit=C537.Explicit_all} with Some t -> t | None -> "none");
+  let part kind cache : C537.part = { kind; cache } in
+  let hint ttl : C537.hint = { ttl } in
+  let req tools system messages cache explicit : C537.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p537:C537.part) = p537.kind^(match p537.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C537.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C537.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C537.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C537.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C537.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C537.messages)^"]" in
+  let msgc role kinds : C537.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p537 "cache tools ns" (showreq (C537.apply (req [C537.Namespace{name="ns";tools=[]}] [] [] None C537.Explicit_all)));
+  p537 "cache latest asst" (showreq (C537.apply (req [] [] [msgc "assistant" ["text"]; msgc "user" ["text"]]
+    (Some (C537.Object {tools=Some false;system=Some false;messages=Some (Some C537.Latest_assistant);ttl=None})) C537.Explicit_all)));
+  p537 "cache tail big" (showreq (C537.apply (req [] [] [msgc "user" ["text"]; msgc "assistant" ["text"]]
+    (Some (C537.Object {tools=Some false;system=Some false;messages=Some (Some (C537.Tail 0));ttl=None})) C537.Explicit_all)));
+  p537 "cache effort skip" (showreq (C537.apply (req [] [] [msgc "user" ["compaction";"effort"]]
+    (Some (C537.Object {tools=Some false;system=Some false;messages=Some (Some (C537.Tail 1));ttl=None})) C537.Explicit_all)));
+  p537 "cache no explicit apply" (showreq (C537.apply (req [C537.Tool{name="a";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C537.Auto) C537.No_explicit)));
+  p537 "manual system oob" (showreq (C537.with_manual (req [] [part "text" None] [] None C537.Explicit_all)
+    {C537.tool_hints=[];system_hints=[(-1,hint None)];message_hints=[]}));
+  p537 "manual message hint" (showreq (C537.with_manual (req [] [] [msgc "user" ["text";"text"]] None C537.Explicit_all)
+    {C537.tool_hints=[];system_hints=[];message_hints=[((9,0),hint (Some "1h"))]}));
+  p537 "breakpoints cap0" (let bp = C537.new_breakpoints ~cap:(-2) () in
+    Printf.sprintf "%b %d %d" (C537.take bp) bp.remaining bp.dropped);
+  p537 "breakpoints exhaust" (let bp = C537.new_breakpoints ~cap:2 () in
+    let a = C537.take bp in let c = C537.take bp in Printf.sprintf "%b %b %d %d" a c bp.remaining bp.dropped);
+  p537 "cache control ttl" (let bp = C537.new_breakpoints () in
+    match C537.cache_control bp None with Some j -> mjs537 j | None -> "none");
+  p537 "cache control exhausted" (let bp = C537.new_breakpoints ~cap:0 () in
+    match C537.cache_control bp (Some (hint (Some "bogus"))) with Some j -> mjs537 j | None -> "none");
+  p537 "places markers" (b537 (C537.places_markers (req [] [] [] (Some C537.None_policy) C537.Explicit_all)) ^ b537 (C537.places_markers (req [] [] [] None C537.No_explicit)));
+  p537 "places for" (b537 (C537.places_markers_for C537.qwen None) ^ b537 (C537.places_markers_for C537.No_explicit (Some C537.Auto)));
+  p537 "openai ttl vals" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs537 v) (C537.openai_ttl_fields C537.Explicit_all
+    (Some (C537.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  (* partial *)
+  p537 "partial of json scalar" (match A537.partial_of_json (parse537 {|{"text":"a","text":"b"}|}) with Some x -> x.text | None -> "none");
+  p537 "partial text numeric" (match A537.partial_of_json (parse537 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p537 "with partial none" (let e = {A537.reason_tag="X";message="m";partial=Some {A537.text="old"}} in
+    match (A537.with_partial e (Some {A537.text=""})).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E537 = A537.Extraction in
+  p537 "ext body basic" (js537 (E537.body ~model_id:"" ~input:"" ~fields:[] ()));
+  p537 "ext body refdate" (js537 (E537.body ~model_id:"m" ~input:"i" ~fields:[("f", parse537 {|{"type":"date"}|})] ~reference_date:"" ()));
+  p537 "ext is answer" (String.concat "," (List.map (fun t -> b537 (E537.is_answer_type t)) ["time";"datetime";"duration";"forecast"]));
+  p537 "ext validate ok" (match E537.validate_fields [] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p537 "ext validate bad type" (match E537.validate_fields [("f", Json.String "x")] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  let dec t s = match E537.decode_answer t (parse537 s) with Ok j -> js537 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p537 ("ext dec "^t^" "^s) (dec t s))
+    [("time",{|{"value":"12:00"}|}); ("time",{|{"value":5}|});
+     ("datetime",{|{"value":"2026-01-01T00:00"}|}); ("duration",{|{"value":"P1D"}|});
+     ("number",{|{"value":null}|}); ("text",{|{"value":null}|});
+     ("list",{|{"value":"a"}|}); ("forecast",{|{"value":1}|})];
+  let resp fields env = match E537.decode_response ~fields (parse537 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js537 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo537 u.inputTokens^"/"^fo537 u.outputTokens^"/"^fo537 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p537 "ext resp missing field" (resp [("f",parse537 {|{"type":"text"}|});("g",parse537 {|{"type":"number"}|})]
+    {|{"result":{"answers":{"f":{"value":"a"},"g":{"value":2},"h":{"value":3}}}}|});
+  p537 "ext resp no result" (resp [("f",parse537 {|{"type":"text"}|})] {|{"result":null}|});
+  p537 "ext resp usage total" (resp [("f",parse537 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"a"}},"usage":{"input_tokens":3,"output_tokens":4,"total_tokens":7}}}|});
+  (* compaction *)
+  let module Cp537 = A537.Compaction in
+  p537 "comp make id" (let c = Cp537.make ~provider:"" (Turn.Summary None) in
+    c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-"));
+  p537 "comp part json enc" (mjs537 (Cp537.part_to_json (Cp537.make ~provider:"p" (Turn.Summary None))));
+  p537 "comp part json summary" (mjs537 (Cp537.part_to_json (Cp537.make ~provider:"p" ~id:"" (Turn.Encrypted ""))));
+  p537 "comp is plain" (b537 (Cp537.is_compaction (Message.Object [("type",Message.String "compaction");("provider",Message.String "p");("encrypted",Message.String "e");("text",Message.String "s")])));
+  p537 "comp resp json" (mjs537 (Cp537.response_to_json ~replacement:[] ~usage:(Message.Object []) ()));
+  p537 "comp can forms" (String.concat "," (List.map (fun (m,api) -> b537 (Cp537.can_compact ?mechanism:m api))
+    [(None,Cp537.responses_api);(Some "trigger",Cp537.responses_api);(Some "endpoint",Cp537.no_compact_api);(Some "bogus",Cp537.responses_api)]));
+  p537 "comp unsupported" (match Cp537.unsupported_compaction ~provider:"p" ~route:"r" ~mechanism:"bogus" () with
+    Error m -> m | Ok x -> x.operation);
+  (* encoding *)
+  let module Re537 = A537.Request_encoding in
+  p537 "enc names" (String.concat "," (List.map Re537.to_string [Re537.None_encoding; Re537.Zstd; Re537.Gzip]));
+  p537 "enc of names" (String.concat "," (List.map (fun s -> match Re537.of_string s with Some e -> Re537.to_string e | None -> "none")
+    ["GZIP";" gzip";"gzip ";"";"identity"]));
+  p537 "enc headers gzip small" (let (hs, body) = Re537.headers ~encoding:Re537.None_encoding "x" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|len=" ^ string_of_int (String.length body));
+  p537 "enc decompress gzip junk" (match Re537.decompress Re537.None_encoding "junk" with Some s -> hex537 s | None -> "none");
+  (* route *)
+  let module R537 = A537.Route_adapter in
+  let proto : (Json.t, string, int) R537.protocol = { id="p";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R537.http ~name:"n" ~kind:"k" ~protocol:proto ~path:"/v1" in
+  let model = { R537.id="m"; provider="prov"; api } in
+  let reqh = R537.request ~model:{model with api=R537.with_base_url api ""} ~prompt:"hi" in
+  p537 "route compile trailing" (match R537.compile reqh with Ok pr -> pr.url ^ " " ^ js537 pr.body | Error e -> e.message);
+  p537 "route terminal finish" (match R537.require_terminal ~route:"r"
+      [Turn.Text_delta{id="1";text="a";native=None}; Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag);
+  p537 "route stream multi" (match R537.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p537 "route generate multi" (match R537.generate ~send:(fun ~url:_ ~body:_ -> "a\nb") reqh with
+    Ok r -> "ok text=" ^ (match r.Turn.content with _ -> string_of_int (List.length r.Turn.content)) | Error e -> e.message)
+   );
+   let all537 = List.rev !collected537 in
+   let slice537 a537 b537 =
+     List.filteri (fun i537 _ -> i537 >= a537 && i537 < b537) all537
+   in
+   check "D537 token neg overflow tool empty type"
+     (slice537 0 8 =
+      [
+        "0.";
+        "-nan";
+        "-nan";
+        "nan";
+        "0.";
+        "nan";
+        "inf";
+        "{\"type\":\"text\",\"value\":7}" ]);
+   check "D537 tool content shapes sanitize c1bf"
+     (slice537 8 16 =
+      [
+        "{\"type\":\"\",\"value\":true}";
+        "{\"type\":\"json\",\"value\":null}";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ]);
+   check "D537 sanitize lone pair trunc valid"
+     (slice537 16 24 =
+      [
+        "false";
+        "true";
+        "c1bf";
+        "efbfbd";
+        "efbfbd";
+        "e282";
+        "c3a9";
+        "e282ac" ]);
+   check "D537 sanitize overlong mid allow"
+     (slice537 24 32 =
+      [
+        "f0808080";
+        "61efbfbd62";
+        "618062";
+        "f48f";
+        "{\"\239\191\189\":\"\239\191\189\"}";
+        "{\"a\":{\"b\":[true,null]}}";
+        "true";
+        "1 384 496 499 12" ]);
+   check "D537 repair reversed pair control"
+     (slice537 32 40 =
+      [
+        "511";
+        "\\\"\\\\n\\\\t\\\\\\\"\\\\\\\\\\\"";
+        "\\\"\\\\ud83d\\\\ude00\\\"";
+        "\\\"\\\\ude00\\\\ud83d\\\"";
+        "\\\"a\\\\u0001b\\\"";
+        "\\\"\\\\u004\\\"";
+        "\\\"\\\\\\\\";
+        "\\\"a\\\\\\\\\\\\u000ab\\\"" ]);
+   check "D537 parse overflow negzero suffix"
+     (slice537 40 48 =
+      [
+        "[1e999]";
+        "[-0]";
+        "[0.5e+2]";
+        "12";
+        "[true]";
+        "\"a\239\191\189\"";
+        "[[[[]]]]";
+        "{\"a\":[1,2]}" ]);
+   check "D537 parse atoms nan infinity trailing"
+     (slice537 48 56 =
+      [
+        "true";
+        "false";
+        "null";
+        "NaN";
+        "[-Infinity]";
+        "{\"a\":1}";
+        "\"aA\"";
+        "[1]" ]);
+   check "D537 parse allow gates merge array"
+     (slice537 56 64 =
+      [
+        "{\"a\":1}";
+        "5";
+        "NaN";
+        "{\"a\":{\"x\":1}}";
+        "{\"a\":1,\"a\":1,\"a\":1,\"b\":3}";
+        "{\"when\":{\"x\":1}}";
+        "{\"o\":{\"a\":null}}";
+        "[]" ]);
+   check "D537 merge dup when null scalar"
+     (slice537 64 72 =
+      [
+        "{\"a\":1}";
+        "true";
+        "false";
+        "true";
+        "false";
+        "None";
+        "true";
+        "false" ]);
+   check "D537 cost all gt in bool missing"
+     (slice537 72 80 =
+      [
+        "true";
+        "true";
+        "false";
+        "{\"price\":3,\"overrides\":[{\"when\":{},\"price\":2},{\"when\":{},\"price\":3}],\"when\":{}}";
+        "{\"price\":2,\"overrides\":[{\"when\":null,\"price\":2}],\"when\":null}";
+        "1.";
+        "2.";
+        "5." ]);
+   check "D537 cost not lte nan override"
+     (slice537 80 88 =
+      [
+        "1.";
+        "1.";
+        "9.";
+        "10.";
+        "-2.";
+        "4.";
+        "10.";
+        "0." ]);
+   check "D537 factor null deep scalar estimate"
+     (slice537 88 96 =
+      [
+        "0.";
+        "0.";
+        "10.";
+        "serviceTier=priority,batch=false,date=2026-01-02,utcDays=5,utcHours=3";
+        "context=0.,cacheTTL=1h,batch=false,date=2026-01-02,utcDays=5,utcHours=3";
+        "context=nan,batch=false,date=2026-01-02,utcDays=5,utcHours=3";
+        "http://h/a";
+        "" ]);
+   check "D537 estimate cache reasoning websearch"
+     (slice537 96 104 =
+      [
+        "a%2Fb%3Fc%23d";
+        "%C3%A9";
+        "true";
+        "true";
+        "true";
+        "false";
+        "true";
+        "true" ]);
+   check "D537 estimate media zero price facts"
+     (slice537 104 112 =
+      [
+        "true";
+        "false";
+        "false";
+        "http://h/p#frag?a=x%20y";
+        "http://h/p?a=1";
+        "http://h/p?a=1&b=2";
+        "http://h";
+        "InvalidRequest: Invalid request URL: " ]);
+   check "D537 facts tier context trim encode"
+     (slice537 112 120 =
+      [
+        "InvalidRequest: Invalid request URL: /p";
+        "assistant:[call:1/f,call:1/f] | tool:[res:1/f={\"type\":\"text\",\"value\":\"a\"}]";
+        "assistant:[call:1/f] | tool:[res:1/f={\"type\":\"text\",\"value\":\"ok\"}]";
+        "user:[res:1/f={\"type\":\"text\",\"value\":\"ok\"}]";
+        "assistant:[call:1/f] | tool:[res:1/f={\"type\":\"error\",\"value\":\"Tool result missing\"}] | user:[text:mid] | tool:[res:1/f={\"type\":\"text\",\"value\":\"ok\"}]";
+        "assistant:[call:1/f,call:2/g] | tool:[res:2/g={\"type\":\"text\",\"value\":\"b\"},res:2/g={\"type\":\"text\",\"value\":\"b2\"}] | tool:[res:1/f={\"type\":\"error\",\"value\":\"Tool result missing\"}] | user:[text:u]";
+        "assistant:[text:a]";
+        "user:[file:{\"uri\":\"u\",\"mime\":\"image/png\"}]" ]);
+   check "D537 valid url schemes ports hosts"
+     (slice537 120 128 =
+      [
+        "C:1:f,Res:1";
+        "a|r1r2|1|a";
+        " ev=1 usage=2.";
+        "length usage=9.";
+        "T:z2";
+        "R:r,T:";
+        "Some:hi";
+        "x-a=9" ]);
+   check "D537 query fragment render normalize dup"
+     (slice537 128 136 =
+      [
+        "b=3";
+        "Ok =v";
+        "Ok  wk=true Err optional value:Missing auth credential: optional value";
+        "Err K:K is not set";
+        "Ok ";
+        "Ok b=2";
+        "Ok a=2";
+        "|" ]);
+   check "D537 normalize name user held duplicate"
+     (slice537 136 144 =
+      [
+        "Ok authorization=Bearer k2";
+        "Err value:Missing auth credential: value";
+        "Err value:Missing auth credential: value";
+        "audio,video,other,other,other,image";
+        "none";
+        "none";
+        "audio/wav";
+        "none" ]);
+   check "D537 normalize empty file fold pe"
+     (slice537 144 152 =
+      [
+        "none";
+        "none";
+        "gif";
+        "webp";
+        "wav";
+        "webm";
+        "txt";
+        "png" ]);
+   check "D537 fold accessors finish end start"
+     (slice537 152 160 =
+      [
+        "image/png";
+        "none";
+        "none";
+        "image/png|b64:QQ";
+        "image/png|b64:!!!";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:";
+        "image/png|b64:QQ==" ]);
+   check "D537 partial auth set remove orelse"
+     (slice537 160 168 =
+      [
+        "none";
+        "none";
+        "true";
+        "true";
+        "false";
+        "true";
+        "true";
+        "true" ]);
+   check "D537 auth withkey env none remove"
+     (slice537 168 176 =
+      [
+        "true";
+        "";
+        "41";
+        "4104";
+        "";
+        "Zm9vYg==,Zm9vYmE=,Zm9vYmFy,AAAA";
+        "application/octet-stream|url:https://h/x.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected" ]);
+   check "D537 auth andthen apikey empty bearer"
+     (slice537 176 184 =
+      [
+        "image/jpeg|bytes:ffd8ffe072657374";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "none";
+        "some";
+        "true,true,false,false";
+        "none";
+        "none";
+        "{\"type\":\"bytes\",\"data\":\"aGk=\",\"mediaType\":\"text/plain\"}" ]);
+   check "D537 media kind detect ext dataurl"
+     (slice537 184 192 =
+      [
+        "{\"type\":\"url\",\"url\":\"http://h\",\"expiresAt\":9}";
+        "{\"source\":{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/png\"},\"info\":{\"w\":3}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "none";
+        "-1.";
+        "audio";
+        "image/png|b64:QQ==";
+        "image/png|url:file:///tmp/x" ]);
+   check "D537 dataurl isb64 decodehead make image"
+     (slice537 192 200 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "none";
+        "none";
+        "true false tail3";
+        "true true tail1" ]);
+   check "D537 inline isimage source bytes url"
+     (slice537 200 208 =
+      [
+        "false true none";
+        "false true tail1";
+        "false false none";
+        "";
+        "tools[ns(0)] sys[] msgs[]";
+        "tools[] sys[] msgs[assistant:text*,user:text]";
+        "tools[] sys[] msgs[user:text,assistant:text]";
+        "tools[] sys[] msgs[user:compaction+effort]" ]);
+   check "D537 asset info local expires toolfile"
+     (slice537 208 216 =
+      [
+        "tools[a] sys[text] msgs[user:text]";
+        "tools[] sys[text] msgs[]";
+        "tools[] sys[] msgs[user:text+text]";
+        "false -2 0";
+        "true true 0 0";
+        "none";
+        "none";
+        "falsefalse" ]);
+   check "D537 cache gateway resolve select"
+     (slice537 216 224 =
+      [
+        "truefalse";
+        "";
+        "b";
+        "none";
+        "";
+        "{\"model\":\"\",\"state\":\"\",\"fields\":{}}";
+        "{\"model\":\"m\",\"state\":\"i\",\"fields\":{\"f\":{\"type\":\"date\"}},\"reference_date\":\"\"}";
+        "true,true,true,true" ]);
+   check "D537 cache ttl namespace tail effort"
+     (slice537 224 232 =
+      [
+        "InvalidRequest:Extraction fields must not be empty";
+        "ok";
+        "{\"value\":\"12:00\"}";
+        "Error";
+        "{\"value\":\"2026-01-01T00:00\"}";
+        "Error";
+        "{\"value\":null}";
+        "{\"value\":null}" ]);
+   check "D537 cache manual breakpoints places partial extraction"
+     (slice537 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"a\"},g={\"value\":2} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "f={\"value\":\"a\"} usage=3./4./7.";
+        "/-";
+        "{\"type\":\"compaction\",\"provider\":\"p\",\"text\":null}";
+        "{\"type\":\"compaction\",\"provider\":\"p\",\"id\":\"\",\"encrypted\":\"\"}" ]);
+   check "D537 extraction decode response compaction"
+     (slice537 240 248 =
+      [
+        "false";
+        "{\"replacement\":[],\"usage\":{}}";
+        "true,true,false,false";
+        "Unknown compaction mechanism: bogus";
+        "none,zstd,gzip";
+        "none,none,none,none,none";
+        "content-type=application/json|len=1";
+        "6a756e6b" ]);
+   check "D537 compaction encoding route"
+     (slice537 248 252 =
+      [
+        "/v1 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "The provider response ended unexpectedly." ]));
 );
   print_endline "test_serve_slice_a ok"
