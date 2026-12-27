@@ -190,6 +190,8 @@ class H(http.server.BaseHTTPRequestHandler):
 
         elif self.path.startswith('/xpresp'):
             req=json.loads(raw or b'{}')
+            ws_block={'type':'web_search_tool_result','tool_use_id':'srvtoolu_1','content':[{'type':'web_search_result','url':'https://example.test/web-one','title':'Web One','encrypted_content':'enc-web-1','page_age':'2026-12-01'},{'type':'web_search_result','url':'https://example.test/web-two','title':'Web Two','encrypted_content':'enc-web-2','page_age':None}]}
+            ws_probe='web-search-probe' in raw.decode('utf-8','ignore')
             open(%S,'w').write(json.dumps({'path':self.path,'req':req,'xkey':self.headers.get('x-api-key')}))
             if self.path.endswith('/messages'):
                 self.reply(200,json.dumps({'id':'msg_c','type':'message','role':'assistant','model':req.get('model'),'content':[{'type':'text','text':'native claude'}],'stop_reason':'end_turn','usage':{'input_tokens':3,'output_tokens':2}}).encode())
@@ -204,10 +206,13 @@ class H(http.server.BaseHTTPRequestHandler):
                  {'type':'response.function_call_arguments.delta','output_index':1,'item_id':'fc1','delta':'{"path":'},
                  {'type':'response.function_call_arguments.delta','output_index':1,'item_id':'fc1','delta':'"z.txt"}'},
                  {'type':'response.completed','response':{'id':'r1','model':'resp-model','status':'completed','output':[{'type':'function_call','call_id':'call_r','name':'read','arguments':'{"path":"z.txt"}'}],'usage':{'input_tokens':40,'output_tokens':9,'input_tokens_details':{'cached_tokens':10,'cache_write_tokens':2}}}}]
+                if ws_probe: evs.insert(5,{'type':'response.output_item.done','output_index':2,'item':ws_block})
                 body=(''.join('data: '+json.dumps(e)+'\n\n' for e in evs)+'data: [DONE]\n\n').encode()
                 self.send_response(200); self.send_header('Content-Type','text/event-stream'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
             else:
                 body=json.dumps({'id':'r1','model':'resp-model','status':'completed','output':[{'type':'reasoning','summary':[{'type':'summary_text','text':'resp think'}]},{'type':'message','content':[{'type':'output_text','text':'resp hello','annotations':[{'type':'char_location','cited_text':'spec','document_index':0,'document_title':'Spec Doc','start_char_index':0,'end_char_index':4,'file_id':None},{'type':'url_citation','url':'https://example.test/spec','title':'Spec Doc','start_index':0,'end_index':4}]}]},{'type':'function_call','call_id':'call_r','name':'read','arguments':'{"path":"z.txt"}'}],'usage':{'input_tokens':40,'output_tokens':9,'input_tokens_details':{'cached_tokens':10,'cache_write_tokens':2}}}).encode()
+                if ws_probe:
+                    d=json.loads(body); d['output'][1]['content'].append(ws_block); body=json.dumps(d).encode()
                 self.reply(200,body)
         elif self.path.startswith('/xpant'):
             req=json.loads(raw or b'{}')
@@ -215,6 +220,10 @@ class H(http.server.BaseHTTPRequestHandler):
             sr_cite={'type':'search_result_location','cited_text':'found spec','source':'https://example.test/search-spec','title':'Search Spec','search_result_index':0,'start_block_index':0,'end_block_index':1}
             sr_block={'type':'search_result','source':'https://example.test/search-spec','title':'Search Spec','content':[{'type':'text','text':'found spec','citations':[sr_cite]}]}
             sr_probe='search-result-probe' in raw.decode('utf-8','ignore')
+            ws_block={'type':'web_search_tool_result','tool_use_id':'srvtoolu_1','content':[{'type':'web_search_result','url':'https://example.test/web-one','title':'Web One','encrypted_content':'enc-web-1','page_age':'2026-12-01'},{'type':'web_search_result','url':'https://example.test/web-two','title':'Web Two','encrypted_content':'enc-web-2','page_age':None}]}
+            ws_err_block={'type':'web_search_tool_result','tool_use_id':'srvtoolu_2','content':{'type':'web_search_tool_result_error','error_code':'max_uses_exceeded'}}
+            ws_probe='web-search-probe' in raw.decode('utf-8','ignore')
+            ws_err_probe='web-search-error-probe' in raw.decode('utf-8','ignore')
             if req.get('stream'):
                 evs=[('message_start',{'type':'message_start','message':{'id':'msg_a','model':'ant-model','usage':{'input_tokens':30,'output_tokens':0}}}),
                  ('content_block_delta',{'type':'content_block_delta','index':0,'delta':{'type':'thinking_delta','thinking':'ant think'}}),
@@ -226,11 +235,15 @@ class H(http.server.BaseHTTPRequestHandler):
                  ('message_stop',{'type':'message_stop'})]
                 if sr_probe:
                     evs.insert(5,('content_block_start',{'type':'content_block_start','index':3,'content_block':sr_block}))
+                if ws_probe:
+                    evs.insert(5,('content_block_start',{'type':'content_block_start','index':3,'content_block':ws_block}))
                 body=(''.join('event: '+k+'\ndata: '+json.dumps(e)+'\n\n' for k,e in evs)).encode()
                 self.send_response(200); self.send_header('Content-Type','text/event-stream'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
             else:
                 content=[{'type':'thinking','thinking':'ant think','signature':'s'},{'type':'text','text':'ant hello','citations':[{'type':'char_location','cited_text':'spec','document_index':0,'document_title':'Spec Doc','start_char_index':0,'end_char_index':4,'file_id':None}]},{'type':'tool_use','id':'toolu_a','name':'read','input':{'path':'a.txt'}}]
                 if sr_probe: content.insert(2,sr_block)
+                if ws_probe: content.insert(2,ws_block)
+                if ws_err_probe: content.insert(2,ws_err_block)
                 body=json.dumps({'id':'msg_a','type':'message','role':'assistant','model':'ant-model','content':content,'stop_reason':'tool_use','usage':{'input_tokens':30,'output_tokens':8,'cache_read_input_tokens':5,'cache_creation_input_tokens':1}}).encode()
                 self.reply(200,body)
         elif self.path.startswith('/xpgem'):
@@ -270,10 +283,12 @@ class H(http.server.BaseHTTPRequestHandler):
             sr_cite={'type':'search_result_location','cited_text':'found spec','source':'https://example.test/search-spec','title':'Search Spec','search_result_index':0,'start_block_index':0,'end_block_index':1}
             sr_block={'type':'search_result','source':'https://example.test/search-spec','title':'Search Spec','content':[{'type':'text','text':'found spec','citations':[sr_cite]}]}
             sr_probe='search-result-probe' in raw.decode('utf-8','ignore')
+            ws_block={'type':'web_search_tool_result','tool_use_id':'srvtoolu_1','content':[{'type':'web_search_result','url':'https://example.test/web-one','title':'Web One','encrypted_content':'enc-web-1','page_age':'2026-12-01'},{'type':'web_search_result','url':'https://example.test/web-two','title':'Web Two','encrypted_content':'enc-web-2','page_age':None}]}
+            ws_probe='web-search-probe' in raw.decode('utf-8','ignore')
             if req.get('stream'):
                 chunks=[
                  {'model':'chat-model','choices':[{'index':0,'delta':{'content':'cite hello'},'finish_reason':None}]},
-                 {'model':'chat-model','choices':[{'index':0,'delta':({'content':[sr_block]} if sr_probe else {'annotations':cite}),'finish_reason':'stop'}]},
+                 {'model':'chat-model','choices':[{'index':0,'delta':({'content':[ws_block]} if ws_probe else ({'content':[sr_block]} if sr_probe else {'annotations':cite})),'finish_reason':'stop'}]},
                  {'model':'chat-model','choices':[],'usage':{'prompt_tokens':10,'completion_tokens':3}}]
                 body=(''.join('data: '+json.dumps(c)+'\n\n' for c in chunks)+'data: [DONE]\n\n').encode()
                 self.send_response(200)
@@ -282,7 +297,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(body); self.wfile.flush()
             else:
-                message={'role':'assistant','content':([{'type':'text','text':'cite hello'},sr_block] if sr_probe else 'cite hello'),'annotations':([] if sr_probe else cite)}
+                message={'role':'assistant','content':([{'type':'text','text':'cite hello'},ws_block] if ws_probe else ([{'type':'text','text':'cite hello'},sr_block] if sr_probe else 'cite hello')),'annotations':([] if (sr_probe or ws_probe) else cite)}
                 body=json.dumps({'id':'chatc','model':'chat-model','choices':[{'index':0,'message':message,'finish_reason':'stop'}],'usage':{'prompt_tokens':10,'completion_tokens':3}}).encode()
                 self.reply(200,body)
         elif self.path.startswith('/a2cchat'):
@@ -2562,6 +2577,296 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
             {|"type":"search_result_location"|}
        && contains reply "found spec"
        && contains reply "cite hello");
+    (* Anthropic web_search_tool_result blocks: content
+       (web_search_result list or error object) rides
+       verbatim, the Anthropic emit restores
+       tool_use_id/content natively (also inside
+       tool_result), Chat/Responses flatten to source-line
+       text parts carrying each result object verbatim as
+       an annotation, Gemini reads them out as visible
+       source lines with page_age/encrypted_content shown,
+       and result/stream web blocks surface text +
+       annotations *)
+    let web_block =
+      {|{"type":"web_search_tool_result","tool_use_id":"srvtoolu_1","cache_control":{"type":"ephemeral"},"content":[{"type":"web_search_result","url":"https://example.test/web-one","title":"Web One","encrypted_content":"enc-web-1","page_age":"2026-12-01"},{"type":"web_search_result","url":"https://example.test/web-two","title":"Web Two","encrypted_content":"enc-web-2","page_age":null}]}|}
+    in
+    let web_error_block =
+      {|{"type":"web_search_tool_result","tool_use_id":"srvtoolu_2","content":{"type":"web_search_tool_result_error","error_code":"max_uses_exceeded"}}|}
+    in
+    let anthropic_web =
+      {|{"model":"m1","max_tokens":64,"messages":[{"role":"user","content":"search it"},{"role":"assistant","content":[{"type":"text","text":"searching"},|}
+      ^ web_block
+      ^ {|,{"type":"text","text":"use it"}]}]}|}
+    in
+    let reply = post_path "a2c1" "/v1/messages" anthropic_web in
+    check "xp web_search_tool_result -> chat annotations"
+      (contains (a2c_capture ())
+         "[Source: Web One (https://example.test/web-one)]"
+       && contains (a2c_capture ())
+            "[Source: Web Two (https://example.test/web-two)]"
+       && contains (a2c_capture ()) {|"annotations": [|}
+       && contains (a2c_capture ())
+            {|"type": "web_search_result"|}
+       && contains (a2c_capture ())
+            {|"encrypted_content": "enc-web-1"|}
+       && contains (a2c_capture ())
+            {|"encrypted_content": "enc-web-2"|}
+       && contains (a2c_capture ())
+            {|"page_age": "2026-12-01"|}
+       && not (contains (a2c_capture ())
+                 {|"type": "web_search_tool_result"|})
+       && contains reply "hello text");
+    let reply =
+      post_path "xpchatresp" "/v1/messages" anthropic_web
+    in
+    check "xp web_search_tool_result -> responses annotations"
+      (contains (xp_capture ()) {|"type": "input_text"|}
+       && contains (xp_capture ())
+            "[Source: Web One (https://example.test/web-one)]"
+       && contains (xp_capture ()) {|"annotations": [|}
+       && contains (xp_capture ())
+            {|"type": "web_search_result"|}
+       && contains (xp_capture ())
+            {|"encrypted_content": "enc-web-1"|}
+       && contains (xp_capture ())
+            {|"page_age": "2026-12-01"|}
+       && not (contains (xp_capture ())
+                 {|"type": "web_search_tool_result"|})
+       && contains reply "resp hello");
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":[|}
+        ^ web_block
+        ^ {|,{"type":"text","text":"use it"}]}]}|})
+    in
+    check "xp web_search_tool_result -> anthropic native restore"
+      (contains (xp_capture ())
+         {|"type": "web_search_tool_result"|}
+       && contains (xp_capture ())
+            {|"tool_use_id": "srvtoolu_1"|}
+       && contains (xp_capture ())
+            {|"type": "web_search_result"|}
+       && contains (xp_capture ())
+            {|"url": "https://example.test/web-one"|}
+       && contains (xp_capture ()) {|"title": "Web One"|}
+       && contains (xp_capture ())
+            {|"encrypted_content": "enc-web-1"|}
+       && contains (xp_capture ())
+            {|"encrypted_content": "enc-web-2"|}
+       && contains (xp_capture ())
+            {|"page_age": "2026-12-01"|}
+       && contains (xp_capture ()) {|"cache_control"|}
+       && not (contains (xp_capture ()) {|"annotations"|})
+       && contains reply "ant hello");
+    let reply = post_path "xpgem1" "/v1/messages" anthropic_web in
+    check "xp web_search_tool_result -> gemini visible citation"
+      (contains (xp_capture ())
+         "[Source: Web One (https://example.test/web-one), page_age: 2026-12-01, encrypted_content: enc-web-1]"
+       && contains (xp_capture ())
+            "[Source: Web Two (https://example.test/web-two), encrypted_content: enc-web-2]"
+       && not (contains (xp_capture ()) {|"annotations"|})
+       && contains reply "gem hello");
+    (* error shape on each wire *)
+    let anthropic_web_error =
+      {|{"model":"m1","max_tokens":64,"messages":[{"role":"assistant","content":[|}
+      ^ web_error_block ^ {|]}]}|}
+    in
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":[|}
+        ^ web_error_block ^ {|]}]}|})
+    in
+    check "xp web_search error -> anthropic native restore"
+      (contains (xp_capture ())
+         {|"type": "web_search_tool_result"|}
+       && contains (xp_capture ())
+            {|"tool_use_id": "srvtoolu_2"|}
+       && contains (xp_capture ())
+            {|"type": "web_search_tool_result_error"|}
+       && contains (xp_capture ())
+            {|"error_code": "max_uses_exceeded"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "a2c1" "/v1/messages" anthropic_web_error
+    in
+    check "xp web_search error -> chat visible + annotation"
+      (contains (a2c_capture ())
+         "[Web search error: max_uses_exceeded]"
+       && contains (a2c_capture ())
+            {|"type": "web_search_tool_result_error"|}
+       && contains (a2c_capture ())
+            {|"error_code": "max_uses_exceeded"|}
+       && contains reply "hello text");
+    let reply =
+      post_path "xpgem1" "/v1/messages" anthropic_web_error
+    in
+    check "xp web_search error -> gemini visible"
+      (contains (xp_capture ())
+         "[Web search error: max_uses_exceeded]"
+       && not (contains (xp_capture ()) {|"annotations"|})
+       && contains reply "gem hello");
+    (* tool_result-nested web_search_tool_result *)
+    let anthropic_tool_web =
+      {|{"model":"m1","max_tokens":64,"messages":[{"role":"user","content":"search"},{"role":"assistant","content":[{"type":"tool_use","id":"toolu_ws","name":"search","input":{}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_ws","content":[|}
+      ^ web_block ^ {|]}]}]}|}
+    in
+    let reply =
+      post_path "xpchatresp" "/v1/messages" anthropic_tool_web
+    in
+    check "xp tool-result web_search -> responses annotations"
+      (contains (xp_capture ()) {|"type": "function_call_output"|}
+       && contains (xp_capture ())
+            "[Source: Web One (https://example.test/web-one)]"
+       && contains (xp_capture ()) {|"annotations": [|}
+       && contains (xp_capture ())
+            {|"encrypted_content": "enc-web-1"|}
+       && contains reply "resp hello");
+    let reply =
+      post_path "a2c1" "/v1/messages" anthropic_tool_web
+    in
+    check "xp tool-result web_search -> chat visible"
+      (contains (a2c_capture ()) {|"role": "tool"|}
+       && contains (a2c_capture ())
+            "[Source: Web One (https://example.test/web-one)"
+       && contains (a2c_capture ()) "enc-web-1"
+       && contains reply "hello text");
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":"search"},{"role":"assistant","content":null,"tool_calls":[{"id":"call_ws","type":"function","function":{"name":"search","arguments":"{}"}}]},{"role":"tool","tool_call_id":"call_ws","content":[|}
+        ^ web_block ^ {|]}]}|})
+    in
+    check "xp tool-result web_search -> anthropic native"
+      (contains (xp_capture ()) {|"type": "tool_result"|}
+       && contains (xp_capture ())
+            {|"type": "web_search_tool_result"|}
+       && contains (xp_capture ())
+            {|"tool_use_id": "srvtoolu_1"|}
+       && contains (xp_capture ())
+            {|"encrypted_content": "enc-web-1"|}
+       && contains reply "ant hello");
+    (* empty content list still restores, and flattens
+       without an annotations key *)
+    let empty_web_block =
+      {|{"type":"web_search_tool_result","tool_use_id":"srvtoolu_0","content":[]}|}
+    in
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":[|}
+        ^ empty_web_block ^ {|]}]}|})
+    in
+    check "xp empty web_search -> anthropic native restore"
+      (contains (xp_capture ())
+         {|"type": "web_search_tool_result"|}
+       && contains (xp_capture ())
+            {|"tool_use_id": "srvtoolu_0"|}
+       && contains (xp_capture ()) {|"content": []|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        ({|{"model":"m1","max_tokens":64,"messages":[{"role":"assistant","content":[|}
+        ^ empty_web_block ^ {|]}]}|})
+    in
+    check "xp empty web_search -> chat no annotations key"
+      (not (contains (a2c_capture ()) {|"annotations"|})
+       && not (contains (a2c_capture ()) "[Source:")
+       && contains reply "hello text");
+    (* result path: upstream web_search_tool_result block
+       surfaces source lines + result objects as
+       annotations / visible *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":"web-search-probe"}]}|}
+    in
+    check "xp anthropic result web_search -> chat annotations"
+      (contains reply
+         "[Source: Web One (https://example.test/web-one)]"
+       && contains reply {|"type":"web_search_result"|}
+       && contains reply {|"encrypted_content":"enc-web-1"|}
+       && contains reply {|"page_age":"2026-12-01"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpant1" "/v1/responses"
+        {|{"model":"m1","input":"web-search-probe"}|}
+    in
+    check "xp anthropic result web_search -> responses annotations"
+      (contains reply
+         "[Source: Web One (https://example.test/web-one)]"
+       && contains reply {|"annotations":[{|}
+       && contains reply {|"type":"web_search_result"|}
+       && contains reply {|"encrypted_content":"enc-web-1"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":"web-search-error-probe"}]}|}
+    in
+    check "xp anthropic result web_search error -> chat visible"
+      (contains reply "[Web search error: max_uses_exceeded]"
+       && contains reply
+            {|"type":"web_search_tool_result_error"|}
+       && contains reply {|"error_code":"max_uses_exceeded"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "a2ccite1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"messages":[{"role":"user","content":"web-search-probe"}]}|}
+    in
+    check "xp chat result web_search -> anthropic visible"
+      (contains reply
+         "[Source: Web One (https://example.test/web-one)"
+       && contains reply "enc-web-1"
+       && contains reply "cite hello");
+    let reply =
+      post_path "xpchatresp" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":"web-search-probe"}]}|}
+    in
+    check "xp responses result web_search -> chat annotations"
+      (contains reply
+         "[Source: Web One (https://example.test/web-one)]"
+       && contains reply {|"type":"web_search_result"|}
+       && contains reply {|"encrypted_content":"enc-web-1"|}
+       && contains reply "resp hello");
+    (* stream path: content_block_start
+       web_search_tool_result / chat delta part /
+       responses output_item.done *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","stream":true,"messages":[{"role":"user","content":"web-search-probe"}]}|}
+    in
+    check "xp anthropic stream web_search -> chat annotations"
+      (contains reply
+         "[Source: Web One (https://example.test/web-one)]"
+       && contains reply
+            {|"annotations":[{"type":"web_search_result"|}
+       && contains reply {|"encrypted_content":"enc-web-1"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpant1" "/v1/responses"
+        {|{"model":"m1","stream":true,"input":"web-search-probe"}|}
+    in
+    check "xp anthropic stream web_search -> responses annotation"
+      (contains reply "response.output_text.annotation.added"
+       && contains reply {|"type":"web_search_result"|}
+       && contains reply {|"encrypted_content":"enc-web-1"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "a2ccite1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"stream":true,"messages":[{"role":"user","content":"web-search-probe"}]}|}
+    in
+    check "xp chat stream web_search -> anthropic visible"
+      (contains reply
+         "[Source: Web One (https://example.test/web-one)"
+       && contains reply "enc-web-1"
+       && contains reply "enc-web-2"
+       && contains reply "cite hello");
+    let reply =
+      post_path "xpchatresp" "/v1/chat/completions"
+        {|{"model":"m1","stream":true,"messages":[{"role":"user","content":"web-search-probe"}]}|}
+    in
+    check "xp responses stream web_search -> chat annotations"
+      (contains reply
+         "[Source: Web One (https://example.test/web-one)]"
+       && contains reply {|"type":"web_search_result"|}
+       && contains reply {|"encrypted_content":"enc-web-1"|}
+       && contains reply {|"content":"Hel"|});
     (* keys add trim/dedup/empty, list effective, remove sync *)
      let reply = cli "keys relay good add ' sk-a ' sk-a '' sk-b" in
      check "keys add dedup trim" (contains reply "key pool now 3");
