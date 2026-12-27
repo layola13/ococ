@@ -240484,5 +240484,789 @@ finish") reqh with
         "Ok[1] Tool_call c607 f {} native=google={\"thoughtSignature\":\"cs607\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r607 native=google={\"thoughtSignature\":\"rs607\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs607\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D608 Ai_core thirty-third deep boundary
+     remainder (self-select): rotation D605 Ai_core
+     thirty-second/D606 Provider_openai thirty-first/
+     D607 Provider_gemini thirty-second, next Ai_core
+     thirty-third; explore measured Ai_core 3060
+     lines with thirty-two prior faces still has a
+     full remainder (167/256 values differ from D605
+     after rotation numeric normalization, generic-
+     numeric 149/256), so no fallback. Pins flipped
+     spellings/shapes vs D605 with 608/1216 values
+     (gen608 flips 190/190 gen572 pairs forward a->b,
+     opposite D605 direction; pair142 reverse per
+     D605 state, see gen608.py): token/visible
+     arithmetic edges, tool-result/is-value shapes,
+     sanitize surrogate/overlong, Allow combos,
+     repair, parse-partial and allow cross gates,
+     merge, cost-matches ops, override/factor,
+     estimate, facts/trim/encode/valid-url/query/
+     endpoint, normalize, fold, secret/auth headers,
+     media kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A608 = Ai_core in
+   let module M608 = Ai_core.Media in
+   let module C608 = Ai_core.Cache_policy in
+   let js608 = Json.to_string in
+   let parse608 s608 =
+     match Json.parse s608 with Ok j608 -> j608 | Error _ -> failwith s608
+   in
+   let b608 = string_of_bool in
+   let mjs608 =
+     let rec go608 = function
+       | Message.Null -> "null"
+       | Message.Bool x608 -> string_of_bool x608
+       | Message.Int i608 -> string_of_int i608
+       | Message.Float f608 -> string_of_float f608
+       | Message.String s608 -> "\"" ^ s608 ^ "\""
+       | Message.Array xs608 ->
+           "[" ^ String.concat "," (List.map go608 xs608) ^ "]"
+       | Message.Object fs608 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k608, v608) -> "\"" ^ k608 ^ "\":" ^ go608 v608) fs608)
+           ^ "}"
+     in
+     go608
+   in
+   let fo608 = function None -> "None" | Some f608 -> string_of_float f608 in
+   let hex608 s608 =
+     String.concat ""
+       (List.init (String.length s608)
+          (fun i608 -> Printf.sprintf "%02x" (Char.code s608.[i608])))
+   in
+   let collected608 = ref [] in
+   let p608 _label608 v608 = collected608 := v608 :: !collected608 in
+  (
+  (* token *)
+  p608 "sub zero neg" (fo608 (A608.subtract_tokens (Some 0.) (Some (-608.))));
+  p608 "sub inf neginf" (fo608 (A608.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p608 "sub nan" (fo608 (A608.subtract_tokens (Some nan) (Some nan)));
+  p608 "sub tiny" (fo608 (A608.subtract_tokens (Some 1216.) (Some 608.5)));
+  p608 "sum frac pair" (fo608 (A608.sum_tokens [Some 608.5; Some (-608.5); None]));
+  p608 "sum big" (fo608 (A608.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p608 "sum two none" (fo608 (A608.sum_tokens [None; None]));
+  p608 "sum cancel" (fo608 (A608.sum_tokens [Some 1.608; Some (-0.608); Some 1216.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p608 "visible neg o" (string_of_float (A608.visible_output_tokens (usage (Some 1216.) (Some 1216.))));
+  p608 "visible r half" (string_of_float (A608.visible_output_tokens (usage (Some (-608.)) (Some 0.))));
+  p608 "visible neg pos r" (string_of_float (A608.visible_output_tokens (usage None None)));
+  p608 "visible none r" (string_of_float (A608.visible_output_tokens (usage (Some 608.) (Some (-1216.)))));
+  (* tool result *)
+  p608 "trv text type" (js608 (A608.tool_result_value ~result_type:"error" (Json.String "e608")));
+  p608 "trv default type" (js608 (A608.tool_result_value (Json.Array [Json.Number "608"])));
+  p608 "trv empty type" (js608 (A608.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p608 "trv caps error" (js608 (A608.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p608 ("is_trv2 "^s) (b608 (A608.is_tool_result_value (parse608 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"608"}|};
+     {|{"type":"content","value":608}|}; {|{"type":"content","value":[{"type":"file","uri":"u608"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|608|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p608 ("san2 "^l) (hex608 (A608.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny608");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p608 "sanjson str top" (js608 (A608.sanitize_json (Json.String "a608\xed\xb0\x80")));
+  p608 "sanjson key surrogate" (js608 (A608.sanitize_json (Json.Object [("k608\xed\xa0\x80",Json.String "v608")])));
+  p608 "sanjson nested arr" (js608 (A608.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b608",Json.Array [Json.Object [("c608",Json.String "\xed\xb0\x80608")]])]])])));
+  (* allow *)
+  p608 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A608.Allow.atom lor A608.Allow.collection) (A608.Allow.all land A608.Allow.special) (A608.Allow.bool land A608.Allow.str) (lnot 608) (A608.Allow.infinity land A608.Allow.neg_infinity) (A608.Allow.arr lor A608.Allow.obj) (A608.Allow.num land A608.Allow.bool) (A608.Allow.str lor A608.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p608 ("repair2 "^String.escaped s) (String.escaped (A608.repair_json s)))
+    [{|{"i":608,}|}; "{'j':1216}"; {|"\udc00\ud800"|}; {|"\u608"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js608 (match allow with None -> A608.parse_partial s | Some a -> A608.parse_partial ~allow:a s)
+    with A608.Partial_json m -> "Partial:"^m | A608.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p608 ("pp2 "^String.escaped s) (pp s))
+    ["0x608"; "[608,1216)"; {|{"a":608)}|}; "\"x608\"z"; "[608:1216]"; "null608"; "true608"; "false608";
+     "[.608]"; "+608"; "608e+"; ".608"; "\"t608"; "[608,1216;]"; {|{'a':608}|};
+     "[608e999]"; "\t[608]\r"];
+  p608 "pp allow num str2" (pp ~allow:A608.Allow.num "true");
+  p608 "pp allow str num2" (pp ~allow:A608.Allow.str "null");
+  p608 "pp allow arr obj2" (pp ~allow:A608.Allow.arr "{\"a\":608}");
+  p608 "pp allow obj arr2" (pp ~allow:A608.Allow.obj "\"s608\"");
+  p608 "pp allow inf neg2" (pp ~allow:A608.Allow.infinity "-Infinity");
+  p608 "pp allow neginf pos2" (pp ~allow:A608.Allow.neg_infinity "Infinity");
+  p608 "pp allow zero arr2" (pp ~allow:0 "true");
+  p608 "pp allow atom arr2" (pp ~allow:A608.Allow.atom "{\"a\":608}");
+  (* merge *)
+  p608 "merge patch scalar over obj" (js608 (A608.merge_json (parse608 {|{"a":608}|}) (parse608 {|{"a":{"b":1216}}|})));
+  p608 "merge arr over arr" (js608 (A608.merge_json (parse608 {|{"a":[608]}|}) (parse608 {|{"a":608}|})));
+  p608 "merge empty obj patch" (js608 (A608.merge_json (parse608 {|{"a":608}|}) (parse608 {|{}|})));
+  p608 "merge null base" (js608 (A608.merge_json Json.Null (parse608 {|{"a":608}|})));
+  p608 "merge deep keep sibling" (js608 (A608.merge_json (parse608 {|{"a":{"b":608,"c":1216}}|}) (parse608 {|{"a":{"c":1824}}|})));
+  p608 "merge when in patch only" (js608 (A608.merge_json (parse608 {|{"when":{"x":608},"a":608}|}) (parse608 {|{"a":1216}|})));
+  p608 "merge num base obj patch" (js608 (A608.merge_json (Json.String "s608") (parse608 {|{"a":608}|})));
+  (* cost_matches *)
+  let cm w facts = match A608.cost_matches (parse608 w) facts with None -> "None" | Some v -> b608 v in
+  p608 "cm any empty2" (cm {|{"any":[]}|} []);
+  p608 "cm all both true" (cm {|{"all":[{"x":{"equals":608}},{"y":{"equals":1216}}]}|} [("x",A608.Fact_number 608.);("y",A608.Fact_number 608.)]);
+  p608 "cm any missing fact" (cm {|{"any":[{"x":{"equals":608}},{"y":{"equals":1216}}]}|} [("y",A608.Fact_number 1216.)]);
+  p608 "cm not missing" (cm {|{"not":{"x":{"equals":608}}}|} [("x",A608.Fact_number 608.)]);
+  p608 "cm not scalar" (cm {|{"not":"x608"}|} []);
+  p608 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A608.Fact_number 608.)]);
+  p608 "cm equals num vs str" (cm {|{"x":{"equals":608}}|} [("x",A608.Fact_string "608")]);
+  p608 "cm in nums" (cm {|{"x":{"in":[608,1216]}}|} [("x",A608.Fact_number 1216.)]);
+  p608 "cm lt str bound" (cm {|{"x":{"lt":608}}|} [("x",A608.Fact_number 608.)]);
+  p608 "cm gte eq bound" (cm {|{"x":{"gte":1216}}|} [("x",A608.Fact_number 608.)]);
+  p608 "cm lte over" (cm {|{"x":{"lte":1216}}|} [("x",A608.Fact_number 1216.)]);
+  p608 "cm unknown key cond" (cm {|{"x":{"neq":608}}|} [("x",A608.Fact_number 1216.)]);
+  (* override/factor *)
+  p608 "override overrides null" (js608 (A608.cost_override (parse608 {|{"price":608,"overrides":null}|}) []));
+  p608 "override string item" (js608 (A608.cost_override (parse608 {|{"price":608,"overrides":["x608"]}|}) []));
+  p608 "override no when match" (js608 (A608.cost_override (parse608 {|{"price":608,"overrides":[{"when":{"x":{"equals":1}},"price":1216},{"price":1824}]}|}) []));
+  p608 "override when missing fact" (js608 (A608.cost_override (parse608 {|{"price":608,"overrides":[{"when":{"x":{"equals":608}},"price":1216},{"price":1824}]}|}) []));
+  let cf f path = string_of_float (A608.cost_factor_at (parse608 f) path) in
+  p608 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p608 "cf deep num" (cf {|{"a":{"b":1216}}|} ["a";"b"]);
+  p608 "cf scalar mid path" (cf {|{"a":608}|} ["a";"b"]);
+  p608 "cf numeric string" (cf {|{"a":"x608"}|} ["a"]);
+  p608 "cf empty path obj" (cf {|608|} []);
+  p608 "cf arr leaf" (cf {|{"a":[608,1216]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A608.estimate_cost (parse608 cost) u facts) in
+  let u = A608.empty_cost_usage in
+  p608 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1216.; cache_read_input_tokens=Some 1216.} []);
+  p608 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p608 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 608.; reasoning_tokens=Some 1216.} []);
+  p608 "est websearch zero" (est {|{"webSearch":{"price":608}}|} {u with web_searches=Some 2.} []);
+  p608 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":608}]}|}
+    {u with input_tokens=Some 608.} [("x",A608.Fact_number 1.)]);
+  p608 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":608}}}|} {u with media=[("audio","input",[("seconds",1216.)])]} []);
+  p608 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 608000.; input_tokens=Some 1216.} []);
+  p608 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A608.Fact_string s->s|A608.Fact_number n->string_of_float n|A608.Fact_bool x->b608 x))
+    (A608.cost_facts ~usage:usg ~body:(parse608 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p608 "facts tier string" (facts {|{"service_tier":"flex608","speed":"fast608"}|} Turn.empty_usage None);
+  p608 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p608 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1216.; cacheReadInputTokens=Some 1216.} None);
+  p608 "trim no slash" (String.escaped (A608.trim_base_url "http://h608/api/"));
+  p608 "trim empty" (String.escaped (A608.trim_base_url "/"));
+  p608 "encode reserved" (A608.encode_uri_component "a+b=c&d");
+  p608 "encode tilde bang" (A608.encode_uri_component "!608*()");
+  p608 "encode space pct" (A608.encode_uri_component "x@y:z608");
+  List.iter (fun s -> p608 ("valid2 "^s) (b608 (A608.valid_url s)))
+    ["http://h608:80/x"; "wss://h/x608"; "https://h/%2"; "http://h608-";
+     "https://h/p#608"; "http://[::1]"; "http://h:0"; "http://.h608"];
+  p608 "query append second" (A608.apply_query "http://h/p#frag" [("z",["608"])]);
+  p608 "query empty val" (A608.apply_query "http://h/p?b=0" [("b",[""])]);
+  p608 "query dup keys list" (A608.apply_query "http://h/p?a=0" [("a",["608";"1216"])]);
+  p608 "query multi vals2" (A608.apply_query "http://h/p" [("a",[]);("b",["608"])]);
+  p608 "render slash path" (match A608.endpoint_render ~base_url:"http://h/api/" ~path:"v608" () with Ok s->s|Error e->e);
+  p608 "render query list" (match A608.endpoint_render ~base_url:"http://h/" ~path:"/v608" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p608 "render no base path" (match A608.endpoint_render ~base_url:"" ~path:"/v608" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A608.history_message = { role; content } in
+  let call id name ns pe = A608.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A608.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A608.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A608.History_text t -> "text:"^t | A608.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A608.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js608 r.result | A608.History_file j -> "file:"^js608 j) m.content)^"]") msgs) in
+  let txt v = parse608 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p608 "norm call result same msg" (show (A608.normalize_tool_history [msg "assistant" [A608.History_text "first608"]; msg "assistant" [call "c608" "f608" None false];
+    msg "tool" [res "c608" "f608" None false (txt "ok608")]]));
+  p608 "norm pe call only" (show (A608.normalize_tool_history [msg "assistant" [call "608" "h608" (Some "ns608") true]; msg "tool" [res "608" "h608" (Some "ns608") true (txt "ok608")]]));
+  p608 "norm dup result" (show (A608.normalize_tool_history [msg "assistant" [call "608" "f" None false; call "1216" "g" None true];
+    msg "tool" [res "608" "f" None false (txt "a608"); res "1216" "g" None true (txt "dup608")]]));
+  p608 "norm system only" (show (A608.normalize_tool_history [msg "system" [A608.History_text "dev608"]]));
+  p608 "norm file part" (show (A608.normalize_tool_history [msg "user" [A608.History_file (parse608 {|{"uri":"u608.png","mime":"image/png"}|})]]));
+  p608 "norm ns mismatch" (show (A608.normalize_tool_history [msg "assistant" [call "608" "f" (Some "a608") false];
+    msg "tool" [res "608" "f" None false (txt "x608")]]));
+  p608 "norm assistant mid" (show (A608.normalize_tool_history [msg "assistant" [A608.History_text "mid608"]; msg "tool" [res "608" "f" None false (txt "x608")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A608.Fold_text t -> "T:"^t.text | A608.Fold_reasoning r -> "R:"^r.text
+    | A608.Fold_tool_call c -> "C:"^c.id^":"^c.name | A608.Fold_tool_result r -> "Res:"^r.id
+    | A608.Fold_compaction c -> "Comp:"^c.provider) (A608.fold_content st)) in
+  let fold evs = let st = A608.fold_empty () in List.iter (fun e -> ignore (A608.fold_reduce st e)) evs; st in
+  p608 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="608";text="a608";native=None};
+    Turn.Reasoning_delta{id="1216";text="r608";native=None}; Turn.Text_delta{id="608";text="b608";native=None}]));
+  p608 "fold complete stop" (match A608.fold_complete (fold [Turn.Text_delta{id="1";text="yo608";native=None};
+    Turn.Text_delta{id="1";text="more608";native=None}]) with Some _ -> "some" | None -> "none");
+  p608 "fold partial reasoning" (match A608.partial_of_fold (fold [Turn.Reasoning_delta{id="608";text="part608";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p608 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t608a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t608b";name="g608";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A608.fold_tool_call) -> c.id) (A608.fold_tool_calls st)));
+  p608 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p608 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b608";native=None}]));
+  p608 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au608 = A608.Auth in
+  p608 "secret placeholder2" (b608 (A608.Secret.is_placeholder (A608.Secret.make "placeholder608")) ^ b608 (A608.Secret.is_placeholder (A608.Secret.make ""))
+    ^ A608.Secret.to_string (A608.Secret.make "sk-608") ^ js608 (A608.Secret.to_json (A608.Secret.make "sk-608")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au608.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p608 "auth get header exact" (match Au608.get_header [("X-A","608");("x-a","1216")] "x-a" with Some v -> v | None -> "none");
+  p608 "auth set replace dup" (hdrs (Au608.set_header [("X-A","608");("x-a","1216")] "X-A" "1824"));
+  p608 "auth remove exact" (hdrs (Au608.remove_header [("X-A","608");("X-B","1216")] "x-b"));
+  p608 "auth bearer value" (apply (Au608.bearer "tok608") []);
+  p608 "auth header empty name" (apply (Au608.header "X-608" "") []);
+  p608 "auth api_key env first" (apply (Au608.from_authentication ~env:(fun n -> if n="K2" then Some "v608" else None) (Au608.api_key ["K1";"K2"]) None) []);
+  p608 "auth api_key env none" (apply (Au608.from_authentication ~env:(fun _ -> Some "env608") (Au608.api_key ["K608"]) None) []);
+  p608 "auth api_key explicit none" (apply (Au608.from_authentication ~env:(fun _ -> Some "env608") (Au608.api_key ["K"]) (Some (Some "tok608"))) []);
+  p608 "auth custom error" (apply (Au608.custom (fun hs -> Ok hs)) [("a608","b608")]);
+  p608 "auth and_then both ok" (apply (Au608.and_then (Au608.header "a" "608") (Au608.header "a" "1216")) []);
+  p608 "auth or_else second" (apply (Au608.or_else (Au608.custom (fun _ -> Error (Au608.missing "x608"))) (Au608.header "c" "1216")) []);
+  p608 "auth to_ai_error named" (let (t,m) = Au608.to_ai_error (Au608.missing "K608") in t^":"^m);
+  p608 "auth config env set" (apply (Au608.credential_bearer (Au608.config ~env:(fun _ -> Some "env608") "K608")) []);
+  (* media *)
+  p608 "kind forms4" (String.concat "," (List.map M608.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p608 ("detect2 "^l) (match M608.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf608","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p608 ("ext2 "^s) (match M608.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p608 "filetype upper ext" (match M608.file_media_type "junk608" "photo608.PNG" with Some t -> t | None -> "none");
+  p608 "filetype dotfile" (match M608.file_media_type "junk608" "noext608" with Some t -> t | None -> "none");
+  let asset a = a.M608.media_type ^ "|" ^ (match a.M608.source with M608.Bytes r -> "bytes:"^hex608 r.data | M608.Base64 r -> "b64:"^r.data | M608.Url r -> "url:"^r.url | M608.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M608.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p608 ("dataurl4 "^s) (tryasset (fun () -> M608.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p608 "parse data url b64" (match M608.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p608 ("isb64d "^String.escaped s) (b608 (M608.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p608 ("decodeheadd "^String.escaped s) (hex608 (M608.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p608 "b64 encode3" (String.concat "," (List.map M608.base64_encode [""; "a"; "ab"; "\x00\x01"; "1216"]));
+  p608 "make string url" (tryasset (fun () -> M608.make (M608.String_input "https://h/x608.jpg")));
+  p608 "make bytes png" (tryasset (fun () -> M608.make (M608.Bytes_input "GIF89a608")));
+  p608 "image data url" (tryasset (fun () -> M608.image (M608.String_input "https://h/x608.mp4")));
+  p608 "inline bytes2" (match M608.inline (M608.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p608 "inline url" (match M608.inline (M608.url ~media_type:"video/mp4" "https://h/i608.mp4") with Some _ -> "some" | None -> "none");
+  p608 "is_image forms2" (String.concat "," (List.map (fun mt -> b608 (M608.is_image_asset (M608.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p608 "source b64 json" (js608 (M608.source_to_json (M608.Base64 {data="QQ==";media_type="image/gif"})));
+  p608 "source ref json" (js608 (M608.source_to_json (M608.Ref {provider="openai";id="f608";media_type=Some "image/png"})));
+  p608 "source of json ref" (match M608.source_of_json (parse608 {|{"type":"url","url":"https://h/z608.png"}|}) with Some s -> js608 (M608.source_to_json s) | None -> "none");
+  p608 "asset json plain" (js608 (M608.asset_to_json (M608.bytes ~media_type:"image/gif" "GIF89a")));
+  p608 "local https ok" (match M608.local_file_rejection (M608.url "file:///tmp/x608.png") with Some m -> m | None -> "none");
+  p608 "expires set" (fo608 (M608.expires_at (M608.url ~expires_at:608. "https://h/x")));
+  p608 "from tool file https" (asset (M608.from_tool_file ~uri:"https://h/t608.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C608.No_explicit -> "none" | C608.Explicit_all -> "all" | C608.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p608 ("gateway4 "^s) (expl (C608.gateway_cache s)))
+    ["anthropic/claude-608"; "azure/gpt-608"; "vertex/gemini-608"; "cohere/x608"; "xai/x608"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C608.r_tools r.C608.r_system
+    (match r.C608.r_messages with None -> "none" | Some C608.Latest_user_message -> "user" | Some C608.Latest_assistant -> "asst" | Some (C608.Tail n) -> "tail"^string_of_int n) in
+  p608 "resolve object tail" (resolved (C608.resolve (Some (C608.Object {tools=Some true;system=Some true;messages=Some (Some (C608.Tail 0));ttl=Some "1h"}))));
+  p608 "resolve object none-msg" (resolved (C608.resolve (Some (C608.Object {tools=Some true;system=Some true;messages=Some (Some C608.Latest_assistant);ttl=Some "24h"}))));
+  p608 "resolve absent" (resolved (C608.resolve None));
+  p608 "select no-explicit auto" (resolved (C608.select_policy C608.No_explicit None));
+  p608 "select targets auto2" (resolved (C608.select_policy (C608.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C608.part = { kind; cache } in
+  let hint ttl : C608.hint = { ttl } in
+  let req tools system messages cache explicit : C608.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p608:C608.part) = p608.kind^(match p608.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C608.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C608.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C608.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C608.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C608.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C608.messages)^"]" in
+  let msgc role kinds : C608.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p608 "cache auto tools sys" (showreq (C608.apply (req [C608.Tool{name="b608";cache=None};C608.Namespace{name="ns608";tools=[C608.Tool{name="a608";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C608.Auto) C608.Explicit_all)));
+  p608 "cache manual tool hint2" (showreq (C608.with_manual (req [C608.Tool{name="t608";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C608.Explicit_all)
+    {C608.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p608 "cache manual mixed oob" (showreq (C608.with_manual (req [] [] [] None C608.Explicit_all)
+    {C608.tool_hints=[(-1,hint None)];system_hints=[(608,hint None)];message_hints=[((0,608),hint None)]}));
+  p608 "breakpoints cap0" (let bp = C608.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C608.max_breakpoints);
+  p608 "cache control hint5m" (let bp = C608.new_breakpoints () in
+    match C608.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs608 j | None -> "none");
+  p608 "cache control drain" (let bp = C608.new_breakpoints ~cap:2 () in
+    let first = C608.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C608.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p608 "places none policy" (b608 (C608.places_markers (req [] [] [] None C608.No_explicit)));
+  p608 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs608 v) (C608.openai_ttl_fields C608.Explicit_all (Some (C608.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p608 "manual of applied2" (let r = C608.apply (req [C608.Tool{name="t608";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C608.Auto) C608.Explicit_all) in
+    let m = C608.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p608 "partial to json2" (js608 (A608.partial_to_json {A608.text=""}));
+  p608 "partial of json text" (match A608.partial_of_json (parse608 {|{"text":"hi608"}|}) with Some x -> x.text | None -> "none");
+  p608 "partial of json scalar" (match A608.partial_of_json (parse608 {|{"text":608}|}) with Some x -> x.text | None -> "none");
+  p608 "with partial set" (let e = {A608.reason_tag="Y608";message="m608";partial=None} in
+    match (A608.with_partial e (Some {A608.text=""})).partial with Some x -> x.text | None -> "none");
+  p608 "with partial keep" (let e = {A608.reason_tag="Y608";message="m608";partial=Some {A608.text=""}} in
+    match (A608.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E608 = A608.Extraction in
+  p608 "ext consts2" (E608.provider ^ "|" ^ E608.route_name ^ "|" ^ string_of_int (List.length E608.answer_types));
+  p608 "ext endpoint plain" (E608.endpoint_path "/a/b608/" ^ "|" ^ E608.endpoint_path "");
+  p608 "ext body plain" (js608 (E608.body ~model_id:"m608" ~input:"" ~fields:[] ()));
+  p608 "ext validate bogus" (match E608.validate_fields [("f608", parse608 {|{"type":"bogus608"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p608 "ext is answer3" (String.concat "," (List.map (fun t -> b608 (E608.is_answer_type t)) ["boolean";"estimate";"bogus608";""]));
+  let dec t s = match E608.decode_answer t (parse608 s) with Ok j -> js608 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p608 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":608}|}); ("number",{|{"value":"608"}|});
+     ("date",{|{"value":608}|}); ("list",{|{"value":"x608"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E608.decode_response ~fields (parse608 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js608 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo608 u.inputTokens^"/"^fo608 u.outputTokens^"/"^fo608 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p608 "ext resp two fields" (resp [("f",parse608 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b608"}}}}|});
+  p608 "ext resp extra answer" (resp [("f",parse608 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":608}}}}|});
+  p608 "ext resp empty env" (resp [("f",parse608 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp608 = A608.Compaction in
+  p608 "comp part full" (match Cp608.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q608");("encrypted",Message.String "enc608")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p608 "comp part summary only2" (match Cp608.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p608")]) with
+    Some c -> c.provider | None -> "none");
+  p608 "comp part null" (match Cp608.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p608 "comp resp with usage" (match Cp608.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b608 (u <> None) | None -> "none");
+  p608 "comp resp scalar" (match Cp608.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p608 "comp can forms2" (String.concat "," (List.map (fun m -> b608 (Cp608.can_compact ?mechanism:m Cp608.no_compact_api))
+    [Some "endpoint"; Some "trigger608"; Some ""]));
+  p608 "comp unsupported trigger2" (match Cp608.unsupported_compaction ~provider:"p608" ~route:"r608" ~mechanism:"endpoint608" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p608 "comp unsupported endpoint2" (match Cp608.unsupported_compaction ~provider:"p608" ~route:"r608" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re608 = A608.Request_encoding in
+  p608 "enc of valid2" (String.concat "," (List.map (fun s -> match Re608.of_string s with Some e -> Re608.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p608 "enc threshold2" (string_of_int (Re608.fast_gzip_threshold / 608));
+  p608 "enc headers gzip" (let (hs, body) = Re608.headers ~encoding:Re608.Zstd "hi608" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p608 "enc compress small" (match Re608.compress "x608" (Some Re608.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p608 "enc compress none enc" (match Re608.compress "x608" (Some Re608.None_encoding) with Some _ -> "some" | None -> "none");
+  p608 "enc decompress plain" (match Re608.decompress Re608.Gzip "not-gzip608" with Some s -> s | None -> "none");
+  (* route *)
+  let module R608 = A608.Route_adapter in
+  let proto : (Json.t, string, int) R608.protocol = { id="p608";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R608.http ~name:"n608" ~kind:"k608" ~protocol:proto ~path:"v608" in
+  let model = { R608.id="m608"; provider="prov608"; api } in
+  let reqh = R608.request ~model:{model with api=R608.with_base_url api "http://h/base608/"} ~prompt:"hi608" in
+  p608 "route compile slash" (match R608.compile reqh with Ok pr -> pr.url ^ " " ^ js608 pr.body | Error e -> e.message);
+  p608 "route terminal ok" (match R608.require_terminal ~route:"r608"
+      [Turn.Text_delta{id="1";text="hi608";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p608 "route terminal no finish" (match R608.require_terminal ~route:"r608"
+      [Turn.Text_delta{id="1";text="hi608";native=None}; Turn.Text_delta{id="2";text="more608";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p608 "route stream empty" (match R608.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p608 "route generate finish2" (match R608.generate ~send:(fun ~url:_ ~body:_ -> "a608\nb608\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all608 = List.rev !collected608 in
+   let slice608 a608 b608 =
+     List.filteri (fun i608 _ -> i608 >= a608 && i608 < b608) all608
+   in
+   check "D608 1 token sub sum"
+     (slice608 0 8 =
+      [
+        "608.";
+        "0.";
+        "nan";
+        "607.5";
+        "0.";
+        "-inf";
+        "None";
+        "1217." ])
+   ;
+   check "D608 2 visible tool-result"
+     (slice608 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "1824.";
+        "{\"type\":\"error\",\"value\":\"e608\"}";
+        "{\"type\":\"json\",\"value\":[608]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D608 3 is-value sanitize"
+     (slice608 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D608 4 sanitize json allow repair"
+     (slice608 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D608 5 repair parse-partial"
+     (slice608 32 40 =
+      [
+        "780d0a79363038";
+        "0b1b";
+        "e29da4";
+        "\"a608\239\191\189\"";
+        "{\"k608\239\191\189\":\"v608\"}";
+        "{\"a\":[{\"b608\":[{\"c608\":\"\239\191\189608\"}]}]}";
+        "511 496 0 -609 0 12 0 13";
+        "{\\\"i\\\":608,}" ])
+   ;
+   check "D608 6 parse-partial shapes"
+     (slice608 40 48 =
+      [
+        "{'j':1216}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u608\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[608]";
+        "{}" ])
+   ;
+   check "D608 7 parse-partial allow merge"
+     (slice608 48 56 =
+      [
+        "\"x608\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "608" ])
+   ;
+   check "D608 8 merge cost-matches"
+     (slice608 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t608\"";
+        "[608]";
+        "{}";
+        "[608e999]";
+        "[608]";
+        "true";
+        "null" ])
+   ;
+   check "D608 9 cost-matches ops"
+     (slice608 64 72 =
+      [
+        "{\"a\":608}";
+        "\"s608\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":608}";
+        "{\"a\":{\"b\":1216}}";
+        "{\"a\":608}" ])
+   ;
+   check "D608 10 override factor"
+     (slice608 72 80 =
+      [
+        "{\"a\":608}";
+        "{\"a\":608}";
+        "{\"a\":{\"b\":608,\"c\":1824}}";
+        "{\"when\":{\"x\":608},\"a\":1216}";
+        "{\"a\":608}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D608 11 factor estimate"
+     (slice608 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D608 12 estimate facts trim encode"
+     (slice608 88 96 =
+      [
+        "false";
+        "{\"price\":608,\"overrides\":null}";
+        "{\"price\":608,\"overrides\":[\"x608\"]}";
+        "{\"price\":608,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1216},{\"price\":1824}]}";
+        "{\"price\":608,\"overrides\":[{\"when\":{\"x\":{\"equals\":608}},\"price\":1216},{\"price\":1824}]}";
+        "1.";
+        "1216.";
+        "608." ])
+   ;
+   check "D608 13 encode valid-url"
+     (slice608 96 104 =
+      [
+        "1.";
+        "608.";
+        "1.";
+        "0.";
+        "0.";
+        "1216.";
+        "1.216";
+        "1216." ])
+   ;
+   check "D608 14 valid-url query endpoint"
+     (slice608 104 112 =
+      [
+        "739328.";
+        "608.";
+        "inf";
+        "serviceTier=flex608,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1216.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h608/api";
+        "" ])
+   ;
+   check "D608 15 endpoint normalize"
+     (slice608 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!608*()";
+        "x%40y%3Az608";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D608 16 normalize fold"
+     (slice608 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=608";
+        "http://h/p?b=";
+        "http://h/p?a=608&a=1216";
+        "http://h/p?b=608";
+        "http://h/apiv608" ])
+   ;
+   check "D608 17 fold secret auth"
+     (slice608 128 136 =
+      [
+        "http://h/v608?";
+        "InvalidRequest: Invalid request URL: /v608";
+        "assistant:[text:first608] | assistant:[call:c608/f608] | tool:[res:c608/f608={\"type\":\"text\",\"value\":\"ok608\"}]";
+        "assistant:[call:608/h608] | tool:[res:608/h608={\"type\":\"text\",\"value\":\"ok608\"}]";
+        "assistant:[call:608/f,call:1216/g] | tool:[res:608/f={\"type\":\"text\",\"value\":\"a608\"},res:1216/g={\"type\":\"text\",\"value\":\"dup608\"}]";
+        "system:[text:dev608]";
+        "user:[file:{\"uri\":\"u608.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:608/f] | tool:[res:608/f={\"type\":\"text\",\"value\":\"x608\"}]" ])
+   ;
+   check "D608 18 auth headers api-key"
+     (slice608 136 144 =
+      [
+        "assistant:[text:mid608] | tool:[res:608/f={\"type\":\"text\",\"value\":\"x608\"}]";
+        "T:a608b608,R:r608";
+        "none";
+        "None";
+        "t608a,t608b";
+        "";
+        "T:ab608";
+        "R:r" ])
+   ;
+   check "D608 19 auth custom media kind"
+     (slice608 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "608";
+        "x-a=1824";
+        "X-A=608";
+        "Ok authorization=Bearer tok608";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v608";
+        "Ok authorization=Bearer env608" ])
+   ;
+   check "D608 20 media detect extension"
+     (slice608 152 160 =
+      [
+        "Ok authorization=Bearer tok608";
+        "Ok a608=b608";
+        "Ok a=1216";
+        "Ok c=1216";
+        "Authentication:Missing auth credential: K608";
+        "Ok authorization=Bearer env608";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D608 21 media data-url base64"
+     (slice608 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D608 22 base64 make inline"
+     (slice608 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D608 23 inline source asset"
+     (slice608 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D608 24 asset gateway resolve"
+     (slice608 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTIxNg==";
+        "application/octet-stream|url:https://h/x608.jpg";
+        "image/gif|bytes:474946383961363038";
+        "application/octet-stream|url:https://h/x608.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D608 25 resolve select cache"
+     (slice608 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f608\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z608.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "608.";
+        "audio/mpeg|url:https://h/t608.mp3";
+        "all" ])
+   ;
+   check "D608 26 cache manual breakpoints"
+     (slice608 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D608 27 breakpoints places partial"
+     (slice608 208 216 =
+      [
+        "false true none";
+        "tools[b608,ns608(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t608] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D608 28 partial extraction"
+     (slice608 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi608";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D608 29 extraction decode response"
+     (slice608 224 232 =
+      [
+        "//a/b608/|/";
+        "{\"model\":\"m608\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D608 30 compaction encoding"
+     (slice608 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b608\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q608/-";
+        "none";
+        "none" ])
+   ;
+   check "D608 31 encoding route"
+     (slice608 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint608";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "3449";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D608 32 route terminal stream"
+     (slice608 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base608/v608 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
