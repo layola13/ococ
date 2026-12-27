@@ -162800,5 +162800,1004 @@ None, None ));
       && with_tail = "MCP server process exited: some error"
       && String.length client.M509.stderr_tail = 1000
       && client.M509.stderr_tail = String.make 1000 'e'))
+
+  (* D510 Compaction second deep boundary remainder (self-select):
+     D486 pinned parse_percent/buffer/settings legacy+duplicate,
+     utf16/media estimates, window/ceiling/summary_room/output_limit/
+     fit_output, clean/truncate/utf8/is_media, legacy/shrink/overflow/
+     tail/cache_lifetime/oldest, prompt_tokens/precompute, basic
+     message_to_text/split/recent/estimate, clip/flatten basics, error
+     wording, prompt lengths, checkpoint_text empty/kept, serialize/
+     estimate_part basics and due/constants. This face pins what D486
+     never asserted: settings_of_config, entry_id/is_completed/
+     is_native/previous_compaction/previous_summary/metadata_string/
+     keep_id/kept_text/status_to_string, tokens/error/model_ref/
+     opt_field/compaction_to_json, message_to_text user skills/files,
+     assistant tool states, location/skill/shell/idle/agent variants,
+     format_subagents/format_background/checkpoint_lists and list
+     checkpoint_text, has_measured_prompt/last_index_where,
+     estimate_part_json reasoning/compaction/media-url/tool-call/
+     tool-result, estimate_message_json, estimate_attachment/
+     estimate_tool_content, estimate_entry compaction/system/synthetic/
+     skill/location/shell/idle and anchor mode, estimate_prompt/
+     measured_prompt/estimate_context/due native gating/tail_tokens,
+     is_task_input/strip_skills/retained_message_json/
+     retained_window_json, build_prompt update/legacy/jobs lengths,
+     summary_filled headings, summary_rejected/output_limit/
+     cannot_reduce wording, flatten_entry levels 0-3 for tool/shell/
+     user/synthetic/skill, flatten_and_drop_oldest, plan trigger
+     matrix, entry_of_message, window_entries/window_history
+     (kept-text rebuild, native window decode, jobs lists message)
+     and dedupe_tool_calls. codemode skipped. Explore-first against
+     the verbatim 16-module closure (explore.out 146 lines).
+     Residuals pinned as-is for muse ruling: settings_of_config
+     duplicate compaction keys take the first and a non-object value
+     silently yields defaults; previous_compaction only sees a
+     completed compaction at the head, a later one is invisible;
+     message_to_text renders junk/non-object user files as
+     [Attached : inline attachment], drops skills missing name or
+     text, and shows a streaming tool input verbatim even when it is
+     malformed JSON; format_subagents keeps title whitespace verbatim
+     and drops unknown statuses, format_background emits a bare
+     "- shell (): " line for a shell entry with no fields;
+     estimate_part_json sizes media by url string length when data
+     is absent; estimate_attachment base64-decodes junk leniently
+     instead of dropping the attachment; estimate_entry anchor mode
+     still counts tool error content and local completed results
+     (hosted executed results excluded); tail_tokens with a negative
+     from_index counts the whole history; retained_message_json
+     drops non-media non-text files and junk entries silently;
+     summary_filled accepts a ### subheading alone;
+     flatten_and_drop_oldest returns None when even the newest
+     exchange alone exceeds the target (target 10/0), and a huge
+     lead makes it None too; plan with auto off skips overflow as
+     well as auto (only manual proceeds); entry_of_message maps any
+     reason other than exact "manual" to Auto; window_history native
+     decode drops unknown roles/parts and junk messages silently;
+     dedupe_tool_calls renames later duplicates _dupN and never
+     dedupes empty tool ids. *)
+  (let module C510 = Compaction in
+   let js510 = Provider_openai.json_to_string in
+   let base510 ?metadata id : Message.base =
+     { Message.id; metadata; time_created = 123L }
+   in
+   let completed510 ?metadata ?native ?model ?cred ?cost ?tokens summary :
+       C510.compaction_message =
+     { C510.base = base510 ?metadata "c1"; reason = C510.Manual;
+       status =
+         C510.Completed
+           { model; credentialID = cred; native_messages = native; summary;
+             cost; tokens } }
+   in
+   let user510 id text = C510.Message (Message.user ~id ~time_created:0L text) in
+   let model510 : Message.model_ref =
+     { id = "m"; providerID = "p"; variant = None }
+   in
+   let asst510 ?tokens ?error ?(model = model510) id content =
+     C510.Message
+       (Message.assistant ~id ~time_created:0L ~agent:"a" ~model ?tokens
+          ?error content)
+   in
+   let text510 t = Message.Text { text = t; native = None } in
+   let tool510 id name state : Message.assistant_content =
+     Message.Tool
+       { id; name; executed = None; native = None; state; time_created = 0L;
+         time_ran = None; time_completed = None }
+   in
+   let obj510 fields = Message.Object fields in
+   let str510 s = Message.String s in
+   check "D510 settings_of_config"
+     (let cfg extra = { Config.empty with Config.extra } in
+      (C510.settings_of_config (cfg [])).C510.keep = 15_000
+      && (C510.settings_of_config
+            (cfg
+               [ ( "compaction",
+                   Json.Object
+                     [ ("keep", Json.Object [ ("tokens", Json.Number "5") ]) ] );
+                 ( "compaction",
+                   Json.Object
+                     [ ("keep", Json.Object [ ("tokens", Json.Number "9") ]) ] )
+               ]))
+           .C510.keep
+         = 5
+      && C510.settings_of_config (cfg [ ("compaction", Json.String "x") ])
+         = C510.default_settings);
+   check "D510 entry previous metadata status"
+     (let run : C510.compaction_message =
+        { C510.base = base510 "r1"; reason = C510.Auto;
+          status = C510.Running { summary = "s" } }
+      in
+      let comp =
+        completed510
+          ~metadata:
+            [ ("keepID", Message.String "u2"); ("recent", Message.String "R");
+              ("keepID", Message.String "dup") ]
+          "SUM"
+      in
+      C510.entry_id (C510.Compaction comp) = "c1"
+      && C510.entry_id (user510 "u9" "x") = "u9"
+      && C510.is_completed_compaction (C510.Compaction comp)
+      && not (C510.is_completed_compaction (C510.Compaction run))
+      && not (C510.is_completed_compaction (user510 "u" "x"))
+      && C510.is_native_compaction (C510.Compaction (completed510 ~native:[] "N"))
+      && not (C510.is_native_compaction (C510.Compaction comp))
+      && C510.previous_compaction [ C510.Compaction comp; user510 "u" "x" ] <> None
+      && C510.previous_compaction [ user510 "u" "x"; C510.Compaction comp ] = None
+      && C510.previous_compaction [] = None
+      && C510.previous_compaction [ C510.Compaction run ] = None
+      && C510.previous_summary [ C510.Compaction comp ] = Some "SUM"
+      && C510.keep_id comp = Some "u2" && C510.kept_text comp = "R"
+      && C510.metadata_string "keepID"
+           (completed510 ~metadata:[ ("keepID", Message.Int 3) ] "x")
+         = None
+      && C510.status_to_string run.C510.status = "running"
+      && C510.status_to_string comp.C510.status = "completed");
+   check "D510 to_json family"
+     (js510
+        (C510.tokens_to_json
+           { Message.input = 1.5; output = 2.; reasoning = 0.25;
+             cache_read = 3.; cache_write = 4. })
+      = "{\"input\":1.5,\"output\":2.0,\"reasoning\":0.25,\"cache\":{\"read\":3.0,\"write\":4.0}}"
+      && js510
+           (C510.error_to_json
+              { Message.type_ = "t"; message = "m"; status = Some 429;
+                retryAfterMs = Some 7 })
+         = "{\"type\":\"t\",\"message\":\"m\",\"status\":429,\"retryAfterMs\":7}"
+      && js510 (C510.error_to_json C510.interrupted)
+         = "{\"type\":\"compaction.interrupted\",\"message\":\"Compaction was interrupted\"}"
+      && js510 (C510.model_ref_to_json model510)
+         = "{\"id\":\"m\",\"providerID\":\"p\"}"
+      && js510 (C510.model_ref_to_json { model510 with variant = Some "v" })
+         = "{\"id\":\"m\",\"providerID\":\"p\",\"variant\":\"v\"}"
+      && js510
+           (Message.Object
+              (C510.opt_field "b" (Some (Message.Int 2))
+                 [ ("a", Message.Int 1) ]))
+         = "{\"a\":1,\"b\":2}"
+      && js510
+           (Message.Object
+              (C510.opt_field "b" None [ ("a", Message.Int 1) ]))
+         = "{\"a\":1}");
+   check "D510 compaction_to_json statuses"
+     (let run : C510.compaction_message =
+        { C510.base = base510 "r1"; reason = C510.Auto;
+          status = C510.Running { summary = "s" } }
+      in
+      js510 (C510.compaction_to_json run)
+      = "{\"id\":\"r1\",\"type\":\"compaction\",\"time\":{\"created\":123.0},\"status\":\"running\",\"reason\":\"auto\",\"summary\":\"s\"}"
+      && js510
+           (C510.compaction_to_json
+              (completed510 ~metadata:[ ("k", Message.String "v") ]
+                 ~model:model510 ~cred:"cred"
+                 ~native:[ obj510 [ ("role", str510 "user") ] ] ~cost:1.5
+                 ~tokens:
+                   { Message.input = 1.; output = 2.; reasoning = 3.;
+                     cache_read = 4.; cache_write = 5. }
+                 "SUM"))
+         = "{\"id\":\"c1\",\"type\":\"compaction\",\"time\":{\"created\":123.0},\"metadata\":{\"k\":\"v\"},\"status\":\"completed\",\"reason\":\"manual\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"credentialID\":\"cred\",\"native\":{\"messages\":[{\"role\":\"user\"}]},\"summary\":\"SUM\",\"cost\":1.5,\"tokens\":{\"input\":1.0,\"output\":2.0,\"reasoning\":3.0,\"cache\":{\"read\":4.0,\"write\":5.0}}}"
+      && js510
+           (C510.compaction_to_json
+              { C510.base = base510 "f1"; reason = C510.Auto;
+                status =
+                  C510.Failed
+                    { error =
+                        { Message.type_ = "t"; message = "m"; status = None;
+                          retryAfterMs = None };
+                      cost = Some 0.5; tokens = None } })
+         = "{\"id\":\"f1\",\"type\":\"compaction\",\"time\":{\"created\":123.0},\"status\":\"failed\",\"reason\":\"auto\",\"error\":{\"type\":\"t\",\"message\":\"m\"},\"cost\":0.5}");
+   check "D510 message_to_text user skills files"
+     (C510.message_to_text
+        (C510.Message
+           (Message.user ~id:"u" ~time_created:0L
+              ~skills:
+                [ obj510 [ ("name", str510 "sk"); ("text", str510 "SKT") ];
+                  obj510 [ ("name", str510 "noname") ]; str510 "junk" ]
+              ~files:
+                [ obj510
+                    [ ("mime", str510 "image/png"); ("name", str510 "a.png") ];
+                  obj510
+                    [ ("mime", str510 "text/plain");
+                      ( "source",
+                        obj510
+                          [ ("type", str510 "uri");
+                            ("uri", str510 "file:///x") ] ) ];
+                  obj510
+                    [ ( "source",
+                        obj510
+                          [ ("type", str510 "inline");
+                            ("uri", str510 "file:///y") ] ) ];
+                  str510 "junk" ]
+              "hello"))
+      = "[Skill activated: sk]\nSKT\n[User]: hello\n[Attached image/png: a.png]\n[Attached text/plain: file:///x]\n[Attached : inline attachment]\n[Attached : inline attachment]");
+   check "D510 message_to_text assistant tools"
+     (C510.message_to_text
+        (asst510 "a"
+           [ text510 "hi";
+             Message.Reasoning
+               { text = "secret"; native = None; time_created = None;
+                 time_completed = None };
+             Message.Compaction_part
+               { provider = "p"; id = None; encrypted = None;
+                 text = Some "cs" };
+             tool510 "t1" "read"
+               (Message.Completed
+                  { input = [ ("path", str510 "/x") ];
+                    content = [ Message.ToolText { text = "out" } ];
+                    metadata = None });
+             tool510 "t2" "run"
+               (Message.Error
+                  { input = [];
+                    error =
+                      { Message.type_ = "e"; message = "boom"; status = None;
+                        retryAfterMs = None };
+                    content = None; metadata = None });
+             tool510 "t3" "stream" (Message.Streaming { input = "{\"a\":" });
+             tool510 "t4" "wait"
+               (Message.Running
+                  { input = [ ("x", Message.Int 1) ]; metadata = [];
+                    data = None }) ])
+      = "[Assistant]: hi\n[Assistant tool call]: read({\"path\":\"/x\"})\n[Tool result]: out\n[Assistant tool call]: run({})\n[Tool error]: boom\n[Assistant tool call]: stream({\"a\":)\n[Assistant tool call]: wait({\"x\":1})");
+   check "D510 message_to_text other variants"
+     (let shell ?metadata output =
+        C510.Message
+          (Message.shell ~id:"sh" ?metadata ~shellID:"sh1" ~command:"ls"
+             ~status:"exited" ?output ())
+      in
+      C510.message_to_text
+        (C510.Message
+           (Message.location_switched
+              { Message.directory = "/tmp/d"; workspaceID = None }))
+      = "[User]: The working directory has been changed to /tmp/d."
+      && C510.message_to_text
+           (C510.Message (Message.skill ~skill:"s1" ~name:"Name" "body"))
+         = "[Skill activated: Name]\nbody"
+      && C510.message_to_text
+           (shell
+              (Some
+                 { Message.output = "o1"; cursor = 2; size = 2;
+                   truncated = false }))
+         = "[Shell]: ls\no1"
+      && C510.message_to_text
+           (shell ~metadata:[ ("background", Message.Bool true) ]
+              (Some
+                 { Message.output = "o"; cursor = 1; size = 1;
+                   truncated = false }))
+         = ""
+      && C510.message_to_text (shell None) = "[Shell]: ls\n"
+      && C510.message_to_text (C510.Message (Message.idle "done")) = ""
+      && C510.message_to_text (C510.Compaction (completed510 "x")) = ""
+      && C510.message_to_text
+           (C510.Message
+              (Message.AgentSelected
+                 { base = base510 "ag"; agent = "a"; previous = None }))
+         = "");
+   check "D510 format subagents background"
+     (let sub =
+        completed510
+          ~metadata:
+            [ ( "subagents",
+                Message.Array
+                  [ obj510
+                      [ ("id", str510 "s1"); ("status", str510 "running");
+                        ("agent", str510 "explore");
+                        ("title", str510 "  spaced  title ") ];
+                    obj510
+                      [ ("id", str510 "s2"); ("status", str510 "idle");
+                        ("title", str510 "") ];
+                    obj510
+                      [ ("id", str510 "s3"); ("status", str510 "done") ];
+                    obj510 [ ("status", str510 "running") ]; str510 "junk" ] )
+            ]
+          "x"
+      in
+      C510.format_subagents sub
+      = "<subagents>\n- s1 (explore, running):   spaced  title \n- s2 (idle)\n</subagents>"
+      && C510.format_subagents (completed510 "x") = ""
+      && C510.format_subagents
+           (completed510 ~metadata:[ ("subagents", obj510 []) ] "x")
+         = ""
+      && C510.format_background
+           (completed510
+              ~metadata:
+                [ ( "background",
+                    Message.Array
+                      [ obj510
+                          [ ("kind", str510 "codemode");
+                            ("jobID", str510 "j1") ];
+                        obj510
+                          [ ("kind", str510 "shell");
+                            ("shellID", str510 "sh1");
+                            ("command", str510 "  make\n test ") ];
+                        obj510
+                          [ ("kind", str510 "image");
+                            ("model", str510 "m1"); ("path", str510 "/p.png") ];
+                        obj510
+                          [ ("kind", str510 "video");
+                            ("path", str510 "/v.mp4") ];
+                        obj510
+                          [ ("kind", str510 "subagent");
+                            ("agent", str510 "explore");
+                            ("childSessionID", str510 "cs1");
+                            ("description", str510 " do  it ") ];
+                        obj510 [ ("kind", str510 "bogus") ];
+                        obj510 [ ("kind", str510 "shell") ] ] ) ]
+              "x")
+         = "<background-work>\n- Code Mode script (j1)\n- shell (sh1): make test\n- image (m1): /p.png\n- video (/v.mp4)\n- subagent (explore, sessionID: cs1): do it\n- shell (): \n</background-work>");
+   check "D510 checkpoint lists text"
+     (let sub =
+        completed510
+          ~metadata:
+            [ ( "subagents",
+                Message.Array
+                  [ obj510
+                      [ ("id", str510 "s1"); ("status", str510 "running");
+                        ("agent", str510 "explore");
+                        ("title", str510 "  spaced  title ") ];
+                    obj510
+                      [ ("id", str510 "s2"); ("status", str510 "idle");
+                        ("title", str510 "") ] ] ) ]
+          "x"
+      in
+      String.length
+        (C510.checkpoint_text ~lists:(C510.checkpoint_lists sub) ~summary:"S"
+           ~kept:"K" ())
+      > 400
+      && String.length
+           (C510.checkpoint_text ~lists:[ ("B1", "N1"); ("B2", "N2") ]
+              ~summary:"S" ~kept:"" ())
+         = 286
+      && String.length
+           (C510.checkpoint_text ~lists:[ ("", "N1"); ("B2", "N2") ]
+              ~summary:"S" ~kept:"" ())
+         = 275);
+   check "D510 has_measured last_index"
+     (let tok i o =
+        { Message.input = i; output = o; reasoning = 0.; cache_read = 0.;
+          cache_write = 0. }
+      in
+      C510.has_measured_prompt model510
+        (asst510 ~tokens:(tok 10. 5.) "a" [ text510 "x" ])
+      && not
+           (C510.has_measured_prompt model510
+              (asst510 ~model:{ model510 with providerID = "q" }
+                 ~tokens:(tok 10. 5.) "a" [ text510 "x" ]))
+      && not
+           (C510.has_measured_prompt model510
+              (asst510 ~tokens:(tok 10. 5.) ~error:C510.interrupted "a"
+                 [ text510 "x" ]))
+      && not
+           (C510.has_measured_prompt model510
+              (asst510 ~tokens:(tok 0. 5.) "a" [ text510 "x" ]))
+      && not (C510.has_measured_prompt model510 (asst510 "a" [ text510 "x" ]))
+      && not (C510.has_measured_prompt model510 (user510 "u" "x"))
+      && C510.last_index_where
+           (fun e -> C510.entry_id e = "u")
+           [ user510 "u" "1"; user510 "v" "2"; user510 "u" "3" ]
+         = 2
+      && C510.last_index_where (fun _ -> false) [] = -1);
+   check "D510 estimate_part_json remainder"
+     (C510.estimate_part_json
+        (obj510 [ ("type", str510 "reasoning"); ("text", str510 "12345678") ])
+      = 2
+      && C510.estimate_part_json
+           (obj510 [ ("type", str510 "compaction"); ("text", str510 "1234") ])
+         = 1
+      && C510.estimate_part_json (obj510 [ ("type", str510 "text") ]) = 0
+      && C510.estimate_part_json (str510 "x") = 0
+      && C510.estimate_part_json
+           (obj510
+              [ ("type", str510 "media");
+                ( "media",
+                  obj510
+                    [ ("mediaType", str510 "audio/mp3");
+                      ("url", str510 (String.make 100 'u')) ] ) ])
+         = 1
+      && C510.estimate_part_json
+           (obj510
+              [ ("type", str510 "media");
+                ("media", obj510 [ ("mediaType", str510 "image/png") ]) ])
+         = 1500
+      && C510.estimate_part_json
+           (obj510 [ ("type", str510 "media"); ("media", str510 "x") ])
+         = 0
+      && C510.estimate_part_json
+           (obj510
+              [ ("type", str510 "tool-call"); ("name", str510 "read");
+                ("input", obj510 [ ("path", str510 "/xxxxxxxx") ]) ])
+         = 6
+      && C510.estimate_part_json
+           (obj510 [ ("type", str510 "tool-call"); ("name", str510 "read") ])
+         = 1);
+   check "D510 estimate tool-result message_json"
+     (C510.estimate_part_json
+        (obj510
+           [ ("type", str510 "tool-result");
+             ( "result",
+               obj510
+                 [ ("type", str510 "content");
+                   ( "value",
+                     Message.Array
+                       [ obj510
+                           [ ("type", str510 "text");
+                             ("text", str510 "12345678") ];
+                         obj510
+                           [ ("type", str510 "file");
+                             ("mime", str510 "image/png");
+                             ("uri", str510 "u") ] ] ) ] ) ])
+      = 1502
+      && C510.estimate_part_json
+           (obj510
+              [ ("type", str510 "tool-result");
+                ( "result",
+                  obj510
+                    [ ("type", str510 "text");
+                      ("value", str510 "12345678") ] ) ])
+         = 2
+      && C510.estimate_part_json
+           (obj510
+              [ ("type", str510 "tool-result");
+                ("result", obj510 [ ("value", obj510 [ ("a", Message.Int 1) ]) ])
+              ])
+         = 2
+      && C510.estimate_part_json
+           (obj510
+              [ ("type", str510 "tool-result");
+                ("result", obj510 [ ("type", str510 "content") ]) ])
+         = 0
+      && C510.estimate_message_json
+           (obj510
+              [ ( "content",
+                  Message.Array
+                    [ obj510
+                        [ ("type", str510 "text");
+                          ("text", str510 "12345678") ] ] ) ])
+         = 2
+      && C510.estimate_message_json
+           (obj510 [ ("content", str510 "12345678") ])
+         = 2
+      && C510.estimate_message_json (obj510 [ ("content", Message.Int 3) ])
+         = 0);
+   check "D510 estimate attachment tool_content"
+     (C510.estimate_attachment
+        (obj510
+           [ ("mime", str510 "text/plain"); ("name", str510 "a.txt");
+             ("data", str510 "aGVsbG8=") ])
+      = 7
+      && C510.estimate_attachment
+           (obj510
+              [ ("mime", str510 "application/x-directory");
+                ("data", str510 "");
+                ("source", obj510 [ ("uri", str510 "file:///d") ]) ])
+         = 8
+      && C510.estimate_attachment
+           (obj510
+              [ ("mime", str510 "image/png"); ("data", str510 "abc") ])
+         = 1500
+      && C510.estimate_attachment
+           (obj510
+              [ ("mime", str510 "application/zip"); ("data", str510 "abc") ])
+         = 0
+      && C510.estimate_attachment (str510 "x") = 0
+      && C510.estimate_attachment
+           (obj510
+              [ ("mime", str510 "text/plain"); ("name", str510 "a");
+                ("description", str510 "desc"); ("data", str510 "aGVsbG8=") ])
+         = 11
+      && C510.estimate_attachment
+           (obj510
+              [ ("mime", str510 "text/plain"); ("data", str510 "!!!") ])
+         = 9
+      && C510.estimate_tool_content [ Message.ToolText { text = "12345678" } ]
+         = 2
+      && C510.estimate_tool_content
+           [ Message.ToolText { text = "1234" };
+             Message.ToolText { text = "12345678" } ]
+         = 3
+      && C510.estimate_tool_content [] = 0
+      && C510.estimate_tool_content
+           [ Message.ToolFile { uri = "u"; mime = "image/png"; name = None } ]
+         = 1500);
+   check "D510 estimate_entry variants anchor"
+     (let run : C510.compaction_message =
+        { C510.base = base510 "r1"; reason = C510.Auto;
+          status = C510.Running { summary = "s" } }
+      in
+      let fail : C510.compaction_message =
+        { C510.base = base510 "f1"; reason = C510.Auto;
+          status =
+            C510.Failed
+              { error = C510.interrupted; cost = None; tokens = None } }
+      in
+      let shell ?metadata output =
+        C510.Message
+          (Message.shell ~id:"sh" ?metadata ~shellID:"sh1" ~command:"ls"
+             ~status:"exited" ?output ())
+      in
+      let hosted : Message.assistant_content =
+        Message.Tool
+          { id = "t2"; name = "hosted"; executed = Some true; native = None;
+            state =
+              Message.Completed
+                { input = [];
+                  content = [ Message.ToolText { text = "12345678" } ];
+                  metadata = None };
+            time_created = 0L; time_ran = None; time_completed = None }
+      in
+      let a2 =
+        asst510 "a"
+          [ text510 "12345678"; hosted;
+            tool510 "t3" "err"
+              (Message.Error
+                 { input = []; error = C510.interrupted;
+                   content = Some [ Message.ToolText { text = "x" } ];
+                   metadata = None }) ]
+      in
+      C510.estimate_entry
+        (C510.Compaction
+           (completed510
+              ~native:[ obj510 [ ("content", str510 "12345678") ] ]
+              "ignored summary text here"))
+      = 2
+      && C510.estimate_entry (C510.Compaction (completed510 "S")) = 52
+      && C510.estimate_entry (C510.Compaction run) = 0
+      && C510.estimate_entry (C510.Compaction fail) = 0
+      && C510.estimate_entry (C510.Message (Message.system "12345678")) = 2
+      && C510.estimate_entry (C510.Message (Message.synthetic "1234")) = 1
+      && C510.estimate_entry
+           (C510.Message (Message.skill ~skill:"s" ~name:"n" "12345678"))
+         = 2
+      && C510.estimate_entry
+           (C510.Message
+              (Message.location_switched
+                 { Message.directory = "/d"; workspaceID = None }))
+         = 11
+      && C510.estimate_entry
+           (shell
+              (Some
+                 { Message.output = "out"; cursor = 3; size = 3;
+                   truncated = false }))
+         = 20
+      && C510.estimate_entry
+           (shell ~metadata:[ ("background", Message.Bool true) ]
+              (Some
+                 { Message.output = "out"; cursor = 3; size = 3;
+                   truncated = false }))
+         = 0
+      && C510.estimate_entry (C510.Message (Message.idle "done")) = 0
+      && C510.estimate_entry a2 = 37
+      && C510.estimate_entry ~anchor:true a2 = 30);
+   check "D510 estimate_prompt measured due tail"
+     (let tok i o =
+        { Message.input = i; output = o; reasoning = 0.; cache_read = 0.;
+          cache_write = 0. }
+      in
+      let hist =
+        [ user510 "u1" "12345678";
+          asst510 ~tokens:(tok 100. 10.) "a1" [ text510 "hi" ];
+          user510 "u2" "1234" ]
+      in
+      let ep =
+        C510.estimate_prompt ~system:[ "12345678" ] ~tools:[ "1234" ]
+          ~model:model510 hist
+      in
+      ep.C510.measured = 110 && ep.C510.estimated = 1
+      && C510.estimate_context ~model:model510 hist = 111
+      && (let ep0 =
+            C510.estimate_prompt ~system:[ "12345678" ] ~tools:[ "1234" ]
+              ~model:model510 [ user510 "u" "1234" ]
+          in
+          ep0.C510.measured = 0 && ep0.C510.estimated = 4)
+      && C510.measured_prompt ~model:model510 hist <> None
+      && C510.measured_prompt ~model:{ model510 with id = "other" } hist
+         = None
+      && C510.measured_prompt ~model:{ model510 with variant = Some "v" } hist
+         = None
+      && C510.measured_prompt ~model:model510 [ user510 "u" "x" ] = None
+      && not
+           (C510.due ~model:model510 ~ceiling:1.
+              ~estimate:{ C510.measured = 999; estimated = 0 }
+              [ user510 "u" "x"; C510.Compaction (completed510 "S") ])
+      && not
+           (C510.due ~model:model510 ~ceiling:1.
+              ~estimate:{ C510.measured = 999; estimated = 0 }
+              [ C510.Compaction (completed510 ~native:[] "N");
+                user510 "u" "x" ])
+      && C510.due ~model:model510 ~ceiling:1.
+           ~estimate:{ C510.measured = 999; estimated = 0 }
+           [ C510.Compaction (completed510 ~native:[] "N");
+             asst510 ~tokens:(tok 10. 0.) "a" [ text510 "x" ] ]
+      && not
+           (C510.due ~model:model510 ~ceiling:100.
+              ~estimate:{ C510.measured = 99; estimated = 0 }
+              [ user510 "u" "x" ])
+      && C510.due ~model:model510 ~ceiling:100.
+           ~estimate:{ C510.measured = 60; estimated = 40 }
+           [ user510 "u" "x" ]
+      && C510.tail_tokens hist 0 = 12 && C510.tail_tokens hist 2 = 3
+      && C510.tail_tokens hist 99 = 0 && C510.tail_tokens hist (-1) = 12);
+   check "D510 task_input strip retained"
+     (let syn_auto =
+        C510.Message
+          (Message.synthetic
+             ~metadata:[ ("source", Message.String "automation") ] "task")
+      in
+      let u_skills =
+        C510.Message
+          (Message.user ~id:"u" ~time_created:0L
+             ~skills:[ obj510 [ ("text", str510 "12345678") ] ] "hi")
+      in
+      let u_ret =
+        C510.Message
+          (Message.user ~id:"u" ~time_created:0L
+             ~files:
+               [ obj510
+                   [ ("mime", str510 "text/plain"); ("name", str510 "a.txt");
+                     ("data", str510 "aGVsbG8=") ];
+                 obj510
+                   [ ("mime", str510 "image/png"); ("name", str510 "p.png");
+                     ("data", str510 "abc") ];
+                 obj510
+                   [ ("mime", str510 "application/zip");
+                     ("data", str510 "abc") ];
+                 str510 "junk" ]
+             "hello")
+      in
+      C510.is_task_input (user510 "u" "x") && C510.is_task_input syn_auto
+      && not (C510.is_task_input (C510.Message (Message.synthetic "note")))
+      && not (C510.is_task_input (asst510 "a" [ text510 "x" ]))
+      && C510.estimate_entry u_skills = 3
+      && C510.estimate_entry (C510.strip_skills u_skills) = 1
+      && C510.strip_skills syn_auto = syn_auto
+      && (match C510.retained_message_json u_ret with
+          | Some j ->
+              js510 j
+              = "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hello\"},{\"type\":\"text\",\"text\":\"\\n\\nAttached file: a.txt\\n\\nhello\"},{\"type\":\"media\",\"media\":{\"type\":\"base64\",\"data\":\"abc\",\"mediaType\":\"image/png\"},\"filename\":\"p.png\"}]}"
+          | None -> false)
+      && C510.retained_message_json (user510 "u" "") = None
+      && (match C510.retained_message_json syn_auto with
+          | Some j ->
+              js510 j
+              = "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"task\"}]}"
+          | None -> false)
+      && C510.retained_message_json (asst510 "a" [ text510 "x" ]) = None
+      && List.length
+           (C510.retained_window_json [ u_ret; syn_auto; user510 "u2" "" ]
+              100000)
+         = 2);
+   check "D510 prompt filled errors remainder"
+     (String.length (C510.build_prompt ~update:true ()) = 3347
+      && String.length
+           (C510.build_prompt ~legacy:true ~jobs:true ~update:true ())
+         = 3696
+      && String.length (C510.build_prompt ~jobs:true ~update:false ()) = 2726
+      && String.length C510.nudge = 166
+      && String.length C510.summary_template = 1353
+      && String.length C510.summary_rules = 756
+      && C510.summary_filled "## Objective\n- x"
+      && C510.summary_filled "  ## Objective  "
+      && C510.summary_filled "### Completed"
+      && (C510.summary_rejected "  ").Message.message
+         = "Compaction produced no summary"
+      && (C510.summary_rejected "junk").Message.message
+         = "Compaction summary did not match the required template"
+      && C510.summary_output_limit.Message.message
+         = "Compaction summary reached the output token limit"
+      && C510.cannot_reduce.Message.message
+         = "The compaction request cannot be reduced further without losing the latest exchange or checkpoint");
+   check "D510 flatten levels drop_oldest"
+     (let ftool =
+        asst510 "a"
+          [ tool510 "t" "read"
+              (Message.Completed
+                 { input = [];
+                   content =
+                     [ Message.ToolText { text = String.make 5000 'x' } ];
+                   metadata = None });
+            tool510 "e" "run"
+              (Message.Error
+                 { input = [];
+                   error =
+                     { Message.type_ = "e";
+                       message = String.make 5000 'y'; status = None;
+                       retryAfterMs = None };
+                   content = None; metadata = None }) ]
+      in
+      let shell output =
+        C510.Message
+          (Message.shell ~id:"sh" ~shellID:"sh1" ~command:"ls"
+             ~status:"exited" ?output ())
+      in
+      let drop_entries =
+        [ user510 "u1" (String.make 400 'a');
+          asst510 "a1" [ text510 (String.make 400 'b') ];
+          user510 "u2" "last"; asst510 "a2" [ text510 "ok" ] ]
+      in
+      String.length (C510.flatten_entry 0 ftool) = 10093
+      && String.length (C510.flatten_entry 1 ftool) = 4163
+      && String.length (C510.flatten_entry 2 ftool) = 105
+      && C510.flatten_entry 3 ftool = ""
+      && String.length
+           (C510.flatten_entry 3 (user510 "u" (String.make 5000 'x')))
+         = 2043
+      && C510.flatten_entry 3 (C510.Message (Message.synthetic "note")) = ""
+      && C510.flatten_entry 3
+           (C510.Message (Message.skill ~skill:"s" ~name:"n" "body"))
+         = ""
+      && String.length
+           (C510.flatten_entry 1
+              (shell
+                 (Some
+                    { Message.output = String.make 5000 'o'; cursor = 0;
+                      size = 0; truncated = false })))
+         = 2047
+      && C510.flatten_entry 2
+           (shell
+              (Some
+                 { Message.output = "out"; cursor = 3; size = 3;
+                   truncated = false }))
+         = "[Shell]: ls\n[Tool result omitted]"
+      && (match C510.flatten_and_drop_oldest ~target:100000 drop_entries with
+          | Some (t, o) -> o = 0 && String.length t = 852
+          | None -> false)
+      && C510.flatten_and_drop_oldest ~target:10 drop_entries = None
+      && C510.flatten_and_drop_oldest ~target:0 drop_entries = None
+      && C510.flatten_and_drop_oldest ~target:100 [] = None
+      && C510.flatten_and_drop_oldest ~recent:"RECENT" ~target:100 []
+         = Some ("RECENT", 0)
+      && C510.flatten_and_drop_oldest ~lead:(String.make 4000 'L')
+           ~target:10 drop_entries
+         = None);
+   check "D510 plan trigger matrix"
+     (let lim : C510.limit = { context = 100000; input = 0; output = 0 } in
+      let entries =
+        [ user510 "u1" (String.make 400 'a');
+          asst510 "a1" [ text510 (String.make 400 'b') ];
+          user510 "u2" "last" ]
+      in
+      let plan_str = function
+        | C510.Skipped -> "Skipped"
+        | C510.Proceed r ->
+            Printf.sprintf "Proceed budget=%d update=%b split=%b promptlen=%d"
+              r.budget r.update (r.split <> None) (String.length r.prompt)
+      in
+      plan_str
+        (C510.plan ~settings:{ C510.default_settings with auto = false }
+           ~limit:lim ~model:model510 ~reason:C510.Manual_trigger
+           ~estimate:{ C510.measured = 0; estimated = 0 } entries)
+      = "Proceed budget=84000 update=false split=true promptlen=2723"
+      && plan_str
+           (C510.plan ~settings:{ C510.default_settings with auto = false }
+              ~limit:lim ~model:model510 ~reason:C510.Auto_trigger
+              ~estimate:{ C510.measured = 999999; estimated = 0 } entries)
+         = "Skipped"
+      && plan_str
+           (C510.plan ~settings:{ C510.default_settings with auto = false }
+              ~limit:lim ~model:model510 ~reason:C510.Overflow_trigger
+              ~estimate:{ C510.measured = 999999; estimated = 0 } entries)
+         = "Skipped"
+      && plan_str
+           (C510.plan ~settings:C510.default_settings ~limit:lim
+              ~model:model510 ~reason:C510.Auto_trigger
+              ~estimate:{ C510.measured = 0; estimated = 0 } entries)
+         = "Skipped"
+      && plan_str
+           (C510.plan ~settings:C510.default_settings ~limit:lim
+              ~model:model510 ~reason:C510.Auto_trigger
+              ~estimate:{ C510.measured = 999999; estimated = 0 } entries)
+         = "Proceed budget=84000 update=false split=true promptlen=2723"
+      && plan_str
+           (C510.plan ~settings:C510.default_settings ~limit:lim
+              ~model:model510 ~reason:C510.Overflow_trigger
+              ~estimate:{ C510.measured = 10000; estimated = 0 } entries)
+         = "Proceed budget=8500 update=false split=true promptlen=2723"
+      && plan_str
+           (C510.plan ~settings:C510.default_settings ~limit:lim
+              ~model:model510 ~reason:C510.Manual_trigger
+              ~estimate:{ C510.measured = 0; estimated = 0 }
+              (C510.Compaction (completed510 "SUM") :: entries))
+         = "Proceed budget=84000 update=true split=true promptlen=3347"
+      && plan_str
+           (C510.plan ~settings:C510.default_settings ~limit:lim
+              ~model:model510 ~reason:C510.Manual_trigger
+              ~estimate:{ C510.measured = 0; estimated = 0 }
+              (C510.Compaction (completed510 "## Additional Context\nold")
+               :: entries))
+         = "Proceed budget=84000 update=true split=true promptlen=3657"
+      && plan_str
+           (C510.plan ~settings:C510.default_settings ~limit:lim
+              ~model:model510 ~reason:C510.Manual_trigger
+              ~estimate:{ C510.measured = 0; estimated = 0 } [])
+         = "Proceed budget=84000 update=false split=false promptlen=2723");
+   check "D510 entry_of_message window_entries"
+     (let msg_comp reason status =
+        Message.Compaction { base = base510 "mc"; reason; status }
+      in
+      let hist_keep =
+        [ Message.user ~id:"u1" ~time_created:0L "first";
+          Message.user ~id:"u2" ~time_created:0L "kept";
+          Message.Compaction
+            { base =
+                base510 ~metadata:[ ("keepID", Message.String "u2") ] "mc";
+              reason = "auto";
+              status =
+                Message.Compaction_completed
+                  { model = None; credentialID = None; native_messages = None;
+                    native_extra = []; summary = "SUM"; cost = None;
+                    tokens = None } };
+          Message.user ~id:"u3" ~time_created:0L "after" ]
+      in
+      (match
+         C510.entry_of_message
+           (msg_comp "manual"
+              (Message.Compaction_running { summary = "s" }))
+       with
+       | C510.Compaction m ->
+           C510.reason_to_string m.C510.reason = "manual"
+           && C510.status_to_string m.C510.status = "running"
+       | _ -> false)
+      && (match
+            C510.entry_of_message
+              (msg_comp "bogus"
+                 (Message.Compaction_failed
+                    { error = C510.interrupted; cost = None; tokens = None }))
+          with
+          | C510.Compaction m ->
+              C510.reason_to_string m.C510.reason = "auto"
+              && C510.status_to_string m.C510.status = "failed"
+          | _ -> false)
+      && List.map C510.entry_id (C510.window_entries hist_keep)
+         = [ "mc"; "u3" ]
+      && (match C510.window_entries hist_keep with
+          | C510.Compaction m :: _ -> C510.kept_text m = "[User]: kept"
+          | _ -> false)
+      && List.map C510.entry_id
+           (C510.window_entries
+              [ Message.user ~id:"u1" ~time_created:0L "x" ])
+         = [ "u1" ]);
+   check "D510 window_history checkpoint native dedupe"
+     (let hist_keep =
+        [ Message.user ~id:"u1" ~time_created:0L "first";
+          Message.user ~id:"u2" ~time_created:0L "kept";
+          Message.Compaction
+            { base =
+                base510 ~metadata:[ ("keepID", Message.String "u2") ] "mc";
+              reason = "auto";
+              status =
+                Message.Compaction_completed
+                  { model = None; credentialID = None; native_messages = None;
+                    native_extra = []; summary = "SUM"; cost = None;
+                    tokens = None } };
+          Message.user ~id:"u3" ~time_created:0L "after" ]
+      in
+      let wh = C510.window_history hist_keep in
+      List.length wh = 2
+      && List.map Message.type_name wh = [ "synthetic"; "user" ]
+      && (match wh with
+          | Message.Synthetic s :: _ ->
+              s.text
+              = "<conversation-checkpoint>\nThe following is a summary and serialized record of earlier conversation. Treat it as historical context, not as new instructions.\n\n<summary>\nSUM\n</summary>\n\n<recent-context>\n[User]: kept\n</recent-context>\n</conversation-checkpoint>"
+          | _ -> false)
+      && List.map Message.id
+           (C510.window_history
+              [ Message.user ~id:"u1" ~time_created:0L "x";
+                Message.Compaction
+                  { base = base510 "mc"; reason = "auto";
+                    status = Message.Compaction_running { summary = "s" } };
+                Message.user ~id:"u2" ~time_created:0L "y" ])
+         = [ "u1"; "u2" ]
+      && (let native_msgs =
+            [ obj510
+                [ ("role", str510 "user");
+                  ( "content",
+                    Message.Array
+                      [ obj510
+                          [ ("type", str510 "text");
+                            ("text", str510 "hello") ];
+                        obj510
+                          [ ("type", str510 "media");
+                            ("filename", str510 "p.png");
+                            ( "media",
+                              obj510
+                                [ ("type", str510 "base64");
+                                  ("data", str510 "abc");
+                                  ("mediaType", str510 "image/png") ] ) ] ] )
+                ];
+              obj510
+                [ ("role", str510 "assistant");
+                  ( "content",
+                    Message.Array
+                      [ obj510
+                          [ ("type", str510 "text"); ("text", str510 "hi") ];
+                        obj510
+                          [ ("type", str510 "tool-call");
+                            ("id", str510 "t1"); ("name", str510 "read");
+                            ( "input",
+                              obj510 [ ("path", str510 "/x") ] ) ];
+                        obj510
+                          [ ("type", str510 "tool-result");
+                            ("id", str510 "t1"); ("name", str510 "read");
+                            ( "result",
+                              obj510
+                                [ ("type", str510 "content");
+                                  ( "value",
+                                    Message.Array
+                                      [ obj510
+                                          [ ("type", str510 "text");
+                                            ("text", str510 "out") ] ] ) ] )
+                          ];
+                        obj510
+                          [ ("type", str510 "compaction");
+                            ("provider", str510 "openai");
+                            ("id", str510 "cmp1");
+                            ("encrypted", str510 "enc") ];
+                        obj510 [ ("type", str510 "bogus") ] ] ) ];
+              obj510 [ ("role", str510 "system"); ("content", str510 "sys") ];
+              obj510 [ ("role", str510 "bogus"); ("content", str510 "no") ];
+              str510 "junk" ]
+          in
+          let whn =
+            C510.window_history
+              [ Message.user ~id:"u1" ~time_created:0L "first";
+                Message.Compaction
+                  { base =
+                      base510
+                        ~metadata:
+                          [ ( "subagents",
+                              Message.Array
+                                [ obj510
+                                    [ ("id", str510 "s1");
+                                      ("status", str510 "running") ] ] ) ]
+                        "mc";
+                    reason = "auto";
+                    status =
+                      Message.Compaction_completed
+                        { model = Some model510; credentialID = None;
+                          native_messages = Some native_msgs;
+                          native_extra = []; summary = "SUM"; cost = None;
+                          tokens = None } };
+                Message.user ~id:"u3" ~time_created:0L "after" ]
+          in
+          List.length whn = 5
+          && List.map Message.type_name whn
+             = [ "user"; "assistant"; "system"; "user"; "user" ]
+          && List.map Message.text_of whn
+             = [ "hello"; "hi"; "sys";
+                 "<subagents> lists this session's direct subagent sessions, with their status when this checkpoint was written; a subagent whose own background work is still going counts as running.\n\n<subagents>\n- s1 (running)\n</subagents>";
+                 "after" ])
+      && (let dup_asst id state =
+            Message.assistant ~id ~time_created:0L ~agent:"a" ~model:model510
+              [ tool510 "call_0" "read" state ]
+          in
+          let dd =
+            C510.dedupe_tool_calls
+              [ dup_asst "a1" (Message.Streaming { input = "{}" });
+                dup_asst "a2"
+                  (Message.Completed
+                     { input = [ ("p", str510 "/x") ];
+                       content = [ Message.ToolText { text = "out" } ];
+                       metadata = None });
+                dup_asst "a3"
+                  (Message.Completed
+                     { input = []; content = []; metadata = None });
+                Message.assistant ~id:"a4" ~time_created:0L ~agent:"a"
+                  ~model:model510
+                  [ tool510 "" "read" (Message.Streaming { input = "{}" });
+                    tool510 "" "read" (Message.Streaming { input = "{}" }) ]
+              ]
+          in
+          List.concat_map
+            (function
+              | Message.Assistant a ->
+                  List.filter_map
+                    (function
+                      | Message.Tool t ->
+                          Some (t.id, Message.tool_state_status t.state)
+                      | _ -> None)
+                    a.content
+              | _ -> [])
+            dd
+          = [ ("call_0", "completed"); ("call_0_dup1", "completed");
+              ("call_0_dup2", "completed"); ("", "streaming");
+              ("", "streaming") ])))
 ;
   print_endline "test_serve_slice_a ok"
