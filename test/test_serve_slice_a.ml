@@ -180264,4 +180264,534 @@ None, None ));
         "ok 2";
         "ok text=1" ])
 );
+  (* D535 Provider_gemini eighth deep boundary remainder
+     (self-select): D534 suggested Provider_gemini eighth or
+     Provider_openai eighth; Provider_gemini 1117 lines has
+     D270+D514+D518+D524+D527+D530+D533 with 182 checks, so its
+     eighth remainder is taken. Pins what none asserted: path
+     empty and colon/hash/space and percent and embedded
+     generateContent model, legacy routing prefix junk and
+     2.5x and 2_5 and uppercase dash form and 2.50 and 25.5
+     and trailing dot and spaced occurrence, omission
+     leading-zero majors and bare prefixes and anchored
+     prefix, fit zero and negative pair and negative max and
+     no-max and max_int halving and odd max floor, escape
+     empty and wrap empty and open-tag wrap, media uppercase
+     gs and bare http and google empty-id ref and empty
+     base64, empty bytes inline with uppercase VIDEO and
+     slashless video rejections, system-only and empty
+     user/assistant turns and empty call id/name, tool turns
+     split by user, system after function response, legacy
+     pending media flush at end and plain result merging
+     before the attached turn, fileData pending beside
+     inline parts, generation level-only with include false
+     and negative max and max_int seed and empty stop and
+     nan/inf floats, body empty cached/tier/system and null
+     safety and duplicate labels, duplicate tools with NONE
+     choice and empty function name and empty tool lowering,
+     error scalar and whitespace message with zero code and
+     raw override with negative code and status-only, finish
+     reason lists verbatim and empty terminal and map with
+     tools, usage thoughts-only and zero visible with zero
+     cost, negative/nan/inf cost dropped, continued empty
+     and first-empty prompt loss, empty candidates with
+     usage and scalar candidate/content/parts, scalar part
+     and numeric text skipped, empty thought text falling
+     through to its call and mistyped thought as text,
+     inlineData precedence with signature carried to next
+     text, text winning over a sibling call and
+     functionResponse part alone and beside text, error
+     finish retained into finish_events with usage, role
+     user and empty and numeric, block id interleave
+     counters, next_request twice manufacturing empty
+     usage, unspecified/STOP order both ways, usage and
+     feedback overwrite, empty metadata key and custom
+     route and include_raw step framing, SSE comment and
+     CRLF and DONE, duplicate call id across next_request.
+     codemode skipped. Explore-first against the verbatim
+     lib copy (probe/explore.out, 53 lines).
+     Residuals pinned for muse ruling: path embeds empty,
+     colon, hash, space and percent models verbatim; a
+     spaced gemini-2.5 occurrence does not route legacy
+     while prefix junk does; fit returns negative budgets
+     and inflates over a negative max; google ref with
+     empty id and empty inline data are emitted; uppercase
+     VIDEO mime is rejected as non-video; empty assistant
+     turns and empty call id/name are emitted; a plain
+     tool result merges ahead of pending legacy media;
+     nan/inf generation floats serialize bare; duplicate
+     labels and tools pass through; whitespace error
+     message and zero code pass through; thoughts without
+     visible candidates leave output unset; a first empty
+     continued usage drops later prompts; scalar stream
+     shapes are silently Ok; inlineData signature leaks
+     onto the next text delta; text beside a call drops
+     the call; an error finish still yields a Finish event
+     from finish_events; numeric role is accepted while
+     empty role errors; next_request twice manufactures
+     an all-empty usage Finish. *)
+  (let module G535 = Provider_gemini in
+   let js535 = Provider_openai.json_to_string in
+   let obj535 fields535 = Message.Object fields535 in
+   let str535 s535 = Message.String s535 in
+   let asset535 source535 media_type535 : Ai_core.Media.asset =
+     { source = source535; media_type = media_type535 } in
+   let url535 url media_type535 =
+     asset535
+       (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+       media_type535 in
+   let ref535 provider id media_type535 =
+     asset535
+       (Ai_core.Media.Ref { provider; id; media_type = None })
+       media_type535 in
+   let b64_535 data media_type535 =
+     asset535 (Ai_core.Media.Base64 { data; media_type = media_type535 })
+       media_type535 in
+   let bytes535 data media_type535 =
+     asset535 (Ai_core.Media.Bytes { data; media_type = media_type535 })
+       media_type535 in
+   let req535 ?(model535 = "gemini-3-pro") msgs535 =
+     G535.default_request ~provider:"google" ~model:model535 msgs535 in
+   let contents535 ?model535 msgs535 =
+     js535 (Message.Array (G535.lower_contents (req535 ?model535 msgs535))) in
+   let call535 id535 name535 ?signature535
+       ?(input535 = obj535 [ ("a", Message.Int 1) ]) () : G535.tool_call =
+     { id = id535; name = name535; input = input535; signature = signature535 }
+   in
+   let asst535 ?(text535 = "") ?text_signature535 ?reasoning535
+       ?reasoning_signature535 ?(tool_calls535 = []) () =
+     G535.Assistant
+       { text = text535; text_signature = text_signature535;
+         reasoning = reasoning535;
+         reasoning_signature = reasoning_signature535;
+         tool_calls = tool_calls535 } in
+   let mcp535 asset535 =
+     Ai_core.Content_part.Media
+       { asset = asset535; filename = None; native = None } in
+   let tool535 name535 : G535.tool =
+     Provider_openai.make_tool ~name:name535
+       ~description:("d-" ^ name535)
+       ~input_schema:(obj535 [ ("type", str535 "object") ]) () in
+   let err535 (e535 : Provider_openai.error) =
+     Printf.sprintf
+       "problem=%s message=%s status=%s code=%s body=%s cause=%s"
+       e535.problem e535.message
+       (match e535.status with
+        | None -> "-"
+        | Some i535 -> string_of_int i535)
+       (Option.value e535.code ~default:"-")
+       (Option.value e535.body ~default:"-")
+       (Option.value e535.cause ~default:"-") in
+   let native535 = function
+     | None -> "None"
+     | Some l535 ->
+         String.concat ","
+           (List.map (fun (k535, v535) -> k535 ^ "=" ^ js535 v535) l535) in
+   let usage535 = function
+     | None -> "None"
+     | Some u535 ->
+         Printf.sprintf
+           "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s"
+           (match u535.Turn.inputTokens with
+            | None -> "-"
+            | Some f535 -> string_of_float f535)
+           (match u535.outputTokens with
+            | None -> "-"
+            | Some f535 -> string_of_float f535)
+           (match u535.nonCachedInputTokens with
+            | None -> "-"
+            | Some f535 -> string_of_float f535)
+           (match u535.cacheReadInputTokens with
+            | None -> "-"
+            | Some f535 -> string_of_float f535)
+           (match u535.reasoningTokens with
+            | None -> "-"
+            | Some f535 -> string_of_float f535)
+           (match u535.totalTokens with
+            | None -> "-"
+            | Some f535 -> string_of_float f535)
+           (match u535.cost_usd with
+            | None -> "-"
+            | Some f535 -> string_of_float f535)
+           (Option.value u535.cost_source ~default:"-") in
+   let ev535 = function
+     | Turn.Text_start t535 -> "Text_start " ^ t535.id
+     | Turn.Text_delta t535 ->
+         "Text_delta " ^ t535.id ^ " " ^ t535.text
+         ^ " native=" ^ native535 t535.native
+     | Turn.Text_end t535 ->
+         "Text_end " ^ t535.id ^ " native=" ^ native535 t535.native
+     | Turn.Reasoning_start t535 -> "Reasoning_start " ^ t535.id
+     | Turn.Reasoning_delta t535 ->
+         "Reasoning_delta " ^ t535.id ^ " " ^ t535.text
+         ^ " native=" ^ native535 t535.native
+     | Turn.Reasoning_end t535 ->
+         "Reasoning_end " ^ t535.id ^ " native=" ^ native535 t535.native
+     | Turn.Tool_call t535 ->
+         "Tool_call " ^ t535.id ^ " " ^ t535.name ^ " " ^ js535 t535.input
+         ^ " native=" ^ native535 t535.native
+     | Turn.Finish t535 ->
+         "Finish " ^ Turn.finish_reason_to_string t535.finish.reason
+         ^ " raw=" ^ Option.value t535.finish.raw ~default:"-"
+         ^ " usage=" ^ usage535 t535.usage
+         ^ " native=" ^ native535 t535.native
+     | Turn.Raw r535 -> "Raw " ^ js535 r535
+     | _ -> "Other" in
+   let evs535 = function
+     | Error e535 -> "Error " ^ err535 e535
+     | Ok es535 ->
+         Printf.sprintf "Ok[%d] %s" (List.length es535)
+           (String.concat " | " (List.map ev535 es535)) in
+   let step1_535 payload535 =
+     evs535 (G535.step (G535.create_parser ()) payload535) in
+   let seq535 payloads535 =
+     let parser535 = G535.create_parser () in
+     let steps535 =
+       List.map (fun p535 -> evs535 (G535.step parser535 p535)) payloads535
+     in
+     let fin535 = evs535 (Ok (G535.finish_events parser535)) in
+     String.concat " ;; " steps535 ^ " ;; finish: " ^ fin535 in
+   let seqnr535 items535 =
+     let parser535 = G535.create_parser () in
+     let steps535 =
+       List.map
+         (fun item535 ->
+           match item535 with
+           | `S s535 -> evs535 (G535.step parser535 s535)
+           | `N -> "next:" ^ evs535 (Ok (G535.next_request parser535)))
+         items535 in
+     String.concat " ;; " steps535
+     ^ " ;; finish: " ^ evs535 (Ok (G535.finish_events parser535)) in
+
+   let tcp535 t535 = Ai_core.Content_part.Text t535 in
+   let cand535 parts535 =
+     Printf.sprintf
+       {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|}
+       parts535 in
+   let sse535 ?(include_raw535 = false) body535 =
+     evs535 (G535.parse_sse ~include_raw:include_raw535 body535) in
+   let try535 f535 =
+     try js535 (f535 ()) with Failure m535 -> "Failure: " ^ m535 in
+   let gen535 req535 =
+     js535
+       (Option.value (G535.generation_config req535) ~default:Message.Null)
+   in
+   check "D535 path empty colon hash percent"
+     (G535.path "" = "/models/:streamGenerateContent?alt=sse"
+      && G535.path "a:b#c d" = "/models/a:b#c d:streamGenerateContent?alt=sse"
+      && G535.path "m%20x" = "/models/m%20x:streamGenerateContent?alt=sse"
+      && G535.path "gemini-3-pro:generateContent"
+         = "/models/gemini-3-pro:generateContent:streamGenerateContent?alt=sse");
+   check "D535 routes prefix junk tails"
+     (List.map G535.routes_legacy_tool_media
+        [ "xgemini-2.5"; "gemini-2.5x"; "gemini-2_5"; "GEMINI-2-5-FLASH";
+          "gemini-2.50"; "gemini-25.5"; "gemini-2.5."; "a gemini-2.5 b" ]
+      = [ true; false; false; true; false; false; true; false ]);
+   check "D535 omits leading zero anchored"
+     (List.map G535.omits_function_call_ids
+        [ "gemini-02"; "gemini-03"; "gemini-live-02x"; "gemini-";
+          "gemini-live-"; "gemini-live-3"; "xgemini-1"; "gemini-2x" ]
+      = [ true; false; true; false; false; false; false; true ]);
+   check "D535 fit zero negative maxint"
+     (G535.fit_thinking_budget 0 (Some 0) = 0
+      && G535.fit_thinking_budget (-5) (Some (-10)) = -5
+      && G535.fit_thinking_budget 100 (Some (-1)) = 512
+      && G535.fit_thinking_budget 513 None = 513
+      && G535.fit_thinking_budget max_int (Some max_int)
+         = 2305843009213693951
+      && G535.fit_thinking_budget 1024 (Some 2047) = 1023);
+   check "D535 escape empty wrap open tag"
+     (G535.escape_system_update_text "" = ""
+      && G535.wrap_system_update ""
+         = "<system-update>\n\n</system-update>"
+      && G535.wrap_system_update "<system-update>open & <>"
+         = "<system-update>\n&lt;system-update&gt;open &amp; &lt;&gt;\n</system-update>");
+   check "D535 media gs upper bare empty"
+     (try535 (fun () -> G535.media_part (url535 "GS://b/v.mp4" "video/mp4"))
+      = {|{"fileData":{"mimeType":"video/mp4","fileUri":"GS://b/v.mp4"}}|}
+      && try535 (fun () -> G535.media_part (url535 "http://" "video/mp4"))
+         = {|{"fileData":{"mimeType":"video/mp4","fileUri":"http://"}}|}
+      && try535 (fun () -> G535.media_part (ref535 "google" "" "image/png"))
+         = {|{"fileData":{"mimeType":"image/png","fileUri":""}}|}
+      && try535 (fun () -> G535.media_part (b64_535 "" "image/png"))
+         = {|{"inlineData":{"mimeType":"image/png","data":""}}|});
+   check "D535 media empty bytes mime case"
+     (let fail535 =
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first"
+      in
+      try535 (fun () -> G535.media_part (bytes535 "" "image/png"))
+      = {|{"inlineData":{"mimeType":"image/png","data":""}}|}
+      && try535
+           (fun () ->
+             G535.media_part (url535 "https://x/v.mp4" "VIDEO/mp4"))
+         = fail535
+      && try535 (fun () -> G535.media_part (url535 "https://x/v" "video"))
+         = fail535);
+   check "D535 contents system empty turns call"
+     (contents535 [ G535.System "only" ]
+      = {|[{"role":"user","parts":[{"text":"<system-update>\nonly\n</system-update>"}]}]|}
+      && contents535
+           [ G535.User ""; asst535 ();
+             asst535 ~text535:"" ~text_signature535:"ts" () ]
+         = {|[{"role":"user","parts":[{"text":""}]},{"role":"model","parts":[]},{"role":"model","parts":[]}]|}
+      && contents535 [ asst535 ~tool_calls535:[ call535 "" "" () ] () ]
+         = {|[{"role":"model","parts":[{"functionCall":{"id":"","name":"","args":{"a":1}},"thoughtSignature":"skip_thought_signature_validator"}]}]|});
+   check "D535 contents tool user tool split"
+     (contents535
+        [ G535.Tool_result { id = "t1"; name = "f"; content = "r1" };
+          G535.User "mid";
+          G535.Tool_result { id = "t2"; name = "g"; content = "r2" } ]
+      = {|[{"role":"user","parts":[{"functionResponse":{"id":"t1","name":"f","response":{"name":"f","content":"r1"}}}]},{"role":"user","parts":[{"text":"mid"}]},{"role":"user","parts":[{"functionResponse":{"id":"t2","name":"g","response":{"name":"g","content":"r2"}}}]}]|});
+   check "D535 contents system after tool result"
+     (contents535
+        [ G535.Tool_result { id = "t1"; name = "f"; content = "r1" };
+          G535.System "after" ]
+      = {|[{"role":"user","parts":[{"functionResponse":{"id":"t1","name":"f","response":{"name":"f","content":"r1"}}}]},{"role":"user","parts":[{"text":"<system-update>\nafter\n</system-update>"}]}]|});
+   check "D535 contents legacy pending order"
+     (contents535 ~model535:"gemini-2.5-flash"
+        [ G535.Tool_result_content
+            { id = "t1"; name = "f";
+              content = [ tcp535 "done"; mcp535 (bytes535 "AA==" "image/png") ] } ]
+      = {|[{"role":"user","parts":[{"functionResponse":{"name":"f","response":{"name":"f","content":"done"}}}]},{"role":"user","parts":[{"text":"Attached media from tool result:"},{"inlineData":{"mimeType":"image/png","data":"QUE9PQ=="}}]}]|}
+      && contents535 ~model535:"gemini-2.5-flash"
+           [ G535.Tool_result_content
+               { id = "t1"; name = "f";
+                 content =
+                   [ tcp535 "done"; mcp535 (bytes535 "AA==" "image/png") ] };
+             G535.Tool_result { id = "t2"; name = "g"; content = "plain" } ]
+         = {|[{"role":"user","parts":[{"functionResponse":{"name":"f","response":{"name":"f","content":"done"}}},{"functionResponse":{"name":"g","response":{"name":"g","content":"plain"}}}]},{"role":"user","parts":[{"text":"Attached media from tool result:"},{"inlineData":{"mimeType":"image/png","data":"QUE9PQ=="}}]}]|});
+   check "D535 contents filedata pending inline parts"
+     (contents535
+        [ G535.Tool_result_content
+            { id = "t1"; name = "f";
+              content =
+                [ tcp535 "done";
+                  mcp535 (url535 "https://x/v.mp4" "video/mp4");
+                  mcp535 (bytes535 "AA==" "image/png") ] } ]
+      = {|[{"role":"user","parts":[{"functionResponse":{"id":"t1","name":"f","response":{"name":"f","content":"done"},"parts":[{"inlineData":{"mimeType":"image/png","data":"QUE9PQ=="}}]}}]},{"role":"user","parts":[{"text":"Attached media from tool result:"},{"fileData":{"mimeType":"video/mp4","fileUri":"https://x/v.mp4"}}]}]|});
+   check "D535 generation level negative nan inf"
+     (gen535
+        { (req535 []) with
+          options =
+            { G535.default_options with
+              thinking_config =
+                Some
+                  { thinking_budget = None; include_thoughts = Some false;
+                    thinking_level = Some "high" } } }
+      = {|{"thinkingConfig":{"includeThoughts":false,"thinkingLevel":"high"}}|}
+      && gen535
+           { (req535 []) with
+             max_tokens = Some (-5); seed = Some max_int; stop = Some [ "" ] }
+         = {|{"maxOutputTokens":-5,"seed":4611686018427387903,"stopSequences":[""]}|}
+      && gen535 { (req535 []) with temperature = Some nan }
+         = {|{"temperature":nan}|}
+      && gen535
+           { (req535 []) with
+             temperature = Some infinity; top_p = Some neg_infinity }
+         = {|{"temperature":inf,"topP":-inf}|});
+   check "D535 body empty options dup labels"
+     (js535
+        (G535.body
+           { (req535 [ G535.User "u" ]) with
+             system = [ "" ];
+             options =
+               { G535.default_options with
+                 cached_content = Some ""; service_tier = Some "";
+                 safety_settings = Some Message.Null;
+                 labels = [ ("k", "1"); ("k", "2") ] } })
+      = {|{"cachedContent":"","contents":[{"role":"user","parts":[{"text":"u"}]}],"labels":{"k":"1","k":"2"},"safetySettings":null,"serviceTier":"","systemInstruction":{"parts":[{"text":""}]}}|});
+   check "D535 body dup tools none empty tool"
+     (js535
+        (G535.body
+           { (req535 []) with
+             tools = [ tool535 "f"; tool535 "f" ];
+             tool_choice = Some G535.None_choice })
+      = {|{"contents":[],"tools":[{"functionDeclarations":[{"name":"f","description":"d-f","parametersJsonSchema":{"type":"object"}},{"name":"f","description":"d-f","parametersJsonSchema":{"type":"object"}}]}],"toolConfig":{"functionCallingConfig":{"mode":"NONE"}}}|}
+      && js535 (G535.lower_tool_config (G535.Function ""))
+         = {|{"functionCallingConfig":{"mode":"ANY","allowedFunctionNames":[""]}}|}
+      && js535
+           (G535.lower_tool
+              (Provider_openai.make_tool ~name:"" ~description:""
+                 ~input_schema:Message.Null ()))
+         = {|{"name":"","description":"","parametersJsonSchema":null}|});
+   check "D535 error scalar whitespace raw status"
+     (err535 (G535.error_of_event (obj535 [ ("error", str535 "oops") ]))
+      = {|problem=unknown message=Gemini provider error status=- code=- body={"error":"oops"} cause=-|}
+      && err535
+           (G535.error_of_event
+              (obj535
+                 [ ( "error",
+                     obj535
+                       [ ("message", str535 " ");
+                         ("code", Message.Int 0); ("status", str535 "OK") ] )
+                 ]))
+         = {|problem=unknown message=  status=0 code=OK body={"error":{"message":" ","code":0,"status":"OK"}} cause=-|}
+      && err535
+           (G535.error_of_event ~raw:"RAW"
+              (obj535
+                 [ ("error", obj535 [ ("code", Message.Int (-1)) ]) ]))
+         = "problem=unknown message=Gemini provider error status=-1 code=- body=RAW cause=-"
+      && err535
+           (G535.error_of_event
+              (obj535
+                 [ ("error", obj535 [ ("status", str535 "ONLY_STATUS") ]) ]))
+         = {|problem=unknown message=ONLY_STATUS status=- code=ONLY_STATUS body={"error":{"status":"ONLY_STATUS"}} cause=-|});
+   check "D535 finish lists terminal map tools"
+     (G535.content_filter_reasons
+      = [ "IMAGE_SAFETY"; "RECITATION"; "SAFETY"; "BLOCKLIST";
+          "PROHIBITED_CONTENT"; "SPII"; "MODEL_ARMOR";
+          "IMAGE_PROHIBITED_CONTENT"; "IMAGE_RECITATION"; "LANGUAGE" ]
+      && G535.recoverable_finish_reasons
+         = [ "MALFORMED_RESPONSE"; "MALFORMED_FUNCTION_CALL";
+             "UNEXPECTED_TOOL_CALL" ]
+      && G535.error_finish_reasons
+         = [ "MALFORMED_RESPONSE"; "MALFORMED_FUNCTION_CALL";
+             "UNEXPECTED_TOOL_CALL"; "NO_IMAGE"; "TOO_MANY_TOOL_CALLS";
+             "MISSING_THOUGHT_SIGNATURE" ]
+      && G535.terminal_finish_reason (Some "") = Some ""
+      && List.map
+           (fun (r535, h535) ->
+             Turn.finish_reason_to_string (G535.map_finish_reason r535 h535))
+           [ (Some "MAX_TOKENS", true); (Some "NO_IMAGE", true);
+             (Some "LANGUAGE", false); (Some "", false); (Some "stop", false) ]
+         = [ "length"; "error"; "content-filter"; "unknown"; "unknown" ]);
+   check "D535 usage thoughts only zero cost"
+     (usage535
+        (G535.map_usage
+           (Some
+              (obj535
+                 [ ("promptTokenCount", Message.Int 10);
+                   ("thoughtsTokenCount", Message.Int 3) ])))
+      = "in=10. out=- noncached=10. cached=- reasoning=3. total=10. cost=- src=-"
+      && usage535
+           (G535.map_usage
+              (Some
+                 (obj535
+                    [ ("candidatesTokenCount", Message.Int 0);
+                      ("thoughtsTokenCount", Message.Int 5);
+                      ("cost", Message.Float 0.) ])))
+         = "in=- out=5. noncached=- cached=- reasoning=5. total=5. cost=0. src=provider");
+   check "D535 usage cost negative nan inf"
+     (usage535
+        (G535.map_usage
+           (Some
+              (obj535
+                 [ ("promptTokenCount", Message.Int 1);
+                   ("cost", Message.Float (-1.)) ])))
+      = "in=1. out=- noncached=1. cached=- reasoning=- total=1. cost=- src=-"
+      && usage535
+           (G535.map_usage
+              (Some
+                 (obj535
+                    [ ("promptTokenCount", Message.Int 1);
+                      ("cost", Message.Float nan) ])))
+         = "in=1. out=- noncached=1. cached=- reasoning=- total=1. cost=- src=-"
+      && usage535
+           (G535.map_usage
+              (Some
+                 (obj535
+                    [ ("promptTokenCount", Message.Int 1);
+                      ("cost", Message.Float infinity) ])))
+         = "in=1. out=- noncached=1. cached=- reasoning=- total=1. cost=- src=-");
+   check "D535 continued empty first empty"
+     (usage535 (G535.map_continued_usage []) = "None"
+      && usage535
+           (G535.map_continued_usage
+              [ obj535 [];
+                obj535
+                  [ ("promptTokenCount", Message.Int 50);
+                    ("candidatesTokenCount", Message.Int 7) ] ])
+         = "in=- out=7. noncached=- cached=- reasoning=- total=7. cost=- src=-");
+   check "D535 step empty candidates scalar shapes"
+     (seq535 [ {|{"candidates":[],"usageMetadata":{"promptTokenCount":4}}|} ]
+      = "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=4. out=- noncached=4. cached=- reasoning=- total=4. cost=- src=- native=None"
+      && step1_535 {|{"candidates":[42]}|} = "Ok[0] "
+      && step1_535 {|{"candidates":[{"content":"junk"}]}|} = "Ok[0] "
+      && step1_535 {|{"candidates":[{"content":{"role":"model","parts":"junk"}}]}|}
+         = "Ok[0] ");
+   check "D535 step scalar part numeric text"
+     (step1_535 (cand535 {|42,{"text":42},{"text":"x"}|})
+      = "Ok[2] Text_start text-0 | Text_delta text-0 x native=None");
+   check "D535 step empty thought call mistyped"
+     (seq535
+        [ cand535
+            {|{"text":"","thought":true,"functionCall":{"id":"c1","name":"f","args":{}}}|} ]
+      = "Ok[1] Tool_call c1 f {} native=None ;; finish: Ok[0] "
+      && seq535 [ cand535 {|{"text":"r","thought":"true"},{"text":"s","thought":1}|} ]
+         = "Ok[3] Text_start text-0 | Text_delta text-0 r native=None | Text_delta text-0 s native=None ;; finish: Ok[0] ");
+   check "D535 step inline precedence signature carry"
+     (seq535
+        [ cand535
+            {|{"text":"a","inlineData":{"mimeType":"image/png","data":"AA=="},"thoughtSignature":"is"},{"text":"b"}|} ]
+      = {|Ok[3] Raw {"text":"a","inlineData":{"mimeType":"image/png","data":"AA=="},"thoughtSignature":"is"} | Text_start text-0 | Text_delta text-0 b native=google={"thoughtSignature":"is"} ;; finish: Ok[0] |});
+   check "D535 step text over call response part"
+     (seq535
+        [ {|{"candidates":[{"content":{"role":"model","parts":[{"text":"a","functionCall":{"id":"c1","name":"f","args":{}}}]},"finishReason":"STOP"}]}|} ]
+      = "Ok[2] Text_start text-0 | Text_delta text-0 a native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish stop raw=STOP usage=None native=None"
+      && step1_535 (cand535 {|{"functionResponse":{"name":"f","response":{}}}|})
+         = "Ok[0] "
+      && seq535 [ cand535 {|{"functionResponse":{"name":"f"},"text":"t"}|} ]
+         = "Ok[2] Text_start text-0 | Text_delta text-0 t native=None ;; finish: Ok[0] ");
+   check "D535 step error finish retained"
+     (seq535
+        [ {|{"candidates":[{"content":{"role":"model","parts":[{"text":"a"}]},"finishReason":"MALFORMED_FUNCTION_CALL"}],"usageMetadata":{"promptTokenCount":9}}|} ]
+      = "Error problem=incomplete-stream message=Gemini stopped with MALFORMED_FUNCTION_CALL status=- code=MALFORMED_FUNCTION_CALL body=- cause=- ;; finish: Ok[1] Finish error raw=MALFORMED_FUNCTION_CALL usage=in=9. out=- noncached=9. cached=- reasoning=- total=9. cost=- src=- native=None");
+   check "D535 step role user empty numeric"
+     (step1_535 {|{"candidates":[{"content":{"role":"user","parts":[{"text":"u"}]}}]}|}
+      = "Ok[2] Text_start text-0 | Text_delta text-0 u native=None"
+      && step1_535 {|{"candidates":[{"content":{"role":"","parts":[{"text":"u"}]}}]}|}
+         = "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-"
+      && step1_535 {|{"candidates":[{"content":{"role":42,"parts":[{"text":"u"}]}}]}|}
+         = "Ok[2] Text_start text-0 | Text_delta text-0 u native=None");
+   check "D535 seq block id interleave"
+     (seq535
+        [ cand535 {|{"text":"a"}|}; cand535 {|{"text":"r","thought":true}|};
+          cand535 {|{"text":"b"}|} ]
+      = "Ok[2] Text_start text-0 | Text_delta text-0 a native=None ;; Ok[3] Text_end text-0 native=None | Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r native=None ;; Ok[3] Reasoning_end reasoning-0 native=None | Text_start text-1 | Text_delta text-1 b native=None ;; finish: Ok[0] ");
+   check "D535 seq next twice empty usage"
+     (seqnr535 [ `N; `N ]
+      = "next:Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None");
+   check "D535 seq unspecified stop order"
+     (seq535
+        [ {|{"candidates":[{"content":{"parts":[]},"finishReason":"FINISH_REASON_UNSPECIFIED"}]}|};
+          {|{"candidates":[{"content":{"parts":[]},"finishReason":"STOP"}]}|} ]
+      = "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None"
+      && seq535
+           [ {|{"candidates":[{"content":{"parts":[]},"finishReason":"STOP"}]}|};
+             {|{"candidates":[{"content":{"parts":[]},"finishReason":"FINISH_REASON_UNSPECIFIED"}]}|} ]
+         = "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None");
+   check "D535 seq usage feedback overwrite"
+     (seq535
+        [ {|{"usageMetadata":{"promptTokenCount":10}}|};
+          {|{"usageMetadata":{"promptTokenCount":3}}|};
+          {|{"promptFeedback":{"blockReason":"SAFETY"}}|};
+          {|{"promptFeedback":{"blockReason":"OTHER"}}|} ]
+      = {|Ok[0]  ;; Ok[0]  ;; Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish content-filter raw=OTHER usage=in=3. out=- noncached=3. cached=- reasoning=- total=3. cost=- src=- native=google={"promptFeedback":{"blockReason":"OTHER"}}|});
+   check "D535 native empty key route raw"
+     (native535
+        (G535.native_signature
+           (G535.create_parser ~metadata_key:"" ()) (Some "s"))
+      = {|={"thoughtSignature":"s"}|}
+      && evs535 (G535.step (G535.create_parser ~route:"custom/route" ()) "not json")
+         = "Error problem=unknown message=Invalid custom/route stream event status=- code=- body=- cause=-"
+      && evs535
+           (G535.step (G535.create_parser ~include_raw:true ())
+              (cand535 {|{"text":"a"}|}))
+         = {|Ok[3] Raw {"candidates":[{"content":{"role":"model","parts":[{"text":"a"}]}}]} | Text_start text-0 | Text_delta text-0 a native=None|});
+   check "D535 sse comment crlf done"
+     (sse535
+        ": comment\r\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"a\"}]},\"finishReason\":\"STOP\"}]}\r\n\r\n"
+      = "Ok[4] Text_start text-0 | Text_delta text-0 a native=None | Text_end text-0 native=None | Finish stop raw=STOP usage=None native=None"
+      && sse535 "data: [DONE]\n\n" = "Ok[0] ");
+   check "D535 dup call across next request"
+     (let parser535 = G535.create_parser () in
+      let payload535 =
+        cand535 {|{"functionCall":{"id":"c1","name":"f","args":{}}}|} in
+      ignore (G535.step parser535 payload535);
+      ignore (G535.next_request parser535);
+      match G535.step parser535 payload535 with
+      | Ok [ Turn.Tool_call t535 ] ->
+          String.length t535.id > 5 && String.sub t535.id 0 5 = "tool_"
+      | _ -> false)
+);
   print_endline "test_serve_slice_a ok"
