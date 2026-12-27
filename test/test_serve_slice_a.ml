@@ -184717,5 +184717,859 @@ None, None ));
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 scalar ;; Ok[0]  ;; Ok[2] Reasoning_end reasoning-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
         "f/true/true/true || openai-chat/chat/completions" ]
      ));
+  (* D540 Ai_core tenth deep boundary remainder
+     (self-select): D539 suggested Ai_core tenth or
+     Provider_gemini tenth; explore measured Ai_core
+     3060 lines with D484+D519+D520+D522+D525+D528+D531+
+     D534+D537 nine faces and 239 checks still has a full
+     remainder, so Ai_core tenth is taken. Pins what none
+     asserted: token none/equal/frac subtract, empty and
+     mixed-none and negative sums, visible none/reasoning-
+     over/negative-reasoning, tool-result error/json/
+     content/caps types and is_tool_result_value missing-
+     value/file-no-mime/extra-field/scalar shapes,
+     sanitize f5/ed-trunc/c0/e0-overlong/emoji-trunc/
+     emoji/pair-bytes/nul-del/empty/ascii and json array-
+     top/number-share/dup-keys, Allow single bits, repair
+     trailing-comma/single-quote/uppercase-surrogate/
+     short-unicode/tab/array-comma/missing-colon/x-escape,
+     parse_partial leading-zero/unclosed-array/missing-
+     value/unclosed-string/missing-comma/nul-tru-fals/
+     bare-minus/plus/dot5/trailing-dot/hex/single-quote/
+     trailing-comma/missing-comma-obj/Infinity/tiny-exp/
+     padded and allow str/num/bool/null/neginf/inf/zero/
+     arr-only-obj gates, merge patch-dup/nested-array/
+     empty-patch/empty-base/deep3/null-over-obj/bool-base,
+     cost_matches any-empty/any-true/any-none/not-true/
+     not-false/gt-inf/equals-str-vs-num/in-bool/unknown-
+     op/dup-keys/lt/gte, override nonarray/no-price/
+     second-matches/empty and factor bool/array-index/
+     array-oob/neg-string/missing/obj-leaf, estimate
+     cache-read-only/empty/negative-input/websearch/
+     multiplier/media-image/output-only/nan-input,
+     cost_facts tier-other/ttl-5m/context-from-input,
+     trim many-slashes/slash-only, encode punct/nul/
+     unreserved, valid_url port-huge/port-alpha/empty-
+     host/bad-percent/mailto/userinfo/double-dot/leading-
+     dash/query-frag/ipv4, apply_query empty/empty-key/
+     dup-entries/multi-vals, endpoint render base-join/
+     query/path-only-query, normalize result-before-call/
+     provider-executed-no-result/text-call-text/empty/
+     system/ns-only-mismatch/two-results, fold delta-
+     append/complete-no-finish/partial-empty/two-tools-
+     order/end-unknown/delta-after-end/reasoning-end,
+     secret placeholder, auth get-case/set-replace/remove-
+     dups/bearer-spaces/bearer-placeholder/env-second/
+     env-none/explicit-false/custom/and-then-fails/or-
+     else-both-fail/to-ai-error/config-empty-env, media
+     kind png-text-pdf-bare-upper-spaced, detect png/
+     jpeg/gif/webp/pdf/mp3, extension png/jpeg/pdf/mp3/
+     mp4/unknown, filetype upper-path/hidden, data-url
+     jpeg/pdf/non-b64/empty-mime, parse-data-url plain,
+     is_base64 padded/unpadded/mid-pad, decode-head
+     forms, base64 encode empty/short/ff, make bytes/
+     url-with-mt, image url, inline bytes-upper-mt/remote,
+     is_image png-jpeg-gif-video, source base64/ref json
+     and of-json roundtrip, asset json no-info, local
+     relative, expires none, tool-file https, cache
+     gateway anthropic/openai/google/xai/qwen/deepseek,
+     resolve auto/none/no-cache, select explicit-all/
+     no-explicit-none, cache auto full/manual tool/
+     manual unknown, breakpoints default, cache-control
+     5m/1h, places auto, openai ttl 24h, manual-of-
+     applied counts, partial to-json/of-json-ok/of-json-
+     arr/with-partial some/clear, extraction consts/
+     endpoint-path/native-merge-nullThreshold/validate/
+     answer-types/decode text-number-date-list-estimate-
+     bad-shapes/response ok/missing/scalar, compaction
+     part-of-json enc/summary-null/no-provider, response-
+     of-json forms, can-compact xai, unsupported trigger/
+     default, encoding of-valid/threshold/headers-plain/
+     compress none-unset/decompress zstd-junk, route
+     compile base/terminal no-finish/empty/stream/
+     generate. codemode skipped. Explore-first against
+     the verbatim lib copy (probe/explore.out, 268 lines).
+     Residuals pinned for muse ruling: fractional
+     subtract clamps to 0 and negative reasoning inflates
+     visible output; caps TEXT result type passes through
+     and extra fields keep is_tool_result_value true;
+     sanitize passes f5/c0/e0/truncated sequences and
+     collapses surrogate-pair bytes to the emoji; repair
+     leaves trailing commas, single quotes and uppercase
+     surrogate escapes unchanged; parse_partial auto-
+     closes arrays and strings, completes nul/tru/fals,
+     drops missing-comma objects to empty, and allow
+     gates including zero do not stop these parses;
+     merge patch duplicate first wins and bool base is
+     replaced; cost_matches any yields None, not with a
+     false condition is still false, unknown op and
+     duplicate condition keys are false; override leaks
+     when and a priceless override still leaks when;
+     factor bool/array/missing/negative-string leaves
+     are 1 while an object leaf yields its nested value;
+     estimate negative input clamps to 0 and nan input
+     propagates; cost_facts context ignores cache-read
+     and speed is dropped; valid_url accepts huge and
+     alpha ports, bad percent, double-dot and leading-
+     dash hosts; apply_query duplicate entries keep the
+     last and empty key is emitted; endpoint render
+     path-only with query is InvalidRequest; normalize
+     keeps a result before its call and also synthesizes
+     the missing result, provider-executed call gets no
+     synthesis, namespace mismatch result still lands;
+     fold end of unknown id creates text and delta after
+     end appends; secret placeholder is rejected as a
+     credential; auth get first wins, set lowercases and
+     moves to end, bearer spaces kept, env-none error
+     names the last env var, explicit false is Ok empty;
+     media kind text and pdf are document, uppercase
+     image kind works but leading space does not, hidden
+     .png filetype is png, non-base64 and empty-mime
+     data urls are Invalid, unpadded base64 accepted;
+     make https image url is octet-stream; inline
+     lowercases media type; gateway anthropic/claude is
+     all and qwen is targets while openai/google/xai/
+     deepseek are none; resolve with no cache equals
+     auto; with_partial None keeps the old partial;
+     extraction estimate span is Error and p_below/
+     p_above are dropped; route compile keeps the double
+     slash. *)
+  (let module A540 = Ai_core in
+   let module M540 = Ai_core.Media in
+   let module C540 = Ai_core.Cache_policy in
+   let js540 = Json.to_string in
+   let parse540 s540 =
+     match Json.parse s540 with Ok j540 -> j540 | Error _ -> failwith s540
+   in
+   let b540 = string_of_bool in
+   let mjs540 =
+     let rec go540 = function
+       | Message.Null -> "null"
+       | Message.Bool x540 -> string_of_bool x540
+       | Message.Int i540 -> string_of_int i540
+       | Message.Float f540 -> string_of_float f540
+       | Message.String s540 -> "\"" ^ s540 ^ "\""
+       | Message.Array xs540 ->
+           "[" ^ String.concat "," (List.map go540 xs540) ^ "]"
+       | Message.Object fs540 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k540, v540) -> "\"" ^ k540 ^ "\":" ^ go540 v540) fs540)
+           ^ "}"
+     in
+     go540
+   in
+   let fo540 = function None -> "None" | Some f540 -> string_of_float f540 in
+   let hex540 s540 =
+     String.concat ""
+       (List.init (String.length s540)
+          (fun i540 -> Printf.sprintf "%02x" (Char.code s540.[i540])))
+   in
+   let collected540 = ref [] in
+   let p540 _label540 v540 = collected540 := v540 :: !collected540 in
+   (
+  (* token *)
+  p540 "sub none some" (fo540 (A540.subtract_tokens None (Some 5.)));
+  p540 "sub some none" (fo540 (A540.subtract_tokens (Some 5.) None));
+  p540 "sub equal" (fo540 (A540.subtract_tokens (Some 5.) (Some 5.)));
+  p540 "sub frac" (fo540 (A540.subtract_tokens (Some 0.1) (Some 0.3)));
+  p540 "sum empty" (fo540 (A540.sum_tokens []));
+  p540 "sum nones" (fo540 (A540.sum_tokens [None; None]));
+  p540 "sum mixed none" (fo540 (A540.sum_tokens [None; Some 2.; None; Some 3.]));
+  p540 "sum neg" (fo540 (A540.sum_tokens [Some (-5.); Some 2.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p540 "visible none none" (string_of_float (A540.visible_output_tokens (usage None None)));
+  p540 "visible r over o" (string_of_float (A540.visible_output_tokens (usage (Some 3.) (Some 10.))));
+  p540 "visible neg r" (string_of_float (A540.visible_output_tokens (usage (Some 10.) (Some (-4.)))));
+  p540 "visible o only" (string_of_float (A540.visible_output_tokens (usage (Some 7.) None)));
+  (* tool result *)
+  p540 "trv error type" (js540 (A540.tool_result_value ~result_type:"error" (Json.String "boom")));
+  p540 "trv json type" (js540 (A540.tool_result_value ~result_type:"json" (Json.Number "7")));
+  p540 "trv content type" (js540 (A540.tool_result_value ~result_type:"content" (Json.Array [])));
+  p540 "trv caps type" (js540 (A540.tool_result_value ~result_type:"TEXT" (Json.String "x")));
+  List.iter (fun s -> p540 ("is_trv "^s) (b540 (A540.is_tool_result_value (parse540 s))))
+    [{|{"type":"error","value":"boom"}|}; {|{"type":"error"}|};
+     {|{"type":"content","value":[{"type":"text","text":"a"},{"type":"file","uri":"u","mime":"image/png"}]}|};
+     {|{"type":"content","value":[{"type":"file","uri":"u"}]}|};
+     {|{"type":"json","value":{"a":1}}|}; {|{"value":"x"}|};
+     {|{"type":"text","value":"x","extra":1}|}; {|[]|}; {|"text"|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p540 ("san "^l) (hex540 (A540.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed trunc","\xed\xa0");("c0 80","\xc0\x80");
+     ("e0 overlong","\xe0\x80\x80");("emoji trunc","\xf0\x9f\x98");
+     ("emoji","\xf0\x9f\x98\x80");("pair bytes","\xed\xa0\xbd\xed\xb8\x80");
+     ("nul del","a\x00\x7fb");("empty","");("ascii","plain")];
+  p540 "sanjson arr top" (js540 (A540.sanitize_json (Json.Array [Json.String "\xed\xa0\x80"; Json.Number "1"])));
+  p540 "sanjson num share" (let n = Json.Number "42" in b540 (A540.sanitize_json n == n));
+  p540 "sanjson obj dup keys" (js540 (A540.sanitize_json (Json.Object [("a",Json.String "\xed\xb0\x80");("a",Json.String "ok")])));
+  (* allow *)
+  p540 "allow singles" (Printf.sprintf "%d %d %d %d %d %d %d %d" A540.Allow.num A540.Allow.arr A540.Allow.obj A540.Allow.null A540.Allow.bool A540.Allow.nan A540.Allow.infinity A540.Allow.neg_infinity);
+  (* repair *)
+  List.iter (fun s -> p540 ("repair "^String.escaped s) (String.escaped (A540.repair_json s)))
+    [{|{"a":1,}|}; "{'a':1}"; {|"\uD83D\uDE00"|}; {|"\u00|}; "\"a\tb\"";
+     "[1,2,]"; {|{"a" 1}|}; "\"\\x41\""];
+  (* parse_partial *)
+  let pp ?allow s = try js540 (match allow with None -> A540.parse_partial s | Some a -> A540.parse_partial ~allow:a s)
+    with A540.Partial_json m -> "Partial:"^m | A540.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p540 ("pp "^String.escaped s) (pp s))
+    ["01"; "[1,2"; {|{"a":}|}; "\"abc"; "[1 2]"; "nul"; "tru"; "fals"; "-";
+     "[+1]"; ".5"; "1."; "0x10"; "'a'"; "[1,]"; {|{"a":1 "b":2}|}; "Infinity";
+     "[1e-999]"; "  [1]  "];
+  p540 "pp allow str" (pp ~allow:A540.Allow.str "\"x\"");
+  p540 "pp allow num" (pp ~allow:A540.Allow.num "5");
+  p540 "pp allow bool" (pp ~allow:A540.Allow.bool "true");
+  p540 "pp allow null" (pp ~allow:A540.Allow.null "null");
+  p540 "pp allow neginf" (pp ~allow:A540.Allow.neg_infinity "-Infinity");
+  p540 "pp allow inf" (pp ~allow:A540.Allow.infinity "Infinity");
+  p540 "pp allow zero" (pp ~allow:0 "5");
+  p540 "pp allow arr only obj" (pp ~allow:A540.Allow.arr {|{"a":1}|});
+  (* merge *)
+  p540 "merge patch dup" (js540 (A540.merge_json (parse540 {|{"a":1}|}) (Json.Object [("a",Json.Number "2");("a",Json.Number "3")])));
+  p540 "merge nested arr replace" (js540 (A540.merge_json (parse540 {|{"a":{"b":[1,2,3]}}|}) (parse540 {|{"a":{"b":[9]}}|})));
+  p540 "merge empty patch" (js540 (A540.merge_json (parse540 {|{"a":1}|}) (Json.Object [])));
+  p540 "merge empty base" (js540 (A540.merge_json (Json.Object []) (parse540 {|{"a":1}|})));
+  p540 "merge deep3" (js540 (A540.merge_json (parse540 {|{"a":{"b":{"c":1,"d":2}}}|}) (parse540 {|{"a":{"b":{"c":9}}}|})));
+  p540 "merge null over obj" (js540 (A540.merge_json (parse540 {|{"a":{"x":1}}|}) (parse540 {|{"a":null}|})));
+  p540 "merge bool base" (js540 (A540.merge_json (Json.Bool true) (parse540 {|{"a":1}|})));
+  (* cost_matches *)
+  let cm w facts = match A540.cost_matches (parse540 w) facts with None -> "None" | Some v -> b540 v in
+  p540 "cm any empty" (cm {|{"any":[]}|} []);
+  p540 "cm any one true" (cm {|{"any":[{"x":{"equals":1}},{"y":{"equals":2}}]}|} [("y",A540.Fact_number 2.)]);
+  p540 "cm any none true" (cm {|{"any":[{"x":{"equals":1}},{"y":{"equals":2}}]}|} [("x",A540.Fact_number 9.)]);
+  p540 "cm not true cond" (cm {|{"not":[{"x":{"equals":1}}]}|} [("x",A540.Fact_number 1.)]);
+  p540 "cm not false cond" (cm {|{"not":[{"x":{"equals":1}}]}|} [("x",A540.Fact_number 2.)]);
+  p540 "cm gt inf fact" (cm {|{"x":{"gt":5}}|} [("x",A540.Fact_number infinity)]);
+  p540 "cm equals str vs num" (cm {|{"x":{"equals":"1"}}|} [("x",A540.Fact_number 1.)]);
+  p540 "cm in bool" (cm {|{"x":{"in":[true,false]}}|} [("x",A540.Fact_bool true)]);
+  p540 "cm unknown op only" (cm {|{"x":{"between":[1,2]}}|} [("x",A540.Fact_number 1.)]);
+  p540 "cm dup cond keys" (cm {|{"x":{"equals":1},"x":{"equals":2}}|} [("x",A540.Fact_number 1.)]);
+  p540 "cm lt" (cm {|{"x":{"lt":5}}|} [("x",A540.Fact_number 5.)]);
+  p540 "cm gte" (cm {|{"x":{"gte":5}}|} [("x",A540.Fact_number 5.)]);
+  (* override/factor *)
+  p540 "override nonarray" (js540 (A540.cost_override (parse540 {|{"price":1,"overrides":{"when":{},"price":2}}|}) []));
+  p540 "override no price" (js540 (A540.cost_override (parse540 {|{"price":1,"overrides":[{"when":{}}]}|}) []));
+  p540 "override second matches" (js540 (A540.cost_override (parse540 {|{"price":1,"overrides":[{"when":{"x":{"equals":9}},"price":2},{"when":{"x":{"equals":1}},"price":3}]}|}) [("x",A540.Fact_number 1.)]));
+  p540 "override empty overrides" (js540 (A540.cost_override (parse540 {|{"price":1,"overrides":[]}|}) []));
+  let cf f path = string_of_float (A540.cost_factor_at (parse540 f) path) in
+  p540 "cf bool true leaf" (cf {|{"a":true}|} ["a"]);
+  p540 "cf arr index1" (cf {|{"a":[3,4]}|} ["a";"1"]);
+  p540 "cf arr oob" (cf {|{"a":[3,4]}|} ["a";"5"]);
+  p540 "cf neg str" (cf {|{"a":"-2.5"}|} ["a"]);
+  p540 "cf missing key" (cf {|{"a":2}|} ["b"]);
+  p540 "cf obj leaf" (cf {|{"a":{"b":2}}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A540.estimate_cost (parse540 cost) u facts) in
+  let u = A540.empty_cost_usage in
+  p540 "est cache read only" (est {|{"text":{"input":{"price":1000000,"cache":{"read":500000}}}}|}
+    {u with input_tokens=Some 10.; cache_read_input_tokens=Some 4.} []);
+  p540 "est empty cost" (est {|{}|} {u with input_tokens=Some 10.; output_tokens=Some 10.} []);
+  p540 "est neg input" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some (-10.)} []);
+  p540 "est websearch pos" (est {|{"webSearch":{"price":1000}}|} {u with web_searches=Some 3.} []);
+  p540 "est multiplier match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2}]}|}
+    {u with input_tokens=Some 10.} [("x",A540.Fact_number 1.)]);
+  p540 "est media image count" (est {|{"image":{"input":{"unit":"image","price":5}}}|} {u with media=[("image","input",[("images",2.)])]} []);
+  p540 "est output only" (est {|{"text":{"output":{"price":2000000}}}|} {u with output_tokens=Some 5.} []);
+  p540 "est nan input" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A540.Fact_string s->s|A540.Fact_number n->string_of_float n|A540.Fact_bool x->b540 x))
+    (A540.cost_facts ~usage:usg ~body:(parse540 body) ~date:"2026-01-02" ~utc_days:"5" ~utc_hours:"3" ?cache_ttl:ttl ())) in
+  p540 "facts tier other" (facts {|{"service_tier":"flex","speed":"standard"}|} Turn.empty_usage None);
+  p540 "facts ttl 5m" (facts {|{}|} Turn.empty_usage (Some "5m"));
+  p540 "facts ctx from input" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 100.; cacheReadInputTokens=Some 20.} None);
+  p540 "trim many slashes" (String.escaped (A540.trim_base_url "http://h///"));
+  p540 "trim slash only" (String.escaped (A540.trim_base_url "/"));
+  p540 "encode punct2" (A540.encode_uri_component "~!*'()");
+  p540 "encode nul" (A540.encode_uri_component "a\x00b");
+  p540 "encode unreserved" (A540.encode_uri_component "AZaz09-_.~");
+  List.iter (fun s -> p540 ("valid "^s) (b540 (A540.valid_url s)))
+    ["http://h:99999"; "http://h:abc"; "https://"; "http://h/%zz";
+     "mailto:a@b"; "http://user:pass@h"; "http://h.."; "http://-h";
+     "http://h/p?q=1#frag"; "http://127.0.0.1:8080/x"];
+  p540 "query empty list" (A540.apply_query "http://h/p" []);
+  p540 "query empty key" (A540.apply_query "http://h/p" [("",["v"])]);
+  p540 "query dup entries" (A540.apply_query "http://h/p" [("a",["1"]);("a",["2"])]);
+  p540 "query multi vals" (A540.apply_query "http://h/p" [("a",["1";"2"])]);
+  p540 "render base path join" (match A540.endpoint_render ~base_url:"http://h/api" ~path:"/v1" () with Ok s->s|Error e->e);
+  p540 "render with query" (match A540.endpoint_render ~base_url:"http://h" ~path:"/v1" ~query:[("a",["1"])] () with Ok s->s|Error e->e);
+  p540 "render path only query" (match A540.endpoint_render ~path:"/v1" ~query:[("a",["x y"])] () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A540.history_message = { role; content } in
+  let call id name ns pe = A540.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A540.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A540.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A540.History_text t -> "text:"^t | A540.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A540.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js540 r.result | A540.History_file j -> "file:"^js540 j) m.content)^"]") msgs) in
+  let txt v = parse540 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p540 "norm result before call" (show (A540.normalize_tool_history [msg "tool" [res "1" "f" None false (txt "a")];
+    msg "assistant" [call "1" "f" None false]]));
+  p540 "norm pe call no result" (show (A540.normalize_tool_history [msg "assistant" [call "1" "f" None true];
+    msg "user" [A540.History_text "u"]]));
+  p540 "norm text call text" (show (A540.normalize_tool_history [msg "assistant" [A540.History_text "a"; call "1" "f" None false; A540.History_text "b"];
+    msg "tool" [res "1" "f" None false (txt "ok")]]));
+  p540 "norm empty history" (show (A540.normalize_tool_history []));
+  p540 "norm system passthrough" (show (A540.normalize_tool_history [msg "system" [A540.History_text "s"]; msg "user" [A540.History_text "u"]]));
+  p540 "norm ns only mismatch" (show (A540.normalize_tool_history [msg "assistant" [call "1" "f" (Some "a") false];
+    msg "tool" [res "1" "f" (Some "b") false (txt "ok")]]));
+  p540 "norm two results diff ids" (show (A540.normalize_tool_history [msg "assistant" [call "1" "f" None false; call "2" "g" None false];
+    msg "tool" [res "1" "f" None false (txt "a"); res "2" "g" None false (txt "b")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A540.Fold_text t -> "T:"^t.text | A540.Fold_reasoning r -> "R:"^r.text
+    | A540.Fold_tool_call c -> "C:"^c.id^":"^c.name | A540.Fold_tool_result r -> "Res:"^r.id
+    | A540.Fold_compaction c -> "Comp:"^c.provider) (A540.fold_content st)) in
+  let fold evs = let st = A540.fold_empty () in List.iter (fun e -> ignore (A540.fold_reduce st e)) evs; st in
+  p540 "fold delta append same id" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_delta{id="1";text="b";native=None}; Turn.Text_delta{id="2";text="c";native=None}]));
+  p540 "fold complete no finish" (match A540.fold_complete (fold [Turn.Text_delta{id="1";text="a";native=None}]) with Some _ -> "some" | None -> "none");
+  p540 "fold partial empty" (match A540.partial_of_fold (fold []) with None -> "None" | Some x -> "Some:"^x.text);
+  p540 "fold two tool calls order" (let st = fold [
+      Turn.Tool_call{id="2";name="g";namespace=None;input=Message.Null;providerExecuted=None;native=None};
+      Turn.Tool_call{id="1";name="f";namespace=None;input=Message.Null;providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A540.fold_tool_call) -> c.id) (A540.fold_tool_calls st)));
+  p540 "fold end unknown id" (showfold (fold [Turn.Text_end{id="9";text=Some "z";native=None}]));
+  p540 "fold delta after end" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b";native=None}]));
+  p540 "fold reasoning end replace" (showfold (fold [Turn.Reasoning_delta{id="1";text="r1";native=None};
+    Turn.Reasoning_end{id="1";text=Some "final";native=None}]));
+  (* secret/auth *)
+  let module Au540 = A540.Auth in
+  p540 "secret placeholder" (b540 (A540.Secret.is_placeholder (A540.Secret.make "<redacted>")) ^ b540 (A540.Secret.is_placeholder (A540.Secret.make "x"))
+    ^ A540.Secret.to_string (A540.Secret.make "k") ^ js540 (A540.Secret.to_json (A540.Secret.make "k")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au540.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p540 "auth get header case" (match Au540.get_header [("X-A","1");("x-a","2")] "X-A" with Some v -> v | None -> "none");
+  p540 "auth set replace existing" (hdrs (Au540.set_header [("X-A","1");("b","2")] "x-a" "9"));
+  p540 "auth remove all dups" (hdrs (Au540.remove_header [("X-A","1");("x-a","2");("b","3")] "X-A"));
+  p540 "auth bearer spaces kept" (apply (Au540.bearer " k ") []);
+  p540 "auth bearer placeholder" (apply (Au540.bearer "<redacted>") []);
+  p540 "auth api_key env second" (apply (Au540.from_authentication ~env:(fun n -> if n="K2" then Some "v2" else None) (Au540.api_key ["K1";"K2"]) None) []);
+  p540 "auth api_key env none" (apply (Au540.from_authentication ~env:(fun _ -> None) (Au540.api_key ["K1";"K2"]) None) []);
+  p540 "auth api_key explicit false" (apply (Au540.from_authentication ~env:(fun _ -> Some "env") (Au540.api_key ["K"]) (Some None)) []);
+  p540 "auth custom apply" (apply (Au540.custom (fun hs -> Ok (("x-c","1")::hs))) [("a","b")]);
+  p540 "auth and_then first fails" (apply (Au540.and_then (Au540.header "a" "") (Au540.header "b" "2")) []);
+  p540 "auth or_else both fail" (apply (Au540.or_else (Au540.header "a" "") (Au540.header "b" "")) []);
+  p540 "auth to_ai_error" (let (t,m) = Au540.to_ai_error (Au540.missing "src") in t^":"^m);
+  p540 "auth config empty env" (apply (Au540.credential_bearer (Au540.config ~env:(fun _ -> Some "") "K")) []);
+  (* media *)
+  p540 "kind forms3" (String.concat "," (List.map M540.kind_of ["image/png";"text/plain";"application/pdf";"audio";"IMAGE/PNG";" image/png"]));
+  List.iter (fun (l,s) -> p540 ("detect "^l) (match M540.detect_media_type s with Some t -> t | None -> "none"))
+    [("png","\x89PNG\r\n\x1a\nrest");("jpeg","\xff\xd8\xff\xe0rest");("gif","GIF89a");
+     ("webp","RIFF\x00\x00\x00\x00WEBP");("pdf","%PDF-1.7");("mp3","ID3\x03\x00")];
+  List.iter (fun s -> p540 ("ext "^s) (match M540.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"image/jpeg";"application/pdf";"audio/mpeg";"video/mp4";"unknown/type"];
+  p540 "filetype upper path" (match M540.file_media_type "junk" "photo.JPG" with Some t -> t | None -> "none");
+  p540 "filetype hidden" (match M540.file_media_type "junk" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M540.media_type ^ "|" ^ (match a.M540.source with M540.Bytes r -> "bytes:"^hex540 r.data | M540.Base64 r -> "b64:"^r.data | M540.Url r -> "url:"^r.url | M540.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M540.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p540 ("dataurl3 "^s) (tryasset (fun () -> M540.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/"; "data:application/pdf;base64,JVBERi0=";
+     "data:image/png,rawbytes"; "data:;base64,QQ=="];
+  p540 "parse data url plain" (match M540.parse_data_url "data:text/plain,hello" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p540 ("isb64c "^String.escaped s) (b540 (M540.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QUJDRA=="; "QUJDRA"; "QU=J"];
+  List.iter (fun s -> p540 ("decodeheadc "^String.escaped s) (hex540 (M540.base64_decode_head s)))
+    ["QUJD"; "QUE="; "QQ=="; "QUJDRA=="];
+  p540 "b64 encode2" (String.concat "," (List.map M540.base64_encode [""; "f"; "fo"; "foo"; "\xff\xff"]));
+  p540 "make bytes input" (tryasset (fun () -> M540.make (M540.Bytes_input "\x89PNG\r\n\x1a\nrest")));
+  p540 "make url with mt" (tryasset (fun () -> M540.make ~media_type:"image/png" (M540.String_input "https://h/x")));
+  p540 "image url input" (tryasset (fun () -> M540.image (M540.String_input "https://h/x.png")));
+  p540 "inline bytes" (match M540.inline (M540.bytes ~media_type:"IMAGE/PNG" "hi") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p540 "inline url remote" (match M540.inline (M540.url ~media_type:"image/png" "https://h/x.png") with Some _ -> "some" | None -> "none");
+  p540 "is_image png jpeg" (String.concat "," (List.map (fun mt -> b540 (M540.is_image_asset (M540.url ~media_type:mt "http://h")))
+    ["image/png";"image/jpeg";"image/gif";"video/mp4"]));
+  p540 "source bytes json2" (js540 (M540.source_to_json (M540.Base64 {data="QQ==";media_type="image/png"})));
+  p540 "source ref json2" (js540 (M540.source_to_json (M540.Ref {provider="google";id="f1";media_type=Some "video/mp4"})));
+  p540 "source of json b64" (match M540.source_of_json (parse540 {|{"type":"base64","data":"QQ==","mediaType":"image/png"}|}) with Some s -> js540 (M540.source_to_json s) | None -> "none");
+  p540 "asset json no info" (js540 (M540.asset_to_json (M540.url ~media_type:"image/png" "https://h/x.png")));
+  p540 "local relative path" (match M540.local_file_rejection (M540.url "images/x.png") with Some m -> m | None -> "none");
+  p540 "expires none" (fo540 (M540.expires_at (M540.base64 "QQ==" "image/png")));
+  p540 "from tool file https2" (asset (M540.from_tool_file ~uri:"https://h/x.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C540.No_explicit -> "none" | C540.Explicit_all -> "all" | C540.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p540 ("gateway3 "^s) (expl (C540.gateway_cache s)))
+    ["anthropic/claude-sonnet-4"; "openai/gpt-5"; "google/gemini-2.5"; "xai/grok-4"; "qwen/qwen3-max"; "deepseek/deepseek-chat"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C540.r_tools r.C540.r_system
+    (match r.C540.r_messages with None -> "none" | Some C540.Latest_user_message -> "user" | Some C540.Latest_assistant -> "asst" | Some (C540.Tail n) -> "tail"^string_of_int n) in
+  p540 "resolve auto" (resolved (C540.resolve (Some C540.Auto)));
+  p540 "resolve none policy" (resolved (C540.resolve (Some C540.None_policy)));
+  p540 "resolve no cache" (resolved (C540.resolve None));
+  p540 "select explicit all auto" (resolved (C540.select_policy C540.Explicit_all (Some C540.Auto)));
+  p540 "select no explicit none" (resolved (C540.select_policy C540.No_explicit None));
+  let part kind cache : C540.part = { kind; cache } in
+  let hint ttl : C540.hint = { ttl } in
+  let req tools system messages cache explicit : C540.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p540:C540.part) = p540.kind^(match p540.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C540.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C540.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C540.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C540.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C540.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C540.messages)^"]" in
+  let msgc role kinds : C540.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p540 "cache auto full" (showreq (C540.apply (req [C540.Tool{name="a";cache=None}; C540.Tool{name="b";cache=None}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]; msgc "user" ["text"]] (Some C540.Auto) C540.Explicit_all)));
+  p540 "cache manual tool hint" (showreq (C540.with_manual (req [C540.Tool{name="a";cache=None}; C540.Tool{name="b";cache=None}] [] [] None C540.Explicit_all)
+    {C540.tool_hints=[(0,hint None)];system_hints=[];message_hints=[]}));
+  p540 "cache manual unknown tool" (showreq (C540.with_manual (req [C540.Tool{name="a";cache=None}] [] [] None C540.Explicit_all)
+    {C540.tool_hints=[(9,hint None)];system_hints=[];message_hints=[]}));
+  p540 "breakpoints default" (let bp = C540.new_breakpoints () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C540.max_breakpoints);
+  p540 "cache control 5m" (let bp = C540.new_breakpoints () in
+    match C540.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs540 j | None -> "none");
+  p540 "cache control 1h" (let bp = C540.new_breakpoints () in
+    match C540.cache_control bp (Some (hint (Some "1h"))) with Some j -> mjs540 j | None -> "none");
+  p540 "places auto explicit" (b540 (C540.places_markers (req [] [] [] (Some C540.Auto) C540.Explicit_all)));
+  p540 "openai ttl 5m" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs540 v) (C540.openai_ttl_fields C540.No_explicit
+    (Some (C540.Object {tools=None;system=None;messages=None;ttl=Some "24h"})))));
+  p540 "manual of applied" (let r = C540.apply (req [C540.Tool{name="a";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C540.Auto) C540.Explicit_all) in
+    let m = C540.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p540 "partial to json" (js540 (A540.partial_to_json {A540.text="hi"}));
+  p540 "partial of json ok" (match A540.partial_of_json (parse540 {|{"text":"hi"}|}) with Some x -> x.text | None -> "none");
+  p540 "partial of json arr" (match A540.partial_of_json (Json.Array []) with Some x -> x.text | None -> "none");
+  p540 "with partial some" (let e = {A540.reason_tag="X";message="m";partial=None} in
+    match (A540.with_partial e (Some {A540.text="p"})).partial with Some x -> x.text | None -> "none");
+  p540 "with partial clear" (let e = {A540.reason_tag="X";message="m";partial=Some {A540.text="old"}} in
+    match (A540.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E540 = A540.Extraction in
+  p540 "ext consts" (E540.route_name ^ "|" ^ E540.provider ^ "|" ^ String.concat "," E540.answer_types);
+  p540 "ext endpoint path" (E540.endpoint_path "model-x" ^ "|" ^ E540.endpoint_path "");
+  p540 "ext body native merge" (js540 (E540.body ~model_id:"m" ~input:"i" ~fields:[("f", parse540 {|{"type":"text","nullThreshold":0.5}|})]
+    ~native:[("extra", Json.Number "1"); ("model", Json.String "spoof")] ()));
+  p540 "ext validate nonempty" (match E540.validate_fields [("f", Json.Object [])] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p540 "ext is answer2" (String.concat "," (List.map (fun t -> b540 (E540.is_answer_type t)) ["text";"number";"date";"list";"estimate";"bogus";""]));
+  let dec t s = match E540.decode_answer t (parse540 s) with Ok j -> js540 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p540 ("ext dec2 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"hello","p_null":0.1}|}); ("number",{|{"value":42,"p_below":0.2,"p_above":0.3}|});
+     ("date",{|{"value":"2026-01-02"}|}); ("list",{|{"value":["a","b"]}|});
+     ("estimate",{|{"value":[1,2]}|}); ("text",{|{"value":5}|});
+     ("number",{|{"value":"42"}|}); ("bogus",{|{"value":1}|})];
+  let resp fields env = match E540.decode_response ~fields (parse540 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js540 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo540 u.inputTokens^"/"^fo540 u.outputTokens^"/"^fo540 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p540 "ext resp ok no usage" (resp [("f",parse540 {|{"type":"text"}|})] {|{"result":{"answers":{"f":{"value":"a"}}}}|});
+  p540 "ext resp missing answer" (resp [("f",parse540 {|{"type":"text"}|});("g",parse540 {|{"type":"number"}|})]
+    {|{"result":{"answers":{"f":{"value":"a"}}}}|});
+  p540 "ext resp scalar env" (resp [("f",parse540 {|{"type":"text"}|})] {|"nope"|});
+  (* compaction *)
+  let module Cp540 = A540.Compaction in
+  p540 "comp part of json enc" (match Cp540.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "p");("id",Message.String "i1");("encrypted",Message.String "e")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p540 "comp part of json summary null" (match Cp540.part_of_json (Message.Object [("provider",Message.String "p");("text",Message.Null)]) with
+    Some c -> c.provider | None -> "none");
+  p540 "comp part of json no provider" (match Cp540.part_of_json (Message.Object [("encrypted",Message.String "e")]) with
+    Some _ -> "some" | None -> "none");
+  p540 "comp resp of json" (match Cp540.response_of_json (Message.Object [("replacement",Message.Array [Message.String "a"]);("usage",Message.Object [])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b540 (u <> None) | None -> "none");
+  p540 "comp resp of json no repl" (match Cp540.response_of_json (Message.Object [("usage",Message.Object [])]) with
+    Some _ -> "some" | None -> "none");
+  p540 "comp can xai" (String.concat "," (List.map (fun m -> b540 (Cp540.can_compact ?mechanism:m Cp540.xai_responses_api))
+    [None; Some "endpoint"; Some "trigger"]));
+  p540 "comp unsupported trigger" (match Cp540.unsupported_compaction ~provider:"p" ~route:"r" ~mechanism:"trigger" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p540 "comp unsupported default" (match Cp540.unsupported_compaction ~provider:"p" ~route:"r" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re540 = A540.Request_encoding in
+  p540 "enc of valid" (String.concat "," (List.map (fun s -> match Re540.of_string s with Some e -> Re540.to_string e | None -> "none")
+    ["zstd";"gzip";"none"]));
+  p540 "enc threshold" (string_of_int Re540.fast_gzip_threshold);
+  p540 "enc headers plain" (let (hs, body) = Re540.headers "hello" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ body);
+  p540 "enc compress none" (match Re540.compress "abc" (Some Re540.None_encoding) with Some _ -> "some" | None -> "none");
+  p540 "enc compress unset" (match Re540.compress "abc" None with Some _ -> "some" | None -> "none");
+  p540 "enc decompress zstd junk" (match Re540.decompress Re540.Zstd "junk" with Some s -> hex540 s | None -> "none");
+  (* route *)
+  let module R540 = A540.Route_adapter in
+  let proto : (Json.t, string, int) R540.protocol = { id="p";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R540.http ~name:"n" ~kind:"k" ~protocol:proto ~path:"/v1" in
+  let model = { R540.id="m"; provider="prov"; api } in
+  let reqh = R540.request ~model:{model with api=R540.with_base_url api "http://h/"} ~prompt:"hi" in
+  p540 "route compile base" (match R540.compile reqh with Ok pr -> pr.url ^ " " ^ js540 pr.body | Error e -> e.message);
+  p540 "route terminal no finish" (match R540.require_terminal ~route:"r"
+      [Turn.Text_delta{id="1";text="a";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p540 "route terminal empty" (match R540.require_terminal ~route:"r" [] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p540 "route stream finish" (match R540.stream ~send:(fun ~url:_ ~body:_ -> "a\nfinish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p540 "route generate finish" (match R540.generate ~send:(fun ~url:_ ~body:_ -> "hello\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all540 = List.rev !collected540 in
+   let slice540 a540 b540 =
+     List.filteri (fun i540 _ -> i540 >= a540 && i540 < b540) all540
+   in
+   check "D540 sub none some"
+     (slice540 0 9 =
+      [
+        "None";
+        "5.";
+        "0.";
+        "0.";
+        "None";
+        "None";
+        "5.";
+        "-3.";
+        "0." ]);
+   check "D540 visible r over o"
+     (slice540 9 18 =
+      [
+        "0.";
+        "14.";
+        "7.";
+        "{\"type\":\"error\",\"value\":\"boom\"}";
+        "{\"type\":\"json\",\"value\":7}";
+        "{\"type\":\"content\",\"value\":[]}";
+        "{\"type\":\"TEXT\",\"value\":\"x\"}";
+        "true";
+        "false" ]);
+   check "D540 is trv type content value type text text a type "
+     (slice540 18 27 =
+      [
+        "true";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false";
+        "false";
+        "f58898a0";
+        "eda0" ]);
+   check "D540 san c0 80"
+     (slice540 27 36 =
+      [
+        "c080";
+        "e08080";
+        "f09f98";
+        "f09f9880";
+        "f09f9880";
+        "61007f62";
+        "";
+        "706c61696e";
+        "[\"\xef\xbf\xbd\",1]" ]);
+   check "D540 sanjson num share"
+     (slice540 36 45 =
+      [
+        "true";
+        "{\"a\":\"\xef\xbf\xbd\",\"a\":\"ok\"}";
+        "2 4 8 16 32 64 128 256";
+        "{\\\"a\\\":1,}";
+        "{'a':1}";
+        "\\\"\\\\uD83D\\\\uDE00\\\"";
+        "\\\"\\\\u00";
+        "\\\"a\\\\u0009b\\\"";
+        "[1,2,]" ]);
+   check "D540 repair a 1"
+     (slice540 45 54 =
+      [
+        "{\\\"a\\\" 1}";
+        "\\\"\\\\\\\\x41\\\"";
+        "Malformed:invalid number at position 0";
+        "[1,2]";
+        "{}";
+        "\"abc\"";
+        "[]";
+        "null";
+        "true" ]);
+   check "D540 pp fals"
+     (slice540 54 63 =
+      [
+        "false";
+        "Malformed:Not sure what '-' is at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[1]";
+        "{}" ]);
+   check "D540 pp Infinity"
+     (slice540 63 72 =
+      [
+        "Infinity";
+        "[1e-999]";
+        "[1]";
+        "\"x\"";
+        "5";
+        "true";
+        "null";
+        "-Infinity";
+        "Infinity" ]);
+   check "D540 pp allow zero"
+     (slice540 72 81 =
+      [
+        "5";
+        "{\"a\":1}";
+        "{\"a\":2}";
+        "{\"a\":{\"b\":[9]}}";
+        "{\"a\":1}";
+        "{\"a\":1}";
+        "{\"a\":{\"b\":{\"c\":9,\"d\":2}}}";
+        "{\"a\":null}";
+        "{\"a\":1}" ]);
+   check "D540 cm any empty"
+     (slice540 81 90 =
+      [
+        "false";
+        "None";
+        "None";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ]);
+   check "D540 cm dup cond keys"
+     (slice540 90 99 =
+      [
+        "false";
+        "false";
+        "true";
+        "{\"price\":1,\"overrides\":{\"when\":{},\"price\":2}}";
+        "{\"price\":1,\"overrides\":[{\"when\":{}}],\"when\":{}}";
+        "{\"price\":3,\"overrides\":[{\"when\":{\"x\":{\"equals\":9}},\"price\":2},{\"when\":{\"x\":{\"equals\":1}},\"price\":3}],\"when\":{\"x\":{\"equals\":1}}}";
+        "{\"price\":1,\"overrides\":[]}";
+        "1.";
+        "1." ]);
+   check "D540 cf arr oob"
+     (slice540 99 108 =
+      [
+        "1.";
+        "1.";
+        "1.";
+        "2.";
+        "8.";
+        "0.";
+        "0.";
+        "3.";
+        "20." ]);
+   check "D540 est media image count"
+     (slice540 108 116 =
+      [
+        "10.";
+        "10.";
+        "nan";
+        "serviceTier=flex,batch=false,date=2026-01-02,utcDays=5,utcHours=3";
+        "cacheTTL=5m,batch=false,date=2026-01-02,utcDays=5,utcHours=3";
+        "context=100.,batch=false,date=2026-01-02,utcDays=5,utcHours=3";
+        "http://h";
+        "" ]);
+   check "D540 encode punct2"
+     (slice540 116 124 =
+      [
+        "~!*'()";
+        "a%00b";
+        "AZaz09-_.~";
+        "true";
+        "true";
+        "false";
+        "true";
+        "false" ]);
+   check "D540 valid http user pass h"
+     (slice540 124 132 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "http://h/p";
+        "http://h/p?=v";
+        "http://h/p?a=2" ]);
+   check "D540 query multi vals"
+     (slice540 132 140 =
+      [
+        "http://h/p?a=1&a=2";
+        "http://h/api/v1";
+        "http://h/v1?a=1";
+        "InvalidRequest: Invalid request URL: /v1";
+        "tool:[res:1/f={\"type\":\"text\",\"value\":\"a\"}] | assistant:[call:1/f] | tool:[res:1/f={\"type\":\"error\",\"value\":\"Tool result missing\"}]";
+        "assistant:[call:1/f] | user:[text:u]";
+        "assistant:[text:a,call:1/f,text:b] | tool:[res:1/f={\"type\":\"text\",\"value\":\"ok\"}]";
+        "" ]);
+   check "D540 norm system passthrough"
+     (slice540 140 148 =
+      [
+        "system:[text:s] | user:[text:u]";
+        "assistant:[call:1/f] | tool:[res:1/f={\"type\":\"text\",\"value\":\"ok\"}]";
+        "assistant:[call:1/f,call:2/g] | tool:[res:1/f={\"type\":\"text\",\"value\":\"a\"},res:2/g={\"type\":\"text\",\"value\":\"b\"}]";
+        "T:ab,T:c";
+        "none";
+        "None";
+        "2,1";
+        "T:z" ]);
+   check "D540 fold delta after end"
+     (slice540 148 156 =
+      [
+        "T:ab";
+        "R:final";
+        "truefalse<redacted>\"<redacted>\"";
+        "1";
+        "b=2,x-a=9";
+        "b=3";
+        "Ok authorization=Bearer  k ";
+        "Err value:The API key is the \"<redacted>\" placeholder a printed key leaves" ]);
+   check "D540 auth api key env second"
+     (slice540 156 164 =
+      [
+        "Ok authorization=Bearer v2";
+        "Err K2:K2 is not set";
+        "Ok ";
+        "Ok x-c=1,a=b";
+        "Err value:Missing auth credential: value";
+        "Err value:Missing auth credential: value";
+        "Authentication:Missing auth credential: src";
+        "Err K:K is not set" ]);
+   check "D540 kind forms3"
+     (slice540 164 172 =
+      [
+        "image,document,document,other,image,other";
+        "image/png";
+        "image/jpeg";
+        "image/gif";
+        "image/webp";
+        "application/pdf";
+        "audio/mpeg";
+        "png" ]);
+   check "D540 ext image jpeg"
+     (slice540 172 180 =
+      [
+        "jpg";
+        "pdf";
+        "mp3";
+        "mp4";
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/" ]);
+   check "D540 dataurl3 data application pdf base64 JVBERi0"
+     (slice540 180 188 =
+      [
+        "application/pdf|b64:JVBERi0=";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "none";
+        "true";
+        "true";
+        "true";
+        "true" ]);
+   check "D540 isb64c QUJDRA"
+     (slice540 188 196 =
+      [
+        "true";
+        "false";
+        "414243";
+        "4141";
+        "41";
+        "41424344";
+        ",Zg==,Zm8=,Zm9v,//8=";
+        "image/png|bytes:89504e470d0a1a0a72657374" ]);
+   check "D540 make url with mt"
+     (slice540 196 204 =
+      [
+        "image/png|url:https://h/x";
+        "application/octet-stream|url:https://h/x.png";
+        "image/png|aGk=|data:image/png;base64,aGk=";
+        "none";
+        "true,true,true,false";
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f1\",\"mediaType\":\"video/mp4\"}";
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/png\"}" ]);
+   check "D540 asset json no info"
+     (slice540 204 212 =
+      [
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/x.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/x.png";
+        "all";
+        "none";
+        "none";
+        "none" ]);
+   check "D540 gateway3 qwen qwen3 max"
+     (slice540 212 220 =
+      [
+        "system+messages";
+        "none";
+        "true true tail1";
+        "false false none";
+        "true true tail1";
+        "true true tail1";
+        "false false none";
+        "tools[a,b*] sys[text*] msgs[user:text,assistant:text,user:text*]" ]);
+   check "D540 cache manual tool hint"
+     (slice540 220 228 =
+      [
+        "tools[a*,b] sys[] msgs[]";
+        "tools[a] sys[] msgs[]";
+        "4 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "{\"type\":\"ephemeral\",\"ttl\":\"1h\"}";
+        "true";
+        "prompt_cache_retention=\"24h\"";
+        "1 1 1" ]);
+   check "D540 partial to json"
+     (slice540 228 236 =
+      [
+        "{\"text\":\"hi\"}";
+        "hi";
+        "none";
+        "p";
+        "old";
+        "Cloudflare Run|cloudflare-workers-ai|text,number,date,time,datetime,duration,list,estimate,forecast";
+        "/model-x|/";
+        "{\"extra\":1,\"model\":\"m\",\"state\":\"i\",\"fields\":{\"f\":{\"type\":\"text\",\"null_threshold\":0.5}}}" ]);
+   check "D540 ext validate nonempty"
+     (slice540 236 244 =
+      [
+        "ok";
+        "true,true,true,true,true,false,false";
+        "{\"value\":\"hello\",\"nullProbability\":0.1}";
+        "{\"value\":42}";
+        "{\"value\":\"2026-01-02\"}";
+        "{\"value\":[\"a\",\"b\"]}";
+        "Error";
+        "Error" ]);
+   check "D540 ext dec2 number value 42"
+     (slice540 244 252 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"a\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned no answer for g";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "p/i1";
+        "p";
+        "none" ]);
+   check "D540 comp resp of json"
+     (slice540 252 260 =
+      [
+        "1/true";
+        "none";
+        "true,true,false";
+        "Unsupported/compact.trigger/p/r does not support trigger compaction";
+        "compact/p/r does not support explicit compaction";
+        "zstd,gzip,none";
+        "2097152";
+        "content-type=application/json|hello" ]);
+   check "D540 enc compress none"
+     (slice540 260 268 =
+      [
+        "none";
+        "none";
+        "none";
+        "http://h//v1 {\"msgs\":1,\"tools\":0}";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 2";
+        "ok parts=1" ]));
 );
   print_endline "test_serve_slice_a ok"
