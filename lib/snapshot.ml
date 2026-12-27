@@ -62,10 +62,42 @@ let too_broad t =
   || contains ~root:directory (real_path t.data)
 
 (* Run git with argv (no shell), optional stdin text and extra env,
-   capturing stdout/stderr byte-exact. *)
+   capturing stdout/stderr byte-exact.
+
+   Windows hang guard (windows run 52077527969, first gate run
+   with git on PATH): every [run] case burned its whole timeout
+   before the provider request while the in-process TUI turn and
+   the lite tiers (snapshot cut) answered in ~2s, and
+   /cxu-git burned its 60s marker wait the same way. Snapshot
+   capture is best-effort and sits in front of the prompt, so a
+   git child that never exits (fsmonitor daemon inheriting the
+   stdout pipe, a credential-manager prompt, a wedged wrapper)
+   must not block the turn forever: fsmonitor is forced off on
+   every call (the store config already did this for store
+   calls; discover/check-ignore run in the project repo, where
+   Git for Windows' system config enables the daemon), terminal
+   credential prompts are suppressed, and on Windows each call
+   has a hard deadline after which the tree is killed and the
+   capture degrades to None. POSIX keeps the historical
+   unbounded shape. *)
 let counter = ref 0
 
+let git_timeout_seconds () =
+  if not Platform.is_windows then None
+  else
+    match Sys.getenv_opt "OPENCODE_SNAPSHOT_GIT_TIMEOUT" with
+    | Some value -> (
+        match float_of_string_opt (String.trim value) with
+        | Some seconds when seconds > 0. -> Some seconds
+        | _ -> Some 10.)
+    | None -> Some 10.
+
 let run_git ?(env = []) ?stdin ?cwd args =
+  let started = Unix.gettimeofday () in
+  let env =
+    env
+    @ [ "GIT_TERMINAL_PROMPT=0"; "GCM_INTERACTIVE=never" ]
+  in
   incr counter;
   let stamp =
     Printf.sprintf "%d-%d-%d" (Unix.getpid ()) !counter
@@ -107,7 +139,9 @@ let run_git ?(env = []) ?stdin ?cwd args =
            (Array.to_list (Unix.environment ()))
         @ env)
     in
-    let argv = Array.of_list ("git" :: args) in
+    let argv =
+      Array.of_list ("git" :: "-c" :: "core.fsmonitor=false" :: args)
+    in
     let pid =
       (* Platform.Process.spawn with the merged [environment] replaces both
          the create_process_env path and the fork+chdir+/usr/bin/env
@@ -132,21 +166,59 @@ let run_git ?(env = []) ?stdin ?cwd args =
     Unix.close out_w;
     let buffer = Buffer.create 4096 in
     let chunk = Bytes.create 8192 in
+    let deadline =
+      Option.map (fun seconds -> started +. seconds)
+        (git_timeout_seconds ())
+    in
+    let timed_out = ref false in
     let rec loop () =
-      match Unix.read out_r chunk 0 (Bytes.length chunk) with
-      | 0 -> ()
-      | n ->
-          Buffer.add_subbytes buffer chunk 0 n;
-          loop ()
+      let readable =
+        match deadline with
+        | None -> true
+        | Some deadline ->
+            let remaining = deadline -. Unix.gettimeofday () in
+            if remaining <= 0. then begin
+              timed_out := true;
+              false
+            end
+            else
+              match
+                Platform.Process.select [ out_r ] [] [] remaining
+              with
+              | [], _, _ ->
+                  timed_out := true;
+                  false
+              | _ -> true
+              | exception Unix.Unix_error _ -> true
+      in
+      if readable then
+        match Unix.read out_r chunk 0 (Bytes.length chunk) with
+        | 0 -> ()
+        | n ->
+            Buffer.add_subbytes buffer chunk 0 n;
+            loop ()
     in
     (try loop () with Unix.Unix_error _ -> ());
     Unix.close out_r;
     let code =
-      match Unix.waitpid [] pid with
-      | _, Unix.WEXITED code -> code
-      | _, Unix.WSIGNALED signal -> 128 + signal
-      | _, Unix.WSTOPPED _ -> 1
+      if !timed_out then begin
+        (try Platform.Process.kill_tree pid Platform.Process.Kill
+         with Unix.Unix_error _ -> ());
+        (try ignore (Unix.waitpid [] pid)
+         with Unix.Unix_error _ -> ());
+        124
+      end
+      else
+        match Unix.waitpid [] pid with
+        | _, Unix.WEXITED code -> code
+        | _, Unix.WSIGNALED signal -> 128 + signal
+        | _, Unix.WSTOPPED _ -> 1
     in
+    (if Debug_log.enabled () then
+       Debug_log.logf "snapshot git %s code=%d ms=%d%s"
+         (String.concat " " args) code
+         (int_of_float ((Unix.gettimeofday () -. started) *. 1000.))
+         (if !timed_out then " timeout" else ""));
     let stderr =
       try
         let ic = open_in_bin stderr_file in

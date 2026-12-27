@@ -85,6 +85,10 @@ let () =
      LF (ctrl+j) must stay a newline, in both decoders. *)
   check "mini CR is Enter" (Mini.decode_keys "\r" = [ Mini.Enter ]);
   check "mini LF is Newline" (Mini.decode_keys "\n" = [ Mini.Newline ]);
+  check "mini CRLF is one Enter"
+    (Mini.decode_keys "\r\n" = [ Mini.Enter ]);
+  check "mini CR CR is two Enters"
+    (Mini.decode_keys "\r\r" = [ Mini.Enter; Mini.Enter ]);
   check "mini ctrl+c byte" (Mini.decode_keys "\003" = [ Mini.Ctrl_c ]);
   let decoder = Tui_notty.create_input_decoder () in
   Tui_notty.decoder_feed decoder "\r";
@@ -98,6 +102,36 @@ let () =
        check "main LF is newline, not return"
          (Tui_notty.is_newline event && not (Tui_notty.is_return event))
    | None -> check "main LF decoded" false);
+
+  (* Cooked-console Enter flushes the typed line as CRLF in
+     one read (run 52080689112: "/cxu-replay\r\n", 13B): one
+     Enter key must decode to one event, or the queued LF
+     selects the first row of the dialog the CR just opened
+     (event_key_string maps LF to "return"). CR CR stays two
+     Enter presses; CRLF inside bracketed paste is text. *)
+  let drain decoder =
+    let rec go acc =
+      match Tui_notty.decoder_next decoder with
+      | Some event -> go (event :: acc)
+      | None -> List.rev acc
+    in
+    go []
+  in
+  let decoder = Tui_notty.create_input_decoder () in
+  Tui_notty.decoder_feed decoder "/cxu-replay\r\n";
+  let events = drain decoder in
+  check "CRLF slash line is one Enter"
+    (List.length events = 12
+    && Tui_notty.is_return (List.nth events 11));
+  let decoder = Tui_notty.create_input_decoder () in
+  Tui_notty.decoder_feed decoder "\r\r";
+  check "CR CR is two Enters" (List.length (drain decoder) = 2);
+  let decoder = Tui_notty.create_input_decoder () in
+  Tui_notty.decoder_feed decoder "\027[200~a\r\nb\027[201~";
+  let events = drain decoder in
+  (* Paste Start, a, CR, LF, b, Paste End: coalescing the
+     pasted CRLF would drop one of the six. *)
+  check "paste CRLF kept as paste text" (List.length events = 6);
 
   (* Platform.Process.select readiness for non-socket fds: a regular file
      and the null device are readable immediately on every

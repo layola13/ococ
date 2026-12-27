@@ -50,6 +50,20 @@
 # --allow-no-checksums, which downgrades the missing manifest
 # to a note; payload completeness is still enforced.
 #
+# Plugin package identity: since e645cc79 each shipped plugin
+# tarball carries <name>/VERSION and <name>/manifest.json
+# (name/version/platform) written by its package.sh, so the
+# version survives extraction.  In directory mode this gate
+# opens every expected plugin tgz and verifies both files
+# against --version; a package whose inner version disagrees
+# with its filename (stale harvest, wrong package.sh argument)
+# fails.  Packages built before VERSION was shipped (0.1.205
+# and earlier) have neither file: auditing those from a
+# directory needs --allow-no-plugin-version, which downgrades
+# the missing files to a note; a present-but-wrong version
+# still fails.  List-file input has no tarballs to open, so
+# the inner check is skipped there (noted in the output).
+#
 # Usage:
 #   release/check_release_assets.sh --version 0.1.204 \
 #       --mode linux-x64 <asset-dir>
@@ -58,6 +72,9 @@
 #   Options: --with-plugins (five-platform only),
 #            --allow-no-checksums (historical audit: missing
 #              manifest is a note, not a failure),
+#            --allow-no-plugin-version (historical audit:
+#              plugin tarballs without VERSION/manifest.json
+#              are a note, not a failure),
 #            --checksums <file> (manifest to verify entries in;
 #              default: found inside the asset dir),
 #            --strict (extra files also fail; default report only,
@@ -65,7 +82,8 @@
 #              install.sh, *.debug etc. that are not release assets)
 #
 # Exit: 0 complete, 1 missing asset / missing checksum entry /
-# (with --strict) extra file, 2 usage error.
+# plugin inner-version mismatch / (with --strict) extra file,
+# 2 usage error.
 set -u
 
 VERSION=""
@@ -74,10 +92,11 @@ WITH_PLUGINS=0
 STRICT=0
 CHECKSUMS=""
 ALLOW_NO_CHECKSUMS=0
+ALLOW_NO_PLUGIN_VERSION=0
 TARGET=""
 
 usage() {
-    sed -n '2,55p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,86p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 while [ $# -gt 0 ]; do
@@ -87,6 +106,7 @@ while [ $# -gt 0 ]; do
         --with-plugins) WITH_PLUGINS=1; shift ;;
         --strict) STRICT=1; shift ;;
         --allow-no-checksums) ALLOW_NO_CHECKSUMS=1; shift ;;
+        --allow-no-plugin-version) ALLOW_NO_PLUGIN_VERSION=1; shift ;;
         --checksums) CHECKSUMS="${2:-}"; shift 2 ;;
         -h|--help) usage; exit 0 ;;
         --) shift; TARGET="${1:-}"; shift ;;
@@ -165,8 +185,9 @@ android_slots() {
     add_slot "android-termux-musl-arm64 lite16m|opencode-android-termux-musl-arm64-lite16m.tar.gz|opencode-fast-android-termux-musl-arm64-lite16m.tar.gz|special-opencode-fast-android-termux-musl-arm64-lite16m.tar.gz"
     add_slot "android-termux-musl-arm64 lite10m|opencode-android-termux-musl-arm64-lite10m.tar.gz|opencode-fast-android-termux-musl-arm64-lite10m.tar.gz|special-opencode-fast-android-termux-musl-arm64-lite10m.tar.gz"
 }
+PLUGIN_NAMES="cxu cxu-savmtool swarm savm-safe priten-rule"
 plugin_slots() {
-    for p in cxu cxu-savmtool swarm savm-safe priten-rule; do
+    for p in $PLUGIN_NAMES; do
         add_slot "plugin $p|$p-plugin-$VERSION-linux-x64.tgz"
     done
 }
@@ -277,6 +298,59 @@ if [ -n "$MANIFEST" ]; then
 elif [ "$IS_DIR" -eq 0 ] && [ -z "$CHECKSUMS" ]; then
     echo "note    list-file input without --checksums: manifest presence checked, entries not verified"
 fi
+
+# ---- plugin package identity (VERSION + manifest.json) ----
+# Only expected plugin slots that were found are opened, so a
+# five-platform set without --with-plugins does not inspect a
+# stray plugin tgz (it is reported as extra below instead).
+for p in $PLUGIN_NAMES; do
+    pkg="$p-plugin-$VERSION-linux-x64.tgz"
+    printf '%s\n' "$FOUND_NAMES" | grep -qxF "$pkg" || continue
+    if [ "$IS_DIR" -eq 0 ]; then
+        echo "note    plugin version not verified for $pkg (list-file input has no tarball to open)"
+        continue
+    fi
+    entries="$(tar -tzf "$TARGET/$pkg" 2>/dev/null)"
+    if [ -z "$entries" ]; then
+        FAIL=1
+        echo "PLUGIN PACKAGE UNREADABLE: $pkg (not a readable .tgz)"
+        continue
+    fi
+    inner_version=""
+    if printf '%s\n' "$entries" | grep -qxF "$p/VERSION"; then
+        inner_version="$(tar -xzOf "$TARGET/$pkg" "$p/VERSION" 2>/dev/null \
+            | tr -d ' \t\r\n')"
+    fi
+    manifest=""
+    if printf '%s\n' "$entries" | grep -qxF "$p/manifest.json"; then
+        manifest="$(tar -xzOf "$TARGET/$pkg" "$p/manifest.json" 2>/dev/null)"
+    fi
+    if [ -z "$inner_version" ] || [ -z "$manifest" ]; then
+        if [ "$ALLOW_NO_PLUGIN_VERSION" -eq 1 ]; then
+            echo "note    $pkg has no VERSION/manifest.json (allowed by --allow-no-plugin-version; pre-e645cc79 package)"
+        else
+            FAIL=1
+            echo "MISSING plugin version files in $pkg (expected $p/VERSION and $p/manifest.json; --allow-no-plugin-version for a historical audit)"
+        fi
+        continue
+    fi
+    pkg_ok=1
+    if [ "$inner_version" != "$VERSION" ]; then
+        FAIL=1; pkg_ok=0
+        echo "PLUGIN VERSION MISMATCH in $pkg: $p/VERSION says $inner_version, expected $VERSION"
+    fi
+    version_re="$(printf '%s' "$VERSION" | sed 's/\./\\./g')"
+    for field in "\"name\"[[:space:]]*:[[:space:]]*\"$p\"" \
+                 "\"version\"[[:space:]]*:[[:space:]]*\"$version_re\"" \
+                 "\"platform\"[[:space:]]*:[[:space:]]*\"linux-x64\""; do
+        if ! printf '%s' "$manifest" | grep -qE "$field"; then
+            FAIL=1; pkg_ok=0
+            echo "PLUGIN MANIFEST MISMATCH in $pkg: $p/manifest.json lacks $field (got: $manifest)"
+        fi
+    done
+    [ "$pkg_ok" -eq 1 ] && \
+        echo "ok      plugin version: $pkg (VERSION + manifest.json = $VERSION)"
+done
 
 # ---- extra files (present but not an expected asset/manifest) ----
 EXTRA=""

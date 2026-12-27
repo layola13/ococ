@@ -103,7 +103,18 @@ def main():
                                    {"context": 200000, "output": 32000}}}}},
                    "permission": {"shell": "allow", "bash": "allow"}}, f)
     subprocess.run(['git', 'init', '-q', proj], check=False)
-    env = dict(os.environ, HOME=home, TMPDIR=scratch)
+    # Isolate config/data/cache/state under the temp HOME even
+    # when the host exports XDG_* (GitHub Actions does via
+    # setup-ocaml): without this the mock provider config in
+    # $HOME/.config/opencode is never read and every case
+    # fails "Model unavailable: mock/mock-1" in CI while
+    # passing locally.  Same isolation as windows_gate.py.
+    env = dict(os.environ, HOME=home, TMPDIR=scratch,
+               OPENCODE_CONFIG_DIR=cfgdir,
+               XDG_CONFIG_HOME=os.path.join(home, '.config'),
+               XDG_DATA_HOME=os.path.join(home, '.local', 'share'),
+               XDG_CACHE_HOME=os.path.join(home, '.cache'),
+               XDG_STATE_HOME=os.path.join(home, '.local', 'state'))
     failed = 0
     for name, cmd, timeout in CASES:
         try:

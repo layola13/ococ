@@ -7,6 +7,17 @@
 
 (* ---------- small helpers ---------- *)
 
+(* Null device spelling is platform-specific: opening
+   "/dev/null" on native Windows fails (same caliber as
+   lib/platform.ml devnull_path and swarm_common).  Only
+   Win32 maps to NUL; Cygwin keeps POSIX paths.  Defined
+   here (the thin config module savm_common includes) so
+   the engine and the config parts share one spelling. *)
+let devnull_path_for os_type =
+  if os_type = "Win32" then "NUL" else "/dev/null"
+
+let devnull_path = devnull_path_for Sys.os_type
+
 let fields_of = function Json.Object fields -> fields | _ -> []
 let get name json = List.assoc_opt name (fields_of json)
 
@@ -791,6 +802,14 @@ let load_config_cached () =
       cache := Some (path, ino, mtime, ctime, size, cfg);
       cfg
 
+(* Engine executable beside this plugin part; Win32 packages
+   ship [cxu-savm.exe] (Windows only launches executables
+   with their extension). *)
+let engine_binary () =
+  Filename.concat
+    (Filename.dirname Sys.executable_name)
+    (if Sys.os_type = "Win32" then "cxu-savm.exe" else "cxu-savm")
+
 (* the engine must be a regular executable file; a present
    but non-executable path (or a directory) must not let
    the hook block native tools the model cannot replace *)
@@ -1088,9 +1107,7 @@ let status_lines cfg =
        ]
      else [])
   @
-  let binary =
-    Filename.concat (Filename.dirname Sys.executable_name) "cxu-savm"
-  in
+  let binary = engine_binary () in
   if engine_usable binary then []
   else
     [

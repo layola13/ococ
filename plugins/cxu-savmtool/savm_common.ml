@@ -5653,7 +5653,7 @@ let run_argv ?env ?stdin_text ~cwd ~timeout_ms argv =
         in
         let in_fd =
           match stdin_text with
-          | None -> Unix.openfile "/dev/null" [ Unix.O_RDONLY ] 0
+          | None -> Unix.openfile devnull_path [ Unix.O_RDONLY ] 0
           | Some text ->
               let stdin_file = Filename.temp_file "savm-in" ".txt" in
               let oc = open_out_bin stdin_file in

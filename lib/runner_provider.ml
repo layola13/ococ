@@ -3086,10 +3086,24 @@ let route_of_package package =
       "@opencode/ai/providers/xai";
       "@opencode/ai/providers/azure/chat";
       "@opencode/ai/providers/cohere/chat";
+      (* providers/digitalocean.ts and providers/moonshot.ts: the
+         bare package's first language API is OpenAIChat, same as
+         the /chat shape. *)
+      "@opencode/ai/providers/digitalocean";
       "@opencode/ai/providers/digitalocean/chat";
       "@opencode/ai/providers/meta/chat";
       "@opencode/ai/providers/minimax/chat";
+      "@opencode/ai/providers/moonshot";
       "@opencode/ai/providers/moonshot/chat";
+      (* providers/zai.ts and providers/zai-coding-plan.ts: the bare
+         package's first language API is ZAIChat, same as the /chat
+         shape. providers/vercel-ai-gateway.ts: chat is the /chat
+         shape (bare defaults to Messages, below). *)
+      "@opencode/ai/providers/zai";
+      "@opencode/ai/providers/zai/chat";
+      "@opencode/ai/providers/zai-coding-plan";
+      "@opencode/ai/providers/zai-coding-plan/chat";
+      "@opencode/ai/providers/vercel-ai-gateway/chat";
       "aisdk:@ai-sdk/openai-compatible";
       "@ai-sdk/openai-compatible";
     ]
@@ -3114,6 +3128,13 @@ let route_of_package package =
     Some Alibaba_messages
   else if
     List.mem package anthropic_packages
+    (* providers/minimax.ts: the bare package's first language API
+       is AnthropicMessages, same as minimax/messages (chat second). *)
+    || package = "@opencode/ai/providers/minimax"
+    (* providers/vercel-ai-gateway.ts: the bare package's first
+       language API is AnthropicMessages, same as
+       vercel-ai-gateway/messages (chat second). *)
+    || package = "@opencode/ai/providers/vercel-ai-gateway"
     || ends_with "/messages" package
        && starts_with "@opencode/ai/providers/" package
        && not (contains "google-vertex" package)
@@ -3215,7 +3236,23 @@ let join_url ?provider_id route base_url =
 let default_base_url route package provider_id =
   match route with
   | Claude_agent -> Some ""
-  | Anthropic_messages -> Some Provider_anthropic.default_base_url
+  | Anthropic_messages ->
+      (* providers/vercel-ai-gateway.ts / zai-coding-plan.ts declare
+         their own Messages base; other /messages packages keep the
+         Anthropic default unless settings carry a baseURL. *)
+      if
+        package = "@opencode/ai/providers/vercel-ai-gateway"
+        || package = "@opencode/ai/providers/vercel-ai-gateway/messages"
+      then Some "https://ai-gateway.vercel.sh/v1"
+      else if package = "@opencode/ai/providers/zai-coding-plan/messages"
+      then Some "https://api.z.ai/api/anthropic/v1"
+      else if
+        package = "@opencode/ai/providers/minimax"
+        || package = "@opencode/ai/providers/minimax/messages"
+      then Some "https://api.minimax.io/anthropic/v1"
+      else if package = "@opencode/ai/providers/moonshot/messages" then
+        Some "https://api.moonshot.ai/anthropic/v1"
+      else Some Provider_anthropic.default_base_url
   | Mistral_chat -> Some Provider_mistral.default_base_url
   | Cohere_chat -> Some Provider_cohere.default_base_url
   | Alibaba_chat | Alibaba_messages -> None
@@ -3230,6 +3267,63 @@ let default_base_url route package provider_id =
       then Some Provider_openai.default_base_url
       else if package = "@opencode/ai/providers/groq" || provider_id = "groq"
       then Some "https://api.groq.com/openai/v1"
+      else if
+        package = "@opencode/ai/providers/zai"
+        || package = "@opencode/ai/providers/zai/chat"
+      then Some "https://api.z.ai/api/paas/v4"
+      else if
+        package = "@opencode/ai/providers/zai-coding-plan"
+        || package = "@opencode/ai/providers/zai-coding-plan/chat"
+      then Some "https://api.z.ai/api/coding/paas/v4"
+      else if package = "@opencode/ai/providers/vercel-ai-gateway/chat"
+      then Some "https://ai-gateway.vercel.sh/v1"
+      else if
+        (* Declared provider bases (providers/*.ts baseURL) for the
+           remaining routed Chat packages, used when neither the
+           catalog nor settings carry a baseURL. DeepInfra serves
+           the OpenAI API under /v1/openai (deepinfra.ts). *)
+        List.mem package
+          [
+            "@opencode/ai/providers/baseten";
+            "@opencode/ai/providers/cerebras";
+            "@opencode/ai/providers/deepinfra";
+            "@opencode/ai/providers/deepseek";
+            "@opencode/ai/providers/fireworks";
+            "@opencode/ai/providers/openrouter";
+            "@opencode/ai/providers/togetherai";
+            "@opencode/ai/providers/digitalocean";
+            "@opencode/ai/providers/digitalocean/chat";
+            "@opencode/ai/providers/moonshot";
+            "@opencode/ai/providers/moonshot/chat";
+            "@opencode/ai/providers/minimax/chat";
+            "@opencode/ai/providers/xai";
+          ]
+      then
+        Some
+          (match package with
+          | "@opencode/ai/providers/baseten" ->
+              "https://inference.baseten.co/v1"
+          | "@opencode/ai/providers/cerebras" ->
+              "https://api.cerebras.ai/v1"
+          | "@opencode/ai/providers/deepinfra" ->
+              "https://api.deepinfra.com/v1/openai"
+          | "@opencode/ai/providers/deepseek" ->
+              "https://api.deepseek.com/v1"
+          | "@opencode/ai/providers/fireworks" ->
+              "https://api.fireworks.ai/inference/v1"
+          | "@opencode/ai/providers/openrouter" ->
+              "https://openrouter.ai/api/v1"
+          | "@opencode/ai/providers/togetherai" ->
+              "https://api.together.xyz/v1"
+          | "@opencode/ai/providers/digitalocean"
+          | "@opencode/ai/providers/digitalocean/chat" ->
+              "https://inference.do-ai.run/v1"
+          | "@opencode/ai/providers/moonshot"
+          | "@opencode/ai/providers/moonshot/chat" ->
+              "https://api.moonshot.ai/v1"
+          | "@opencode/ai/providers/minimax/chat" ->
+              "https://api.minimax.io/v1"
+          | _ -> "https://api.x.ai/v1")
       else if provider_id = "opencode" then Some "https://opencode.ai/zen/v1"
       else None
 
@@ -5342,6 +5436,109 @@ let native_keys_of_route = function
       ]
   | Openai_chat -> []
 
+(* providers/openrouter.ts: SharedOptions (models/provider/plugins/
+   debug/user) are nativeKeys merged over the body on both the chat
+   and responses protocols. Each field is lenient: a wrongly-typed
+   value decodes as absent instead of failing or passing through. *)
+let openrouter_shared_keys = [ "models"; "provider"; "plugins"; "debug"; "user" ]
+
+let openrouter_shared_options settings overlay =
+  let field name =
+    first_some [ json_field name overlay; json_field name settings ]
+  in
+  let valid name = function
+    | Some (Json.Array items) when name = "models" ->
+        if
+          List.for_all
+            (function Json.String _ -> true | _ -> false)
+            items
+        then Some (Json.Array items)
+        else None
+    | Some (Json.Array items) when name = "plugins" ->
+        if
+          List.for_all
+            (function Json.Object _ -> true | _ -> false)
+            items
+        then Some (Json.Array items)
+        else None
+    | Some (Json.Object _ as value) when name = "provider" || name = "debug" ->
+        Some value
+    | Some (Json.String _ as value) when name = "user" -> Some value
+    | _ -> None
+  in
+  List.filter_map
+    (fun name ->
+      Option.map
+        (fun value -> (name, message_json_of_json value))
+        (valid name (field name)))
+    openrouter_shared_keys
+
+(* providers/openrouter.ts chat protocol nativeKeys: the shared
+   options plus usage/web_search_options/reasoning, and
+   promptCacheKey, which is consumed and never sent as written
+   (prompt_cache_key comes from the request affinity). *)
+let openrouter_chat_keys =
+  openrouter_shared_keys
+  @ [ "usage"; "web_search_options"; "reasoning"; "promptCacheKey" ]
+
+(* providers/openrouter.ts bodyOptions: usage defaults to
+   {include:true} when absent, true/false normalize to that shape,
+   an object passes through, and a wrongly-typed usage is omitted
+   entirely (no default). web_search_options/reasoning are lenient
+   objects; reasoning.max_tokens is fitted to half the output limit
+   with a 1024 floor (shared.ts fitThinkingBudget), smaller or
+   special budgets and limit-free requests pass through unchanged. *)
+let openrouter_chat_options settings overlay ~max_tokens =
+  let field name =
+    first_some [ json_field name overlay; json_field name settings ]
+  in
+  let usage =
+    match field "usage" with
+    | None -> Some (Message.Object [ ("include", Message.Bool true) ])
+    | Some (Json.Bool include_) ->
+        Some (Message.Object [ ("include", Message.Bool include_) ])
+    | Some (Json.Object _ as value) -> Some (message_json_of_json value)
+    | Some _ -> None
+  in
+  let object_field name =
+    match field name with
+    | Some (Json.Object _ as value) -> Some (message_json_of_json value)
+    | _ -> None
+  in
+  let reasoning =
+    match object_field "reasoning" with
+    | Some (Message.Object fields) as value -> (
+        match (List.assoc_opt "max_tokens" fields, max_tokens) with
+        | Some (Message.Int budget), Some limit
+          when float_of_int budget > float_of_int limit /. 2. ->
+            Some
+              (Message.Object
+                 (List.map
+                    (fun (name, field_value) ->
+                      if name = "max_tokens" then
+                        (name, Message.Int (max 1024 (limit / 2)))
+                      else (name, field_value))
+                    fields))
+        | Some (Message.Float budget), Some limit
+          when budget > float_of_int limit /. 2. ->
+            Some
+              (Message.Object
+                 (List.map
+                    (fun (name, field_value) ->
+                      if name = "max_tokens" then
+                        (name, Message.Int (max 1024 (limit / 2)))
+                      else (name, field_value))
+                    fields))
+        | _ -> value)
+    | value -> value
+  in
+  (match usage with Some value -> [ ("usage", value) ] | None -> [])
+  @ openrouter_shared_options settings overlay
+  @ (match object_field "web_search_options" with
+     | Some value -> [ ("web_search_options", value) ]
+     | None -> [])
+  @ match reasoning with Some value -> [ ("reasoning", value) ] | None -> []
+
 let body_or_fail = function
   | Ok body -> body
   | Error (error : Provider_openai.error) -> failwith error.message
@@ -5822,9 +6019,24 @@ let prepare_inner config (request : Session_runner.request) =
                 | Openai_chat | Alibaba_chat | Claude_agent -> Provider3_wire.Hosted_chat)
              ~model_id:resolved.model.model_id
              ?sanitizer:(Provider3_wire.sanitizer_of_settings settings)
+             ?protocol_sanitizer:
+               (if
+                  List.mem resolved.model.provider_id
+                    [ "moonshotai"; "moonshotai-cn"; "kimi-for-coding" ]
+                then Some "moonshot"
+                else None)
              (Provider3_wire.hosted_declarations settings overlay))
       in
       let overlay = Provider3_wire.strip_hosted_overlay overlay in
+      (* providers/openrouter.ts chat protocol: bodyOptions fields
+         are nativeKeys, merged validated over the body; the raw
+         overlay copies (and promptCacheKey) never pass through. *)
+      let openrouter_chat =
+        resolved.route = Openai_chat
+        && (normalize_package resolved.package
+            = "@opencode/ai/providers/openrouter"
+           || resolved.model.provider_id = "openrouter")
+      in
       let overlay =
         match overlay with
         | Some (Json.Object fields) ->
@@ -5832,9 +6044,27 @@ let prepare_inner config (request : Session_runner.request) =
               (Json.Object
                  (List.filter
                     (fun (name, _) ->
-                      not (List.mem name (native_keys_of_route resolved.route)))
+                      not
+                        (List.mem name (native_keys_of_route resolved.route)
+                        || (openrouter_chat
+                           && List.mem name openrouter_chat_keys)))
                     fields))
         | other -> other
+      in
+      let body =
+        if openrouter_chat then
+          List.fold_left
+            (fun body (name, value) ->
+              match body with
+              | Message.Object fields ->
+                  Message.Object
+                    (List.filter (fun (key, _) -> key <> name) fields
+                    @ [ (name, value) ])
+              | body -> body)
+            body
+            (openrouter_chat_options settings resolved.body_overlay
+               ~max_tokens)
+        else body
       in
       let body =
         body |> fun body -> apply_body_overlay body overlay

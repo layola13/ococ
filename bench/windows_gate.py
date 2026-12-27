@@ -17,11 +17,24 @@ FAILURE here, never a pass:
   4. free hi       run --model opencode/iceman-free hi: a real
                    reply or the free-limit message proves the
                    sqrequest transport; anything else fails.
+  5. plugin panels (only with --plugins-dir <dir>, full tier):
+                   the five plugin packages for this platform
+                   must be present in <dir> (missing/wrong-
+                   platform package = explicit failure, never a
+                   skip); they are installed into an isolated
+                   config plugin/ directory and a fresh TUI
+                   session opens /cxu-replay, /cxu-git, /swarm
+                   and /cxu-savmtool-config one by one, asserting
+                   each panel's first frame and that Esc returns
+                   to the composer (proven by the next panel
+                   opening, and finally by a mock hi reply).
 
 Usage: python bench/windows_gate.py <path-to-opencode-fast.exe>
        [--skip-free]   (local POSIX smoke only; CI never skips)
+       [--plugins-dir <dir-with-5-plugin-tgz>]
 """
-import json, os, re, subprocess, sys, tempfile, threading, time
+import json, os, platform as sys_platform, re, shutil, subprocess, sys
+import tarfile, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 CRASH = re.compile(
@@ -49,6 +62,198 @@ def check(name, ok, detail=""):
           flush=True)
     if not ok:
         FAILED.append(name)
+
+
+# --- plugin packages + panels (--plugins-dir) ---------------------------
+
+PLUGIN_NAMES = ('cxu', 'cxu-savmtool', 'swarm', 'savm-safe',
+                'priten-rule')
+# First-frame markers: text only the opened panel paints (not
+# the typed slash, not the completion popup), in the gate's
+# empty state (no relays, clean git repo, no workers, default
+# savmtool config). zh marker included for swarm in case the
+# runner locale resolves zh.
+PANELS = (
+    ('cxu-replay', (b'no relays yet', b'Add channel')),
+    ('cxu-git', (b'No working tree changes', b'Search changes',
+                 b'Stage all')),
+    ('swarm', (b'Add worker', '添加 worker'.encode())),
+    ('cxu-savmtool-config', (b'Master enabled',
+                             b'cxu SA-VM tool config')),
+)
+# Composer-ready markers: the home composer placeholder and
+# its footer hint. The panel session must not type the first
+# slash before one of these paints -- the render wait only
+# proves >200B of escape output, and a slash written into a
+# still-starting (or still-cooked, on Windows) console is
+# eaten, failing the first panel while later ones pass.
+# shift+tab is locale-independent; Ask anything is the en
+# placeholder.
+COMPOSER_MARKERS = (b'Ask anything', b'shift+tab')
+
+
+def expected_plugin_platform():
+    machine = sys_platform.machine().lower()
+    if os.name == 'nt':
+        return 'windows-x64'
+    if sys_platform.system() == 'Darwin':
+        return 'darwin-arm64' if machine in ('arm64', 'aarch64') \
+            else 'darwin-x64'
+    return 'linux-arm64' if machine in ('arm64', 'aarch64') \
+        else 'linux-x64'
+
+
+class PluginPackageError(Exception):
+    pass
+
+
+def validate_plugin_packages(plugins_dir):
+    """All five packages for this platform, manifest-checked.
+
+    Returns [(name, tgz_path, manifest)]. Any missing,
+    ambiguous, wrong-platform or entry-less package raises
+    PluginPackageError: with --plugins-dir the gate must fail
+    explicitly, never silently skip the panel cases."""
+    platform_name = expected_plugin_platform()
+    exe = '.exe' if platform_name == 'windows-x64' else ''
+    if not plugins_dir or not os.path.isdir(plugins_dir):
+        raise PluginPackageError(
+            f'--plugins-dir {plugins_dir!r} is not a directory')
+    packages = []
+    for name in PLUGIN_NAMES:
+        prefix = f'{name}-plugin-'
+        suffix = f'-{platform_name}.tgz'
+        matches = sorted(
+            f for f in os.listdir(plugins_dir)
+            if f.startswith(prefix) and f.endswith(suffix))
+        if not matches:
+            raise PluginPackageError(
+                f'missing plugin package {prefix}<version>{suffix} '
+                f'in {plugins_dir} (have: '
+                f'{sorted(os.listdir(plugins_dir))})')
+        if len(matches) > 1:
+            raise PluginPackageError(
+                f'ambiguous plugin packages for {name}: {matches}')
+        path = os.path.join(plugins_dir, matches[0])
+        try:
+            with tarfile.open(path, 'r:gz') as tf:
+                members = {m.name: m for m in tf.getmembers()}
+                manifest_member = members.get(f'{name}/manifest.json')
+                if manifest_member is None:
+                    raise PluginPackageError(
+                        f'{matches[0]}: no {name}/manifest.json')
+                manifest = json.loads(
+                    tf.extractfile(manifest_member).read())
+                for key, want in (('name', name),
+                                  ('platform', platform_name),
+                                  ('server', f'server{exe}'),
+                                  ('tui', f'tui{exe}')):
+                    if manifest.get(key) != want:
+                        raise PluginPackageError(
+                            f'{matches[0]}: manifest {key}='
+                            f'{manifest.get(key)!r}, want {want!r}')
+                if not manifest.get('version'):
+                    raise PluginPackageError(
+                        f'{matches[0]}: manifest has no version')
+                for entry in (f'{name}/server{exe}', f'{name}/tui{exe}',
+                              f'{name}/VERSION'):
+                    if entry not in members:
+                        raise PluginPackageError(
+                            f'{matches[0]}: missing {entry}')
+                for member in members:
+                    if member.startswith('/') or '..' in \
+                            member.split('/'):
+                        raise PluginPackageError(
+                            f'{matches[0]}: unsafe member {member!r}')
+        except PluginPackageError:
+            raise
+        except Exception as e:
+            raise PluginPackageError(f'{matches[0]}: unreadable: {e!r}')
+        packages.append((name, path, manifest))
+    return packages
+
+
+def install_plugin_packages(packages, cfg):
+    """Extract the validated packages into <cfg>/plugin/, the
+    discovery directory the host scans (Plugin.discover_in
+    paths.config), and verify the installed entries exist."""
+    dest = os.path.join(cfg, 'plugin')
+    os.makedirs(dest, exist_ok=True)
+    for name, path, manifest in packages:
+        with tarfile.open(path, 'r:gz') as tf:
+            try:
+                tf.extractall(dest, filter='data')
+            except TypeError:  # python < 3.12 tarfile
+                tf.extractall(dest)
+        for entry in (manifest['server'], manifest['tui'], 'VERSION'):
+            installed = os.path.join(dest, name, entry)
+            if not os.path.isfile(installed):
+                raise PluginPackageError(
+                    f'installed plugin {name} missing {installed}')
+        print(f'installed plugin {name} {manifest["version"]} '
+              f'({manifest["platform"]}) -> {os.path.join(dest, name)}',
+              flush=True)
+
+
+def panel_sequence(write, snapshot, wait_markers, settle):
+    """Open each panel, assert first frame, Esc out.
+
+    Esc has no direct screen proof in a cumulative byte stream,
+    so it is proven by flow: the next slash panel opening (a
+    still-open dialog would swallow it as select-filter text),
+    and for the last panel by the composer answering hi."""
+
+    def dump_tail(label):
+        # FAIL evidence: what the screen actually held, not
+        # just delta size. ASCII-safe repr, same shape as the
+        # render-failure dump in main().
+        tail = snapshot()[-3000:]
+        print(f'PANEL-FAIL {label} screen-tail={len(tail)}B',
+              flush=True)
+        print(repr(tail).encode('ascii', 'backslashreplace')
+              .decode(), flush=True)
+
+    # First slash only after the composer paints (see
+    # COMPOSER_MARKERS): writing it into a still-starting
+    # console eats it. Not a hard check -- a marker split by
+    # escape codes must not fail a working TUI; the panel
+    # checks below remain the verdict, markers/60s unchanged.
+    start = time.time()
+    composer = wait_markers(COMPOSER_MARKERS, 0, 60)
+    print(f'TIMING panel-composer-ready={composer} '
+          f'{time.time() - start:.1f}s', flush=True)
+    if not composer:
+        dump_tail('composer-ready')
+    first_frame = []
+    for name, markers in PANELS:
+        offset = len(snapshot())
+        start = time.time()
+        write(b'/' + name.encode())
+        settle(0.8)  # slash completion + lazy plugin registration
+        write(b'\r')
+        ok = wait_markers(markers, offset, 60)
+        delta = snapshot()[offset:].decode(errors='replace')
+        check(f'panel-{name}-first-frame',
+              ok and not CRASH.search(delta),
+              f'{time.time() - start:.1f}s delta={len(delta)}B')
+        if not ok or CRASH.search(delta):
+            dump_tail(f'panel-{name}-first-frame')
+        first_frame.append(ok)
+        write(b'\x1b')  # Esc: close panel / cancel loading wait
+        settle(1.0)
+        write(b'\x15')  # Ctrl-U: clear any leftover composer text
+        settle(0.3)
+    offset = len(snapshot())
+    write(b'hi\r')
+    replied = wait_markers((b'hello from mock',), offset, 60)
+    for index, (name, _markers) in enumerate(PANELS):
+        proven_by = first_frame[index + 1] \
+            if index + 1 < len(PANELS) else replied
+        check(f'panel-{name}-esc', bool(proven_by))
+    check('panel-esc-returns-to-composer', replied)
+    if not replied:
+        dump_tail('panel-esc-returns-to-composer')
+    return replied
 
 
 class Mock(BaseHTTPRequestHandler):
@@ -129,7 +334,7 @@ def run_case(exe, args, cwd, env, timeout):
 
 # --- TUI under a real pseudo-console -------------------------------------
 
-def tui_posix(exe, cwd, env):
+def tui_posix(exe, cwd, env, panels=False):
     import pty, select, signal, struct, fcntl, termios
     # Phone-first gate shape: GATE_COLS/GATE_ROWS shrink the PTY
     # (Android Termux portrait ~44x24); default stays desktop.
@@ -168,6 +373,33 @@ def tui_posix(exe, cwd, env):
                                      and b'\x1b[' in screen):
         pump(0.2)
     ok_render = len(screen) > 200 and b'\x1b[' in screen
+    if panels:
+        # Plugin panel session: fresh TUI, plugins installed in
+        # env's config dir; no probes/flood/freelimit here.
+        def wait_markers(markers, offset, timeout):
+            end = time.time() + timeout
+            while time.time() < end:
+                if any(m in screen[offset:] for m in markers):
+                    return True
+                pump(0.2)
+            return any(m in screen[offset:] for m in markers)
+        replied = panel_sequence(
+            lambda data: os.write(master, data),
+            lambda: screen, wait_markers, pump)
+        try:
+            os.write(master, b'\x03')
+            pump(3)
+            os.write(master, b'\x03')
+        except OSError:
+            pass
+        try:
+            p.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            os.killpg(p.pid, signal.SIGKILL)
+            p.wait()
+        os.close(master)
+        return (ok_render, replied,
+                screen.decode(errors='replace'), None, 0, 0)
     # Input echo latency, same shape as the ConPTY path: one
     # warmup probe (absorbs first-frame/startup work, reported
     # separately), then ordered samples; median is the check,
@@ -275,7 +507,7 @@ def tui_posix(exe, cwd, env):
             echo_ms, flood_echo_ms, idle_cpu_s)
 
 
-def tui_windows(exe, cwd, env):
+def tui_windows(exe, cwd, env, panels=False):
     """ConPTY via ctypes: CreatePseudoConsole + STARTUPINFOEX with
     PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, pipes for in/out."""
     import ctypes
@@ -399,6 +631,52 @@ def tui_windows(exe, cwd, env):
     print(f'TIMING tui-render-ms={int((time.time()-t0)*1000)}', flush=True)
     with lock:
         rendered = len(screen) > 200 and b'\x1b[' in bytes(screen)
+    if panels:
+        # Plugin panel session under ConPTY (see tui_posix).
+        written = wintypes.DWORD(0)
+
+        def write_all(data):
+            view = memoryview(data)
+            while view:
+                chunk = bytes(view[:8192])
+                if not k32.WriteFile(in_write, chunk, len(chunk),
+                                     ctypes.byref(written), None):
+                    raise OSError('WriteFile panel failed')
+                view = view[written.value:]
+
+        def snapshot():
+            with lock:
+                return bytes(screen)
+
+        def wait_markers(markers, offset, timeout):
+            end = time.time() + timeout
+            while time.time() < end:
+                tail = snapshot()[offset:]
+                if any(m in tail for m in markers):
+                    return True
+                if k32.WaitForSingleObject(pi.hProcess, 0) == 0:
+                    return False
+                time.sleep(0.005)
+            tail = snapshot()[offset:]
+            return any(m in tail for m in markers)
+
+        replied = panel_sequence(write_all, snapshot, wait_markers,
+                                 time.sleep)
+        for _ in range(2):
+            k32.WriteFile(in_write, b'\x03', 1,
+                          ctypes.byref(written), None)
+            if k32.WaitForSingleObject(pi.hProcess, 3000) == 0:
+                break
+        if k32.WaitForSingleObject(pi.hProcess, 0) != 0:
+            k32.TerminateProcess(pi.hProcess, 1)
+            k32.WaitForSingleObject(pi.hProcess, 5000)
+        k32.ClosePseudoConsole(hpcon)
+        k32.CloseHandle(in_write)
+        k32.CloseHandle(out_read)
+        k32.CloseHandle(pi.hProcess)
+        k32.CloseHandle(pi.hThread)
+        return rendered, replied, snapshot().decode(errors='replace'), \
+            None, 0, 0
     # Input echo latency: type a probe string, measure until it
     # appears in the ConPTY output (input -> step -> frame ->
     # console write).  Median of 5 probes.
@@ -532,6 +810,49 @@ def tui_windows(exe, cwd, env):
 def main():
     exe = os.path.abspath(sys.argv[1])
     skip_free = '--skip-free' in sys.argv[2:]
+    plugins_dir = None
+    if '--plugins-dir' in sys.argv[2:]:
+        index = sys.argv.index('--plugins-dir')
+        if index + 1 >= len(sys.argv):
+            check('plugin-packages', False,
+                  '--plugins-dir needs a directory argument')
+            print(f'windows-gate: FAILED {FAILED}')
+            return 1
+        plugins_dir = os.path.abspath(sys.argv[index + 1])
+    # Validate packages up front (fail fast, explicit): a
+    # missing/wrong-platform package must never degrade into
+    # silently skipping the panel cases. Lite tiers have no
+    # plugin host, so --plugins-dir there is a wiring error.
+    plugin_packages = None
+    if plugins_dir is not None:
+        # Tier caliber differs per workflow: macOS passes ''
+        # for full, Windows passed matrix.tier verbatim
+        # ('full') -- windows run 52069524965 full leg failed
+        # here because any non-empty value read as lite. Lite
+        # is exactly '16'/'10'; ''/'full' is the full tier;
+        # anything else is a wiring error, never a pass.
+        tier = os.environ.get('OCC_LITE_TIER', '')
+        if tier not in ('', 'full', '16', '10'):
+            check('plugin-packages', False,
+                  f'unknown OCC_LITE_TIER={tier!r}; expected '
+                  "''/'full' (full) or '16'/'10' (lite)")
+            print(f'windows-gate: FAILED {FAILED}')
+            return 1
+        if tier in ('16', '10'):
+            check('plugin-packages', False,
+                  '--plugins-dir on a lite tier (no plugin host); '
+                  'workflow must pass it on the full tier only')
+            print(f'windows-gate: FAILED {FAILED}')
+            return 1
+        try:
+            plugin_packages = validate_plugin_packages(plugins_dir)
+            check('plugin-packages', True,
+                  f'{len(plugin_packages)} packages '
+                  f'({expected_plugin_platform()}) in {plugins_dir}')
+        except PluginPackageError as e:
+            check('plugin-packages', False, str(e))
+            print(f'windows-gate: FAILED {FAILED}')
+            return 1
     server = HTTPServer(('127.0.0.1', 0), Mock)
     port = server.server_address[1]
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -542,15 +863,22 @@ def main():
     cfg = os.path.join(root, 'config')
     for d in (home, proj, cfg):
         os.makedirs(d)
-    with open(os.path.join(cfg, 'opencode.json'), 'w') as f:
-        json.dump({"model": "mock/mock-1",
-                   "provider": {"mock": {
-                       "npm": "@ai-sdk/openai-compatible", "name": "Mock",
-                       "options": {"baseURL": f"http://127.0.0.1:{port}/v1",
-                                   "apiKey": "test"},
-                       "models": {"mock-1": {"name": "Mock 1", "limit":
-                                   {"context": 200000, "output": 32000}}}}},
-                   "permission": {"shell": "allow", "bash": "allow"}}, f)
+    def write_mock_config(cfg_dir):
+        with open(os.path.join(cfg_dir, 'opencode.json'), 'w') as f:
+            json.dump({"model": "mock/mock-1",
+                       "provider": {"mock": {
+                           "npm": "@ai-sdk/openai-compatible",
+                           "name": "Mock",
+                           "options": {
+                               "baseURL": f"http://127.0.0.1:{port}/v1",
+                               "apiKey": "test"},
+                           "models": {"mock-1": {
+                               "name": "Mock 1", "limit": {
+                                   "context": 200000,
+                                   "output": 32000}}}}},
+                       "permission": {"shell": "allow",
+                                      "bash": "allow"}}, f)
+    write_mock_config(cfg)
     subprocess.run(['git', 'init', '-q', proj], check=False)
 
     env = dict(os.environ)
@@ -572,10 +900,43 @@ def main():
         'OCAMLRUNPARAM': 'b',
     })
     # Bundled deps must be found beside the exe, not via PATH:
-    # strip any sqlite3/zstd from PATH on Windows CI.
+    # strip any sqlite3/zstd from PATH on Windows CI. The
+    # /cxu-git panel spawns git, though (run 52075635394:
+    # PATH=System32 only -> "optional tools not found: ... git",
+    # the panel correctly alerted git-missing instead of
+    # painting its clean-tree frame, and
+    # panel-cxu-git-first-frame burned the whole 60s marker
+    # wait), so the PANEL profile below gets git's directory
+    # added. The plain cases keep System32 only: putting
+    # Git\bin on their PATH (run 52077527969) also brought
+    # bash.exe/sh.exe, flipped the default shell from cmd to
+    # Git Bash, and turned on every git-present path
+    # (snapshot/vcs) in cases that exist to prove bundled-dep
+    # isolation -- run-hi/tool-round/free-hi all burned their
+    # full timeouts before the provider request, while the
+    # same cases passed in 1.8-2.4s in the previous run and
+    # the lite tiers (snapshot cut) passed with git present.
+    # Git's bin dir carries no sqlite3/zstd, so bundled-dep
+    # isolation is unchanged in the panel profile.
+    panel_path = None
     if os.name == 'nt':
-        env['PATH'] = os.path.join(os.environ.get('SystemRoot', r'C:\Windows'),
-                                   'System32')
+        # Normalize the PATH key: the runner env carries 'Path',
+        # and a dict holding both 'Path' (full) and 'PATH'
+        # (stripped) puts both in the child env block, where
+        # which one wins is lookup-dependent.
+        for key in [k for k in env if k.upper() == 'PATH']:
+            del env[key]
+        system32 = os.path.join(
+            os.environ.get('SystemRoot', r'C:\Windows'), 'System32')
+        env['PATH'] = system32
+        git_exe = shutil.which('git')
+        panel_dirs = [system32]
+        if git_exe:
+            panel_dirs.append(os.path.dirname(git_exe))
+        panel_path = os.pathsep.join(panel_dirs)
+        print(f'windows-gate PATH={env["PATH"]} '
+              f'panel-PATH={panel_path} git={git_exe}',
+              flush=True)
 
     # Lite tier 10 cuts serve/mini at the source level and
     # defaults to line home; gate the shape that ships:
@@ -692,6 +1053,65 @@ def main():
         check('free-hi', ok, f'exit={code}')
         print(out[-12000:])
 
+    if plugin_packages is not None:
+        # Plugin panels in their own isolated profile, after
+        # the plain cases: installing plugins must not change
+        # the free-hi prompt shape above, and the panel session
+        # starts from the home screen (no conversation).
+        panel_home = os.path.join(root, 'panel-home')
+        panel_cfg = os.path.join(root, 'panel-config')
+        for d in (panel_home, panel_cfg):
+            os.makedirs(d)
+        write_mock_config(panel_cfg)
+        panel_env = dict(env)
+        panel_env.update({
+            'HOME': panel_home, 'USERPROFILE': panel_home,
+            'APPDATA': os.path.join(panel_home, 'AppData', 'Roaming'),
+            'LOCALAPPDATA': os.path.join(panel_home, 'AppData',
+                                         'Local'),
+            'OPENCODE_CONFIG_DIR': panel_cfg,
+            'XDG_CONFIG_HOME': os.path.join(root, 'panel-xdg-config'),
+            'XDG_DATA_HOME': os.path.join(root, 'panel-xdg-data'),
+            'XDG_CACHE_HOME': os.path.join(root, 'panel-xdg-cache'),
+            'XDG_STATE_HOME': os.path.join(root, 'panel-xdg-state'),
+        })
+        if panel_path is not None:
+            # /cxu-git spawns git; see the PATH note above.
+            panel_env['PATH'] = panel_path
+        # The panel profile is a fresh state dir, so its first
+        # run is this interactive TUI: with a package manager
+        # present and any optional dep missing (macOS runner:
+        # brew + no ffmpeg/rg) the first-run dependency gate
+        # prompts "Install them now? (y/n)" on stdin before the
+        # TUI, blocks the first frame for the whole render
+        # wait, then eats the first typed slash command as its
+        # answer (macos run 52068262226: root_tui entered
+        # 30.8s after process start, /cxu-replay consumed,
+        # panel-cxu-replay-first-frame + panel-tui-render
+        # FAIL, later panels PASS). The plain profile already
+        # exercised the first-run gate non-interactively; seed
+        # its marker here (state = XDG_STATE_HOME/opencode,
+        # Platform.Deps.marker_path) so the panel session
+        # starts at the home screen it is meant to test.
+        deps_state = os.path.join(root, 'panel-xdg-state', 'opencode')
+        os.makedirs(deps_state, exist_ok=True)
+        with open(os.path.join(deps_state, 'deps-checked'), 'w') as f:
+            f.write('1\n')
+        try:
+            install_plugin_packages(plugin_packages, panel_cfg)
+            (rendered, _replied, screen, _echo, _flood,
+             _cpu) = (tui_windows if os.name == 'nt'
+                      else tui_posix)(exe, proj, panel_env,
+                                      panels=True)
+            check('panel-tui-render',
+                  rendered and not CRASH.search(screen),
+                  f'screen={len(screen)}B')
+            if not rendered:
+                print(repr(screen[-3000:]).encode(
+                    'ascii', 'backslashreplace').decode())
+        except Exception as e:
+            check('plugin-panels', False, f'exception {e!r}')
+
     for dirpath, _dirs, files in os.walk(root):
         for name in files:
             if name.startswith('opencode-debug-'):
@@ -710,7 +1130,12 @@ def main():
                     path = os.path.join(dirpath, name)
                     print('--- debug log', path)
                     try:
-                        print('\n'.join(l for l in open(path, errors='replace').read().splitlines() if 'candidate' not in l and 'run_remote' not in l and 'standalone read' not in l and 'standalone select' not in l)[-6000:])
+                        # transport-selected lines spam at poll
+                        # cadence (run 52077527969: 53 lines in
+                        # the last 4s of a run client log) and
+                        # crowd the actual events out of the
+                        # 6000-char tail.
+                        print('\n'.join(l for l in open(path, errors='replace').read().splitlines() if 'candidate' not in l and 'run_remote' not in l and 'standalone read' not in l and 'standalone select' not in l and 'transport selected' not in l)[-6000:])
                     except OSError as e:
                         print(e)
     print('windows-gate:', 'ALL PASS' if not FAILED else f'FAILED {FAILED}')

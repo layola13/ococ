@@ -1,0 +1,120 @@
+name: linux-x64-release
+# Linux x64 small-version release (user 2026-12-27: release
+# assets are generated and uploaded by GitHub Actions, not
+# built locally and uploaded by hand).  Builds the eight
+# linux-x64 assets on ubuntu-22.04 -- full, lite16, lite10
+# (lite-split-<tier>M trees via release/build.sh --mem) and
+# the five plugin packages -- generates checksums-<ver>.txt,
+# runs the asset completeness gate + stabcheck on the built
+# full binary, uploads everything as a workflow artifact,
+# and publishes it to the GitHub Release v2.6.6-<ver>.
+# Version defaults to the internal version in lib/cli.ml;
+# the dispatch input overrides it.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Internal version (empty = lib/cli.ml)
+        default: ''
+      publish:
+        description: Publish to GitHub Release (true/false)
+        default: 'true'
+  push:
+    tags: ['v2.6.6-0.1.*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Resolve version
+        id: ver
+        run: |
+          v="${{ inputs.version }}"
+          if [ -z "$v" ]; then
+            v=$(sed -n 's/.*opencode-fast \([0-9][0-9.]*\).*/\1/p' lib/cli.ml | head -n 1)
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "tag=v2.6.6-$v" >> "$GITHUB_OUTPUT"
+          echo "version=$v tag=v2.6.6-$v"
+      - name: Gate dependencies
+        run: sudo apt-get update && sudo apt-get install -y sqlite3 zstd ripgrep ffmpeg
+      - uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: 4.14.1
+      - run: opam install . --deps-only -y
+      - name: Build full + lite16 + lite10
+        run: |
+          mkdir -p dist-actions release-assets
+          opam exec -- bash release/build.sh --out "$PWD/dist-actions"
+          opam exec -- bash release/build.sh --mem 16 --out "$PWD/dist-actions"
+          opam exec -- bash release/build.sh --mem 10 --out "$PWD/dist-actions"
+          cp dist-actions/opencode-linux-x64.tar.gz \
+             dist-actions/opencode-linux-x64-lite16m.tar.gz \
+             dist-actions/opencode-linux-x64-lite10m.tar.gz \
+             release-assets/
+          ls -la release-assets/
+      - name: Build plugin packages
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          for p in cxu cxu-savmtool swarm savm-safe priten-rule; do
+            (cd "plugins/$p" && opam exec -- bash package.sh "$VERSION")
+            cp "plugins/$p/$p-plugin-$VERSION-linux-x64.tgz" release-assets/
+          done
+          ls -la release-assets/
+      - name: Checksums + asset completeness gate
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          bash release/make_checksums.sh --version "$VERSION" release-assets
+          bash release/check_release_assets.sh --version "$VERSION" \
+            --mode linux-x64 --strict release-assets
+          cat "release-assets/checksums-$VERSION.txt"
+      - name: Verify built binaries (--version/--help, all tiers)
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          for a in opencode-linux-x64 opencode-linux-x64-lite16m opencode-linux-x64-lite10m; do
+            d=$(mktemp -d)
+            tar -xzf "release-assets/$a.tar.gz" -C "$d"
+            ls -la "$d"
+            "$d/opencode" --version
+            "$d/opencode" --help | head -n 3
+            "$d/opencode" --help | grep -q "opencode-fast $VERSION" || {
+              echo "$a --help does not show $VERSION"; exit 1; }
+            file "$d/opencode"
+          done
+      - name: Stabcheck (built full binary, local mock provider)
+        run: |
+          d=$(mktemp -d)
+          tar -xzf release-assets/opencode-linux-x64.tar.gz -C "$d"
+          python3 bench/stabcheck.py "$d/opencode" "$d"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-x64-release-${{ steps.ver.outputs.version }}
+          path: release-assets/
+      - name: Publish GitHub Release
+        if: github.event_name == 'push' || inputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.ver.outputs.version }}
+          TAG: ${{ steps.ver.outputs.tag }}
+        run: |
+          notes="release/notes-$VERSION.md"
+          if [ ! -f "$notes" ]; then
+            notes=$(mktemp)
+            printf 'ococ %s linux-x64 (GitHub Actions built).\n' "$VERSION" > "$notes"
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+            gh release edit "$TAG" --notes-file "$notes"
+          else
+            gh release create "$TAG" release-assets/* \
+              --title "ococ $VERSION (linux-x64)" \
+              --notes-file "$notes" --target "$GITHUB_SHA"
+          fi
+          gh release view "$TAG"

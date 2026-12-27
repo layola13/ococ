@@ -227,6 +227,204 @@ let str value = Json.String value
 let obj fields = Json.Object fields
 
 let () =
+  (* providers/azure.ts: bare azure package defaults to Responses,
+     like azure/responses (verbosity.ts direct list has both). *)
+  check "azure bare package"
+    (RR.route_of_package "@opencode/ai/providers/azure"
+     = Some RR.Openai_responses);
+  check "azure responses package"
+    (RR.route_of_package "@opencode/ai/providers/azure/responses"
+     = Some RR.Openai_responses);
+  (* providers/xai.ts: bare xai package defaults to Responses,
+     like xai/responses (chat is the second language API). *)
+  check "xai bare package"
+    (RR.route_of_package "@opencode/ai/providers/xai"
+     = Some RR.Openai_responses);
+  check "xai responses package"
+    (RR.route_of_package "@opencode/ai/providers/xai/responses"
+     = Some RR.Openai_responses);
+  (* providers/digitalocean.ts / providers/moonshot.ts: bare package
+     defaults to OpenAIChat, like the /chat shape. *)
+  check "digitalocean bare package"
+    (RP.route_of_package "@opencode/ai/providers/digitalocean"
+     = Some RP.Openai_chat);
+  check "moonshot bare package"
+    (RP.route_of_package "@opencode/ai/providers/moonshot"
+     = Some RP.Openai_chat);
+  (* providers/minimax.ts: bare package defaults to AnthropicMessages,
+     like minimax/messages (chat is the second language API). *)
+  check "minimax bare package"
+    (RP.route_of_package "@opencode/ai/providers/minimax"
+     = Some RP.Anthropic_messages);
+  check "minimax chat package"
+    (RP.route_of_package "@opencode/ai/providers/minimax/chat"
+     = Some RP.Openai_chat);
+  (* providers/zai.ts / providers/zai-coding-plan.ts: bare package
+     defaults to ZAIChat, like the /chat shape; /responses is
+     OpenResponses. *)
+  check "zai bare package"
+    (RP.route_of_package "@opencode/ai/providers/zai"
+     = Some RP.Openai_chat);
+  check "zai chat package"
+    (RP.route_of_package "@opencode/ai/providers/zai/chat"
+     = Some RP.Openai_chat);
+  check "zai-coding-plan bare package"
+    (RP.route_of_package "@opencode/ai/providers/zai-coding-plan"
+     = Some RP.Openai_chat);
+  check "zai-coding-plan chat package"
+    (RP.route_of_package "@opencode/ai/providers/zai-coding-plan/chat"
+     = Some RP.Openai_chat);
+  check "zai-coding-plan responses package"
+    (RR.route_of_package "@opencode/ai/providers/zai-coding-plan/responses"
+     = Some RR.Openai_responses);
+  (* providers/vercel-ai-gateway.ts: bare package defaults to
+     AnthropicMessages (chat second); /chat and /responses shapes
+     route to Chat and OpenResponses. *)
+  check "vercel-ai-gateway bare package"
+    (RP.route_of_package "@opencode/ai/providers/vercel-ai-gateway"
+     = Some RP.Anthropic_messages);
+  check "vercel-ai-gateway chat package"
+    (RP.route_of_package "@opencode/ai/providers/vercel-ai-gateway/chat"
+     = Some RP.Openai_chat);
+  check "vercel-ai-gateway responses package"
+    (RR.route_of_package "@opencode/ai/providers/vercel-ai-gateway/responses"
+     = Some RR.Openai_responses);
+  (* providers/digitalocean.ts / minimax.ts / moonshot.ts /
+     openrouter.ts: the /responses shape is OpenResponses. *)
+  List.iter
+    (fun package ->
+      check ("responses package " ^ package)
+        (RR.route_of_package package = Some RR.Openai_responses))
+    [
+      "@opencode/ai/providers/digitalocean/responses";
+      "@opencode/ai/providers/minimax/responses";
+      "@opencode/ai/providers/moonshot/responses";
+      "@opencode/ai/providers/openrouter/responses";
+    ];
+  (* Declared provider bases (zai.ts / zai-coding-plan.ts /
+     vercel-ai-gateway.ts) apply when settings carry no baseURL. *)
+  check "zai default base"
+    (RP.default_base_url RP.Openai_chat "@opencode/ai/providers/zai" "zai"
+     = Some "https://api.z.ai/api/paas/v4");
+  check "zai-coding-plan default base"
+    (RP.default_base_url RP.Openai_chat
+       "@opencode/ai/providers/zai-coding-plan" "zai-coding-plan"
+     = Some "https://api.z.ai/api/coding/paas/v4");
+  check "vercel-ai-gateway default base"
+    (RP.default_base_url RP.Anthropic_messages
+       "@opencode/ai/providers/vercel-ai-gateway" "vercel-ai-gateway"
+     = Some "https://ai-gateway.vercel.sh/v1");
+  (* Declared Chat/Messages provider bases (providers/*.ts) for
+     the remaining routed packages. *)
+  List.iter
+    (fun (package, base) ->
+      check ("default base " ^ package)
+        (RP.default_base_url RP.Openai_chat package "custom" = Some base))
+    [
+      ("@opencode/ai/providers/baseten", "https://inference.baseten.co/v1");
+      ("@opencode/ai/providers/cerebras", "https://api.cerebras.ai/v1");
+      ( "@opencode/ai/providers/deepinfra",
+        "https://api.deepinfra.com/v1/openai" );
+      ("@opencode/ai/providers/deepseek", "https://api.deepseek.com/v1");
+      ( "@opencode/ai/providers/fireworks",
+        "https://api.fireworks.ai/inference/v1" );
+      ("@opencode/ai/providers/openrouter", "https://openrouter.ai/api/v1");
+      ("@opencode/ai/providers/togetherai", "https://api.together.xyz/v1");
+      ( "@opencode/ai/providers/digitalocean",
+        "https://inference.do-ai.run/v1" );
+      ("@opencode/ai/providers/moonshot", "https://api.moonshot.ai/v1");
+      ("@opencode/ai/providers/minimax/chat", "https://api.minimax.io/v1");
+      ("@opencode/ai/providers/xai", "https://api.x.ai/v1");
+    ];
+  check "minimax messages default base"
+    (RP.default_base_url RP.Anthropic_messages
+       "@opencode/ai/providers/minimax" "minimax"
+     = Some "https://api.minimax.io/anthropic/v1");
+  check "moonshot messages default base"
+    (RP.default_base_url RP.Anthropic_messages
+       "@opencode/ai/providers/moonshot/messages" "moonshotai"
+     = Some "https://api.moonshot.ai/anthropic/v1");
+  check "openai-compatible still requires baseURL"
+    (RP.default_base_url RP.Openai_chat
+       "@opencode/ai/providers/openai-compatible" "custom"
+     = None);
+  (* Provider package auth env aliases (providers/*.ts) beyond
+     the models.dev snapshot list; credential_env_names keeps
+     the known list over the catalog list. *)
+  List.iter
+    (fun (provider, catalog, expected) ->
+      check ("credential env " ^ provider)
+        (Provider_env.credential_env_names provider catalog = expected))
+    [
+      ( "google",
+        [ "GOOGLE_API_KEY" ],
+        [
+          "GOOGLE_GENERATIVE_AI_API_KEY";
+          "GEMINI_API_KEY";
+          "GOOGLE_API_KEY";
+        ] );
+      ( "digitalocean",
+        [ "DIGITALOCEAN_ACCESS_TOKEN" ],
+        [
+          "DIGITALOCEAN_ACCESS_TOKEN";
+          "DIGITALOCEAN_API_KEY";
+          "DO_INFERENCE_API_KEY";
+        ] );
+      ( "moonshotai",
+        [ "MOONSHOT_API_KEY" ],
+        [ "MOONSHOT_API_KEY"; "MOONSHOTAI_API_KEY" ] );
+      ( "moonshotai-cn",
+        [ "MOONSHOT_API_KEY" ],
+        [ "MOONSHOT_API_KEY"; "MOONSHOTAI_API_KEY" ] );
+      ( "togetherai",
+        [ "TOGETHER_API_KEY" ],
+        [ "TOGETHER_API_KEY"; "TOGETHER_AI_API_KEY" ] );
+      ( "vercel",
+        [ "AI_GATEWAY_API_KEY" ],
+        [ "AI_GATEWAY_API_KEY"; "VERCEL_OIDC_TOKEN" ] );
+      ("zai", [ "ZHIPU_API_KEY" ], [ "ZAI_API_KEY"; "ZHIPU_API_KEY" ]);
+      ( "zai-coding-plan",
+        [ "ZHIPU_API_KEY" ],
+        [ "ZAI_API_KEY"; "ZHIPU_API_KEY" ] );
+      ("fireworks-ai", [ "FIREWORKS_API_KEY" ], [ "FIREWORKS_API_KEY" ]);
+      ("minimax", [ "MINIMAX_API_KEY" ], [ "MINIMAX_API_KEY" ]);
+      ("baseten", [ "BASETEN_API_KEY" ], [ "BASETEN_API_KEY" ]);
+      ("cerebras", [ "CEREBRAS_API_KEY" ], [ "CEREBRAS_API_KEY" ]);
+      ("deepinfra", [ "DEEPINFRA_API_KEY" ], [ "DEEPINFRA_API_KEY" ]);
+      (* Package auth singles with no snapshot entry: empty
+         catalog fallback still resolves the package env name. *)
+      ("typesafe-ai", [], [ "TYPESAFE_API_KEY" ]);
+      ("deepgram", [], [ "DEEPGRAM_API_KEY" ]);
+      ("cartesia", [], [ "CARTESIA_API_KEY" ]);
+      ("assemblyai", [], [ "ASSEMBLYAI_API_KEY" ]);
+      ("elevenlabs", [ "ELEVENLABS_API_KEY" ], [ "ELEVENLABS_API_KEY" ]);
+      ("byteplus", [ "BYTEPLUS_API_KEY" ], [ "BYTEPLUS_API_KEY" ]);
+      ("cohere", [ "COHERE_API_KEY" ], [ "COHERE_API_KEY" ]);
+      ("venice", [ "VENICE_API_KEY" ], [ "VENICE_API_KEY" ]);
+      ("volcengine", [ "ARK_API_KEY" ], [ "ARK_API_KEY" ]);
+      ( "alibaba-cn",
+        [ "DASHSCOPE_API_KEY" ],
+        [ "DASHSCOPE_API_KEY"; "ALIBABA_API_KEY" ] );
+      ( "minimax-coding-plan",
+        [ "MINIMAX_API_KEY" ],
+        [ "MINIMAX_API_KEY" ] );
+      ( "minimax-cn-coding-plan",
+        [ "MINIMAX_API_KEY" ],
+        [ "MINIMAX_API_KEY" ] );
+      ("zhipuai", [ "ZHIPU_API_KEY" ], [ "ZAI_API_KEY"; "ZHIPU_API_KEY" ]);
+      ( "zhipuai-coding-plan",
+        [ "ZHIPU_API_KEY" ],
+        [ "ZAI_API_KEY"; "ZHIPU_API_KEY" ] );
+      (* Plan ids with a distinct snapshot key keep the catalog. *)
+      ( "alibaba-coding-plan",
+        [ "ALIBABA_CODING_PLAN_API_KEY" ],
+        [ "ALIBABA_CODING_PLAN_API_KEY" ] );
+      ( "kimi-code-plan-global",
+        [ "KIMI_API_KEY" ],
+        [ "KIMI_API_KEY" ] );
+      (* Unknown providers keep the catalog list unchanged. *)
+      ("custom-provider", [ "CUSTOM_API_KEY" ], [ "CUSTOM_API_KEY" ]);
+    ];
   check "google interactions package"
     (RR.route_of_package "@opencode/ai/providers/google/interactions"
      = Some RR.Google_interactions);
@@ -383,6 +581,190 @@ let () =
             ~package:"@opencode/ai/providers/cloudflare-ai-gateway"
             ~settings:(obj [ ("apiKey", str "cf-key") ])
             [ make_model ~provider_id:"cfg-missing" ~id:"llama-x" () ];
+          make_snapshot ~id:"do-resp"
+            ~package:"@opencode/ai/providers/digitalocean/responses"
+            ~settings:(obj [ ("apiKey", str "do-key") ])
+            [ make_model ~provider_id:"do-resp" ~id:"llama-x" () ];
+          make_snapshot ~id:"minimax-resp"
+            ~package:"@opencode/ai/providers/minimax/responses"
+            ~settings:(obj [ ("apiKey", str "minimax-key") ])
+            [ make_model ~provider_id:"minimax-resp" ~id:"minimax-x" () ];
+          make_snapshot ~id:"moonshot-resp"
+            ~package:"@opencode/ai/providers/moonshot/responses"
+            ~settings:(obj [ ("apiKey", str "moonshot-key") ])
+            [ make_model ~provider_id:"moonshot-resp" ~id:"kimi-x" () ];
+          make_snapshot ~id:"openrouter-resp"
+            ~package:"@opencode/ai/providers/openrouter/responses"
+            ~settings:(obj [ ("apiKey", str "openrouter-key") ])
+            [ make_model ~provider_id:"openrouter-resp" ~id:"gpt-x" () ];
+          (* statelessResponses is per-provider: digitalocean
+             declares it, minimax/moonshot/zai-coding-plan/alibaba
+             mount Responses without it. Local-base snapshots let
+             the captured bodies prove store/include defaults. *)
+          make_snapshot ~id:"do-live"
+            ~package:"@opencode/ai/providers/digitalocean/responses"
+            ~settings:
+              (obj [ ("baseURL", str (base ^ "/do/v1")); ("apiKey", str "k") ])
+            [ make_model ~provider_id:"do-live" ~id:"do-live-x" () ];
+          make_snapshot ~id:"minimax-live"
+            ~package:"@opencode/ai/providers/minimax/responses"
+            ~settings:
+              (obj
+                 [ ("baseURL", str (base ^ "/mm/v1")); ("apiKey", str "k") ])
+            [ make_model ~provider_id:"minimax-live" ~id:"minimax-live-x" () ];
+          make_snapshot ~id:"minimax-explicit"
+            ~package:"@opencode/ai/providers/minimax/responses"
+            ~settings:
+              (obj
+                 [
+                   ("baseURL", str (base ^ "/mm/v1"));
+                   ("apiKey", str "k");
+                   ("store", Json.Bool true);
+                   ( "include",
+                     Json.Array [ str "reasoning.encrypted_content" ] );
+                 ])
+            [
+              make_model ~provider_id:"minimax-explicit"
+                ~id:"minimax-explicit-x" ();
+            ];
+          make_snapshot ~id:"moonshot-live"
+            ~package:"@opencode/ai/providers/moonshot/responses"
+            ~settings:
+              (obj
+                 [ ("baseURL", str (base ^ "/ms/v1")); ("apiKey", str "k") ])
+            [
+              make_model ~provider_id:"moonshot-live" ~id:"moonshot-live-x"
+                ();
+            ];
+          make_snapshot ~id:"zai-live"
+            ~package:"@opencode/ai/providers/zai-coding-plan/responses"
+            ~settings:
+              (obj
+                 [ ("baseURL", str (base ^ "/zai/v1")); ("apiKey", str "k") ])
+            [ make_model ~provider_id:"zai-live" ~id:"zai-live-x" () ];
+          make_snapshot ~id:"alibaba-live"
+            ~package:"@opencode/ai/providers/alibaba/responses"
+            ~settings:
+              (obj
+                 [
+                   ("baseURL", str (base ^ "/ali/v1")); ("apiKey", str "k");
+                 ])
+            [ make_model ~provider_id:"alibaba-live" ~id:"alibaba-live-x" () ];
+          (* providers/openrouter.ts responsesProtocol merges
+             SharedOptions over the body; wrongly-typed values are
+             lenient-dropped. *)
+          make_snapshot ~id:"openrouter-live"
+            ~package:"@opencode/ai/providers/openrouter/responses"
+            ~settings:
+              (obj
+                 [
+                   ("baseURL", str (base ^ "/or/v1"));
+                   ("apiKey", str "k");
+                   ("models", Json.Array [ str "openrouter-live-x"; str "fallback-x" ]);
+                   ( "provider",
+                     obj [ ("order", Json.Array [ str "anthropic" ]) ] );
+                   ( "plugins",
+                     Json.Array [ obj [ ("id", str "web") ] ] );
+                   ("debug", obj [ ("echo_upstream_body", Json.Bool true) ]);
+                   ("user", str "user-1");
+                 ])
+            [
+              make_model ~provider_id:"openrouter-live"
+                ~id:"openrouter-live-x" ();
+            ];
+          make_snapshot ~id:"openrouter-invalid"
+            ~package:"@opencode/ai/providers/openrouter/responses"
+            ~settings:
+              (obj
+                 [
+                   ("baseURL", str (base ^ "/or/v1"));
+                   ("apiKey", str "k");
+                   ("models", str "not-an-array");
+                   ("provider", str "not-an-object");
+                   ("plugins", Json.Array [ str "not-an-object" ]);
+                   ("debug", Json.Bool true);
+                   ("user", Json.Number "7");
+                 ])
+            [
+              make_model ~provider_id:"openrouter-invalid"
+                ~id:"openrouter-invalid-x" ();
+            ];
+          (* providers/openrouter.ts chat bodyOptions: usage
+             defaults to {include:true}, shared options merge
+             leniently, web_search_options passes, and
+             reasoning.max_tokens fits half the output limit. *)
+          make_snapshot ~id:"or-chat"
+            ~package:"@opencode/ai/providers/openrouter"
+            ~settings:
+              (obj [ ("baseURL", str (base ^ "/or/v1")); ("apiKey", str "k") ])
+            [ make_model ~provider_id:"or-chat" ~id:"or-chat-x" () ];
+          make_snapshot ~id:"or-chat-opts"
+            ~package:"@opencode/ai/providers/openrouter"
+            ~settings:
+              (obj
+                 [
+                   ("baseURL", str (base ^ "/or/v1"));
+                   ("apiKey", str "k");
+                   ("maxTokens", Json.Number "32000");
+                   ("usage", Json.Bool false);
+                   ("models", Json.Array [ str "fallback-x" ]);
+                   ( "provider",
+                     obj [ ("order", Json.Array [ str "anthropic" ]) ] );
+                   ( "plugins",
+                     Json.Array [ obj [ ("id", str "response-healing") ] ] );
+                   ("debug", obj [ ("echo_upstream_body", Json.Bool true) ]);
+                   ("user", str "user-2");
+                   ( "web_search_options",
+                     obj
+                       [
+                         ("engine", str "native");
+                         ("max_results", Json.Number "3");
+                       ] );
+                   ( "reasoning",
+                     obj
+                       [
+                         ("effort", str "high");
+                         ("max_tokens", Json.Number "131071");
+                       ] );
+                   ("promptCacheKey", str "must-not-send");
+                 ])
+            [ make_model ~provider_id:"or-chat-opts" ~id:"or-chat-opts-x" () ];
+          make_snapshot ~id:"or-chat-small"
+            ~package:"@opencode/ai/providers/openrouter"
+            ~settings:
+              (obj
+                 [
+                   ("baseURL", str (base ^ "/or/v1"));
+                   ("apiKey", str "k");
+                   ("maxTokens", Json.Number "1500");
+                   ("usage", obj [ ("include", Json.Bool true) ]);
+                   ( "reasoning",
+                     obj [ ("max_tokens", Json.Number "65536") ] );
+                 ])
+            [
+              make_model ~provider_id:"or-chat-small" ~id:"or-chat-small-x" ();
+            ];
+          make_snapshot ~id:"or-chat-invalid"
+            ~package:"@opencode/ai/providers/openrouter"
+            ~settings:
+              (obj
+                 [
+                   ("baseURL", str (base ^ "/or/v1"));
+                   ("apiKey", str "k");
+                   ("usage", str "yes");
+                   ("models", str "not-an-array");
+                   ("provider", Json.Array []);
+                   ("plugins", obj []);
+                   ("web_search_options", Json.Array []);
+                   ("debug", Json.Array []);
+                   ("user", Json.Number "7");
+                   ("reasoning", Json.Array []);
+                   ("promptCacheKey", Json.Number "7");
+                 ])
+            [
+              make_model ~provider_id:"or-chat-invalid"
+                ~id:"or-chat-invalid-x" ();
+            ];
         ]
       in
       let env = [ ("HOME", "/nonexistent-par70-home") ] in
@@ -414,6 +796,29 @@ let () =
         "claude-x" "messages hi";
       stream_ok "cloudflare gateway chat stream" "cf-gateway-live" "llama-x"
         "chat hi";
+      List.iter
+        (fun (provider_id, id) ->
+          stream_ok ("responses stream " ^ provider_id) provider_id id
+            "responses hi")
+        [
+          ("do-live", "do-live-x");
+          ("minimax-live", "minimax-live-x");
+          ("minimax-explicit", "minimax-explicit-x");
+          ("moonshot-live", "moonshot-live-x");
+          ("zai-live", "zai-live-x");
+          ("alibaba-live", "alibaba-live-x");
+          ("openrouter-live", "openrouter-live-x");
+          ("openrouter-invalid", "openrouter-invalid-x");
+        ];
+      List.iter
+        (fun (provider_id, id) ->
+          stream_ok ("chat stream " ^ provider_id) provider_id id "chat hi")
+        [
+          ("or-chat", "or-chat-x");
+          ("or-chat-opts", "or-chat-opts-x");
+          ("or-chat-small", "or-chat-small-x");
+          ("or-chat-invalid", "or-chat-invalid-x");
+        ];
       (* Vertex Interactions resolve: OAuth project URL + alt=sse +
          service-tier route header; Express key location URL. *)
       let vertex = resolve_ok "vertex resolve" "vertex-int" "gemini-x" in
@@ -430,6 +835,26 @@ let () =
       check "vertex express url"
         (express.url
          = "https://aiplatform.eu.rep.googleapis.com/v1beta1/locations/eu/interactions?alt=sse");
+      (* /responses shapes resolve onto each provider's declared
+         base (providers/*.ts) when settings carry no baseURL. *)
+      List.iter
+        (fun (provider_id, id, url) ->
+          let resolved = resolve_ok "responses resolve" provider_id id in
+          check ("responses url " ^ provider_id) (resolved.url = url))
+        [
+          ( "do-resp",
+            "llama-x",
+            "https://inference.do-ai.run/v1/responses" );
+          ( "minimax-resp",
+            "minimax-x",
+            "https://api.minimax.io/v1/responses" );
+          ( "moonshot-resp",
+            "kimi-x",
+            "https://api.moonshot.ai/v1/responses" );
+          ( "openrouter-resp",
+            "gpt-x",
+            "https://openrouter.ai/api/v1/responses" );
+        ];
       (* Cloudflare resolve shapes. *)
       let workers =
         resolve_ok "workers resolve" "cloudflare-workers-ai" "llama-x"
@@ -526,4 +951,112 @@ let () =
         (contains captured "\"model\":\"openai/gpt-x\"");
       check "cloudflare workers model stripped"
         (contains captured "\"model\":\"llama-x\"");
+      (* Per-provider statelessResponses defaults in captured
+         bodies: digitalocean carries store:false + include,
+         minimax/moonshot/zai/alibaba carry neither by default,
+         explicit minimax settings still pass through. *)
+      let requests =
+        let rec split acc text =
+          match
+            let marker = "\n---request---\n" in
+            let rec find i =
+              if i + String.length marker > String.length text then None
+              else if String.sub text i (String.length marker) = marker
+              then Some i
+              else find (i + 1)
+            in
+            find 0
+          with
+          | None -> List.rev (text :: acc)
+          | Some i ->
+              split
+                (String.sub text 0 i :: acc)
+                (String.sub text (i + 15)
+                   (String.length text - i - 15))
+        in
+        split [] captured
+      in
+      let body_of model =
+        match
+          List.find_opt
+            (fun req -> contains req ("\"model\":\"" ^ model ^ "\""))
+            requests
+        with
+        | Some req -> req
+        | None -> failwith ("par70: no captured request for " ^ model)
+      in
+      let do_body = body_of "do-live-x" in
+      check "digitalocean stateless store"
+        (contains do_body "\"store\":false");
+      check "digitalocean stateless include"
+        (contains do_body "\"include\":[\"reasoning.encrypted_content\"]");
+      List.iter
+        (fun model ->
+          let body = body_of model in
+          check (model ^ " no default store")
+            (not (contains body "\"store\":"));
+          check (model ^ " no default include")
+            (not (contains body "\"include\":[")))
+        [ "minimax-live-x"; "moonshot-live-x"; "zai-live-x"; "alibaba-live-x" ];
+      let explicit_body = body_of "minimax-explicit-x" in
+      check "minimax explicit store" (contains explicit_body "\"store\":true");
+      check "minimax explicit include"
+        (contains explicit_body
+           "\"include\":[\"reasoning.encrypted_content\"]");
+      let or_body = body_of "openrouter-live-x" in
+      check "openrouter responses models"
+        (contains or_body "\"models\":[\"openrouter-live-x\",\"fallback-x\"]");
+      check "openrouter responses provider"
+        (contains or_body "\"provider\":{\"order\":[\"anthropic\"]}");
+      check "openrouter responses plugins"
+        (contains or_body "\"plugins\":[{\"id\":\"web\"}]");
+      check "openrouter responses debug"
+        (contains or_body "\"debug\":{\"echo_upstream_body\":true}");
+      check "openrouter responses user"
+        (contains or_body "\"user\":\"user-1\"");
+      let or_invalid = body_of "openrouter-invalid-x" in
+      List.iter
+        (fun key ->
+          check
+            ("openrouter invalid drops " ^ key)
+            (not (contains or_invalid ("\"" ^ key ^ "\":"))))
+        [ "models"; "provider"; "plugins"; "debug"; "user" ];
+      let or_chat = body_of "or-chat-x" in
+      check "openrouter chat usage default"
+        (contains or_chat "\"usage\":{\"include\":true}");
+      let or_opts = body_of "or-chat-opts-x" in
+      check "openrouter chat usage false"
+        (contains or_opts "\"usage\":{\"include\":false}");
+      check "openrouter chat models"
+        (contains or_opts "\"models\":[\"fallback-x\"]");
+      check "openrouter chat provider"
+        (contains or_opts "\"provider\":{\"order\":[\"anthropic\"]}");
+      check "openrouter chat plugins"
+        (contains or_opts "\"plugins\":[{\"id\":\"response-healing\"}]");
+      check "openrouter chat debug"
+        (contains or_opts "\"debug\":{\"echo_upstream_body\":true}");
+      check "openrouter chat user" (contains or_opts "\"user\":\"user-2\"");
+      check "openrouter chat web search"
+        (contains or_opts
+           "\"web_search_options\":{\"engine\":\"native\",\"max_results\":3}");
+      check "openrouter chat reasoning fitted"
+        (contains or_opts
+           "\"reasoning\":{\"effort\":\"high\",\"max_tokens\":16000}");
+      check "openrouter chat promptCacheKey consumed"
+        (not (contains or_opts "must-not-send"));
+      let or_small = body_of "or-chat-small-x" in
+      check "openrouter chat usage object"
+        (contains or_small "\"usage\":{\"include\":true}");
+      check "openrouter chat reasoning floor"
+        (contains or_small "\"reasoning\":{\"max_tokens\":1024}");
+      let or_chat_invalid = body_of "or-chat-invalid-x" in
+      List.iter
+        (fun key ->
+          check
+            ("openrouter chat invalid drops " ^ key)
+            (not (contains or_chat_invalid ("\"" ^ key ^ "\":"))))
+        [
+          "usage"; "models"; "provider"; "plugins"; "web_search_options";
+          "debug"; "user"; "reasoning"; "promptCacheKey";
+        ];
       print_endline "par70 ok")

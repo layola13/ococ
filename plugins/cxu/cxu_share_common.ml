@@ -600,12 +600,11 @@ let inflate data =
 
 (* ---------- share encrypt / decrypt ---------- *)
 
-let random_bytes n =
-  let ic = open_in_bin "/dev/urandom" in
-  let buf = Bytes.create n in
-  really_input ic buf 0 n;
-  close_in ic;
-  Bytes.to_string buf
+(* Reuse cxu_common's secure random caliber: native Windows
+   has no /dev/urandom, and opening it directly made share
+   export throw there.  secure_random_bytes falls back when
+   the urandom path is absent. *)
+let random_bytes n = Cxu_common.secure_random_bytes n
 
 let encrypt_share ~provider ~password =
   let secret = String.trim password in

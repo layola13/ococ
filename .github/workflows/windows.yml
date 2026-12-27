@@ -142,11 +142,37 @@ jobs:
             Write-Host "strip $($_.Name): $before -> $((Get-Item $_.FullName).Length)"
           }
           Get-ChildItem stage
+      # Plugin packages, full tier only (lite has no plugin
+      # host): the five shipped plugins built natively on this
+      # mingw runner as windows-x64 packages (server.exe /
+      # tui.exe entries, VERSION + manifest.json platform
+      # windows-x64; package.sh <version> windows-x64). The
+      # gate below installs them and opens the panels; they
+      # are uploaded as a workflow artifact only -- no GitHub
+      # Release is published from this workflow.
+      - name: Build plugin packages (full tier)
+        if: matrix.tier == 'full'
+        id: plugins
+        shell: bash
+        run: |
+          VERSION=$(sed -n 's/.*opencode-fast \([0-9][0-9.]*\).*/\1/p' lib/cli.ml | head -n 1)
+          test -n "$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          mkdir -p plugin-packages
+          for p in cxu cxu-savmtool swarm savm-safe priten-rule; do
+            (cd "plugins/$p" && opam exec -- bash package.sh "$VERSION" windows-x64)
+            cp "plugins/$p/$p-plugin-$VERSION-windows-x64.tgz" plugin-packages/
+          done
+          ls -la plugin-packages
       # Real-test gate BEFORE packaging: staged exe in an isolated
       # profile must (1) run hi against a local mock and get the
       # reply, (2) complete a shell tool round, (3) start the TUI
       # under ConPTY, render, and answer hi on screen, (4) run
-      # free-model hi (reply or free-limit proves sqrequest).
+      # free-model hi (reply or free-limit proves sqrequest),
+      # and on the full tier (5) install the five windows-x64
+      # plugin packages and open /cxu-replay /cxu-git /swarm
+      # /cxu-savmtool-config (first frame + Esc assertions;
+      # a missing package fails the gate explicitly).
       # Timeouts/silence are failures. No artifact if this fails.
       # Lite10 gate env: OPENCODE_LITE_LINE_HOME=0. The shipped
       # lite10 default is the cooked-mode line home, but the gate
@@ -167,9 +193,16 @@ jobs:
         shell: pwsh
         env:
           OPENCODE_LITE_LINE_HOME: ${{ matrix.tier == '10' && '0' || '' }}
-          OCC_LITE_TIER: ${{ matrix.tier }}
+          # macOS caliber: '' = full, '16'/'10' = lite. Passing
+          # matrix.tier verbatim sent 'full', which the gate
+          # read as a lite tier (run 52069524965).
+          OCC_LITE_TIER: ${{ matrix.tier == 'full' && '' || matrix.tier }}
         run: |
-          python bench/windows_gate.py stage/opencode-fast.exe
+          if ($env:OCC_TIER -eq 'full') {
+            python bench/windows_gate.py stage/opencode-fast.exe --plugins-dir plugin-packages
+          } else {
+            python bench/windows_gate.py stage/opencode-fast.exe
+          }
           if ($LASTEXITCODE -ne 0) { throw "windows gate failed" }
       # Idle measure, report-only (never fails the leg): the tier
       # numbers were measured on Linux with -no-pie; Windows keeps
@@ -296,3 +329,9 @@ jobs:
         with:
           name: ${{ matrix.artifact }}
           path: ${{ matrix.artifact }}.zip
+      - uses: actions/upload-artifact@v4
+        if: matrix.tier == 'full'
+        with:
+          name: opencode-fast-plugins-windows-x64-${{ steps.plugins.outputs.version }}
+          path: plugin-packages/*.tgz
+          if-no-files-found: error

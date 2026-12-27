@@ -83,8 +83,29 @@ let route_of_package package =
       "@opencode/ai/providers/openai/responses";
       "@opencode/ai/providers/openai-compatible/responses";
       "@opencode/ai/providers/openai-compatible-responses";
+      (* providers/azure.ts: the bare package's first language API
+         is Responses (chat only via the aisdk-native shape
+         rewrite), same as azure/responses. *)
+      "@opencode/ai/providers/azure";
       "@opencode/ai/providers/azure/responses";
+      (* providers/xai.ts: the bare package's first language API
+         is XAIResponses (chat second, via the aisdk-native shape
+         rewrite), same as xai/responses. *)
+      "@opencode/ai/providers/xai";
       "@opencode/ai/providers/xai/responses";
+      (* providers/zai-coding-plan.ts and
+         providers/vercel-ai-gateway.ts: the /responses shape is
+         OpenResponses. *)
+      "@opencode/ai/providers/zai-coding-plan/responses";
+      "@opencode/ai/providers/vercel-ai-gateway/responses";
+      (* providers/digitalocean.ts, providers/minimax.ts,
+         providers/moonshot.ts and providers/openrouter.ts: the
+         /responses shape is OpenResponses (bare packages default
+         to Chat/Messages, routed in runner_provider). *)
+      "@opencode/ai/providers/digitalocean/responses";
+      "@opencode/ai/providers/minimax/responses";
+      "@opencode/ai/providers/moonshot/responses";
+      "@opencode/ai/providers/openrouter/responses";
       "aisdk:@ai-sdk/openai";
       "@ai-sdk/openai";
     ]
@@ -774,8 +795,38 @@ let resolve config (request : Session_runner.request) =
                              (if
                                 package
                                 = "@opencode/ai/providers/openai/responses"
+                                || package = "@opencode/ai/providers/openai"
                                 || model.provider_id = "openai"
                               then Some Provider_responses.default_base_url
+                              else if
+                                package = "@opencode/ai/providers/xai"
+                                || package
+                                   = "@opencode/ai/providers/xai/responses"
+                              then Some "https://api.x.ai/v1"
+                              else if
+                                package
+                                = "@opencode/ai/providers/zai-coding-plan/responses"
+                              then Some "https://api.z.ai/api/v1"
+                              else if
+                                package
+                                = "@opencode/ai/providers/vercel-ai-gateway/responses"
+                              then Some "https://ai-gateway.vercel.sh/v1"
+                              else if
+                                package
+                                = "@opencode/ai/providers/digitalocean/responses"
+                              then Some "https://inference.do-ai.run/v1"
+                              else if
+                                package
+                                = "@opencode/ai/providers/minimax/responses"
+                              then Some "https://api.minimax.io/v1"
+                              else if
+                                package
+                                = "@opencode/ai/providers/moonshot/responses"
+                              then Some "https://api.moonshot.ai/v1"
+                              else if
+                                package
+                                = "@opencode/ai/providers/openrouter/responses"
+                              then Some "https://openrouter.ai/api/v1"
                               else None);
                            ]
                        in
@@ -2399,6 +2450,15 @@ let body_of config (request : Session_runner.request) resolved =
          | Bedrock_mantle_chat -> Provider3_wire.Hosted_chat)
       ~model_id:resolved.model.model_id
       ?sanitizer:(Provider3_wire.sanitizer_of_settings settings)
+      ?protocol_sanitizer:
+        (match resolved.route with
+         | Gemini | Vertex_gemini -> Some "gemini"
+         | _ ->
+             if
+               List.mem resolved.model.provider_id
+                 [ "moonshotai"; "moonshotai-cn"; "kimi-for-coding" ]
+             then Some "moonshot"
+             else None)
       hosted_decls
   in
   let hosted_items = RP.hosted_items request in
@@ -2481,19 +2541,35 @@ let body_of config (request : Session_runner.request) resolved =
            failwith
              "OpenAI persistent reasoning requires truncation: \
               \"disabled\"");
+        (* statelessResponses (open-responses-options.ts) is a
+           per-provider default, not a protocol default: minimax.ts,
+           moonshot.ts and zai-coding-plan.ts mount OpenResponses
+           without it, so their bodies carry store/include only when
+           settings or overlay explicitly set them. Every other
+           package on this branch (openai, azure, xai,
+           openai-compatible, digitalocean, openrouter,
+           vercel-ai-gateway, Vertex, Bedrock Mantle, Venice,
+           Cloudflare gateway) declares statelessResponses. *)
+        let stateless =
+          not
+            (List.mem resolved.package
+               [
+                 "@opencode/ai/providers/minimax/responses";
+                 "@opencode/ai/providers/moonshot/responses";
+                 "@opencode/ai/providers/zai-coding-plan/responses";
+               ])
+        in
         let options =
           {
             Provider_responses.default_options with
-            (* statelessResponses default: store false +
-               include reasoning.encrypted_content, unless settings
-               or overlay explicitly override. *)
             store =
-              Some
-                (Option.value
-                   (RP.first_some
-                      [ RP.json_bool_field "store" overlay;
-                        RP.json_bool_field "store" settings ])
-                   ~default:false);
+              (match
+                 RP.first_some
+                   [ RP.json_bool_field "store" overlay;
+                     RP.json_bool_field "store" settings ]
+               with
+              | Some _ as explicit -> explicit
+              | None -> if stateless then Some false else None);
             metadata = RP.metadata_pairs settings overlay;
             safety_identifier =
               RP.generation_string [ "safetyIdentifier" ] settings overlay;
@@ -2508,10 +2584,11 @@ let body_of config (request : Session_runner.request) resolved =
             top_logprobs =
               RP.generation_int [ "topLogprobs" ] settings overlay;
             include_ =
-              Some
-                (Option.value
-                   (RP.string_list_field "include" settings overlay)
-                   ~default:[ "reasoning.encrypted_content" ]);
+              (match RP.string_list_field "include" settings overlay with
+              | Some _ as explicit -> explicit
+              | None ->
+                  if stateless then Some [ "reasoning.encrypted_content" ]
+                  else None);
             reasoning_effort = frozen_effort;
             reasoning_summary =
               RP.generation_string [ "reasoningSummary" ] settings overlay;
@@ -2796,11 +2873,13 @@ let body_of config (request : Session_runner.request) resolved =
             freeform_formats =
               Option.value resolved.model.capabilities.tools_freeform
                 ~default:[];
+            (* providers/alibaba.ts mounts AlibabaResponses without
+               statelessResponses: no store/include defaults; an
+               explicit native store still rides through
+               Provider_alibaba.responses_body. *)
             options =
               {
                 Provider_responses.default_options with
-                store = Some false;
-                include_ = Some [ "reasoning.encrypted_content" ];
                 reasoning_effort = frozen_effort;
               };
           }
@@ -3179,6 +3258,9 @@ let body_of config (request : Session_runner.request) resolved =
         Provider3_wire.append_hosted Provider3_wire.Tools_array body
           hosted_tools
   in
+  let openrouter_responses =
+    resolved.package = "@opencode/ai/providers/openrouter/responses"
+  in
   let overlay =
     strip_overlay_keys (strip_hosted_overlay overlay)
       ([
@@ -3189,7 +3271,16 @@ let body_of config (request : Session_runner.request) resolved =
          "thinkingSummaries"; "safetySettings";
        ]
        @ Provider_zai_venice.venice_native_keys
-       @ Provider_google_inter.google_native_keys)
+       @ Provider_google_inter.google_native_keys
+       @ if openrouter_responses then RP.openrouter_shared_keys else [])
+  in
+  let body =
+    if openrouter_responses then
+      List.fold_left
+        (fun body (name, value) -> set_field name value body)
+        body
+        (RP.openrouter_shared_options settings resolved.body_overlay)
+    else body
   in
   let body = RP.apply_body_overlay body overlay in
   let body =
@@ -3494,7 +3585,9 @@ let websocket_transport resolved =
   | None ->
       List.mem resolved.model.provider_id [ "openai"; "xai" ]
       || (resolved.model.provider_id = "azure"
-          && Provider_openai.contains_ci resolved.package "azure/responses"
+          && (let package = RP.normalize_package resolved.package in
+              package = "@opencode/ai/providers/azure"
+              || package = "@opencode/ai/providers/azure/responses")
           && (match RP.json_string_field "apiVersion" resolved.settings with
               | None | Some "v1" -> true
               | Some _ -> false))
