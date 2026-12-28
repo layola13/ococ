@@ -30086,9 +30086,13 @@ fsync 语义未改。
 - build 对比口径不同（embedded 无 ack
   fsync、sqlite rebuild 含提交 fsync），
   不报反超；委托 build 中位仍落后。
-- 事务/batch/idem 内 fts_create 仍进程内
-  build；qualified stream 与 sealed mount
-  仍排锁；checkpoint 尾界 16x。
+- checkpoint 尾界 16x（phase278 A/B 默认
+  有据）；sealed mount 读与 row_list 流式
+  读仍走锁路径（sealed main 点读 phase279
+  已快照旁路、事务/batch/idem 内
+  fts_create phase277 已延期委托、
+  qualified stream phase278 已 spool，
+  均不在挂着内）。
 - geopoly 无差分 oracle（本机 sqlite 无
   模块，期望人工推导）；真断电介质未验。
 - 多机共享同一库文件不支持（stale-base
@@ -30818,3 +30822,160 @@ ord，期望已按新语义更新）、phase269
 修正后顺序复跑均过。idle 门抬阈后
 phase228-254 本轮无一抖红。TMPDIR 钉
 .tmp278 并清理。
+
+## 第二百七十九阶段（2026-12-28，挂着项继续清：sealed main 点读快照旁路清排锁、identify 无锁、rename 重试解锁；热峰/checkpoint/CJK 复测守成；保持 PIE）
+
+用户定调：继续完成 Linux 版本，全面超越
+sqlite；落后如实列，不声称全面超越。两真
+阻塞（真实 opencode.db 本体差分、Win/mac
+CI 实跑）执行等用户裁定，本阶段不触发 CI、
+不碰真实库/真实密钥（sealed 用合成 machine
+id），主库 ack 前 fsync 语义未改。合成
+20000 行 phase251-278 形，预热 2 + 测 5
+中位。
+
+一、sealed main 读排锁：快照旁路清掉。
+
+snapshot_read 原对 sealed main 直接回退
+rw 锁路径，事务持有 400ms 下 reader 中位
+443.4ms（phase278）。本阶段 sealed main
+改读 session work file（0700 私有目录内
+明文文件），与 plain main 读 db_path 同形：
+stat ino/size、generation pool、
+refresh_snapshot_classified 增量刷新、
+rename-under-read 有界重试、row_list
+8192 门、attached qualified 镜像 sync
+全部复用。语义：事务未提交只在内存、
+work file 不动，reader 答 pre-txn acked
+态不排队；commit 先 save work file 再封存
+fsync 后 ack，ack 后 refresh 给
+read-your-writes；rollback/savepoint
+回滚不写文件、快照不可见。诚实窗口与
+plain 同口径：commit 在途 work file 已
+append、封存 fsync 未完时快照可能见完整
+未 ack 帧（WAL-like），但永不见未提交
+事务行（该字节 commit save 前不存在于
+文件）。work file rename（checkpoint
+evict/reseal snapshot rewrite、reload
+unseal rename）换 inode，靠 stat 纪律
+丢弃错代结果、有界重试后回退锁路径，
+不答错代。plain mount（sealed main 下）
+镜像加入旁路；sealed mount 文件为 sealed
+字节、镜像 load 失败回退锁路径 exact，
+mount 旁 intent-pending 同样回退；fresh
+sealed 无 work file 时 stat 缺失回退锁
+路径。OPENCODE_DUCK_SEALED_SNAP=off
+回 pre-279 锁路径（A/B/回滚开关）。
+
+附带两件：identify 只答不变 db_path、
+不碰 db 状态，原作读 op 排 rw 锁，新连接
+点读仍在 connect-time identify 上等满
+事务持有（实测只改 snapshot 后 fork-connect
+形仍 448.5ms），改同 ping 无锁，batch/
+事务内形仍走 apply_op 字节一致。
+rename-under-read 重试原在 generation
+锁内递归（每重试涨一 pool generation、
+SNAP_POOL=1 时排自己持有的 generation
+自死锁），改解锁后重试；sealed work
+rename 更频，此路径更热。
+
+亲测 A/B（fork-connect reader：connect +
+identify + 2 点读，与 phase276-278 同形，
+400ms 事务持有）：旁路开中位 12.7ms、
+5/5 不排队、pre-txn exact、未提交行
+不可见、commit 后 ryw exact；off 臂中位
+447.5ms、5/5 排队后 exact。正确性全
+exact：acked ryw、rollback 期内/后
+不可见、savepoint rollback_to 期内仍
+pre-txn、commit 后 kept exact/dropped
+absent、plain mount qualified exact +
+ryw + 事务期隐藏未提交、sealed mount
+排队回退 exact 且 main 旁路不受影响、
+并发 8 reader 事务期 exact、kill-9
+重启 base/ryw/savepoint-kept exact 且
+rolled-back absent。代价明记：sealed
+generation 读后即丢、dispatch 回复前
+compact（保留 generation 时 phase229
+60k 行 sealed daemon VmRSS 15308KiB
+破 <14336KiB 驱逐预算，丢弃后复测
+12952KiB 复绿；下一次 sealed 读 fresh
+load work file，中位仍约 12.7ms）；
+sealed daemon 快照读后 Pss 约
+11126KiB/VmHWM 约 14588KiB（打印未设
+门）。界明记：row_list 线上走 dispatch_list
+流式读锁、不进 snapshot_read，门内/门外
+exact 已钉、事务期排队 plain/sealed
+一致，未声称 list 旁路（generation
+fold+spool 是另一阶段的活）。
+
+二、其余挂着项复测守成（只量不攻）。
+
+热态树 Pss 中位 25654KiB（约 25.1MiB，
+create 133.6ms、first 5.6ms，3 reps），
+幅度仍高于 sqlite 进程口径，未清、预算门
+守成。checkpoint 尾界默认倍数单 rep：
+8x50 写 p50/p95/max 30.4/65.8/319.8ms、
+checkpoints=16、file 4497972B、reload
+1.0ms，默认 16 不变（phase278 A/B 有据）。
+CJK 小样本：含 CJK 叶查询 duck
+21,7,19,22,17,20 为 sqlite 22,17,7,20
+超集，database 序 17,19,20,0 两侧一致，
+偏离范围同 phase278 定界、未清。
+
+收尾清单状态更新（phase275 三档，清单
+正文同步更新）：真阻塞两项不变（本体
+差分脚本待裁定运行、CI 草案待裁定
+触发）；守成新增 sealed main 点读快照
+旁路（reader 中位约 12.7ms、off 对照
+约 447.5ms）与 identify 无锁；挂着清单
+中「sealed 读排锁」清掉（sealed mount
+读与 row_list 流式读仍走锁路径、界内
+明记），热态峰幅度、checkpoint 16x、
+含 CJK 叶查询超集仍挂；其余挂着项
+（resolve miss 双 hash、encode estimate、
+persist write、daemon 单独 RSS、churn
+reload、混合 p95、build 口径、geopoly
+无 oracle、真断电、多机、same-size
+替换不检出）状态不变。phase276/277/278
+的 sealed 排队测量改钉 SEALED_SNAP=off
+保留历史口径。
+
+仍落后项（不掩盖）：热态树 Pss 约
+25.1MiB 幅度未清；checkpoint 尾界 16x
+不变；含 CJK 叶查询超集偏离在；sealed
+mount 读与 row_list 流式读仍排锁；
+三形 fts_create 总延迟仍高于 sqlite
+事务内 rebuild；其余挂着项同 phase275
+清单。真阻塞仍在，先于性能。
+
+未验证/诚实界：真实 opencode.db 本体
+差分未运行；FTS 真实语料同序未验；
+Windows/macOS 真机与 CI 实跑未清；
+真断电耐久未验（kill-9 亲测，ack 前
+fsync 未改；commit 在途见未 ack 帧为
+设计内 WAL 口径，未做故障注入钉死）；
+geopoly 无 oracle；全量 runtest 未跑
+（本地只跑 test_duck_*）；多机共享同一
+库文件不支持；不声称 lion 合并门槛
+满足，不声称全面超越 sqlite。
+
+验证：新增 test_duck_phase279 47/47
+（docs/PIE、sealed 旁路 A/B 中位门、
+rollback/savepoint/plain+sealed mount/
+并发 8 reader/kill-9 exact、热峰/
+checkpoint/CJK 复测）；phase276 33/33、
+277 88/88、278 43/43（sealed 排队测量
+钉 SEALED_SNAP=off 后）、254/255/262/
+264/269 全绿。全量 test_duck_* 262 文件
+亲跑（OPENCODE_DUCK_DAEMON=off，四并行，
+不冒充单次顺序全量）：258 pass，4 fail
+逐个定位——phase229 sealed RSS 为本阶段
+generation 常驻回归，改读后丢弃 +
+compact 后隔离复跑 68/68；phase267
+writer max 计时隔离 34/34；phase277/278
+为 /dev/shm sealed 临时目录残留填满
+（244 个 kill-9 残留）致 No space，
+清理后隔离复跑 88/88、43/43。最终
+二进制为全量 + 隔离复跑组合证据，
+不冒充单次全量全过。TMPDIR 钉 .tmp279
+并清理，/dev/shm 残留已清。

@@ -827,7 +827,9 @@ let () =
   in
   check "hot tree peak median under 32MiB budget" (hot40 < 32768.0);
 
-  (* ---- (5) sealed reader queue (re-measure) ---- *)
+  (* ---- (5) sealed reader queue (re-measure;
+     phase 279: SEALED_SNAP=off pins the pre-279
+     locked path this measurement was taken on) ---- *)
   let small_file = Filename.concat dir "small.duck" in
   let sdb = D.open_db () in
   must (D.create_table_classified sdb "t" [ "id"; "body"; "n" ]);
@@ -858,6 +860,7 @@ let () =
     let pid =
       spawn file sock
         [ "OPENCODE_DUCK_SEALED_MODE=machine";
+          "OPENCODE_DUCK_SEALED_SNAP=off";
           "DUCK_MACHINE_ID=synthetic-machine-278" ]
     in
     ignore (wait_until ~timeout_s:5.0 (fun () -> Sys.file_exists sock));

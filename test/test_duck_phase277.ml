@@ -889,7 +889,9 @@ let () =
   check "qualified stream slow reader bounded (median <3000ms)"
     (stream_med > 0.0 && stream_med < 3000.0);
 
-  (* ---- (2d) sealed reader queue, 5 reps ---- *)
+  (* ---- (2d) sealed reader queue, 5 reps
+     (phase 279: SEALED_SNAP=off pins the pre-279
+     locked path this measurement was taken on) ---- *)
   let sealed_queue_run rep =
     let plain =
       Filename.concat dir (Printf.sprintf "sq-plain-%d.duck" rep)
@@ -913,6 +915,7 @@ let () =
     let pid =
       spawn file sock
         [ "OPENCODE_DUCK_SEALED_MODE=machine";
+          "OPENCODE_DUCK_SEALED_SNAP=off";
           "DUCK_MACHINE_ID=synthetic-machine-277" ]
     in
     ignore (wait_until ~timeout_s:5.0 (fun () -> Sys.file_exists sock));

@@ -637,7 +637,8 @@ let () =
   kill_tree sfile spid;
 
   (* sealed main: reader queues behind transaction
-     (no snapshot bypass on sealed mains) *)
+     (phase 279: SEALED_SNAP=off pins the pre-279
+     locked path this measurement was taken on) *)
   let sealed_plain = Filename.concat dir "sealed-plain.duck" in
   copy_file base_file sealed_plain;
   let sealed_file = Filename.concat dir "sealed.duck" in
@@ -654,6 +655,7 @@ let () =
   let sealed_pid =
     spawn sealed_file sealed_sock
       [ "OPENCODE_DUCK_SEALED_MODE=machine";
+        "OPENCODE_DUCK_SEALED_SNAP=off";
         "DUCK_MACHINE_ID=synthetic-machine-276" ]
   in
   ignore

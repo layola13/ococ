@@ -4153,8 +4153,9 @@ let group_write srv op args =
    a read changes the inode: the result is discarded
    and retried on the new generation (bounded, then
    the locked path), so a reader never answers from
-   offsets into a replaced file.  Sealed mains,
-   attached-schema qualified reads, FTS ops (manager sync
+   offsets into a replaced file.  Phase 279 admits
+   sealed mains on the session work file (see
+   [snapshot_read]); FTS ops (manager sync
    is keyed to the live db value), list streams,
    batch frames and transaction sessions keep the
    locked path unchanged.  Concurrent snapshot
@@ -4273,10 +4274,63 @@ let trim_snap_pool srv =
    Semantics per generation are the phase-254 ones:
    read-your-writes by refresh, rename under the
    read discards and retries bounded, then the
-   locked path. *)
+   locked path.
+
+   Phase 279: a sealed main reads its session work
+   file -- the plaintext file inside the session's
+   0700 private directory -- exactly as a plain main
+   reads [db_path].  The work file is the acked
+   state by construction: an open transaction lives
+   only in memory and never touches it, so a reader
+   racing a transaction holder answers the pre-txn
+   acked state instead of queueing behind the write
+   lock (phase 278 measured that queue at a 443ms
+   median under a 400ms hold); commit saves the work
+   file first and seals + fsyncs before the ack, so
+   refresh after the ack gives read-your-writes, and
+   rollback / savepoint rollback write nothing the
+   snapshot could see.  One honest window, the same
+   terms the plain path already states above: while
+   a commit is in flight the work file may already
+   carry the appended frame before the sealed fsync
+   lands, so a snapshot read can observe a complete
+   but not yet acked frame, WAL-like; it can never
+   observe an uncommitted transaction row, because
+   those bytes do not exist in the file until the
+   commit save.  Work-file renames -- snapshot
+   rewrite at checkpoint evict / reseal, unseal
+   rename on reload -- change the inode and ride
+   the same stat discipline as a plain checkpoint
+   rename: refresh refuses the stale generation,
+   the post-read stat discards a result read across
+   the rename, bounded retries re-read the new
+   generation, then the locked path; a reader never
+   answers from the wrong generation.  Attached
+   qualified reads mirror mounts as in phase 264
+   (a plain mount under a sealed main joins; a
+   sealed mount's file is sealed bytes, its mirror
+   load fails and the read falls back to the locked
+   path, as does a pending cross-file intent beside
+   any mount).  A sealed main whose work file does
+   not exist yet (fresh file, nothing acked) stats
+   as missing and keeps the locked path, exactly
+   like a missing plain file.  OPENCODE_DUCK_SEALED_SNAP=off
+   restores the pre-279 locked path for sealed
+   mains (A/B / rollback). *)
 let snapshot_read srv op args =
-  if srv.sealed <> None then None
-  else
+  let snap_path =
+    match srv.sealed with
+    | None -> Some srv.db_path
+    | Some session ->
+        if
+          Sys.getenv_opt "OPENCODE_DUCK_SEALED_SNAP"
+          = Some "off"
+        then None
+        else Some (Duck_sealed.session_work_path session)
+  in
+  match snap_path with
+  | None -> None
+  | Some snap_path ->
     (* Phase 264: attached-schema qualified reads
        join the snapshot path.  The schema resolves
        against the mount registry mirror (brief
@@ -4330,7 +4384,7 @@ let snapshot_read srv op args =
     | `Fallback -> None
     | (`Main | `Attached _) as attached ->
     let rec attempt retries =
-      match Unix.stat srv.db_path with
+      match Unix.stat snap_path with
       | exception Unix.Unix_error _ -> None
       | st -> (
           let ino = st.Unix.st_ino in
@@ -4382,12 +4436,24 @@ let snapshot_read srv op args =
            | None -> None
            | Some (gen, locked) ->
                if not locked then Mutex.lock gen.gen_m;
-               Fun.protect
-                 ~finally:(fun () -> Mutex.unlock gen.gen_m)
-                 (fun () ->
+               (* Phase 279: a rename-under-read retry
+                  runs after this generation's lock is
+                  released, not nested inside it -- the
+                  nested form grew the pool by one
+                  generation per retry and, with
+                  OPENCODE_DUCK_SNAP_POOL=1, queued the
+                  retry on the very generation its own
+                  attempt held.  Sealed work-file
+                  renames (reseal / reload) make the
+                  retry path hotter than plain
+                  checkpoint renames did. *)
+               let outcome =
+                 Fun.protect
+                   ~finally:(fun () -> Mutex.unlock gen.gen_m)
+                   (fun () ->
                    let db =
                      let fresh () =
-                       match D.load_classified srv.db_path with
+                       match D.load_classified snap_path with
                        | Ok db ->
                            gen.gen_db <- Some db;
                            Some db
@@ -4399,7 +4465,7 @@ let snapshot_read srv op args =
                      | Some db -> (
                          match
                            D.refresh_snapshot_classified
-                             ~stat:st db srv.db_path
+                             ~stat:st db snap_path
                          with
                          | Ok true -> Some db
                          | Ok false | Error _ -> fresh ())
@@ -4417,7 +4483,7 @@ let snapshot_read srv op args =
                      | None, `Attached _ -> None
                    in
                    match db with
-                   | None -> None
+                   | None -> `Done None
                    | Some db
                      when (op = "row_list"
                            || op = "row_list_qualified")
@@ -4441,7 +4507,7 @@ let snapshot_read srv op args =
                        (* over the gate (or malformed
                           args, whose error shape the
                           locked path owns): fall back *)
-                       None
+                       `Done None
                    | Some db ->
                        let result =
                          try
@@ -4451,7 +4517,7 @@ let snapshot_read srv op args =
                          with _ -> None
                        in
                        let main_ok =
-                         match Unix.stat srv.db_path with
+                         match Unix.stat snap_path with
                          | st' ->
                              st'.Unix.st_ino = ino
                              && st'.Unix.st_size >= size
@@ -4469,10 +4535,38 @@ let snapshot_read srv op args =
                                  false)
                          | `Attached _, None -> false
                        in
-                       if main_ok && mount_ok then result
-                       else if retries > 0 then
-                         attempt (retries - 1)
-                       else None)))
+                       if main_ok && mount_ok then
+                         `Done result
+                       else if retries > 0 then `Retry
+                       else `Done None)
+               in
+               (* Phase 279: a retained sealed
+                  generation is resident cache the
+                  phase-229 checkpoint-eviction RSS
+                  budget did not carry (60k-row sealed
+                  daemon 12596KiB before, 15308KiB
+                  with the generation retained, budget
+                  <14336KiB; a heap-words threshold
+                  did not trigger, the resident excess
+                  is not all major heap).  A sealed
+                  generation therefore drops after
+                  every snapshot read and dispatch
+                  compacts before the reply, so sealed
+                  residency stays eviction-bounded;
+                  the next sealed read fresh-loads the
+                  work file (phase-279 reader median
+                  still ~12ms against the ~440ms
+                  locked queue).  Plain mains keep
+                  the phase-254 retention. *)
+               if srv.sealed <> None then begin
+                 Mutex.lock gen.gen_m;
+                 gen.gen_db <- None;
+                 Mutex.unlock gen.gen_m;
+                 srv.compact_pending <- true
+               end;
+               match outcome with
+               | `Done result -> result
+               | `Retry -> attempt (retries - 1)))
     in
     attempt 3
 
@@ -4778,9 +4872,37 @@ let dispatch srv session op args =
           with_read srv.rw (fun () -> apply_op srv op args))
   | _ when is_snapshot_read_op op -> (
       match snapshot_read srv op args with
-      | Some result -> result
+      | Some result ->
+          (* Phase 279: a sealed snapshot read that
+             dropped its generation for residency
+             (see [snapshot_read]) compacts before
+             the reply, not at the handler loop
+             head, so the RSS bound holds when the
+             client observes the answer. *)
+          if srv.compact_pending && srv.sealed <> None
+          then begin
+            srv.compact_pending <- false;
+            if
+              srv.allow_shutdown
+              || (Gc.stat ()).Gc.heap_words < 4_194_304
+            then begin
+              Gc.compact ();
+              ignore (D.malloc_trim ())
+            end
+          end;
+          result
       | None ->
           with_read srv.rw (fun () -> apply_op srv op args))
+  (* Phase 279: [identify] answers the immutable
+     [db_path] and touches no db state, like [ping];
+     as a read op it queued behind a transaction
+     holder, so a fresh connection's point read
+     still waited out the hold on the connect-time
+     identify check even with snapshot reads
+     bypassing (the phase-278 fork-connect shape).
+     Lock-free here; the batch sub-op and in-txn
+     forms keep the apply_op answer, byte-identical. *)
+  | "identify", [] -> Ok [ srv.db_path ]
   | _ when is_read_op op ->
       with_read srv.rw (fun () -> apply_op srv op args)
   | _ -> apply_op srv op args (* ping: touches no db state *)
