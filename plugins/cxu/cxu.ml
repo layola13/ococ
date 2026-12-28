@@ -183,6 +183,8 @@ let () =
   | _ :: "gateway-serve" :: _ -> Cxu_common.gateway_serve ()
   | _ :: "gateway-ensure" :: _ ->
       exit (Cxu_common.gateway_ensure_cli ())
+  | _ :: "relay-current-env" :: client_id :: _ ->
+      exit (Cxu_common.relay_current_env_cli client_id)
   | [ _ ] | _ :: ("--help" | "-h" | "help") :: _ ->
       List.iter print_endline help_lines
   | _ :: "console" :: "watch" :: rest ->

@@ -35,7 +35,7 @@ let flag_enabled ?(channel = "latest") entries key =
    the deep state already attached to the same database handle in
    load_context. *)
 let attach_serve_db ~deep ~db ~directory ~project_id =
-  ignore (directory, project_id);
+  Server_gap.configure ~directory ~project_id ?db ();
   match db with
   | None -> ()
   | Some db -> (
@@ -55,15 +55,38 @@ let compact_admission ~deep ~store ~session_id =
   | Session_deep.Compaction_session_not_found ->
       None
 
-(* lite: identity/OIDC sign-in is not included; /connect keeps the
-   API-key path and integrations pass through unregistered. *)
-let connect_integrations ~entries:_ ~credentials:_ integrations =
-  integrations
+(* ---------- identity service (core/src/identity.ts) ---------- *)
+
+(* Latest saved credential value for an integration (credentials.list
+   order, last wins), the shape Identity.create_service reads. *)
+let latest_credential_value credentials integration_id =
+  match Credential.list credentials integration_id with
+  | [] -> None
+  | rows -> Some (List.nth rows (List.length rows - 1)).Credential.value
+
+(* Identity token service fed from config entries; [save] persists a
+   renewed/invalidated credential under its integration id. *)
+let identity_service ~env ~entries ~credentials ~save =
+  Identity_wire.service env ~entries:(entries_configs entries)
+    ~credentials:(latest_credential_value credentials)
+    ~save
+
+(* /connect registration: identity sign-ins onto the integration
+   list (config/plugin/identity.ts + integration offered). *)
+let connect_integrations ~entries ~credentials integrations =
+  Identity_wire.register_connect ~entries:(entries_configs entries)
+    ~required:(flag_enabled entries "identity_status")
+    ~credentials:(latest_credential_value credentials)
+    ~credential_entries:(Credential.list credentials)
+    integrations
 
 let auth_integrations ~entries ~credentials integrations =
   connect_integrations ~entries ~credentials
     (List.map Connect.of_auth_login integrations)
   |> List.map Connect.to_auth_login
+
+(* MCP identity auth provider (mcp/oauth.ts identityProvider). *)
+let mcp_identity_provider = Mcp_wiring.identity_provider
 
 (* ---------- formatter feed (formatter.ts service) ---------- *)
 
@@ -454,31 +477,515 @@ let goal_create ?deep ?wake ?on_enqueued ?on_title_changed ~store ~db
        ());
   goal
 
-(* Lite: plugin host is not included. Configured plugins are
-   announced once instead of silently ignored; registries pass
-   through unchanged and no wiring is produced (hooks never fire,
-   which is also the no-plugin shape). *)
-let load_plugins_warned = ref false
+(* ---------- plugin transform snapshot merge ---------- *)
 
-let load_plugins ~install:_ ~config_directories:_ ~config_directory:_
-    ~entries ~agents ~catalog ~commands =
-  let configured =
-    List.exists
-      (fun entry ->
-        match Lite_stub.Plugin.operation_of_entry entry with
-        | Ok (Lite_stub.Plugin.Add { target; _ }) ->
-            not (Lite_stub.Plugin.is_skipped_target target)
-        | _ -> false)
-      entries
+(* Seed state for Plugin_js.load: the real agent registry, catalog
+   providers/models and command list, in the host state shape, so
+   transform callbacks edit the live registries (core/state.ts
+   replay over the seeded state). *)
+let agent_seed_json (agent : Agent.info) =
+  Json.Object
+    ([
+       ("id", Json.String agent.id);
+       ("name", Json.String agent.name);
+       ("mode", Json.String (Agent.mode_to_string agent.mode));
+       ("hidden", Json.Bool agent.hidden);
+     ]
+    @ (match agent.description with
+       | Some description -> [ ("description", Json.String description) ]
+       | None -> [])
+    @ (match agent.system with
+       | Some system -> [ ("system", Json.String system) ]
+       | None -> [])
+    @
+    match agent.model with
+    | Some ref ->
+        [
+          ( "model",
+            Json.Object
+              ([
+                 ("id", Json.String ref.Model_ref.model_id);
+                 ("providerID", Json.String ref.provider_id);
+               ]
+              @
+              match ref.variant with
+              | Some variant -> [ ("variant", Json.String variant) ]
+              | None -> []) );
+        ]
+    | None -> [])
+
+(* Per-domain seed thunks (Plugin_transform.seed_thunks): the
+   provider/model slices serialize the whole catalog, so they are
+   built only if a plugin actually reads that domain (describe
+   needsState) or a transform lands on it. Model JSON is built
+   once and shared between the provider and model slices. *)
+let plugin_seed_thunks ~agents ~catalog ~commands :
+    Plugin_transform.seed_thunks =
+  let model_jsons =
+    lazy
+      (List.map
+         (fun (snapshot : Models_catalog.snapshot) ->
+           ( snapshot.provider.id,
+             List.map
+               (fun (model : Models_catalog.model_info) ->
+                 (model.id, Models_catalog.model_to_json model))
+               snapshot.models ))
+         catalog)
   in
-  if configured && not !load_plugins_warned then begin
-    load_plugins_warned := true;
-    prerr_endline (Lite_stub.unavailable "plugins")
-  end;
-  (agents, catalog, commands, None, None)
+  {
+    agent_seed =
+      (fun () ->
+        Json.Object
+          (("agents",
+            Json.Object
+              (List.map
+                 (fun (agent : Agent.info) ->
+                   (agent.id, agent_seed_json agent))
+                 agents.Agent.agents))
+          ::
+          (match agents.default with
+           | Some default -> [ ("default", Json.String default) ]
+           | None -> [])));
+    command_seed =
+      (fun () ->
+        Json.Object
+          (List.map
+             (fun (name, description) ->
+               ( name,
+                 Json.Object
+                   (("name", Json.String name)
+                   ::
+                   (match description with
+                    | Some description ->
+                        [ ("description", Json.String description) ]
+                    | None -> [])) ))
+             commands));
+    skill_seed = (fun () -> Json.Object []);
+    provider_seed =
+      (fun () ->
+        Json.Object
+          (List.map2
+             (fun (snapshot : Models_catalog.snapshot) (_, models) ->
+               ( snapshot.provider.id,
+                 Json.Object
+                   [
+                     ( "provider",
+                       Models_catalog.provider_to_json snapshot.provider );
+                     ("models", Json.Object models);
+                   ] ))
+             catalog (Lazy.force model_jsons)));
+    model_seed =
+      (fun () ->
+        Json.Object
+          [
+            ( "models",
+              Json.Object
+                (List.map
+                   (fun (provider_id, models) ->
+                     (provider_id, Json.Object models))
+                   (Lazy.force model_jsons)) );
+          ]);
+  }
 
 let string_field name value =
   Option.bind (Json.find name value) Json.as_string
+
+let bool_field name value =
+  match Json.find name value with Some (Json.Bool flag) -> Some flag | _ -> None
+
+(* Merge one plugin's transform snapshot back into the registries.
+   Agents: fields the snapshot carries overlay the existing info
+   (new ids start from Agent.default_info); a snapshot agent list
+   is the full seeded list, so ids missing from it were removed.
+   Providers/models: snapshot records replace by id, missing
+   providers/models were removed. Commands replace by name.
+   Returns (agents, catalog, commands, default_model). *)
+let merge_transforms ~agents ~catalog ~commands transforms =
+  let agents =
+    match Json.find "agent" transforms with
+    | None -> agents
+    | Some agent_state -> (
+        match Json.find "agents" agent_state with
+        | Some (Json.Array entries) ->
+            let merged =
+              List.filter_map
+                (fun entry ->
+                  match string_field "id" entry with
+                  | None -> None
+                  | Some id ->
+                      let base =
+                        match Agent.get agents id with
+                        | Some existing -> existing
+                        | None -> Agent.default_info id
+                      in
+                      let model =
+                        match Json.find "model" entry with
+                        | Some model_json -> (
+                            match
+                              ( string_field "providerID" model_json,
+                                string_field "id" model_json )
+                            with
+                            | Some provider_id, Some model_id ->
+                                Some
+                                  {
+                                    Model_ref.provider_id;
+                                    model_id;
+                                    variant =
+                                      string_field "variant" model_json;
+                                  }
+                            | _ -> base.model)
+                        | None -> base.model
+                      in
+                      Some
+                        {
+                          base with
+                          Agent.name =
+                            Option.value (string_field "name" entry)
+                              ~default:base.name;
+                          description =
+                            (match string_field "description" entry with
+                             | Some _ as value -> value
+                             | None -> base.description);
+                          system =
+                            (match string_field "system" entry with
+                             | Some _ as value -> value
+                             | None -> base.system);
+                          mode =
+                            (match string_field "mode" entry with
+                             | Some "subagent" -> Agent.Subagent
+                             | Some "primary" -> Agent.Primary
+                             | Some "all" -> Agent.All
+                             | _ -> base.mode);
+                          hidden =
+                            Option.value (bool_field "hidden" entry)
+                              ~default:base.hidden;
+                          model;
+                        })
+                entries
+            in
+            {
+              Agent.agents = merged;
+              default =
+                (match string_field "default" agent_state with
+                 | Some _ as value -> value
+                 | None -> agents.default);
+            }
+        | _ -> agents)
+  in
+  let catalog =
+    match Json.find "provider" transforms with
+    | Some (Json.Array records) when records <> [] ->
+        List.filter_map
+          (fun record ->
+            match Json.find "provider" record with
+            | Some provider_json -> (
+                match Models_catalog.provider_of_json provider_json with
+                | Some provider ->
+                    let existing =
+                      List.find_opt
+                        (fun (snapshot : Models_catalog.snapshot) ->
+                          snapshot.provider.id = provider.id)
+                        catalog
+                    in
+                    let models =
+                      match Json.find "models" record with
+                      | Some (Json.Array entries) ->
+                          List.filter_map Models_catalog.model_of_json entries
+                      | _ ->
+                          Option.value
+                            (Option.map
+                               (fun (snapshot : Models_catalog.snapshot) ->
+                                 snapshot.models)
+                               existing)
+                            ~default:[]
+                    in
+                    Some
+                      {
+                        Models_catalog.provider;
+                        models;
+                        environment =
+                          Option.value
+                            (Option.map
+                               (fun (snapshot : Models_catalog.snapshot) ->
+                                 snapshot.environment)
+                               existing)
+                            ~default:[];
+                      }
+                | None -> None)
+            | None -> None)
+          records
+    | _ -> catalog
+  in
+  let catalog, default_model =
+    match Json.find "model" transforms with
+    | None -> (catalog, None)
+    | Some model_state ->
+        let catalog =
+          match Json.find "models" model_state with
+          | Some (Json.Object by_provider) ->
+              List.map
+                (fun (snapshot : Models_catalog.snapshot) ->
+                  match List.assoc_opt snapshot.provider.id by_provider with
+                  | Some (Json.Array entries) ->
+                      {
+                        snapshot with
+                        Models_catalog.models =
+                          List.filter_map Models_catalog.model_of_json entries;
+                      }
+                  | _ -> snapshot)
+                catalog
+          | _ -> catalog
+        in
+        let default_model =
+          match Json.find "defaultModel" model_state with
+          | Some value -> (
+              match
+                (string_field "providerID" value, string_field "modelID" value)
+              with
+              | Some provider_id, Some model_id ->
+                  Some { Model_ref.provider_id; model_id; variant = None }
+              | _ -> None)
+          | None -> None
+        in
+        (catalog, default_model)
+  in
+  let commands =
+    match Json.find "command" transforms with
+    | Some (Json.Array entries) ->
+        List.fold_left
+          (fun acc entry ->
+            match string_field "name" entry with
+            | None -> acc
+            | Some name ->
+                (name, string_field "description" entry)
+                :: List.remove_assoc name acc)
+          commands entries
+        |> List.rev
+    | _ -> commands
+  in
+  (agents, catalog, commands, default_model)
+
+(* Load configured/discovered plugins with the seeded state and
+   merge each transform snapshot back in plan order. No plugins
+   planned = no host spawned, registries unchanged. *)
+let plugin_generation_cache : (string * Plugin_wiring.t) option ref =
+  ref None
+
+let load_plugins ~install ~config_directories ~config_directory ~entries
+    ~agents ~catalog ~commands =
+  let plan =
+    Plugin_wiring.plan ~config_directories ~config_directory entries
+  in
+  (* plugin/module.ts: package specifiers install (Npm.add) and
+     load as installed {directory, name}; local targets resolve
+     in place. An install failure keeps the specifier target so
+     the load reports it failed, never aborting the rest. *)
+  let plan =
+    match install with
+    | None -> plan
+    | Some install ->
+        {
+          plan with
+          items =
+            List.map
+              (fun (item : Plugin_wiring.plan_item) ->
+                if Plugin_wiring.is_local_path item.target then item
+                else
+                  match install item.target with
+                  | Ok (directory, name) ->
+                      Plugin_wiring.installed item ~directory ~name
+                  | Error _ -> item)
+              plan.items;
+        }
+  in
+  if plan.items = [] then begin
+    Server_gap.clear_push_hook Server_gap.default_state;
+    (agents, catalog, commands, None, None)
+  end
+  else
+    (* Feed the seeded registries as the transform registry seed
+       (core/state.ts initial state), so apply_snapshot merges over
+       the real agent/command/provider/model state and later
+       plugins load over the merged registry. *)
+    (* Generation reuse: an unchanged plan+seed reloads against the
+       retained wiring (unchanged target+revision plugins keep
+       running, no host respawn); a changed plan supersedes and
+       disposes the previous generation. The fingerprint covers
+       the full seeded content, not identity only: a config
+       change under the same agent/command/provider/model ids
+       (description, provider settings, model fields) must
+       miss, or reload serves the previous generation's
+       registry snapshot and transform results computed over
+       the old seed. The fingerprint is only ever compared
+       inside this process (generation cache), so Marshal bytes
+       of the seed inputs are a sound, much cheaper hash input
+       than serializing every provider/model to JSON: any
+       content change changes the bytes, and a sharing-only
+       difference can only cause a safe reload, never a stale
+       reuse. If a value ever becomes unmarshalable, fall back
+       to hashing the JSON form record by record. *)
+    let fingerprint_started = Unix.gettimeofday () in
+    let fingerprint =
+      match
+        (try
+           Some
+             (Digest.to_hex
+                (Digest.string
+                   (Marshal.to_string
+                      ( agents.Agent.agents,
+                        agents.default,
+                        catalog,
+                        commands,
+                        List.map
+                          (fun (item : Plugin_wiring.plan_item) ->
+                            (item.target, item.name, item.options))
+                          plan.items )
+                      [])))
+         with Invalid_argument _ -> None)
+      with
+      | Some fingerprint -> fingerprint
+      | None ->
+      let buffer = Buffer.create 4096 in
+      let add_json value =
+        Buffer.add_string buffer
+          (Digest.to_hex (Digest.string (Json.to_string value)));
+        Buffer.add_char buffer '\n'
+      in
+      List.iter
+        (fun (agent : Agent.info) -> add_json (agent_seed_json agent))
+        agents.Agent.agents;
+      (match agents.default with
+       | Some default ->
+           Buffer.add_string buffer "default:";
+           Buffer.add_string buffer default;
+           Buffer.add_char buffer '\n'
+       | None -> ());
+      List.iter
+        (fun (snapshot : Models_catalog.snapshot) ->
+          add_json (Models_catalog.provider_to_json snapshot.provider);
+          List.iter
+            (fun (model : Models_catalog.model_info) ->
+              add_json (Models_catalog.model_to_json model))
+            snapshot.models)
+        catalog;
+      List.iter
+        (fun (name, description) ->
+          Buffer.add_string buffer name;
+          Buffer.add_char buffer '\000';
+          (match description with
+           | Some description ->
+               Buffer.add_char buffer '1';
+               Buffer.add_string buffer description
+           | None -> Buffer.add_char buffer '0');
+          Buffer.add_char buffer '\n')
+        commands;
+      List.iter
+        (fun (item : Plugin_wiring.plan_item) ->
+          Buffer.add_string buffer item.target;
+          Buffer.add_char buffer '\000';
+          Buffer.add_string buffer (Option.value item.name ~default:"");
+          Buffer.add_string buffer
+            (Json.to_string (Json.Object item.options));
+          Buffer.add_char buffer '\n')
+        plan.items;
+      Digest.to_hex (Digest.string (Buffer.contents buffer))
+    in
+    Tui_util.timing_log "plugins.server_fingerprint" fingerprint_started;
+    let wiring_started = Unix.gettimeofday () in
+    let wiring =
+      match !plugin_generation_cache with
+      | Some (cached_fingerprint, previous)
+        when cached_fingerprint = fingerprint ->
+          let wiring = Plugin_wiring.reload previous plan in
+          plugin_generation_cache := Some (fingerprint, wiring);
+          wiring
+      | previous ->
+          (match previous with
+           | Some (_, old) -> Plugin_wiring.dispose old
+           | None -> ());
+          let registry_seed =
+            plugin_seed_thunks ~agents ~catalog ~commands
+          in
+          let wiring = Plugin_wiring.load ~registry_seed plan in
+          Plugin_wiring.retain wiring;
+          plugin_generation_cache := Some (fingerprint, wiring);
+          wiring
+    in
+    Tui_util.timing_log "plugins.server_wiring_load" wiring_started;
+    let merge_started = Unix.gettimeofday () in
+    let agents, catalog, commands, default_model =
+      List.fold_left
+        (fun (agents, catalog, commands, default_model)
+             (plugin : Plugin_wiring.loaded_plugin) ->
+          match plugin.loaded with
+          | None -> (agents, catalog, commands, default_model)
+          | Some loaded ->
+              let agents, catalog, commands, plugin_default =
+                merge_transforms ~agents ~catalog ~commands loaded.transforms
+              in
+              ( agents,
+                catalog,
+                commands,
+                match plugin_default with
+                | Some _ as value -> value
+                | None -> default_model ))
+        (agents, catalog, commands, None) wiring.plugins
+    in
+    Tui_util.timing_log "plugins.server_merge" merge_started;
+    (* Push hook (plugin/host.ts push + push/watcher.ts): when a
+       plugin registered push/send, watcher notifications thread
+       through it; only title/body/attention/data are the hook's to
+       change, skip drops the send. No hook = inline send. *)
+    if Plugin_wiring.has_hook_point wiring ~domain:"push" ~name:"send"
+    then
+      Server_gap.set_push_hook Server_gap.default_state
+        (fun (notification : Push_sender.notification) ->
+          let event =
+            Json.Object
+              [
+                ("id", Json.String notification.id);
+                ("type", Json.String notification.type_);
+                ("sessionID", Json.String notification.session_id);
+                ("directory", Json.String notification.directory);
+                ("time", Json.Number (string_of_int notification.time));
+                ("title", Json.String notification.title);
+                ("body", Json.String notification.body);
+                ("data", notification.data);
+                ("attention", Json.Bool notification.attention);
+                ("skip", Json.Bool false);
+              ]
+          in
+          match
+            Plugin_wiring.trigger wiring ~domain:"push" ~name:"send"
+              event
+          with
+          | Error message -> Error message
+          | Ok edited -> (
+              match Json.find "skip" edited with
+              | Some (Json.Bool true) -> Ok None
+              | _ ->
+                  let string name fallback =
+                    match Json.find name edited with
+                    | Some (Json.String value) -> value
+                    | _ -> fallback
+                  in
+                  Ok
+                    (Some
+                       {
+                         notification with
+                         Push_sender.title =
+                           string "title" notification.title;
+                         body = string "body" notification.body;
+                         attention =
+                           (match Json.find "attention" edited with
+                            | Some (Json.Bool value) -> value
+                            | _ -> notification.attention);
+                         data =
+                           Option.value (Json.find "data" edited)
+                             ~default:notification.data;
+                       })))
+    else Server_gap.clear_push_hook Server_gap.default_state;
+    (agents, catalog, commands, default_model, Some wiring)
 
 (* ---------- worktree start command (project row commands.start) ---------- *)
 
@@ -678,7 +1185,7 @@ let relay_url_valid value =
    relays. An invalid value falls back to the defaults, as the
    original's failed read does. *)
 let machine_relays_of_entries (entries : Config_load.entry list) :
-    Lite_stub.machine_relays =
+    Machine_iroh.relays =
   let rec last = function
     | [] -> None
     | Config_load.Document { info; _ } :: rest -> (

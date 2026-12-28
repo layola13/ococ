@@ -246,6 +246,12 @@ There are no per-action commands:
                One shot over all 14 CLIs below (opencode
                excluded): per-client ok/skipped/failed
                summary, status full table.
+/cxu-relay-restart
+               Kill the gateway process, clear its state,
+               restart it, rebind every on relay to the
+               current active group (pinned keep their
+               pin; launcher/env/config rewritten), and
+               self-check catalog budgets positive.
 /cxu-relay-<cli> on|off|status
                Point an external CLI at the cxu gateway +
                current relay: codex claude codebuddy agy pi
