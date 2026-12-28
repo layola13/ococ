@@ -415142,5 +415142,797 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r827 native=google={\"thoughtSignature\":\"rs827\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs827\"} | Tool_call c827 f {} native=google={\"thoughtSignature\":\"cs827\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D828 Ai_core hundred-sixth deep
+     boundary remainder: rotation D825 Ai_core
+     hundred-fifth/D826 Provider_openai
+     hundred-fifth/D827 Provider_gemini
+     hundred-fifth, next Ai_core
+     hundred-sixth; self-take continuation,
+     D825-D827 delivered awaiting muse booking,
+     member msgs record-only. explore measured
+     Ai_core 3060 lines with one hundred five
+     prior faces still has a full remainder
+     (167/256 values differ from D825 after
+     rotation numeric normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D825 with
+     828/1656 values (gen828 flips 190/190
+     gen572 pairs reverse b->a, same as D822,
+     opposite D825 direction; pair142 forward
+     per D825 state, see gen828.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see
+     report.md. *)
+  (let module A828 = Ai_core in
+   let module M828 = Ai_core.Media in
+   let module C828 = Ai_core.Cache_policy in
+   let js828 = Json.to_string in
+   let parse828 s828 =
+     match Json.parse s828 with Ok j828 -> j828 | Error _ -> failwith s828
+   in
+   let b828 = string_of_bool in
+   let mjs828 =
+     let rec go828 = function
+       | Message.Null -> "null"
+       | Message.Bool x828 -> string_of_bool x828
+       | Message.Int i828 -> string_of_int i828
+       | Message.Float f828 -> string_of_float f828
+       | Message.String s828 -> "\"" ^ s828 ^ "\""
+       | Message.Array xs828 ->
+           "[" ^ String.concat "," (List.map go828 xs828) ^ "]"
+       | Message.Object fs828 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k828, v828) -> "\"" ^ k828 ^ "\":" ^ go828 v828) fs828)
+           ^ "}"
+     in
+     go828
+   in
+   let fo828 = function None -> "None" | Some f828 -> string_of_float f828 in
+   let hex828 s828 =
+     String.concat ""
+       (List.init (String.length s828)
+          (fun i828 -> Printf.sprintf "%02x" (Char.code s828.[i828])))
+   in
+   let collected828 = ref [] in
+   let p828 _label828 v828 = collected828 := v828 :: !collected828 in
+  (
+  (* token *)
+  p828 "sub zero neg" (fo828 (A828.subtract_tokens (Some (-828.)) (Some 828.)));
+  p828 "sub inf neginf" (fo828 (A828.subtract_tokens (Some infinity) (Some infinity)));
+  p828 "sub nan" (fo828 (A828.subtract_tokens (Some 828.) (Some nan)));
+  p828 "sub tiny" (fo828 (A828.subtract_tokens (Some 828.5) (Some 1656.)));
+  p828 "sum frac pair" (fo828 (A828.sum_tokens [Some 0.828; Some 0.431; Some (-1.)]));
+  p828 "sum big" (fo828 (A828.sum_tokens [Some 1e308; Some (-1e308)]));
+  p828 "sum two none" (fo828 (A828.sum_tokens [None; Some 828.; None]));
+  p828 "sum cancel" (fo828 (A828.sum_tokens [Some (-828.); Some 828.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p828 "visible neg o" (string_of_float (A828.visible_output_tokens (usage (Some 2484.) (Some 828.))));
+  p828 "visible r half" (string_of_float (A828.visible_output_tokens (usage (Some 0.) (Some (-828.)))));
+  p828 "visible neg pos r" (string_of_float (A828.visible_output_tokens (usage None (Some 828.))));
+  p828 "visible none r" (string_of_float (A828.visible_output_tokens (usage (Some (-1656.)) (Some (-828.)))));
+  (* tool result *)
+  p828 "trv text type" (js828 (A828.tool_result_value ~result_type:"json" (Json.Array [])));
+  p828 "trv default type" (js828 (A828.tool_result_value (Json.Object [("a828", Json.Bool true)])));
+  p828 "trv empty type" (js828 (A828.tool_result_value ~result_type:"content" (Json.String "x828")));
+  p828 "trv caps error" (js828 (A828.tool_result_value ~result_type:"Error" (Json.Number "828")));
+  List.iter (fun s -> p828 ("is_trv2 "^s) (b828 (A828.is_tool_result_value (parse828 s))))
+    [{|{"type":"error","value":828}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"828"}|}; {|{"type":"content","value":[{"type":"file","id":"f828"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":828}]}|};
+     {|{"type":828,"value":"x"}|};
+     {|[]|}; {|"x828"|}; {|{"value":828}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p828 ("san2 "^l) (hex828 (A828.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y828\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p828 "sanjson str top" (js828 (A828.sanitize_json (Json.String "\xed\xa0\x80b828")));
+  p828 "sanjson key surrogate" (js828 (A828.sanitize_json (Json.Object [("\xed\xb0\x80k828",Json.Number "1656")])));
+  p828 "sanjson nested arr" (js828 (A828.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b828",Json.Array [Json.Object [("c828",Json.String "828\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p828 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A828.Allow.all land lnot A828.Allow.atom) (A828.Allow.atom land A828.Allow.collection) (A828.Allow.special lor A828.Allow.bool) 828 (A828.Allow.neg_infinity lor A828.Allow.infinity) (A828.Allow.obj land A828.Allow.arr) (A828.Allow.str land A828.Allow.bool) (A828.Allow.num lor A828.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p828 ("repair2 "^String.escaped s) (String.escaped (A828.repair_json s)))
+    [{|{"j":[828,],}|}; "{'k':1656}"; {|"\ud800\udc00"|}; {|"\u828x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js828 (match allow with None -> A828.parse_partial s | Some a -> A828.parse_partial ~allow:a s)
+    with A828.Partial_json m -> "Partial:"^m | A828.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p828 ("pp2 "^String.escaped s) (pp s))
+    ["0b828"; "[828,1656}"; {|{"a":828]|}; "\"x828\"y"; "[828;1656]"; "nul828"; "tru828"; "fals828";
+     "[828.]"; "-.828"; "828e-"; "828."; "\"s828"; "[828,1656,]"; {|{a:828}|};
+     "[828e-999]"; "\n [ 828 ] \n"];
+  p828 "pp allow num str2" (pp ~allow:A828.Allow.num "\"s828\"");
+  p828 "pp allow str num2" (pp ~allow:A828.Allow.str "828");
+  p828 "pp allow arr obj2" (pp ~allow:A828.Allow.arr "true");
+  p828 "pp allow obj arr2" (pp ~allow:A828.Allow.obj "[828]");
+  p828 "pp allow inf neg2" (pp ~allow:A828.Allow.infinity "Infinity");
+  p828 "pp allow neginf pos2" (pp ~allow:A828.Allow.neg_infinity "-Infinity");
+  p828 "pp allow zero arr2" (pp ~allow:0 "828");
+  p828 "pp allow atom arr2" (pp ~allow:A828.Allow.atom "[828]");
+  (* merge *)
+  p828 "merge patch scalar over obj" (js828 (A828.merge_json (parse828 {|{"a":{"b":828,"c":1656}}|}) (parse828 {|{"a":1656}|})));
+  p828 "merge arr over arr" (js828 (A828.merge_json (parse828 {|{"a":[828,1656]}|}) (parse828 {|{"a":[1656]}|})));
+  p828 "merge empty obj patch" (js828 (A828.merge_json (parse828 {|{"a":828,"b":1656}|}) (parse828 {|{"c":2484}|})));
+  p828 "merge null base" (js828 (A828.merge_json (Json.Array [Json.Number "828"]) (parse828 {|{"a":828}|})));
+  p828 "merge deep keep sibling" (js828 (A828.merge_json (parse828 {|{"a":{"b":{"d":828},"c":1656}}|}) (parse828 {|{"a":{"b":{"d":1656}}}|})));
+  p828 "merge when in patch only" (js828 (A828.merge_json (parse828 {|{"a":828}|}) (parse828 {|{"when":{"x":828},"a":1656}|})));
+  p828 "merge num base obj patch" (js828 (A828.merge_json (Json.Number "828") (parse828 {|{"a":828}|})));
+  (* cost_matches *)
+  let cm w facts = match A828.cost_matches (parse828 w) facts with None -> "None" | Some v -> b828 v in
+  p828 "cm any empty2" (cm {|{"all":[]}|} []);
+  p828 "cm all both true" (cm {|{"all":[{"x":{"equals":828}},{"y":{"equals":1656}}]}|} [("x",A828.Fact_number 828.);("y",A828.Fact_number 1656.)]);
+  p828 "cm any missing fact" (cm {|{"any":[{"x":{"equals":828}},{"y":{"equals":1656}}]}|} [("x",A828.Fact_number 828.)]);
+  p828 "cm not missing" (cm {|{"not":{"x":{"equals":828}}}|} []);
+  p828 "cm not scalar" (cm {|{"not":828}|} []);
+  p828 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A828.Fact_number 828.)]);
+  p828 "cm equals num vs str" (cm {|{"x":{"equals":"s828"}}|} [("x",A828.Fact_number 828.)]);
+  p828 "cm in nums" (cm {|{"x":{"in":["a828","b828"]}}|} [("x",A828.Fact_string "c828")]);
+  p828 "cm lt str bound" (cm {|{"x":{"lt":"1656"}}|} [("x",A828.Fact_number 828.)]);
+  p828 "cm gte eq bound" (cm {|{"x":{"gte":1656}}|} [("x",A828.Fact_number 1656.)]);
+  p828 "cm lte over" (cm {|{"x":{"lte":828}}|} [("x",A828.Fact_number 1656.)]);
+  p828 "cm unknown key cond" (cm {|{"x":{"between":828}}|} [("x",A828.Fact_number 1656.)]);
+  (* override/factor *)
+  p828 "override overrides null" (js828 (A828.cost_override (parse828 {|{"price":828,"overrides":"x828"}|}) []));
+  p828 "override string item" (js828 (A828.cost_override (parse828 {|{"price":828,"overrides":[828]}|}) []));
+  p828 "override no when match" (js828 (A828.cost_override (parse828 {|{"price":828,"overrides":[{"price":1656},{"when":{},"price":2484}]}|}) []));
+  p828 "override when missing fact" (js828 (A828.cost_override (parse828 {|{"price":828,"overrides":[{"when":{"x":{"equals":828}},"price":1656},{"price":2484}]}|}) [("x",A828.Fact_number 828.)]));
+  let cf f path = string_of_float (A828.cost_factor_at (parse828 f) path) in
+  p828 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p828 "cf deep num" (cf {|{"a":{"b":1656}}|} ["a";"b";"c"]);
+  p828 "cf scalar mid path" (cf {|{"a":[828]}|} ["a";"b"]);
+  p828 "cf numeric string" (cf {|{"a":"828.5x"}|} ["a"]);
+  p828 "cf empty path obj" (cf {|{"a":828}|} []);
+  p828 "cf arr leaf" (cf {|{"a":[828,1656]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A828.estimate_cost (parse828 cost) u facts) in
+  let u = A828.empty_cost_usage in
+  p828 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1656.; cache_read_input_tokens=Some 828.} []);
+  p828 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-828.)} []);
+  p828 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1656.; reasoning_tokens=Some 828.} []);
+  p828 "est websearch zero" (est {|{"webSearch":{"price":828}}|} {u with web_searches=Some 0.} []);
+  p828 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":828}]}|}
+    {u with input_tokens=Some 828.} [("x",A828.Fact_number 2.)]);
+  p828 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":828}}}|} {u with media=[("audio","input",[("minutes",1656.)])]} []);
+  p828 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1656000.; input_tokens=Some 1656.} []);
+  p828 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A828.Fact_string s->s|A828.Fact_number n->string_of_float n|A828.Fact_bool x->b828 x))
+    (A828.cost_facts ~usage:usg ~body:(parse828 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p828 "facts tier string" (facts {|{"service_tier":"priority828","speed":"slow828"}|} Turn.empty_usage None);
+  p828 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "828h"));
+  p828 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1656.; cacheReadInputTokens=Some 828.} None);
+  p828 "trim no slash" (String.escaped (A828.trim_base_url "http://h828/api"));
+  p828 "trim empty" (String.escaped (A828.trim_base_url ""));
+  p828 "encode reserved" (A828.encode_uri_component "a/b?c#d");
+  p828 "encode tilde bang" (A828.encode_uri_component "~828._-");
+  p828 "encode space pct" (A828.encode_uri_component "x y%z828");
+  List.iter (fun s -> p828 ("valid2 "^s) (b828 (A828.valid_url s)))
+    ["https://h828:443/x"; "ws://h/x828"; "http://h/%zz"; "http://-h828";
+     "https://h/p?828"; "http://[::1]:828"; "http://h:828x"; "http://h..828"];
+  p828 "query append second" (A828.apply_query "http://h/p?x=828#frag" [("z",[""])]);
+  p828 "query empty val" (A828.apply_query "http://h/p" [("b",["v828"])]);
+  p828 "query dup keys list" (A828.apply_query "http://h/p?a=0&a=1" [("a",["828"]);("b",["1656"])]);
+  p828 "query multi vals2" (A828.apply_query "http://h/p" [("a",["828";"1656"]);("b",[])]);
+  p828 "render slash path" (match A828.endpoint_render ~base_url:"http://h/api" ~path:"/v828" () with Ok s->s|Error e->e);
+  p828 "render query list" (match A828.endpoint_render ~base_url:"http://h" ~path:"/v828/" ~query:[("a",["828";"1656"])] () with Ok s->s|Error e->e);
+  p828 "render no base path" (match A828.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A828.history_message = { role; content } in
+  let call id name ns pe = A828.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A828.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A828.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A828.History_text t -> "text:"^t | A828.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A828.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js828 r.result | A828.History_file j -> "file:"^js828 j) m.content)^"]") msgs) in
+  let txt v = parse828 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p828 "norm call result same msg" (show (A828.normalize_tool_history [msg "user" [A828.History_text "first828"]; msg "assistant" [call "c828" "f828" None false];
+    msg "tool" [res "c828" "f828" None false (txt "ok828")]]));
+  p828 "norm pe call only" (show (A828.normalize_tool_history [msg "assistant" [call "828" "h828" None true]; msg "tool" [res "828" "h828" None true (txt "ok828")]]));
+  p828 "norm dup result" (show (A828.normalize_tool_history [msg "assistant" [call "828" "f" None false; call "1656" "g" None false];
+    msg "tool" [res "828" "f" None false (txt "a828"); res "1656" "g" None false (txt "dup828")]]));
+  p828 "norm system only" (show (A828.normalize_tool_history [msg "developer" [A828.History_text "dev828"]]));
+  p828 "norm file part" (show (A828.normalize_tool_history [msg "user" [A828.History_file (parse828 {|{"uri":"u828.pdf","mime":"application/pdf"}|})]]));
+  p828 "norm ns mismatch" (show (A828.normalize_tool_history [msg "assistant" [call "828" "f" (Some "a828") false];
+    msg "tool" [res "828" "f" (Some "b828") false (txt "x828")]]));
+  p828 "norm assistant mid" (show (A828.normalize_tool_history [msg "user" [A828.History_text "mid828"]; msg "tool" [res "828" "f" None false (txt "x828")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A828.Fold_text t -> "T:"^t.text | A828.Fold_reasoning r -> "R:"^r.text
+    | A828.Fold_tool_call c -> "C:"^c.id^":"^c.name | A828.Fold_tool_result r -> "Res:"^r.id
+    | A828.Fold_compaction c -> "Comp:"^c.provider) (A828.fold_content st)) in
+  let fold evs = let st = A828.fold_empty () in List.iter (fun e -> ignore (A828.fold_reduce st e)) evs; st in
+  p828 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="828";text="a828";native=None};
+    Turn.Reasoning_delta{id="828";text="r828";native=None}; Turn.Text_delta{id="828";text="b828";native=None}]));
+  p828 "fold complete stop" (match A828.fold_complete (fold [Turn.Text_delta{id="1";text="yo828";native=None};
+    Turn.Text_delta{id="2";text="more828";native=None}]) with Some _ -> "some" | None -> "none");
+  p828 "fold partial reasoning" (match A828.partial_of_fold (fold [Turn.Text_delta{id="828";text="part828";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p828 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t828a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t828a";name="g828";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A828.fold_tool_call) -> c.id) (A828.fold_tool_calls st)));
+  p828 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost828";native=None}]));
+  p828 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin828";native=None}; Turn.Text_delta{id="1";text="b828";native=None}]));
+  p828 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r828";native=None}]));
+  (* secret/auth *)
+  let module Au828 = A828.Auth in
+  p828 "secret placeholder2" (b828 (A828.Secret.is_placeholder (A828.Secret.make "changeme828")) ^ b828 (A828.Secret.is_placeholder (A828.Secret.make "828"))
+    ^ A828.Secret.to_string (A828.Secret.make "sk-real") ^ js828 (A828.Secret.to_json (A828.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au828.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p828 "auth get header exact" (match Au828.get_header [("X-A","828");("x-a","1656")] "X-A" with Some v -> v | None -> "none");
+  p828 "auth set replace dup" (hdrs (Au828.set_header [("X-A","828");("x-a","1656")] "X-C" "2484"));
+  p828 "auth remove exact" (hdrs (Au828.remove_header [("X-A","828");("X-B","1656")] "X-A"));
+  p828 "auth bearer value" (apply (Au828.bearer " ") []);
+  p828 "auth header empty name" (apply (Au828.header "" "v828") []);
+  p828 "auth api_key env first" (apply (Au828.from_authentication ~env:(fun n -> if n="K1" then Some "v828" else None) (Au828.api_key ["K1";"K2"]) None) []);
+  p828 "auth api_key env none" (apply (Au828.from_authentication ~env:(fun _ -> Some "env828") (Au828.api_key ["K828"]) (Some None)) []);
+  p828 "auth api_key explicit none" (apply (Au828.from_authentication ~env:(fun _ -> Some "env828") (Au828.api_key ["K"]) (Some (Some ""))) []);
+  p828 "auth custom error" (apply (Au828.custom (fun _ -> Error (Au828.missing ""))) [("a828","b828")]);
+  p828 "auth and_then both ok" (apply (Au828.and_then (Au828.header "a" "828") (Au828.header "b" "1656")) []);
+  p828 "auth or_else second" (apply (Au828.or_else (Au828.header "b" "828") (Au828.header "c" "1656")) []);
+  p828 "auth to_ai_error named" (let (t,m) = Au828.to_ai_error (Au828.missing "") in t^":"^m);
+  p828 "auth config env set" (apply (Au828.credential_bearer (Au828.config ~env:(fun _ -> None) "K828")) []);
+  (* media *)
+  p828 "kind forms4" (String.concat "," (List.map M828.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p828 ("detect2 "^l) (match M828.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf828","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p828 ("ext2 "^s) (match M828.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p828 "filetype upper ext" (match M828.file_media_type "junk828" "photo828.JPG" with Some t -> t | None -> "none");
+  p828 "filetype dotfile" (match M828.file_media_type "junk828" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M828.media_type ^ "|" ^ (match a.M828.source with M828.Bytes r -> "bytes:"^hex828 r.data | M828.Base64 r -> "b64:"^r.data | M828.Url r -> "url:"^r.url | M828.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M828.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p828 ("dataurl4 "^s) (tryasset (fun () -> M828.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/828"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi828"];
+  p828 "parse data url b64" (match M828.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p828 ("isb64d "^String.escaped s) (b828 (M828.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p828 ("decodeheadd "^String.escaped s) (hex828 (M828.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p828 "b64 encode3" (String.concat "," (List.map M828.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "828"]));
+  p828 "make string url" (tryasset (fun () -> M828.make (M828.String_input "https://h/x828.png")));
+  p828 "make bytes png" (tryasset (fun () -> M828.make (M828.Bytes_input "\x89PNG828")));
+  p828 "image data url" (tryasset (fun () -> M828.image (M828.String_input "https://h/x828.gif")));
+  p828 "inline bytes2" (match M828.inline (M828.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p828 "inline url" (match M828.inline (M828.url ~media_type:"image/png" "https://h/i828.png") with Some _ -> "some" | None -> "none");
+  p828 "is_image forms2" (String.concat "," (List.map (fun mt -> b828 (M828.is_image_asset (M828.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p828 "source b64 json" (js828 (M828.source_to_json (M828.Bytes {data="";media_type="image/png"})));
+  p828 "source ref json" (js828 (M828.source_to_json (M828.Url {url="https://h/y828.png";media_type=None;expires_at=None})));
+  p828 "source of json ref" (match M828.source_of_json (parse828 {|{"type":"ref","provider":"google","id":"f828"}|}) with Some s -> js828 (M828.source_to_json s) | None -> "none");
+  p828 "asset json plain" (js828 (M828.asset_to_json (M828.url ~media_type:"image/png" "https://h/a828.png")));
+  p828 "local https ok" (match M828.local_file_rejection (M828.url "https://h/x828.png") with Some m -> m | None -> "none");
+  p828 "expires set" (fo828 (M828.expires_at (M828.url "https://h/x")));
+  p828 "from tool file https" (asset (M828.from_tool_file ~uri:"https://h/t828.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C828.No_explicit -> "none" | C828.Explicit_all -> "all" | C828.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p828 ("gateway4 "^s) (expl (C828.gateway_cache s)))
+    ["anthropic/claude-828"; "openai/gpt-828"; "google/gemini-828"; "mistral/x828"; "groq/x828"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C828.r_tools r.C828.r_system
+    (match r.C828.r_messages with None -> "none" | Some C828.Latest_user_message -> "user" | Some C828.Latest_assistant -> "asst" | Some (C828.Tail n) -> "tail"^string_of_int n) in
+  p828 "resolve object tail" (resolved (C828.resolve (Some (C828.Object {tools=Some true;system=Some true;messages=Some (Some (C828.Tail 3));ttl=Some "5m"}))));
+  p828 "resolve object none-msg" (resolved (C828.resolve (Some (C828.Object {tools=Some true;system=Some true;messages=Some (Some C828.Latest_user_message);ttl=Some "1h"}))));
+  p828 "resolve absent" (resolved (C828.resolve (Some (C828.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p828 "select no-explicit auto" (resolved (C828.select_policy C828.Explicit_all None));
+  p828 "select targets auto2" (resolved (C828.select_policy (C828.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C828.part = { kind; cache } in
+  let hint ttl : C828.hint = { ttl } in
+  let req tools system messages cache explicit : C828.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p828:C828.part) = p828.kind^(match p828.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C828.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C828.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C828.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C828.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C828.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C828.messages)^"]" in
+  let msgc role kinds : C828.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p828 "cache auto tools sys" (showreq (C828.apply (req [C828.Namespace{name="ns828";tools=[C828.Tool{name="a828";cache=None}]};C828.Tool{name="b828";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C828.Auto) C828.Explicit_all)));
+  p828 "cache manual tool hint2" (showreq (C828.with_manual (req [C828.Tool{name="t828";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C828.Explicit_all)
+    {C828.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p828 "cache manual mixed oob" (showreq (C828.with_manual (req [] [] [] None C828.Explicit_all)
+    {C828.tool_hints=[(828,hint None)];system_hints=[(-1,hint None)];message_hints=[((828,0),hint None)]}));
+  p828 "breakpoints cap0" (let bp = C828.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C828.max_breakpoints);
+  p828 "cache control hint5m" (let bp = C828.new_breakpoints () in
+    match C828.cache_control bp (Some (hint None)) with Some j -> mjs828 j | None -> "none");
+  p828 "cache control drain" (let bp = C828.new_breakpoints ~cap:1 () in
+    let first = C828.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C828.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p828 "places none policy" (b828 (C828.places_markers (req [] [] [] (Some C828.Auto) C828.Explicit_all)));
+  p828 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs828 v) (C828.openai_ttl_fields C828.Explicit_all (Some (C828.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p828 "manual of applied2" (let r = C828.apply (req [C828.Tool{name="t828";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C828.Auto) C828.Explicit_all) in
+    let m = C828.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p828 "partial to json2" (js828 (A828.partial_to_json {A828.text="hi828"}));
+  p828 "partial of json text" (match A828.partial_of_json (parse828 {|{"text":"","extra":828}|}) with Some x -> x.text | None -> "none");
+  p828 "partial of json scalar" (match A828.partial_of_json (parse828 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p828 "with partial set" (let e = {A828.reason_tag="Y828";message="m828";partial=None} in
+    match (A828.with_partial e (Some {A828.text="new828"})).partial with Some x -> x.text | None -> "none");
+  p828 "with partial keep" (let e = {A828.reason_tag="Y828";message="m828";partial=Some {A828.text="old828"}} in
+    match (A828.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E828 = A828.Extraction in
+  p828 "ext consts2" (E828.provider ^ "|" ^ E828.route_name ^ "|" ^ string_of_int (List.length E828.answer_types));
+  p828 "ext endpoint plain" (E828.endpoint_path "a/b/c828" ^ "|" ^ E828.endpoint_path "/");
+  p828 "ext body plain" (js828 (E828.body ~model_id:"m828" ~input:"input828" ~fields:[("h828", parse828 {|{"type":"text"}|});("i828", parse828 {|{"type":"list"}|})] ()));
+  p828 "ext validate bogus" (match E828.validate_fields [("f828", parse828 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p828 "ext is answer3" (String.concat "," (List.map (fun t -> b828 (E828.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E828.decode_answer t (parse828 s) with Ok j -> js828 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p828 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x828"}|}); ("number",{|{"value":828.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[828]}|});
+     ("estimate",{|{"value":828}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E828.decode_response ~fields (parse828 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js828 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo828 u.inputTokens^"/"^fo828 u.outputTokens^"/"^fo828 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p828 "ext resp two fields" (resp [("f",parse828 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b828"}},"usage":{"inputTokens":828,"outputTokens":1656,"totalTokens":2484}}}|});
+  p828 "ext resp extra answer" (resp [("f",parse828 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x828"}}}}|});
+  p828 "ext resp empty env" (resp [("f",parse828 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp828 = A828.Compaction in
+  p828 "comp part full" (match Cp828.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q828");("id",Message.String "i828");("encrypted",Message.String "enc828")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p828 "comp part summary only2" (match Cp828.part_of_json (Message.Object [("provider",Message.String "p828")]) with
+    Some c -> c.provider | None -> "none");
+  p828 "comp part null" (match Cp828.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p828 "comp resp with usage" (match Cp828.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 1656)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b828 (u <> None) | None -> "none");
+  p828 "comp resp scalar" (match Cp828.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p828 "comp can forms2" (String.concat "," (List.map (fun m -> b828 (Cp828.can_compact ?mechanism:m Cp828.no_compact_api))
+    [Some "trigger"; Some "auto828"; None]));
+  p828 "comp unsupported trigger2" (match Cp828.unsupported_compaction ~provider:"p828" ~route:"r828" ~mechanism:"trigger828" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p828 "comp unsupported endpoint2" (match Cp828.unsupported_compaction ~provider:"p828" ~route:"r828" ~mechanism:"auto828" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re828 = A828.Request_encoding in
+  p828 "enc of valid2" (String.concat "," (List.map (fun s -> match Re828.of_string s with Some e -> Re828.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none828"]));
+  p828 "enc threshold2" (string_of_int (Re828.fast_gzip_threshold mod 828));
+  p828 "enc headers gzip" (let (hs, body) = Re828.headers ~encoding:Re828.Gzip "hi828" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p828 "enc compress small" (match Re828.compress "x828" (Some Re828.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p828 "enc compress none enc" (match Re828.compress "" (Some Re828.None_encoding) with Some _ -> "some" | None -> "none");
+  p828 "enc decompress plain" (match Re828.decompress Re828.Zstd "not-zstd828" with Some s -> s | None -> "none");
+  (* route *)
+  let module R828 = A828.Route_adapter in
+  let proto : (Json.t, string, int) R828.protocol = { id="p1656";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R828.http ~name:"n828" ~kind:"k828" ~protocol:proto ~path:"/v828/" in
+  let model = { R828.id="m828"; provider="prov828"; api } in
+  let reqh = R828.request ~model:{model with api=R828.with_base_url api "http://h"} ~prompt:"yo828" in
+  p828 "route compile slash" (match R828.compile reqh with Ok pr -> pr.url ^ " " ^ js828 pr.body | Error e -> e.message);
+  p828 "route terminal ok" (match R828.require_terminal ~route:"r828"
+      [Turn.Text_delta{id="1";text="only828";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p828 "route terminal no finish" (match R828.require_terminal ~route:"r828"
+      [Turn.Text_delta{id="1";text="hi828";native=None}; Turn.Text_delta{id="2";text="more828";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p828 "route stream empty" (match R828.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p828 "route generate finish2" (match R828.generate ~send:(fun ~url:_ ~body:_ -> "x828\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all828 = List.rev !collected828 in
+   let slice828 a828 b828 =
+     List.filteri (fun i828 _ -> i828 >= a828 && i828 < b828) all828
+   in
+   check "D828 1 token sub sum"
+     (slice828 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.259";
+        "0.";
+        "828.";
+        "0.5" ])
+   ;
+   check "D828 2 visible tool-result"
+     (slice828 8 16 =
+      [
+        "1656.";
+        "828.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a828\":true}}";
+        "{\"type\":\"content\",\"value\":\"x828\"}";
+        "{\"type\":\"Error\",\"value\":828}" ])
+   ;
+   check "D828 3 is-value sanitize"
+     (slice828 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D828 4 sanitize json allow repair"
+     (slice828 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D828 5 repair parse-partial"
+     (slice828 32 40 =
+      [
+        "79383238090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b828\"";
+        "{\"\239\191\189k828\":1656}";
+        "{\"a\":[{\"b828\":[{\"c828\":\"828\239\191\189\"}]}]}";
+        "12 0 496 828 384 0 0 10";
+        "{\\\"j\\\":[828,],}" ])
+   ;
+   check "D828 6 parse-partial shapes"
+     (slice828 40 48 =
+      [
+        "{'k':1656}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u828x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[828,1656]";
+        "{\"a\":828}" ])
+   ;
+   check "D828 7 parse-partial allow merge"
+     (slice828 48 56 =
+      [
+        "\"x828\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "828" ])
+   ;
+   check "D828 8 merge cost-matches"
+     (slice828 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s828\"";
+        "[828,1656]";
+        "{}";
+        "[828e-999]";
+        "[828]";
+        "\"s828\"";
+        "828" ])
+   ;
+   check "D828 9 cost-matches ops"
+     (slice828 64 72 =
+      [
+        "true";
+        "[828]";
+        "Infinity";
+        "-Infinity";
+        "828";
+        "[828]";
+        "{\"a\":1656}";
+        "{\"a\":[1656]}" ])
+   ;
+   check "D828 10 override factor"
+     (slice828 72 80 =
+      [
+        "{\"a\":828,\"b\":1656,\"c\":2484}";
+        "{\"a\":828}";
+        "{\"a\":{\"b\":{\"d\":1656},\"c\":1656}}";
+        "{\"a\":1656,\"when\":{\"x\":828}}";
+        "{\"a\":828}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D828 11 factor estimate"
+     (slice828 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D828 12 estimate facts trim encode"
+     (slice828 88 96 =
+      [
+        "false";
+        "{\"price\":828,\"overrides\":\"x828\"}";
+        "{\"price\":828,\"overrides\":[828]}";
+        "{\"price\":2484,\"overrides\":[{\"price\":1656},{\"when\":{},\"price\":2484}],\"when\":{}}";
+        "{\"price\":1656,\"overrides\":[{\"when\":{\"x\":{\"equals\":828}},\"price\":1656},{\"price\":2484}],\"when\":{\"x\":{\"equals\":828}}}";
+        "1.";
+        "1656.";
+        "1." ])
+   ;
+   check "D828 13 encode valid-url"
+     (slice828 96 104 =
+      [
+        "1.";
+        "828.";
+        "1.";
+        "828.";
+        "0.";
+        "1656.";
+        "0.";
+        "828." ])
+   ;
+   check "D828 14 valid-url query endpoint"
+     (slice828 104 112 =
+      [
+        "0.";
+        "1656.";
+        "nan";
+        "serviceTier=priority828,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=828h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1656.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h828/api";
+        "" ])
+   ;
+   check "D828 15 endpoint normalize"
+     (slice828 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~828._-";
+        "x%20y%25z828";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D828 16 normalize fold"
+     (slice828 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=828#frag&z=";
+        "http://h/p?b=v828";
+        "http://h/p?a=828&b=1656";
+        "http://h/p?a=828&a=1656";
+        "http://h/api/v828" ])
+   ;
+   check "D828 17 fold secret auth"
+     (slice828 128 136 =
+      [
+        "http://h/v828/?a=828&a=1656";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first828] | assistant:[call:c828/f828] | tool:[res:c828/f828={\"type\":\"text\",\"value\":\"ok828\"}]";
+        "assistant:[call:828/h828] | tool:[res:828/h828={\"type\":\"text\",\"value\":\"ok828\"}]";
+        "assistant:[call:828/f,call:1656/g] | tool:[res:828/f={\"type\":\"text\",\"value\":\"a828\"},res:1656/g={\"type\":\"text\",\"value\":\"dup828\"}]";
+        "developer:[text:dev828]";
+        "user:[file:{\"uri\":\"u828.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:828/f] | tool:[res:828/f={\"type\":\"text\",\"value\":\"x828\"}]" ])
+   ;
+   check "D828 18 auth headers api-key"
+     (slice828 136 144 =
+      [
+        "user:[text:mid828] | tool:[res:828/f={\"type\":\"text\",\"value\":\"x828\"}]";
+        "T:a828b828,R:r828";
+        "none";
+        "Some:part828";
+        "t828a,t828a";
+        "T:ghost828";
+        "T:fin828b828";
+        "R:r828" ])
+   ;
+   check "D828 19 auth custom media kind"
+     (slice828 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "828";
+        "X-A=828,x-a=1656,x-c=2484";
+        "X-B=1656";
+        "Ok authorization=Bearer  ";
+        "Ok =v828";
+        "Ok authorization=Bearer v828";
+        "Ok " ])
+   ;
+   check "D828 20 media detect extension"
+     (slice828 152 160 =
+      [
+        "Ok authorization=Bearer env828";
+        "Err :Missing auth credential: ";
+        "Ok a=828,b=1656";
+        "Ok b=828";
+        "Authentication:Missing auth credential: ";
+        "Err K828:K828 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D828 21 media data-url base64"
+     (slice828 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D828 22 base64 make inline"
+     (slice828 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/828";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D828 23 inline source asset"
+     (slice828 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D828 24 asset gateway resolve"
+     (slice828 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,ODI4";
+        "application/octet-stream|url:https://h/x828.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x828.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D828 25 resolve select cache"
+     (slice828 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y828.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f828\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a828.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t828.png";
+        "all" ])
+   ;
+   check "D828 26 cache manual breakpoints"
+     (slice828 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D828 27 breakpoints places partial"
+     (slice828 208 216 =
+      [
+        "true false none";
+        "tools[ns828(1),b828*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t828*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D828 28 partial extraction"
+     (slice828 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi828\"}";
+        "";
+        "none";
+        "new828";
+        "old828";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D828 29 extraction decode response"
+     (slice828 224 232 =
+      [
+        "/a/b/c828|//";
+        "{\"model\":\"m828\",\"state\":\"input828\",\"fields\":{\"h828\":{\"type\":\"text\"},\"i828\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x828\"}";
+        "{\"value\":828.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[828]}" ])
+   ;
+   check "D828 30 compaction encoding"
+     (slice828 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b828\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q828/i828";
+        "none";
+        "none" ])
+   ;
+   check "D828 31 encoding route"
+     (slice828 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger828";
+        "Unknown compaction mechanism: auto828";
+        "gzip,zstd,none,none";
+        "656";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D828 32 route terminal stream"
+     (slice828 248 256 =
+      [
+        "17";
+        "none";
+        "none";
+        "http://h/v828/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
