@@ -587,12 +587,10 @@ let () =
     (!bchain_ok && old_seg_refused && tail_refused
     && bchain_retry);
   (* identical copy renamed over a lazy-loaded big
-     base: the digest matches (stale_base passes) but
-     the lazy segment fd inode guard refuses
-     classified, journal retained; reload + retry
-     lands.  Resident (non-lazy) identical rename
-     saves above -- phase-150 semantics.  Pinned as
-     the known loaded-shape semantics, not hidden. *)
+     base: phase 287 rebinds the lazy descriptors to
+     the digest-proven new inode, save lands on the
+     same db value (was: inode guard refused, reload
+     required). *)
   let bres_file = Filename.concat dir "big-resident.duck" in
   copy_file big_file bres_file;
   let bres_db = load_or_fail bres_file in
@@ -603,22 +601,13 @@ let () =
     (D.insert_classified bres_db "s"
        [ D.Text "big-identical"; D.Text "identical copy" ]);
   let bres_err = save_err bres_db bres_file in
-  Printf.printf "bench284 big identical err=%s\n%!"
+  Printf.printf "bench284 big identical err=%s
+%!"
     (Option.value bres_err ~default:"-");
-  let bres_retry =
-    let db2 = load_or_fail bres_file in
-    must
-      (D.insert_classified db2 "s"
-         [ D.Text "big-identical"; D.Text "identical copy" ]);
-    save_err db2 bres_file = None
-    && D.table_row_count (load_or_fail bres_file) "s" = 1
-  in
   check
-    "identical rename over lazy big base refused, reload lands"
-    ((match bres_err with
-      | Some m -> contains m "replaced under us"
-      | None -> false)
-    && bres_retry);
+    "identical rename over lazy big base rebinds, save lands (phase287)"
+    (bres_err = None
+    && D.table_row_count (load_or_fail bres_file) "s" = 1);
   (* daemon on the big base: gap flip while idle must
      not ack a write over the flipped bytes *)
   let bdfile = Filename.concat dir "big-daemon-stale.duck" in

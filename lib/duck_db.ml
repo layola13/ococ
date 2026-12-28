@@ -3848,15 +3848,12 @@ let base_digest_reuse old append_from len =
             ( String.sub digest plen (32 * reused),
               reused ))
 
-let base_region_digest_locked ?reuse path len =
+let base_region_digest_fd_locked ?reuse fd len =
   if len <= 0 then None
   else
     try
-      let fd =
-        Unix.openfile path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0
-      in
       Fun.protect
-        ~finally:(fun () -> Unix.close fd)
+        ~finally:(fun () -> ())
         (fun () ->
           let read_at off n =
             ignore (Unix.lseek fd off Unix.SEEK_SET);
@@ -3979,11 +3976,21 @@ let base_region_digest_locked ?reuse path len =
           end)
     with Unix.Unix_error _ -> None
 
-let base_region_digest ?reuse _db path len =
+let base_region_digest_fd ?reuse fd len =
   Mutex.lock digest_scratch_lock;
   Fun.protect
     ~finally:(fun () -> Mutex.unlock digest_scratch_lock)
-    (fun () -> base_region_digest_locked ?reuse path len)
+    (fun () -> base_region_digest_fd_locked ?reuse fd len)
+
+let base_region_digest ?reuse _db path len =
+  try
+    let fd =
+      Unix.openfile path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0
+    in
+    Fun.protect
+      ~finally:(fun () -> Unix.close fd)
+      (fun () -> base_region_digest_fd ?reuse fd len)
+  with Unix.Unix_error _ -> None
 
 let base_stat_of path =
   match try Some (Unix.stat path) with Unix.Unix_error _ -> None with
@@ -4090,6 +4097,132 @@ let base_digest_matches db path st =
        | None -> false)
       || base_region_digest db path db.base_len = Some digest
 
+(* Phase 287: identical-copy rename over a lazy-loaded
+   base, rebind instead of reload.  The segmented
+   digest already proves the replacement file carries
+   the exact acked base region (phase 283), so
+   [stale_base] passes; what refused was the lazy
+   segment fd inode guard (phase 82): the descriptors
+   still name the old inode, appendable_base is false,
+   and the snapshot rewrite's first lazy read refuses
+   replaced-under-us, forcing a reload for a file
+   whose bytes never changed.  When the inode moved
+   but size is exactly [base_len], hash the region
+   through an opened fd and, only if the digest of
+   that fd matches the retained digest, rebind this
+   db value to the fd's inode: [base_ino], every table
+   snapshot / base-layout descriptor naming [path],
+   and overlay journal refs naming [path].  Hashing
+   through the fd (not by path) binds the proof to
+   the inode adopted -- a swap between a path hash
+   and a path stat could otherwise adopt unhashed
+   bytes; a swap after the rebind is caught by the
+   existing append fd inode+size guard and the lazy
+   guards, now naming the new inode.  The verified fd
+   becomes the cached [snap_fd] when the cache names
+   [path] (or is empty), so lazy reads that follow
+   read the proven inode even if the path moves again.
+   [verified_base] is voided (the fingerprint described
+   the old inode; the next preserving compaction pays
+   its verification read), [base_stat] is re-recorded
+   from the fd only when the fstat was stable across
+   the hashing read.  Bounds, stated: no rebind
+   without a retained full digest (FULL_DIGEST=off
+   window digests and digest-less values keep the
+   reload refusal -- windows cannot prove identity),
+   no rebind over a torn tail (bytes past [base_len]
+   are unhashed), no rebind when size moved (an
+   external append stays replaced-under-us).  Cost is
+   one full-region hash on the rename save/read only;
+   the same-inode fast path pays one stat the caller
+   already did.  Returns true when a rebind happened. *)
+let rebind_identical_base db path st =
+  match (db.base_path, db.base_ino, db.base_digest) with
+  | Some p, Some ino, Some digest
+    when p = path && db.base_format >= 3
+         && (not db.base_torn)
+         && st.Unix.st_ino <> ino
+         && st.Unix.st_size = db.base_len
+         && Sys.getenv_opt "OPENCODE_DUCK_FULL_DIGEST"
+            <> Some "off" -> (
+      try
+        let fd =
+          Unix.openfile path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0
+        in
+        let before = Unix.fstat fd in
+        if
+          before.Unix.st_ino = ino
+          || before.Unix.st_size <> db.base_len
+          || base_region_digest_fd fd db.base_len
+             <> Some digest
+        then begin
+          Unix.close fd;
+          false
+        end
+        else begin
+          let after = Unix.fstat fd in
+          let new_ino = before.Unix.st_ino in
+          db.base_ino <- Some new_ino;
+          List.iter
+            (fun t ->
+              (match t.snap with
+               | Some stt when stt.st_path = path ->
+                   t.snap <-
+                     Some { stt with st_ino = Some new_ino }
+               | _ -> ());
+              (match t.base_layout with
+               | Some stt when stt.st_path = path ->
+                   t.base_layout <-
+                     Some { stt with st_ino = Some new_ino }
+               | _ -> ());
+              if t.ov_inserted.ov_ref_path = path then
+                t.ov_inserted.ov_ref_ino <- Some new_ino)
+            db.tables;
+          db.verified_base <- None;
+          db.base_stat <-
+            (if
+               before.Unix.st_ino = after.Unix.st_ino
+               && before.Unix.st_size = after.Unix.st_size
+               && before.Unix.st_mtime = after.Unix.st_mtime
+               && before.Unix.st_ctime = after.Unix.st_ctime
+             then
+               Some
+                 ( after.Unix.st_ino, after.Unix.st_size,
+                   after.Unix.st_mtime, after.Unix.st_ctime )
+             else None);
+          (match db.snap_fd with
+           | Some (p, pid, old_fd) when p = path ->
+               (try Unix.close old_fd
+                with Unix.Unix_error _ -> ());
+               ignore pid;
+               db.snap_fd <- Some (path, Unix.getpid (), fd)
+           | None ->
+               db.snap_fd <- Some (path, Unix.getpid (), fd)
+           | Some _ -> Unix.close fd);
+          true
+        end
+      with Unix.Unix_error _ -> false)
+  | _ -> false
+
+(* Phase 287: db-aware entry points (write gates via
+   [stale_base], lazy reads via [base_fd] /
+   [seg_chunk_table], and the classified read entries
+   below) offer the identical-rename rebind before
+   touching lazy descriptors.  One stat when a base
+   path is set; the hash runs only on an inode move.
+   Table-only internal folds reached without a
+   db-aware entry keep the phase-82 refusal until an
+   entry point rebinds -- stated bound. *)
+let maybe_rebind_base db =
+  match db.base_path with
+  | Some path -> (
+      match
+        try Some (Unix.stat path) with Unix.Unix_error _ -> None
+      with
+      | Some st -> ignore (rebind_identical_base db path st)
+      | None -> ())
+  | None -> ()
+
 (* Phase 226 lazy open: a segment carries a chunk
    table when the string is resident or the directory
    offset is recorded; every historical
@@ -4133,15 +4266,23 @@ let seg_chunk_table db seg =
                   in
                   (match db.base_ino with
                    | Some ino ->
-                       let found = (Unix.fstat fd).Unix.st_ino in
+                       let fst = Unix.fstat fd in
+                       let found = fst.Unix.st_ino in
                        if found <> ino then begin
-                         Unix.close fd;
-                         raise
-                           (Classified_error
-                              (classified Other_error
-                                 (Printf.sprintf
-                                    "base file replaced under us (expected inode %d, found %d); reload and retry"
-                                    ino found)))
+                         if
+                           db.base_path = Some path
+                           && rebind_identical_base db path fst
+                           && db.base_ino = Some found
+                         then ()
+                         else begin
+                           Unix.close fd;
+                           raise
+                             (Classified_error
+                                (classified Other_error
+                                   (Printf.sprintf
+                                      "base file replaced under us (expected inode %d, found %d); reload and retry"
+                                      ino found)))
+                         end
                        end
                    | None -> ());
                   db.snap_fd <- Some (path, Unix.getpid (), fd);
@@ -5235,6 +5376,7 @@ let insert db name cells =
    The string forms below are wrappers returning the
    historical message byte-identically. *)
 let select_all_classified db name =
+  maybe_rebind_base db;
   match find_table db name with
   | None -> Error (classified Other_error ("no such table: " ^ name))
   | Some t ->
@@ -5245,6 +5387,7 @@ let select_all db name =
     (select_all_classified db name)
 
 let materialize_table_classified db name =
+  maybe_rebind_base db;
   match find_table db name with
   | None -> Error (classified Other_error ("no such table: " ^ name))
   | Some t -> materialize_classified t
@@ -12219,16 +12362,34 @@ let base_fd db path =
          silently wrong rows).  Refuse explicitly instead. *)
       (match db.base_ino with
        | Some ino when db.base_path = Some path ->
-           let found = (Unix.fstat fd).Unix.st_ino in
+           let fst = Unix.fstat fd in
+           let found = fst.Unix.st_ino in
            if found <> ino then begin
-             Unix.close fd;
-             raise
-               (Classified_error
-                  (classified Other_error
-                     (Printf.sprintf
-                        "base file replaced under us (expected                          inode %d, found %d); reload and retry"
-                        ino found)))
+             (* Phase 287: identical-copy rename rebinds
+                (digest-proven) and this fd is then the
+                proven inode; anything else refuses as
+                before. *)
+             if
+               rebind_identical_base db path fst
+               && db.base_ino = Some found
+             then ()
+             else begin
+               Unix.close fd;
+               raise
+                 (Classified_error
+                    (classified Other_error
+                       (Printf.sprintf
+                          "base file replaced under us (expected                            inode %d, found %d); reload and retry"
+                          ino found)))
+             end
            end
+       | _ -> ());
+      (* a phase-287 rebind may have cached its own
+         verified fd; this fd is the same proven inode,
+         so close the duplicate instead of leaking it *)
+      (match db.snap_fd with
+       | Some (_, _, cached) when cached <> fd ->
+           (try Unix.close cached with Unix.Unix_error _ -> ())
        | _ -> ());
       db.snap_fd <- Some (path, Unix.getpid (), fd);
       fd
@@ -16734,6 +16895,7 @@ let lookup_by_sorted_fast db t col ki key =
       | _ -> None)
 
 let lookup_by_classified db table column key =
+  maybe_rebind_base db;
   match find_table db table with
   | None -> Error (classified Other_error ("no such table: " ^ table))
   | Some t -> (
@@ -23555,6 +23717,12 @@ let stale_base db path =
   with
   | None -> false
   | Some st ->
+      (* Phase 287: an identical copy renamed over the
+         base rebinds the lazy descriptors to the new
+         inode (digest-proven through an fd) instead of
+         passing here and refusing at the first lazy
+         read; anything else is judged below unchanged. *)
+      ignore (rebind_identical_base db path st);
       (* Size is the first change signal: a concurrent
          append or compaction moves it.  At the same
          size, phase 281 compares the retained
