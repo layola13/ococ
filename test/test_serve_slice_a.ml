@@ -376124,5 +376124,795 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap778\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m778\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f778\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D779 Provider_gemini eighty-ninth deep
+     boundary remainder: rotation
+     D776 gemini eighty-eighth/D777 ai_core
+     eighty-ninth/D778 openai eighty-ninth;
+     self-take continuation, member msgs
+     record-only.
+     explore measured Provider_gemini 1117 lines
+     with eighty-eight prior faces still has a
+     full remainder (180/256 values differ from
+     D776 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     eighty-ninth is taken. Pins flipped
+     spellings/shapes (779/1558 numerics, gen779
+     flips 215/215 gen574 pairs forward a->b,
+     same as D773 direction, opposite D776):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D776 spellings.
+     codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M779 = struct
+   module G779 = Provider_gemini let js779 = Provider_openai.json_to_string let obj779 f779 = Message.Object f779
+   let str779 s779 = Message.String s779 let b779 = string_of_bool
+   let asset779 source779 media_type779 : Ai_core.Media.asset = { source = source779; media_type = media_type779 }
+   let url779 url media_type779 = asset779 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type779 let ref779 provider id media_type779 =
+   asset779 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type779 let b64_779 data media_type779 =
+   asset779 (Ai_core.Media.Base64 { data; media_type = media_type779 }) media_type779
+   let bytes779 data media_type779 = asset779 (Ai_core.Media.Bytes { data; media_type = media_type779 })
+   media_type779 let try779 f779 = try js779 (f779 ()) with Failure m779 -> "Failure: " ^ m779
+   let req779 ?(model779 = "gemini-3-pro") msgs779 =
+   G779.default_request ~provider:"google" ~model:model779 msgs779 let contents779 ?model779 msgs779 =
+   js779 (Message.Array (G779.lower_contents (req779 ?model779 msgs779))) let call779 id779 name779 ?signature779
+   ?(input779 = obj779 [ ("a", Message.Int 1) ]) () : G779.tool_call =
+   { id = id779; name = name779; input = input779; signature = signature779 }
+   let asst779 ?(text779 = "") ?text_signature779 ?reasoning779 ?reasoning_signature779 ?(tool_calls779 = []) () =
+   G779.Assistant { text = text779; text_signature = text_signature779;
+   reasoning = reasoning779; reasoning_signature = reasoning_signature779; tool_calls = tool_calls779 }
+   let mcp779 asset779 = Ai_core.Content_part.Media { asset = asset779; filename = None; native = None }
+   let tcp779 t779 = Ai_core.Content_part.Text t779 let tool779 name779 : G779.tool =
+   Provider_openai.make_tool ~name:name779 ~description:("d-" ^ name779)
+   ~input_schema:(obj779 [ ("type", str779 "object") ]) () let err779 (e779 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e779.problem e779.message
+   (match e779.status with None -> "-" | Some i779 -> string_of_int i779) (Option.value e779.code ~default:"-")
+   (Option.value e779.body ~default:"-") (Option.value e779.cause ~default:"-") let native779 = function
+   | None -> "None" | Some l779 -> String.concat "," (List.map (fun (k779, v779) -> k779 ^ "=" ^ js779 v779) l779)
+   let usage779 = function | None -> "None" | Some u779 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u779.Turn.inputTokens with
+   | None -> "-" | Some f779 -> string_of_float f779) (match u779.outputTokens with
+   | None -> "-" | Some f779 -> string_of_float f779) (match u779.nonCachedInputTokens with
+   | None -> "-" | Some f779 -> string_of_float f779) (match u779.cacheReadInputTokens with
+   | None -> "-" | Some f779 -> string_of_float f779) (match u779.reasoningTokens with
+   | None -> "-" | Some f779 -> string_of_float f779) (match u779.totalTokens with
+   | None -> "-" | Some f779 -> string_of_float f779) (match u779.cost_usd with
+   | None -> "-" | Some f779 -> string_of_float f779) (Option.value u779.cost_source ~default:"-")
+   let norm_id779 id779 = if String.length id779 > 5 && String.sub id779 0 5 = "tool_" then "tool_GEN" else id779
+   let ev779 = function | Turn.Text_start t779 -> "Text_start " ^ t779.id | Turn.Text_delta t779 ->
+   "Text_delta " ^ t779.id ^ " " ^ t779.text ^ " native=" ^ native779 t779.native
+   | Turn.Text_end t779 -> "Text_end " ^ t779.id ^ " native=" ^ native779 t779.native
+   | Turn.Reasoning_start t779 -> "Reasoning_start " ^ t779.id | Turn.Reasoning_delta t779 ->
+   "Reasoning_delta " ^ t779.id ^ " " ^ t779.text ^ " native=" ^ native779 t779.native | Turn.Reasoning_end t779 ->
+   "Reasoning_end " ^ t779.id ^ " native=" ^ native779 t779.native | Turn.Tool_call t779 ->
+   "Tool_call " ^ norm_id779 t779.id ^ " " ^ t779.name ^ " " ^ js779 t779.input
+   ^ " native=" ^ native779 t779.native | Turn.Finish t779 ->
+   "Finish " ^ Turn.finish_reason_to_string t779.finish.reason
+   ^ " raw=" ^ Option.value t779.finish.raw ~default:"-" ^ " usage=" ^ usage779 t779.usage
+   ^ " native=" ^ native779 t779.native | Turn.Raw r779 -> "Raw " ^ js779 r779 | _ -> "Other" let evs779 = function
+   | Error e779 -> "Error " ^ err779 e779 | Ok es779 -> Printf.sprintf "Ok[%d] %s" (List.length es779)
+   (String.concat " | " (List.map ev779 es779))
+   let step1_779 payload779 = evs779 (G779.step (G779.create_parser ()) payload779) let seq779 payloads779 =
+   let parser779 = G779.create_parser () in
+   let steps779 = List.map (fun p779 -> evs779 (G779.step parser779 p779)) payloads779 in
+   String.concat " ;; " steps779 ^ " ;; finish: " ^ evs779 (Ok (G779.finish_events parser779))
+   let seqnr779 items779 = let parser779 = G779.create_parser () in let steps779 = List.map (fun item779 ->
+   match item779 with | `S s779 -> evs779 (G779.step parser779 s779)
+   | `N -> "next:" ^ evs779 (Ok (G779.next_request parser779))) items779 in String.concat " ;; " steps779
+   ^ " ;; finish: " ^ evs779 (Ok (G779.finish_events parser779)) let cand779 parts779 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts779 let gen779 r779 =
+   js779 (Option.value (G779.generation_config r779) ~default:Message.Null)
+   let body779 r779 = js779 (G779.body r779) let contains779 needle779 hay779 =
+   let n779 = String.length needle779 and h779 = String.length hay779 in let rec go779 i779 = i779 + n779 <= h779
+   && (String.sub hay779 i779 n779 = needle779 || go779 (i779 + 1)) in go779 0 let collected779 = ref []
+   let p779 _label779 value779 = let buf779 = Buffer.create (String.length value779) in String.iter (function
+   | '\n' -> Buffer.add_string buf779 "\\n" | '\t' -> Buffer.add_string buf779 "\\t"
+   | '\r' -> Buffer.add_string buf779 "\\r" | c779 -> Buffer.add_char buf779 c779) value779;
+   collected779 := Buffer.contents buf779 :: !collected779
+   let () =
+   (* A path consts (8) *)
+   p779 "path slash" (G779.path "m779;x"); p779 "path paren" (G779.path "m779(y)");
+   p779 "path star" (G779.path "m779&x"); p779 "path dquote" (G779.path "m779%q");
+   p779 "path models nested" (G779.path "models//m779");
+   p779 "consts base sentinel min" (G779.skip_thought_signature_validator ^ "|" ^ string_of_int (G779.min_thinking_budget + 1558)
+   ^ "|" ^ G779.default_base_url);
+   p779 "native keys order" (String.concat ";" (List.rev G779.native_keys));
+   p779 "lower starts edges" (G779.lower "GeMiNi779" ^ " " ^ b779 (G779.starts_with "gemini-779" "gemini")
+   ^ " " ^ b779 (G779.starts_with "" "") ^ " " ^ b779 (G779.starts_with "g779" "g779x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p779 ("routes " ^ m) (b779 (G779.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.779"; "gemini-2.5-pro-779x"; "gemini-2.5-flash_779"; "gemini-2.5;779";
+   "gemini-2.5,779"; "gemini-2.5(779)"; "gemini-2.5[779]"; "gemini-2.5<779>";
+   "gemini-2.5.7791"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash779"; "gemini-live779-2.5"; "Gemini-2.5-Pro779"; "gemini-2.5\t779" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p779 ("omits " ^ m) (b779 (G779.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-779x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-779-pro"; "gemma-6"; "gemini-1558"; "gemini-779 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro779"; "gemini-live-3-pro-779" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p779 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G779.fit_thinking_budget b m)))
+   [ (1558, Some 779); (779, Some 1558); (779, Some 576); (779, Some 566);
+   (32768, None); (32767, None); (-779, Some 779); (5, Some 779);
+   (779, Some (-1558)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p779 "escape quotes" (G779.escape_system_update_text "\"779\"&<>");
+   p779 "escape double amp" (G779.escape_system_update_text "&quot;779&quot;");
+   p779 "wrap space only" (String.escaped (G779.wrap_system_update " \t "));
+   p779 "wrap crlf" (String.escaped (G779.wrap_system_update "\ra779\nb779"));
+   p779 "text part sig empty" (js779 (G779.text_part ~signature:" " "v779 "));
+   p779 "text part empty sig" (js779 (G779.text_part ~signature:"s779" ""));
+   p779 "lower tool schema string" (js779 (G779.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str779 "779" ]) ())));
+   p779 "lower tool schema null" (js779 (G779.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p779 "lower tool schema float" (js779 (G779.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str779 "779") ())));
+   p779 "tool config required" (js779 (G779.lower_tool_config (G779.Function "f779 ")));
+   p779 "tool config none" (js779 (G779.lower_tool_config G779.Auto));
+   p779 "tool config function spaces" (js779 (G779.lower_tool_config (G779.Function " f779")));
+   p779 "escape unicode lt" (G779.escape_system_update_text "\240\159\152\128&779");
+   p779 "wrap nested tags" (G779.wrap_system_update "<<779>>");
+   p779 "lower tool desc empty" (js779 (G779.lower_tool
+   (Provider_openai.make_tool ~name:"f779" ~description:"" ~input_schema:(obj779 [ ("type", str779 "string779") ]) ())));
+   p779 "lower content part text" (js779 (G779.lower_content_part (tcp779 " ")));
+   (* F media part (16) *)
+   p779 "media video Gs mixed" (try779 (fun () -> G779.media_part (url779 "gs://b779/v779.avi" "video/x-msvideo")));
+   p779 "media image https url" (try779 (fun () -> G779.media_part (url779 "https://h779/i779.gif?x=779" "image/gif")));
+   p779 "media pdf http url" (try779 (fun () -> G779.media_part (url779 "http://h779/a779.wav" "audio/wav")));
+   p779 "media data uri video" (try779 (fun () -> G779.media_part (url779 "data:audio/mpeg;base64,AA779" "audio/mpeg")));
+   p779 "media ref google video" (try779 (fun () -> G779.media_part (ref779 "google" "files/779" "image/png")));
+   p779 "media bytes wav" (try779 (fun () -> G779.media_part (bytes779 "\137PNG779" "image/png")));
+   p779 "media b64 pdf" (try779 (fun () -> G779.media_part (b64_779 "AA779" "application/json")));
+   p779 "media url audio mp3" (try779 (fun () -> G779.media_part (url779 "gs://b779/a779.mp3" "audio/mpeg")));
+   p779 "media type svg" (try779 (fun () -> G779.media_part (b64_779 "AA779" "image/bmp")));
+   p779 "media type empty" (try779 (fun () -> G779.media_part (b64_779 "====" "image/png")));
+   p779 "media type slash only" (try779 (fun () -> G779.media_part (b64_779 "AA779" "/png")));
+   p779 "media bytes empty video" (try779 (fun () -> G779.media_part (bytes779 "" "audio/ogg")));
+   p779 "media ref other provider" (try779 (fun () -> G779.media_part (ref779 "anthropic" "file-779" "application/pdf")));
+   p779 "media gs pdf url" (try779 (fun () -> G779.media_part (url779 "gs://b779/d779.csv" "text/csv")));
+   p779 "media b64 webp" (try779 (fun () -> G779.media_part (b64_779 "AA779" "image/x-icon")));
+   p779 "media video gs query" (try779 (fun () -> G779.media_part (url779 "gs://b779/v779.mp4?x=779#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p779 "contents system only" (contents779 [ G779.System "s779"; G779.System "t779"; G779.System "u779" ]);
+   p779 "contents user assistant" (contents779 [ G779.User "u779"; G779.User "v779" ]);
+   p779 "contents reasoning sig" (contents779 [ asst779 ~reasoning779:"r779" () ]);
+   p779 "contents text sig reasoning sig" (contents779 [ asst779 ~text779:"t779" ~reasoning779:"r779" () ]);
+   p779 "contents user content media only" (contents779
+   [ G779.User_content [ mcp779 (b64_779 "AA779" "image/png"); tcp779 "x779" ] ]);
+   p779 "contents assistant content text only" ((try contents779 [ G779.Assistant_content [ mcp779 (b64_779 "AA779" "image/png") ] ] with Failure m779 -> "Failure: " ^ m779));
+   p779 "contents result then assistant" (contents779
+   [ G779.Tool_result { id = "c779"; name = "f"; content = "r779" }; asst779 ~text779:"a779" () ]);
+   p779 "contents system user system user" (contents779
+   [ G779.System "s779"; asst779 ~text779:"a779" (); G779.System "t779" ]);
+   p779 "contents reasoning sig only empty" (contents779 [ asst779 ~text_signature779:"ts779" ~reasoning_signature779:"rs779" () ]);
+   p779 "contents empty assistant" (contents779 [ G779.User "" ]);
+   p779 "contents user spaces" (contents779 [ G779.System "" ]);
+   p779 "contents system tab merge" (contents779 [ G779.User "\r779\t" ]);
+   p779 "contents two results diff" (contents779
+   [ G779.Tool_result { id = "c1"; name = "f"; content = "r779" };
+   G779.Tool_result { id = "c2"; name = "f"; content = "s779" } ]);
+   p779 "contents user content empty" (contents779 [ G779.User_content [] ]);
+   p779 "contents assistant content empty" (contents779 [ G779.Assistant_content [] ]);
+   p779 "contents live3 call keep" (contents779 ~model779:"gemini-4-pro"
+   [ asst779 ~tool_calls779:[ call779 "id779" "f" () ] () ]);
+   p779 "contents gemini2 call omit" (contents779 ~model779:"gemini-2-flash"
+   [ asst779 ~tool_calls779:[ call779 "id779" "f" () ] () ]);
+   p779 "contents user emoji" (contents779 [ G779.System "\240\159\152\128779 & \"q\"" ]);
+   p779 "contents system tags" (contents779 [ G779.User " 779 " ]);
+   p779 "contents assistant text spaces" (contents779 [ asst779 ~reasoning779:"\n779\t" () ]);
+   (* H calls results tool content (24) *)
+   p779 "calls four unsigned" (contents779 [ asst779 ~tool_calls779:
+   [ call779 "c1" "a" ~signature779:"s1" (); call779 "c2" "b" ~signature779:"s2" () ] () ]);
+   p779 "calls signed first only" (contents779 [ asst779 ~tool_calls779:
+   [ call779 "c1" "a" (); call779 "c2" "b" (); call779 "c3" "c" ~signature779:"s779" () ] () ]);
+   p779 "calls signed last only" (contents779 [ asst779 ~tool_calls779:
+   [ call779 "c1" "a" ~signature779:" " (); call779 "c2" "b" ~signature779:"\t" () ] () ]);
+   p779 "call input string" (contents779 [ asst779 ~tool_calls779:[ call779 "c779" "f" ~input779:(str779 "779") () ] () ]);
+   p779 "call input int" (contents779 [ asst779 ~tool_calls779:[ call779 "c779" "f" ~input779:(Message.Int 779) () ] () ]);
+   p779 "call input bool" (contents779 [ asst779 ~tool_calls779:[ call779 "c779" "f" ~input779:(Message.Bool true) () ] () ]);
+   p779 "call input nested array" (contents779 [ asst779 ~tool_calls779:[ call779 "c779" "f"
+   ~input779:(Message.Array [ Message.Int 779; str779 "x779" ]) () ] () ]);
+   p779 "result spaces content" (contents779 [ G779.Tool_result { id = "c779"; name = "f"; content = " " } ]);
+   p779 "result json like" (contents779 [ G779.Tool_result { id = "c779"; name = "f"; content = "{\"x\":779}" } ]);
+   p779 "results same id diff name" (contents779
+   [ G779.Tool_result { id = "c779"; name = "f"; content = "r779" };
+   G779.Tool_result { id = "c779"; name = "g"; content = "r779" } ]);
+   p779 "tool content media only modern" (contents779 [ G779.Tool_result_content { id = "c779"; name = "f";
+   content = [ mcp779 (b64_779 "AA779" "image/png") ] } ]);
+   p779 "tool content legacy text only" (contents779 ~model779:"gemini-2.5-pro"
+   [ G779.Tool_result_content { id = "c779"; name = "f"; content = [ tcp779 "a779"; mcp779 (b64_779 "AA779" "image/png") ] } ]);
+   p779 "pending flush by user" ((try contents779 [ G779.Tool_result_content { id = "c779"; name = "f";
+   content = [ mcp779 (url779 "gs://b779/v779.mp4" "video/mp4") ] }; asst779 ~text779:"next779" () ] with Failure m779 -> "Failure: " ^ m779));
+   p779 "pending flush by result" (contents779 [ G779.Tool_result_content { id = "c779"; name = "f";
+   content = [ mcp779 (b64_779 "AA779" "image/png") ] };
+   G779.User "u779" ]);
+   p779 "result omit gemini2" (contents779 ~model779:"gemini-2.5-flash"
+   [ G779.Tool_result { id = "c779"; name = "f"; content = "r779" } ]);
+   p779 "result keep gemini3" (contents779 ~model779:"gemini-4-pro"
+   [ G779.Tool_result { id = "c779"; name = "f"; content = "r779" } ]);
+   p779 "call name unicode" (contents779 [ asst779 ~tool_calls779:[ call779 "c779" "f779/g" () ] () ]);
+   p779 "call id spaces" (contents779 [ asst779 ~tool_calls779:[ call779 " c779 " "f779" () ] () ]);
+   p779 "result name empty" (contents779 [ G779.Tool_result { id = "c779"; name = ""; content = "r779" } ]);
+   p779 "tool content three texts" (contents779 [ G779.Tool_result_content { id = "c779"; name = "f";
+   content = [ mcp779 (b64_779 "AA779" "image/png"); mcp779 (b64_779 "BB779" "image/jpeg") ] } ]);
+   p779 "tool content media text media" (contents779 [ G779.Tool_result_content { id = "c779"; name = "f";
+   content = [ tcp779 "pre779"; mcp779 (b64_779 "AA779" "image/png") ] } ]);
+   p779 "tool content legacy bytes text" ((try contents779 ~model779:"gemini-2.5-flash"
+   [ G779.Tool_result_content { id = "c779"; name = "f"; content =
+   [ tcp779 "head779"; mcp779 (url779 "gs://b779/a779.mp3" "audio/mpeg") ] } ] with Failure m779 -> "Failure: " ^ m779));
+   p779 "tool content modern ref inline" ((try contents779 [ G779.Tool_result_content { id = "c779"; name = "f";
+   content = [ mcp779 (ref779 "google" "files/779" "image/png"); tcp779 "cap779" ] } ] with Failure m779 -> "Failure: " ^ m779));
+   p779 "calls text reasoning calls" (contents779 [ asst779 ~text779:"t779"
+   ~tool_calls779:[ call779 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req779 [ G779.User "hi779" ] in
+   p779 "gen temp zero" (gen779 { req0 with temperature = Some 0.779 });
+   p779 "gen temp negative" (gen779 { req0 with temperature = Some (-1.) });
+   p779 "gen top p one" (gen779 { req0 with top_p = Some 1. });
+   p779 "gen top k zero" (gen779 { req0 with top_k = Some 0 });
+   p779 "gen seed negative" (gen779 { req0 with seed = Some (-779) });
+   p779 "gen max zero" (gen779 { req0 with max_tokens = Some 0 });
+   p779 "gen penalties zero" (gen779 { req0 with frequency_penalty = Some (-0.779); presence_penalty = Some 0.779 });
+   p779 "gen stop empty list" (gen779 { req0 with stop = Some [ ""; "" ] });
+   p779 "gen stop one empty" (gen779 { req0 with stop = Some [ "a779"; "a779"; "b779" ] });
+   p779 "gen budget zero" (gen779 { req0 with options = { G779.default_options with thinking_config =
+   Some { G779.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p779 "gen budget negative" (gen779 { req0 with options = { G779.default_options with thinking_config =
+   Some { G779.thinking_budget = Some (-779); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p779 "gen include false" (gen779 { req0 with options = { G779.default_options with thinking_config =
+   Some { G779.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p779 "gen level high" (gen779 { req0 with options = { G779.default_options with thinking_config =
+   Some { G779.thinking_budget = None; include_thoughts = None; thinking_level = Some "low779" } } });
+   p779 "gen level High caps" (gen779 { req0 with options = { G779.default_options with thinking_config =
+   Some { G779.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p779 "gen level empty" (gen779 { req0 with options = { G779.default_options with thinking_config =
+   Some { G779.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p779 "body cached spaces" (body779 { req0 with options = { G779.default_options with cached_content = Some "cachedContents/abc779" } });
+   p779 "body tier flex" (body779 { req0 with options = { G779.default_options with service_tier = Some "flex779" } });
+   p779 "body tier unknown" (body779 { req0 with options = { G779.default_options with service_tier = Some "priority" } });
+   p779 "body labels empty key val" (body779 { req0 with options = { G779.default_options with
+   labels = [ ("", "v779"); ("k779", "") ] } });
+   p779 "body safety array" (body779 { req0 with options = { G779.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p779 "body safety null" (body779 { req0 with options = { G779.default_options with
+   safety_settings = Some Message.Null } });
+   p779 "body safety int" (body779 { req0 with options = { G779.default_options with
+   safety_settings = Some (Message.Int 779) } });
+   p779 "body system one empty" (body779 { req0 with system = [ ""; "" ] });
+   p779 "body tools two" (body779 { req0 with tools = [ tool779 "f779"; tool779 "g779" ] });
+   p779 "body choice required no tools" (body779 { req0 with tool_choice = Some G779.Auto });
+   p779 "body choice auto tools" (body779 { req0 with tools = [ tool779 "f779" ]; tool_choice = Some (G779.Function "f779") });
+   p779 "body model legacy" (body779 (req779 ~model779:"gemini-2.0-flash" [ G779.User "hi779" ]));
+   p779 "gen all fields" (gen779 { req0 with max_tokens = Some 1558; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 779; stop = Some [ "x779" ] });
+   (* J error of event (16) *)
+   let eoe s = err779 (G779.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p779 "err code 400 plain" (eoe {|{"error":{"message":"ia779","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p779 "err code 401" (eoe {|{"error":{"message":"ua779","code":401,"status":"UNAUTHENTICATED"}}|});
+   p779 "err code 403 plain" (eoe {|{"error":{"message":"pd779","code":403}}|});
+   p779 "err code 429 plain" (eoe {|{"error":{"message":"rl779","code":429}}|});
+   p779 "err code 500 plain" (eoe {|{"error":{"message":"int779","code":500}}|});
+   p779 "err code 502" (eoe {|{"error":{"message":"bg779","code":502}}|});
+   p779 "err code 503 no status" (eoe {|{"error":{"message":"de779","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p779 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc779","code":499}}|});
+   p779 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p779 "err code string numeric" (eoe {|{"error":{"message":"m779","code":"429"}}|});
+   p779 "err code float" (eoe {|{"error":{"message":"m779","code":400.5}}|});
+   p779 "err null fields" (eoe {|{"error":[]}|});
+   p779 "err empty object" (eoe {|{"error":779}|});
+   p779 "err details message" (eoe {|{"error":{"message":"m779","code":400,"details":[{"x":779}]}}|});
+   p779 "err status lowercase" (eoe {|{"error":{"message":"m779","code":400,"status":"invalid_argument"}}|});
+   p779 "err top level string" (eoe {|"e779"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G779.map_finish_reason r tc) in
+   p779 "fin stop no tools" (fin (Some "STOP") false);
+   p779 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p779 "fin safety no tools" (fin (Some "SAFETY") true);
+   p779 "fin recitation" (fin (Some "RECITATION") false);
+   p779 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p779 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p779 "fin spii" (fin (Some "SPII") false);
+   p779 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p779 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p779 "fin other" (fin (Some "OTHER") false);
+   p779 "fin unspecified no tools" (fin None false);
+   p779 "terminal stop" (match G779.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p779 "terminal max tokens" (match G779.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p779 "terminal other" (match G779.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p779 "terminal none" (match G779.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p779 "filtered recitation" (b779 (G779.content_filtered (Some "IMAGE_SAFETY")));
+   p779 "filtered blocklist" (b779 (G779.content_filtered (Some "SPII")));
+   p779 "filtered spii" (b779 (G779.content_filtered (Some "BLOCKLIST")));
+   p779 "filtered none" (b779 (G779.content_filtered (Some "MAX_TOKENS")));
+   p779 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G779.content_filter_reasons)
+   (List.length G779.error_finish_reasons) (List.length G779.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage779 (G779.map_usage (Stream.Json.parse_opt s)) in
+   p779 "usage prompt only" (mu {|{"promptTokenCount":1558,"candidatesTokenCount":779}|});
+   p779 "usage candidates only" (mu {|{"candidatesTokenCount":1558,"thoughtsTokenCount":779}|});
+   p779 "usage total only" (mu {|{"totalTokenCount":1558,"promptTokenCount":779}|});
+   p779 "usage thoughts only" (mu {|{"promptTokenCount":779,"cachedContentTokenCount":1558,"thoughtsTokenCount":779}|});
+   p779 "usage cached only" (mu {|{"toolUsePromptTokenCount":779,"thoughtsTokenCount":779,"candidatesTokenCount":779}|});
+   p779 "usage tooluse only" (mu {|{"promptTokenCount":-779,"candidatesTokenCount":779}|});
+   p779 "usage negative prompt" (mu {|{"totalTokenCount":779.9,"promptTokenCount":1558.5}|});
+   p779 "usage float counts" (mu {|{"promptTokenCount":779,"cost":779}|});
+   p779 "usage cost string" (mu {|{"trafficType":"ON_DEMAND779","promptTokenCount":779}|});
+   p779 "usage empty object" (mu {|null|});
+   p779 "usage null json" (mu {|{"promptTokenCount":779,"candidatesTokenCount":779,"totalTokenCount":1558,"cachedContentTokenCount":779,"thoughtsTokenCount":779,"toolUsePromptTokenCount":779,"cost":0.779}|});
+   p779 "usage extra fields" (mu {|{"candidatesTokenCount":779,"totalTokenCount":779}|});
+   let cont ss = usage779 (G779.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p779 "continued empty" (cont [ {|{"candidatesTokenCount":779,"cost":1.779}|} ]);
+   p779 "continued single" (cont [ {|{"promptTokenCount":779,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1558,"candidatesTokenCount":6}|}; {|{"promptTokenCount":779,"candidatesTokenCount":7}|} ]);
+   p779 "continued three cost" (cont
+   [ {|{"promptTokenCount":779,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p779 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":779,"totalTokenCount":1558}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":779}|} ]);
+   p779 "continued cached sum" (cont
+   [ {|{"promptTokenCount":779,"cost":0.779}|}; {|{"promptTokenCount":1558,"cost":0.444}|} ]);
+   p779 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":779}|}; {|{"candidatesTokenCount":1558}|} ]);
+   p779 "sum tokens empty" (match G779.sum_tokens [ Some 1558.; Some (-779.) ] with None -> "none" | Some f -> string_of_float f);
+   p779 "sum tokens single neg" (match G779.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p779 "step text finish same" (seq779
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi779","thought":true}]}}]}|} ]);
+   p779 "step call finish same" (seq779
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre779"},{"functionCall":{"id":"c779","name":"f","args":{"x":779}}}]}}]}|} ]);
+   p779 "step reasoning only frame" (step1_779 (cand779 {|{"thoughtSignature":"ts779"}|}));
+   p779 "step two calls same frame" (step1_779 (cand779
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":779}}}|}));
+   p779 "step thought sig only part" (step1_779 (cand779 {|{"text":"t779","thought":true,"thoughtSignature":"sig779"}|}));
+   p779 "step text empty no thought" (seq779 [ cand779 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p779 "step call args string" (step1_779 (cand779 {|{"functionCall":{"id":"c779","name":"f","args":"779"}}|}));
+   p779 "step call args int" (step1_779 (cand779 {|{"functionCall":{"id":"c779","name":"f","args":[779]}}|}));
+   p779 "step call args null" (step1_779 (cand779 {|{"functionCall":{"id":"c779","name":"f","args":null}}|}));
+   p779 "step call args array" (step1_779 (cand779 {|{"functionCall":{"id":779,"name":"f","args":{}}}|}));
+   p779 "step call id numeric" (step1_779 (cand779 {|{"functionCall":{"id":"c779","name":779,"args":{}}}|}));
+   p779 "step call name numeric" (step1_779 (cand779 {|{"functionCall":{"id":"c779","name":"f"}}|}));
+   p779 "step executable code part" (step1_779 (cand779 {|{"executableCode":{"language":"PYTHON","code":"x=779"}}|}));
+   p779 "step inline missing mime" (step1_779 (cand779 {|{"inlineData":{"data":"AA779"}}|}));
+   p779 "step inline missing data" (step1_779 (cand779 {|{"inlineData":{"mimeType":"image/png","data":779}}|}));
+   p779 "step file data part" (step1_779 (cand779 {|{"fileData":{"fileUri":"gs://b779/v779.mp4"}}|}));
+   p779 "step candidate index" (step1_779
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p779 "step finish numeric" (seq779 [ {|{"candidates":[{"finishReason":779}]}|} ]);
+   p779 "step usage only frame" (seq779 [ {|{"usageMetadata":"u779"}|} ]);
+   p779 "step feedback other" (seq779 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p779 "step error code string" (step1_779 {|{"error":{"message":"m779","code":503,"status":"UNAVAILABLE"}}|});
+   p779 "step candidates empty" (seq779 [ {|{"candidates":[{}]}|} ]);
+   p779 "step candidates null" (seq779 [ {|{"candidates":[779]}|} ]);
+   p779 "step top array" (step1_779 {|[]|});
+   p779 "step top number" (step1_779 {|779|});
+   p779 "step role MODEL caps" (step1_779 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi779"}]}}]}|});
+   p779 "step text thought false" (step1_779 (cand779 {|{"text":"hi779","thought":"true"}|}));
+   p779 "step text thought string" (step1_779 (cand779 {|{"text":"hi779"},{"functionCall":{"id":"c779","name":"f","args":{}},"thoughtSignature":"cs779"}|}));
+   (* N seq finish next sse (16) *)
+   p779 "seq text then error" (seq779 [ cand779 {|{"text":"hi779","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p779 "seq call finish max" (seq779 [ cand779 {|{"functionCall":{"id":"c779","name":"f","args":{}}}|};
+   {|{"error":{"message":"m779","code":500}}|} ]);
+   p779 "seq next before any" (seqnr779 [ `N; `S {|{"text":"hi779"}|}; `N ]);
+   p779 "seq next after finish" (seqnr779 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late779"}|} ]);
+   p779 "sse crlf" (evs779 (G779.parse_sse ("data: " ^ cand779 {|{"text":"hi779"}|} ^ "\r\n\r\n")));
+   p779 "sse multiline data" (evs779 (G779.parse_sse ("event: message779\ndata: " ^ cand779 {|{"text":"hi779"}|} ^ "\n\n")));
+   p779 "sse done marker" (evs779 (G779.parse_sse "data: [DONE] \n\n"));
+   p779 "sse empty body" (evs779 (G779.parse_sse ": only779\n\n"));
+   p779 "sse include raw error" (evs779 (G779.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m779\",\"code\":503}}\n\n"));
+   p779 "seq two finishes" (seq779 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p779 "seq feedback then finish" (seq779 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p779 "seq usage twice finish" (seq779
+   [ {|{"usageMetadata":{"promptTokenCount":779,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":1558,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p779 "sse custom route valid" (evs779 (G779.parse_sse ~route:"vertex/generate779"
+   ("data: " ^ cand779 {|{"text":"hi779"}|} ^ "\n\n")));
+   p779 "sse custom metadata key" (evs779 (G779.parse_sse ~metadata_key:"vertex779"
+   ("data: " ^ cand779 {|{"text":"hi779"}|} ^ "\n\n")));
+   p779 "seq reasoning call sig" (seq779 [ cand779 {|{"text":"r779","thought":true,"thoughtSignature":"rs779"}|};
+   cand779 {|{"functionCall":{"id":"c779","name":"f","args":{}},"thoughtSignature":"cs779"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p779 "finish events empty parser" (evs779 (Ok (G779.finish_events (G779.create_parser ()))))
+   end in
+   let all779 = List.rev !M779.collected779 in
+   let slice779 a779 b779 =
+     List.filteri (fun i779 _ -> i779 >= a779 && i779 < b779) all779
+   in
+   check "D779 1 path consts"
+     (slice779 0 8 =
+      [
+        "/models/m779;x:streamGenerateContent?alt=sse";
+        "/models/m779(y):streamGenerateContent?alt=sse";
+        "/models/m779&x:streamGenerateContent?alt=sse";
+        "/models/m779%q:streamGenerateContent?alt=sse";
+        "/models/models//m779:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|2070|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini779 false true true" ])
+   ;
+   check "D779 2 legacy suffix punct"
+     (slice779 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D779 3 legacy version caps"
+     (slice779 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D779 4 omits majors"
+     (slice779 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D779 5 omits live gemma"
+     (slice779 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D779 6 fit escape wrap"
+     (slice779 40 48 =
+      [
+        "512";
+        "779";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-779";
+        "5" ])
+   ;
+   check "D779 7 escape tool schema"
+     (slice779 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"779\"&amp;&lt;&gt;";
+        "&amp;quot;779&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra779\\nb779\\n</system-update>" ])
+   ;
+   check "D779 8 tool config media"
+     (slice779 56 64 =
+      [
+        "{\"text\":\"v779 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s779\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"779\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"779\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f779 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f779\"]}}" ])
+   ;
+   check "D779 9 media ref bytes"
+     (slice779 64 72 =
+      [
+        "\240\159\152\128&amp;779";
+        "<system-update>\\n&lt;&lt;779&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f779\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string779\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b779/v779.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D779 10 media types gs"
+     (slice779 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/779\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzc3OQ==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA779\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA779\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA779\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D779 11 contents system sig"
+     (slice779 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA779\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b779/v779.mp4?x=779#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns779\\n</system-update>\"},{\"text\":\"<system-update>\\nt779\\n</system-update>\"},{\"text\":\"<system-update>\\nu779\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u779\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v779\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r779\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r779\",\"thought\":true},{\"text\":\"t779\"}]}]" ])
+   ;
+   check "D779 12 contents empty lists"
+     (slice779 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA779\"}},{\"text\":\"x779\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA779\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c779\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r779\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a779\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns779\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a779\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt779\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r779\\t\"}]}]" ])
+   ;
+   check "D779 13 contents omit emoji"
+     (slice779 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r779\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s779\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id779\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\128779 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 779 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n779\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D779 14 calls signed inputs"
+     (slice779 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s779\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c779\",\"name\":\"f\",\"args\":\"779\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c779\",\"name\":\"f\",\"args\":779},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c779\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c779\",\"name\":\"f\",\"args\":[779,\"x779\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c779\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D779 15 call inputs results"
+     (slice779 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c779\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":779}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c779\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r779\"}}},{\"functionResponse\":{\"id\":\"c779\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r779\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c779\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA779\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a779\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA779\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c779\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b779/v779.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next779\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c779\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA779\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u779\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r779\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c779\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r779\"}}}]}]" ])
+   ;
+   check "D779 16 tool content pending"
+     (slice779 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c779\",\"name\":\"f779/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c779 \",\"name\":\"f779\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c779\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r779\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c779\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA779\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB779\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c779\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre779\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA779\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c779\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap779\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/779\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t779\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D779 17 result omit keep"
+     (slice779 128 136 =
+      [
+        "{\"temperature\":0.779}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-779}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-0.779,\"presencePenalty\":0.779}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D779 18 tool content order"
+     (slice779 136 144 =
+      [
+        "{\"stopSequences\":[\"a779\",\"a779\",\"b779\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-779,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low779\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc779\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi779\"}]}]}" ])
+   ;
+   check "D779 19 gen temp top seed"
+     (slice779 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi779\"}]}],\"serviceTier\":\"flex779\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi779\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi779\"}]}],\"labels\":{\"\":\"v779\",\"k779\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi779\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi779\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi779\"}]}],\"safetySettings\":779}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi779\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi779\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f779\",\"description\":\"d-f779\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g779\",\"description\":\"d-g779\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D779 20 gen budget level body"
+     (slice779 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi779\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi779\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f779\",\"description\":\"d-f779\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f779\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi779\"}]}]}";
+        "{\"maxOutputTokens\":1558,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":779,\"stopSequences\":[\"x779\"]}";
+        "problem=invalid-request message=ia779 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia779\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua779 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua779\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd779 status=403 code=- body={\"error\":{\"message\":\"pd779\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl779 status=429 code=- body={\"error\":{\"message\":\"rl779\",\"code\":429}} cause=-" ])
+   ;
+   check "D779 21 body tier labels safety"
+     (slice779 160 168 =
+      [
+        "problem=internal message=int779 status=500 code=- body={\"error\":{\"message\":\"int779\",\"code\":500}} cause=-";
+        "problem=internal message=bg779 status=502 code=- body={\"error\":{\"message\":\"bg779\",\"code\":502}} cause=-";
+        "problem=internal message=de779 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de779\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc779 status=499 code=- body={\"error\":{\"message\":\"cc779\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m779 status=- code=429 body={\"error\":{\"message\":\"m779\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m779 status=400 code=- body={\"error\":{\"message\":\"m779\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D779 22 body system tools choice"
+     (slice779 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":779} cause=-";
+        "problem=invalid-request message=m779 status=400 code=- body={\"error\":{\"message\":\"m779\",\"code\":400,\"details\":[{\"x\":779}]}} cause=-";
+        "problem=invalid-request message=m779 status=400 code=invalid_argument body={\"error\":{\"message\":\"m779\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e779\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D779 23 error codes status"
+     (slice779 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D779 24 error fields top"
+     (slice779 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D779 25 finish mapping terminal"
+     (slice779 192 200 =
+      [
+        "in=1558. out=779. noncached=1558. cached=- reasoning=- total=2337. cost=- src=-";
+        "in=- out=2337. noncached=- cached=- reasoning=779. total=2337. cost=- src=-";
+        "in=779. out=- noncached=779. cached=- reasoning=- total=1558. cost=- src=-";
+        "in=779. out=- noncached=0. cached=1558. reasoning=779. total=779. cost=- src=-";
+        "in=779. out=1558. noncached=779. cached=- reasoning=779. total=2337. cost=- src=-";
+        "in=-779. out=779. noncached=-779. cached=- reasoning=- total=0. cost=- src=-";
+        "in=1558.5 out=- noncached=1558.5 cached=- reasoning=- total=779.9 cost=- src=-";
+        "in=779. out=- noncached=779. cached=- reasoning=- total=779. cost=779. src=provider" ])
+   ;
+   check "D779 26 filtered usage single"
+     (slice779 200 208 =
+      [
+        "in=779. out=- noncached=779. cached=- reasoning=- total=779. cost=- src=-";
+        "None";
+        "in=1558. out=1558. noncached=779. cached=779. reasoning=779. total=1558. cost=0.779 src=provider";
+        "in=- out=779. noncached=- cached=- reasoning=- total=779. cost=- src=-";
+        "in=- out=779. noncached=- cached=- reasoning=- total=779. cost=1.779 src=provider";
+        "in=779. out=18. noncached=779. cached=- reasoning=- total=797. cost=- src=-";
+        "in=779. out=3. noncached=679. cached=100. reasoning=- total=782. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=829. total=- cost=- src=-" ])
+   ;
+   check "D779 27 usage combos continued"
+     (slice779 208 216 =
+      [
+        "in=779. out=- noncached=779. cached=- reasoning=- total=779. cost=1.223 src=provider";
+        "in=- out=2337. noncached=- cached=- reasoning=- total=2337. cost=- src=-";
+        "779.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi779 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre779 native=None | Text_end text-0 native=None | Tool_call c779 f {\"x\":779} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":779} native=None" ])
+   ;
+   check "D779 28 continued sum parser"
+     (slice779 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t779 native=google={\"thoughtSignature\":\"sig779\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c779 f \"779\" native=None";
+        "Ok[1] Tool_call c779 f [779] native=None";
+        "Ok[1] Tool_call c779 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c779 f {} native=None" ])
+   ;
+   check "D779 29 parser calls args"
+     (slice779 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA779\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":779}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D779 30 parser parts candidates"
+     (slice779 232 240 =
+      [
+        "Error problem=internal message=m779 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m779\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi779 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi779 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi779 native=None | Text_end text-0 native=None | Tool_call c779 f {} native=google={\"thoughtSignature\":\"cs779\"}" ])
+   ;
+   check "D779 31 seq next sse"
+     (slice779 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi779 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c779 f {} native=None ;; Error problem=internal message=m779 status=500 code=- body={\"error\":{\"message\":\"m779\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi779 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi779 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D779 32 sse seq text finish"
+     (slice779 248 256 =
+      [
+        "Error problem=internal message=m779 status=503 code=- body={\"error\":{\"message\":\"m779\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=1558. out=2. noncached=1558. cached=- reasoning=- total=1560. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi779 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi779 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r779 native=google={\"thoughtSignature\":\"rs779\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs779\"} | Tool_call c779 f {} native=google={\"thoughtSignature\":\"cs779\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
