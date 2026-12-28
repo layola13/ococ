@@ -175,6 +175,10 @@ let () =
     && contains agy "AGY_LLM_GATEWAY_WIRE_PROTOCOL='openai'"
     && contains agy "AGY_LLM_GATEWAY_MODELS='m1,gemini-3-pro-high"
     && contains agy "gemini-2.5-flash-lite"
+    && contains agy "AGY_LLM_GATEWAY_TIER_PRO='m1'"
+    && contains agy "AGY_LLM_GATEWAY_TIER_FLASH='m1'"
+    && contains agy "AGY_LLM_GATEWAY_TIER_FLASH_LITE='m1'"
+    && contains agy "AGY_LLM_GATEWAY_EXTRA_MODELS=''"
     && contains agy
          "unset CLOUD_CODE_URL GOOGLE_GEMINI_BASE_URL GEMINI_API_KEY"
     && not (contains agy "sk-test123"));
@@ -235,9 +239,44 @@ let () =
      && contains out "AGY_LLM_GATEWAY_API_KEY"
      && contains out "AGY_LLM_GATEWAY_WIRE_PROTOCOL"
      && contains out "AGY_LLM_GATEWAY_MODELS"
+     && contains out "AGY_LLM_GATEWAY_TIER_PRO"
+     && contains out "AGY_LLM_GATEWAY_TIER_FLASH"
+     && contains out "AGY_LLM_GATEWAY_TIER_FLASH_LITE"
+     && contains out "AGY_LLM_GATEWAY_EXTRA_MODELS"
      && contains out "CLOUD_CODE_URL"
      && contains out "GOOGLE_GEMINI_BASE_URL"
      && contains out "GEMINI_API_KEY");
+  (* tier mapping picks by capability class inside the
+     group, extra carries the rest; profile function unsets
+     every tier var after off *)
+  let out, ok =
+    run
+      "add tiers http://127.0.0.1:9/v1 sk-tiers openai models=base-model,opus-x,flash-y,flash-lite-z,extra-w"
+  in
+  check ("add tiers: " ^ out) ok;
+  let _, ok = run "use tiers default base-model" in
+  check "use tiers" ok;
+  let out, ok = run "relay-client agy on" in
+  check ("agy tiers on: " ^ out) ok;
+  let agy =
+    read_file (home ^ "/.config/opencode/cxu-export/agy.env")
+  in
+  check "agy tier env mapped"
+    (contains agy "AGY_LLM_GATEWAY_TIER_PRO='opus-x'"
+    && contains agy "AGY_LLM_GATEWAY_TIER_FLASH='flash-y'"
+    && contains agy
+         "AGY_LLM_GATEWAY_TIER_FLASH_LITE='flash-lite-z'"
+    && contains agy "AGY_LLM_GATEWAY_EXTRA_MODELS='extra-w'");
+  let bashrc = read_file (home ^ "/.bashrc") in
+  check "profile function unsets tier vars"
+    (contains bashrc "AGY_LLM_GATEWAY_TIER_PRO"
+    && contains bashrc "AGY_LLM_GATEWAY_EXTRA_MODELS");
+  let out, ok = run "relay-client agy off" in
+  check ("agy tiers off: " ^ out) ok;
+  check "profile restored after tiers off"
+    (read_file (home ^ "/.bashrc") = bashrc_orig);
+  let _, ok = run "use mock default m1" in
+  check "use mock again" ok;
   (* meta/muse: launcher args + gateway catalog endpoint.
      Mock upstream speaks responses; chat inbound must
      cross-translate instead of 400 *)

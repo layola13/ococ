@@ -23843,7 +23843,7 @@ let relay_clients =
       rc_note = "env CODEBUDDY_BASE_URL/CODEBUDDY_API_KEY (original flavor env)" };
     { rc_id = "agy"; rc_label = "Antigravity (agy)"; rc_icon = "🚀";
       rc_kind = `Env;
-      rc_note = "env AGY_LLM_GATEWAY_URL/API_KEY/WIRE_PROTOCOL/MODELS + launcher (gateway auth, no Google login)" };
+      rc_note = "env AGY_LLM_GATEWAY_URL/API_KEY/WIRE_PROTOCOL/MODELS/TIER_PRO/TIER_FLASH/TIER_FLASH_LITE/EXTRA_MODELS + launcher (gateway auth, no Google login)" };
     { rc_id = "pi"; rc_label = "pi"; rc_icon = "π";
       rc_kind = `Pi;
       rc_note = "writes ~/.pi/agent/models.json providers.cxu-relay" };
@@ -24294,6 +24294,60 @@ let relay_wrapper_path client =
    real relay models so the /model picker never sends
    Anthropic ids the relay does not serve; bedrock/vertex/
    foundry resets keep a stale shell env from rerouting *)
+(* agy 1.6.4 binary evidence: invoke_subagent Model enum
+   inherit/flash_lite/flash/pro resolves through
+   AGY_LLM_GATEWAY_TIER_FLASH_LITE/FLASH/PRO, and
+   AGY_LLM_GATEWAY_EXTRA_MODELS extends the catalog. The
+   original cxu never sets the tier vars, so swarm workers
+   fell back to agy's internal model names. Map every tier
+   onto relay models: within the active group prefer a
+   name that advertises the tier's capability class, else
+   the active model. No user model name is hardcoded; the
+   targets follow the active group. Returns
+   (pro, flash, flash_lite, extra) where extra is every
+   remaining relay model. *)
+let agy_tier_models base_models =
+  match base_models with
+  | [] -> None
+  | active :: _ ->
+      let pick markers =
+        let hit model =
+          let lower = String.lowercase_ascii model in
+          List.exists (contains_sub lower) markers
+        in
+        match List.find_opt hit base_models with
+        | Some model -> model
+        | None -> active
+      in
+      let pro =
+        pick [ "opus"; "ultra"; "max"; "pro"; "large" ]
+      in
+      let flash_lite =
+        pick [ "flash-lite"; "flash_lite"; "lite"; "haiku";
+               "mini"; "nano"; "small" ]
+      in
+      let flash =
+        match
+          List.find_opt
+            (fun model ->
+              let lower = String.lowercase_ascii model in
+              (contains_sub lower "flash"
+               || contains_sub lower "sonnet")
+              && model <> flash_lite)
+            base_models
+        with
+        | Some model -> model
+        | None -> active
+      in
+      let extra =
+        List.filter
+          (fun model ->
+            model <> active && model <> pro && model <> flash
+            && model <> flash_lite)
+          base_models
+      in
+      Some (pro, flash, flash_lite, extra)
+
 let claude_env_pairs ~base ~token ~model ~models =
   let slots =
     (if model = "" then models else model :: models)
@@ -24355,7 +24409,14 @@ let relay_launch_env client ~path ~base ~token ~model ~models
          wire + MODELS alias list; buildSafeAgyEnv clears
          CLOUD_CODE_URL/GOOGLE_GEMINI_BASE_URL/GEMINI_API_KEY
          conflicts. Token budgets come from gateway
-         /v1/models discovery (positive metadata above). *)
+         /v1/models discovery (positive metadata above).
+         Tier vars (agy binary evidence, absent in original
+         cxu): invoke_subagent flash_lite/flash/pro resolve
+         through TIER_FLASH_LITE/FLASH/PRO, so map them to
+         relay models or swarm workers request agy-internal
+         names. EXTRA_MODELS carries the remaining relay
+         models; it is emitted even when empty so off
+         cleanup (derived from this list) always unsets it. *)
       ( [ "CLOUD_CODE_URL"; "GOOGLE_GEMINI_BASE_URL";
           "GEMINI_API_KEY" ],
         [ ("AGY_LLM_GATEWAY_URL", base ^ "/v1");
@@ -24364,11 +24425,22 @@ let relay_launch_env client ~path ~base ~token ~model ~models
         @ (match relay_base_models ~model ~models with
            | [] -> []
            | base_models ->
-               [ ( "AGY_LLM_GATEWAY_MODELS",
-                   String.concat ","
-                     (dedup_strings
-                        (base_models
-                         @ agy_internal_model_aliases)) ) ]) )
+               let tiers =
+                 match agy_tier_models base_models with
+                 | Some (pro, flash, flash_lite, extra) ->
+                     [ ("AGY_LLM_GATEWAY_TIER_PRO", pro);
+                       ("AGY_LLM_GATEWAY_TIER_FLASH", flash);
+                       ( "AGY_LLM_GATEWAY_TIER_FLASH_LITE",
+                         flash_lite );
+                       ( "AGY_LLM_GATEWAY_EXTRA_MODELS",
+                         String.concat "," extra ) ]
+                 | None -> []
+               in
+               ("AGY_LLM_GATEWAY_MODELS",
+                String.concat ","
+                  (dedup_strings
+                     (base_models @ agy_internal_model_aliases)))
+               :: tiers) )
   | "pi" ->
       ( [],
         [ ("PI_HARDWARE_CURSOR", "1");
