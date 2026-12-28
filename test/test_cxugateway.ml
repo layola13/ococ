@@ -7709,6 +7709,272 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
        && contains reply {|\"repeat\":3|}
        && not (contains reply {|\"action\"|}));
 
+    (* Anthropic tool search tool (types
+       tool_search_tool_regex_20251119, name
+       tool_search_tool_regex, and
+       tool_search_tool_bm25_20251119, name
+       tool_search_tool_bm25; the undated type aliases
+       tool_search_tool_regex / tool_search_tool_bm25
+       resolve to the latest dated version): a server
+       tool needing no beta header upstream. The
+       definition requires no additional parameters
+       beyond the generic cache_control / strict /
+       defer_loading / allowed_callers; there is no
+       description or input_schema. Sibling tools carry
+       defer_loading:true so only the search tool and
+       non-deferred tools load up front (the search tool
+       itself is never deferred, at least one tool stays
+       non-deferred, and a deferred tool cannot carry
+       cache_control). The executor emits a
+       server_tool_use named after the variant with
+       input {pattern, limit?} (regex, Python re.search
+       patterns, case-insensitive, 200 characters max)
+       or {query, limit?} (BM25 natural language, 500
+       characters max), limit 1 to 10000 default 5, and
+       the answer returns as a tool_search_tool_result
+       (covered above). Flattening the definition to a
+       bare function drops the variant/version, so it
+       rides the canonical form: verbatim definition
+       kept, Chat/Responses/Gemini get a function
+       declaration whose pattern/query property carries
+       the exact type in its description and whose limit
+       property is the real call input, and a function
+       declaration matching that schema exactly is
+       recognised on re-entry and restored natively. A
+       custom tool merely named tool_search_tool_regex,
+       near-miss schemas, an unknown version marker and
+       a mismatched type/name pair are never rewritten.
+       Generic fields and sibling defer_loading survive
+       only the verbatim path, not a function round
+       trip *)
+    let ts_regex_schema type_ =
+      {|{"type":"object","properties":{"pattern":{"type":"string","description":"Python regex pattern matched case-insensitively against tool names, descriptions, argument names and argument descriptions; maximum 200 characters (Anthropic |}
+      ^ type_
+      ^ {|)","maxLength":200},"limit":{"type":"integer","description":"Maximum matching tools to return (1 to 10000, default 5)","minimum":1,"maximum":10000}},"required":["pattern"]}|}
+    in
+    let ts_bm25_schema type_ =
+      {|{"type":"object","properties":{"query":{"type":"string","description":"Natural language search query matched against tool names, descriptions, argument names and argument descriptions; maximum 500 characters (Anthropic |}
+      ^ type_
+      ^ {|)","maxLength":500},"limit":{"type":"integer","description":"Maximum matching tools to return (1 to 10000, default 5)","minimum":1,"maximum":10000}},"required":["query"]}|}
+    in
+    let anthropic_tool_search_regex =
+      {|{"model":"m1","max_tokens":64,"tools":[{"type":"tool_search_tool_regex_20251119","name":"tool_search_tool_regex","cache_control":{"type":"ephemeral"}},{"name":"get_weather","description":"Get weather","input_schema":{"type":"object","properties":{"location":{"type":"string"}},"required":["location"]},"defer_loading":true}],"messages":[{"role":"user","content":"weather in Oslo?"},{"role":"assistant","content":[{"type":"server_tool_use","id":"srvtoolu_ts","name":"tool_search_tool_regex","input":{"pattern":"weather","limit":3}},{"type":"tool_search_tool_result","tool_use_id":"srvtoolu_ts","content":{"type":"tool_search_tool_search_result","tool_references":[{"type":"tool_reference","tool_name":"get_weather"}]}}]},{"role":"user","content":"continue"}]}|}
+    in
+    let reply =
+      post_path "a2c1" "/v1/messages" anthropic_tool_search_regex
+    in
+    check "xp tool search regex tool -> chat declaration"
+      (contains (a2c_capture ())
+         {|"name": "tool_search_tool_regex"|}
+       && contains (a2c_capture ())
+            "Search the available tool catalog"
+       && contains (a2c_capture ())
+            "maximum 200 characters (Anthropic \
+             tool_search_tool_regex_20251119)"
+       && contains (a2c_capture ()) {|"pattern"|}
+       && contains (a2c_capture ()) {|"limit"|}
+       && contains (a2c_capture ()) {|"maxLength": 200|}
+       && contains (a2c_capture ()) {|"required": [|}
+       && not
+            (contains (a2c_capture ())
+               {|"type": "tool_search_tool_regex_20251119"|})
+       && contains (a2c_capture ()) {|"name": "get_weather"|}
+       && contains (a2c_capture ()) "weather"
+       && contains reply "hello text");
+    let reply =
+      post_path "xpchatresp" "/v1/messages"
+        anthropic_tool_search_regex
+    in
+    check "xp tool search regex tool -> responses decl"
+      (contains (xp_capture ())
+         {|"name": "tool_search_tool_regex"|}
+       && contains (xp_capture ())
+            "Search the available tool catalog"
+       && contains (xp_capture ()) {|"pattern"|}
+       && contains (xp_capture ()) {|"limit"|}
+       && not
+            (contains (xp_capture ())
+               {|"type": "tool_search_tool_regex_20251119"|})
+       && contains (xp_capture ()) {|"name": "get_weather"|}
+       && contains reply "resp hello");
+    let anthropic_tool_search_bm25 =
+      {|{"model":"m1","max_tokens":64,"tools":[{"type":"tool_search_tool_bm25_20251119","name":"tool_search_tool_bm25"},{"name":"search_docs","description":"Search docs","input_schema":{"type":"object","properties":{"q":{"type":"string"}}},"defer_loading":true}],"messages":[{"role":"user","content":"find the docs"}]}|}
+    in
+    let reply =
+      post_path "xpgem1" "/v1/messages" anthropic_tool_search_bm25
+    in
+    check "xp tool search bm25 tool -> gemini declaration"
+      (contains (xp_capture ()) {|"functionDeclarations"|}
+       && contains (xp_capture ())
+         {|"name": "tool_search_tool_bm25"|}
+       && contains (xp_capture ())
+            "Search the available tool catalog"
+       && contains (xp_capture ())
+            "maximum 500 characters (Anthropic \
+             tool_search_tool_bm25_20251119)"
+       && contains (xp_capture ()) {|"query"|}
+       && contains (xp_capture ()) {|"limit"|}
+       && contains (xp_capture ()) {|"maxLength": 500|}
+       && not
+            (contains (xp_capture ())
+               {|"type": "tool_search_tool_bm25_20251119"|})
+       && contains (xp_capture ()) {|"name": "search_docs"|}
+       && contains reply "gem hello");
+    (* streaming undated alias type carries the alias
+       itself as the exact marker *)
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"stream":true,"tools":[{"type":"tool_search_tool_regex","name":"tool_search_tool_regex"}],"messages":[{"role":"user","content":"find tools"}]}|}
+    in
+    check "xp tool search undated alias -> chat stream decl"
+      (contains (a2c_capture ())
+         {|"name": "tool_search_tool_regex"|}
+       && contains (a2c_capture ())
+            "maximum 200 characters (Anthropic \
+             tool_search_tool_regex)"
+       && contains reply "event: message_start");
+    (* function form re-entry restores the native
+       definition at the type the pattern/query
+       description carries *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","tools":[{"type":"function","function":{"name":"tool_search_tool_regex","description":"Tool search tool","parameters":|}
+        ^ ts_regex_schema "tool_search_tool_regex_20251119"
+        ^ {|}}],"messages":[{"role":"user","content":"weather?"},{"role":"assistant","content":null,"tool_calls":[{"id":"call_ts0","type":"function","function":{"name":"tool_search_tool_regex","arguments":"{\"pattern\":\"weather\",\"limit\":3}"}}]},{"role":"tool","tool_call_id":"call_ts0","content":"get_weather"}]}|})
+    in
+    check "xp tool search regex fn -> anthropic native"
+      (contains (xp_capture ())
+         {|"type": "tool_search_tool_regex_20251119"|}
+       && contains (xp_capture ())
+            {|"name": "tool_search_tool_regex"|}
+       && not (contains (xp_capture ()) {|"input_schema"|})
+       && contains (xp_capture ()) "weather"
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpant1" "/v1/responses"
+        ({|{"model":"m1","tools":[{"type":"function","name":"tool_search_tool_bm25","description":"Tool search tool","parameters":|}
+        ^ ts_bm25_schema "tool_search_tool_bm25_20251119"
+        ^ {|}],"input":[{"type":"message","role":"user","content":"find docs"},{"type":"function_call","call_id":"call_ts1","name":"tool_search_tool_bm25","arguments":"{\"query\":\"weather forecast\"}"},{"type":"function_call_output","call_id":"call_ts1","output":"get_weather"}]}|})
+    in
+    check "xp tool search bm25 responses fn -> anthropic"
+      (contains (xp_capture ())
+         {|"type": "tool_search_tool_bm25_20251119"|}
+       && contains (xp_capture ())
+            {|"name": "tool_search_tool_bm25"|}
+       && not (contains (xp_capture ()) {|"input_schema"|})
+       && contains (xp_capture ()) "weather forecast"
+       && contains reply "ant hello");
+    (* undated alias schema restores the alias type, not
+       an invented dated one *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","tools":[{"type":"function","function":{"name":"tool_search_tool_bm25","description":"Tool search tool","parameters":|}
+        ^ ts_bm25_schema "tool_search_tool_bm25"
+        ^ {|}}],"messages":[{"role":"user","content":"find tools"}]}|})
+    in
+    check "xp tool search alias fn -> anthropic alias"
+      (contains (xp_capture ())
+         {|"type": "tool_search_tool_bm25"|}
+       && not
+            (contains (xp_capture ())
+               "tool_search_tool_bm25_20251119")
+       && not (contains (xp_capture ()) {|"input_schema"|})
+       && contains reply "ant hello");
+    (* tolerated Anthropic definition on a Chat request
+       restores verbatim, generic fields included *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"tool_search_tool_regex_20251119","name":"tool_search_tool_regex","cache_control":{"type":"ephemeral"},"defer_loading":false,"strict":true,"allowed_callers":["direct"]}],"messages":[{"role":"user","content":"find tools"}]}|}
+    in
+    check "xp tool search definition verbatim"
+      (contains (xp_capture ())
+         {|"type": "tool_search_tool_regex_20251119"|}
+       && contains (xp_capture ()) {|"cache_control"|}
+       && contains (xp_capture ()) {|"defer_loading": false|}
+       && contains (xp_capture ()) {|"strict": true|}
+       && contains (xp_capture ()) {|"allowed_callers": [|}
+       && not (contains (xp_capture ()) {|"input_schema"|})
+       && contains reply "ant hello");
+    (* a custom tool merely named tool_search_tool_regex
+       keeps its own description/schema *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"function","function":{"name":"tool_search_tool_regex","description":"custom search","parameters":{"type":"object","properties":{"pattern":{"type":"string"}},"required":["pattern"]}}}],"messages":[{"role":"user","content":"find tools"}]}|}
+    in
+    check "xp custom tool_search_tool_regex -> custom"
+      (not (contains (xp_capture ()) "tool_search_tool_regex_202")
+       && contains (xp_capture ()) "custom search"
+       && contains (xp_capture ()) {|"input_schema"|}
+       && contains reply "ant hello");
+    (* near-miss schema (exact pattern marker plus an
+       extra property) stays custom *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"function","function":{"name":"tool_search_tool_regex","description":"Tool search tool","parameters":{"type":"object","properties":{"pattern":{"type":"string","description":"Python regex pattern matched case-insensitively against tool names, descriptions, argument names and argument descriptions; maximum 200 characters (Anthropic tool_search_tool_regex_20251119)","maxLength":200},"limit":{"type":"integer","description":"Maximum matching tools to return (1 to 10000, default 5)","minimum":1,"maximum":10000},"scope":{"type":"string"}},"required":["pattern"]}}}],"messages":[{"role":"user","content":"find tools"}]}|}
+    in
+    check "xp near-miss tool search schema -> custom"
+      (not
+         (contains (xp_capture ())
+            {|"type": "tool_search_tool_regex_20251119"|})
+       && contains (xp_capture ()) {|"input_schema"|}
+       && contains reply "ant hello");
+    (* synthesised shape without required is not
+       recognised either *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"function","function":{"name":"tool_search_tool_bm25","description":"Tool search tool","parameters":{"type":"object","properties":{"query":{"type":"string","description":"Natural language search query matched against tool names, descriptions, argument names and argument descriptions; maximum 500 characters (Anthropic tool_search_tool_bm25_20251119)","maxLength":500},"limit":{"type":"integer","description":"Maximum matching tools to return (1 to 10000, default 5)","minimum":1,"maximum":10000}}}}}],"messages":[{"role":"user","content":"find tools"}]}|}
+    in
+    check "xp tool search schema w/o required -> custom"
+      (not
+         (contains (xp_capture ())
+            {|"type": "tool_search_tool_bm25_20251119"|})
+       && contains (xp_capture ()) {|"input_schema"|}
+       && contains reply "ant hello");
+    (* unknown version marker is not recognised *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","tools":[{"type":"function","function":{"name":"tool_search_tool_regex","description":"Tool search tool","parameters":|}
+        ^ ts_regex_schema "tool_search_tool_regex_20250101"
+        ^ {|}}],"messages":[{"role":"user","content":"find tools"}]}|})
+    in
+    check "xp tool search unknown version -> custom"
+      (not
+         (contains (xp_capture ())
+            {|"type": "tool_search_tool_regex_20250101"|})
+       && contains (xp_capture ()) {|"input_schema"|}
+       && contains reply "ant hello");
+    (* versioned type under a wrong name gets no
+       synthesised declaration *)
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"tools":[{"type":"tool_search_tool_regex_20251119","name":"search_tools"}],"messages":[{"role":"user","content":"find tools"}]}|}
+    in
+    check "xp tool search wrong name -> not synthesised"
+      (contains (a2c_capture ()) {|"name": "search_tools"|}
+       && not
+            (contains (a2c_capture ())
+               "Search the available tool catalog")
+       && contains reply "hello text");
+    (* mismatched variant pair (regex type, bm25 name)
+       is not the tool search tool either *)
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"tools":[{"type":"tool_search_tool_regex_20251119","name":"tool_search_tool_bm25"}],"messages":[{"role":"user","content":"find tools"}]}|}
+    in
+    check "xp tool search mismatched pair -> not synth"
+      (contains (a2c_capture ())
+         {|"name": "tool_search_tool_bm25"|}
+       && not
+            (contains (a2c_capture ())
+               "Search the available tool catalog")
+       && contains reply "hello text");
+    (* same-protocol Anthropic passthrough is verbatim *)
+    let reply =
+      post_messages "ant1" anthropic_tool_search_regex
+    in
+    check "xp tool search anthropic passthrough verbatim"
+      (reply = anthropic_tool_search_regex);
+
     (* keys add trim/dedup/empty, list effective, remove sync *)
      let reply = cli "keys relay good add ' sk-a ' sk-a '' sk-b" in
      check "keys add dedup trim" (contains reply "key pool now 3");
