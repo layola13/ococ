@@ -10068,6 +10068,10 @@ let parse_segment payload n_cols expected_rows =
    streaming sync already self-heals on re-diff.
    [on_row] must not re-enter a fold on the same
    snapshot: [buf] is the decode buffer. *)
+(* Phase 273: window fast decode knob (A/B /
+   rollback); see [parse_segment_streamed_gen]. *)
+let fold_fast_decode_enabled = ref true
+
 let parse_segment_streamed_gen ?(buf = Bytes.create 0) fd
     offset payload_len n_cols expected_rows on_row =
   let head =
@@ -10251,6 +10255,102 @@ let parse_segment_streamed_gen ?(buf = Bytes.create 0) fd
     in
     fun () -> go n_cols
   in
+  (* Phase 273: compact rows that fit the current
+     stream window decode directly from [buf] with
+     a local cursor instead of the per-byte
+     [byte ()] closure (about ten calls plus ref
+     traffic per row on the FTS build fold).
+     Materialization is unchanged -- same cell
+     list, same text copies.  Any anomaly (cell
+     past the row bound, bad tag, over-bound text,
+     trailing bytes) abandons the fast decode
+     with [buf_pos]/[cur] untouched and redoes
+     the row through [decode_row], so corrupt
+     shapes raise exactly the old errors. *)
+  let fast_pos = ref 0 in
+  let fast_limit = ref 0 in
+  (* closures once per segment, not per row *)
+  let decode_row_fast =
+    let rec int_acc p tag k a =
+      if k > tag then a
+      else
+        int_acc p tag (k + 1)
+          ((a lsl 8)
+           lor Char.code (Bytes.unsafe_get buf (p + k)))
+    in
+    let cell () =
+      let limit = !fast_limit in
+      let p = !fast_pos in
+      if p >= limit then raise_notrace Exit;
+      let tag = Char.code (Bytes.unsafe_get buf p) in
+      if tag = 0 then begin
+        fast_pos := p + 1;
+        Null
+      end
+      else if tag >= 1 && tag <= 7 then begin
+        if p + 1 + tag > limit then raise_notrace Exit;
+        let a = int_acc p tag 1 0 in
+        fast_pos := p + 1 + tag;
+        let v =
+          if Char.code (Bytes.unsafe_get buf (p + 1)) >= 128
+          then a - (1 lsl (8 * tag))
+          else a
+        in
+        Int (Int64.of_int v)
+      end
+      else if tag = 8 then begin
+        if p + 9 > limit then raise_notrace Exit;
+        let acc = ref 0L in
+        for k = 1 to 8 do
+          acc :=
+            Int64.logor (Int64.shift_left !acc 8)
+              (Int64.of_int
+                 (Char.code (Bytes.unsafe_get buf (p + k))))
+        done;
+        fast_pos := p + 9;
+        Int !acc
+      end
+      else if tag = 9 then begin
+        let q = ref (p + 1) in
+        let acc = ref 0 in
+        let shift = ref 0 in
+        let done_ = ref false in
+        while not !done_ do
+          if !q >= limit || !shift > 28 then
+            raise_notrace Exit;
+          let b = Char.code (Bytes.unsafe_get buf !q) in
+          incr q;
+          acc := !acc lor ((b land 0x7f) lsl !shift);
+          if b land 0x80 = 0 then done_ := true
+          else shift := !shift + 7
+        done;
+        let n = !acc in
+        if n < 0 || n > max_cell_bytes || !q + n > limit
+        then raise_notrace Exit;
+        fast_pos := !q + n;
+        Text (Bytes.sub_string buf !q n)
+      end
+      else if tag >= 16 then begin
+        let n = tag - 16 in
+        if p + 1 + n > limit then raise_notrace Exit;
+        fast_pos := p + 1 + n;
+        Text (Bytes.sub_string buf (p + 1) n)
+      end
+      else raise_notrace Exit
+    in
+    let rec go k =
+      if k = 0 then []
+      else
+        let c = cell () in
+        c :: go (k - 1)
+    in
+    fun len ->
+      fast_limit := !buf_pos + len;
+      fast_pos := !buf_pos;
+      let row = go n_cols in
+      if !fast_pos <> !fast_limit then raise_notrace Exit;
+      row
+  in
   for _ = 1 to n do
     let len =
       if compact then begin
@@ -10263,7 +10363,19 @@ let parse_segment_streamed_gen ?(buf = Bytes.create 0) fd
     in
     let start = !cur in
     need len;
-    let row = decode_row () in
+    let row =
+      if
+        compact && !fold_fast_decode_enabled
+        && len <= !buf_len - !buf_pos
+      then
+        match decode_row_fast len with
+        | row ->
+            buf_pos := !buf_pos + len;
+            cur := !cur + len;
+            row
+        | exception Exit -> decode_row ()
+      else decode_row ()
+    in
     if !cur <> start + len then
       raise (Corrupt "segment row length mismatch");
     on_row row start len

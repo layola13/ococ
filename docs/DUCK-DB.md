@@ -29554,3 +29554,233 @@ kill-9 重启）。全量 test_duck_*
 亲跑读数见提交信息
 （OPENCODE_DUCK_DAEMON=off 口径）。
 TMPDIR 钉 .tmp272 并清理。
+
+## 第二百七十三阶段（2026-12-28，lion 排序补充：攻 fold/解码与 resolve——packed 表示直接做、少物化，resolve 用查找结构/缓存/预计算，收益用 CPU 口径量不混 fsync 漂移；热态幅度守成+预算门盯峰值与持续时长，不为压幅度牺牲 repeat/首搜；churn reload/混合 p95 一轮重测确认不回退；保持 PIE）
+
+用户定调：继续完成 Linux 版本，全面超越
+sqlite。逐项亲测（合成 20000 行
+phase251-272 形、id 索引、body FTS，预热
+2 + 测 5 中位，loadavg 约 0.7-1.0），
+sqlite 同日同机（python sqlite3 3.45.1，
+WAL + synchronous=FULL，external-content
+FTS5 rebuild + 提交）。build CPU 用
+embedded refresh 量（无 ack fsync，
+sidecar persist 为无 fsync 的 cache 写，
+与委托 create 的 registry commit fsync
+分开报），主库 ack 前 fsync 语义未改，
+落后如实列，不冒充全面超越。不触发
+CI、不碰真实库。
+
+profile 定层（亲测，临时探针 + DUCK269_
+TIMING 拆阶段）：fold-only（段校验+解码
+20k 行）约 6.5ms、分配约 7.1MiB——
+phase272「余为行 fold/解码约 20ms」高估，
+余量大半是 encode/persist 与 GC 归属；
+fold+digest+key 约 8.0ms。group-only
+（C 分词分组 500k token）约 11.7ms。
+resolve 约 18ms 拆开：cache 命中
+200k 次在 C 约 8ms 量级，miss 20k 次
+（materialize + postings hashtbl
+find/add + cell/buf 分配）约 10ms 量级，
+是 resolve 真大头；postings 表已按行数
+预置（phase258），cell cache 1024 槽
+命中形已是查找结构下限附近。append
+OCaml 循环 + C tail 合计约 10-14ms
+（切片受 GC 归属漂移）。两刀实测后
+放弃并明列：group distinct 改 hash 探槽
+比 11 项热线性扫更慢（memset + 随机
+访问，group-only 约 11.7 -> 13.8ms）；
+group+resolve 融合 + miss cell C 分配
+净收益约零（scratch 往返与分配成本只
+在切片间搬家，group+resolve 两形均约
+36ms），已撤回不入仓。
+
+本阶段修复：
+- fold 窗口快解码（lib/duck_db.ml
+  parse_segment_streamed_gen，
+  fold_fast_decode_enabled knob）：compact
+  行落在当前 16KiB 流窗口内时直接在
+  buf 上以本地游标解码，省每行约十次
+  byte() 闭包调用与 ref 流量；物化不变
+  （同一 cell list、同一 text 拷贝）。
+  任何异常（cell 越行界、坏 tag、超界
+  text、尾字节）放弃快解码且
+  buf_pos/cur 未动、整行走旧解码，损坏
+  形错误与旧形逐字一致（测试钉死
+  checksum 损坏错误两臂相等、null/
+  负 int/min-int/长 text/重复行 fold
+  两臂行相等）。fold-only 交替 A/B 中位
+  快约 5.0-5.3ms、慢约 6.2-6.4ms，分配
+  两臂同约 7.1MiB。
+- fused append+tail（lib/duck_stubs.c
+  ocaml_duck_append_tail，lib/duck_fts.ml
+  build_append_tail_c_enabled knob）：每
+  distinct 已预解析（grouped 形）时，
+  posting entry 头追加 + terms 填充 +
+  位置填充一次 C 调用完成，位置经本地
+  游标数组前向填（旧形 OCaml append
+  循环 220k 次 + C tail 双遍间接寻址）。
+  buffer 需扩容的 distinct 列 grow 表回
+  OCaml posting_ensure_build 扩容后
+  mode-1 收尾；数组形状不符 -1 未写
+  任何字节回退 OCaml 循环 + C tail
+  逐字旧形；内部不变量破坏 -2 由调用方
+  failwith，不回退成双追加。entry 字节、
+  头打包、p_len/p_count、dbuf 清除与
+  旧形逐字一致。隔离微测（20k doc x
+  11 distinct）C 约 9.4ms 对 OCaml
+  append + C tail 约 10.4ms。
+- seen occurrence C 探（ocaml_duck_seen_
+  occurrence，seen_c_enabled knob）：
+  streaming sync 的 seen arena 开放寻址
+  探槽移入 C，省每行递归闭包 + slice
+  compare 调用；occurrence 语义逐字
+  不变（首见 0、重复行后缀由差分测试
+  钉死），形状不符 -1 回退 OCaml 探。
+- C stale-pointer 修复（lib/duck_stubs.c
+  row_digest/key_of_digest/zlib_compress）：
+  phase268 的 digest/key stub 在分配结果
+  字符串前缓存了 scratch/digest 原始指针，
+  分配触发 minor GC 提升（移动）后读旧
+  minor-heap 字节，doc key/fingerprint
+  不确定——fold 快解码改变分配节奏后
+  暴露（on/on 两轮 fingerprint 不同）。
+  改为分配后重派生指针、zlib dst/out
+  rooted；修复后六臂 fingerprint 逐字
+  一致、sidecar 字节 on/off 逐字相等
+  （测试钉死）。此 bug 自 phase268 起
+  潜伏，旧 sidecar 的 fingerprint/key
+  可能与重算不一致，靠 fingerprint
+  不符重建自愈，不影响已 ack 数据。
+- dtok 填充跳过（lib/duck_stubs.c
+  build_resolve + lib/duck_fts.ml
+  resolve_one）：无 non-ASCII fallback
+  时 grouped distinct 的 build_dtok 无
+  读者（append 取 cell.p_token，fallback
+  探槽才读 dtok），跳过每命中一次
+  caml_modify 写屏障；fallback 形照填。
+  此项两臂都在，下方 A/B 不含它。
+
+build CPU A/B（embedded refresh，交替
+开关 append_tail/seen/fold 三 knob，
+预热 2 + 测 5 中位，多轮 loadavg 约
+0.9-1.9）：开中位约 75.5-86.7ms、关约
+77.9-93.4ms（轮间漂移大，同轮交替开
+臂 consistently 低约 2-7ms），分配约
+32.5 对 32.2MiB。
+拆阶段中位量级（DUCK269_TIMING，
+append 切片含 tail）：开 group 约
+16.1ms、resolve 约 14.3ms、append+tail
+约 9.3ms、sync-pre 约 6.7ms、sync-add
+约 55.6ms；关 group 约 16.1ms、resolve
+约 16.5ms、append 约 5.1ms + tail 约
+4.9ms、sync-pre 约 7.6ms、sync-add 约
+59.8ms。encode 约 9-10ms、persist 总约
+12-13ms 不在本阶段范围。委托 create
+中位约 108-120ms（预置 registry 形，
+含委托往返与 helper build；真实新建形
+registry commit fsync 与 build 重叠，
+phase272 口径不变）；sqlite rebuild
+当日中位约 122.3ms（含 WAL FULL 提交
+fsync）。两数接近但口径不同（embedded
+无 ack fsync、委托 create 预置形无
+registry commit、sqlite rebuild 含提交
+fsync），不报 build 反超。
+
+热态守成 + 预算门（亲测）：热态
+（build + 首搜）进程树 Pss 中位约
+25445-26528KiB（约 24.8-25.9MiB），
+helper VmHWM 中位约 24872-26020KiB；
+首搜后空闲轮询（100ms 片）约 0.30-
+0.31s 落到约 8841-8937KiB（idle
+demote），稳态树中位约 8960-8988KiB、
+搜索后约 12100-12128KiB。预算门
+入测试：热树峰 < 32MiB、空闲 3s 内
+落 < 16MiB、稳态 < 16MiB、packed
+repeat 中位约 1.0-1.1ms < 20ms、空闲后
+首搜中位约 7.2-7.4ms < 20ms——峰值幅度
+未压（仍高于 sqlite 进程 Pss 约
+18812KiB），按 lion 排序守成盯峰值与
+持续时长，不牺牲 repeat/首搜。burst
+约 2.7-3.1ms 不变。
+
+逐项对比（中位，预热 2 + 测 5）：
+embedded build CPU 约 75.5-86.7ms
+（无 ack fsync 口径）；委托 create 约
+108-120ms；
+sqlite rebuild 约 122.3ms（含提交
+fsync）。phrase：packed 空闲后首搜约
+7.2-7.4ms、repeat 约 1.0-1.1ms、burst
+约 2.7-3.1ms；sqlite phrase+bm25 约 25.2ms。
+点查 sqlite 约 0.0095ms/次（进程内）；
+duck reader 混合 p95 见下。churn
+reload（2 轮插删 2000 后 fresh load）
+中位约 14.6-14.8ms，sqlite churn 后
+reopen+count 约 0.73ms（不同口径：
+duck load 含目录/段校验与索引元数据，
+sqlite reopen 只开文件数行），此项仍
+远落后；churn reload+packed search
+中位约 23.7-25.7ms（load + 首搜 +
+winner 取行）。混合 reader p95（4
+reader x 200 row_get + 2 writer x 50
+row_put，phase269 形 2 轮）中位约
+0.71-1.08ms，预算门 p95 < 25ms、
+writer max < 600ms（亲测 writer max
+约 31-72ms），不回退。
+稳态/搜索后树约 8.8/11.8MiB 对 sqlite
+进程约 18.4MiB；热态树约 24.8-25.9MiB
+仍高于 sqlite，helper VmHWM 约 24.3-
+25.4MiB 对 sqlite 约 23.9MiB 同量级不报
+反超。
+
+仍落后项（不掩盖）：热态树 Pss 约
+24.8-25.9MiB 与 helper VmHWM 仍高于 sqlite
+进程口径，峰值幅度未清（持续时间约
+0.31s 已界住、预算门盯住）；resolve
+miss（20k 次 hashtbl + cell 分配）与
+group 扫描仍是 build CPU 大头，encode/
+persist 约 12-13ms 未攻；build 对比受
+fsync 口径与波动主导，不声称反超；
+churn reload 约 14.6-14.8ms 仍远高于 sqlite
+reopen 约 0.73ms 不同口径；混合 reader
+p95 仍高于 sqlite 进程内点查口径；
+packed 首搜慢于 materialized burst；
+事务/batch/idem 内 fts_create 仍进程内
+build；qualified stream 与 sealed mount
+仍排锁；checkpoint 尾界 16x 不变；单写
+fsync 界与 sqlite FULL 同级。真阻塞仍
+在：真实 opencode.db 本体差分、Win/mac
+CI 实跑未清，先于性能。
+
+未验证/诚实界：真实 opencode.db 本体
+差分未满足（合成数据，未跑模型，未碰
+真实库/真实密钥）；FTS 真实语料同序未
+验、CJK 为超集偏离；Windows/macOS
+真机未验（CI 草案未实跑，本阶段只验
+Linux；append_tail/seen 为 portable
+C99，fold 快解码纯 OCaml）；sealed 形
+append_tail/seen 未专项验（形状不符
+回退旧路径，语义由回退保证）；真断电
+耐久未验（kill-9 重启搜索本阶段测试
+钉死，主库 ack 前 fsync 语义未改，
+三刀只改内存构建与解码路径）；geopoly
+实验性无 oracle；全量 runtest 未跑
+（本地只跑 test_duck_*）；多机共享同一
+库文件不支持；不声称 lion 合并门槛
+满足，不声称全面超越 sqlite——热态峰
+幅度、resolve miss/group 大头、churn
+reload 仍落后，build 对比口径不同不报
+反超。
+
+验证：新增 test_duck_phase273（docs/
+PIE、fold-only 交替 A/B、embedded build
+CPU 交替 A/B 三 knob、fingerprint 六臂
+确定性、sidecar 字节 on/off 逐字相等、
+small 差分 upper/fallback/
+dup/big/null-int、fold 行相等、损坏段
+错误相等、daemon create 预热 2+测 5
+含热峰预算门与持续时长轮询、churn
+reload + packed search、混合 p95 两轮、
+kill-9 重启）。全量 test_duck_* 亲跑
+读数见提交信息（OPENCODE_DUCK_DAEMON=
+off 口径）。TMPDIR 钉 .tmp273 并清理。

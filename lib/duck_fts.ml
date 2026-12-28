@@ -3205,6 +3205,60 @@ external build_tail_c :
 let build_resolve_c_enabled = ref true
 let build_tail_c_enabled = ref true
 
+(* Phase 273: fused append+tail (see
+   duck_stubs.c); the knob is the A/B /
+   rollback switch.  Off (or a shape mismatch)
+   runs the OCaml append loop + phase-272 C
+   tail exactly.  A fused group+resolve variant
+   was measured this phase and dropped: the
+   scratch round-trip and miss allocation costs
+   only moved between slices (group+resolve
+   about 36ms either way on the 20k shape). *)
+external append_tail_c :
+  posting_cell array -> int array -> int -> int ->
+  int array -> int -> int array array -> int array ->
+  int array -> int -> string array -> int array ->
+  int -> int
+  = "ocaml_duck_append_tail_bc" "ocaml_duck_append_tail"
+
+let build_append_tail_c_enabled = ref true
+
+(* Phase 273: C seen-arena occurrence probe
+   (see duck_stubs.c); knob is the A/B /
+   rollback switch. *)
+external seen_occurrence_c :
+  Bytes.t -> int array -> Bytes.t -> string -> int
+  = "ocaml_duck_seen_occurrence"
+
+let seen_c_enabled = ref true
+
+(* Phase 273: top-level (not a per-doc closure --
+   the closure environment was about 7 words per
+   doc of build allocation) fallback seeding for
+   the grouped shape: seed the slot table with
+   the grouped distincts so fallback tokens merge
+   into them instead of splitting a doc's posting
+   entry.  Returns the fallback point; the caller
+   tokenizes the non-ASCII remainder through the
+   general path. *)
+let build_seed_fallback idx scratch =
+  let fallback = scratch.(1) in
+  if fallback >= 0 then begin
+    if idx.build_nd * 2 >= Array.length idx.build_slots
+    then build_grow_slots idx;
+    let mask = Array.length idx.build_slots - 1 in
+    for d = 0 to idx.build_nd - 1 do
+      let slot = ref (idx.build_dhash.(d) land mask) in
+      while idx.build_slots.(!slot) <> -1 do
+        slot := (!slot + 1) land mask
+      done;
+      idx.build_slots.(!slot) <- d;
+      idx.build_used_slots.(idx.build_nused) <- !slot;
+      idx.build_nused <- idx.build_nused + 1
+    done
+  end;
+  fallback
+
 let add_doc_single_col idx did row col_idx =
   idx.build_busy <- true;
   let t269 =
@@ -3400,7 +3454,12 @@ let add_doc_single_col idx did row col_idx =
                    end
                  end
                in
-               idx.build_dtok.(d) <- cell.p_token;
+               (* phase 273: [build_dtok] is read
+                  only by the fallback probe; skip
+                  the store (and its write barrier)
+                  on the no-fallback shape *)
+               if scratch.(1) >= 0 then
+                 idx.build_dtok.(d) <- cell.p_token;
                idx.build_dcell.(d) <- cell;
                idx.build_dcount.(d) <- scratch.(at + 4);
                idx.build_dhash.(d) <- hash
@@ -3442,34 +3501,15 @@ let add_doc_single_col idx did row col_idx =
                  resolve_one d
                done;
              idx.build_dcell_nd <- nd;
-             let fallback = scratch.(1) in
-             if fallback >= 0 then begin
-               (* seed the slot table with the grouped
-                  distincts so fallback tokens merge
-                  into them instead of splitting a
-                  doc's posting entry *)
-               if idx.build_nd * 2
-                  >= Array.length idx.build_slots
-               then build_grow_slots idx;
-               let mask =
-                 Array.length idx.build_slots - 1
-               in
-               for d = 0 to idx.build_nd - 1 do
-                 let slot = ref (idx.build_dhash.(d) land mask) in
-                 while idx.build_slots.(!slot) <> -1 do
-                   slot := (!slot + 1) land mask
-                 done;
-                 idx.build_slots.(!slot) <- d;
-                 idx.build_used_slots.(idx.build_nused) <-
-                   !slot;
-                 idx.build_nused <- idx.build_nused + 1
-               done;
+             let fallback =
+               build_seed_fallback idx scratch
+             in
+             if fallback >= 0 then
                tokenize_u61_gen
                  (fun token _lo _hi -> emit_token token)
                  emit_span opts
                  (String.sub text fallback
                     (String.length text - fallback))
-             end
            end
        | _ -> streaming ());
       t269_mark 1;
@@ -3480,6 +3520,62 @@ let add_doc_single_col idx did row col_idx =
         if idx.rows_lazy then [||]
         else Array.make idx.build_nd ""
       in
+      (* Phase 273: fused append+tail when every
+         distinct is pre-resolved (the grouped
+         shape); grow-listed cells expand here
+         and the second call finishes append +
+         tail.  A shape mismatch (-1, nothing
+         written) or the knob off runs the OCaml
+         append loop + C tail below exactly.
+         Timing: the fused call lands in the
+         add-append slice, add-tail then measures
+         only the slot clear. *)
+      let append_tail_done =
+        if
+          !build_append_tail_c_enabled
+          && idx.build_dcell_nd = idx.build_nd
+          && idx.build_nd <= 2048
+        then begin
+          if
+            Array.length idx.build_miss_scratch
+            < idx.build_nd
+          then
+            idx.build_miss_scratch <-
+              Array.make (max idx.build_nd 64) 0;
+          let r =
+            append_tail_c idx.build_dcell
+              idx.build_dcount idx.build_nd did
+              idx.build_tok_d idx.build_nt
+              idx.build_dbuf idx.build_dcursor
+              idx.build_miss_scratch 0 terms [||] 0
+          in
+          if r = 0 then true
+          else if r = -2 then
+            failwith "duck fts append_tail invariant"
+          else if r > 0 then begin
+            for k = 0 to r - 1 do
+              let d = idx.build_miss_scratch.(k) in
+              posting_ensure_build idx
+                idx.build_dcell.(d)
+                (2 + idx.build_dcount.(d))
+            done;
+            if
+              append_tail_c idx.build_dcell
+                idx.build_dcount idx.build_nd did
+                idx.build_tok_d idx.build_nt
+                idx.build_dbuf idx.build_dcursor
+                idx.build_miss_scratch r terms [||] 1
+              <> 0
+            then
+              failwith
+                "duck fts append_tail invariant";
+            true
+          end
+          else false
+        end
+        else false
+      in
+      if not append_tail_done then
       for d = 0 to idx.build_nd - 1 do
         let cell =
           if d < idx.build_dcell_nd then idx.build_dcell.(d)
@@ -3527,11 +3623,12 @@ let add_doc_single_col idx did row col_idx =
          20k shape); -1 writes nothing and the
          OCaml loop below runs exactly. *)
       let tail_done =
-        !build_tail_c_enabled
-        && build_tail_c idx.build_tok_d idx.build_nt
-             idx.build_dbuf idx.build_dcursor
-             idx.build_nd [||]
-           = 0
+        append_tail_done
+        || (!build_tail_c_enabled
+            && build_tail_c idx.build_tok_d idx.build_nt
+                 idx.build_dbuf idx.build_dcursor
+                 idx.build_nd [||]
+               = 0)
       in
       if not tail_done then
         for i = 0 to idx.build_nt - 1 do
@@ -3992,6 +4089,21 @@ let sync_index_streaming ?(seen_hint = 64) idx db table
   let seen_occurrence digest =
     if (!seen_count + 1) * 4 > Array.length !seen_occ * 3
     then seen_grow ();
+    (* Phase 273: C probe; 0 is exactly the
+       insert case, so the count bump stays
+       here.  -1 (shape mismatch, nothing
+       written) runs the OCaml probe below. *)
+    let c_occ =
+      if !seen_c_enabled then
+        seen_occurrence_c !seen_arena !seen_occ
+          !seen_used digest
+      else -1
+    in
+    if c_occ >= 0 then begin
+      if c_occ = 0 then incr seen_count;
+      c_occ
+    end
+    else begin
     let mask = Array.length !seen_occ - 1 in
     let arena_s = Bytes.unsafe_to_string !seen_arena in
     let rec probe slot =
@@ -4014,6 +4126,7 @@ let sync_index_streaming ?(seen_hint = 64) idx db table
       else probe ((slot + 1) land mask)
     in
     probe (seen_hash digest land mask)
+    end
   in
   let seen_did =
     ref (Bytes.make (max 1 (Array.length idx.docs_by_id)) '\000')

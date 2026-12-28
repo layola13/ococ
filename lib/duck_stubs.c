@@ -721,15 +721,19 @@ typedef duck_Bytef Bytef;
 CAMLprim value ocaml_duck_zlib_compress(value src) {
   CAMLparam1(src);
 #if DUCK_HAVE_CRYPTO
+  /* Phase 273: root [dst]/[out] -- the second
+     allocation can move the first (same stale-
+     pointer class as row_digest/key_of_digest) */
+  CAMLlocal2(dst, out);
   if (!duck_crypto_load()) CAMLreturn(Val_none);
   uLong src_len = caml_string_length(src);
   uLong bound = compressBound(src_len);
-  value dst = caml_alloc_string(bound);
+  dst = caml_alloc_string(bound);
   uLong dst_len = bound;
   int rc = compress2((Bytef *)String_val(dst), &dst_len,
                      (const Bytef *)String_val(src), src_len, 1);
   if (rc != Z_OK) CAMLreturn(Val_none);
-  value out = caml_alloc_string(dst_len);
+  out = caml_alloc_string(dst_len);
   memcpy((char *)String_val(out), String_val(dst), dst_len);
   CAMLreturn(caml_alloc_some(out));
 #else
@@ -1057,10 +1061,18 @@ static long duck_token_hash(const unsigned char *p, long lo,
   return (long)signed_h;
 }
 
-CAMLprim value ocaml_duck_ascii_group(value text,
-                                      value scratch,
-                                      value tok_d) {
-  CAMLparam3(text, scratch, tok_d);
+/* Phase 273: the scan/group core shared by
+   [ocaml_duck_ascii_group] and the fused
+   group+resolve below, so the two shapes cannot
+   diverge.  Distincts live in caller locals
+   (phase 266); [tok_d] receives the distinct
+   index per token position. */
+static void duck_ascii_scan(const unsigned char *p, long n,
+                            value tok_d, long *d_lo,
+                            long *d_len, long *d_hash,
+                            long *d_upper, long *d_count,
+                            long *nt_out, long *nd_out,
+                            long *fallback_out) {
   if (!duck_ascii_class_ready) {
     for (int i = 0; i < 256; i++) duck_ascii_class[i] = 0;
     for (int i = 0x30; i <= 0x39; i++)
@@ -1071,23 +1083,10 @@ CAMLprim value ocaml_duck_ascii_group(value text,
       duck_ascii_class[i] = 1;
     duck_ascii_class_ready = 1;
   }
-  const unsigned char *p =
-      (const unsigned char *)Bytes_val(text);
-  long n = caml_string_length(text);
   long nt = 0;
   long nd = 0;
   long fallback = -1;
   long i = 0;
-  /* Phase 266: distincts live in local arrays
-     during the scan (the probe loop read them
-     back through [Field(scratch, ...)] per token
-     per distinct); [scratch] is written once at
-     the end, layout unchanged. */
-  long d_lo[1024];
-  long d_len[1024];
-  long d_hash[1024];
-  long d_upper[1024];
-  long d_count[1024];
   while (i < n) {
     unsigned char b = p[i];
     if (b >= 128) {
@@ -1147,6 +1146,25 @@ CAMLprim value ocaml_duck_ascii_group(value text,
     Field(tok_d, nt) = Val_long(d);
     nt++;
   }
+  *nt_out = nt;
+  *nd_out = nd;
+  *fallback_out = fallback;
+}
+
+CAMLprim value ocaml_duck_ascii_group(value text,
+                                      value scratch,
+                                      value tok_d) {
+  CAMLparam3(text, scratch, tok_d);
+  long d_lo[1024];
+  long d_len[1024];
+  long d_hash[1024];
+  long d_upper[1024];
+  long d_count[1024];
+  long nt, nd, fallback;
+  duck_ascii_scan((const unsigned char *)Bytes_val(text),
+                  caml_string_length(text), tok_d, d_lo,
+                  d_len, d_hash, d_upper, d_count, &nt,
+                  &nd, &fallback);
   Field(scratch, 0) = Val_long(nt);
   Field(scratch, 1) = Val_long(fallback);
   Field(scratch, 2) = Val_long(nd);
@@ -1694,6 +1712,14 @@ CAMLprim value ocaml_duck_row_digest(value row_v,
     }
   }
   value out = caml_alloc_string(16);
+  /* Phase 273: [buf] must be re-derived after
+     the allocation -- a minor GC can promote
+     (move) the scratch, and the cached pointer
+     then digests stale minor-heap bytes.  The
+     fold fast decode changed the allocation
+     rhythm enough to expose this as
+     nondeterministic doc keys/fingerprints. */
+  buf = (unsigned char *)Bytes_val(scratch_v);
   duck_lane128(buf, pos, (unsigned char *)Bytes_val(out));
   CAMLreturn(out);
 }
@@ -1717,6 +1743,9 @@ CAMLprim value ocaml_duck_key_of_digest(value digest_v,
     u /= 10;
   } while (u > 0);
   value out = caml_alloc_string(33 + nd);
+  /* Phase 273: re-derive [d] after allocation
+     (see row_digest above) */
+  d = (const unsigned char *)Bytes_val(digest_v);
   unsigned char *o = (unsigned char *)Bytes_val(out);
   for (int i = 0; i < 16; i++) {
     o[2 * i] = (unsigned char)hex[d[i] >> 4];
@@ -2045,7 +2074,12 @@ CAMLprim value ocaml_duck_lane64_ba_drop(value ba, value pos,
    29)] land 1023 and a hit requires the cached
    token to equal the folded span exactly (the
    [span_eq_token_fold] comparison).  Hits fill
-   [dcell]/[dtok] with the cached cell/token;
+   [dcell] with the cached cell, and [dtok]
+   only when a non-ASCII fallback follows
+   (phase 273: without a fallback nothing reads
+   the grouped distincts' [dtok] -- append takes
+   [p_token] from the cell -- so the per-hit
+   [caml_modify] is skipped);
    misses are listed in [miss] for the OCaml
    materialize/posting_cell_of path, which also
    fills the cache.  [dcount]/[dhash] fill for
@@ -2112,7 +2146,8 @@ CAMLprim value ocaml_duck_build_resolve(value text,
       hit = (j == len);
     }
     if (hit) {
-      caml_modify(&Field(dtok, d), cached);
+      if (Long_val(Field(scratch, 1)) >= 0)
+        caml_modify(&Field(dtok, d), cached);
       caml_modify(&Field(dcell, d), Field(cache_cell, slot));
     } else {
       Field(miss, n_miss) = Val_long(d);
@@ -2199,4 +2234,215 @@ CAMLprim value ocaml_duck_build_tail_bc(value *argv, int argn) {
   (void)argn;
   return ocaml_duck_build_tail(argv[0], argv[1], argv[2],
                                argv[3], argv[4], argv[5]);
+}
+
+/* Phase 273: fused posting-entry append + tail
+   fill for [add_doc_single_col].  The OCaml
+   append loop (220k distincts on the 20k shape:
+   cell deref, [posting_ensure_build] call, header
+   writes, [dbuf]/[dcursor] stores) and the
+   phase-272 C tail (two passes over [tok_d] with
+   per-token [Field(dbuf, d)] / [Field(dcursor, d)]
+   indirection) become one call: headers append
+   for every distinct whose cell buffer already
+   fits the entry, [terms] fills when given, and
+   positions fill forward through per-distinct
+   cursors cached in locals.  Entry bytes, header
+   packing, [p_len]/[p_count] updates and the
+   [dbuf] clear are the OCaml loop + tail's
+   exactly; [dcursor] is left at each entry's
+   position base, as the tail left it.
+   [mode] 0 appends all distincts: distincts
+   whose buffer must grow are listed in [grow]
+   and the return is their count -- when it is
+   positive the tail has NOT run, the caller
+   grows those cells ([posting_ensure_build])
+   and calls again with [mode] 1, which takes
+   the grow list/count from [grow]/[grow_n],
+   appends only those, then runs the tail.
+   Returns 0 when
+   append+tail completed, the grow count in
+   mode 0, or -1 on an array-shape mismatch in
+   mode 0 (nothing written; the caller runs the
+   OCaml loop + tail exactly).  Internal
+   invariant breaks (bad cell/count/token
+   index, any mode-1 mismatch) return -2,
+   possibly after partial appends: the caller
+   failwiths rather than falling back into a
+   double append.  Cell record layout is
+   [p_token; p_buf; p_len; p_count] (duck_fts.ml).
+   Portable C99. */
+CAMLprim value ocaml_duck_append_tail(value dcell,
+                                      value dcount,
+                                      value nd_v,
+                                      value did_v,
+                                      value tok_d,
+                                      value nt_v,
+                                      value dbuf,
+                                      value dcursor,
+                                      value grow,
+                                      value grow_n_v,
+                                      value terms,
+                                      value empty,
+                                      value mode_v) {
+  CAMLparam5(dcell, dcount, nd_v, did_v, tok_d);
+  CAMLxparam5(nt_v, dbuf, dcursor, grow, grow_n_v);
+  CAMLxparam3(terms, empty, mode_v);
+  long nd = Long_val(nd_v);
+  long did = Long_val(did_v);
+  long nt = Long_val(nt_v);
+  long grow_n = Long_val(grow_n_v);
+  long mode = Long_val(mode_v);
+  long bad = (mode == 0) ? -1 : -2;
+  if (nd < 0 || nd > 2048 || nt < 0 || did < 0 ||
+      Wosize_val(dcell) < (mlsize_t)nd ||
+      Wosize_val(dcount) < (mlsize_t)nd ||
+      Wosize_val(dbuf) < (mlsize_t)nd ||
+      Wosize_val(dcursor) < (mlsize_t)nd ||
+      Wosize_val(grow) < (mlsize_t)nd ||
+      Wosize_val(tok_d) < (mlsize_t)nt ||
+      !(Wosize_val(terms) == 0 ||
+        Wosize_val(terms) >= (mlsize_t)nd) ||
+      (mode == 1 && (grow_n < 0 || grow_n > nd)))
+    CAMLreturn(Val_long(bad));
+  /* Phase 273: no separate validation passes
+     over [tok_d]/distincts (500k + 220k extra
+     iterations on the 20k shape).  Array-shape
+     mismatches above still return [bad] before
+     any write, so mode 0 can fall back; cell /
+     count / token-index invariants are checked
+     in the loops below and report -2 (internal
+     invariant break, possibly after partial
+     appends -- the caller failwiths rather than
+     falling back into a double append).  The
+     grouped/streaming construction guarantees
+     [tok_d[i] < nd] and sane cells. */
+  if (mode == 1) {
+    for (long k = 0; k < grow_n; k++) {
+      long d = Long_val(Field(grow, k));
+      if (d < 0 || d >= nd) CAMLreturn(Val_long(bad));
+      value cell = Field(dcell, d);
+      long need = Long_val(Field(cell, 2)) + 2 +
+                  Long_val(Field(dcount, d));
+      if (need > (long)Wosize_val(Field(cell, 1)))
+        CAMLreturn(Val_long(bad));
+    }
+  }
+  long n_grow = 0;
+  unsigned char in_grow[2048];
+  if (mode == 1) {
+    memset(in_grow, 0, (size_t)nd);
+    for (long k = 0; k < grow_n; k++)
+      in_grow[Long_val(Field(grow, k))] = 1;
+  }
+  for (long d = 0; d < nd; d++) {
+    if (mode == 1 && !in_grow[d]) continue;
+    value cell = Field(dcell, d);
+    if (Wosize_val(cell) != 4 ||
+        Long_val(Field(dcount, d)) < 0 ||
+        Long_val(Field(cell, 2)) < 0 ||
+        Long_val(Field(cell, 3)) < 0)
+      CAMLreturn(Val_long(-2));
+    long n_pos = Long_val(Field(dcount, d));
+    long size = 2 + n_pos;
+    value buf = Field(cell, 1);
+    long base = Long_val(Field(cell, 2));
+    if (base + size > (long)Wosize_val(buf)) {
+      /* mode 1 pre-validated the fit */
+      Field(grow, n_grow) = Val_long(d);
+      n_grow++;
+      continue;
+    }
+    Field(buf, base) = Val_long(did | (size << 31));
+    Field(buf, base + 1) = Val_long(n_pos << 31);
+    caml_modify(&Field(dbuf, d), buf);
+    Field(dcursor, d) = Val_long(base + 2);
+    Field(cell, 2) = Val_long(base + size);
+    Field(cell, 3) = Val_long(Long_val(Field(cell, 3)) + 1);
+    if (Wosize_val(terms) >= (mlsize_t)nd && nd > 0)
+      caml_modify(&Field(terms, d), Field(cell, 0));
+  }
+  if (mode == 0 && n_grow > 0) CAMLreturn(Val_long(n_grow));
+  /* tail: forward fill through local cursors.
+     [dcount] bounds each distinct's writes and
+     the append phase proved [dcursor + n_pos]
+     inside the buffer, so no per-token bounds
+     check is needed beyond the [tok_d] range
+     validation above. */
+  {
+    long cur[2048];
+    value bufs[2048];
+    for (long d = 0; d < nd; d++) {
+      cur[d] = Long_val(Field(dcursor, d));
+      bufs[d] = Field(dbuf, d);
+    }
+    for (long i = 0; i < nt; i++) {
+      long d = Long_val(Field(tok_d, i));
+      if (d < 0 || d >= nd) CAMLreturn(Val_long(-2));
+      Field(bufs[d], cur[d]) = Val_long(i);
+      cur[d]++;
+    }
+    for (long d = 0; d < nd; d++)
+      caml_modify(&Field(dbuf, d), empty);
+  }
+  CAMLreturn(Val_long(0));
+}
+
+CAMLprim value ocaml_duck_append_tail_bc(value *argv,
+                                         int argn) {
+  (void)argn;
+  return ocaml_duck_append_tail(argv[0], argv[1], argv[2],
+                                argv[3], argv[4], argv[5],
+                                argv[6], argv[7], argv[8],
+                                argv[9], argv[10], argv[11],
+                                argv[12]);
+}
+
+/* Phase 273: C occurrence probe for the
+   streaming sync's seen arena (see
+   [sync_index_streaming]): open addressing over
+   16-byte digests, exact byte compare, first
+   sighting returns 0 and inserts with occ 1,
+   later sightings return and bump the stored
+   occurrence -- the OCaml probe's semantics
+   exactly, without the per-row recursive closure
+   plus [token_slice_compare] call.  The caller
+   grows the arena before the call (load bound),
+   so a free slot always exists.  Returns -1 on
+   a shape mismatch (nothing written); the caller
+   runs the OCaml probe.  Portable C99. */
+CAMLprim value ocaml_duck_seen_occurrence(value arena,
+                                          value occ,
+                                          value used,
+                                          value digest) {
+  CAMLparam4(arena, occ, used, digest);
+  long cap = Wosize_val(occ);
+  if (cap <= 0 || (cap & (cap - 1)) != 0 ||
+      caml_string_length(arena) < 16 * cap ||
+      caml_string_length(used) < cap ||
+      caml_string_length(digest) != 16)
+    CAMLreturn(Val_long(-1));
+  unsigned char *a = (unsigned char *)Bytes_val(arena);
+  unsigned char *u = (unsigned char *)Bytes_val(used);
+  const unsigned char *dg =
+      (const unsigned char *)Bytes_val(digest);
+  long mask = cap - 1;
+  long slot =
+      (dg[0] | (dg[1] << 8) | (dg[2] << 16) |
+       ((long)dg[3] << 24)) &
+      mask;
+  for (;;) {
+    if (!u[slot]) {
+      memcpy(a + 16 * slot, dg, 16);
+      u[slot] = 1;
+      Field(occ, slot) = Val_long(1);
+      CAMLreturn(Val_long(0));
+    }
+    if (memcmp(a + 16 * slot, dg, 16) == 0) {
+      long o = Long_val(Field(occ, slot));
+      Field(occ, slot) = Val_long(o + 1);
+      CAMLreturn(Val_long(o));
+    }
+    slot = (slot + 1) & mask;
+  }
 }
