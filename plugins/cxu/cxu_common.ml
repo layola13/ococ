@@ -14643,6 +14643,170 @@ let xp_number_field names json =
       | _ -> None)
     names
 
+(* Gemini thoughtSignature registry. Gemini functionCall
+   (and thought/text) parts carry an opaque base64
+   thoughtSignature that must be echoed verbatim on the
+   next turn or upstream rejects the history (400). The
+   anthropic/chat/responses wires have no spelling for
+   it, so a signature seen from a Gemini upstream (result
+   or stream chunk) or in a Gemini inbound history is
+   registered here, keyed by tool call id with a
+   name+canonical-args fallback for clients that rewrite
+   ids (and by exact text for thought/text parts), and
+   restored as the thoughtSignature sibling when emitting
+   Gemini. Bounded MRU, process-local only: never
+   persisted, and the signature value is never logged.
+   An unregistered call emits no signature rather than a
+   fabricated one, and a different id+args never borrows
+   another call's signature. *)
+let xp_gemini_sig_cap = 512
+
+let xp_gemini_sigs : (string * string) list ref = ref []
+
+let rec xp_gemini_sig_canonical = function
+  | Json.Object fields ->
+      Json.Object
+        (List.sort
+           (fun (a, _) (b, _) -> String.compare a b)
+           (List.map
+              (fun (key, value) ->
+                (key, xp_gemini_sig_canonical value))
+              fields))
+  | Json.Array items ->
+      Json.Array (List.map xp_gemini_sig_canonical items)
+  | other -> other
+
+let xp_gemini_sig_args_key name args =
+  "call:" ^ name ^ "\n"
+  ^ Json.to_string (xp_gemini_sig_canonical args)
+
+let xp_gemini_sig_register key signature =
+  if key <> "" && signature <> "" then begin
+    let entries =
+      (key, signature)
+      :: List.filter (fun (k, _) -> k <> key) !xp_gemini_sigs
+    in
+    xp_gemini_sigs :=
+      if List.length entries <= xp_gemini_sig_cap then entries
+      else
+        List.filteri
+          (fun index _ -> index < xp_gemini_sig_cap)
+          entries
+  end
+
+let xp_gemini_sig_register_call ~id ~name ~args signature =
+  (match id with
+   | Some id when id <> "" ->
+       xp_gemini_sig_register ("id:" ^ id) signature
+   | _ -> ());
+  if name <> "" then
+    xp_gemini_sig_register
+      (xp_gemini_sig_args_key name args)
+      signature
+
+let xp_gemini_sig_lookup_call ~id ~name ~args =
+  let by_id =
+    match id with
+    | Some id when id <> "" ->
+        List.assoc_opt ("id:" ^ id) !xp_gemini_sigs
+    | _ -> None
+  in
+  match by_id with
+  | Some _ as found -> found
+  | None ->
+      if name = "" then None
+      else
+        List.assoc_opt
+          (xp_gemini_sig_args_key name args)
+          !xp_gemini_sigs
+
+(* one Gemini part: {functionCall:{...}, thoughtSignature}
+   or {text, thought?, thoughtSignature} *)
+let xp_gemini_sig_register_part part =
+  match get_string "thoughtSignature" part with
+  | None | Some "" -> ()
+  | Some signature -> (
+      (match get "functionCall" part with
+       | Some call ->
+           xp_gemini_sig_register_call
+             ~id:(get_string "id" call)
+             ~name:
+               (Option.value (get_string "name" call)
+                  ~default:"")
+             ~args:
+               (match get "args" call with
+                | Some (Json.Object _ as args) -> args
+                | _ -> Json.Object [])
+             signature
+       | None -> ());
+      match get_string "text" part with
+      | Some text when text <> "" ->
+          xp_gemini_sig_register
+            ((if get_bool "thought" part = Some true then
+                "thought:"
+              else "text:")
+            ^ text)
+            signature
+      | _ -> ())
+
+(* a Gemini inbound body passes through verbatim (its own
+   signatures included); registering them too lets a later
+   cross-protocol turn restore the same signatures *)
+let xp_gemini_sig_register_body body =
+  match Json.parse body with
+  | Ok json ->
+      let rec walk = function
+        | Json.Object fields as object_ ->
+            xp_gemini_sig_register_part object_;
+            List.iter (fun (_, value) -> walk value) fields
+        | Json.Array items -> List.iter walk items
+        | _ -> ()
+      in
+      walk json
+  | Error _ -> ()
+
+let xp_gemini_function_call_part ~include_id ~id ~name ~args =
+  Json.Object
+    ([ ( "functionCall",
+         Json.Object
+           ([ ("name", Json.String name); ("args", args) ]
+           @
+           if include_id then
+             match id with
+             | Some id -> [ ("id", Json.String id) ]
+             | None -> []
+           else []) ) ]
+    @
+    match xp_gemini_sig_lookup_call ~id ~name ~args with
+    | Some signature ->
+        [ ("thoughtSignature", Json.String signature) ]
+    | None -> [])
+
+(* model text part, restoring a registered thought/text
+   signature (thought parts regain thought:true) *)
+let xp_gemini_text_part ~lookup_text text =
+  let thought_signature =
+    match
+      List.assoc_opt ("thought:" ^ lookup_text) !xp_gemini_sigs
+    with
+    | Some signature -> Some (signature, true)
+    | None ->
+        Option.map
+          (fun signature -> (signature, false))
+          (List.assoc_opt ("text:" ^ lookup_text)
+             !xp_gemini_sigs)
+  in
+  Json.Object
+    ([ ("text", Json.String text) ]
+    @
+    match thought_signature with
+    | Some (signature, true) ->
+        [ ("thought", Json.Bool true);
+          ("thoughtSignature", Json.String signature) ]
+    | Some (signature, false) ->
+        [ ("thoughtSignature", Json.String signature) ]
+    | None -> [])
+
 let xp_parts_of_content value = a2c_parse_content value
 
 let xp_tool_of_json tool =
@@ -16407,13 +16571,18 @@ let xp_emit_gemini req =
                   let _, other =
                     a2c_partition_gemini_citations annotations
                   in
-                  let text =
+                  let emitted =
                     a2c_text_with_citations text other
                   in
-                  if text = "" then None
+                  if emitted = "" then None
+                  else if role = "model" then
+                    Some
+                      (xp_gemini_text_part ~lookup_text:text
+                         emitted)
                   else
                     Some
-                      (Json.Object [ ("text", Json.String text) ])
+                      (Json.Object
+                         [ ("text", Json.String emitted) ])
               | A2c_image (url, _) ->
                   Some (xp_gemini_image_part url)
               | A2c_audio (url, _) ->
@@ -16500,14 +16669,10 @@ let xp_emit_gemini req =
             message.a2c_parts
           @ List.map
               (fun call ->
-                Json.Object
-                  [ ( "functionCall",
-                      Json.Object
-                        [ ("name", Json.String call.a2c_name);
-                          ( "args",
-                            a2c_parse_arguments
-                              call.a2c_arguments );
-                          ("id", Json.String call.a2c_id) ] ) ])
+                xp_gemini_function_call_part ~include_id:true
+                  ~id:(Some call.a2c_id) ~name:call.a2c_name
+                  ~args:
+                    (a2c_parse_arguments call.a2c_arguments))
               message.a2c_tool_calls
         in
         add role parts citations
@@ -16938,6 +17103,7 @@ let xp_result_of_gemini record fallback _tool_names =
        | Some (Json.Array parts) ->
            List.iter
              (fun part ->
+               xp_gemini_sig_register_part part;
                (match get_string "text" part with
                 | Some t ->
                     if get_bool "thought" part = Some true then
@@ -17658,6 +17824,7 @@ let xp_events_of_chunk target record tool_names next_tool
              | Some (Json.Array parts) ->
                  List.iter
                    (fun part ->
+                     xp_gemini_sig_register_part part;
                      (match get_string "text" part with
                       | Some text when text <> "" ->
                           events :=
@@ -19471,8 +19638,7 @@ let xp_chat_to_gemini chat _model =
       | "assistant" ->
           let parts =
             (if text = "" then []
-             else
-               [ Json.Object [ ("text", Json.String text) ] ])
+             else [ xp_gemini_text_part ~lookup_text:text text ])
             @ (match get "tool_calls" message with
                | Some (Json.Array calls) ->
                    List.map
@@ -19488,16 +19654,14 @@ let xp_chat_to_gemini chat _model =
                          ( get_string_default "id" "call_0" call,
                            name )
                          :: !tool_names_by_id;
-                       Json.Object
-                         [ ( "functionCall",
-                             Json.Object
-                               [ ("name", Json.String name);
-                                 ( "args",
-                                   a2c_parse_arguments
-                                     (Option.value
-                                        (get_string "arguments"
-                                           fn)
-                                        ~default:"{}") ) ] ) ])
+                       xp_gemini_function_call_part
+                         ~include_id:false
+                         ~id:(get_string "id" call) ~name
+                         ~args:
+                           (a2c_parse_arguments
+                              (Option.value
+                                 (get_string "arguments" fn)
+                                 ~default:"{}")))
                      calls
                | _ -> [])
           in
@@ -19750,15 +19914,30 @@ let xp_target_to_chat ~target ~raw ~model =
             |> List.filter_map (fun part ->
                    match get "functionCall" part with
                    | Some call ->
+                       let id = "call_" ^ a2c_uuid () in
+                       let name =
+                         get_string_default "name" "tool" call
+                       in
+                       let args =
+                         match get "args" call with
+                         | Some (Json.Object _ as args) -> args
+                         | _ -> Json.Object []
+                       in
+                       (match
+                          get_string "thoughtSignature" part
+                        with
+                        | Some signature ->
+                            xp_gemini_sig_register_call
+                              ~id:(Some id) ~name ~args
+                              signature
+                        | None -> ());
+                       xp_gemini_sig_register_part part;
                        Some
-                         (tool_call
-                            ("call_" ^ a2c_uuid ())
-                            (get_string_default "name" "tool"
-                               call)
-                            (Json.to_string
-                               (Option.value (get "args" call)
-                                  ~default:(Json.Object []))))
-                   | None -> None)
+                         (tool_call id name
+                            (Json.to_string args))
+                   | None ->
+                       xp_gemini_sig_register_part part;
+                       None)
           in
           let usage_json =
             match get "usageMetadata" record with
@@ -21816,6 +21995,12 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                           Option.value (inbound_protocol rest)
                             ~default:(group_protocol source_group)
                         in
+                        (* Gemini inbound history signatures
+                           pass through verbatim and are
+                           registered for later cross-protocol
+                           turns (thoughtSignature registry) *)
+                        if inbound = "gemini" then
+                          xp_gemini_sig_register_body body;
                         let target_protocol =
                           effective_protocol provider group
                             upstream_model
