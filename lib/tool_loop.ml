@@ -2402,38 +2402,9 @@ let scrub_settled context settled =
           settled.call outcome)
 
 let execute_call context call =
-  let settled = scrub_settled context (execute_call_inner context call) in
-  (* tool.hook("execute.after") for shell (opencode-watches.ts):
-     watch what a finished command started, off the tool call's
-     path. *)
-  (if call.name = "shell" then
-     match settled.outcome with
-     | Completed { output = Some (Message.Object fields); _ } ->
-         let command =
-           match call.input with
-           | Message.Object input -> (
-               match List.assoc_opt "command" input with
-               | Some (Message.String command) -> Some command
-               | _ -> None)
-           | _ -> None
-         in
-         let exit_code =
-           match List.assoc_opt "exitCode" fields with
-           | Some (Message.Int code) -> Some code
-           | _ -> None
-         in
-         let output =
-           match List.assoc_opt "output" fields with
-           | Some (Message.String output) -> Some output
-           | _ -> None
-         in
-         (match (command, output) with
-         | Some command, Some output ->
-             Console_watch.on_shell ~session_id:context.session_id
-               ~command ~exit_code ~output
-         | _ -> ())
-     | _ -> ());
-  settled
+  (* Lite: console watches are cut, so a finished shell command
+     no longer notifies Console_watch.on_shell. *)
+  scrub_settled context (execute_call_inner context call)
 
 (* A step's calls concurrently, settling in call order
    (step.ts forkScoped per tool-call event, joined at step end).
