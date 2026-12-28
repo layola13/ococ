@@ -5,7 +5,7 @@ import { markdown, diffLines, esc } from "./src/lib/markdown.js";
 import { classifyEvent, normModels, normRelay, normSession, msgParts, toolSummary } from "./src/lib/normalize.js";
 import { asArray, unwrap } from "./src/lib/api.js";
 import { themeById, THEMES } from "./src/lib/theme.js";
-import { createTerm, feedTerm, termText, termLines, keyToPty, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, color256, createTermTabs, addTermTab, setTabSession, setTabStatus, feedTab, tabFrame, selectTermTab, closeTermTab, activeTermTab, termTabTitle, failTermTab, restartTermTab, isTabLive } from "./src/lib/terminal.js";
+import { createTerm, feedTerm, termText, termLines, keyToPty, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, color256, charWidth, resizeTerm, createTermTabs, addTermTab, setTabSession, setTabStatus, feedTab, tabFrame, selectTermTab, closeTermTab, activeTermTab, termTabTitle, failTermTab, restartTermTab, isTabLive } from "./src/lib/terminal.js";
 
 let n = 0;
 const ok = (cond, name) => { assert(cond, name); n++; };
@@ -129,4 +129,125 @@ ok(tabs.tabs.length === 0 && activeTermTab(tabs) === null, "closing last tab ret
 const te = addTermTab(tabs);
 ok(te.seq === 5, "seq never reused after closes");
 ok(closeTermTab(tabs, "nope") === null && tabs.tabs.length === 1, "close unknown tab is no-op");
+
+// --- alt-screen + wide chars (red probe first) ---
+const at = createTerm(10, 4);
+feedTerm(at, "main-one\r\nmain-two");
+at.scrollTop = 123;
+feedTerm(at, "\x1b[?1049h");
+ok(at.alt === true && termText(at).trim() === "", "1049 enter alt cleared");
+feedTerm(at, "\x1b[HALT-TEXT\x1b[31mR\x1b[0m");
+ok(termText(at).startsWith("ALT-TEXT"), "alt content written");
+feedTerm(at, "\r\x1b[Kxy");
+ok(termText(at).startsWith("xy"), "alt CR + erase line");
+feedTerm(at, "\x1b[2J\x1b[Hzz");
+ok(termText(at).startsWith("zz") && !termText(at).includes("ALT"), "alt clear screen only alt");
+at.scrollTop = 7;
+feedTerm(at, "\x1b[?1049l");
+ok(at.alt === false && termText(at) === "main-one\nmain-two", "1049 exit restores main buffer");
+ok(at.row === 1 && at.col === 8, "1049 exit restores saved cursor");
+ok(at.scrollTop === 123, "1049 exit restores main scroll position");
+// 47: no cursor save, alt content preserved across switches
+const a47 = createTerm(10, 4);
+feedTerm(a47, "ab\r\ncd");
+feedTerm(a47, "\x1b[?47h");
+ok(a47.alt && a47.row === 1 && a47.col === 2, "47 enter keeps cursor, no save");
+feedTerm(a47, "\x1b[HX");
+feedTerm(a47, "\x1b[?47l");
+ok(!a47.alt && termText(a47) === "ab\ncd" && a47.row === 0 && a47.col === 1, "47 exit cursor carries, main intact");
+feedTerm(a47, "\x1b[?47h");
+ok(termText(a47).startsWith("X"), "47 re-enter preserves alt content");
+feedTerm(a47, "\x1b[?1047l");
+ok(!a47.alt, "1047 exit to main");
+feedTerm(a47, "\x1b[?47h");
+ok(termText(a47).trim() === "", "1047 exit cleared alt before normal");
+feedTerm(a47, "Q\x1b[?1047l\x1b[?1047h");
+ok(a47.alt && termText(a47).trim() === "", "1047 enter clears alt");
+// 1048 save/restore cursor (+style), independent of alt
+const a48 = createTerm(10, 4);
+feedTerm(a48, "\x1b[31mab\x1b[?1048h\x1b[0m\r\nxyz\x1b[?1048lZ");
+ok(a48.row === 0 && a48.col === 3 && termLines(a48)[0][0].style.fg, "1048 save/restore cursor+style");
+// malformed: repeat enter / exit without enter keep main
+const am = createTerm(10, 4);
+feedTerm(am, "keep\x1b[?1049l");
+ok(!am.alt && termText(am) === "keep" && am.col === 4, "exit without enter is no-op");
+feedTerm(am, "\x1b[?1049hALT1\x1b[?1049hALT2\x1b[?1049l");
+ok(!am.alt && termText(am) === "keep" && am.col === 4, "repeat 1049 enter keeps original main+cursor");
+feedTerm(am, "\x1b[?47h\x1b[?1049h\x1b[?47l");
+ok(!am.alt && termText(am) === "keep", "mixed enter/exit modes do not lose main");
+// per-tab alt isolation
+const atabs = createTermTabs();
+const tA = addTermTab(atabs, { cols: 10, rows: 4 });
+const tB = addTermTab(atabs, { cols: 10, rows: 4 });
+feedTab(atabs, tA.key, "A-main\x1b[?1049hA-alt");
+feedTab(atabs, tB.key, "B-main");
+ok(tA.term.alt && !tB.term.alt && termText(tB.term) === "B-main", "alt state per tab isolated");
+feedTab(atabs, tA.key, "\x1b[?1049l");
+ok(termText(tA.term) === "A-main" && termText(tB.term) === "B-main", "tab alt exit restores only own main");
+// alt LF scrolls within screen height, main scrollback untouched
+const asc = createTerm(10, 3);
+feedTerm(asc, "m1\r\nm2\x1b[?1049h\x1b[Ha\r\nb\r\nc\r\nd");
+ok(termText(asc) === "b\nc\nd", "alt LF scrolls alt screen");
+feedTerm(asc, "\x1b[?1049l");
+ok(termText(asc) === "m1\nm2", "alt scroll does not touch main");
+// resize syncs alt + main, no crash, wide split at boundary blanked
+const arz = createTerm(6, 3);
+feedTerm(arz, "main\x1b[?1049h\x1b[Habc\xe4\xb8\xad");
+resizeTerm(arz, 4, 2);
+ok(arz.cols === 4 && arz.screenRows === 2 && arz.rows.length === 2, "resize alt dims");
+ok(!termText(arz).includes("\u4e2d"), "resize truncating wide char blanks it, no half");
+resizeTerm(arz, 10, 5);
+feedTerm(arz, "\x1b[5;10H!");
+ok(termText(arz).split("\n")[4].endsWith("!"), "resize grow alt addressable");
+feedTerm(arz, "\x1b[?1049l");
+ok(termText(arz) === "main" && arz.cols === 10, "resize keeps main, exit after resize ok");
+// wide / zero width table
+ok(charWidth("\u4e2d") === 2 && charWidth("\u30a2") === 2 && charWidth("\ud55c") === 2, "CJK wide = 2");
+ok(charWidth("\uff21") === 2 && charWidth("\uffe5") === 2, "fullwidth = 2");
+ok(charWidth("\u{1f600}") === 2 && charWidth("\u{1f525}") === 2 && charWidth("\u2b50") === 2, "common emoji = 2");
+ok(charWidth("a") === 1 && charWidth("\u00e9") === 1 && charWidth("\u2500") === 1, "narrow = 1");
+ok(charWidth("\u0301") === 0 && charWidth("\ufe0f") === 0 && charWidth("\u200d") === 0, "combining/VS/ZWJ = 0");
+const wt = createTerm(10, 4);
+feedTerm(wt, "a\u4e2db");
+ok(wt.col === 4 && termText(wt) === "a\u4e2db", "wide advances cursor 2");
+feedTerm(wt, "\re\u0301x");
+ok(wt.col === 2 && termText(wt).startsWith("e\u0301x"), "combining attaches, no advance");
+const wz = createTerm(10, 4);
+feedTerm(wz, "\u{1f468}\u200d\u{1f469}\u200d\u{1f467}!");
+ok(wz.col === 3, "ZWJ emoji sequence is one 2-col cell");
+const wsk = createTerm(10, 4);
+feedTerm(wsk, "\u{1f44d}\u{1f3fd}!");
+ok(wsk.col === 3, "skin tone modifier zero width");
+const wv = createTerm(10, 4);
+feedTerm(wv, "\u2764\ufe0f!");
+ok(wv.col === 3, "heart+VS16 two cols");
+// wrap: wide char never split at line end
+const ww = createTerm(5, 4);
+feedTerm(ww, "abcd\u4e2dx");
+ok(termText(ww) === "abcd\n\u4e2dx" && ww.row === 1 && ww.col === 3, "wide at last col wraps whole, blank left");
+const ww2 = createTerm(5, 4);
+feedTerm(ww2, "abc\u4e2dy");
+ok(termText(ww2) === "abc\u4e2d\ny", "wide exact fit then wrap on next char");
+const ww3 = createTerm(5, 4);
+feedTerm(ww3, "abcdeZ");
+ok(termText(ww3) === "abcde\nZ", "narrow autowrap deferred");
+// overwrite / erase wide halves
+const wo = createTerm(10, 4);
+feedTerm(wo, "\u4e2d\u6587\rx");
+ok(termText(wo) === "x \u6587", "overwrite wide head clears continuation");
+const wo2 = createTerm(10, 4);
+feedTerm(wo2, "\u4e2d\u6587\r\x1b[Cx");
+ok(termText(wo2) === " x\u6587", "overwrite wide continuation blanks head");
+const we = createTerm(10, 4);
+feedTerm(we, "a\u4e2db\r\x1b[C\x1b[K");
+ok(termText(we) === "a", "erase line from wide head removes both halves");
+const we2 = createTerm(10, 4);
+feedTerm(we2, "\u4e2d\u6587\r\x1b[2X");
+ok(termText(we2) === "  \u6587", "erase chars over wide pair blanks both halves");
+// scroll region inside alt (vim-style)
+const sr = createTerm(10, 4);
+feedTerm(sr, "\x1b[?1049h\x1b[Ha\r\nb\r\nc\r\nd\x1b[2;3r\x1b[3;1H\r\n");
+ok(termText(sr) === "a\nc\n\nd", "DECSTBM region LF scrolls region only");
+feedTerm(sr, "\x1b[r\x1b[?1049l");
+ok(!sr.alt, "region reset + alt exit");
 console.log(`cxu-web web-src tests: ${n} passed`);

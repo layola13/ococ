@@ -1,10 +1,11 @@
 // Pure terminal logic for the PTY tab: ANSI/VT parsing into a
-// cell grid, SGR colors, keyboard mapping, and the /api/pty
-// websocket frame contract. Frame contract mirrors the
-// existing web bundle (web/assets/app.js): text frames are
-// output, binary frames starting with \0 carry {cursor} JSON
-// meta, input is raw keys sent verbatim. No DOM here; the
-// component renders termLines() spans.
+// cell grid, SGR colors, alt-screen buffer, East Asian wide /
+// emoji / zero-width character widths, keyboard mapping, and
+// the /api/pty websocket frame contract. Frame contract
+// mirrors the existing web bundle (web/assets/app.js): text
+// frames are output, binary frames starting with \0 carry
+// {cursor} JSON meta, input is raw keys sent verbatim. No DOM
+// here; the component renders termLines() spans.
 
 const PALETTE = [
   "#3f3f46", "#ef4444", "#22c55e", "#eab308",
@@ -33,27 +34,372 @@ export function styleCss(st) {
   return Object.keys(css).length ? css : undefined;
 }
 
-const MAX_ROWS = 2000;
-export function createTerm() {
-  return { rows: [[]], row: 0, col: 0, style: blankStyle(), saved: null, pending: "" };
-}
-function ensureRow(term, r) { while (term.rows.length <= r) term.rows.push([]); }
-function putChar(term, ch) {
-  ensureRow(term, term.row);
-  const line = term.rows[term.row];
-  const wide = isWide(ch);
-  while (line.length < term.col) line.push({ ch: " ", st: null });
-  line[term.col] = { ch, st: { ...term.style } };
-  if (wide) line[term.col + 1] = { ch: "", st: { ...term.style } };
-  term.col += wide ? 2 : 1;
-}
-export function isWide(ch) {
+// --- Character widths ---
+// Compact range tables, no dependency. Wide = Unicode
+// EastAsianWidth W (Wide) and F (Fullwidth) ranges, plus
+// common emoji-presentation ranges that terminals render
+// two cells wide. Zero = combining marks (main Mn/Me
+// blocks), variation selectors, ZWJ/ZWNJ/ZWSP and emoji
+// skin-tone modifiers. Ambiguous (EAW A) stays 1, the
+// usual non-CJK terminal default.
+const WIDE_RANGES = [
+  [0x1100, 0x115f], [0x2329, 0x232a], [0x2e80, 0x303e],
+  [0x3040, 0x33ff], [0x3400, 0x4dbf], [0x4e00, 0x9fff],
+  [0xa000, 0xa4cf], [0xac00, 0xd7a3], [0xf900, 0xfaff],
+  [0xfe10, 0xfe19], [0xfe30, 0xfe6f], [0xff00, 0xff60],
+  [0xffe0, 0xffe6], [0x16fe0, 0x16fe4], [0x17000, 0x187f7],
+  [0x18800, 0x18cd5], [0x1b000, 0x1b152], [0x1b164, 0x1b167],
+  [0x1b170, 0x1b2fb], [0x1f004, 0x1f004], [0x1f0cf, 0x1f0cf],
+  [0x1f18e, 0x1f18e], [0x1f191, 0x1f19a], [0x1f200, 0x1f202],
+  [0x1f210, 0x1f23b], [0x1f240, 0x1f248], [0x1f250, 0x1f251],
+  [0x1f260, 0x1f265], [0x20000, 0x2fffd], [0x30000, 0x3fffd],
+  // emoji presentation (terminals: 2 cells)
+  [0x203c, 0x203c], [0x2049, 0x2049], [0x2122, 0x2122],
+  [0x2139, 0x2139], [0x2194, 0x2199], [0x21a9, 0x21aa],
+  [0x231a, 0x231b], [0x2328, 0x2328], [0x23cf, 0x23cf],
+  [0x23e9, 0x23f3], [0x23f8, 0x23fa], [0x24c2, 0x24c2],
+  [0x25aa, 0x25ab], [0x25b6, 0x25b6], [0x25c0, 0x25c0],
+  [0x25fb, 0x25fe], [0x2600, 0x27bf], [0x2934, 0x2935],
+  [0x2b00, 0x2bff], [0x3030, 0x3030], [0x303d, 0x303d],
+  [0x3297, 0x3297], [0x3299, 0x3299], [0x1f000, 0x1f02f],
+  [0x1f300, 0x1f64f], [0x1f680, 0x1f6ff], [0x1f900, 0x1f9ff],
+  [0x1fa70, 0x1faff],
+];
+const ZERO_RANGES = [
+  [0x0300, 0x036f], [0x0483, 0x0489], [0x0591, 0x05bd],
+  [0x05bf, 0x05bf], [0x05c1, 0x05c2], [0x05c4, 0x05c7],
+  [0x0610, 0x061a], [0x064b, 0x065f], [0x0670, 0x0670],
+  [0x06d6, 0x06dc], [0x06df, 0x06e4], [0x06e7, 0x06e8],
+  [0x06ea, 0x06ed], [0x0711, 0x0711], [0x0730, 0x074a],
+  [0x07a6, 0x07b0], [0x07eb, 0x07f3], [0x0816, 0x0819],
+  [0x081b, 0x0823], [0x0825, 0x0827], [0x0829, 0x082d],
+  [0x0859, 0x085b], [0x08d3, 0x0902], [0x093a, 0x093c],
+  [0x0941, 0x0948], [0x094d, 0x094d], [0x0951, 0x0957],
+  [0x0962, 0x0963], [0x0981, 0x0981], [0x09bc, 0x09bc],
+  [0x09c1, 0x09c4], [0x09cd, 0x09cd], [0x09e2, 0x09e3],
+  [0x0a01, 0x0a02], [0x0a3c, 0x0a3c], [0x0a41, 0x0a42],
+  [0x0a47, 0x0a48], [0x0a4b, 0x0a4d], [0x0a51, 0x0a51],
+  [0x0a70, 0x0a71], [0x0a75, 0x0a75], [0x0a81, 0x0a82],
+  [0x0abc, 0x0abc], [0x0ac1, 0x0ac5], [0x0ac7, 0x0ac8],
+  [0x0acd, 0x0acd], [0x0ae2, 0x0ae3], [0x0b01, 0x0b01],
+  [0x0b3c, 0x0b3c], [0x0b3f, 0x0b3f], [0x0b41, 0x0b44],
+  [0x0b4d, 0x0b4d], [0x0b56, 0x0b56], [0x0b62, 0x0b63],
+  [0x0b82, 0x0b82], [0x0bc0, 0x0bc0], [0x0bcd, 0x0bcd],
+  [0x0c3e, 0x0c40], [0x0c46, 0x0c48], [0x0c4a, 0x0c4d],
+  [0x0c55, 0x0c56], [0x0c62, 0x0c63], [0x0c81, 0x0c81],
+  [0x0cbc, 0x0cbc], [0x0cbf, 0x0cbf], [0x0cc6, 0x0cc6],
+  [0x0ccc, 0x0ccd], [0x0ce2, 0x0ce3], [0x0d01, 0x0d01],
+  [0x0d41, 0x0d44], [0x0d4d, 0x0d4d], [0x0d62, 0x0d63],
+  [0x0dca, 0x0dca], [0x0dd2, 0x0dd4], [0x0dd6, 0x0dd6],
+  [0x0e31, 0x0e31], [0x0e34, 0x0e3a], [0x0e47, 0x0e4e],
+  [0x0eb1, 0x0eb1], [0x0eb4, 0x0eb9], [0x0ebb, 0x0ebc],
+  [0x0ec8, 0x0ecd], [0x0f18, 0x0f19], [0x0f35, 0x0f35],
+  [0x0f37, 0x0f37], [0x0f39, 0x0f39], [0x0f71, 0x0f7e],
+  [0x0f80, 0x0f84], [0x0f86, 0x0f87], [0x0f8d, 0x0f97],
+  [0x0f99, 0x0fbc], [0x0fc6, 0xfc6], [0x102d, 0x1030],
+  [0x1032, 0x1037], [0x1039, 0x103a], [0x103d, 0x103e],
+  [0x1058, 0x1059], [0x105e, 0x1060], [0x1071, 0x1074],
+  [0x1082, 0x1082], [0x1085, 0x1086], [0x108d, 0x108d],
+  [0x109d, 0x109d], [0x1160, 0x11ff], [0x135d, 0x135f],
+  [0x1712, 0x1714], [0x1732, 0x1734], [0x1752, 0x1753],
+  [0x1772, 0x1773], [0x17b4, 0x17b5], [0x17b7, 0x17bd],
+  [0x17c6, 0x17c6], [0x17c9, 0x17d3], [0x17dd, 0x17dd],
+  [0x180b, 0x180e], [0x18a9, 0x18a9], [0x1920, 0x1922],
+  [0x1927, 0x1928], [0x1932, 0x1932], [0x1939, 0x193b],
+  [0x1a17, 0x1a18], [0x1a1b, 0x1a1b], [0x1a56, 0x1a56],
+  [0x1a58, 0x1a5e], [0x1a60, 0x1a60], [0x1a62, 0x1a62],
+  [0x1a65, 0x1a6c], [0x1a73, 0x1a7c], [0x1a7f, 0x1a7f],
+  [0x1ab0, 0x1abe], [0x1b00, 0x1b03], [0x1b34, 0x1b34],
+  [0x1b36, 0x1b3a], [0x1b3c, 0x1b3c], [0x1b42, 0x1b42],
+  [0x1b6b, 0x1b73], [0x1b80, 0x1b81], [0x1ba2, 0x1ba5],
+  [0x1ba8, 0x1ba9], [0x1bab, 0x1bad], [0x1be6, 0x1be6],
+  [0x1be8, 0x1be9], [0x1bed, 0x1bed], [0x1bef, 0x1bf1],
+  [0x1c2c, 0x1c33], [0x1c36, 0x1c37], [0x1cd0, 0x1cd2],
+  [0x1cd4, 0x1ce0], [0x1ce2, 0x1ce8], [0x1ced, 0x1ced],
+  [0x1cf4, 0x1cf4], [0x1cf8, 0x1cf9], [0x1dc0, 0x1dff],
+  [0x200b, 0x200f], [0x202a, 0x202e], [0x2060, 0x2064],
+  [0x2066, 0x206f], [0x20d0, 0x20f0], [0x2cef, 0x2cf1],
+  [0x2d7f, 0x2d7f], [0x2de0, 0x2dff], [0x302a, 0x302d],
+  [0x3099, 0x309a], [0xa66f, 0xa672], [0xa674, 0xa67d],
+  [0xa69e, 0xa69f], [0xa6f0, 0xa6f1], [0xa802, 0xa802],
+  [0xa806, 0xa806], [0xa80b, 0xa80b], [0xa825, 0xa826],
+  [0xa8c4, 0xa8c4], [0xa8e0, 0xa8f1], [0xa926, 0xa92d],
+  [0xa947, 0xa951], [0xa980, 0xa982], [0xa9b3, 0xa9b3],
+  [0xa9b6, 0xa9b9], [0xa9bc, 0xa9bc], [0xa9e5, 0xa9e5],
+  [0xaa29, 0xaa2e], [0xaa31, 0xaa32], [0xaa35, 0xaa36],
+  [0xaa43, 0xaa43], [0xaa4c, 0xaa4c], [0xaa7c, 0xaa7c],
+  [0xaab0, 0xaab0], [0xaab2, 0xaab4], [0xaab7, 0xaab8],
+  [0xaabe, 0xaabf], [0xaac1, 0xaac1], [0xaaec, 0xaaed],
+  [0xaaf6, 0xaaf6], [0xabe5, 0xabe5], [0xabe8, 0xabe8],
+  [0xabed, 0xabed], [0xfb1e, 0xfb1e], [0xfe00, 0xfe0f],
+  [0xfe20, 0xfe2f], [0xfeff, 0xfeff], [0xfff9, 0xfffb],
+  [0x101fd, 0x101fd], [0x102e0, 0x102e0], [0x10376, 0x1037a],
+  [0x10a01, 0x10a03], [0x10a05, 0x10a06], [0x10a0c, 0x10a0f],
+  [0x10a38, 0x10a3a], [0x10a3f, 0x10a3f], [0x10ae5, 0x10ae6],
+  [0x11001, 0x11001], [0x11038, 0x11046], [0x1107f, 0x11081],
+  [0x110b3, 0x110b6], [0x110b9, 0x110ba], [0x11100, 0x11102],
+  [0x11127, 0x1112b], [0x1112d, 0x11134], [0x11173, 0x11173],
+  [0x11180, 0x11181], [0x111b6, 0x111be], [0x111ca, 0x111cc],
+  [0x1122f, 0x11231], [0x11234, 0x11234], [0x11236, 0x11237],
+  [0x112df, 0x112df], [0x112e3, 0x112ea], [0x11300, 0x11301],
+  [0x1133c, 0x1133c], [0x11340, 0x11340], [0x11366, 0x1136c],
+  [0x11370, 0x11374], [0x11438, 0x1143f], [0x11442, 0x11444],
+  [0x11446, 0x11446], [0x114b3, 0x114b8], [0x114ba, 0x114ba],
+  [0x114bf, 0x114c0], [0x114c2, 0x114c3], [0x115b2, 0x115b5],
+  [0x115bc, 0x115bd], [0x115bf, 0x115c0], [0x115dc, 0x115dd],
+  [0x11633, 0x1163a], [0x1163d, 0x1163d], [0x1163f, 0x11640],
+  [0x116ab, 0x116ab], [0x116ad, 0x116ad], [0x116b0, 0x116b5],
+  [0x116b7, 0x116b7], [0x1171d, 0x1171f], [0x11722, 0x11725],
+  [0x11727, 0x1172b], [0x11c30, 0x11c36], [0x11c38, 0x11c3d],
+  [0x11c3f, 0x11c3f], [0x11c92, 0x11ca7], [0x11caa, 0x11cb0],
+  [0x11cb2, 0x11cb3], [0x11cb5, 0x11cb6], [0x16af0, 0x16af4],
+  [0x16b30, 0x16b36], [0x16f8f, 0x16f92], [0x1bc9d, 0x1bc9e],
+  [0x1d167, 0x1d169], [0x1d173, 0x1d182], [0x1d185, 0x1d18b],
+  [0x1d1aa, 0x1d1ad], [0x1d242, 0x1d244], [0x1da00, 0x1da36],
+  [0x1da3b, 0x1da6c], [0x1da75, 0x1da75], [0x1da84, 0x1da84],
+  [0x1da9b, 0x1da9f], [0x1daa1, 0x1daaf], [0x1e8d0, 0x1e8d6],
+  [0x1f3fb, 0x1f3ff], [0xe0100, 0xe01ef],
+];
+WIDE_RANGES.sort((a, b) => a[0] - b[0]);
+ZERO_RANGES.sort((a, b) => a[0] - b[0]);
+const inRanges = (ranges, cp) => {
+  let lo = 0, hi = ranges.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (cp < ranges[mid][0]) hi = mid - 1;
+    else if (cp > ranges[mid][1]) lo = mid + 1;
+    else return true;
+  }
+  return false;
+};
+export function charWidth(ch) {
+  if (!ch) return 0;
   const cp = ch.codePointAt(0);
-  return (cp >= 0x1100 && cp <= 0x115f) || (cp >= 0x2e80 && cp <= 0xa4cf)
-    || (cp >= 0xac00 && cp <= 0xd7a3) || (cp >= 0xf900 && cp <= 0xfaff)
-    || (cp >= 0xfe30 && cp <= 0xfe6f) || (cp >= 0xff00 && cp <= 0xff60)
-    || (cp >= 0x20000 && cp <= 0x3fffd);
+  if (cp < 0x20 || (cp >= 0x7f && cp < 0xa0)) return 0;
+  if (inRanges(ZERO_RANGES, cp)) return 0;
+  if (inRanges(WIDE_RANGES, cp)) return 2;
+  return 1;
 }
+export const isWide = (ch) => charWidth(ch) === 2;
+
+// --- Terminal state ---
+// Main buffer is a scrollback (rows grows, capped); the
+// alternate buffer is a fixed screenRows x cols screen.
+// term.rows/row/col always describe the active buffer.
+// Entering alt stashes the whole main state in term.main
+// (buffer, cursor, scroll position, scroll region); the
+// DEC saved-cursor slot (ESC 7 / CSI s / DECSET 1048 /
+// 1049) is separate, as in xterm.
+const MAX_ROWS = 2000;
+const clampInt = (v, d, lo, hi) => {
+  const n = Math.floor(v);
+  return Number.isFinite(n) && n > 0 ? Math.max(lo, Math.min(hi, n)) : d;
+};
+export function createTerm(cols, screenRows) {
+  return {
+    rows: [[]], row: 0, col: 0, style: blankStyle(), saved: null,
+    pending: "", cols: clampInt(cols, 80, 1, 1000),
+    screenRows: clampInt(screenRows, 24, 1, 500),
+    alt: false, main: null, altSaved: null, scrollTop: null,
+    wrapPending: false, wrapMode: true, joinNext: false, region: null,
+  };
+}
+const blankScreen = (term) => Array.from({ length: term.screenRows }, () => []);
+function ensureRow(term, r) {
+  const cap = term.alt ? term.screenRows : Infinity;
+  while (term.rows.length <= r && term.rows.length < cap) term.rows.push([]);
+}
+function curLine(term) {
+  if (term.alt) term.row = Math.max(0, Math.min(term.screenRows - 1, term.row));
+  ensureRow(term, term.row);
+  return term.rows[term.row];
+}
+const isCont = (line, c) => !!line[c] && line[c].ch === "";
+const isWideHead = (line, c) => !!line[c] && line[c].ch !== "" && charWidth(line[c].ch) === 2;
+// Blank one cell, taking the other half of a wide char with it.
+function blankCell(line, c) {
+  if (c < 0 || c >= line.length || !line[c]) return;
+  if (isCont(line, c) && isWideHead(line, c - 1)) line[c - 1] = { ch: " ", st: null };
+  if (isWideHead(line, c) && isCont(line, c + 1)) line[c + 1] = { ch: " ", st: null };
+  line[c] = { ch: " ", st: null };
+}
+// Before overwriting cell c, blank the far half of any wide
+// char that c belongs to.
+function clearPairAt(line, c) {
+  if (isCont(line, c) && isWideHead(line, c - 1)) line[c - 1] = { ch: " ", st: null };
+  if (isWideHead(line, c) && isCont(line, c + 1)) line[c + 1] = { ch: " ", st: null };
+}
+// Repair orphaned wide halves after insert/delete/truncate.
+function fixLine(line) {
+  for (let c = 0; c < line.length; c++) {
+    if (isCont(line, c) && !isWideHead(line, c - 1)) line[c] = { ch: " ", st: null };
+    else if (isWideHead(line, c) && !isCont(line, c + 1)) line[c] = { ch: " ", st: null };
+  }
+}
+function scrollRegion(term, top, bottom, n, down) {
+  n = Math.min(n, bottom - top + 1);
+  for (let k = 0; k < n; k++) {
+    if (down) { term.rows.splice(bottom, 1); term.rows.splice(top, 0, []); }
+    else { term.rows.splice(top, 1); term.rows.splice(bottom, 0, []); }
+  }
+  while (term.rows.length < term.screenRows) term.rows.push([]);
+  term.rows.length = Math.min(term.rows.length, term.screenRows);
+}
+const regionOf = (term) => term.region || { top: 0, bottom: term.screenRows - 1 };
+function lineFeed(term) {
+  term.wrapPending = false;
+  if (!term.alt) { term.row++; ensureRow(term, term.row); return; }
+  const { top, bottom } = regionOf(term);
+  if (term.row === bottom) scrollRegion(term, top, bottom, 1, false);
+  else if (term.row < term.screenRows - 1) term.row++;
+  else scrollRegion(term, 0, term.screenRows - 1, 1, false);
+}
+function reverseIndex(term) {
+  term.wrapPending = false;
+  if (!term.alt) { term.row = Math.max(0, term.row - 1); return; }
+  const { top, bottom } = regionOf(term);
+  if (term.row === top) scrollRegion(term, top, bottom, 1, true);
+  else term.row = Math.max(0, term.row - 1);
+}
+// Cell a combining / ZWJ-joined char attaches to: the last
+// printed cell left of the cursor.
+function attachCell(term) {
+  const line = curLine(term);
+  let c = Math.min(term.col, term.cols) - 1;
+  if (isCont(line, c)) c--;
+  return c >= 0 && line[c] && line[c].ch !== "" ? line[c] : null;
+}
+function putChar(term, ch) {
+  const w = charWidth(ch);
+  if (w === 0) {
+    const cell = attachCell(term);
+    if (cell) cell.ch += ch;
+    if (ch === "\u200d") term.joinNext = true;
+    return;
+  }
+  if (term.joinNext) {
+    term.joinNext = false;
+    const cell = attachCell(term);
+    if (cell) { cell.ch += ch; return; }
+  }
+  if (term.wrapPending) {
+    term.wrapPending = false;
+    if (term.wrapMode) { term.col = 0; lineFeed(term); }
+  }
+  if (term.col >= term.cols) term.col = term.cols - 1;
+  if (w === 2 && term.col === term.cols - 1) {
+    // A wide char never splits across the line end: blank
+    // the last cell and wrap the whole char (xterm), or
+    // drop it to a blank when autowrap is off.
+    const line = curLine(term);
+    while (line.length < term.col) line.push({ ch: " ", st: null });
+    clearPairAt(line, term.col);
+    line[term.col] = { ch: " ", st: { ...term.style } };
+    if (!term.wrapMode) return;
+    term.col = 0; lineFeed(term);
+  }
+  const line = curLine(term);
+  while (line.length < term.col) line.push({ ch: " ", st: null });
+  clearPairAt(line, term.col);
+  if (w === 2) clearPairAt(line, term.col + 1);
+  line[term.col] = { ch, st: { ...term.style } };
+  if (w === 2) line[term.col + 1] = { ch: "", st: { ...term.style } };
+  term.col += w;
+  if (term.col >= term.cols) {
+    if (term.wrapMode) { term.col = term.cols; term.wrapPending = true; }
+    else term.col = term.cols - 1;
+  }
+}
+function saveCursor(term) {
+  term.saved = { row: term.row, col: Math.min(term.col, term.cols - 1),
+    style: { ...term.style }, alt: term.alt };
+}
+function restoreCursor(term) {
+  const s = term.saved;
+  if (!s) return;
+  term.row = term.alt ? Math.min(s.row, term.screenRows - 1) : s.row;
+  term.col = Math.min(s.col, term.cols - 1);
+  term.style = { ...s.style };
+  term.wrapPending = false; term.joinNext = false;
+  ensureRow(term, term.row);
+}
+// DECSET 47/1047/1049 enter, DECRST leave, xterm semantics:
+// 47 = alt (contents kept between switches), 1047 = alt
+// clearing first / leave clearing alt, 1048 = save/restore
+// cursor as DECSC/DECRC, 1049 = 1048 + 1047 combined.
+// Re-entering while already in alt, or leaving while in
+// main, is a no-op: the stashed main buffer and the saved
+// cursor are never overwritten by a malformed sequence.
+function enterAlt(term, mode) {
+  if (term.alt) return;
+  if (mode === 1049) saveCursor(term);
+  term.main = { rows: term.rows, row: term.row, col: term.col,
+    scrollTop: term.scrollTop, region: term.region,
+    wrapPending: term.wrapPending,
+    altStartRow: Math.min(term.row, term.screenRows - 1) };
+  term.alt = true;
+  if (mode === 47 && term.altSaved) {
+    term.rows = term.altSaved.rows; term.region = term.altSaved.region;
+    term.scrollTop = term.altSaved.scrollTop;
+    normalizeScreen(term, term.rows);
+  } else {
+    term.rows = blankScreen(term); term.region = null; term.scrollTop = null;
+  }
+  term.row = term.main.altStartRow;
+  term.col = Math.min(term.col, term.cols - 1);
+  term.wrapPending = false; term.joinNext = false;
+}
+function exitAlt(term, mode) {
+  if (!term.alt || !term.main) return;
+  term.altSaved = mode === 1047 ? null
+    : { rows: term.rows, region: term.region, scrollTop: term.scrollTop };
+  const main = term.main;
+  term.alt = false; term.main = null;
+  term.rows = main.rows; term.region = main.region;
+  term.scrollTop = main.scrollTop;
+  if (mode === 1049) {
+    if (term.saved && !term.saved.alt) restoreCursor(term);
+    else { term.row = main.row; term.col = Math.min(main.col, term.cols - 1); }
+    term.wrapPending = main.wrapPending && term.col >= term.cols;
+  } else {
+    // No cursor restore: the alt cursor carries back,
+    // offset from where it entered the alt screen.
+    term.row = Math.max(0, main.row + (term.row - main.altStartRow));
+    term.col = Math.min(term.col, term.cols - 1);
+    term.wrapPending = false;
+  }
+  term.joinNext = false;
+  ensureRow(term, term.row);
+}
+function normalizeScreen(term, rows) {
+  rows.length = Math.min(rows.length, term.screenRows);
+  while (rows.length < term.screenRows) rows.push([]);
+  for (const line of rows) {
+    if (line.length > term.cols) line.length = term.cols;
+    fixLine(line);
+  }
+  return rows;
+}
+// Resize: alt screen (and a stashed alt screen) is padded /
+// truncated to the new geometry, wide chars cut by the new
+// right edge are blanked whole; main scrollback history is
+// kept as-is (no reflow), only the cursor is clamped.
+export function resizeTerm(term, cols, screenRows) {
+  term.cols = clampInt(cols, term.cols, 1, 1000);
+  term.screenRows = clampInt(screenRows, term.screenRows, 1, 500);
+  if (term.alt) {
+    normalizeScreen(term, term.rows);
+    term.row = Math.min(term.row, term.screenRows - 1);
+    if (term.region) {
+      term.region.bottom = Math.min(term.region.bottom, term.screenRows - 1);
+      if (term.region.top >= term.region.bottom) term.region = null;
+    }
+  }
+  if (term.altSaved) normalizeScreen(term, term.altSaved.rows);
+  if (term.col > term.cols - 1) { term.col = term.cols - 1; term.wrapPending = false; }
+  return term;
+}
+
 function applySgr(term, params) {
   const ps = params.length ? params : [0];
   for (let i = 0; i < ps.length; i++) {
@@ -79,51 +425,111 @@ function applySgr(term, params) {
     }
   }
 }
+function applyDecMode(term, params, set) {
+  for (const p of params) {
+    if (p === 47 || p === 1047 || p === 1049) {
+      if (set) enterAlt(term, p); else exitAlt(term, p);
+    } else if (p === 1048) {
+      if (set) saveCursor(term); else restoreCursor(term);
+    } else if (p === 7) term.wrapMode = set; // DECAWM
+    // 25 cursor visibility, 1000s mouse, 2004 bracketed
+    // paste etc.: no cell-grid effect, ignored.
+  }
+}
 function applyCsi(term, params, priv, final) {
   const n = (i, d) => (params[i] == null || params[i] === 0 ? d : params[i]);
-  ensureRow(term, term.row);
-  const line = term.rows[term.row];
+  if (final === "m") { if (!priv) applySgr(term, params); return; }
+  if (priv && (final === "h" || final === "l")) {
+    applyDecMode(term, params, final === "h"); return;
+  }
+  term.wrapPending = false; term.joinNext = false;
+  const line = curLine(term);
+  const clampCol = () => { term.col = Math.max(0, Math.min(term.cols - 1, term.col)); };
+  const clampRow = () => {
+    term.row = Math.max(0, term.alt ? Math.min(term.screenRows - 1, term.row) : term.row);
+    ensureRow(term, term.row);
+  };
   switch (final) {
-    case "m": if (!priv) applySgr(term, params); break;
     case "J": {
       const mode = params[0] || 0;
-      if (mode === 2 || mode === 3) { term.rows = [[]]; term.row = 0; term.col = 0; }
-      else if (mode === 0) { line.length = Math.min(line.length, term.col); term.rows.length = term.row + 1; }
-      else if (mode === 1) {
+      if (mode === 2 || mode === 3) {
+        if (term.alt) term.rows = blankScreen(term);
+        else { term.rows = [[]]; term.row = 0; term.col = 0; }
+      } else if (mode === 0) {
+        blankCell(line, term.col);
+        line.length = Math.min(line.length, term.col);
+        if (term.alt) for (let r = term.row + 1; r < term.rows.length; r++) term.rows[r] = [];
+        else term.rows.length = term.row + 1;
+      } else if (mode === 1) {
         for (let r = 0; r < term.row; r++) term.rows[r] = [];
-        for (let c = 0; c <= term.col && c < line.length; c++) line[c] = { ch: " ", st: null };
+        for (let c = 0; c <= term.col && c < line.length; c++) blankCell(line, c);
       }
       break;
     }
     case "K": {
       const mode = params[0] || 0;
-      if (mode === 0) line.length = Math.min(line.length, term.col);
-      else if (mode === 1) for (let c = 0; c <= term.col && c < line.length; c++) line[c] = { ch: " ", st: null };
-      else if (mode === 2) term.rows[term.row] = [];
+      if (mode === 0) {
+        blankCell(line, term.col);
+        line.length = Math.min(line.length, term.col);
+      } else if (mode === 1) {
+        for (let c = 0; c <= term.col && c < line.length; c++) blankCell(line, c);
+      } else if (mode === 2) term.rows[term.row] = [];
       break;
     }
-    case "H": case "f": term.row = n(0, 1) - 1; term.col = n(1, 1) - 1; ensureRow(term, term.row); break;
-    case "A": term.row = Math.max(0, term.row - n(0, 1)); break;
-    case "B": term.row += n(0, 1); ensureRow(term, term.row); break;
-    case "C": term.col += n(0, 1); break;
-    case "D": term.col = Math.max(0, term.col - n(0, 1)); break;
-    case "E": term.row += n(0, 1); term.col = 0; ensureRow(term, term.row); break;
-    case "F": term.row = Math.max(0, term.row - n(0, 1)); term.col = 0; break;
-    case "G": term.col = n(0, 1) - 1; break;
-    case "d": term.row = n(0, 1) - 1; ensureRow(term, term.row); break;
-    case "s": term.saved = { row: term.row, col: term.col }; break;
-    case "u": if (term.saved) { term.row = term.saved.row; term.col = term.saved.col; } break;
-    case "X": for (let c = term.col; c < term.col + n(0, 1) && c < line.length; c++) line[c] = { ch: " ", st: null }; break;
-    case "P": line.splice(term.col, n(0, 1)); break;
-    case "@": for (let k = 0; k < n(0, 1); k++) line.splice(term.col, 0, { ch: " ", st: null }); break;
-    case "L": for (let k = 0; k < n(0, 1); k++) term.rows.splice(term.row, 0, []); break;
-    case "M": term.rows.splice(term.row, n(0, 1)); if (!term.rows.length) term.rows = [[]]; break;
-    default: break; // modes (?…h/l alt-screen etc.), scroll region: ignored
+    case "H": case "f": term.row = n(0, 1) - 1; term.col = n(1, 1) - 1; clampRow(); clampCol(); break;
+    case "A": term.row -= n(0, 1); clampRow(); break;
+    case "B": term.row += n(0, 1); clampRow(); break;
+    case "C": case "a": term.col += n(0, 1); clampCol(); break;
+    case "D": term.col -= n(0, 1); clampCol(); break;
+    case "E": term.row += n(0, 1); term.col = 0; clampRow(); break;
+    case "F": term.row -= n(0, 1); term.col = 0; clampRow(); break;
+    case "G": case "`": term.col = n(0, 1) - 1; clampCol(); break;
+    case "d": term.row = n(0, 1) - 1; clampRow(); break;
+    case "s": saveCursor(term); break;
+    case "u": restoreCursor(term); break;
+    case "X":
+      for (let c = term.col; c < term.col + n(0, 1) && c < line.length; c++) blankCell(line, c);
+      break;
+    case "P": line.splice(term.col, n(0, 1)); fixLine(line); break;
+    case "@":
+      for (let k = 0; k < n(0, 1); k++) line.splice(term.col, 0, { ch: " ", st: null });
+      fixLine(line); break;
+    case "L": case "M": {
+      const count = n(0, 1);
+      if (term.alt) {
+        const { top, bottom } = regionOf(term);
+        if (term.row >= top && term.row <= bottom) {
+          for (let k = 0; k < count; k++) {
+            if (final === "L") { term.rows.splice(bottom, 1); term.rows.splice(term.row, 0, []); }
+            else { term.rows.splice(term.row, 1); term.rows.splice(bottom, 0, []); }
+          }
+          normalizeScreen(term, term.rows);
+        }
+      } else if (final === "L") {
+        for (let k = 0; k < count; k++) term.rows.splice(term.row, 0, []);
+      } else {
+        term.rows.splice(term.row, count);
+        if (!term.rows.length) term.rows = [[]];
+      }
+      break;
+    }
+    case "S": if (term.alt) { const r = regionOf(term); scrollRegion(term, r.top, r.bottom, n(0, 1), false); } break;
+    case "T": if (term.alt) { const r = regionOf(term); scrollRegion(term, r.top, r.bottom, n(0, 1), true); } break;
+    case "r": { // DECSTBM scroll region, cursor home
+      const top = n(0, 1) - 1;
+      const bottom = (params[1] == null || params[1] === 0 ? term.screenRows : params[1]) - 1;
+      term.region = bottom > top && top >= 0 && bottom < term.screenRows
+        ? { top, bottom } : null;
+      term.row = 0; term.col = 0;
+      break;
+    }
+    default: break; // DA/DSR replies, insert mode, etc.: ignored
   }
 }
 
-// Feed one output chunk; incomplete escape sequences at the
-// chunk tail are held in term.pending for the next chunk.
+// Feed one output chunk; incomplete escape sequences (and a
+// split surrogate pair) at the chunk tail are held in
+// term.pending for the next chunk.
 export function feedTerm(term, chunk) {
   const s = term.pending + String(chunk ?? "");
   term.pending = "";
@@ -142,36 +548,56 @@ export function feedTerm(term, chunk) {
         applyCsi(term, params.length === 1 && params[0] === null ? [] : params, priv, m[3]);
         i += m[0].length; continue;
       }
-      if (kind === "]") { // OSC: title/hyperlink, ends BEL or ST
-        const end = rest.search(/\x07|\x1b\\/);
-        if (end === -1) { if (rest.length < 4096) { term.pending = rest; break; } i = s.length; continue; }
+      if (kind === "]" || kind === "P" || kind === "X" || kind === "^" || kind === "_") {
+        // OSC / DCS / SOS / PM / APC strings: title, hyperlink,
+        // graphics payloads; ends BEL (OSC only) or ST.
+        const end = kind === "]" ? rest.search(/\x07|\x1b\\/) : rest.search(/\x1b\\/);
+        if (end === -1) { if (rest.length < 65536) { term.pending = rest; break; } i = s.length; continue; }
         i += end + (rest[end] === "\x07" ? 1 : 2); continue;
       }
       if (kind === "(" || kind === ")" || kind === "#" || kind === "%") {
         if (rest.length < 3) { term.pending = rest; break; }
         i += 3; continue;
       }
-      if (kind === "7") term.saved = { row: term.row, col: term.col };
-      else if (kind === "8" && term.saved) { term.row = term.saved.row; term.col = term.saved.col; }
-      else if (kind === "c") { term.rows = [[]]; term.row = 0; term.col = 0; term.style = blankStyle(); }
+      if (kind === "7") saveCursor(term);
+      else if (kind === "8") restoreCursor(term);
+      else if (kind === "D") lineFeed(term); // IND
+      else if (kind === "E") { term.col = 0; lineFeed(term); } // NEL
+      else if (kind === "M") reverseIndex(term); // RI
+      else if (kind === "c") { // RIS full reset, geometry kept
+        const { cols, screenRows } = term;
+        Object.assign(term, createTerm(cols, screenRows));
+      }
       i += 2; continue;
     }
-    if (ch === "\r") term.col = 0;
-    else if (ch === "\n" || ch === "\x0b" || ch === "\x0c") { term.row++; ensureRow(term, term.row); }
-    else if (ch === "\b" || ch === "\x7f") term.col = Math.max(0, term.col - 1);
-    else if (ch === "\t") term.col = (Math.floor(term.col / 8) + 1) * 8;
-    else if (ch >= " ") { const cp = String.fromCodePoint(s.codePointAt(i)); putChar(term, cp); i += cp.length; continue; }
+    if (ch === "\r") { term.col = 0; term.wrapPending = false; term.joinNext = false; }
+    else if (ch === "\n" || ch === "\x0b" || ch === "\x0c") { term.joinNext = false; lineFeed(term); }
+    else if (ch === "\b" || ch === "\x7f") {
+      term.col = Math.max(0, Math.min(term.col, term.cols) - 1);
+      term.wrapPending = false; term.joinNext = false;
+    } else if (ch === "\t") {
+      term.col = Math.min(term.cols - 1, (Math.floor(Math.min(term.col, term.cols - 1) / 8) + 1) * 8);
+      term.wrapPending = false; term.joinNext = false;
+    } else if (ch >= " " && !(ch >= "\x7f" && ch <= "\x9f")) {
+      const cp = s.codePointAt(i);
+      if (cp >= 0xd800 && cp <= 0xdbff && i === s.length - 1) { term.pending = ch; break; }
+      const full = String.fromCodePoint(cp);
+      putChar(term, full); i += full.length; continue;
+    }
     i++;
   }
-  if (term.rows.length > MAX_ROWS) {
+  if (!term.alt && term.rows.length > MAX_ROWS) {
     const drop = term.rows.length - MAX_ROWS;
     term.rows.splice(0, drop); term.row = Math.max(0, term.row - drop);
+    if (term.saved && !term.saved.alt) term.saved.row = Math.max(0, term.saved.row - drop);
   }
   return term;
 }
 
 // Render model: lines of {text, style} spans, trailing blanks
-// trimmed, adjacent same-style cells merged.
+// trimmed, adjacent same-style cells merged. Wide chars are
+// one cell + a continuation cell (skipped here); combining /
+// ZWJ-joined sequences live in the head cell's text.
 export function termLines(term) {
   return term.rows.map((line) => {
     let end = line.length;
@@ -251,11 +677,12 @@ export function estimateSize(widthPx, heightPx, charPx, linePx) {
 export function createTermTabs() {
   return { tabs: [], activeKey: null, nextSeq: 1 };
 }
-export function addTermTab(state) {
+export function addTermTab(state, size) {
   const seq = state.nextSeq++;
   const tab = {
-    key: "term-" + seq, seq, id: null, term: createTerm(),
-    status: "starting", error: null, cursor: 0, size: null,
+    key: "term-" + seq, seq, id: null,
+    term: createTerm(size && size.cols, size && size.rows),
+    status: "starting", error: null, cursor: 0, size: size || null,
     cwd: "", command: "", title: "",
   };
   state.tabs.push(tab);
@@ -272,7 +699,7 @@ export function setTabSession(state, key, session) {
   tab.cwd = session.cwd || "";
   tab.command = session.command || "";
   tab.title = session.title || "";
-  if (session.size) tab.size = session.size;
+  if (session.size) { tab.size = session.size; resizeTerm(tab.term, session.size.cols, session.size.rows); }
   return tab;
 }
 export function setTabStatus(state, key, status, error) {
@@ -292,10 +719,12 @@ export function failTermTab(state, key, error) {
 }
 // Retry reuses the same tab (same seq/title slot) with a
 // fresh buffer; other tabs are untouched.
-export function restartTermTab(state, key) {
+export function restartTermTab(state, key, size) {
   const tab = findTermTab(state, key);
   if (!tab) return null;
-  tab.term = createTerm(); tab.status = "starting"; tab.error = null;
+  tab.term = createTerm(size && size.cols, size && size.rows);
+  tab.size = size || null;
+  tab.status = "starting"; tab.error = null;
   tab.id = null; tab.cursor = 0; tab.cwd = ""; tab.command = ""; tab.title = "";
   state.activeKey = tab.key;
   return tab;

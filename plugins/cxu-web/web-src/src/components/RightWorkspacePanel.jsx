@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { api, asArray, errText, pick, unwrap } from "../lib/api.js";
 import { diffLines } from "../lib/markdown.js";
 import { normRelay } from "../lib/normalize.js";
-import { termLines, styleCss, keyToPty, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, createTermTabs, addTermTab, findTermTab, activeTermTab, isTabLive, setTabSession, setTabStatus, failTermTab, restartTermTab, tabFrame, selectTermTab, closeTermTab, termTabTitle } from "../lib/terminal.js";
+import { termLines, styleCss, keyToPty, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, createTermTabs, addTermTab, findTermTab, activeTermTab, isTabLive, setTabSession, setTabStatus, failTermTab, restartTermTab, tabFrame, selectTermTab, closeTermTab, termTabTitle, resizeTerm } from "../lib/terminal.js";
 
 // Mirrors cxu RightWorkspacePanel retained tabs: relay
 // (read-only), Git review (read-only), workspace explorer,
@@ -220,7 +220,7 @@ function SettingsTab({ t, theme, themes, setTheme, lang, setLang, split, setSpli
 // kills nothing; background tabs keep buffering. Closing a
 // tab closes only its socket and DELETEs only its session.
 const termHolder = { state: createTermTabs(), sockets: new Map(),
-  scroll: new Map(), listeners: new Set(), raf: 0 };
+  listeners: new Set(), raf: 0 };
 function termNotify() {
   if (termHolder.raf) return;
   const fire = () => { termHolder.raf = 0; termHolder.listeners.forEach((fn) => fn()); };
@@ -271,13 +271,13 @@ async function termConnect(t, key, size) {
   }
 }
 function termNew(t, size) {
-  const tab = addTermTab(termHolder.state);
+  const tab = addTermTab(termHolder.state, size);
   termNotify();
   termConnect(t, tab.key, size);
   return tab;
 }
 function termRetry(t, key, size) {
-  if (!restartTermTab(termHolder.state, key)) return;
+  if (!restartTermTab(termHolder.state, key, size)) return;
   termNotify();
   termConnect(t, key, size);
 }
@@ -286,7 +286,7 @@ function termClose(key) {
   const removed = closeTermTab(h.state, key); // first: late frames drop
   if (!removed) return;
   const ws = h.sockets.get(key);
-  h.sockets.delete(key); h.scroll.delete(key);
+  h.sockets.delete(key);
   try { ws && ws.close(); } catch { /* already closed */ }
   if (removed.id) api(`/api/pty/${encodeURIComponent(removed.id)}`, { method: "DELETE" }).catch(() => {});
   termNotify();
@@ -310,6 +310,7 @@ function syncTermSize(el) {
   const size = measureTerm(el);
   if (tab.size && size.cols === tab.size.cols && size.rows === tab.size.rows) return;
   tab.size = size;
+  resizeTerm(tab.term, size.cols, size.rows);
   api(`/api/pty/${encodeURIComponent(tab.id)}`,
     { method: "PUT", body: JSON.stringify({ size }) }).catch(() => {});
   termNotify();
@@ -318,6 +319,7 @@ function TerminalTab({ t }) {
   const [, setTick] = useState(0);
   const preRef = React.useRef(null);
   const stickRef = React.useRef(true);
+  const altRef = React.useRef(null);
   const h = termHolder;
   const active = activeTermTab(h.state);
   const activeKey = active ? active.key : null;
@@ -330,17 +332,26 @@ function TerminalTab({ t }) {
   // focus it, and resize its PTY to the current container.
   useEffect(() => {
     const el = preRef.current;
-    if (!el || !activeKey) return;
-    const saved = h.scroll.get(activeKey);
-    stickRef.current = saved == null;
-    el.scrollTop = saved == null ? el.scrollHeight : saved;
+    if (!el || !activeKey || !active) return;
+    const saved = active.term.scrollTop;
+    stickRef.current = saved == null && !active.term.alt;
+    altRef.current = active.term.alt;
+    el.scrollTop = saved == null ? (active.term.alt ? 0 : el.scrollHeight) : saved;
     el.focus();
     syncTermSize(el);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeKey]);
   useEffect(() => {
     const el = preRef.current;
-    if (el && stickRef.current) el.scrollTop = el.scrollHeight;
+    if (!el || !active) return;
+    if (altRef.current !== active.term.alt) {
+      // Alt-screen switch: main scroll position was stashed
+      // on enter and restored on exit (lib/terminal.js).
+      altRef.current = active.term.alt;
+      const saved = active.term.scrollTop;
+      stickRef.current = saved == null && !active.term.alt;
+      el.scrollTop = saved == null ? (active.term.alt ? 0 : el.scrollHeight) : saved;
+    } else if (stickRef.current && !active.term.alt) el.scrollTop = el.scrollHeight;
   });
   // A tab created from the empty state starts at the default
   // size; fit its PTY to the container once it connects.
@@ -409,8 +420,7 @@ function TerminalTab({ t }) {
             onScroll={(e) => {
               const el = e.currentTarget;
               stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-              h.scroll.set(active.key, stickRef.current ? null : el.scrollTop);
-              if (stickRef.current) h.scroll.delete(active.key);
+              active.term.scrollTop = stickRef.current && !active.term.alt ? null : el.scrollTop;
             }}
             onClick={() => preRef.current && preRef.current.focus()}
             onPaste={(e) => {
