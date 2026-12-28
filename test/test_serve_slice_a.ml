@@ -392028,5 +392028,813 @@ finish") reqh with
         "ok 1";
         "ok parts=1" ]))
   ;
+  (* D799 Provider_openai ninety-sixth deep
+     boundary remainder: rotation D796 openai
+     ninety-fifth/D797 gemini ninety-fifth/
+     D798 ai_core ninety-sixth, next openai
+     ninety-sixth; self-take continuation,
+     D795-D798 delivered awaiting muse
+     booking, member msgs record-only.
+     explore measured Provider_openai 2004
+     lines with ninety-five prior faces still
+     has a full remainder (159/256 values
+     differ from D796 after rotation numeric
+     normalization, generic-numeric 136/256),
+     so Provider_openai ninety-sixth is taken.
+     Pins flipped spellings/shapes with
+     799/1598 values (255/255 gen573 shapes
+     flipped forward a->b, same as D793
+     direction, opposite D796, no exceptions;
+     pi literal protected from ren 1592->1598
+     collision, see gen799.py):
+     consts order and model body, json float,
+     message_of_json, json_of_message, opt/int
+     field, native header, audio, media,
+     lower_user_content, wrap, assistant,
+     tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body799.inc /
+     labels799.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P799 = Provider_openai in
+  let js799 = P799.json_to_string in
+  let obj799 f799 = Message.Object f799 in
+  let str799 s799 = Message.String s799 in
+  let so799 = function None -> "None" | Some s799 -> "Some " ^ s799 in
+  let fo799 = function
+    | None -> "None" | Some f799 -> "Some " ^ string_of_float f799 in
+  let io799 = function
+    | None -> "None" | Some i799 -> "Some " ^ string_of_int i799 in
+  let b799 = string_of_bool in
+  let req799 ?(provider799 = "openai") ?(base_url799 = "")
+      ?(model799 = "m799") msgs799 =
+    { (P799.default_request ~provider:provider799 ~model:model799 msgs799)
+      with P799.base_url = base_url799 } in
+  let err799 (e799 : P799.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e799.problem e799.message (io799 e799.status) (so799 e799.code)
+      (so799 e799.body)
+      (match e799.http with
+       | None -> "None"
+       | Some h799 ->
+           h799.Provider_error.url ^ "/" ^ string_of_int h799.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k799, v799) -> k799 ^ "=" ^ v799) h799.headers))
+      (io799 e799.retry_after_ms) (so799 e799.cause) in
+  let usage799 = function
+    | None -> "None"
+    | Some (u799 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo799 u799.inputTokens) (fo799 u799.outputTokens)
+          (fo799 u799.nonCachedInputTokens) (fo799 u799.cacheReadInputTokens)
+          (fo799 u799.cacheWriteInputTokens) (fo799 u799.reasoningTokens)
+          (fo799 u799.totalTokens) (fo799 u799.cost_usd)
+          (match u799.cost_source with None -> "-" | Some s799 -> s799) in
+  let ev799 = function
+    | Turn.Text_start t799 -> "Text_start " ^ t799.id
+    | Turn.Text_delta t799 -> "Text_delta " ^ t799.id ^ " " ^ t799.text
+    | Turn.Text_end t799 -> "Text_end " ^ t799.id
+    | Turn.Reasoning_start t799 -> "Reasoning_start " ^ t799.id
+    | Turn.Reasoning_delta t799 ->
+        "Reasoning_delta " ^ t799.id ^ " " ^ t799.text
+    | Turn.Reasoning_end t799 -> "Reasoning_end " ^ t799.id
+    | Turn.Tool_input_start t799 -> "Tool_input_start " ^ t799.id ^ " " ^ t799.name
+    | Turn.Tool_input_delta t799 ->
+        "Tool_input_delta " ^ t799.id ^ " " ^ t799.name ^ " " ^ t799.text
+    | Turn.Tool_input_end t799 -> "Tool_input_end " ^ t799.id ^ " " ^ t799.name
+    | Turn.Tool_input_error t799 ->
+        "Tool_input_error " ^ t799.id ^ " " ^ t799.name ^ " raw=" ^ t799.raw
+    | Turn.Tool_call t799 ->
+        "Tool_call " ^ t799.id ^ " " ^ t799.name ^ " " ^ js799 t799.input
+        ^ " pe=" ^ (match t799.providerExecuted with
+                    | None -> "-" | Some x799 -> b799 x799)
+        ^ " nat=" ^ (match t799.native with
+                     | None -> "-" | Some ns799 -> js799 (obj799 ns799))
+    | Turn.Finish t799 ->
+        "Finish " ^ Turn.finish_reason_to_string t799.finish.Turn.reason
+        ^ " raw=" ^ Option.value t799.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage799 t799.usage
+    | Turn.Raw r799 -> "Raw " ^ js799 r799
+    | _ -> "Other" in
+  let evs799 = function
+    | Ok es799 ->
+        "Ok[" ^ string_of_int (List.length es799) ^ "] "
+        ^ String.concat " | " (List.map ev799 es799)
+    | Error e799 -> "Error " ^ err799 e799 in
+  let seq799 ?(require799 = true) ?(raw799 = false) payloads799 =
+    let parser799 =
+      P799.create_parser ~require_finish_reason:require799
+        ~include_raw:raw799 () in
+    let steps799 =
+      List.map (fun p799 -> evs799 (P799.step parser799 p799)) payloads799 in
+    String.concat " ;; " steps799
+    ^ " ;; finish: " ^ evs799 (P799.finish_events parser799) in
+  let sse799 ?(require799 = true) ?(raw799 = false) body799 =
+    evs799
+      (P799.parse_sse ~require_finish_reason:require799 ~include_raw:raw799
+         body799) in
+  let expl799 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t799 ->
+        "targets[" ^ String.concat "," t799.targets ^ "]cap="
+        ^ io799 t799.max_breakpoints in
+  let asset799 source799 mt799 : Ai_core.Media.asset =
+    { source = source799; media_type = mt799 } in
+  let bytes799 mt799 data799 =
+    asset799 (Ai_core.Media.Bytes { data = data799; media_type = mt799 }) mt799 in
+  let b64_799 mt799 data799 =
+    asset799 (Ai_core.Media.Base64 { data = data799; media_type = mt799 }) mt799 in
+  let url799 mt799 u799 =
+    asset799
+      (Ai_core.Media.Url { url = u799; media_type = Some mt799; expires_at = None })
+      mt799 in
+  let ref799 mt799 =
+    asset799
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt799 })
+      mt799 in
+  let try799 f799 = try js799 (f799 ()) with Failure m799 -> "Failure:" ^ m799 in
+  let text799 t799 = Ai_core.Content_part.Text t799 in
+  let med799 ?filename799 a799 =
+    Ai_core.Content_part.Media { asset = a799; filename = filename799; native = None } in
+  let marker799 = Some (obj799 [ ("type", str799 "ephemeral") ]) in
+  let asst799 ?(text799 = "") ?reasoning799 ?(parts799 = []) ?(calls799 = []) () =
+    P799.Assistant
+      { text = text799; reasoning = reasoning799; reasoning_parts = parts799;
+        tool_calls = calls799 } in
+  let call799 id799 name799 input799 : P799.tool_call =
+    { id = id799; name = name799; input = input799; native = None } in
+  let tool799 name799 =
+    P799.make_tool ~name:name799 ~description:"d" ~input_schema:(obj799 []) () in
+  let body799 r799 = try799 (fun () -> P799.body r799) in
+  let schema799 =
+    obj799
+      [ ("type", str799 "object");
+        ("properties", obj799 [ ("input", obj799 [ ("type", str799 "string") ]) ]);
+        ("required", Message.Array [ str799 "input" ]) ] in
+  let ff799 name799 =
+    P799.make_tool ~name:name799 ~description:"d" ~input_schema:schema799
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl799 r799 = expl799 (P799.explicit_of_request r799) in
+  let fr799 r799 =
+    match P799.map_finish_reason r799 with
+    | Ok f799 -> Turn.finish_reason_to_string f799
+    | Error e799 -> "Error:" ^ e799.problem ^ ":" ^ e799.message in
+   let collected799 = ref [] in
+   let p799 _label799 value799 = collected799 := value799 :: !collected799 in
+  (
+  p799 "consts rev" (P799.path ^ "|" ^ P799.default_base_url ^ "|" ^ P799.adapter);
+  p799 "body empty model slash" (body799 (req799 ~model799:"799@Model:799;z=1598" []));
+  p799 "js float 0" (js799 (Message.Float (799.375)));
+  p799 "js float 1" (js799 (Message.Float (-0.799)));
+  p799 "js float 2" (js799 (Message.Float (7.99e11)));
+  p799 "js float 3" (js799 (Message.Float (-1.598e14)));
+  p799 "js float 4" (js799 (Message.Float (799.1598)));
+  p799 "js float 5" (js799 (Message.Float (2e-323)));
+  p799 "js float 6" (js799 (Message.Float (7.99e-308)));
+  p799 "js float 7" (js799 (Message.Float (2.2250738585072014e-308)));
+  p799 "mj '00'" (js799 (P799.message_of_json (Json.Number "79900")));
+  p799 "mj '-00'" (js799 (P799.message_of_json (Json.Number "+799.5")));
+  p799 "mj '+2'" (js799 (P799.message_of_json (Json.Number "799E3")));
+  p799 "mj '007'" (js799 (P799.message_of_json (Json.Number "799_000_799")));
+  p799 "mj '2.'" (js799 (P799.message_of_json (Json.Number "799.e2")));
+  p799 "mj '.25'" (js799 (P799.message_of_json (Json.Number "-.799")));
+  p799 "mj '2e'" (js799 (P799.message_of_json (Json.Number "799e")));
+  p799 "mj '2e-'" (js799 (P799.message_of_json (Json.Number "799e+")));
+  p799 "mj '0x1f'" (js799 (P799.message_of_json (Json.Number "0b101")));
+  p799 "mj '2_000'" (js799 (P799.message_of_json (Json.Number "799_")));
+  p799 "jom 0.2" (Json.to_string (P799.json_of_message (Message.Float (0.))));
+  p799 "jom 2e6" (Json.to_string (P799.json_of_message (Message.Float (-7.99e5))));
+  p799 "jom 2e7" (Json.to_string (P799.json_of_message (Message.Float (7.99e-7))));
+  p799 "jom -2e-7" (Json.to_string (P799.json_of_message (Message.Float (2.718281828459045))));
+  p799 "jom 5.491234799890123" (Json.to_string (P799.json_of_message (Message.Float (nan))));
+  p799 "jom nan" (Json.to_string (P799.json_of_message (Message.Float (neg_infinity))));
+  p799 "jom infinity" (Json.to_string (P799.json_of_message (Message.Float (799.799))));
+  p799 "jom neg_infinity" (Json.to_string (P799.json_of_message (Message.Float (-799799799799799799.))));
+  p799 "field shape" (js799 (obj799 (P799.opt_field "aa799" (Some Message.Null) [("bb799", Message.Int 799)])));
+  p799 "field shape" (io799 (P799.int_field "nn799" (obj799 [("nn799", Message.Bool false)])));
+  p799 "native header" ((match P799.native_header (Some [("a", obj799 [("header", Message.Array [])])]) with None -> "None" | Some j799 -> Json.to_string j799));
+  p799 "native header" ((match P799.native_header (Some [("a", str799 "header")]) with None -> "None" | Some j799 -> Json.to_string j799));
+  p799 "native header" ((match P799.native_header (Some [("a", obj799 [("header", Message.Int 1598)]); ("b", obj799 [("header", Message.Array [str799 "h799"])])]) with None -> "None" | Some j799 -> Json.to_string j799));
+  p799 "native header" ((match P799.native_header (Some [("a", obj799 [("Header", str799 "cap799")])]) with None -> "None" | Some j799 -> Json.to_string j799));
+  p799 "native header" ((match P799.native_header (Some [("a", obj799 [("header", obj799 [("z799", str799 "nested799")])])]) with None -> "None" | Some j799 -> Json.to_string j799));
+  p799 "native header" ((match P799.native_header (Some [("k799", obj799 [("header", obj799 [])])]) with None -> "None" | Some j799 -> Json.to_string j799));
+  p799 "native header" ((match P799.native_header (Some [("a", obj799 [("header", Message.Null); ("header", str799 "second799")])]) with None -> "None" | Some j799 -> Json.to_string j799));
+  p799 "native header" ((match P799.native_header (Some [("header", obj799 [("header", str799 "deep799")])]) with None -> "None" | Some j799 -> Json.to_string j799));
+  p799 "audio audio/aac799" (P799.audio_format "audio/opus799");
+  p799 "audio audio/x-aac799" (P799.audio_format "audio/x-opus799");
+  p799 "audio audio/xx-aac799" (P799.audio_format "audio/vnd.opus799");
+  p799 "audio audio/X-AAC799" (P799.audio_format "Audio/Opus799");
+  p799 "audio aac" (P799.audio_format "opus");
+  p799 "audio x-flac" (P799.audio_format "x-opus");
+  p799 "audio audio/vnd.wave;codecs=799" (P799.audio_format "audio/ogg; codecs=799");
+  p799 "audio audio/" (P799.audio_format "audio799");
+  p799 "audio /" (P799.audio_format "799/");
+  p799 "audio " (P799.audio_format " ");
+  p799 "media" (try799 (fun () -> P799.lower_media_part (bytes799 "image/jxl799" "zz799") None));
+  p799 "media" (try799 (fun () -> P799.lower_media_part (b64_799 "image/bmp799" "Qk0=") (Some "x799.bmp")));
+  p799 "media" (try799 (fun () -> P799.lower_media_part (url799 "video/webm799" "http://v799") None));
+  p799 "media" (try799 (fun () -> P799.lower_media_part (bytes799 "video/mov799" "zz799") None));
+  p799 "media" (try799 (fun () -> P799.lower_media_part (ref799 "audio/mpeg799") None));
+  p799 "media" (try799 (fun () -> P799.lower_media_part (ref799 "image/gif799") (Some "n799.gif")));
+  p799 "media" (try799 (fun () -> P799.lower_media_part (bytes799 "text/csv799" "a,799") None));
+  p799 "media" (try799 (fun () -> P799.lower_media_part (url799 "audio/mpeg" "http://j799") None));
+  p799 "media" (try799 (fun () -> P799.lower_media_part (bytes799 "audio/aac799" "zz799") (Some "a799.aac")));
+  p799 "media" (try799 (fun () -> P799.lower_media_part (b64_799 "audio/opus799" "T2dn") None));
+  p799 "luc" (try799 (fun () -> P799.lower_user_content None [text799 "a799"; text799 "b799"]));
+  p799 "luc" (try799 (fun () -> P799.lower_user_content marker799 [text799 "m799"; med799 (bytes799 "image/png" "zz")]));
+  p799 "luc" (try799 (fun () -> P799.lower_user_content None [med799 (url799 "image/png" "http://i"); med799 (url799 "image/jpeg" "http://j")]));
+  p799 "luc" (try799 (fun () -> P799.lower_user_content marker799 []));
+  p799 "luc" (try799 (fun () -> P799.lower_user_content None [text799 ""]));
+  p799 "luc" (try799 (fun () -> P799.lower_user_content None [med799 (url799 "image/png" "http://i"); text799 "after799"]));
+  p799 "luc" (try799 (fun () -> P799.lower_user_content marker799 [text799 "x799"]));
+  p799 "luc" (try799 (fun () -> P799.lower_user_content (Some (obj799 [("type", str799 "ephemeral"); ("ttl", str799 "799")])) [text799 "b799"]));
+  p799 "wrap lower" (P799.wrap_system_update "&799;");
+  p799 "wrap lower" (P799.wrap_system_update "\"799\" & 'x'");
+  p799 "wrap lower" (P799.wrap_system_update "&quot;799&quot;");
+  p799 "wrap lower" (try799 (fun () -> P799.lower_message (P799.System "\r799")));
+  p799 "wrap lower" (try799 (fun () -> P799.lower_message (P799.User "\t u799 \n")));
+  p799 "wrap lower" (try799 (fun () -> P799.lower_message (P799.System_update "  ")));
+  p799 "wrap lower" (try799 (fun () -> P799.lower_message ~groq:true (P799.System_update "x799")));
+  p799 "wrap lower" (try799 (fun () -> P799.lower_message (P799.User_content [])));
+  p799 "wrap lower" (try799 (fun () -> P799.lower_message (P799.User_content [text799 "h799"; text799 "i799"])));
+  p799 "wrap lower" (try799 (fun () -> P799.lower_message ~custom:(P799.custom_tools [ff799 "f799"] ["grammar799"]) (P799.User "u799")));
+  p799 "assistant" (try799 (fun () -> P799.lower_message (asst799 ~text799:"a799" ~reasoning799:"r799" ())));
+  p799 "assistant" (try799 (fun () -> P799.lower_message (asst799 ~reasoning799:"" ())));
+  p799 "assistant" (try799 (fun () -> P799.lower_message ~groq:true (asst799 ~reasoning799:"r799" ())));
+  p799 "assistant" (try799 (fun () -> P799.lower_message (asst799 ~calls799:[call799 "799" "f799" (Message.Array [Message.Int 799])] ())));
+  p799 "assistant" (try799 (fun () -> P799.lower_message (asst799 ~text799:"t" ~calls799:[call799 "1" "f" (obj799 [("n799", str799 "v799")])] ())));
+  p799 "assistant" (try799 (fun () -> P799.lower_message (asst799 ~calls799:[call799 "1" "f" (Message.Float 7.99); call799 "22" "g" (Message.Bool false)] ())));
+  p799 "assistant" (try799 (fun () -> P799.lower_message ~custom:(P799.custom_tools [ff799 "f799"] ["text"]) (asst799 ~calls799:[call799 "1" "f" (obj799 [("input", str799 "hi799")])] ())));
+  p799 "assistant" (try799 (fun () -> P799.lower_message ~custom:(P799.custom_tools [ff799 "f799"] ["text"]) (asst799 ~calls799:[call799 "1" "f" (obj799 [("input", Message.Null)])] ())));
+  p799 "assistant" (try799 (fun () -> P799.lower_message ~custom:(P799.custom_tools [ff799 "f799"] ["text"]) (asst799 ~calls799:[call799 "1" "g" (obj799 [("input", obj799 [])])] ())));
+  p799 "assistant" (try799 (fun () -> P799.lower_message (asst799 ~parts799:[("p799", None); ("q799", Some [("openai", obj799 [("k799", str799 "v799")])])] ~text799:"t799" ())));
+  p799 "toolcontent" (try799 (fun () -> P799.lower_message (P799.Tool_result {id="x799"; content="r799"})));
+  p799 "toolcontent" (try799 (fun () -> P799.lower_message (P799.Tool_result {id=" "; content=" "})));
+  p799 "toolcontent" (try799 (fun () -> P799.lower_message (P799.Tool_result_content {id="1"; content=[med799 (url799 "image/png" "http://i"); text799 "cap799 tail"]})));
+  p799 "toolcontent" (try799 (fun () -> P799.lower_message (P799.Tool_result_content {id="1"; content=[text799 "only799"]})));
+  p799 "toolcontent" (try799 (fun () -> P799.lower_message (P799.Assistant_content [])));
+  p799 "toolcontent" (try799 (fun () -> P799.lower_message (P799.Assistant_content [text799 "a799"; med799 (url799 "image/png" "http://i")])));
+  p799 "toolcontent" (try799 (fun () -> P799.lower_message (P799.Assistant_compaction {provider="r799"; id=None; encrypted=Some "e799"; text=None})));
+  p799 "toolcontent" (try799 (fun () -> P799.lower_message (P799.Effort_update (Some "low799"))));
+  p799 "cached" (try799 (fun () -> P799.lower_message_cached marker799 (P799.System "s799")));
+  p799 "cached" (try799 (fun () -> P799.lower_message_cached None (P799.User_content [text799 "c799"])));
+  p799 "cached" (try799 (fun () -> P799.lower_message_cached marker799 (P799.User "u799")));
+  p799 "cached" (try799 (fun () -> P799.lower_message_cached marker799 (P799.User_content [text799 "a799"; text799 "b799"])));
+  p799 "cached" (try799 (fun () -> P799.lower_message_cached marker799 (asst799 ~text799:"t799" ~reasoning799:"r799" ())));
+  p799 "cached" (try799 (fun () -> P799.lower_message_cached marker799 (P799.Tool_result {id="1"; content="r799"})));
+  p799 "cached" (js799 (Message.Array (P799.lower_messages_cached marker799 (P799.User "u799"))));
+  p799 "cached" (js799 (Message.Array (P799.lower_messages_cached None (P799.Tool_result_content {id="1"; content=[text799 "a799"; text799 "b799"]}))));
+  p799 "cached" (js799 (Message.Array (P799.lower_messages_cached None (P799.User_content [med799 (url799 "image/png" "http://i")]))));
+  p799 "cached" (try799 (fun () -> P799.lower_message_cached marker799 (P799.System_update "x799")));
+  p799 "has tool" (b799 (P799.has_tool_history [P799.Tool_result {id="1"; content="r799"}]));
+  p799 "has tool" (b799 (P799.has_tool_history [asst799 ~calls799:[call799 "1" "f799" (obj799 [])] ()]));
+  p799 "has tool" (b799 (P799.has_tool_history [P799.System_update "x799"]));
+  p799 "has tool" (b799 (P799.has_tool_history [P799.Assistant_content [med799 (url799 "image/png" "http://i")]]));
+  p799 "has tool" (b799 (P799.has_tool_history [asst799 ~parts799:[("p799", None)] ()]));
+  p799 "has tool" (b799 (P799.has_tool_history [P799.User "u799"; P799.Tool_result_content {id="1"; content=[text799 "r799"]}]));
+  p799 "contains" (b799 (P799.contains_sub "7995" "55"));
+  p799 "contains" (b799 (P799.contains_sub "abc" "c799"));
+  p799 "contains" (b799 (P799.contains_sub "" "799"));
+  p799 "detect" (P799.max_tokens_field (req799 ~provider799:"groq799" ~base_url799:"" []) ^ "/" ^ b799 (P799.supports_store (req799 ~provider799:"groq799" ~base_url799:"" [])) ^ "/" ^ b799 (P799.supports_strict_mode (req799 ~provider799:"groq799" ~base_url799:"" [])));
+  p799 "detect" (P799.max_tokens_field (req799 ~provider799:"openrouter799" ~base_url799:"" []) ^ "/" ^ b799 (P799.supports_store (req799 ~provider799:"openrouter799" ~base_url799:"" [])) ^ "/" ^ b799 (P799.supports_strict_mode (req799 ~provider799:"openrouter799" ~base_url799:"" [])));
+  p799 "detect" (P799.max_tokens_field (req799 ~provider799:"together799" ~base_url799:"" []) ^ "/" ^ b799 (P799.supports_store (req799 ~provider799:"together799" ~base_url799:"" [])) ^ "/" ^ b799 (P799.supports_strict_mode (req799 ~provider799:"together799" ~base_url799:"" [])));
+  p799 "detect" (P799.max_tokens_field (req799 ~provider799:"fireworks799" ~base_url799:"" []) ^ "/" ^ b799 (P799.supports_store (req799 ~provider799:"fireworks799" ~base_url799:"" [])) ^ "/" ^ b799 (P799.supports_strict_mode (req799 ~provider799:"fireworks799" ~base_url799:"" [])));
+  p799 "detect" (P799.max_tokens_field (req799 ~provider799:"cerebras799" ~base_url799:"" []) ^ "/" ^ b799 (P799.supports_store (req799 ~provider799:"cerebras799" ~base_url799:"" [])) ^ "/" ^ b799 (P799.supports_strict_mode (req799 ~provider799:"cerebras799" ~base_url799:"" [])));
+  p799 "detect" (P799.max_tokens_field (req799 ~provider799:"xai799" ~base_url799:"" []) ^ "/" ^ b799 (P799.supports_store (req799 ~provider799:"xai799" ~base_url799:"" [])) ^ "/" ^ b799 (P799.supports_strict_mode (req799 ~provider799:"xai799" ~base_url799:"" [])));
+  p799 "detect" (P799.max_tokens_field (req799 ~provider799:"perplexity799" ~base_url799:"" []) ^ "/" ^ b799 (P799.supports_store (req799 ~provider799:"perplexity799" ~base_url799:"" [])) ^ "/" ^ b799 (P799.supports_strict_mode (req799 ~provider799:"perplexity799" ~base_url799:"" [])));
+  p799 "detect" (P799.max_tokens_field (req799 ~provider799:"x" ~base_url799:"https://api.z.ai/api/paas/v4" []) ^ "/" ^ b799 (P799.supports_store (req799 ~provider799:"x" ~base_url799:"https://api.deepseek.com/v1" [])) ^ "/" ^ b799 (P799.supports_strict_mode (req799 ~provider799:"x" ~base_url799:"https://api.deepseek.com/v1" [])));
+  p799 "detect" (P799.max_tokens_field (req799 ~provider799:"x" ~base_url799:"https://api.moonshot.cn/v1" []) ^ "/" ^ b799 (P799.supports_store (req799 ~provider799:"x" ~base_url799:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b799 (P799.supports_strict_mode (req799 ~provider799:"x" ~base_url799:"https://api.z.ai/api/paas/v4" [])));
+  p799 "explicit" (show_expl799 (req799 ~provider799:"openai" ~base_url799:"" ~model799:"gpt-799" []));
+  p799 "explicit" (show_expl799 (req799 ~provider799:"digitalocean" ~base_url799:"" ~model799:"m799" []));
+  p799 "explicit" (show_expl799 (req799 ~provider799:"openrouter" ~base_url799:"" ~model799:"anthropic/claude-799" []));
+  p799 "explicit" (show_expl799 (req799 ~provider799:"openrouter" ~base_url799:"" ~model799:"openai/gpt-799-mini" []));
+  p799 "explicit" (show_expl799 (req799 ~provider799:"alibaba" ~base_url799:"" ~model799:"qwen3-799-max" []));
+  p799 "explicit" (show_expl799 (req799 ~provider799:"alibaba" ~base_url799:"" ~model799:"qwq-799" []));
+  p799 "explicit" (show_expl799 (req799 ~provider799:"alibaba" ~base_url799:"" ~model799:"glm-799" []));
+  p799 "explicit" (show_expl799 (req799 ~provider799:"x" ~base_url799:"https://openrouter.ai/api/v1" ~model799:"google/gemini-799" []));
+  p799 "explicit" (show_expl799 (req799 ~provider799:"x" ~base_url799:"https://inference.do-ai.run/v1" ~model799:"claude799" []));
+  p799 "split" ((let (s799,o799,r799)=P799.split_system [P799.System "a799"] in String.concat "+" s799 ^ "@" ^ string_of_int o799 ^ "/" ^ string_of_int (List.length r799)));
+  p799 "split" ((let (s799,o799,r799)=P799.split_system [P799.System_update "x799"; P799.System "a799"; P799.User "u"] in String.concat "+" s799 ^ "@" ^ string_of_int o799 ^ "/" ^ string_of_int (List.length r799)));
+  p799 "split" ((let (s799,o799,r799)=P799.split_system [P799.User "u"; P799.System_update "x799"] in String.concat "+" s799 ^ "@" ^ string_of_int o799 ^ "/" ^ string_of_int (List.length r799)));
+  p799 "split" ((let (s799,o799,r799)=P799.split_system [P799.System ""; P799.User "u"; P799.System "d799"] in String.concat "+" s799 ^ "@" ^ string_of_int o799 ^ "/" ^ string_of_int (List.length r799)));
+  p799 "abstract" ((let a799=P799.abstract_message (P799.System "s799") in a799.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt799 -> pt799.Ai_core.Cache_policy.kind) a799.content)));
+  p799 "abstract" ((let a799=P799.abstract_message (P799.User "u799") in a799.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt799 -> pt799.Ai_core.Cache_policy.kind) a799.content)));
+  p799 "abstract" ((let a799=P799.abstract_message (P799.Tool_result {id="1"; content="r799"}) in a799.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt799 -> pt799.Ai_core.Cache_policy.kind) a799.content)));
+  p799 "abstract" ((let a799=P799.abstract_message (P799.Assistant_content [text799 "a799"]) in a799.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt799 -> pt799.Ai_core.Cache_policy.kind) a799.content)));
+  p799 "abstract" ((let a799=P799.abstract_message (P799.Effort_update None) in a799.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt799 -> pt799.Ai_core.Cache_policy.kind) a799.content)));
+  p799 "cache" ((let (mm799,tm799)=P799.cache_markers (req799 [P799.User "u799"]) in string_of_int (List.length mm799) ^ "/" ^ string_of_int (List.length tm799)));
+  p799 "cache" ((let (mm799,tm799)=P799.cache_markers { (req799 ~provider799:"openrouter" [P799.System "s"; P799.User "u"]) with P799.tools=[tool799 "f799"] } in String.concat "," (List.map (fun (i799,m799)->string_of_int i799 ^ "=" ^ (match m799 with None->"-"|Some v799->js799 v799)) mm799) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v799->js799 v799) tm799)));
+  p799 "cache" ((let p799=P799.cache_placement { (req799 ~provider799:"digitalocean" [P799.System "s"; P799.User "u"]) with P799.tools=[tool799 "f799"; tool799 "g799"] } in string_of_int (List.length p799.system_hints) ^ "/" ^ string_of_int (List.length p799.message_hints) ^ "/" ^ string_of_int (List.length p799.tool_hints)));
+  p799 "cache" (body799 { (req799 ~provider799:"openrouter" [P799.System "s"; P799.User "u"]) with P799.tools=[tool799 "f799"] });
+  p799 "cache" (body799 { (req799 [P799.System "s"; P799.User "u"]) with P799.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some true });
+  p799 "cache" (body799 { (req799 [P799.System "s"; P799.User "u"]) with P799.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=None });
+  p799 "body opts" (body799 { (req799 [P799.User "u"]) with P799.max_tokens=Some 799 });
+  p799 "body opts" (body799 { (req799 [P799.User "u"]) with P799.temperature=Some 0.799 });
+  p799 "body opts" (body799 { (req799 [P799.User "u"]) with P799.top_p=Some 0.799; frequency_penalty=Some 0.799; presence_penalty=Some (-0.799) });
+  p799 "body opts" (body799 { (req799 [P799.User "u"]) with P799.seed=Some 799; stop=Some ["b799"] });
+  p799 "body opts" (body799 { (req799 [P799.User "u"]) with P799.reasoning_effort=Some "low799" });
+  p799 "body opts" (body799 { (req799 [P799.User "u"]) with P799.store=Some true });
+  p799 "body opts" (body799 { (req799 [P799.User "u"]) with P799.parallel_tool_calls=Some false });
+  p799 "body opts" (body799 { (req799 [P799.User "u"]) with P799.metadata=Some [("k799","v799")]; safety_identifier=Some "s799"; prompt_cache_key=Some "k799"; service_tier=Some "default799"; verbosity=Some "low799" });
+  p799 "body opts" (body799 { (req799 [P799.User "u"]) with P799.stream_usage=true });
+  p799 "body tools" (body799 { (req799 [P799.User "u"]) with P799.tools=[tool799 "f799"] });
+  p799 "body tools" (body799 { (req799 [P799.User "u"]) with P799.tools=[tool799 "f799"; tool799 "g799"]; tool_choice=Some P799.Auto });
+  p799 "body tools" (body799 { (req799 [P799.User "u"]) with P799.tools=[tool799 "f799"; tool799 "g799"]; tool_choice=Some P799.Required });
+  p799 "body tools" (body799 { (req799 [P799.User "u"]) with P799.tools=[tool799 "f799"]; tool_choice=Some P799.None_choice });
+  p799 "body tools" (body799 { (req799 [P799.User "u"]) with P799.tools=[tool799 "f799"]; tool_choice=Some (P799.Function "g799") });
+  p799 "body tools" (body799 { (req799 [P799.User "u"]) with P799.tool_choice=Some P799.Auto });
+  p799 "body tools" (body799 { (req799 [P799.User "u"]) with P799.tool_choice=Some P799.None_choice });
+  p799 "body tools" (body799 { (req799 [P799.User "u"]) with P799.tools=[P799.make_tool ~name:"" ~description:"" ~input_schema:Message.Null ()] });
+  p799 "body tools" (body799 { (req799 ~provider799:"groq" [P799.User "u"]) with P799.groq=true; tools=[tool799 "f799"] });
+  p799 "body msgs" (body799 (req799 [P799.System "s799"; P799.User "u799"; asst799 ~text799:"a799" (); P799.User "v799"]));
+  p799 "body msgs" (body799 (req799 [P799.User "u"; P799.System_update "x799"; P799.User "v799"]));
+  p799 "body msgs" (body799 (req799 [P799.System "s799"; P799.System_update "x799"; P799.User "u"]));
+  p799 "body msgs" (body799 (req799 [P799.System ""; P799.System "s799"; P799.User "u"]));
+  p799 "body msgs" (body799 { (req799 [P799.User "u"]) with P799.groq=true; reasoning_format=Some "raw"; include_reasoning=Some false; user=Some "u799" });
+  p799 "body msgs" (body799 { (req799 ~model799:"gpt-oss-799b" [P799.User "u"]) with P799.groq=true });
+  p799 "body msgs" (body799 { (req799 [asst799 ~text799:"t799" ~reasoning799:"r799" ()]) with P799.groq=true });
+  p799 "body msgs" (body799 (req799 [P799.Tool_result {id="1"; content="r799"}; P799.User "u799"]));
+  p799 "classify" (err799 (P799.classify ~message:"m799" ()));
+  p799 "classify" (err799 (P799.classify ~message:"" ~status:799 ()));
+  p799 "classify" (err799 (P799.classify ~message:"Rate limit exceeded799" ()));
+  p799 "classify" (err799 (P799.classify ~message:"insufficient quota799" ~status:402 ()));
+  p799 "classify" (err799 (P799.classify ~message:"m" ~status:799 ~code:"invalid api key799" ()));
+  p799 "classify" (err799 (P799.classify ~message:"m" ~status:799 ~code:"model not found799" ()));
+  p799 "classify" (err799 (P799.classify ~message:"m" ~status:799 ~retry_after_ms:799 ()));
+  p799 "classify" (err799 (P799.classify ~message:"m" ~status:799 ~headers:[("retry-after","799")] ~url:"https://api.openai.com/v799" ()));
+  p799 "classify" (err799 (P799.classify ~message:"Context length exceeded799" ~status:799 ()));
+  p799 "http ci" (err799 (P799.with_http (P799.classify ~message:"m799" ()) ~url:"https://c799" ~status:799 ~headers:[]));
+  p799 "http ci" (err799 (P799.with_http (P799.classify ~message:"m799b" ~status:799 ()) ~url:"https://d799" ~status:(-799) ~headers:[("Z799","w")]));
+  p799 "http ci" (b799 (P799.contains_ci "World799" "ORL"));
+  p799 "http ci" (b799 (P799.contains_ci "World799" "orld799 "));
+  p799 "http ci" (b799 (P799.contains_ci "" "a"));
+  p799 "http ci" (b799 (P799.contains_ci "xyz799" ""));
+  p799 "finish stop" (fr799 "STOP");
+  p799 "finish length" (fr799 "Length");
+  p799 "finish tool_calls" (fr799 "tool-calls");
+  p799 "finish content_filter" (fr799 "content-filter");
+  p799 "finish function_call" (fr799 "function-call");
+  p799 "finish eos" (fr799 "EOS");
+  p799 "finish end_turn" (fr799 "end-turn");
+  p799 "finish max_tokens" (fr799 "max-tokens");
+  p799 "finish refusal" (fr799 "Refusal");
+  p799 "usage" (fo799 (P799.sum_tokens [Some 799.; Some 7.99]));
+  p799 "usage" (fo799 (P799.sum_tokens [Some (-799.); Some 799.]));
+  p799 "usage" (usage799 (P799.map_usage None));
+  p799 "usage" (usage799 (P799.map_usage (Some (obj799 []))));
+  p799 "usage" (usage799 (P799.map_usage (Some (obj799 [("prompt_tokens",Message.Int 799);("completion_tokens",Message.Int 799);("total_tokens",Message.Int 1598)]))));
+  p799 "usage" (usage799 (P799.map_usage (Some (obj799 [("prompt_tokens",Message.Int 799);("prompt_tokens_details",obj799 [("cached_tokens",Message.Int 799)])]))));
+  p799 "usage" (usage799 (P799.map_usage (Some (obj799 [("completion_tokens",Message.Int 799);("completion_tokens_details",obj799 [("reasoning_tokens",Message.Int 799)])]))));
+  p799 "usage" (usage799 (P799.map_usage (Some (obj799 [("prompt_tokens",Message.Float 799.9);("completion_tokens",str799 "799")]))));
+  p799 "usage" (usage799 (P799.map_usage (Some (obj799 [("cost",Message.Float 0.799)]))));
+  p799 "reasoning" ((match P799.reasoning_delta (obj799 [("reasoning_content",str799 "r799")]) with None->"None"|Some (k799,t799)->k799^"="^t799));
+  p799 "reasoning" ((match P799.reasoning_delta (obj799 [("reasoning",str799 "r799")]) with None->"None"|Some (k799,t799)->k799^"="^t799));
+  p799 "reasoning" ((match P799.reasoning_delta (obj799 [("reasoning_text",str799 "r799b");("reasoning",str799 "r799")]) with None->"None"|Some (k799,t799)->k799^"="^t799));
+  p799 "reasoning" ((match P799.reasoning_delta (obj799 []) with None->"None"|Some (k799,t799)->k799^"="^t799));
+  p799 "reasoning" (so799 (P799.reasoning_detail_text (obj799 [("reasoning_details",Message.Array [obj799 [("type",str799 "reasoning.text");("text",str799 "T799")]])]) ~hide_summary:false));
+  p799 "reasoning" (so799 (P799.reasoning_detail_text (obj799 [("reasoning_details",Message.Array [obj799 [("type",str799 "summary");("summary",str799 "S799")]])]) ~hide_summary:true));
+  p799 "reasoning" (so799 (P799.reasoning_detail_text (obj799 [("reasoning_details",str799 "x799")]) ~hide_summary:false));
+  p799 "reasoning" (so799 (P799.reasoning_detail_text (obj799 [("reasoning_details",Message.Array [obj799 [("type",str799 "other799")]])]) ~hide_summary:false));
+  p799 "step" (seq799 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"e799\",\"function\":{\"name\":\"g799\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p799 "step" (seq799 ["{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p799 "step" (seq799 ["{\"choices\":[{\"delta\":{\"refusal\":\"no799\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p799 "step" (seq799 ["{\"error\":{\"message\":\"boom799\",\"code\":\"c799\"}}"]);
+  p799 "step" (seq799 ["garbage799"; "{\"choices\":[{\"delta\":{\"content\":\"a799\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p799 "step" (seq799 ["{\"choices\":[{\"delta\":{\"content\":799},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p799 "step" (seq799 ["{\"choices\":null}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p799 "step" (seq799 ["{\"choices\":[{\"delta\":null,\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p799 "step" (seq799 ["{\"choices\":[{\"delta\":{\"content\":\"a799\",\"reasoning_content\":\"r799\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p799 "step usage" (seq799 ["{\"usage\":{\"prompt_tokens\":799,\"prompt_tokens_details\":{\"cached_tokens\":799}}}"; "[DONE]"]);
+  p799 "step usage" (seq799 ["{\"choices\":[{\"delta\":{\"content\":\"a799\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":1598}}"; "[DONE]"]);
+  p799 "step usage" (seq799 ~raw799:true ["{\"choices\":[{\"delta\":{\"content\":\"a799\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p799 "step usage" (seq799 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r799\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p799 "step usage" (seq799 ["{\"choices\":[{\"delta\":{\"content\":\"x799\"},\"finish_reason\":\"eos799\"}]}"; "[DONE]"]);
+  p799 "step usage" (seq799 ["{\"choices\":[{\"delta\":{\"content\":\"a799\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":7.99}}"; "[DONE]"]);
+  p799 "step tools" (seq799 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":1,\"id\":\"d799\",\"function\":{\"name\":\"g799\",\"arguments\":\"{\\\"y\\\":799}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p799 "step tools" (seq799 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c799\",\"function\":{\"name\":\"f799\",\"arguments\":\"{\\\"x799\\\":\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"799\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p799 "step tools" (seq799 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c799\",\"function\":{\"name\":\"f799\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c799\",\"function\":{\"name\":\"f799\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p799 "step tools" (seq799 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c799\",\"function\":{\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p799 "step tools" (seq799 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":799,\"function\":{\"name\":\"f799\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p799 "step tools" (seq799 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c799\",\"function\":{\"name\":\"f799\",\"arguments\":\"not json799\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p799 "sse" (sse799 "id: 799\ndata: {\"choices\":[{\"delta\":{\"content\":\"a799\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p799 "sse" (sse799 "retry: 799\ndata: {\"choices\":[{\"delta\":{\"content\":\"b799\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p799 "sse" (sse799 "data: [DONE] \n\n");
+  p799 "sse" (sse799 "");
+  p799 "sse" (sse799 ~require799:false "data: {\"choices\":[{\"delta\":{\"content\":\"a799\"},\"finish_reason\":\"length\"}]}\n\n");
+  p799 "sse" (sse799 "event: error799\ndata: {\"error\":{\"message\":\"boom799\"}}\n\n");
+  p799 "sse" (sse799 "data: {\"choices\":[{\"delta\":{\"content\":\"a799\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]");
+  p799 "sse" (sse799 "data: {\"choices\":[{\"delta\":{\"content\":\"a799\"}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p799 "custom" (String.concat "," (List.map fst (P799.custom_tools [ff799 "f799"] ["text"; "grammar799"])));
+  p799 "custom" (String.concat "," (List.map fst (P799.custom_tools [ff799 "f799"; ff799 "g799"] ["text"])));
+  p799 "custom" (String.concat "," (List.map fst (P799.custom_tools [ff799 "f799"] [])));
+  p799 "custom" (body799 { (req799 [P799.User "u"]) with P799.tools=[ff799 "f799"]; freeform_formats=["grammar799"; "text"] });
+  p799 "custom" (body799 { (req799 [P799.User "u"]) with P799.tools=[tool799 "g799"; ff799 "f799"]; freeform_formats=["text"] });
+  p799 "custom" (body799 { (req799 [P799.User "u"; asst799 ~calls799:[call799 "c1" "f799" (obj799 [("input",str799 "hi799")])] ()]) with P799.tools=[ff799 "f799"]; freeform_formats=["text"] });
+  p799 "tail" (body799 (req799 ~provider799:"openrouter" ~base_url799:"https://example.org/v799" ~model799:"org799/m799" [P799.User "u"]));
+  p799 "tail" (js799 (Message.Array [Message.Array [Message.Int 799]; Message.Null; str799 "y799"]));
+  p799 "tail" (seq799 ["{\"choices\":[{\"delta\":{\"content\":\"a799\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late799\"}}"]);
+  p799 "tail" (usage799 (P799.map_usage (Some (obj799 [("cost",Message.Float 0.799);("prompt_tokens",Message.Int 1598)]))));
+  p799 "tail" (fr799 "length799");
+  p799 "tail" (P799.audio_format "audio/ogg; codecs=opus799");
+  p799 "tail" (try799 (fun () -> P799.lower_message (P799.User_content [med799 (url799 "image/png" "http://i"); text799 "cap799"])));
+  p799 "tail" (body799 { (req799 [P799.User "u"]) with P799.tools=[tool799 "f799"]; parallel_tool_calls=Some false; tool_choice=Some P799.None_choice })
+   );
+   let all799 = List.rev !collected799 in
+   let slice799 a799 b799 =
+     List.filteri (fun i799 _ -> i799 >= a799 && i799 < b799) all799
+   in
+   check "D799 1 consts rev"
+     (slice799 0 8 =
+      [
+        "/chat/completions|https://api.openai.com/v1|openai-chat";
+        "{\"model\":\"799@Model:799;z=1598\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "799.375";
+        "-0.799";
+        "799000000000.0";
+        "-159800000000000.0";
+        "799.16";
+        "1.97626e-323" ])
+   ;
+   check "D799 2 js float 6"
+     (slice799 8 16 =
+      [
+        "7.99e-308";
+        "2.22507e-308";
+        "79900";
+        "799.5";
+        "799000.0";
+        "799000799";
+        "79900.0";
+        "-0.799" ])
+   ;
+   check "D799 3 mj '2e'"
+     (slice799 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "5";
+        "799";
+        "0";
+        "-799000";
+        "7.99e-07";
+        "2.71828" ])
+   ;
+   check "D799 4 jom 5.491234799890123"
+     (slice799 24 32 =
+      [
+        "nan";
+        "-inf";
+        "799.799";
+        "-7.998e+17";
+        "{\"bb799\":799,\"aa799\":null}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D799 5 native header"
+     (slice799 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"deep799\"";
+        "opus799";
+        "opus799" ])
+   ;
+   check "D799 6 audio audio/xx-aac799"
+     (slice799 40 48 =
+      [
+        "vnd.opus799";
+        "Opus799";
+        "opus";
+        "opus";
+        "ogg; codecs=799";
+        "audio799";
+        "";
+        " " ])
+   ;
+   check "D799 7 media"
+     (slice799 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/jxl799;base64,eno3OTk=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/bmp799;base64,Qk0=\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v799\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/mov799;base64,eno3OTk=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/csv799";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D799 8 media"
+     (slice799 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno3OTk=\",\"format\":\"aac799\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"T2dn\",\"format\":\"opus799\"}}";
+        "\"a799b799\"";
+        "[{\"type\":\"text\",\"text\":\"m799\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}}]";
+        "[]";
+        "\"\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"after799\"}]" ])
+   ;
+   check "D799 9 luc"
+     (slice799 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"x799\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"text\",\"text\":\"b799\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"799\"}}]";
+        "<system-update>\010&amp;799;\010</system-update>";
+        "<system-update>\010\"799\" &amp; 'x'\010</system-update>";
+        "<system-update>\010&amp;quot;799&amp;quot;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\r799\"}";
+        "{\"role\":\"user\",\"content\":\"\\t u799 \\n\"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n  \\n</system-update>\"}" ])
+   ;
+   check "D799 10 wrap lower"
+     (slice799 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx799\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h799i799\"}";
+        "{\"role\":\"user\",\"content\":\"u799\"}";
+        "{\"role\":\"assistant\",\"content\":\"a799\",\"reasoning_content\":\"r799\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r799\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"799\",\"type\":\"function\",\"function\":{\"name\":\"f799\",\"arguments\":\"[799]\"}}]}" ])
+   ;
+   check "D799 11 assistant"
+     (slice799 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"n799\\\":\\\"v799\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"7.99\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"false\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"hi799\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":null}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":{}}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t799\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"x799\",\"content\":\"r799\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\" \",\"content\":\" \"}" ])
+   ;
+   check "D799 12 toolcontent"
+     (slice799 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap799 tail\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only799\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"s799\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":\"c799\"}" ])
+   ;
+   check "D799 13 cached"
+     (slice799 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u799\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"a799\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"b799\"}]}";
+        "{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"t799\",\"cache_control\":{\"type\":\"ephemeral\"}}],\"reasoning_content\":\"r799\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"r799\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u799\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"a799\\nb799\"}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"<system-update>\\nx799\\n</system-update>\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D799 14 has tool"
+     (slice799 104 112 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false" ])
+   ;
+   check "D799 15 contains"
+     (slice799 112 120 =
+      [
+        "false";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D799 16 detect"
+     (slice799 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_completion_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D799 17 explicit"
+     (slice799 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a799@1/0";
+        "@0/3";
+        "@0/2";
+        "@1/2";
+        "system:text" ])
+   ;
+   check "D799 18 abstract"
+     (slice799 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-";
+        "1/1/1";
+        "{\"model\":\"m799\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f799\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D799 19 cache"
+     (slice799 144 152 =
+      [
+        "{\"model\":\"m799\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m799\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m799\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":799,\"store\":false}";
+        "{\"model\":\"m799\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":0.799,\"store\":false}";
+        "{\"model\":\"m799\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":0.799,\"frequency_penalty\":0.799,\"presence_penalty\":-0.799,\"store\":false}";
+        "{\"model\":\"m799\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":799,\"stop\":[\"b799\"],\"store\":false}";
+        "{\"model\":\"m799\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"low799\",\"store\":false}";
+        "{\"model\":\"m799\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":true}" ])
+   ;
+   check "D799 20 body opts"
+     (slice799 152 160 =
+      [
+        "{\"model\":\"m799\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m799\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"prompt_cache_key\":\"k799\",\"verbosity\":\"low799\",\"service_tier\":\"default799\",\"metadata\":{\"k799\":\"v799\"},\"safety_identifier\":\"s799\"}";
+        "{\"model\":\"m799\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m799\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f799\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m799\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f799\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g799\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m799\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f799\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g799\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m799\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f799\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"g799\", which is not one of the request's tools" ])
+   ;
+   check "D799 21 body tools"
+     (slice799 160 168 =
+      [
+        "{\"model\":\"m799\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m799\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m799\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"\",\"description\":\"\",\"parameters\":null,\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m799\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f799\",\"description\":\"d\",\"parameters\":{}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m799\",\"messages\":[{\"role\":\"system\",\"content\":\"s799\"},{\"role\":\"user\",\"content\":\"u799\"},{\"role\":\"assistant\",\"content\":\"a799\"},{\"role\":\"user\",\"content\":\"v799\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m799\",\"messages\":[{\"role\":\"user\",\"content\":\"u\\n<system-update>\\nx799\\n</system-update>\"},{\"role\":\"user\",\"content\":\"v799\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m799\",\"messages\":[{\"role\":\"system\",\"content\":\"s799\"},{\"role\":\"user\",\"content\":\"<system-update>\\nx799\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m799\",\"messages\":[{\"role\":\"system\",\"content\":\"\"},{\"role\":\"system\",\"content\":\"s799\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D799 22 body msgs"
+     (slice799 168 176 =
+      [
+        "{\"model\":\"m799\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"raw\",\"include_reasoning\":false,\"user\":\"u799\"}";
+        "{\"model\":\"gpt-oss-799b\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m799\",\"messages\":[{\"role\":\"assistant\",\"content\":\"t799\",\"reasoning\":\"r799\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m799\",\"messages\":[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r799\"},{\"role\":\"user\",\"content\":\"u799\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg=m799 status=None code=None body=None http=None retry=None cause=None";
+        "problem=internal msg= status=Some 799 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=Rate limit exceeded799 status=None code=None body=None http=None retry=None cause=None";
+        "problem=quota msg=insufficient quota799 status=Some 402 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D799 23 classify"
+     (slice799 176 184 =
+      [
+        "problem=internal msg=m status=Some 799 code=Some invalid api key799 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 799 code=Some model not found799 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 799 code=None body=None http=None retry=Some 799 cause=None";
+        "problem=internal msg=m status=Some 799 code=None body=None http=https://api.openai.com/v799/799/retry-after=799 retry=None cause=None";
+        "problem=internal msg=Context length exceeded799 status=Some 799 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m799 status=Some 799 code=None body=None http=https://c799/799/ retry=None cause=None";
+        "problem=internal msg=m799b status=Some 799 code=None body=None http=https://d799/-799/z799=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D799 24 http ci"
+     (slice799 184 192 =
+      [
+        "false";
+        "false";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D799 25 finish eos"
+     (slice799 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 806.99";
+        "Some 0.";
+        "None";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-" ])
+   ;
+   check "D799 26 usage"
+     (slice799 200 208 =
+      [
+        "in=Some 799. out=Some 799. nonc=Some 799. cr=None cw=None rs=None tot=Some 1598. cost=None src=-";
+        "in=Some 799. out=None nonc=Some 0. cr=Some 799. cw=None rs=None tot=Some 799. cost=None src=-";
+        "in=None out=Some 799. nonc=None cr=None cw=None rs=Some 799. tot=Some 799. cost=None src=-";
+        "in=Some 799.9 out=None nonc=Some 799.9 cr=None cw=None rs=None tot=Some 799.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.799 src=provider";
+        "reasoning_content=r799";
+        "reasoning=r799";
+        "reasoning=r799" ])
+   ;
+   check "D799 27 reasoning"
+     (slice799 208 216 =
+      [
+        "None";
+        "Some T799";
+        "None";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start e799 g799 | Tool_input_delta e799 g799 {} ;; Ok[3] Tool_input_end e799 g799 | Tool_call e799 g799 {} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 no799 ;; Ok[2] Text_end text-0 | Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D799 28 step"
+     (slice799 216 224 =
+      [
+        "Error problem=unknown msg=boom799 status=None code=Some c799 body=Some {\"error\":{\"message\":\"boom799\",\"code\":\"c799\"}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a799 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r799 | Text_start text-0 | Text_delta text-0 a799 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a799 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1598. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1598. cost=None src=-" ])
+   ;
+   check "D799 29 step usage"
+     (slice799 224 232 =
+      [
+        "Ok[3] Raw {\"choices\":[{\"delta\":{\"content\":\"a799\"},\"finish_reason\":\"stop\"}]} | Text_start text-0 | Text_delta text-0 a799 ;; Ok[3] Raw \"[DONE]\" | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r799 ;; Ok[2] Reasoning_end reasoning-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x799 ;; Ok[2] Text_end text-0 | Finish unknown raw=eos799 usage=None ;; finish: Ok[1] Finish unknown raw=eos799 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a799 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 7.99 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 7.99 src=provider";
+        "Ok[2] Tool_input_start d799 g799 | Tool_input_delta d799 g799 {\"y\":799} ;; Ok[3] Tool_input_end d799 g799 | Tool_call d799 g799 {\"y\":799} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c799 f799 | Tool_input_delta c799 f799 {} | Tool_input_delta c799 f799 {} ;; Ok[3] Tool_input_end c799 f799 | Tool_input_error c799 f799 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D799 30 step tools"
+     (slice799 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c799 f799 | Tool_input_delta c799 f799 not json799 ;; Ok[3] Tool_input_end c799 f799 | Tool_input_error c799 f799 raw=not json799 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a799 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b799 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a799 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom799 status=None code=None body=Some {\"error\":{\"message\":\"boom799\"}} http=None retry=None cause=None" ])
+   ;
+   check "D799 31 sse"
+     (slice799 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a799 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a799 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f799";
+        "f799,g799";
+        "";
+        "{\"model\":\"m799\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f799\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m799\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g799\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"custom\",\"custom\":{\"name\":\"f799\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m799\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f799\",\"input\":\"hi799\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f799\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D799 32 tail"
+     (slice799 248 256 =
+      [
+        "{\"model\":\"org799/m799\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[[799],null,\"y799\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a799 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late799 status=None code=None body=Some {\"error\":{\"message\":\"late799\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=Some 1598. out=None nonc=Some 1598. cr=None cw=None rs=None tot=Some 1598. cost=Some 0.799 src=provider";
+        "unknown";
+        "ogg; codecs=opus799";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap799\"}]}";
+        "{\"model\":\"m799\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f799\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
