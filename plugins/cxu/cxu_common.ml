@@ -12560,6 +12560,333 @@ let a2c_code_execution_native schema =
       else None)
     a2c_code_execution_tool_types
 
+(* Anthropic computer toolset (type
+   computer_toolset_20260801, the stable successor of
+   the beta computer_20251124 / computer_20250124
+   single tools above): a client toolset needing no
+   beta header upstream. The entry carries no name
+   and no display fields (name, display_width_px,
+   display_height_px, display_number and enable_zoom
+   are rejected); its only parameters are optional
+   configs (per-member enabled, default true for all
+   17 members including zoom, and defer_loading,
+   default false), cache_control on the entry, and
+   allowed_callers (["direct"] only). Claude calls a
+   member -- screenshot, zoom, left_click,
+   right_click, middle_click, double_click,
+   triple_click, left_click_drag, mouse_move,
+   left_mouse_down, left_mouse_up, cursor_position,
+   scroll, type, key (optional repeat 1-100),
+   hold_key, wait -- as a tool_use block whose name
+   is the member, carrying toolset_name computer and
+   an input holding only that member's parameters (no
+   action field), often several in one batch turn run
+   in order; every tool_result echoes toolset_name.
+   Coordinates are pixels in the returned screenshots.
+   The entry has no name to flatten to -- flattening
+   drops it whole -- so it rides the canonical form
+   as a function named computer_toolset (the type
+   stem, as video_read): the synthesised schema's
+   required action property is the member name and
+   its description carries the exact version, the
+   remaining properties are the member call inputs,
+   and configs / allowed_callers ride as
+   single-value-enum configuration properties exactly
+   as web search carries its configuration. The
+   Anthropic emit restores the verbatim definition
+   (cache_control and unknown fields included); a
+   function declaration matching that shape exactly
+   is recognised on re-entry and restored natively
+   with its configuration. Member tool_use blocks
+   become computer_toolset calls with the member as
+   action (a2c_tool_use_canonical below), and
+   computer_toolset calls become member blocks again
+   on the Anthropic wire, tool_result toolset_name
+   included (a2c_anthropic_tool_use_block). A custom
+   tool merely named computer_toolset, a near-miss
+   schema, an unknown version marker, a toolset entry
+   carrying a name, a member-named tool_use without
+   toolset_name, and an unknown member name are never
+   rewritten. Generic fields and unknown fields
+   survive only the verbatim path, not a function
+   round trip. *)
+let a2c_computer_toolset_type = "computer_toolset_20260801"
+
+let a2c_computer_toolset_members =
+  [ "screenshot"; "zoom"; "left_click"; "right_click";
+    "middle_click"; "double_click"; "triple_click";
+    "left_click_drag"; "mouse_move"; "left_mouse_down";
+    "left_mouse_up"; "cursor_position"; "scroll"; "type";
+    "key"; "hold_key"; "wait" ]
+
+let a2c_computer_toolset_configs_description =
+  "Per-member computer toolset configuration (Anthropic \
+   computer_toolset_20260801); definition configuration, \
+   not call input"
+
+let a2c_computer_toolset_allowed_callers_description =
+  "Allowed callers (Anthropic computer_toolset_20260801); \
+   definition configuration, not call input"
+
+(* the member call-input properties of the synthesised
+   computer toolset schema *)
+let a2c_computer_toolset_call_properties =
+  let string_field description =
+    Json.Object
+      [ ("type", Json.String "string");
+        ("description", Json.String description) ]
+  in
+  let coordinate_field description =
+    Json.Object
+      [ ("type", Json.String "array");
+        ( "items",
+          Json.Object [ ("type", Json.String "integer") ] );
+        ("description", Json.String description) ]
+  in
+  [ ( "action",
+      Json.Object
+        [ ("type", Json.String "string");
+          ( "description",
+            Json.String
+              ("Member action to perform (Anthropic "
+              ^ a2c_computer_toolset_type ^ ")") );
+          ( "enum",
+            Json.Array
+              (List.map
+                 (fun member -> Json.String member)
+                 a2c_computer_toolset_members) ) ] );
+    ( "coordinate",
+      coordinate_field
+        "[x, y] pixel coordinate, origin top-left; \
+         required for mouse_move and the end of \
+         left_click_drag, optional for clicks and scroll \
+         (defaults to current cursor position)" );
+    ( "text",
+      string_field
+        "Text to type for type; key or key combination \
+         for key/hold_key (e.g. Return, ctrl+s); modifier \
+         keys to hold during click, drag or scroll (e.g. \
+         shift, ctrl+shift)" );
+    ( "start_coordinate",
+      coordinate_field
+        "[x, y] pixel coordinate where left_click_drag \
+         starts" );
+    ( "scroll_direction",
+      Json.Object
+        [ ("type", Json.String "string");
+          ( "description",
+            Json.String "Direction to scroll for scroll" );
+          ( "enum",
+            Json.Array
+              (List.map
+                 (fun direction -> Json.String direction)
+                 [ "up"; "down"; "left"; "right" ]) ) ] );
+    ( "scroll_amount",
+      Json.Object
+        [ ("type", Json.String "integer");
+          ( "description",
+            Json.String
+              "Number of scroll-wheel clicks for scroll" )
+        ] );
+    ( "duration",
+      Json.Object
+        [ ("type", Json.String "number");
+          ( "description",
+            Json.String
+              "Seconds to wait for wait, or to hold the \
+               key for hold_key" ) ] );
+    ( "region",
+      coordinate_field
+        "[x0, y0, x1, y1] region to inspect for zoom" );
+    ( "repeat",
+      Json.Object
+        [ ("type", Json.String "integer");
+          ( "description",
+            Json.String
+              "Times to press the key for key (1 to 100, \
+               default 1)" );
+          ("minimum", num_int 1);
+          ("maximum", num_int 100) ] ) ]
+
+(* the synthesised function declaration for a native
+   computer toolset definition *)
+let a2c_computer_toolset_function tool =
+  let properties =
+    a2c_computer_toolset_call_properties
+    @ (match get "configs" tool with
+       | Some (Json.Object _ as configs) ->
+           [ ( "configs",
+               a2c_web_search_object_config_property
+                 a2c_computer_toolset_configs_description
+                 configs ) ]
+       | _ -> [])
+    @
+    match
+      a2c_web_search_string_array tool "allowed_callers"
+    with
+    | Some callers ->
+        [ ( "allowed_callers",
+            a2c_web_search_array_config_property
+              a2c_computer_toolset_allowed_callers_description
+              callers ) ]
+    | None -> []
+  in
+  ( "Computer use toolset: use a mouse and keyboard to \
+     interact with a computer desktop GUI and take \
+     screenshots. Call with action set to one member \
+     (screenshot, zoom, left_click, right_click, \
+     middle_click, double_click, triple_click, \
+     left_click_drag, mouse_move, left_mouse_down, \
+     left_mouse_up, cursor_position, scroll, type, key, \
+     hold_key, wait) and that member's parameters; run \
+     batch calls in order and return one result per \
+     call. Take a screenshot before acting and after \
+     actions that change the screen; coordinates are \
+     pixels in the screenshot, origin top-left. Use \
+     zoom to inspect a region at full resolution when \
+     small text is not legible. (Anthropic \
+     computer_toolset_20260801; no beta header \
+     upstream.)",
+    Json.Object
+      [ ("type", Json.String "object");
+        ("properties", Json.Object properties);
+        ("required", Json.Array [ Json.String "action" ]) ]
+  )
+
+(* the native computer toolset definition for a function
+   declaration matching the synthesised schema shape
+   exactly, version marker included, if any *)
+let a2c_computer_toolset_native schema =
+  match schema with
+  | Json.Object fields
+    when a2c_advisor_fields_exact fields
+           [ "type"; "properties"; "required" ]
+         && get_string "type" schema = Some "object"
+         && get "required" schema
+            = Some (Json.Array [ Json.String "action" ]) -> (
+      match get "properties" schema with
+      | Some (Json.Object properties)
+        when List.length properties
+             = List.length
+                 (List.sort_uniq compare
+                    (List.map fst properties))
+             && List.for_all
+                  (fun (name, _) ->
+                    List.mem name
+                      (List.map fst
+                         a2c_computer_toolset_call_properties
+                      @ [ "configs"; "allowed_callers" ]))
+                  properties
+             && List.for_all
+                  (fun (name, synthesised) ->
+                    match List.assoc_opt name properties with
+                    | Some property ->
+                        a2c_json_equal property synthesised
+                    | None -> false)
+                  a2c_computer_toolset_call_properties ->
+          let optional name parse =
+            match List.assoc_opt name properties with
+            | None -> Some None
+            | Some property ->
+                Option.map
+                  (fun value -> Some value)
+                  (parse property)
+          in
+          let configs =
+            optional "configs" (fun property ->
+                a2c_web_search_object_config property
+                  a2c_computer_toolset_configs_description)
+          in
+          let allowed_callers =
+            optional "allowed_callers" (fun property ->
+                a2c_web_search_array_config property
+                  a2c_computer_toolset_allowed_callers_description)
+          in
+          (match (configs, allowed_callers) with
+           | Some configs, Some allowed_callers ->
+               Some
+                 (Json.Object
+                    ([ ( "type",
+                         Json.String
+                           a2c_computer_toolset_type ) ]
+                    @ (match configs with
+                       | Some configs ->
+                           [ ("configs", configs) ]
+                       | None -> [])
+                    @
+                    match allowed_callers with
+                    | Some callers ->
+                        [ ( "allowed_callers",
+                            Json.Array callers ) ]
+                    | None -> []))
+           | _ -> None)
+      | _ -> None)
+  | _ -> None
+
+(* the canonical (name, arguments) of an Anthropic
+   tool_use block: a computer toolset member block
+   (toolset_name computer, member name) becomes a
+   computer_toolset call with the member as action,
+   anything else keeps its name and input *)
+let a2c_tool_use_canonical block =
+  let input =
+    match get "input" block with
+    | Some Json.Null | None -> Json.Object []
+    | Some input -> input
+  in
+  match (get_string "toolset_name" block, get_string "name" block, input) with
+  | Some "computer", Some member, Json.Object fields
+    when List.mem member a2c_computer_toolset_members ->
+      ( "computer_toolset",
+        Json.to_string
+          (Json.Object
+             (( "action", Json.String member)
+              :: List.filter
+                   (fun (name, _) -> name <> "action")
+                   fields)) )
+  | _ ->
+      ( Option.value (get_string "name" block) ~default:"tool",
+        Json.to_string input )
+
+(* the member (name, input) a canonical computer_toolset
+   call carries, if it is one *)
+let a2c_computer_toolset_member name arguments =
+  if name <> "computer_toolset" then None
+  else
+    match arguments with
+    | Json.Object fields -> (
+        match List.assoc_opt "action" fields with
+        | Some (Json.String member)
+          when List.mem member a2c_computer_toolset_members ->
+            Some
+              ( member,
+                Json.Object
+                  (List.filter
+                     (fun (field, _) -> field <> "action")
+                     fields) )
+        | _ -> None)
+    | _ -> None
+
+(* the Anthropic wire tool_use block for a canonical
+   call: a computer_toolset call becomes the member
+   block with toolset_name computer, anything else the
+   plain block *)
+let a2c_anthropic_tool_use_block id name arguments =
+  match a2c_computer_toolset_member name arguments with
+  | Some (member, input) ->
+      Json.Object
+        [ ("type", Json.String "tool_use");
+          ("id", Json.String id);
+          ("name", Json.String member);
+          ("toolset_name", Json.String "computer");
+          ("input", input) ]
+  | None ->
+      Json.Object
+        [ ("type", Json.String "tool_use");
+          ("id", Json.String id);
+          ("name", Json.String name);
+          ("input", arguments) ]
+
 (* OpenAI Responses video_read tool (type video_read,
    no name): a native tool reading metadata, frames
    and audio from input_video_reference blocks in user
@@ -12772,8 +13099,9 @@ let a2c_client_tools =
    has no definition fields for them, a
    computer_20251124 entry selects the zoom schema
    exactly when enable_zoom is true, and advisor, web
-   search, web fetch and code execution entries
-   synthesise their per-definition schemas above *)
+   search, web fetch, code execution and computer
+   toolset entries synthesise their per-definition
+   schemas above *)
 let a2c_client_tool_function tool name =
   match get_string "type" tool with
   | Some "video_read" when name = "video_read" -> (
@@ -12796,6 +13124,10 @@ let a2c_client_tool_function tool name =
     when List.mem type_ a2c_code_execution_tool_types
          && name = "code_execution" ->
       Some (a2c_code_execution_function type_)
+  | Some type_
+    when type_ = a2c_computer_toolset_type
+         && name = "computer_toolset" ->
+      Some (a2c_computer_toolset_function tool)
   | Some type_ ->
       let candidates =
         List.filter
@@ -12845,8 +13177,9 @@ let a2c_client_tool_function tool name =
    required display fields are restored from the
    description geometry (and whose zoom schema must
    agree with enable_zoom), and advisor, web search,
-   web fetch and code execution, whose configuration
-   is restored from the schema properties *)
+   web fetch, code execution and computer toolset,
+   whose configuration is restored from the schema
+   properties *)
 let a2c_client_tool_native name description schema =
   match
     if name = "advisor" then a2c_advisor_native schema
@@ -12856,6 +13189,8 @@ let a2c_client_tool_native name description schema =
       a2c_web_fetch_native schema
     else if name = "code_execution" then
       a2c_code_execution_native schema
+    else if name = "computer_toolset" then
+      a2c_computer_toolset_native schema
     else if name = "video_read" then
       a2c_video_read_native schema
     else None
@@ -13106,20 +13441,16 @@ let a2c_translate_request body model =
                   in
                   parts := List.rev parsed @ !parts
               | Some "tool_use" ->
-                  let input =
-                    match get "input" part with
-                    | Some Json.Null | None -> Json.Object []
-                    | Some input -> input
+                  let name, arguments =
+                    a2c_tool_use_canonical part
                   in
                   tool_calls :=
                     {
                       a2c_id =
                         Option.value (get_string "id" part)
                           ~default:(a2c_uuid ());
-                      a2c_name =
-                        Option.value (get_string "name" part)
-                          ~default:"tool";
-                      a2c_arguments = Json.to_string input;
+                      a2c_name = name;
+                      a2c_arguments = arguments;
                     }
                     :: !tool_calls
               | Some "tool_result" ->
@@ -13197,6 +13528,10 @@ let a2c_translate_request body model =
                         && a2c_video_read_execution tool
                            <> None
                       then Some "video_read"
+                      else if
+                        get_string "type" tool
+                        = Some a2c_computer_toolset_type
+                      then Some "computer_toolset"
                       else None
                 in
                 match name with
@@ -13696,16 +14031,10 @@ let a2c_translate_response raw fallback_model tool_names =
            else [])
         @ List.map
             (fun call ->
-              Json.Object
-                [ ("type", Json.String "tool_use");
-                  ("id", Json.String call.a2c_id);
-                  ( "name",
-                    Json.String
-                      (if String.trim call.a2c_name = "" then
-                         "tool"
-                       else String.trim call.a2c_name) );
-                  ( "input",
-                    a2c_parse_arguments call.a2c_arguments ) ])
+              a2c_anthropic_tool_use_block call.a2c_id
+                (if String.trim call.a2c_name = "" then "tool"
+                 else String.trim call.a2c_name)
+                (a2c_parse_arguments call.a2c_arguments))
             tool_calls
       in
       let finish_reason = get_string "finish_reason" choice in
@@ -14181,22 +14510,41 @@ let a2c_stream_finish state =
       (fun (_, id, name, arguments) ->
         let index = state.a2c_next_block in
         state.a2c_next_block <- index + 1;
+        (* a streamed computer_toolset call becomes the
+           member block: member name, toolset_name, and
+           the member input without the action field *)
+        let name, toolset_name, arguments =
+          match
+            a2c_computer_toolset_member
+              (Option.value name ~default:"")
+              (a2c_parse_arguments arguments)
+          with
+          | Some (member, input) ->
+              (member, Some "computer", Json.to_string input)
+          | None ->
+              ( Option.value name ~default:"tool",
+                None,
+                arguments )
+        in
         Buffer.add_string out
           (a2c_sse_event "content_block_start"
              [ ("index", num_int index);
                ( "content_block",
                  Json.Object
-                   [ ("type", Json.String "tool_use");
-                     ( "id",
-                       Json.String
-                         (Option.value id
-                            ~default:
-                              ("toolu_"
-                              ^ secure_random_hex 16)) );
-                     ( "name",
-                       Json.String
-                         (Option.value name ~default:"tool") );
-                     ("input", Json.Object []) ] ) ]);
+                   ([ ("type", Json.String "tool_use");
+                      ( "id",
+                        Json.String
+                          (Option.value id
+                             ~default:
+                               ("toolu_"
+                               ^ secure_random_hex 16)) );
+                      ("name", Json.String name) ]
+                   @ (match toolset_name with
+                      | Some toolset_name ->
+                          [ ( "toolset_name",
+                              Json.String toolset_name ) ]
+                      | None -> [])
+                   @ [ ("input", Json.Object []) ]) ) ]);
         state.a2c_active_block <- Some index;
         if arguments <> "" then
           Buffer.add_string out
@@ -14307,12 +14655,17 @@ let xp_tool_of_json tool =
     match get_string "name" fn with
     | Some _ as name -> name
     | None ->
-        (* the native video_read definition carries no
-           name; its type is the canonical tool name *)
+        (* the native video_read and computer toolset
+           definitions carry no name; the type stem is
+           the canonical tool name *)
         if
           get_string "type" tool = Some "video_read"
           && a2c_video_read_execution tool <> None
         then Some "video_read"
+        else if
+          get_string "type" tool
+          = Some a2c_computer_toolset_type
+        then Some "computer_toolset"
         else None
   in
   match name with
@@ -14428,18 +14781,15 @@ let xp_parse_anthropic record model =
               in
               parts := List.rev parsed @ !parts
           | Some "tool_use" ->
+              let name, arguments =
+                a2c_tool_use_canonical part
+              in
               tool_calls :=
                 { a2c_id =
                     Option.value (get_string "id" part)
                       ~default:(a2c_uuid ());
-                  a2c_name =
-                    Option.value (get_string "name" part)
-                      ~default:"tool";
-                  a2c_arguments =
-                    Json.to_string
-                      (match get "input" part with
-                       | Some Json.Null | None -> Json.Object []
-                       | Some input -> input) }
+                  a2c_name = name;
+                  a2c_arguments = arguments }
                 :: !tool_calls
           | Some "tool_result" ->
               messages :=
@@ -15527,6 +15877,23 @@ let xp_anthropic_document_block url filename cache context
       @ title)
 
 let xp_emit_anthropic req =
+  (* computer toolset member results must echo
+     toolset_name; the canonical call they answer is
+     the computer_toolset call with the same id *)
+  let member_call_ids =
+    List.concat_map
+      (fun message ->
+        List.filter_map
+          (fun call ->
+            match
+              a2c_computer_toolset_member call.a2c_name
+                (a2c_parse_arguments call.a2c_arguments)
+            with
+            | Some _ -> Some call.a2c_id
+            | None -> None)
+          message.a2c_tool_calls)
+      req.xp_messages
+  in
   let messages = ref [] in
   List.iter
     (fun message ->
@@ -15661,12 +16028,19 @@ let xp_emit_anthropic req =
               ( "content",
                 Json.Array
                   [ Json.Object
-                      [ ("type", Json.String "tool_result");
-                        ( "tool_use_id",
-                          Json.String
-                            (Option.value message.a2c_tool_call_id
-                               ~default:"") );
-                        ("content", content) ] ] ) ]
+                      ([ ("type", Json.String "tool_result");
+                         ( "tool_use_id",
+                           Json.String
+                             (Option.value
+                                message.a2c_tool_call_id
+                                ~default:"") ) ]
+                      @ (match message.a2c_tool_call_id with
+                         | Some id
+                           when List.mem id member_call_ids ->
+                             [ ( "toolset_name",
+                                 Json.String "computer" ) ]
+                         | _ -> [])
+                      @ [ ("content", content) ]) ] ) ]
           :: !messages
       else if message.a2c_role <> "system" then begin
         let blocks =
@@ -15735,12 +16109,9 @@ let xp_emit_anthropic req =
             message.a2c_parts
           @ List.map
               (fun call ->
-                Json.Object
-                  [ ("type", Json.String "tool_use");
-                    ("id", Json.String call.a2c_id);
-                    ("name", Json.String call.a2c_name);
-                    ( "input",
-                      a2c_parse_arguments call.a2c_arguments ) ])
+                a2c_anthropic_tool_use_block call.a2c_id
+                  call.a2c_name
+                  (a2c_parse_arguments call.a2c_arguments))
               message.a2c_tool_calls
         in
         if blocks <> [] then
@@ -16509,20 +16880,19 @@ let xp_result_of_anthropic record fallback tool_names =
                 | Some t -> Buffer.add_string reasoning t
                 | None -> ())
            | Some "tool_use" ->
-               let raw_name = get_string "name" block in
+               let canonical_name, arguments =
+                 a2c_tool_use_canonical block
+               in
                tool_calls :=
                  { a2c_id =
                      Option.value (get_string "id" block)
                        ~default:(a2c_uuid ());
                    a2c_name =
                      Option.value
-                       (a2c_resolve_tool_name tool_names raw_name)
+                       (a2c_resolve_tool_name tool_names
+                          (Some canonical_name))
                        ~default:"tool";
-                   a2c_arguments =
-                     Json.to_string
-                       (match get "input" block with
-                        | Some Json.Null | None -> Json.Object []
-                        | Some input -> input) }
+                   a2c_arguments = arguments }
                  :: !tool_calls
            | _ -> ())
          blocks
@@ -16689,12 +17059,9 @@ let xp_emit_result_anthropic result =
        else [])
     @ List.map
         (fun call ->
-          Json.Object
-            [ ("type", Json.String "tool_use");
-              ("id", Json.String call.a2c_id);
-              ("name", Json.String call.a2c_name);
-              ( "input",
-                a2c_parse_arguments call.a2c_arguments ) ])
+          a2c_anthropic_tool_use_block call.a2c_id
+            call.a2c_name
+            (a2c_parse_arguments call.a2c_arguments))
         result.xp_r_tool_calls
   in
   Json.Object
@@ -16893,8 +17260,30 @@ let xp_server_tool_events (_index, id, name, start_input, partial)
     Xp_annotations
       [ a2c_server_tool_use_annotation id name input ] ]
 
+(* a completed streamed computer toolset member block
+   (start id/member/input plus accumulated
+   input_json_delta fragments): one computer_toolset
+   call with the member as action, held until
+   content_block_stop because the canonical arguments
+   cannot stream as fragments of the member input *)
+let xp_member_tool_event (index, id, name, start_input, partial)
+    =
+  let input =
+    if partial = "" then
+      Option.value start_input ~default:(Json.Object [])
+    else a2c_parse_arguments partial
+  in
+  let _, arguments =
+    a2c_tool_use_canonical
+      (Json.Object
+         [ ("name", Json.String (Option.value name ~default:""));
+           ("toolset_name", Json.String "computer");
+           ("input", input) ])
+  in
+  Xp_tool (index, id, Some "computer_toolset", arguments)
+
 let xp_events_of_chunk target record tool_names next_tool
-    server_tools =
+    server_tools member_tools =
   if a2c_truthy (get "error" record) then
     [ Xp_error (a2c_upstream_error_message record) ]
   else
@@ -17057,12 +17446,34 @@ let xp_events_of_chunk target record tool_names next_tool
                        (a2c_field_number "index" record)
                        ~default:0.0)
                 in
-                [ Xp_tool
+                if
+                  get_string "toolset_name" block
+                  = Some "computer"
+                  &&
+                  match get_string "name" block with
+                  | Some member ->
+                      List.mem member
+                        a2c_computer_toolset_members
+                  | None -> false
+                then begin
+                  member_tools :=
                     ( index,
                       get_string "id" block,
-                      a2c_resolve_tool_name tool_names
-                        (get_string "name" block),
-                      "" ) ]
+                      get_string "name" block,
+                      get "input" block,
+                      "" )
+                    :: List.filter
+                         (fun (i, _, _, _, _) -> i <> index)
+                         !member_tools;
+                  []
+                end
+                else
+                  [ Xp_tool
+                      ( index,
+                        get_string "id" block,
+                        a2c_resolve_tool_name tool_names
+                          (get_string "name" block),
+                        "" ) ]
             | Some "text" -> (
                 (* a start block may already carry citations;
                    later ones arrive as citations_delta *)
@@ -17157,6 +17568,20 @@ let xp_events_of_chunk target record tool_names next_tool
                       !server_tools;
                   []
                 end
+                else if
+                  List.exists
+                    (fun (i, _, _, _, _) -> i = index)
+                    !member_tools
+                then begin
+                  member_tools :=
+                    List.map
+                      (fun ((i, id, name, input, acc) as entry) ->
+                        if i = index then
+                          (i, id, name, input, acc ^ partial)
+                        else entry)
+                      !member_tools;
+                  []
+                end
                 else
                   [ Xp_tool (index, None, None, partial) ]
             | _ -> [])
@@ -17178,7 +17603,19 @@ let xp_events_of_chunk target record tool_names next_tool
                      (fun (i, _, _, _, _) -> i <> index)
                      !server_tools;
                  xp_server_tool_events entry
-             | None -> [])
+             | None -> (
+                 match
+                   List.find_opt
+                     (fun (i, _, _, _, _) -> i = index)
+                     !member_tools
+                 with
+                 | Some entry ->
+                     member_tools :=
+                       List.filter
+                         (fun (i, _, _, _, _) -> i <> index)
+                         !member_tools;
+                     [ xp_member_tool_event entry ]
+                 | None -> []))
         | Some "message_delta" ->
             let delta =
               Option.value (get "delta" record) ~default:Json.Null
@@ -17408,6 +17845,10 @@ type xp_stream = {
     (int * string option * string option * Json.t option
     * string)
     list;
+  mutable xp_member_tools_acc :
+    (int * string option * string option * Json.t option
+    * string)
+    list;
   mutable xp_meta : xp_result option;
   mutable xp_resp_started : bool;
 }
@@ -17428,7 +17869,7 @@ let xp_stream_create inbound target model tool_names =
       xp_failed = false; xp_text_acc = "";
       xp_annotations_acc = [];
       xp_reasoning_acc = ""; xp_tools_acc = [];
-      xp_server_tools_acc = [];
+      xp_server_tools_acc = []; xp_member_tools_acc = [];
       xp_meta = None; xp_resp_started = false }
   in
   let start =
@@ -17762,12 +18203,15 @@ let xp_stream_dispatch state data =
         in
         let next_tool = ref state.xp_next_tool in
         let server_tools = ref state.xp_server_tools_acc in
+        let member_tools = ref state.xp_member_tools_acc in
         let events =
           xp_events_of_chunk state.xp_target record
             state.xp_tool_names next_tool server_tools
+            member_tools
         in
         state.xp_next_tool <- !next_tool;
         state.xp_server_tools_acc <- !server_tools;
+        state.xp_member_tools_acc <- !member_tools;
         (* Gemini stream chunks repeat citationMetadata
            cumulatively; a Gemini citation source already
            emitted (or repeated inside one chunk) must not
@@ -17845,12 +18289,22 @@ let xp_stream_finish state =
     let pending =
       let entries = List.rev state.xp_server_tools_acc in
       state.xp_server_tools_acc <- [];
+      let member_entries =
+        List.rev state.xp_member_tools_acc
+      in
+      state.xp_member_tools_acc <- [];
       String.concat ""
         (List.concat_map
            (fun entry ->
              List.map (xp_emit_event state)
                (xp_server_tool_events entry))
            entries)
+      ^ String.concat ""
+          (List.map
+             (fun entry ->
+               xp_emit_event state
+                 (xp_member_tool_event entry))
+             member_entries)
     in
     let flushed = flushed ^ pending in
     match state.xp_inbound with
