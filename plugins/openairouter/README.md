@@ -48,10 +48,13 @@ restricted or hardcoded; upstream errors are passed through verbatim.
 
 - `openairouter serve [--port <n>] [--host 127.0.0.1]`
   Run the router. Endpoints: `POST /v1/responses` (occx inference),
-  `GET /v1/relays` (discovery: all cxu groups + free models, with
-  positive `contextWindow`/`maxOutputTokens`/`maxMessageTokens`),
+  `GET /v1/relays` (discovery per `docs/OCCX-PLUGIN-SPEC.md`:
+  `relays[]` of `{provider, group, protocol, models:[{id,
+  contextWindow, maxOutputTokens, maxMessageTokens}]}` plus
+  `free[]` of the same model objects; legacy `providers[]` kept),
   `GET /v1/models` (OpenAI-shaped catalog, `relay:`/`free:` ids),
-  `GET /v1/health`, `GET /v1/tools?search=`. Also `mappings` and
+  `GET /v1/health` (`{status, routerVersion, relays, free}` counts),
+  `GET /v1/tools?search=`. Also `mappings` and
   `tools` subcommands print the two mapping tables and the upstream
   tool catalog. Note: the router does not take over a stale router
   process from an older binary; stop the old process before upgrade
