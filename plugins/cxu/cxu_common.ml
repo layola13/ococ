@@ -7636,6 +7636,30 @@ type a2c_part =
   | A2c_server_tool_use of
       string option * string option * Json.t option
       * Json.t option
+  (* video reference: the whole Responses
+     input_video_reference block verbatim ({type,
+     execution: client|server, file_id for server /
+     video_id for client, prompt_cache_breakpoint}),
+     cache_control when a tolerated wire carried one.
+     The Responses emit restores it natively; Chat
+     carries it expanded as a visible line with the
+     block verbatim as its annotation, Anthropic and
+     Gemini read it out visibly with every field shown
+     rather than dropping the reference silently *)
+  | A2c_video_reference of Json.t * Json.t option
+  (* video read item: one whole Responses
+     video_metadata_call / video_read_call /
+     video_metadata_call_output / video_read_call_output
+     item verbatim (id, call_id, execution, file_id /
+     video_id, status, the read interval / modalities /
+     frames / compression, or the metadata / frames /
+     audio output), cache_control when a tolerated wire
+     carried one. The Responses emit restores it as a
+     top-level item; other wires carry it like the
+     reference above. It is not a client tool call, so
+     it never joins a2c_tool_calls (no repair pairing,
+     no upstream re-execution) *)
+  | A2c_video_read_item of Json.t * Json.t option
 
 type a2c_tool_call = {
   a2c_id : string;
@@ -8626,6 +8650,188 @@ let a2c_server_tool_use_of_json item cache =
   if id = None && name = None && input = None then None
   else Some (A2c_server_tool_use (id, name, cache, input))
 
+(* OpenAI Responses video understanding: the video_read
+   tool ({type:video_read, execution:client|server},
+   supplied once) reads video references in user
+   messages ({type:input_video_reference, execution,
+   file_id for server execution / video_id for client
+   execution, optional prompt_cache_breakpoint}); the
+   model answers with video_metadata_call /
+   video_read_call items and the matching
+   *_call_output items carry the metadata or the
+   timestamped frames/audio back. A reference is not a
+   video_url/input_video block (no URL or inline data
+   crosses), and the calls are not function calls. *)
+
+let a2c_video_read_item_types =
+  [ "video_metadata_call"; "video_read_call";
+    "video_metadata_call_output"; "video_read_call_output" ]
+
+let a2c_video_nonempty = function
+  | Some text when text <> "" -> Some text
+  | _ -> None
+
+(* the source a reference or call names: the uploaded
+   file_id (server) or the local video_id (client) *)
+let a2c_video_source_id item =
+  match a2c_video_nonempty (get_string "file_id" item) with
+  | Some _ as value -> value
+  | None -> a2c_video_nonempty (get_string "video_id" item)
+
+(* plain line for structured wires; the whole block
+   rides the annotation, execution and source stay
+   visible *)
+let a2c_video_reference_plain_text item =
+  let execution = get_string "execution" item in
+  let source = a2c_video_source_id item in
+  match (execution, source) with
+  | Some execution, Some source ->
+      "[Video reference: " ^ source ^ " (" ^ execution
+      ^ ")]"
+  | None, Some source -> "[Video reference: " ^ source ^ "]"
+  | Some execution, None ->
+      "[Video reference (" ^ execution ^ ")]"
+  | None, None -> "[Video reference]"
+
+(* visible form for wires without an annotation
+   spelling: fields beyond the plain line (the
+   prompt_cache_breakpoint, any unknown field) ride as
+   compact JSON so nothing is dropped *)
+let a2c_video_reference_visible_text item =
+  let plain = a2c_video_reference_plain_text item in
+  let extra =
+    List.exists
+      (fun (name, _) ->
+        not
+          (List.mem name
+             [ "type"; "execution"; "file_id"; "video_id";
+               "cache_control" ]))
+      (fields_of item)
+  in
+  if extra then plain ^ " " ^ Json.to_string item else plain
+
+(* parse a Responses input_video_reference block (also
+   nested in tool_result content, and tolerated on
+   Chat/Anthropic parts): the whole block verbatim. A
+   block naming no source (no file_id and no video_id)
+   is not the documented shape and is not carried. *)
+let a2c_video_reference_of_json item cache =
+  match a2c_video_source_id item with
+  | Some _ -> Some (A2c_video_reference (item, cache))
+  | None -> None
+
+(* plain line for a video metadata/read call or output
+   on structured wires; the whole item rides the
+   annotation, type/call/source/interval stay visible *)
+let a2c_video_read_item_plain_text item =
+  let kind =
+    Option.value (get_string "type" item) ~default:"video_read"
+  in
+  let label =
+    match kind with
+    | "video_metadata_call" -> "Video metadata call"
+    | "video_read_call" -> "Video read call"
+    | "video_metadata_call_output" ->
+        "Video metadata call output"
+    | "video_read_call_output" -> "Video read call output"
+    | other -> other
+  in
+  let bits =
+    List.filter_map
+      (fun value -> value)
+      [ (match a2c_video_source_id item with
+         | Some source -> Some source
+         | None -> None);
+        (match
+           ( get "start_seconds" item,
+             get "end_seconds" item )
+         with
+         | Some (Json.Number start), Some (Json.Number stop)
+           ->
+             Some (start ^ "s-" ^ stop ^ "s")
+         | _ -> None);
+        (match get "modalities" item with
+         | Some (Json.Array items) ->
+             let names =
+               List.filter_map
+                 (function
+                   | Json.String name -> Some name | _ -> None)
+                 items
+             in
+             if names = [] then None
+             else Some (String.concat "+" names)
+         | _ -> None);
+        (match get "output" item with
+         | Some (Json.String diagnostic)
+           when diagnostic <> "" ->
+             Some diagnostic
+         | Some output -> (
+             match get "frames" output with
+             | Some (Json.Array frames) ->
+                 Some
+                   (string_of_int (List.length frames)
+                   ^ " frames")
+             | _ -> (
+                 match get "duration_seconds" output with
+                 | Some (Json.Number duration) ->
+                     Some (duration ^ "s")
+                 | _ -> None))
+         | None -> None);
+        (match a2c_video_nonempty (get_string "call_id" item)
+         with
+         | Some call_id -> Some ("call " ^ call_id)
+         | None -> None) ]
+  in
+  match bits with
+  | [] -> "[" ^ label ^ "]"
+  | _ -> "[" ^ label ^ ": " ^ String.concat ", " bits ^ "]"
+
+(* visible form for wires without an annotation
+   spelling: the whole item rides as compact JSON
+   after the plain line, so frames/audio/metadata and
+   every other field stay visible rather than dropped *)
+let a2c_video_read_item_visible_text item =
+  a2c_video_read_item_plain_text item ^ " "
+  ^ Json.to_string item
+
+(* parse a Responses video metadata/read call or output
+   item (also nested in tool_result content, and
+   tolerated on Chat/Anthropic parts): the whole item
+   verbatim. An item with neither call_id nor id is
+   not the documented shape and is not carried. *)
+let a2c_video_read_item_of_json item cache =
+  match
+    ( a2c_video_nonempty (get_string "call_id" item),
+      a2c_video_nonempty (get_string "id" item) )
+  with
+  | None, None -> None
+  | _ -> Some (A2c_video_read_item (item, cache))
+
+(* the native Responses block/item: verbatim, minus a
+   cache_control a tolerated wire carried (the native
+   spelling is prompt_cache_breakpoint, already inside
+   the block when present) *)
+let a2c_video_native_block item =
+  match item with
+  | Json.Object fields ->
+      Json.Object
+        (List.filter
+           (fun (name, _) -> name <> "cache_control")
+           fields)
+  | other -> other
+
+(* Anthropic wire text block for a canonical video
+   reference / read item: visible line, cache_control
+   restored *)
+let a2c_anthropic_video_text_block text cache =
+  Json.Object
+    ([ ("type", Json.String "text");
+       ("text", Json.String text) ]
+    @
+    match cache with
+    | Some cache -> [ ("cache_control", cache) ]
+    | None -> [])
+
 (* every annotation/citation on a content-part array,
    verbatim, in part order (result parse); search_result
    blocks nest their citations on the inner text blocks
@@ -8663,6 +8869,15 @@ let rec a2c_annotations_of_item item =
   | Some "advisor_tool_result" ->
       a2c_advisor_result_annotations (get "content" item)
   | Some "server_tool_use" -> [ item ]
+  | Some "input_video_reference" -> (
+      match a2c_video_reference_of_json item None with
+      | Some _ -> [ item ]
+      | None -> [])
+  | Some kind when List.mem kind a2c_video_read_item_types
+    -> (
+      match a2c_video_read_item_of_json item None with
+      | Some _ -> [ item ]
+      | None -> [])
   | _ -> []
 
 let a2c_annotations_of_parts = function
@@ -9643,6 +9858,35 @@ let a2c_expand_server_tool_uses messages =
             message.a2c_parts })
     messages
 
+(* wires without a video reference / read item
+   spelling (Chat) carry them expanded: one visible
+   A2c_text with the whole block/item verbatim as its
+   annotation, cache_control on the text part.
+   Tool-role messages keep the canonical part so the
+   tool-result media follow-up can carry the annotation
+   (chat tool content itself is text-only). The
+   Responses emit never expands: it restores natively. *)
+let a2c_expand_video_read_parts messages =
+  List.map
+    (fun message ->
+      if message.a2c_role = "tool" then message
+      else
+        { message with
+          a2c_parts =
+            List.map
+              (function
+                | A2c_video_reference (item, cache) ->
+                    A2c_text
+                      ( a2c_video_reference_plain_text item,
+                        cache, [ item ] )
+                | A2c_video_read_item (item, cache) ->
+                    A2c_text
+                      ( a2c_video_read_item_plain_text item,
+                        cache, [ item ] )
+                | part -> part)
+              message.a2c_parts })
+    messages
+
 (* Responses wire block for a canonical server_tool_use,
    mirroring the web_search_tool_result annotations rule *)
 let a2c_server_tool_use_responses_blocks text_type id name
@@ -9685,7 +9929,11 @@ let a2c_content_text parts =
          | A2c_advisor_result (_, _, content) ->
              a2c_advisor_result_visible_text content
          | A2c_server_tool_use (id, name, _, input) ->
-             a2c_server_tool_use_visible_text id name input)
+             a2c_server_tool_use_visible_text id name input
+         | A2c_video_reference (item, _) ->
+             a2c_video_reference_visible_text item
+         | A2c_video_read_item (item, _) ->
+             a2c_video_read_item_visible_text item)
        parts)
 
 (* result/stream text of a content value; a search_result
@@ -9745,6 +9993,22 @@ let rec a2c_content_value_text = function
                    (get_string "id" item)
                    (get_string "name" item)
                    (get "input" item)
+             | Some "input_video_reference" -> (
+                 match
+                   a2c_video_reference_of_json item None
+                 with
+                 | Some _ ->
+                     a2c_video_reference_plain_text item
+                 | None -> "")
+             | Some kind
+               when List.mem kind a2c_video_read_item_types
+               -> (
+                 match
+                   a2c_video_read_item_of_json item None
+                 with
+                 | Some _ ->
+                     a2c_video_read_item_plain_text item
+                 | None -> "")
              | Some "tool_result" ->
                  a2c_content_value_text (get "content" item)
              | _ ->
@@ -10252,6 +10516,15 @@ let a2c_parse_content value =
                 a2c_advisor_result_of_json item cache
               else if kind = Some "server_tool_use" then
                 a2c_server_tool_use_of_json item cache
+              else if kind = Some "input_video_reference" then
+                a2c_video_reference_of_json item cache
+              else if
+                match kind with
+                | Some block_type ->
+                    List.mem block_type
+                      a2c_video_read_item_types
+                | None -> false
+              then a2c_video_read_item_of_json item cache
               else if
                 List.mem kind
                   [ Some "document"; Some "file";
@@ -11753,6 +12026,187 @@ let a2c_web_search_native schema =
       | _ -> None)
   | _ -> None
 
+(* OpenAI Responses video_read tool (type video_read,
+   no name): a native tool reading metadata, frames
+   and audio from input_video_reference blocks in user
+   messages. The definition is only the required
+   execution mode (server: the reference carries a
+   Files API file_id and the service performs the
+   reads; client: the reference carries a local
+   video_id and the application fulfils the returned
+   video_metadata_call / video_read_call items); there
+   is no description or parameters schema. Flattening
+   it to a bare function named video_read drops the
+   execution mode, and flattening a function named
+   video_read back to a custom tool loses the native
+   semantics upstream. It therefore rides the same
+   canonical form as the advisor/web search tools: the
+   synthesised schema's execution property carries the
+   definition mode exactly as a single-value enum,
+   marked as configuration, not call input, while the
+   remaining properties are the real read request a
+   cross-protocol model makes (source id, interval,
+   modalities, frame sampling/crop/size, compression,
+   mirroring the video_read_call fields). The
+   Responses emit restores the verbatim definition; a
+   function declaration matching the synthesised schema
+   exactly, execution included, is recognised on
+   re-entry and restored natively. A custom tool
+   merely named video_read, a near-miss schema, and a
+   definition whose execution is neither client nor
+   server are never rewritten. Unknown definition
+   fields survive only the verbatim path, not a
+   function round trip. *)
+let a2c_video_read_execution tool =
+  match get_string "execution" tool with
+  | Some ("client" | "server") as execution -> execution
+  | _ -> None
+
+let a2c_video_read_execution_description =
+  "Video read execution mode (OpenAI Responses \
+   video_read); definition configuration, not call input"
+
+(* the synthesised function declaration for a native
+   video_read definition *)
+let a2c_video_read_function execution =
+  let string_property description =
+    Json.Object
+      [ ("type", Json.String "string");
+        ("description", Json.String description) ]
+  in
+  let number_property description =
+    Json.Object
+      [ ("type", Json.String "number");
+        ("description", Json.String description) ]
+  in
+  let integer_property description =
+    Json.Object
+      [ ("type", Json.String "integer");
+        ("description", Json.String description) ]
+  in
+  let size_schema description =
+    Json.Object
+      [ ("type", Json.String "object");
+        ("description", Json.String description);
+        ( "properties",
+          Json.Object
+            [ ("width", integer_property "Width in pixels");
+              ("height", integer_property "Height in pixels")
+            ] ) ]
+  in
+  let description =
+    "Read metadata, frames, and audio from a video "
+    ^ "reference in the user message (OpenAI Responses "
+    ^ "video_read, execution " ^ execution
+    ^ "). Call with the source file_id (server) or "
+    ^ "video_id (client), the start_seconds/end_seconds "
+    ^ "interval (end exclusive), the modalities to "
+    ^ "return (frames and/or audio), and optional frame "
+    ^ "sampling; the execution schema property is "
+    ^ "definition configuration, not call input."
+  in
+  ( description,
+    Json.Object
+      [ ("type", Json.String "object");
+        ( "properties",
+          Json.Object
+            [ ( "execution",
+                a2c_advisor_string_config_property
+                  a2c_video_read_execution_description
+                  execution );
+              ( "file_id",
+                string_property
+                  "Uploaded video file ID (server execution)"
+              );
+              ( "video_id",
+                string_property
+                  "Local video identifier (client execution)"
+              );
+              ( "start_seconds",
+                number_property
+                  "Interval start in seconds" );
+              ( "end_seconds",
+                number_property
+                  "Interval end in seconds (exclusive)" );
+              ( "modalities",
+                Json.Object
+                  [ ("type", Json.String "array");
+                    ( "description",
+                      Json.String
+                        "Modalities to return: frames and/or \
+                         audio" );
+                    ( "items",
+                      Json.Object
+                        [ ("type", Json.String "string");
+                          ( "enum",
+                            Json.Array
+                              [ Json.String "frames";
+                                Json.String "audio" ] ) ] ) ]
+              );
+              ( "frames",
+                Json.Object
+                  [ ("type", Json.String "object");
+                    ( "description",
+                      Json.String
+                        "Frame sampling, resizing, and crop \
+                         options" );
+                    ( "properties",
+                      Json.Object
+                        [ ( "fps",
+                            number_property
+                              "Frame sampling rate in frames \
+                               per second" );
+                          ( "size",
+                            size_schema
+                              "Output frame dimensions in \
+                               pixels after cropping" );
+                          ( "crop",
+                            Json.Object
+                              [ ("type", Json.String "object");
+                                ( "description",
+                                  Json.String
+                                    "Crop rectangle in \
+                                     source pixels from the \
+                                     top-left corner, applied \
+                                     before resizing" );
+                                ( "properties",
+                                  Json.Object
+                                    [ ( "x",
+                                        integer_property
+                                          "Crop left in \
+                                           source pixels" );
+                                      ( "y",
+                                        integer_property
+                                          "Crop top in \
+                                           source pixels" );
+                                      ( "width",
+                                        integer_property
+                                          "Crop width in \
+                                           source pixels" );
+                                      ( "height",
+                                        integer_property
+                                          "Crop height in \
+                                           source pixels" )
+                                    ] ) ] ) ] ) ] );
+              ( "compression",
+                number_property "Frame compression" ) ] ) ]
+  )
+
+(* the native video_read definition for a function
+   declaration matching the synthesised schema exactly,
+   execution included, if any *)
+let a2c_video_read_native schema =
+  List.find_map
+    (fun execution ->
+      let _, synthesised = a2c_video_read_function execution in
+      if a2c_json_equal schema synthesised then
+        Some
+          (Json.Object
+            [ ("type", Json.String "video_read");
+              ("execution", Json.String execution) ])
+      else None)
+    [ "client"; "server" ]
+
 (* versioned Anthropic client tools whose definition is
    schema-less: (type, name, synthesised function
    description, synthesised function schema) *)
@@ -11788,6 +12242,10 @@ let a2c_client_tools =
    schemas above *)
 let a2c_client_tool_function tool name =
   match get_string "type" tool with
+  | Some "video_read" when name = "video_read" -> (
+      match a2c_video_read_execution tool with
+      | Some execution -> Some (a2c_video_read_function execution)
+      | None -> None)
   | Some type_
     when type_ = a2c_advisor_tool_type && name = "advisor"
     ->
@@ -11852,6 +12310,8 @@ let a2c_client_tool_native name description schema =
     if name = "advisor" then a2c_advisor_native schema
     else if name = "web_search" then
       a2c_web_search_native schema
+    else if name = "video_read" then
+      a2c_video_read_native schema
     else None
   with
   | Some _ as native -> native
@@ -12090,7 +12550,11 @@ let a2c_translate_request body model =
                   | "text_editor_code_execution_tool_result"
                   | "tool_search_tool_result"
                   | "advisor_tool_result"
-                  | "server_tool_use" ) ->
+                  | "server_tool_use"
+                  | "input_video_reference"
+                  | "video_metadata_call" | "video_read_call"
+                  | "video_metadata_call_output"
+                  | "video_read_call_output" ) ->
                   let parsed =
                     a2c_parse_content (Some (Json.Array [ part ]))
                   in
@@ -12160,22 +12624,36 @@ let a2c_translate_request body model =
         else messages
       in
       let messages =
-        a2c_expand_server_tool_uses
-          (a2c_expand_advisor_results
-             (a2c_expand_tool_search_results
-                (a2c_expand_code_execution_results
-                   (a2c_expand_web_fetch_results
-                      (a2c_expand_web_search_results
-                         (a2c_expand_search_results
-                            (a2c_expand_document_context
-                               (a2c_repair_tool_pairs messages))))))))
+        a2c_expand_video_read_parts
+          (a2c_expand_server_tool_uses
+             (a2c_expand_advisor_results
+                (a2c_expand_tool_search_results
+                   (a2c_expand_code_execution_results
+                      (a2c_expand_web_fetch_results
+                         (a2c_expand_web_search_results
+                            (a2c_expand_search_results
+                               (a2c_expand_document_context
+                                  (a2c_repair_tool_pairs
+                                     messages)))))))))
       in
       let tools =
         match get "tools" record with
         | Some (Json.Array items) ->
             List.filter_map
               (fun tool ->
-                match get_string "name" tool with
+                let name =
+                  match get_string "name" tool with
+                  | Some _ as name -> name
+                  | None ->
+                      if
+                        get_string "type" tool
+                        = Some "video_read"
+                        && a2c_video_read_execution tool
+                           <> None
+                      then Some "video_read"
+                      else None
+                in
+                match name with
                 | Some name when name <> "" -> (
                     match
                       a2c_client_tool_function tool name
@@ -12266,6 +12744,18 @@ let a2c_translate_request body model =
                       Some (a2c_video_url_block url metadata)
                   | A2c_document (url, filename, _, _, _) ->
                       Some (a2c_chat_file_block url filename)
+                  | A2c_video_reference (item, cache) ->
+                      Some
+                        (a2c_chat_text_block
+                           (a2c_video_reference_plain_text
+                              item)
+                           cache [ item ])
+                  | A2c_video_read_item (item, cache) ->
+                      Some
+                        (a2c_chat_text_block
+                           (a2c_video_read_item_plain_text
+                              item)
+                           cache [ item ])
                   | A2c_text _ | A2c_refusal _ | A2c_search_result _
                   | A2c_web_search_result _
                   | A2c_web_fetch_result _
@@ -12297,7 +12787,9 @@ let a2c_translate_request body model =
                   | A2c_code_execution_result _
                   | A2c_tool_search_result _
                   | A2c_advisor_result _
-                  | A2c_server_tool_use _ -> true)
+                  | A2c_server_tool_use _
+                  | A2c_video_reference _
+                  | A2c_video_read_item _ -> true)
                 message.a2c_parts
             in
             let content =
@@ -12376,7 +12868,17 @@ let a2c_translate_request body model =
                                 name input)
                              cache
                              [ a2c_server_tool_use_annotation id
-                                 name input ])
+                                 name input ]
+                       | A2c_video_reference (item, cache) ->
+                           a2c_chat_text_block
+                             (a2c_video_reference_plain_text
+                                item)
+                             cache [ item ]
+                       | A2c_video_read_item (item, cache) ->
+                           a2c_chat_text_block
+                             (a2c_video_read_item_plain_text
+                                item)
+                             cache [ item ])
                      message.a2c_parts)
               else
                 match message.a2c_parts with
@@ -13255,7 +13757,19 @@ let xp_tool_of_json tool =
     | Some (Json.Object _ as fn) -> fn
     | _ -> tool
   in
-  match get_string "name" fn with
+  let name =
+    match get_string "name" fn with
+    | Some _ as name -> name
+    | None ->
+        (* the native video_read definition carries no
+           name; its type is the canonical tool name *)
+        if
+          get_string "type" tool = Some "video_read"
+          && a2c_video_read_execution tool <> None
+        then Some "video_read"
+        else None
+  in
+  match name with
   | Some name when name <> "" ->
       let schema =
         match get "parameters" fn with
@@ -13357,7 +13871,11 @@ let xp_parse_anthropic record model =
               | "text_editor_code_execution_tool_result"
               | "tool_search_tool_result"
               | "advisor_tool_result"
-              | "server_tool_use" )
+              | "server_tool_use"
+              | "input_video_reference"
+              | "video_metadata_call" | "video_read_call"
+              | "video_metadata_call_output"
+              | "video_read_call_output" )
               ->
               let parsed =
                 a2c_parse_content (Some (Json.Array [ part ]))
@@ -13554,6 +14072,19 @@ let xp_parse_responses record model =
                    a2c_tool_calls = [] }
                  :: !messages
            | Some "reasoning" -> ()
+           | Some ("video_metadata_call" | "video_read_call")
+             ->
+               push "assistant"
+                 (xp_parts_of_content
+                    (Some (Json.Array [ item ])))
+                 []
+           | Some
+               ( "video_metadata_call_output"
+               | "video_read_call_output" ) ->
+               push "user"
+                 (xp_parts_of_content
+                    (Some (Json.Array [ item ])))
+                 []
            | Some
                ( "server_tool_use" | "web_fetch_tool_result"
                | "code_execution_tool_result"
@@ -13619,15 +14150,16 @@ let xp_emit_chat req =
   let req =
     { req with
       xp_messages =
-        a2c_expand_server_tool_uses
-          (a2c_expand_advisor_results
-             (a2c_expand_tool_search_results
-                (a2c_expand_code_execution_results
-                   (a2c_expand_web_fetch_results
-                      (a2c_expand_web_search_results
-                         (a2c_expand_search_results
-                            (a2c_expand_document_context
-                               req.xp_messages))))))) }
+        a2c_expand_video_read_parts
+          (a2c_expand_server_tool_uses
+             (a2c_expand_advisor_results
+                (a2c_expand_tool_search_results
+                   (a2c_expand_code_execution_results
+                      (a2c_expand_web_fetch_results
+                         (a2c_expand_web_search_results
+                            (a2c_expand_search_results
+                               (a2c_expand_document_context
+                                  req.xp_messages)))))))) }
   in
   let messages = ref [] in
   (match req.xp_instructions with
@@ -13670,6 +14202,16 @@ let xp_emit_chat req =
                   Some (a2c_video_url_block url metadata)
               | A2c_document (url, filename, _, _, _) ->
                   Some (a2c_chat_file_block url filename)
+              | A2c_video_reference (item, cache) ->
+                  Some
+                    (a2c_chat_text_block
+                       (a2c_video_reference_plain_text item)
+                       cache [ item ])
+              | A2c_video_read_item (item, cache) ->
+                  Some
+                    (a2c_chat_text_block
+                       (a2c_video_read_item_plain_text item)
+                       cache [ item ])
               | A2c_text _ | A2c_refusal _ | A2c_search_result _
               | A2c_web_search_result _ | A2c_web_fetch_result _
               | A2c_code_execution_result _
@@ -13698,7 +14240,9 @@ let xp_emit_chat req =
               | A2c_code_execution_result _
               | A2c_tool_search_result _
               | A2c_advisor_result _
-              | A2c_server_tool_use _ -> true)
+              | A2c_server_tool_use _
+              | A2c_video_reference _
+              | A2c_video_read_item _ -> true)
             message.a2c_parts
         in
         let content =
@@ -13768,7 +14312,15 @@ let xp_emit_chat req =
                             input)
                          None
                          [ a2c_server_tool_use_annotation id name
-                             input ])
+                             input ]
+                   | A2c_video_reference (item, cache) ->
+                       a2c_chat_text_block
+                         (a2c_video_reference_plain_text item)
+                         cache [ item ]
+                   | A2c_video_read_item (item, cache) ->
+                       a2c_chat_text_block
+                         (a2c_video_read_item_plain_text item)
+                         cache [ item ])
                  message.a2c_parts)
           else
             Json.String (a2c_content_text message.a2c_parts)
@@ -13890,10 +14442,51 @@ let xp_emit_responses req =
                             (a2c_expand_document_context
                                req.xp_messages))))))) }
   in
+  (* video metadata/read call and output parts are
+     top-level Responses items, not message content:
+     split each message around them, in order, so they
+     restore as items between the surrounding messages *)
+  let messages =
+    List.concat_map
+      (fun message ->
+        if message.a2c_role = "tool" then [ message ]
+        else
+          let rec go parts acc =
+            match parts with
+            | [] ->
+                if acc = [] then []
+                else
+                  [ { message with
+                      a2c_parts = List.rev acc } ]
+            | (A2c_video_read_item _ as part) :: rest ->
+                (if acc = [] then []
+                 else
+                   [ { message with
+                       a2c_parts = List.rev acc;
+                       a2c_tool_calls = [] } ])
+                @ [ { a2c_role = "video_item";
+                      a2c_parts = [ part ];
+                      a2c_tool_call_id = None;
+                      a2c_tool_calls = [] } ]
+                @ go rest []
+            | part :: rest -> go rest (part :: acc)
+          in
+          match go message.a2c_parts [] with
+          | [] -> [ message ]
+          | split -> split)
+      req.xp_messages
+  in
   let input = ref [] in
   List.iter
     (fun message ->
-      if message.a2c_role = "tool" then begin
+      if message.a2c_role = "video_item" then
+        List.iter
+          (function
+            | A2c_video_read_item (item, _) ->
+                input := a2c_video_native_block item :: !input
+            | _ -> ())
+          message.a2c_parts
+      else if message.a2c_role = "tool" then begin
         let images =
           List.filter_map
             (function
@@ -13914,6 +14507,9 @@ let xp_emit_responses req =
                              (a2c_video_placeholder url) ) ])
               | A2c_document (url, filename, _, _, _) ->
                   Some (xp_responses_file_block url filename)
+              | A2c_video_reference (item, _)
+              | A2c_video_read_item (item, _) ->
+                  Some (a2c_video_native_block item)
               | A2c_text _ | A2c_refusal _ | A2c_search_result _
               | A2c_web_search_result _ | A2c_web_fetch_result _
               | A2c_code_execution_result _
@@ -13940,7 +14536,9 @@ let xp_emit_responses req =
                   a2c_tool_search_result_annotations content <> []
               | A2c_advisor_result (_, _, content) ->
                   a2c_advisor_result_annotations content <> []
-              | A2c_server_tool_use _ -> true
+              | A2c_server_tool_use _
+              | A2c_video_reference _
+              | A2c_video_read_item _ -> true
               | _ -> false)
             message.a2c_parts
         in
@@ -13999,7 +14597,10 @@ let xp_emit_responses req =
                                Json.String
                                  (a2c_video_placeholder url) ) ] ]
                    | A2c_document (url, filename, _, _, _) ->
-                       [ xp_responses_file_block url filename ])
+                       [ xp_responses_file_block url filename ]
+                   | A2c_video_reference (item, _)
+                   | A2c_video_read_item (item, _) ->
+                       [ a2c_video_native_block item ])
                  message.a2c_parts)
           else if images = [] then
             Json.String (a2c_content_text message.a2c_parts)
@@ -14212,7 +14813,11 @@ let xp_emit_responses req =
                                  ( "annotations",
                                    Json.Array
                                      [ a2c_server_tool_use_annotation
-                                         id name input ] ) ])
+                                         id name input ] ) ]
+                         | A2c_video_reference (item, _) ->
+                             a2c_video_native_block item
+                         | A2c_video_read_item (item, _) ->
+                             a2c_video_native_block item)
                        message.a2c_parts) ) ]
             :: !input
         end;
@@ -14227,7 +14832,7 @@ let xp_emit_responses req =
               :: !input)
           message.a2c_tool_calls
       end)
-    req.xp_messages;
+    messages;
   let fields =
     [ ("model", Json.String req.xp_model);
       ("input", Json.Array (List.rev !input));
@@ -14270,12 +14875,19 @@ let xp_emit_responses req =
       @ [ ( "tools",
             Json.Array
               (List.map
-                 (fun (name, description, schema, _) ->
-                   Json.Object
-                     [ ("type", Json.String "function");
-                       ("name", Json.String name);
-                       ("description", Json.String description);
-                       ("parameters", schema) ])
+                 (fun (name, description, schema, verbatim) ->
+                   match verbatim with
+                   | Some definition
+                     when get_string "type" definition
+                          = Some "video_read" ->
+                       definition
+                   | _ ->
+                       Json.Object
+                         [ ("type", Json.String "function");
+                           ("name", Json.String name);
+                           ( "description",
+                             Json.String description );
+                           ("parameters", schema) ])
                  tools) ) ]
   in
   Json.Object fields
@@ -14388,7 +15000,9 @@ let xp_emit_anthropic req =
                 | A2c_code_execution_result _
                 | A2c_tool_search_result _
                 | A2c_advisor_result _
-                | A2c_server_tool_use _ -> true
+                | A2c_server_tool_use _
+                | A2c_video_reference _
+                | A2c_video_read_item _ -> true
                 | _ -> false)
               message.a2c_parts
           in
@@ -14448,7 +15062,17 @@ let xp_emit_anthropic req =
                          tool_use_id cache content
                    | A2c_server_tool_use (id, name, cache, input) ->
                        a2c_anthropic_server_tool_use_block id name
-                         cache input)
+                         cache input
+                   | A2c_video_reference (item, cache) ->
+                       a2c_anthropic_video_text_block
+                         (a2c_video_reference_visible_text
+                            item)
+                         cache
+                   | A2c_video_read_item (item, cache) ->
+                       a2c_anthropic_video_text_block
+                         (a2c_video_read_item_visible_text
+                            item)
+                         cache)
                  message.a2c_parts)
           else
             let images =
@@ -14468,7 +15092,9 @@ let xp_emit_anthropic req =
                   | A2c_code_execution_result _
                   | A2c_tool_search_result _
                   | A2c_advisor_result _
-                  | A2c_server_tool_use _ -> None)
+                  | A2c_server_tool_use _
+                  | A2c_video_reference _
+                  | A2c_video_read_item _ -> None)
                 message.a2c_parts
             in
             if images = [] then
@@ -14551,7 +15177,15 @@ let xp_emit_anthropic req =
                     tool_use_id cache content
               | A2c_server_tool_use (id, name, cache, input) ->
                   a2c_anthropic_server_tool_use_block id name cache
-                    input)
+                    input
+              | A2c_video_reference (item, cache) ->
+                  a2c_anthropic_video_text_block
+                    (a2c_video_reference_visible_text item)
+                    cache
+              | A2c_video_read_item (item, cache) ->
+                  a2c_anthropic_video_text_block
+                    (a2c_video_read_item_visible_text item)
+                    cache)
             message.a2c_parts
           @ List.map
               (fun call ->
@@ -14633,8 +15267,11 @@ let xp_emit_anthropic req =
               (List.map
                  (fun (name, description, schema, verbatim) ->
                    match verbatim with
-                   | Some definition -> definition
-                   | None ->
+                   | Some definition
+                     when get_string "type" definition
+                          <> Some "video_read" ->
+                       definition
+                   | _ ->
                        Json.Object
                          [ ("name", Json.String name);
                            ( "description",
@@ -14812,7 +15449,9 @@ let xp_emit_gemini req =
               | A2c_code_execution_result _
               | A2c_tool_search_result _
               | A2c_advisor_result _
-              | A2c_server_tool_use _ -> None)
+              | A2c_server_tool_use _
+              | A2c_video_reference _
+              | A2c_video_read_item _ -> None)
             message.a2c_parts
         in
         (* tool-result citations stay visible inside the
@@ -14926,7 +15565,21 @@ let xp_emit_gemini req =
                     a2c_server_tool_use_visible_text id name input
                   in
                   Some
-                    (Json.Object [ ("text", Json.String text) ]))
+                    (Json.Object [ ("text", Json.String text) ])
+              | A2c_video_reference (item, _) ->
+                  Some
+                    (Json.Object
+                       [ ( "text",
+                           Json.String
+                             (a2c_video_reference_visible_text
+                                item) ) ])
+              | A2c_video_read_item (item, _) ->
+                  Some
+                    (Json.Object
+                       [ ( "text",
+                           Json.String
+                             (a2c_video_read_item_visible_text
+                                item) ) ]))
             message.a2c_parts
           @ List.map
               (fun call ->
@@ -15163,7 +15816,12 @@ let xp_result_of_responses record fallback tool_names =
                                 "text_editor_code_execution_tool_result";
                               Some "tool_search_tool_result";
                               Some "advisor_tool_result";
-                              Some "server_tool_use" ]
+                              Some "server_tool_use";
+                              Some "input_video_reference";
+                              Some "video_metadata_call";
+                              Some "video_read_call";
+                              Some "video_metadata_call_output";
+                              Some "video_read_call_output" ]
                         then
                           Buffer.add_string text
                             (a2c_content_value_text
@@ -15182,7 +15840,11 @@ let xp_result_of_responses record fallback tool_names =
                | "text_editor_code_execution_tool_result"
                | "tool_search_tool_result"
                | "advisor_tool_result"
-               | "server_tool_use" ) ->
+               | "server_tool_use"
+               | "input_video_reference"
+               | "video_metadata_call" | "video_read_call"
+               | "video_metadata_call_output"
+               | "video_read_call_output" ) ->
                annotations :=
                  !annotations
                  @ a2c_annotations_of_item item;
@@ -15288,7 +15950,11 @@ let xp_result_of_anthropic record fallback tool_names =
                | "text_editor_code_execution_tool_result"
                | "tool_search_tool_result"
                | "advisor_tool_result"
-               | "server_tool_use" ) ->
+               | "server_tool_use"
+               | "input_video_reference"
+               | "video_metadata_call" | "video_read_call"
+               | "video_metadata_call_output"
+               | "video_read_call_output" ) ->
                Buffer.add_string text
                  (a2c_content_value_text
                     (Some (Json.Array [ block ])))
@@ -15348,6 +16014,7 @@ let xp_result_of_gemini record fallback _tool_names =
   in
   let text = Buffer.create 256 in
   let reasoning = Buffer.create 256 in
+  let annotations = ref [] in
   let tool_calls = ref [] in
   (match get "content" candidate with
    | Some content -> (
@@ -15361,6 +16028,23 @@ let xp_result_of_gemini record fallback _tool_names =
                       Buffer.add_string reasoning t
                     else Buffer.add_string text t
                 | None -> ());
+               (* a tolerated video reference / read item
+                  part rides as plain text plus the item
+                  verbatim as an annotation *)
+               (match get_string "type" part with
+                | Some
+                    ( "input_video_reference"
+                    | "video_metadata_call"
+                    | "video_read_call"
+                    | "video_metadata_call_output"
+                    | "video_read_call_output" ) ->
+                    Buffer.add_string text
+                      (a2c_content_value_text
+                         (Some (Json.Array [ part ])));
+                    annotations :=
+                      !annotations
+                      @ a2c_annotations_of_item part
+                | _ -> ());
                match get "functionCall" part with
                | Some call ->
                    tool_calls :=
@@ -15405,7 +16089,8 @@ let xp_result_of_gemini record fallback _tool_names =
       xp_number_field [ "cachedContentTokenCount" ] usage;
     xp_r_cache_write = None;
     xp_r_finish = get_string "finishReason" candidate;
-    xp_r_annotations = a2c_gemini_citations_of candidate }
+    xp_r_annotations =
+      a2c_gemini_citations_of candidate @ !annotations }
 
 let xp_parse_result target raw fallback tool_names =
   match Json.parse raw with
@@ -15712,17 +16397,37 @@ let xp_events_of_chunk target record tool_names next_tool
                 | "text_editor_code_execution_tool_result"
                 | "tool_search_tool_result"
                 | "advisor_tool_result"
-                | "server_tool_use" ) ->
-                (match
-                   a2c_content_value_text
-                     (Some (Json.Array [ item ]))
-                 with
-                 | "" -> []
-                 | text -> [ Xp_text text ])
-                @
-                (match a2c_annotations_of_item item with
-                 | [] -> []
-                 | annotations -> [ Xp_annotations annotations ])
+                | "server_tool_use"
+                | "input_video_reference"
+                | "video_metadata_call" | "video_read_call"
+                | "video_metadata_call_output"
+                | "video_read_call_output" ) ->
+                (* a video call/output item arrives twice,
+                   added (in progress) and done (complete);
+                   only the done item surfaces, so the
+                   interval/output is not duplicated or
+                   truncated *)
+                if
+                  List.mem (get_string "type" item)
+                    (List.map
+                       (fun kind -> Some kind)
+                       ("input_video_reference"
+                       :: a2c_video_read_item_types))
+                  && get_string "type" record
+                     = Some "response.output_item.added"
+                then []
+                else
+                  (match
+                     a2c_content_value_text
+                       (Some (Json.Array [ item ]))
+                   with
+                   | "" -> []
+                   | text -> [ Xp_text text ])
+                  @
+                  (match a2c_annotations_of_item item with
+                   | [] -> []
+                   | annotations ->
+                       [ Xp_annotations annotations ])
             | Some "message" ->
                 let parts =
                   match get "content" item with
@@ -15740,7 +16445,12 @@ let xp_events_of_chunk target record tool_names next_tool
                                 "text_editor_code_execution_tool_result";
                               Some "tool_search_tool_result";
                               Some "advisor_tool_result";
-                              Some "server_tool_use" ])
+                              Some "server_tool_use";
+                              Some "input_video_reference";
+                              Some "video_metadata_call";
+                              Some "video_read_call";
+                              Some "video_metadata_call_output";
+                              Some "video_read_call_output" ])
                         parts
                   | _ -> []
                 in
@@ -15820,7 +16530,11 @@ let xp_events_of_chunk target record tool_names next_tool
                 | "bash_code_execution_tool_result"
                 | "text_editor_code_execution_tool_result"
                 | "tool_search_tool_result"
-                | "advisor_tool_result" ) ->
+                | "advisor_tool_result"
+                | "input_video_reference"
+                | "video_metadata_call" | "video_read_call"
+                | "video_metadata_call_output"
+                | "video_read_call_output" ) ->
                 (match
                    a2c_content_value_text
                      (Some (Json.Array [ block ]))
@@ -15968,6 +16682,28 @@ let xp_events_of_chunk target record tool_names next_tool
                              then Xp_reasoning text
                              else Xp_text text)
                             :: !events
+                      | _ -> ());
+                     (match get_string "type" part with
+                      | Some
+                          ( "input_video_reference"
+                          | "video_metadata_call"
+                          | "video_read_call"
+                          | "video_metadata_call_output"
+                          | "video_read_call_output" ) ->
+                          let text =
+                            a2c_content_value_text
+                              (Some (Json.Array [ part ]))
+                          in
+                          if text <> "" then
+                            events := Xp_text text :: !events;
+                          (match
+                             a2c_annotations_of_item part
+                           with
+                           | [] -> ()
+                           | annotations ->
+                               events :=
+                                 Xp_annotations annotations
+                                 :: !events)
                       | _ -> ());
                      match get "functionCall" part with
                      | Some call ->
