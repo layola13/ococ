@@ -288772,5 +288772,790 @@ finish") reqh with
         "Ok[1] Tool_call c668 f {} native=google={\"thoughtSignature\":\"cs668\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r668 native=google={\"thoughtSignature\":\"rs668\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs668\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D669 Ai_core fifty-third deep boundary
+     remainder (self-select): rotation D666 Ai_core
+     fifty-second/D667 Provider_openai fifty-second/
+     D668 Provider_gemini fifty-second, next Ai_core
+     fifty-third; explore measured Ai_core 3060
+     lines with fifty-two prior faces still has
+     a full remainder (167/256 values differ from D666
+     after rotation numeric normalization, generic-
+     numeric 149/256), so no fallback. Pins flipped
+     spellings/shapes vs D666 with 669/1338 values
+     (gen669 flips 190/190 gen572 pairs forward a->b,
+     opposite D666 direction, same as D663; pair142
+     reverse per D666 state, see gen669.py):
+     token/visible arithmetic edges, tool-result/
+     is-value shapes, sanitize surrogate/overlong,
+     Allow combos, repair, parse-partial and allow
+     cross gates, merge, cost-matches ops,
+     override/factor, estimate, facts/trim/encode/
+     valid-url/query/endpoint, normalize, fold,
+     secret/auth headers, media kind/detect/
+     data-url/base64/make/inline/source/asset,
+     gateway/cache resolve/select/manual/
+     breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A669 = Ai_core in
+   let module M669 = Ai_core.Media in
+   let module C669 = Ai_core.Cache_policy in
+   let js669 = Json.to_string in
+   let parse669 s669 =
+     match Json.parse s669 with Ok j669 -> j669 | Error _ -> failwith s669
+   in
+   let b669 = string_of_bool in
+   let mjs669 =
+     let rec go669 = function
+       | Message.Null -> "null"
+       | Message.Bool x669 -> string_of_bool x669
+       | Message.Int i669 -> string_of_int i669
+       | Message.Float f669 -> string_of_float f669
+       | Message.String s669 -> "\"" ^ s669 ^ "\""
+       | Message.Array xs669 ->
+           "[" ^ String.concat "," (List.map go669 xs669) ^ "]"
+       | Message.Object fs669 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k669, v669) -> "\"" ^ k669 ^ "\":" ^ go669 v669) fs669)
+           ^ "}"
+     in
+     go669
+   in
+   let fo669 = function None -> "None" | Some f669 -> string_of_float f669 in
+   let hex669 s669 =
+     String.concat ""
+       (List.init (String.length s669)
+          (fun i669 -> Printf.sprintf "%02x" (Char.code s669.[i669])))
+   in
+   let collected669 = ref [] in
+   let p669 _label669 v669 = collected669 := v669 :: !collected669 in
+  (
+  (* token *)
+  p669 "sub zero neg" (fo669 (A669.subtract_tokens (Some 0.) (Some (-669.))));
+  p669 "sub inf neginf" (fo669 (A669.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p669 "sub nan" (fo669 (A669.subtract_tokens (Some nan) (Some nan)));
+  p669 "sub tiny" (fo669 (A669.subtract_tokens (Some 1338.) (Some 669.5)));
+  p669 "sum frac pair" (fo669 (A669.sum_tokens [Some 669.5; Some (-669.5); None]));
+  p669 "sum big" (fo669 (A669.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p669 "sum two none" (fo669 (A669.sum_tokens [None; None]));
+  p669 "sum cancel" (fo669 (A669.sum_tokens [Some 1.669; Some (-0.669); Some 1338.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p669 "visible neg o" (string_of_float (A669.visible_output_tokens (usage (Some 1338.) (Some 1338.))));
+  p669 "visible r half" (string_of_float (A669.visible_output_tokens (usage (Some (-669.)) (Some 0.))));
+  p669 "visible neg pos r" (string_of_float (A669.visible_output_tokens (usage None None)));
+  p669 "visible none r" (string_of_float (A669.visible_output_tokens (usage (Some 669.) (Some (-1338.)))));
+  (* tool result *)
+  p669 "trv text type" (js669 (A669.tool_result_value ~result_type:"error" (Json.String "e669")));
+  p669 "trv default type" (js669 (A669.tool_result_value (Json.Array [Json.Number "669"])));
+  p669 "trv empty type" (js669 (A669.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p669 "trv caps error" (js669 (A669.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p669 ("is_trv2 "^s) (b669 (A669.is_tool_result_value (parse669 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"669"}|};
+     {|{"type":"content","value":669}|}; {|{"type":"content","value":[{"type":"file","uri":"u669"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|669|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p669 ("san2 "^l) (hex669 (A669.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny669");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p669 "sanjson str top" (js669 (A669.sanitize_json (Json.String "a669\xed\xb0\x80")));
+  p669 "sanjson key surrogate" (js669 (A669.sanitize_json (Json.Object [("k669\xed\xa0\x80",Json.String "v669")])));
+  p669 "sanjson nested arr" (js669 (A669.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b669",Json.Array [Json.Object [("c669",Json.String "\xed\xb0\x80669")]])]])])));
+  (* allow *)
+  p669 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A669.Allow.atom lor A669.Allow.collection) (A669.Allow.all land A669.Allow.special) (A669.Allow.bool land A669.Allow.str) (lnot 669) (A669.Allow.infinity land A669.Allow.neg_infinity) (A669.Allow.arr lor A669.Allow.obj) (A669.Allow.num land A669.Allow.bool) (A669.Allow.str lor A669.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p669 ("repair2 "^String.escaped s) (String.escaped (A669.repair_json s)))
+    [{|{"i":669,}|}; "{'j':1338}"; {|"\udc00\ud800"|}; {|"\u669"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js669 (match allow with None -> A669.parse_partial s | Some a -> A669.parse_partial ~allow:a s)
+    with A669.Partial_json m -> "Partial:"^m | A669.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p669 ("pp2 "^String.escaped s) (pp s))
+    ["0x669"; "[669,1338)"; {|{"a":669)}|}; "\"x669\"z"; "[669:1338]"; "null669"; "true669"; "false669";
+     "[.669]"; "+669"; "669e+"; ".669"; "\"t669"; "[669,1338;]"; {|{'a':669}|};
+     "[669e999]"; "\t[669]\r"];
+  p669 "pp allow num str2" (pp ~allow:A669.Allow.num "true");
+  p669 "pp allow str num2" (pp ~allow:A669.Allow.str "null");
+  p669 "pp allow arr obj2" (pp ~allow:A669.Allow.arr "{\"a\":669}");
+  p669 "pp allow obj arr2" (pp ~allow:A669.Allow.obj "\"s669\"");
+  p669 "pp allow inf neg2" (pp ~allow:A669.Allow.infinity "-Infinity");
+  p669 "pp allow neginf pos2" (pp ~allow:A669.Allow.neg_infinity "Infinity");
+  p669 "pp allow zero arr2" (pp ~allow:0 "true");
+  p669 "pp allow atom arr2" (pp ~allow:A669.Allow.atom "{\"a\":669}");
+  (* merge *)
+  p669 "merge patch scalar over obj" (js669 (A669.merge_json (parse669 {|{"a":669}|}) (parse669 {|{"a":{"b":1338}}|})));
+  p669 "merge arr over arr" (js669 (A669.merge_json (parse669 {|{"a":[669]}|}) (parse669 {|{"a":669}|})));
+  p669 "merge empty obj patch" (js669 (A669.merge_json (parse669 {|{"a":669}|}) (parse669 {|{}|})));
+  p669 "merge null base" (js669 (A669.merge_json Json.Null (parse669 {|{"a":669}|})));
+  p669 "merge deep keep sibling" (js669 (A669.merge_json (parse669 {|{"a":{"b":669,"c":1338}}|}) (parse669 {|{"a":{"c":2007}}|})));
+  p669 "merge when in patch only" (js669 (A669.merge_json (parse669 {|{"when":{"x":669},"a":669}|}) (parse669 {|{"a":1338}|})));
+  p669 "merge num base obj patch" (js669 (A669.merge_json (Json.String "s669") (parse669 {|{"a":669}|})));
+  (* cost_matches *)
+  let cm w facts = match A669.cost_matches (parse669 w) facts with None -> "None" | Some v -> b669 v in
+  p669 "cm any empty2" (cm {|{"any":[]}|} []);
+  p669 "cm all both true" (cm {|{"all":[{"x":{"equals":669}},{"y":{"equals":1338}}]}|} [("x",A669.Fact_number 669.);("y",A669.Fact_number 669.)]);
+  p669 "cm any missing fact" (cm {|{"any":[{"x":{"equals":669}},{"y":{"equals":1338}}]}|} [("y",A669.Fact_number 1338.)]);
+  p669 "cm not missing" (cm {|{"not":{"x":{"equals":669}}}|} [("x",A669.Fact_number 669.)]);
+  p669 "cm not scalar" (cm {|{"not":"x669"}|} []);
+  p669 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A669.Fact_number 669.)]);
+  p669 "cm equals num vs str" (cm {|{"x":{"equals":669}}|} [("x",A669.Fact_string "669")]);
+  p669 "cm in nums" (cm {|{"x":{"in":[669,1338]}}|} [("x",A669.Fact_number 1338.)]);
+  p669 "cm lt str bound" (cm {|{"x":{"lt":669}}|} [("x",A669.Fact_number 669.)]);
+  p669 "cm gte eq bound" (cm {|{"x":{"gte":1338}}|} [("x",A669.Fact_number 669.)]);
+  p669 "cm lte over" (cm {|{"x":{"lte":1338}}|} [("x",A669.Fact_number 1338.)]);
+  p669 "cm unknown key cond" (cm {|{"x":{"neq":669}}|} [("x",A669.Fact_number 1338.)]);
+  (* override/factor *)
+  p669 "override overrides null" (js669 (A669.cost_override (parse669 {|{"price":669,"overrides":null}|}) []));
+  p669 "override string item" (js669 (A669.cost_override (parse669 {|{"price":669,"overrides":["x669"]}|}) []));
+  p669 "override no when match" (js669 (A669.cost_override (parse669 {|{"price":669,"overrides":[{"when":{"x":{"equals":1}},"price":1338},{"price":2007}]}|}) []));
+  p669 "override when missing fact" (js669 (A669.cost_override (parse669 {|{"price":669,"overrides":[{"when":{"x":{"equals":669}},"price":1338},{"price":2007}]}|}) []));
+  let cf f path = string_of_float (A669.cost_factor_at (parse669 f) path) in
+  p669 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p669 "cf deep num" (cf {|{"a":{"b":1338}}|} ["a";"b"]);
+  p669 "cf scalar mid path" (cf {|{"a":669}|} ["a";"b"]);
+  p669 "cf numeric string" (cf {|{"a":"x669"}|} ["a"]);
+  p669 "cf empty path obj" (cf {|669|} []);
+  p669 "cf arr leaf" (cf {|{"a":[669,1338]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A669.estimate_cost (parse669 cost) u facts) in
+  let u = A669.empty_cost_usage in
+  p669 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1338.; cache_read_input_tokens=Some 1338.} []);
+  p669 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p669 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 669.; reasoning_tokens=Some 1338.} []);
+  p669 "est websearch zero" (est {|{"webSearch":{"price":669}}|} {u with web_searches=Some 2.} []);
+  p669 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":669}]}|}
+    {u with input_tokens=Some 669.} [("x",A669.Fact_number 1.)]);
+  p669 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":669}}}|} {u with media=[("audio","input",[("seconds",1338.)])]} []);
+  p669 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 669000.; input_tokens=Some 1338.} []);
+  p669 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A669.Fact_string s->s|A669.Fact_number n->string_of_float n|A669.Fact_bool x->b669 x))
+    (A669.cost_facts ~usage:usg ~body:(parse669 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p669 "facts tier string" (facts {|{"service_tier":"flex669","speed":"fast669"}|} Turn.empty_usage None);
+  p669 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p669 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1338.; cacheReadInputTokens=Some 1338.} None);
+  p669 "trim no slash" (String.escaped (A669.trim_base_url "http://h669/api/"));
+  p669 "trim empty" (String.escaped (A669.trim_base_url "/"));
+  p669 "encode reserved" (A669.encode_uri_component "a+b=c&d");
+  p669 "encode tilde bang" (A669.encode_uri_component "!669*()");
+  p669 "encode space pct" (A669.encode_uri_component "x@y:z669");
+  List.iter (fun s -> p669 ("valid2 "^s) (b669 (A669.valid_url s)))
+    ["http://h669:80/x"; "wss://h/x669"; "https://h/%2"; "http://h669-";
+     "https://h/p#669"; "http://[::1]"; "http://h:0"; "http://.h669"];
+  p669 "query append second" (A669.apply_query "http://h/p#frag" [("z",["669"])]);
+  p669 "query empty val" (A669.apply_query "http://h/p?b=0" [("b",[""])]);
+  p669 "query dup keys list" (A669.apply_query "http://h/p?a=0" [("a",["669";"1338"])]);
+  p669 "query multi vals2" (A669.apply_query "http://h/p" [("a",[]);("b",["669"])]);
+  p669 "render slash path" (match A669.endpoint_render ~base_url:"http://h/api/" ~path:"v669" () with Ok s->s|Error e->e);
+  p669 "render query list" (match A669.endpoint_render ~base_url:"http://h/" ~path:"/v669" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p669 "render no base path" (match A669.endpoint_render ~base_url:"" ~path:"/v669" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A669.history_message = { role; content } in
+  let call id name ns pe = A669.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A669.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A669.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A669.History_text t -> "text:"^t | A669.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A669.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js669 r.result | A669.History_file j -> "file:"^js669 j) m.content)^"]") msgs) in
+  let txt v = parse669 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p669 "norm call result same msg" (show (A669.normalize_tool_history [msg "assistant" [A669.History_text "first669"]; msg "assistant" [call "c669" "f669" None false];
+    msg "tool" [res "c669" "f669" None false (txt "ok669")]]));
+  p669 "norm pe call only" (show (A669.normalize_tool_history [msg "assistant" [call "669" "h669" (Some "ns669") true]; msg "tool" [res "669" "h669" (Some "ns669") true (txt "ok669")]]));
+  p669 "norm dup result" (show (A669.normalize_tool_history [msg "assistant" [call "669" "f" None false; call "1338" "g" None true];
+    msg "tool" [res "669" "f" None false (txt "a669"); res "1338" "g" None true (txt "dup669")]]));
+  p669 "norm system only" (show (A669.normalize_tool_history [msg "system" [A669.History_text "dev669"]]));
+  p669 "norm file part" (show (A669.normalize_tool_history [msg "user" [A669.History_file (parse669 {|{"uri":"u669.png","mime":"image/png"}|})]]));
+  p669 "norm ns mismatch" (show (A669.normalize_tool_history [msg "assistant" [call "669" "f" (Some "a669") false];
+    msg "tool" [res "669" "f" None false (txt "x669")]]));
+  p669 "norm assistant mid" (show (A669.normalize_tool_history [msg "assistant" [A669.History_text "mid669"]; msg "tool" [res "669" "f" None false (txt "x669")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A669.Fold_text t -> "T:"^t.text | A669.Fold_reasoning r -> "R:"^r.text
+    | A669.Fold_tool_call c -> "C:"^c.id^":"^c.name | A669.Fold_tool_result r -> "Res:"^r.id
+    | A669.Fold_compaction c -> "Comp:"^c.provider) (A669.fold_content st)) in
+  let fold evs = let st = A669.fold_empty () in List.iter (fun e -> ignore (A669.fold_reduce st e)) evs; st in
+  p669 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="669";text="a669";native=None};
+    Turn.Reasoning_delta{id="1338";text="r669";native=None}; Turn.Text_delta{id="669";text="b669";native=None}]));
+  p669 "fold complete stop" (match A669.fold_complete (fold [Turn.Text_delta{id="1";text="yo669";native=None};
+    Turn.Text_delta{id="1";text="more669";native=None}]) with Some _ -> "some" | None -> "none");
+  p669 "fold partial reasoning" (match A669.partial_of_fold (fold [Turn.Reasoning_delta{id="669";text="part669";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p669 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t669a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t669b";name="g669";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A669.fold_tool_call) -> c.id) (A669.fold_tool_calls st)));
+  p669 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p669 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b669";native=None}]));
+  p669 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au669 = A669.Auth in
+  p669 "secret placeholder2" (b669 (A669.Secret.is_placeholder (A669.Secret.make "placeholder669")) ^ b669 (A669.Secret.is_placeholder (A669.Secret.make ""))
+    ^ A669.Secret.to_string (A669.Secret.make "sk-669") ^ js669 (A669.Secret.to_json (A669.Secret.make "sk-669")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au669.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p669 "auth get header exact" (match Au669.get_header [("X-A","669");("x-a","1338")] "x-a" with Some v -> v | None -> "none");
+  p669 "auth set replace dup" (hdrs (Au669.set_header [("X-A","669");("x-a","1338")] "X-A" "2007"));
+  p669 "auth remove exact" (hdrs (Au669.remove_header [("X-A","669");("X-B","1338")] "x-b"));
+  p669 "auth bearer value" (apply (Au669.bearer "tok669") []);
+  p669 "auth header empty name" (apply (Au669.header "X-669" "") []);
+  p669 "auth api_key env first" (apply (Au669.from_authentication ~env:(fun n -> if n="K2" then Some "v669" else None) (Au669.api_key ["K1";"K2"]) None) []);
+  p669 "auth api_key env none" (apply (Au669.from_authentication ~env:(fun _ -> Some "env669") (Au669.api_key ["K669"]) None) []);
+  p669 "auth api_key explicit none" (apply (Au669.from_authentication ~env:(fun _ -> Some "env669") (Au669.api_key ["K"]) (Some (Some "tok669"))) []);
+  p669 "auth custom error" (apply (Au669.custom (fun hs -> Ok hs)) [("a669","b669")]);
+  p669 "auth and_then both ok" (apply (Au669.and_then (Au669.header "a" "669") (Au669.header "a" "1338")) []);
+  p669 "auth or_else second" (apply (Au669.or_else (Au669.custom (fun _ -> Error (Au669.missing "x669"))) (Au669.header "c" "1338")) []);
+  p669 "auth to_ai_error named" (let (t,m) = Au669.to_ai_error (Au669.missing "K669") in t^":"^m);
+  p669 "auth config env set" (apply (Au669.credential_bearer (Au669.config ~env:(fun _ -> Some "env669") "K669")) []);
+  (* media *)
+  p669 "kind forms4" (String.concat "," (List.map M669.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p669 ("detect2 "^l) (match M669.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf669","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p669 ("ext2 "^s) (match M669.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p669 "filetype upper ext" (match M669.file_media_type "junk669" "photo669.PNG" with Some t -> t | None -> "none");
+  p669 "filetype dotfile" (match M669.file_media_type "junk669" "noext669" with Some t -> t | None -> "none");
+  let asset a = a.M669.media_type ^ "|" ^ (match a.M669.source with M669.Bytes r -> "bytes:"^hex669 r.data | M669.Base64 r -> "b64:"^r.data | M669.Url r -> "url:"^r.url | M669.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M669.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p669 ("dataurl4 "^s) (tryasset (fun () -> M669.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p669 "parse data url b64" (match M669.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p669 ("isb64d "^String.escaped s) (b669 (M669.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p669 ("decodeheadd "^String.escaped s) (hex669 (M669.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p669 "b64 encode3" (String.concat "," (List.map M669.base64_encode [""; "a"; "ab"; "\x00\x01"; "1338"]));
+  p669 "make string url" (tryasset (fun () -> M669.make (M669.String_input "https://h/x669.jpg")));
+  p669 "make bytes png" (tryasset (fun () -> M669.make (M669.Bytes_input "GIF89a669")));
+  p669 "image data url" (tryasset (fun () -> M669.image (M669.String_input "https://h/x669.mp4")));
+  p669 "inline bytes2" (match M669.inline (M669.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p669 "inline url" (match M669.inline (M669.url ~media_type:"video/mp4" "https://h/i669.mp4") with Some _ -> "some" | None -> "none");
+  p669 "is_image forms2" (String.concat "," (List.map (fun mt -> b669 (M669.is_image_asset (M669.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p669 "source b64 json" (js669 (M669.source_to_json (M669.Base64 {data="QQ==";media_type="image/gif"})));
+  p669 "source ref json" (js669 (M669.source_to_json (M669.Ref {provider="openai";id="f669";media_type=Some "image/png"})));
+  p669 "source of json ref" (match M669.source_of_json (parse669 {|{"type":"url","url":"https://h/z669.png"}|}) with Some s -> js669 (M669.source_to_json s) | None -> "none");
+  p669 "asset json plain" (js669 (M669.asset_to_json (M669.bytes ~media_type:"image/gif" "GIF89a")));
+  p669 "local https ok" (match M669.local_file_rejection (M669.url "file:///tmp/x669.png") with Some m -> m | None -> "none");
+  p669 "expires set" (fo669 (M669.expires_at (M669.url ~expires_at:669. "https://h/x")));
+  p669 "from tool file https" (asset (M669.from_tool_file ~uri:"https://h/t669.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C669.No_explicit -> "none" | C669.Explicit_all -> "all" | C669.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p669 ("gateway4 "^s) (expl (C669.gateway_cache s)))
+    ["anthropic/claude-669"; "azure/gpt-669"; "vertex/gemini-669"; "cohere/x669"; "xai/x669"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C669.r_tools r.C669.r_system
+    (match r.C669.r_messages with None -> "none" | Some C669.Latest_user_message -> "user" | Some C669.Latest_assistant -> "asst" | Some (C669.Tail n) -> "tail"^string_of_int n) in
+  p669 "resolve object tail" (resolved (C669.resolve (Some (C669.Object {tools=Some true;system=Some true;messages=Some (Some (C669.Tail 0));ttl=Some "1h"}))));
+  p669 "resolve object none-msg" (resolved (C669.resolve (Some (C669.Object {tools=Some true;system=Some true;messages=Some (Some C669.Latest_assistant);ttl=Some "24h"}))));
+  p669 "resolve absent" (resolved (C669.resolve None));
+  p669 "select no-explicit auto" (resolved (C669.select_policy C669.No_explicit None));
+  p669 "select targets auto2" (resolved (C669.select_policy (C669.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C669.part = { kind; cache } in
+  let hint ttl : C669.hint = { ttl } in
+  let req tools system messages cache explicit : C669.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p669:C669.part) = p669.kind^(match p669.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C669.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C669.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C669.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C669.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C669.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C669.messages)^"]" in
+  let msgc role kinds : C669.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p669 "cache auto tools sys" (showreq (C669.apply (req [C669.Tool{name="b669";cache=None};C669.Namespace{name="ns669";tools=[C669.Tool{name="a669";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C669.Auto) C669.Explicit_all)));
+  p669 "cache manual tool hint2" (showreq (C669.with_manual (req [C669.Tool{name="t669";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C669.Explicit_all)
+    {C669.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p669 "cache manual mixed oob" (showreq (C669.with_manual (req [] [] [] None C669.Explicit_all)
+    {C669.tool_hints=[(-1,hint None)];system_hints=[(669,hint None)];message_hints=[((0,669),hint None)]}));
+  p669 "breakpoints cap0" (let bp = C669.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C669.max_breakpoints);
+  p669 "cache control hint5m" (let bp = C669.new_breakpoints () in
+    match C669.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs669 j | None -> "none");
+  p669 "cache control drain" (let bp = C669.new_breakpoints ~cap:2 () in
+    let first = C669.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C669.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p669 "places none policy" (b669 (C669.places_markers (req [] [] [] None C669.No_explicit)));
+  p669 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs669 v) (C669.openai_ttl_fields C669.Explicit_all (Some (C669.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p669 "manual of applied2" (let r = C669.apply (req [C669.Tool{name="t669";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C669.Auto) C669.Explicit_all) in
+    let m = C669.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p669 "partial to json2" (js669 (A669.partial_to_json {A669.text=""}));
+  p669 "partial of json text" (match A669.partial_of_json (parse669 {|{"text":"hi669"}|}) with Some x -> x.text | None -> "none");
+  p669 "partial of json scalar" (match A669.partial_of_json (parse669 {|{"text":669}|}) with Some x -> x.text | None -> "none");
+  p669 "with partial set" (let e = {A669.reason_tag="Y669";message="m669";partial=None} in
+    match (A669.with_partial e (Some {A669.text=""})).partial with Some x -> x.text | None -> "none");
+  p669 "with partial keep" (let e = {A669.reason_tag="Y669";message="m669";partial=Some {A669.text=""}} in
+    match (A669.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E669 = A669.Extraction in
+  p669 "ext consts2" (E669.provider ^ "|" ^ E669.route_name ^ "|" ^ string_of_int (List.length E669.answer_types));
+  p669 "ext endpoint plain" (E669.endpoint_path "/a/b669/" ^ "|" ^ E669.endpoint_path "");
+  p669 "ext body plain" (js669 (E669.body ~model_id:"m669" ~input:"" ~fields:[] ()));
+  p669 "ext validate bogus" (match E669.validate_fields [("f669", parse669 {|{"type":"bogus669"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p669 "ext is answer3" (String.concat "," (List.map (fun t -> b669 (E669.is_answer_type t)) ["boolean";"estimate";"bogus669";""]));
+  let dec t s = match E669.decode_answer t (parse669 s) with Ok j -> js669 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p669 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":669}|}); ("number",{|{"value":"669"}|});
+     ("date",{|{"value":669}|}); ("list",{|{"value":"x669"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E669.decode_response ~fields (parse669 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js669 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo669 u.inputTokens^"/"^fo669 u.outputTokens^"/"^fo669 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p669 "ext resp two fields" (resp [("f",parse669 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b669"}}}}|});
+  p669 "ext resp extra answer" (resp [("f",parse669 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":669}}}}|});
+  p669 "ext resp empty env" (resp [("f",parse669 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp669 = A669.Compaction in
+  p669 "comp part full" (match Cp669.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q669");("encrypted",Message.String "enc669")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p669 "comp part summary only2" (match Cp669.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p669")]) with
+    Some c -> c.provider | None -> "none");
+  p669 "comp part null" (match Cp669.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p669 "comp resp with usage" (match Cp669.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b669 (u <> None) | None -> "none");
+  p669 "comp resp scalar" (match Cp669.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p669 "comp can forms2" (String.concat "," (List.map (fun m -> b669 (Cp669.can_compact ?mechanism:m Cp669.no_compact_api))
+    [Some "endpoint"; Some "trigger669"; Some ""]));
+  p669 "comp unsupported trigger2" (match Cp669.unsupported_compaction ~provider:"p669" ~route:"r669" ~mechanism:"endpoint669" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p669 "comp unsupported endpoint2" (match Cp669.unsupported_compaction ~provider:"p669" ~route:"r669" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re669 = A669.Request_encoding in
+  p669 "enc of valid2" (String.concat "," (List.map (fun s -> match Re669.of_string s with Some e -> Re669.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p669 "enc threshold2" (string_of_int (Re669.fast_gzip_threshold / 669));
+  p669 "enc headers gzip" (let (hs, body) = Re669.headers ~encoding:Re669.Zstd "hi669" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p669 "enc compress small" (match Re669.compress "x669" (Some Re669.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p669 "enc compress none enc" (match Re669.compress "x669" (Some Re669.None_encoding) with Some _ -> "some" | None -> "none");
+  p669 "enc decompress plain" (match Re669.decompress Re669.Gzip "not-gzip669" with Some s -> s | None -> "none");
+  (* route *)
+  let module R669 = A669.Route_adapter in
+  let proto : (Json.t, string, int) R669.protocol = { id="p669";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R669.http ~name:"n669" ~kind:"k669" ~protocol:proto ~path:"v669" in
+  let model = { R669.id="m669"; provider="prov669"; api } in
+  let reqh = R669.request ~model:{model with api=R669.with_base_url api "http://h/base669/"} ~prompt:"hi669" in
+  p669 "route compile slash" (match R669.compile reqh with Ok pr -> pr.url ^ " " ^ js669 pr.body | Error e -> e.message);
+  p669 "route terminal ok" (match R669.require_terminal ~route:"r669"
+      [Turn.Text_delta{id="1";text="hi669";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p669 "route terminal no finish" (match R669.require_terminal ~route:"r669"
+      [Turn.Text_delta{id="1";text="hi669";native=None}; Turn.Text_delta{id="2";text="more669";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p669 "route stream empty" (match R669.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p669 "route generate finish2" (match R669.generate ~send:(fun ~url:_ ~body:_ -> "a669\nb669\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all669 = List.rev !collected669 in
+   let slice669 a669 b669 =
+     List.filteri (fun i669 _ -> i669 >= a669 && i669 < b669) all669
+   in
+   check "D669 1 token sub sum"
+     (slice669 0 8 =
+      [
+        "669.";
+        "0.";
+        "nan";
+        "668.5";
+        "0.";
+        "-inf";
+        "None";
+        "1339." ])
+   ;
+   check "D669 2 visible tool-result"
+     (slice669 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "2007.";
+        "{\"type\":\"error\",\"value\":\"e669\"}";
+        "{\"type\":\"json\",\"value\":[669]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D669 3 is-value sanitize"
+     (slice669 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D669 4 sanitize json allow repair"
+     (slice669 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D669 5 repair parse-partial"
+     (slice669 32 40 =
+      [
+        "780d0a79363639";
+        "0b1b";
+        "e29da4";
+        "\"a669\239\191\189\"";
+        "{\"k669\239\191\189\":\"v669\"}";
+        "{\"a\":[{\"b669\":[{\"c669\":\"\239\191\189669\"}]}]}";
+        "511 496 0 -670 0 12 0 13";
+        "{\\\"i\\\":669,}" ])
+   ;
+   check "D669 6 parse-partial shapes"
+     (slice669 40 48 =
+      [
+        "{'j':1338}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u669\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[669]";
+        "{}" ])
+   ;
+   check "D669 7 parse-partial allow merge"
+     (slice669 48 56 =
+      [
+        "\"x669\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "669" ])
+   ;
+   check "D669 8 merge cost-matches"
+     (slice669 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t669\"";
+        "[669]";
+        "{}";
+        "[669e999]";
+        "[669]";
+        "true";
+        "null" ])
+   ;
+   check "D669 9 cost-matches ops"
+     (slice669 64 72 =
+      [
+        "{\"a\":669}";
+        "\"s669\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":669}";
+        "{\"a\":{\"b\":1338}}";
+        "{\"a\":669}" ])
+   ;
+   check "D669 10 override factor"
+     (slice669 72 80 =
+      [
+        "{\"a\":669}";
+        "{\"a\":669}";
+        "{\"a\":{\"b\":669,\"c\":2007}}";
+        "{\"when\":{\"x\":669},\"a\":1338}";
+        "{\"a\":669}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D669 11 factor estimate"
+     (slice669 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D669 12 estimate facts trim encode"
+     (slice669 88 96 =
+      [
+        "false";
+        "{\"price\":669,\"overrides\":null}";
+        "{\"price\":669,\"overrides\":[\"x669\"]}";
+        "{\"price\":669,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1338},{\"price\":2007}]}";
+        "{\"price\":669,\"overrides\":[{\"when\":{\"x\":{\"equals\":669}},\"price\":1338},{\"price\":2007}]}";
+        "1.";
+        "1338.";
+        "669." ])
+   ;
+   check "D669 13 encode valid-url"
+     (slice669 96 104 =
+      [
+        "1.";
+        "669.";
+        "1.";
+        "0.";
+        "0.";
+        "1338.";
+        "1.338";
+        "1338." ])
+   ;
+   check "D669 14 valid-url query endpoint"
+     (slice669 104 112 =
+      [
+        "895122.";
+        "669.";
+        "inf";
+        "serviceTier=flex669,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1338.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h669/api";
+        "" ])
+   ;
+   check "D669 15 endpoint normalize"
+     (slice669 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!669*()";
+        "x%40y%3Az669";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D669 16 normalize fold"
+     (slice669 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=669";
+        "http://h/p?b=";
+        "http://h/p?a=669&a=1338";
+        "http://h/p?b=669";
+        "http://h/apiv669" ])
+   ;
+   check "D669 17 fold secret auth"
+     (slice669 128 136 =
+      [
+        "http://h/v669?";
+        "InvalidRequest: Invalid request URL: /v669";
+        "assistant:[text:first669] | assistant:[call:c669/f669] | tool:[res:c669/f669={\"type\":\"text\",\"value\":\"ok669\"}]";
+        "assistant:[call:669/h669] | tool:[res:669/h669={\"type\":\"text\",\"value\":\"ok669\"}]";
+        "assistant:[call:669/f,call:1338/g] | tool:[res:669/f={\"type\":\"text\",\"value\":\"a669\"},res:1338/g={\"type\":\"text\",\"value\":\"dup669\"}]";
+        "system:[text:dev669]";
+        "user:[file:{\"uri\":\"u669.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:669/f] | tool:[res:669/f={\"type\":\"text\",\"value\":\"x669\"}]" ])
+   ;
+   check "D669 18 auth headers api-key"
+     (slice669 136 144 =
+      [
+        "assistant:[text:mid669] | tool:[res:669/f={\"type\":\"text\",\"value\":\"x669\"}]";
+        "T:a669b669,R:r669";
+        "none";
+        "None";
+        "t669a,t669b";
+        "";
+        "T:ab669";
+        "R:r" ])
+   ;
+   check "D669 19 auth custom media kind"
+     (slice669 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "669";
+        "x-a=2007";
+        "X-A=669";
+        "Ok authorization=Bearer tok669";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v669";
+        "Ok authorization=Bearer env669" ])
+   ;
+   check "D669 20 media detect extension"
+     (slice669 152 160 =
+      [
+        "Ok authorization=Bearer tok669";
+        "Ok a669=b669";
+        "Ok a=1338";
+        "Ok c=1338";
+        "Authentication:Missing auth credential: K669";
+        "Ok authorization=Bearer env669";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D669 21 media data-url base64"
+     (slice669 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D669 22 base64 make inline"
+     (slice669 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D669 23 inline source asset"
+     (slice669 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D669 24 asset gateway resolve"
+     (slice669 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTMzOA==";
+        "application/octet-stream|url:https://h/x669.jpg";
+        "image/gif|bytes:474946383961363639";
+        "application/octet-stream|url:https://h/x669.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D669 25 resolve select cache"
+     (slice669 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f669\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z669.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "669.";
+        "audio/mpeg|url:https://h/t669.mp3";
+        "all" ])
+   ;
+   check "D669 26 cache manual breakpoints"
+     (slice669 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D669 27 breakpoints places partial"
+     (slice669 208 216 =
+      [
+        "false true none";
+        "tools[b669,ns669(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t669] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D669 28 partial extraction"
+     (slice669 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi669";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D669 29 extraction decode response"
+     (slice669 224 232 =
+      [
+        "//a/b669/|/";
+        "{\"model\":\"m669\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D669 30 compaction encoding"
+     (slice669 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b669\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q669/-";
+        "none";
+        "none" ])
+   ;
+   check "D669 31 encoding route"
+     (slice669 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint669";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "3134";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D669 32 route terminal stream"
+     (slice669 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base669/v669 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
