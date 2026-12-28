@@ -23665,7 +23665,23 @@ let compact_classified db path =
   match validate_write_path ~headroom:40 path with
   | Error _ as e -> e
   | Ok () ->
-      if appendable_base db path then save_snapshot db path
+      (* phase 285: the appendable fast path reached
+         [save_snapshot] without [save_classified]'s
+         [stale_base] guard, so a same-size external
+         flip was caught only where a reused frame's
+         checksum happened to cover it -- a flip in
+         the directory fell back to a full rewrite and
+         silently overwrote the changed bytes, and
+         other flips surfaced as frame-checksum
+         corruption instead of the replaced-under-us
+         contract [save] gives.  Same guard, same
+         message, journal retained; vacuum and
+         checkpoint fold through here. *)
+      if stale_base db path then
+        Error
+          (classified Other_error
+             "save: base file replaced under us (concurrent writer changed it); journal retained, reload and retry")
+      else if appendable_base db path then save_snapshot db path
       else save_classified db path
 
 let compact db path =
@@ -23756,6 +23772,12 @@ let save_checkpoint_evict_classified db path
     db.base_path = Some path
     && tail + db.journal_bytes >= threshold_bytes
     && appendable_base db path
+    (* phase 285: a stale base falls through to
+       [save_classified], which refuses replaced-
+       under-us, instead of snapshot-rewriting over
+       the external change (the daemon checkpoint
+       entry; see [compact_classified]) *)
+    && not (stale_base db path)
     && not (savepoint_active db)
   then
     match save_snapshot db path with

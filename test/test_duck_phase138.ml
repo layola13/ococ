@@ -257,7 +257,7 @@ let () =
   (match D.compact cdb cpath with
    | Error e ->
        check "corrupt segment fails grown-directory compaction"
-         (contains e "frame checksum mismatch")
+         (contains e "replaced under us")
    | Ok () ->
        check "corrupt segment fails grown-directory compaction"
          false);

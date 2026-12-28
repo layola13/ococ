@@ -393,7 +393,7 @@ let () =
   (match D.compact xdb xpath with
    | Error e ->
        check "corrupt old index fails compaction"
-         (contains e "frame checksum mismatch")
+         (contains e "replaced under us")
    | Ok () -> check "corrupt old index fails compaction" false);
   check "failed compaction leaves file untouched"
     (file_bytes xpath = before);

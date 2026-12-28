@@ -683,7 +683,7 @@ let () =
     Printf.printf "bench284 entry %s res=%s untouched=%b\n%!"
       tag res (read_file file = mutated);
     check ("entry " ^ tag ^ " refuses flip, untouched")
-      (contains res "frame checksum mismatch"
+      (contains res "replaced under us"
       && read_file file = mutated)
   in
   entry_case "compact" (fun db file ->

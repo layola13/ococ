@@ -270,7 +270,7 @@ let () =
   (match D.compact cdb cpath with
    | Error e ->
        check "corrupt segment fails compaction"
-         (contains e "frame checksum mismatch")
+         (contains e "replaced under us")
    | Ok () -> check "corrupt segment fails compaction" false);
   check "failed compaction leaves file untouched"
     (file_bytes cpath = before);

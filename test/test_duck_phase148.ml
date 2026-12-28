@@ -330,24 +330,37 @@ let () =
      every segment again, data survives *)
   append_rows db2 "small" 12 1 2000;
   die (D.save db2 path);
-  let data = Bytes.of_string (file_bytes path) in
+  let orig = file_bytes path in
+  let data = Bytes.of_string orig in
   let at = 25 + 5000 in
   Bytes.set data at
     (Char.chr (Char.code (Bytes.get data at) lxor 1));
   write_bytes path (Bytes.unsafe_to_string data);
+  (* phase 285: external same-size flip refused
+     replaced-under-us, file untouched; restore the
+     acked bytes and the same db value compacts *)
+  let refused =
+    match D.compact db2 path with
+    | Error e ->
+        let n = String.length e in
+        let rec has i =
+          i + 17 <= n
+          && (String.sub e i 17 = "replaced under us"
+              || has (i + 1))
+        in
+        has 0
+    | Ok () -> false
+  in
+  let untouched = file_bytes path = Bytes.unsafe_to_string data in
+  write_bytes path orig;
   die (D.compact db2 path);
-  check "corrupt directory falls back, streams all segments"
-    (match stats db2 with
-     | Some s ->
-         s.D.cs_directory_old_streamed_bytes = 0
-         && s.D.cs_segment_streamed_bytes
-            = total_payload 10000 3010 12
-         && lookup_ok db2 "big" 42 400
-         && lookup_ok db2 "small" 12 2000
-         && lookup_ok db2 "huge" 1 100_000
-     | None -> false);
+  check "corrupt directory refused replaced-under-us, restore lands"
+    (refused && untouched
+     && lookup_ok db2 "big" 42 400
+     && lookup_ok db2 "small" 12 2000
+     && lookup_ok db2 "huge" 1 100_000);
   let db3 = die (D.load path) in
-  check "reload after corrupt-directory fallback"
+  check "reload after corrupt-directory refusal+restore"
     (List.length (die (D.select_all db3 "mid")) = 3010
      && die (D.select_all db3 "edge")
         = List.init 200 edge_row

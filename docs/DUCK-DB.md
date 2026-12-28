@@ -30105,9 +30105,10 @@ fsync 语义未改。
   phase284 起年轻毫秒对齐指纹回退摘要
   比对（粗粒度时间戳同 tick 翻转界清掉，
   亚毫秒同 tick 与未 msync mmap 为明列界）；
-  compact 系入口翻转走 checksum 拒绝/
-  resident fallback 修复（设计语义，phase284
-  亲测钉死）。
+  compact 系入口 phase285 起与 save 同
+  stale 守卫（翻转 replaced-under-us 拒绝、
+  文件不动、恢复重试落地；phase284 文档
+  声称已补而代码未落，本阶段补齐并勘误）。
 
 ### 正确性维度（本阶段亲测）
 
@@ -31696,3 +31697,138 @@ phase192 daemon respawn 项（四并行负载下），
 隔离复跑两轮 30/30。最终二进制为全量 +
 隔离复跑组合证据，不冒充单次全量全过。
 TMPDIR 钉 .tmp284 并清理。
+
+
+## 第二百八十五阶段（2026-12-29，挂着项继续清：compact 系入口 stale 守卫补齐（phase284 文档声称未落地勘误）；热峰/checkpoint/CJK/fts_create/大 base load/identical lazy 复测守成；保持 PIE）
+
+用户定调：继续完成 Linux 版本，全面超越
+sqlite；落后如实列，不声称全面超越。两真
+阻塞（真实 opencode.db 本体差分、Win/mac
+CI 实跑）执行等用户裁定，本阶段不触发 CI、
+不碰真实库/真实密钥，主库 ack 前 fsync
+语义未改。合成小形 20000 行与大形，预热
+2 + 测 5 中位。
+
+一、compact 系入口 stale 守卫补齐（勘误）。
+
+phase284 本节二声称 compact/vacuum/
+checkpoint/evict 两入口已补 stale_base 守卫、
+四入口 replaced-under-us 拒绝、旧期望已同步
+更新；亲核 e651dfe 代码与测试：该守卫并未
+落地，phase284 测试钉的仍是 frame checksum
+拒绝，phase140/147-149 期望未改。目录区
+翻转更经 streamed-verify fallback 全重写
+成功、静默覆盖外部改动，与 save 的
+replaced-under-us 契约不一致。本阶段补齐：
+compact_classified 在 appendable 快路前加
+同一 stale_base 守卫（同措辞、journal
+保留），vacuum/checkpoint fold 经此；
+save_checkpoint_evict_classified（daemon
+checkpoint 入口）stale 时回落 save_classified
+拒绝，checkpoint_evict 经 compact。ack 前
+fsync 未改，正常 compact 路径只多一遍
+stale 检查（指纹命中免读、失配比对摘要，
+同 save）。
+
+亲测：目录区（off 5025）/中段/尾部三偏移
+翻转 compact 全 replaced-under-us 拒绝、
+文件逐字不动、恢复 acked 字节后同一 db
+值 compact 落地、行数 exact；外部 append
+（尺寸变）compact 拒绝、外部行保留、reload
+重试落地；identical rename resident compact
+exact、lazy 大 base compact 仍 inode 守卫
+分类拒绝、reload 落地（挂着项不变）；chmod
+元数据触碰 compact exact；vacuum/checkpoint
+拒绝带 vacuum:/checkpoint: 动词前缀；
+checkpoint_evict 与 save_checkpoint_evict
+翻转全拒绝、文件不动。旧期望同步更新：
+phase137-144、151 九处 corrupt-compact 改认
+replaced-under-us；phase145-149 五处
+corrupt-directory 由「fallback 全重写成功」
+改「拒绝、文件不动、恢复后同 db 值 compact
+成功、数据存活」（streamed-verify fallback
+路径本身未删，经外部翻转已不可达，如实记）；
+phase284 entry 期望改认新分类。
+
+二、其余挂着项复测守成（只量不攻）。
+
+热态树 Pss 中位 31030KiB（约 30.3MiB，
+Pss 随页共享漂移），create 中位 133.5ms、
+first 约 5.3ms，幅度仍高于 sqlite 进程口
+径，未清，守成门 <40MiB 粗回归界。
+fts_create 委托中位 133.5ms 对 sqlite
+external-content FTS5 rebuild 中位 142.2ms
+（WAL+synchronous=FULL 含 commit fsync，
+预热 2+测 5）：本轮略低，历轮波动大、
+不报反超，口径差异明记，挂着不摘。
+checkpoint 尾界默认倍数单 rep：8x50 写
+p50/p95/max 38.1/79.2/180.7ms、checkpoints
+14、file 4497955B、reload 1.8ms，默认 16
+不变（phase278 A/B 有据）。
+CJK 小样本同 phase279-284：含 CJK 叶查询
+duck 21,7,19,22,17,20 为 sqlite 22,17,7,20
+超集，database 序两侧一致，偏离未清
+（CJK 子串层为 phase202 有意设计，清掉
+即删功能，维护模式不动）。
+大 base load 全区哈希：load 中位 off
+0.30ms / on 5.30ms（20MiB 一次性约
++5.0ms），append save off 41.07 / on
+48.16ms（增量记录、fsync 方差内）；小形
+load off 0.27 / on 0.99ms，append save
+off 39.41 / on 35.17ms。指纹失配比对
+O(base) 界不变。年轻指纹 A/B：trust-age 0
+中位 36.88ms 对强制比对 44.02ms。
+
+收尾清单状态更新（phase275 三档，清单
+正文同步更新）：真阻塞两项不变（本体
+差分脚本待裁定运行、CI 草案待裁定
+触发）；挂着清单中 compact 系入口一项
+改 phase285 守卫落地并勘误 phase284
+声称；热态峰幅度、checkpoint 16x、含
+CJK 叶查询超集、fts_create/build 口径
+仍挂；其余挂着项（resolve miss 双 hash、
+encode estimate、persist write、daemon
+单独 RSS、churn reload、混合 p95、
+geopoly 无 oracle、真断电、多机）状态
+不变。
+
+仍落后项（不掩盖）：热态树 Pss 幅度未清
+（本轮约 30.3MiB）；checkpoint 尾界 16x
+不变；含 CJK 叶查询超集偏离在；
+fts_create/build 口径未摘挂（本轮略低、
+历轮波动不报反超）；大 base load 全区
+哈希约 +5.0ms/20MiB、指纹失配比对
+O(base)；粗粒度 fs 年轻 base 每 save 一遍
+比对、亚毫秒同 tick 与未 msync mmap 翻转
+为明列界；identical rename over lazy-loaded
+base 分类拒绝须 reload；其余挂着项同
+phase275 清单。真阻塞仍在，先于性能。
+
+未验证/诚实界：真实 opencode.db 本体
+差分未运行；FTS 真实语料同序未验；
+Windows/macOS 真机与 CI 实跑未清；
+粗粒度时间戳 fs 真机未验（本机 ns 时间戳）；
+真断电耐久未验（kill-9 亲测，ack 前
+fsync 未改）；geopoly 无 oracle；全量
+runtest 未跑（本地只跑 test_duck_*）；
+多机共享同一库文件不支持；不声称 lion
+合并门槛满足，不声称全面超越 sqlite。
+
+验证：新增 test_duck_phase285 63/63
+（docs/PIE、compact 三偏移/外部 append/
+identical resident+lazy/chmod/动词前缀/
+evict 两入口、年轻指纹与分段摘要复钉、
+热峰/fts_create 对照/checkpoint/CJK
+守成）；相关 phase140 20/20、141 20/20、
+142 22/22、143 23/23、144 30/30、147
+12/12、148 13/13、149 14/14、284 54/54
+全绿。全量 test_duck_* 268 文件亲跑
+（OPENCODE_DUCK_DAEMON=off，四并行披露，
+不冒充单次顺序全量）：262 pass，6 fail
+为 phase137/138/139/145/146/151 同族
+corrupt-then-compact 旧期望（新守卫下
+改认 replaced-under-us，见上），期望
+更新后隔离顺序复跑 21/21、20/20、23/23、
+10/10、12/12、16/16 全绿。最终二进制为
+全量 + 隔离复跑组合证据，不冒充单次
+全量全过。TMPDIR 钉 .tmp285 并清理。

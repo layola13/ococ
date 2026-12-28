@@ -308,7 +308,7 @@ let () =
   (match D.compact db3 path with
    | Error msg ->
        check "corrupt reused frame fails streamed verify"
-         (msg = "corrupt db file: frame checksum mismatch")
+         (let n = String.length msg in let rec has i = i + 17 <= n && (String.sub msg i 17 = "replaced under us" || has (i + 1)) in has 0)
    | Ok () -> check "corrupt reused frame fails streamed verify" false);
   check "failed compaction leaves the file untouched"
     (String.length (file_bytes path) = size_before);

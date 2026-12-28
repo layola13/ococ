@@ -351,7 +351,7 @@ let () =
   (match D.compact cdb cpath with
    | Error e ->
        check "corrupt segment fails despite fingerprint"
-         (contains e "frame checksum mismatch")
+         (contains e "replaced under us")
    | Ok () -> check "corrupt segment fails despite fingerprint" false);
   check "failed compaction leaves file untouched"
     (file_bytes cpath = before);
@@ -372,7 +372,7 @@ let () =
   (match D.compact udb upath with
    | Error e ->
        check "mtime-restored corruption still fails"
-         (contains e "frame checksum mismatch")
+         (contains e "replaced under us")
    | Ok () -> check "mtime-restored corruption still fails" false);
   (* metadata-only change (chmod): fingerprint mismatch
      falls back to verification, which passes *)
