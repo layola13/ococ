@@ -477,9 +477,12 @@ canonical directions are not translated yet: Anthropic to
 Responses/Gemini, Chat or Responses inbound to Anthropic
 or each other, and Gemini inbound/outbound (beyond the
 image translation above) keep the existing passthrough or
-cross-protocol refusal; the reference `prompt_cache_key`
-forwarding and its keep-Claude-models-on-native-Messages
-exception are also not ported.
+cross-protocol refusal; the reference
+keep-Claude-models-on-native-Messages exception is also
+not ported. A top-level string `prompt_cache_key` is
+forwarded verbatim between the Chat and Responses wires
+(and out of a tolerated Anthropic inbound wire); it is
+never injected into Anthropic or Gemini bodies.
 Check-in toggles are stored/round-tripped only, matching
 the reference (it records them without executing). Command-blacklist
 enforcement at tool-execution time is not possible from a

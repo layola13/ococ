@@ -14575,6 +14575,14 @@ let a2c_translate_request body model =
             fields @ [ ("top_p", Option.get value) ]
         | _ -> fields
       in
+      (* a tolerated prompt_cache_key on the Anthropic wire
+         comes out natively on Chat (see xp_prompt_cache_key) *)
+      let fields =
+        match get_string "prompt_cache_key" record with
+        | Some key when key <> "" ->
+            fields @ [ ("prompt_cache_key", Json.String key) ]
+        | _ -> fields
+      in
       let fields =
         if tools = [] then fields
         else begin
@@ -15328,7 +15336,19 @@ type xp_request = {
      (see a2c_container_param); None on wires/requests
      without a documented shape *)
   xp_container : Json.t option;
+  (* OpenAI prompt_cache_key verbatim: a top-level string
+     cache-affinity routing hint on the Chat Completions
+     and Responses wires; Anthropic Messages and Gemini
+     have no such field, so it is only emitted to
+     chat/responses upstreams, never as visible text.
+     A non-string or empty value is not carried *)
+  xp_prompt_cache_key : string option;
 }
+
+let xp_prompt_cache_key_of record =
+  match get_string "prompt_cache_key" record with
+  | Some key when key <> "" -> Some key
+  | _ -> None
 
 type xp_result = {
   xp_r_model : string;
@@ -15719,7 +15739,8 @@ let xp_parse_anthropic record model =
     xp_container =
       (match a2c_container_param (get "container" record) with
        | Some _ as container -> container
-       | None -> annotated_container) }
+       | None -> annotated_container);
+    xp_prompt_cache_key = xp_prompt_cache_key_of record }
 
 let xp_parse_chat record model =
   let messages = ref [] in
@@ -15808,7 +15829,8 @@ let xp_parse_chat record model =
     xp_container =
       (match a2c_container_param (get "container" record) with
        | Some _ as container -> container
-       | None -> annotated_container) }
+       | None -> annotated_container);
+    xp_prompt_cache_key = xp_prompt_cache_key_of record }
 
 let xp_parse_responses record model =
   let instructions = get_string "instructions" record in
@@ -15919,7 +15941,8 @@ let xp_parse_responses record model =
     xp_container =
       (match a2c_container_param (get "container" record) with
        | Some _ as container -> container
-       | None -> annotated_container) }
+       | None -> annotated_container);
+    xp_prompt_cache_key = xp_prompt_cache_key_of record }
 
 let xp_parse_request inbound body model =
   match Json.parse body with
@@ -16194,6 +16217,12 @@ let xp_emit_chat req =
   let fields =
     match req.xp_top_p with
     | Some value -> fields @ [ ("top_p", value) ]
+    | None -> fields
+  in
+  let fields =
+    match req.xp_prompt_cache_key with
+    | Some key ->
+        fields @ [ ("prompt_cache_key", Json.String key) ]
     | None -> fields
   in
   let tools = xp_unique_tools req.xp_tools in
@@ -16700,6 +16729,12 @@ let xp_emit_responses req =
   let fields =
     match req.xp_top_p with
     | Some value -> fields @ [ ("top_p", value) ]
+    | None -> fields
+  in
+  let fields =
+    match req.xp_prompt_cache_key with
+    | Some key ->
+        fields @ [ ("prompt_cache_key", Json.String key) ]
     | None -> fields
   in
   let tools = xp_unique_tools req.xp_tools in
