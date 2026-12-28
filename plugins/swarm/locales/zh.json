@@ -55,5 +55,16 @@
   "swarm.state.done": "已完成",
   "swarm.state.error": "出错",
   "swarm.state.killed": "已终止",
-  "swarm.state.retired": "已退役"
+  "swarm.state.retired": "已退役",
+  "swarm.board.roster": "成员",
+  "swarm.board.posts": "帖子",
+  "swarm.board.message": "消息",
+  "swarm.board.controls": "控制",
+  "swarm.board.noMembers": "暂无成员（在下方添加 worker）",
+  "swarm.board.noPosts": "暂无帖子（帖子/认领/评审/唤醒会出现在这里）",
+  "swarm.board.keyPane": "切换段",
+  "swarm.board.keyExpand": "展开",
+  "swarm.board.keyFilter": "过滤",
+  "swarm.board.keyFollow": "跟随",
+  "swarm.board.keyZoom": "缩放"
 }

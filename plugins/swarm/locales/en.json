@@ -55,5 +55,16 @@
   "swarm.state.done": "done",
   "swarm.state.error": "error",
   "swarm.state.killed": "killed",
-  "swarm.state.retired": "retired"
+  "swarm.state.retired": "retired",
+  "swarm.board.roster": "Roster",
+  "swarm.board.posts": "Posts",
+  "swarm.board.message": "Message",
+  "swarm.board.controls": "Controls",
+  "swarm.board.noMembers": "no members yet (add a worker below)",
+  "swarm.board.noPosts": "no posts yet (posts, claims, reviews, wakeups land here)",
+  "swarm.board.keyPane": "switch pane",
+  "swarm.board.keyExpand": "expand",
+  "swarm.board.keyFilter": "filter",
+  "swarm.board.keyFollow": "follow",
+  "swarm.board.keyZoom": "zoom"
 }
