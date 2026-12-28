@@ -319668,5 +319668,792 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r707 native=google={\"thoughtSignature\":\"rs707\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs707\"} | Tool_call c707 f {} native=google={\"thoughtSignature\":\"cs707\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D708 Ai_core sixty-sixth deep boundary
+     remainder (self-select): rotation D705 Ai_core
+     sixty-fifth/D706 Provider_openai sixty-fifth/
+     D707 Provider_gemini sixty-fifth, next Ai_core
+     sixty-sixth; D707 delivered.
+     explore measured Ai_core 3060
+     lines with sixty-five prior faces still has
+     a full remainder (167/256 values differ from D705
+     after rotation numeric normalization, generic-
+     numeric 145/256), so no fallback. Pins flipped
+     spellings/shapes vs D705 with 708/1416 values
+     (gen708 flips 190/190 gen572 pairs reverse b->a,
+     opposite D705 direction, same as D702; pair142
+     forward per D705 state, see gen708.py):
+     token/visible arithmetic edges, tool-result/
+     is-value shapes, sanitize surrogate/overlong,
+     Allow combos, repair, parse-partial and allow
+     cross gates, merge, cost-matches ops,
+     override/factor, estimate, facts/trim/encode/
+     valid-url/query/endpoint, normalize, fold,
+     secret/auth headers, media kind/detect/
+     data-url/base64/make/inline/source/asset,
+     gateway/cache resolve/select/manual/
+     breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A708 = Ai_core in
+   let module M708 = Ai_core.Media in
+   let module C708 = Ai_core.Cache_policy in
+   let js708 = Json.to_string in
+   let parse708 s708 =
+     match Json.parse s708 with Ok j708 -> j708 | Error _ -> failwith s708
+   in
+   let b708 = string_of_bool in
+   let mjs708 =
+     let rec go708 = function
+       | Message.Null -> "null"
+       | Message.Bool x708 -> string_of_bool x708
+       | Message.Int i708 -> string_of_int i708
+       | Message.Float f708 -> string_of_float f708
+       | Message.String s708 -> "\"" ^ s708 ^ "\""
+       | Message.Array xs708 ->
+           "[" ^ String.concat "," (List.map go708 xs708) ^ "]"
+       | Message.Object fs708 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k708, v708) -> "\"" ^ k708 ^ "\":" ^ go708 v708) fs708)
+           ^ "}"
+     in
+     go708
+   in
+   let fo708 = function None -> "None" | Some f708 -> string_of_float f708 in
+   let hex708 s708 =
+     String.concat ""
+       (List.init (String.length s708)
+          (fun i708 -> Printf.sprintf "%02x" (Char.code s708.[i708])))
+   in
+   let collected708 = ref [] in
+   let p708 _label708 v708 = collected708 := v708 :: !collected708 in
+  (
+  (* token *)
+  p708 "sub zero neg" (fo708 (A708.subtract_tokens (Some (-708.)) (Some 708.)));
+  p708 "sub inf neginf" (fo708 (A708.subtract_tokens (Some infinity) (Some infinity)));
+  p708 "sub nan" (fo708 (A708.subtract_tokens (Some 708.) (Some nan)));
+  p708 "sub tiny" (fo708 (A708.subtract_tokens (Some 708.5) (Some 1416.)));
+  p708 "sum frac pair" (fo708 (A708.sum_tokens [Some 0.708; Some 0.431; Some (-1.)]));
+  p708 "sum big" (fo708 (A708.sum_tokens [Some 1e308; Some (-1e308)]));
+  p708 "sum two none" (fo708 (A708.sum_tokens [None; Some 708.; None]));
+  p708 "sum cancel" (fo708 (A708.sum_tokens [Some (-708.); Some 708.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p708 "visible neg o" (string_of_float (A708.visible_output_tokens (usage (Some 2124.) (Some 708.))));
+  p708 "visible r half" (string_of_float (A708.visible_output_tokens (usage (Some 0.) (Some (-708.)))));
+  p708 "visible neg pos r" (string_of_float (A708.visible_output_tokens (usage None (Some 708.))));
+  p708 "visible none r" (string_of_float (A708.visible_output_tokens (usage (Some (-1416.)) (Some (-708.)))));
+  (* tool result *)
+  p708 "trv text type" (js708 (A708.tool_result_value ~result_type:"json" (Json.Array [])));
+  p708 "trv default type" (js708 (A708.tool_result_value (Json.Object [("a708", Json.Bool true)])));
+  p708 "trv empty type" (js708 (A708.tool_result_value ~result_type:"content" (Json.String "x708")));
+  p708 "trv caps error" (js708 (A708.tool_result_value ~result_type:"Error" (Json.Number "708")));
+  List.iter (fun s -> p708 ("is_trv2 "^s) (b708 (A708.is_tool_result_value (parse708 s))))
+    [{|{"type":"error","value":708}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"708"}|}; {|{"type":"content","value":[{"type":"file","id":"f708"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":708}]}|};
+     {|{"type":708,"value":"x"}|};
+     {|[]|}; {|"x708"|}; {|{"value":708}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p708 ("san2 "^l) (hex708 (A708.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y708\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p708 "sanjson str top" (js708 (A708.sanitize_json (Json.String "\xed\xa0\x80b708")));
+  p708 "sanjson key surrogate" (js708 (A708.sanitize_json (Json.Object [("\xed\xb0\x80k708",Json.Number "1416")])));
+  p708 "sanjson nested arr" (js708 (A708.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b708",Json.Array [Json.Object [("c708",Json.String "708\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p708 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A708.Allow.all land lnot A708.Allow.atom) (A708.Allow.atom land A708.Allow.collection) (A708.Allow.special lor A708.Allow.bool) 708 (A708.Allow.neg_infinity lor A708.Allow.infinity) (A708.Allow.obj land A708.Allow.arr) (A708.Allow.str land A708.Allow.bool) (A708.Allow.num lor A708.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p708 ("repair2 "^String.escaped s) (String.escaped (A708.repair_json s)))
+    [{|{"j":[708,],}|}; "{'k':1416}"; {|"\ud800\udc00"|}; {|"\u708x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js708 (match allow with None -> A708.parse_partial s | Some a -> A708.parse_partial ~allow:a s)
+    with A708.Partial_json m -> "Partial:"^m | A708.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p708 ("pp2 "^String.escaped s) (pp s))
+    ["0b708"; "[708,1416}"; {|{"a":708]|}; "\"x708\"y"; "[708;1416]"; "nul708"; "tru708"; "fals708";
+     "[708.]"; "-.708"; "708e-"; "708."; "\"s708"; "[708,1416,]"; {|{a:708}|};
+     "[708e-999]"; "\n [ 708 ] \n"];
+  p708 "pp allow num str2" (pp ~allow:A708.Allow.num "\"s708\"");
+  p708 "pp allow str num2" (pp ~allow:A708.Allow.str "708");
+  p708 "pp allow arr obj2" (pp ~allow:A708.Allow.arr "true");
+  p708 "pp allow obj arr2" (pp ~allow:A708.Allow.obj "[708]");
+  p708 "pp allow inf neg2" (pp ~allow:A708.Allow.infinity "Infinity");
+  p708 "pp allow neginf pos2" (pp ~allow:A708.Allow.neg_infinity "-Infinity");
+  p708 "pp allow zero arr2" (pp ~allow:0 "708");
+  p708 "pp allow atom arr2" (pp ~allow:A708.Allow.atom "[708]");
+  (* merge *)
+  p708 "merge patch scalar over obj" (js708 (A708.merge_json (parse708 {|{"a":{"b":708,"c":1416}}|}) (parse708 {|{"a":1416}|})));
+  p708 "merge arr over arr" (js708 (A708.merge_json (parse708 {|{"a":[708,1416]}|}) (parse708 {|{"a":[1416]}|})));
+  p708 "merge empty obj patch" (js708 (A708.merge_json (parse708 {|{"a":708,"b":1416}|}) (parse708 {|{"c":2124}|})));
+  p708 "merge null base" (js708 (A708.merge_json (Json.Array [Json.Number "708"]) (parse708 {|{"a":708}|})));
+  p708 "merge deep keep sibling" (js708 (A708.merge_json (parse708 {|{"a":{"b":{"d":708},"c":1416}}|}) (parse708 {|{"a":{"b":{"d":1416}}}|})));
+  p708 "merge when in patch only" (js708 (A708.merge_json (parse708 {|{"a":708}|}) (parse708 {|{"when":{"x":708},"a":1416}|})));
+  p708 "merge num base obj patch" (js708 (A708.merge_json (Json.Number "708") (parse708 {|{"a":708}|})));
+  (* cost_matches *)
+  let cm w facts = match A708.cost_matches (parse708 w) facts with None -> "None" | Some v -> b708 v in
+  p708 "cm any empty2" (cm {|{"all":[]}|} []);
+  p708 "cm all both true" (cm {|{"all":[{"x":{"equals":708}},{"y":{"equals":1416}}]}|} [("x",A708.Fact_number 708.);("y",A708.Fact_number 1416.)]);
+  p708 "cm any missing fact" (cm {|{"any":[{"x":{"equals":708}},{"y":{"equals":1416}}]}|} [("x",A708.Fact_number 708.)]);
+  p708 "cm not missing" (cm {|{"not":{"x":{"equals":708}}}|} []);
+  p708 "cm not scalar" (cm {|{"not":708}|} []);
+  p708 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A708.Fact_number 708.)]);
+  p708 "cm equals num vs str" (cm {|{"x":{"equals":"s708"}}|} [("x",A708.Fact_number 708.)]);
+  p708 "cm in nums" (cm {|{"x":{"in":["a708","b708"]}}|} [("x",A708.Fact_string "c708")]);
+  p708 "cm lt str bound" (cm {|{"x":{"lt":"1416"}}|} [("x",A708.Fact_number 708.)]);
+  p708 "cm gte eq bound" (cm {|{"x":{"gte":1416}}|} [("x",A708.Fact_number 1416.)]);
+  p708 "cm lte over" (cm {|{"x":{"lte":708}}|} [("x",A708.Fact_number 1416.)]);
+  p708 "cm unknown key cond" (cm {|{"x":{"between":708}}|} [("x",A708.Fact_number 1416.)]);
+  (* override/factor *)
+  p708 "override overrides null" (js708 (A708.cost_override (parse708 {|{"price":708,"overrides":"x708"}|}) []));
+  p708 "override string item" (js708 (A708.cost_override (parse708 {|{"price":708,"overrides":[708]}|}) []));
+  p708 "override no when match" (js708 (A708.cost_override (parse708 {|{"price":708,"overrides":[{"price":1416},{"when":{},"price":2124}]}|}) []));
+  p708 "override when missing fact" (js708 (A708.cost_override (parse708 {|{"price":708,"overrides":[{"when":{"x":{"equals":708}},"price":1416},{"price":2124}]}|}) [("x",A708.Fact_number 708.)]));
+  let cf f path = string_of_float (A708.cost_factor_at (parse708 f) path) in
+  p708 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p708 "cf deep num" (cf {|{"a":{"b":1416}}|} ["a";"b";"c"]);
+  p708 "cf scalar mid path" (cf {|{"a":[708]}|} ["a";"b"]);
+  p708 "cf numeric string" (cf {|{"a":"708.5x"}|} ["a"]);
+  p708 "cf empty path obj" (cf {|{"a":708}|} []);
+  p708 "cf arr leaf" (cf {|{"a":[708,1416]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A708.estimate_cost (parse708 cost) u facts) in
+  let u = A708.empty_cost_usage in
+  p708 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1416.; cache_read_input_tokens=Some 708.} []);
+  p708 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-708.)} []);
+  p708 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1416.; reasoning_tokens=Some 708.} []);
+  p708 "est websearch zero" (est {|{"webSearch":{"price":708}}|} {u with web_searches=Some 0.} []);
+  p708 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":708}]}|}
+    {u with input_tokens=Some 708.} [("x",A708.Fact_number 2.)]);
+  p708 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":708}}}|} {u with media=[("audio","input",[("minutes",1416.)])]} []);
+  p708 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1416000.; input_tokens=Some 1416.} []);
+  p708 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A708.Fact_string s->s|A708.Fact_number n->string_of_float n|A708.Fact_bool x->b708 x))
+    (A708.cost_facts ~usage:usg ~body:(parse708 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p708 "facts tier string" (facts {|{"service_tier":"priority708","speed":"slow708"}|} Turn.empty_usage None);
+  p708 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "708h"));
+  p708 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1416.; cacheReadInputTokens=Some 708.} None);
+  p708 "trim no slash" (String.escaped (A708.trim_base_url "http://h708/api"));
+  p708 "trim empty" (String.escaped (A708.trim_base_url ""));
+  p708 "encode reserved" (A708.encode_uri_component "a/b?c#d");
+  p708 "encode tilde bang" (A708.encode_uri_component "~708._-");
+  p708 "encode space pct" (A708.encode_uri_component "x y%z708");
+  List.iter (fun s -> p708 ("valid2 "^s) (b708 (A708.valid_url s)))
+    ["https://h708:443/x"; "ws://h/x708"; "http://h/%zz"; "http://-h708";
+     "https://h/p?708"; "http://[::1]:708"; "http://h:708x"; "http://h..708"];
+  p708 "query append second" (A708.apply_query "http://h/p?x=708#frag" [("z",[""])]);
+  p708 "query empty val" (A708.apply_query "http://h/p" [("b",["v708"])]);
+  p708 "query dup keys list" (A708.apply_query "http://h/p?a=0&a=1" [("a",["708"]);("b",["1416"])]);
+  p708 "query multi vals2" (A708.apply_query "http://h/p" [("a",["708";"1416"]);("b",[])]);
+  p708 "render slash path" (match A708.endpoint_render ~base_url:"http://h/api" ~path:"/v708" () with Ok s->s|Error e->e);
+  p708 "render query list" (match A708.endpoint_render ~base_url:"http://h" ~path:"/v708/" ~query:[("a",["708";"1416"])] () with Ok s->s|Error e->e);
+  p708 "render no base path" (match A708.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A708.history_message = { role; content } in
+  let call id name ns pe = A708.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A708.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A708.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A708.History_text t -> "text:"^t | A708.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A708.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js708 r.result | A708.History_file j -> "file:"^js708 j) m.content)^"]") msgs) in
+  let txt v = parse708 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p708 "norm call result same msg" (show (A708.normalize_tool_history [msg "user" [A708.History_text "first708"]; msg "assistant" [call "c708" "f708" None false];
+    msg "tool" [res "c708" "f708" None false (txt "ok708")]]));
+  p708 "norm pe call only" (show (A708.normalize_tool_history [msg "assistant" [call "708" "h708" None true]; msg "tool" [res "708" "h708" None true (txt "ok708")]]));
+  p708 "norm dup result" (show (A708.normalize_tool_history [msg "assistant" [call "708" "f" None false; call "1416" "g" None false];
+    msg "tool" [res "708" "f" None false (txt "a708"); res "1416" "g" None false (txt "dup708")]]));
+  p708 "norm system only" (show (A708.normalize_tool_history [msg "developer" [A708.History_text "dev708"]]));
+  p708 "norm file part" (show (A708.normalize_tool_history [msg "user" [A708.History_file (parse708 {|{"uri":"u708.pdf","mime":"application/pdf"}|})]]));
+  p708 "norm ns mismatch" (show (A708.normalize_tool_history [msg "assistant" [call "708" "f" (Some "a708") false];
+    msg "tool" [res "708" "f" (Some "b708") false (txt "x708")]]));
+  p708 "norm assistant mid" (show (A708.normalize_tool_history [msg "user" [A708.History_text "mid708"]; msg "tool" [res "708" "f" None false (txt "x708")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A708.Fold_text t -> "T:"^t.text | A708.Fold_reasoning r -> "R:"^r.text
+    | A708.Fold_tool_call c -> "C:"^c.id^":"^c.name | A708.Fold_tool_result r -> "Res:"^r.id
+    | A708.Fold_compaction c -> "Comp:"^c.provider) (A708.fold_content st)) in
+  let fold evs = let st = A708.fold_empty () in List.iter (fun e -> ignore (A708.fold_reduce st e)) evs; st in
+  p708 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="708";text="a708";native=None};
+    Turn.Reasoning_delta{id="708";text="r708";native=None}; Turn.Text_delta{id="708";text="b708";native=None}]));
+  p708 "fold complete stop" (match A708.fold_complete (fold [Turn.Text_delta{id="1";text="yo708";native=None};
+    Turn.Text_delta{id="2";text="more708";native=None}]) with Some _ -> "some" | None -> "none");
+  p708 "fold partial reasoning" (match A708.partial_of_fold (fold [Turn.Text_delta{id="708";text="part708";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p708 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t708a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t708a";name="g708";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A708.fold_tool_call) -> c.id) (A708.fold_tool_calls st)));
+  p708 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost708";native=None}]));
+  p708 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin708";native=None}; Turn.Text_delta{id="1";text="b708";native=None}]));
+  p708 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r708";native=None}]));
+  (* secret/auth *)
+  let module Au708 = A708.Auth in
+  p708 "secret placeholder2" (b708 (A708.Secret.is_placeholder (A708.Secret.make "changeme708")) ^ b708 (A708.Secret.is_placeholder (A708.Secret.make "708"))
+    ^ A708.Secret.to_string (A708.Secret.make "sk-real") ^ js708 (A708.Secret.to_json (A708.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au708.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p708 "auth get header exact" (match Au708.get_header [("X-A","708");("x-a","1416")] "X-A" with Some v -> v | None -> "none");
+  p708 "auth set replace dup" (hdrs (Au708.set_header [("X-A","708");("x-a","1416")] "X-C" "2124"));
+  p708 "auth remove exact" (hdrs (Au708.remove_header [("X-A","708");("X-B","1416")] "X-A"));
+  p708 "auth bearer value" (apply (Au708.bearer " ") []);
+  p708 "auth header empty name" (apply (Au708.header "" "v708") []);
+  p708 "auth api_key env first" (apply (Au708.from_authentication ~env:(fun n -> if n="K1" then Some "v708" else None) (Au708.api_key ["K1";"K2"]) None) []);
+  p708 "auth api_key env none" (apply (Au708.from_authentication ~env:(fun _ -> Some "env708") (Au708.api_key ["K708"]) (Some None)) []);
+  p708 "auth api_key explicit none" (apply (Au708.from_authentication ~env:(fun _ -> Some "env708") (Au708.api_key ["K"]) (Some (Some ""))) []);
+  p708 "auth custom error" (apply (Au708.custom (fun _ -> Error (Au708.missing ""))) [("a708","b708")]);
+  p708 "auth and_then both ok" (apply (Au708.and_then (Au708.header "a" "708") (Au708.header "b" "1416")) []);
+  p708 "auth or_else second" (apply (Au708.or_else (Au708.header "b" "708") (Au708.header "c" "1416")) []);
+  p708 "auth to_ai_error named" (let (t,m) = Au708.to_ai_error (Au708.missing "") in t^":"^m);
+  p708 "auth config env set" (apply (Au708.credential_bearer (Au708.config ~env:(fun _ -> None) "K708")) []);
+  (* media *)
+  p708 "kind forms4" (String.concat "," (List.map M708.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p708 ("detect2 "^l) (match M708.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf708","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p708 ("ext2 "^s) (match M708.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p708 "filetype upper ext" (match M708.file_media_type "junk708" "photo708.JPG" with Some t -> t | None -> "none");
+  p708 "filetype dotfile" (match M708.file_media_type "junk708" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M708.media_type ^ "|" ^ (match a.M708.source with M708.Bytes r -> "bytes:"^hex708 r.data | M708.Base64 r -> "b64:"^r.data | M708.Url r -> "url:"^r.url | M708.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M708.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p708 ("dataurl4 "^s) (tryasset (fun () -> M708.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/708"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi708"];
+  p708 "parse data url b64" (match M708.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p708 ("isb64d "^String.escaped s) (b708 (M708.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p708 ("decodeheadd "^String.escaped s) (hex708 (M708.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p708 "b64 encode3" (String.concat "," (List.map M708.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "708"]));
+  p708 "make string url" (tryasset (fun () -> M708.make (M708.String_input "https://h/x708.png")));
+  p708 "make bytes png" (tryasset (fun () -> M708.make (M708.Bytes_input "\x89PNG708")));
+  p708 "image data url" (tryasset (fun () -> M708.image (M708.String_input "https://h/x708.gif")));
+  p708 "inline bytes2" (match M708.inline (M708.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p708 "inline url" (match M708.inline (M708.url ~media_type:"image/png" "https://h/i708.png") with Some _ -> "some" | None -> "none");
+  p708 "is_image forms2" (String.concat "," (List.map (fun mt -> b708 (M708.is_image_asset (M708.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p708 "source b64 json" (js708 (M708.source_to_json (M708.Bytes {data="";media_type="image/png"})));
+  p708 "source ref json" (js708 (M708.source_to_json (M708.Url {url="https://h/y708.png";media_type=None;expires_at=None})));
+  p708 "source of json ref" (match M708.source_of_json (parse708 {|{"type":"ref","provider":"google","id":"f708"}|}) with Some s -> js708 (M708.source_to_json s) | None -> "none");
+  p708 "asset json plain" (js708 (M708.asset_to_json (M708.url ~media_type:"image/png" "https://h/a708.png")));
+  p708 "local https ok" (match M708.local_file_rejection (M708.url "https://h/x708.png") with Some m -> m | None -> "none");
+  p708 "expires set" (fo708 (M708.expires_at (M708.url "https://h/x")));
+  p708 "from tool file https" (asset (M708.from_tool_file ~uri:"https://h/t708.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C708.No_explicit -> "none" | C708.Explicit_all -> "all" | C708.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p708 ("gateway4 "^s) (expl (C708.gateway_cache s)))
+    ["anthropic/claude-708"; "openai/gpt-708"; "google/gemini-708"; "mistral/x708"; "groq/x708"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C708.r_tools r.C708.r_system
+    (match r.C708.r_messages with None -> "none" | Some C708.Latest_user_message -> "user" | Some C708.Latest_assistant -> "asst" | Some (C708.Tail n) -> "tail"^string_of_int n) in
+  p708 "resolve object tail" (resolved (C708.resolve (Some (C708.Object {tools=Some true;system=Some true;messages=Some (Some (C708.Tail 3));ttl=Some "5m"}))));
+  p708 "resolve object none-msg" (resolved (C708.resolve (Some (C708.Object {tools=Some true;system=Some true;messages=Some (Some C708.Latest_user_message);ttl=Some "1h"}))));
+  p708 "resolve absent" (resolved (C708.resolve (Some (C708.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p708 "select no-explicit auto" (resolved (C708.select_policy C708.Explicit_all None));
+  p708 "select targets auto2" (resolved (C708.select_policy (C708.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C708.part = { kind; cache } in
+  let hint ttl : C708.hint = { ttl } in
+  let req tools system messages cache explicit : C708.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p708:C708.part) = p708.kind^(match p708.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C708.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C708.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C708.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C708.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C708.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C708.messages)^"]" in
+  let msgc role kinds : C708.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p708 "cache auto tools sys" (showreq (C708.apply (req [C708.Namespace{name="ns708";tools=[C708.Tool{name="a708";cache=None}]};C708.Tool{name="b708";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C708.Auto) C708.Explicit_all)));
+  p708 "cache manual tool hint2" (showreq (C708.with_manual (req [C708.Tool{name="t708";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C708.Explicit_all)
+    {C708.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p708 "cache manual mixed oob" (showreq (C708.with_manual (req [] [] [] None C708.Explicit_all)
+    {C708.tool_hints=[(708,hint None)];system_hints=[(-1,hint None)];message_hints=[((708,0),hint None)]}));
+  p708 "breakpoints cap0" (let bp = C708.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C708.max_breakpoints);
+  p708 "cache control hint5m" (let bp = C708.new_breakpoints () in
+    match C708.cache_control bp (Some (hint None)) with Some j -> mjs708 j | None -> "none");
+  p708 "cache control drain" (let bp = C708.new_breakpoints ~cap:1 () in
+    let first = C708.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C708.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p708 "places none policy" (b708 (C708.places_markers (req [] [] [] (Some C708.Auto) C708.Explicit_all)));
+  p708 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs708 v) (C708.openai_ttl_fields C708.Explicit_all (Some (C708.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p708 "manual of applied2" (let r = C708.apply (req [C708.Tool{name="t708";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C708.Auto) C708.Explicit_all) in
+    let m = C708.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p708 "partial to json2" (js708 (A708.partial_to_json {A708.text="hi708"}));
+  p708 "partial of json text" (match A708.partial_of_json (parse708 {|{"text":"","extra":708}|}) with Some x -> x.text | None -> "none");
+  p708 "partial of json scalar" (match A708.partial_of_json (parse708 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p708 "with partial set" (let e = {A708.reason_tag="Y708";message="m708";partial=None} in
+    match (A708.with_partial e (Some {A708.text="new708"})).partial with Some x -> x.text | None -> "none");
+  p708 "with partial keep" (let e = {A708.reason_tag="Y708";message="m708";partial=Some {A708.text="old708"}} in
+    match (A708.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E708 = A708.Extraction in
+  p708 "ext consts2" (E708.provider ^ "|" ^ E708.route_name ^ "|" ^ string_of_int (List.length E708.answer_types));
+  p708 "ext endpoint plain" (E708.endpoint_path "a/b/c708" ^ "|" ^ E708.endpoint_path "/");
+  p708 "ext body plain" (js708 (E708.body ~model_id:"m708" ~input:"input708" ~fields:[("h708", parse708 {|{"type":"text"}|});("i708", parse708 {|{"type":"list"}|})] ()));
+  p708 "ext validate bogus" (match E708.validate_fields [("f708", parse708 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p708 "ext is answer3" (String.concat "," (List.map (fun t -> b708 (E708.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E708.decode_answer t (parse708 s) with Ok j -> js708 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p708 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x708"}|}); ("number",{|{"value":708.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[708]}|});
+     ("estimate",{|{"value":708}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E708.decode_response ~fields (parse708 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js708 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo708 u.inputTokens^"/"^fo708 u.outputTokens^"/"^fo708 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p708 "ext resp two fields" (resp [("f",parse708 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b708"}},"usage":{"inputTokens":708,"outputTokens":1416,"totalTokens":2124}}}|});
+  p708 "ext resp extra answer" (resp [("f",parse708 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x708"}}}}|});
+  p708 "ext resp empty env" (resp [("f",parse708 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp708 = A708.Compaction in
+  p708 "comp part full" (match Cp708.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q708");("id",Message.String "i708");("encrypted",Message.String "enc708")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p708 "comp part summary only2" (match Cp708.part_of_json (Message.Object [("provider",Message.String "p708")]) with
+    Some c -> c.provider | None -> "none");
+  p708 "comp part null" (match Cp708.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p708 "comp resp with usage" (match Cp708.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 1416)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b708 (u <> None) | None -> "none");
+  p708 "comp resp scalar" (match Cp708.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p708 "comp can forms2" (String.concat "," (List.map (fun m -> b708 (Cp708.can_compact ?mechanism:m Cp708.no_compact_api))
+    [Some "trigger"; Some "auto708"; None]));
+  p708 "comp unsupported trigger2" (match Cp708.unsupported_compaction ~provider:"p708" ~route:"r708" ~mechanism:"trigger708" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p708 "comp unsupported endpoint2" (match Cp708.unsupported_compaction ~provider:"p708" ~route:"r708" ~mechanism:"auto708" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re708 = A708.Request_encoding in
+  p708 "enc of valid2" (String.concat "," (List.map (fun s -> match Re708.of_string s with Some e -> Re708.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none708"]));
+  p708 "enc threshold2" (string_of_int (Re708.fast_gzip_threshold mod 708));
+  p708 "enc headers gzip" (let (hs, body) = Re708.headers ~encoding:Re708.Gzip "hi708" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p708 "enc compress small" (match Re708.compress "x708" (Some Re708.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p708 "enc compress none enc" (match Re708.compress "" (Some Re708.None_encoding) with Some _ -> "some" | None -> "none");
+  p708 "enc decompress plain" (match Re708.decompress Re708.Zstd "not-zstd708" with Some s -> s | None -> "none");
+  (* route *)
+  let module R708 = A708.Route_adapter in
+  let proto : (Json.t, string, int) R708.protocol = { id="p1416";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R708.http ~name:"n708" ~kind:"k708" ~protocol:proto ~path:"/v708/" in
+  let model = { R708.id="m708"; provider="prov708"; api } in
+  let reqh = R708.request ~model:{model with api=R708.with_base_url api "http://h"} ~prompt:"yo708" in
+  p708 "route compile slash" (match R708.compile reqh with Ok pr -> pr.url ^ " " ^ js708 pr.body | Error e -> e.message);
+  p708 "route terminal ok" (match R708.require_terminal ~route:"r708"
+      [Turn.Text_delta{id="1";text="only708";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p708 "route terminal no finish" (match R708.require_terminal ~route:"r708"
+      [Turn.Text_delta{id="1";text="hi708";native=None}; Turn.Text_delta{id="2";text="more708";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p708 "route stream empty" (match R708.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p708 "route generate finish2" (match R708.generate ~send:(fun ~url:_ ~body:_ -> "x708\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all708 = List.rev !collected708 in
+   let slice708 a708 b708 =
+     List.filteri (fun i708 _ -> i708 >= a708 && i708 < b708) all708
+   in
+   check "D708 1 token sub sum"
+     (slice708 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.139";
+        "0.";
+        "708.";
+        "0.5" ])
+   ;
+   check "D708 2 visible tool-result"
+     (slice708 8 16 =
+      [
+        "1416.";
+        "708.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a708\":true}}";
+        "{\"type\":\"content\",\"value\":\"x708\"}";
+        "{\"type\":\"Error\",\"value\":708}" ])
+   ;
+   check "D708 3 is-value sanitize"
+     (slice708 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D708 4 sanitize json allow repair"
+     (slice708 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D708 5 repair parse-partial"
+     (slice708 32 40 =
+      [
+        "79373038090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b708\"";
+        "{\"\239\191\189k708\":1416}";
+        "{\"a\":[{\"b708\":[{\"c708\":\"708\239\191\189\"}]}]}";
+        "12 0 496 708 384 0 0 10";
+        "{\\\"j\\\":[708,],}" ])
+   ;
+   check "D708 6 parse-partial shapes"
+     (slice708 40 48 =
+      [
+        "{'k':1416}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u708x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[708,1416]";
+        "{\"a\":708}" ])
+   ;
+   check "D708 7 parse-partial allow merge"
+     (slice708 48 56 =
+      [
+        "\"x708\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "708" ])
+   ;
+   check "D708 8 merge cost-matches"
+     (slice708 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s708\"";
+        "[708,1416]";
+        "{}";
+        "[708e-999]";
+        "[708]";
+        "\"s708\"";
+        "708" ])
+   ;
+   check "D708 9 cost-matches ops"
+     (slice708 64 72 =
+      [
+        "true";
+        "[708]";
+        "Infinity";
+        "-Infinity";
+        "708";
+        "[708]";
+        "{\"a\":1416}";
+        "{\"a\":[1416]}" ])
+   ;
+   check "D708 10 override factor"
+     (slice708 72 80 =
+      [
+        "{\"a\":708,\"b\":1416,\"c\":2124}";
+        "{\"a\":708}";
+        "{\"a\":{\"b\":{\"d\":1416},\"c\":1416}}";
+        "{\"a\":1416,\"when\":{\"x\":708}}";
+        "{\"a\":708}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D708 11 factor estimate"
+     (slice708 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D708 12 estimate facts trim encode"
+     (slice708 88 96 =
+      [
+        "false";
+        "{\"price\":708,\"overrides\":\"x708\"}";
+        "{\"price\":708,\"overrides\":[708]}";
+        "{\"price\":2124,\"overrides\":[{\"price\":1416},{\"when\":{},\"price\":2124}],\"when\":{}}";
+        "{\"price\":1416,\"overrides\":[{\"when\":{\"x\":{\"equals\":708}},\"price\":1416},{\"price\":2124}],\"when\":{\"x\":{\"equals\":708}}}";
+        "1.";
+        "1416.";
+        "1." ])
+   ;
+   check "D708 13 encode valid-url"
+     (slice708 96 104 =
+      [
+        "1.";
+        "708.";
+        "1.";
+        "708.";
+        "0.";
+        "1416.";
+        "0.";
+        "708." ])
+   ;
+   check "D708 14 valid-url query endpoint"
+     (slice708 104 112 =
+      [
+        "0.";
+        "1416.";
+        "nan";
+        "serviceTier=priority708,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=708h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1416.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h708/api";
+        "" ])
+   ;
+   check "D708 15 endpoint normalize"
+     (slice708 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~708._-";
+        "x%20y%25z708";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D708 16 normalize fold"
+     (slice708 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=708#frag&z=";
+        "http://h/p?b=v708";
+        "http://h/p?a=708&b=1416";
+        "http://h/p?a=708&a=1416";
+        "http://h/api/v708" ])
+   ;
+   check "D708 17 fold secret auth"
+     (slice708 128 136 =
+      [
+        "http://h/v708/?a=708&a=1416";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first708] | assistant:[call:c708/f708] | tool:[res:c708/f708={\"type\":\"text\",\"value\":\"ok708\"}]";
+        "assistant:[call:708/h708] | tool:[res:708/h708={\"type\":\"text\",\"value\":\"ok708\"}]";
+        "assistant:[call:708/f,call:1416/g] | tool:[res:708/f={\"type\":\"text\",\"value\":\"a708\"},res:1416/g={\"type\":\"text\",\"value\":\"dup708\"}]";
+        "developer:[text:dev708]";
+        "user:[file:{\"uri\":\"u708.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:708/f] | tool:[res:708/f={\"type\":\"text\",\"value\":\"x708\"}]" ])
+   ;
+   check "D708 18 auth headers api-key"
+     (slice708 136 144 =
+      [
+        "user:[text:mid708] | tool:[res:708/f={\"type\":\"text\",\"value\":\"x708\"}]";
+        "T:a708b708,R:r708";
+        "none";
+        "Some:part708";
+        "t708a,t708a";
+        "T:ghost708";
+        "T:fin708b708";
+        "R:r708" ])
+   ;
+   check "D708 19 auth custom media kind"
+     (slice708 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "708";
+        "X-A=708,x-a=1416,x-c=2124";
+        "X-B=1416";
+        "Ok authorization=Bearer  ";
+        "Ok =v708";
+        "Ok authorization=Bearer v708";
+        "Ok " ])
+   ;
+   check "D708 20 media detect extension"
+     (slice708 152 160 =
+      [
+        "Ok authorization=Bearer env708";
+        "Err :Missing auth credential: ";
+        "Ok a=708,b=1416";
+        "Ok b=708";
+        "Authentication:Missing auth credential: ";
+        "Err K708:K708 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D708 21 media data-url base64"
+     (slice708 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D708 22 base64 make inline"
+     (slice708 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/708";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D708 23 inline source asset"
+     (slice708 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D708 24 asset gateway resolve"
+     (slice708 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,NzA4";
+        "application/octet-stream|url:https://h/x708.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x708.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D708 25 resolve select cache"
+     (slice708 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y708.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f708\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a708.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t708.png";
+        "all" ])
+   ;
+   check "D708 26 cache manual breakpoints"
+     (slice708 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D708 27 breakpoints places partial"
+     (slice708 208 216 =
+      [
+        "true false none";
+        "tools[ns708(1),b708*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t708*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D708 28 partial extraction"
+     (slice708 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi708\"}";
+        "";
+        "none";
+        "new708";
+        "old708";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D708 29 extraction decode response"
+     (slice708 224 232 =
+      [
+        "/a/b/c708|//";
+        "{\"model\":\"m708\",\"state\":\"input708\",\"fields\":{\"h708\":{\"type\":\"text\"},\"i708\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x708\"}";
+        "{\"value\":708.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[708]}" ])
+   ;
+   check "D708 30 compaction encoding"
+     (slice708 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b708\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q708/i708";
+        "none";
+        "none" ])
+   ;
+   check "D708 31 encoding route"
+     (slice708 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger708";
+        "Unknown compaction mechanism: auto708";
+        "gzip,zstd,none,none";
+        "56";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D708 32 route terminal stream"
+     (slice708 248 256 =
+      [
+        "17";
+        "none";
+        "none";
+        "http://h/v708/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
