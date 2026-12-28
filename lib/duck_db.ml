@@ -4241,7 +4241,11 @@ let rebind_identical_base db path st =
    (sync_rows/reindex after an overlay write reach it
    without an entry rebind; those probes were already
    exact via an earlier base_fd, this closes the
-   no-cached-fd shape). *)
+   no-cached-fd shape).  Phase 293 wires the last
+   direct materializer outside this module,
+   Duck_domain.account_state_set_classified
+   (probe-pinned refusal; the rest of Duck_domain
+   reaches lazy tables through wired entries). *)
 let maybe_rebind_base db =
   match db.base_path with
   | Some path -> (

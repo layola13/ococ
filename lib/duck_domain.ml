@@ -144,6 +144,13 @@ let account_state_set_classified db account org =
             (classified Other_error
                ("no such table: " ^ account_state_table))
       | Some t -> (
+          (* phase 293: this direct materialize was the
+             last domain entry without the phase-287
+             identical-rename rebind offer (probe-pinned
+             replaced-under-us on first touch after an
+             identical rename); lazy-cold only, like the
+             phase-290 entries *)
+          maybe_rebind_for_table db t;
           match materialize_classified t with
           | Error _ as e -> e
           | Ok () ->
