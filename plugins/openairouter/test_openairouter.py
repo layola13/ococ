@@ -404,8 +404,12 @@ def run_tests(router, mock, tmp, store_path):
     # --- empty store: relays/models ---
     status, _, body = router.request("GET", "/v1/relays")
     relays = json.loads(body)
-    check(status == 200 and relays["providers"] == [],
-          "empty store relays", body)
+    check(status == 200 and relays["providers"] == []
+          and relays["relays"] == []
+          and [m["id"] for m in relays["free"]] == ["free-a", "free-b"]
+          and all(m["contextWindow"] > 0 and m["maxOutputTokens"] > 0
+                  and m["maxMessageTokens"] > 0 for m in relays["free"]),
+          "empty store relays spec shape", body)
     status, _, body = router.request("GET", "/v1/models")
     models = json.loads(body)["data"]
     check({m["id"] for m in models} == {"free:free-a", "free:free-b",
@@ -419,8 +423,12 @@ def run_tests(router, mock, tmp, store_path):
     # --- auth ---
     status, _, _ = router.request("GET", "/v1/models", token=None)
     check(status == 401, "token required", status)
-    status, _, _ = router.request("GET", "/health", token=None)
-    check(status == 200, "health open", status)
+    status, _, body = router.request("GET", "/v1/health", token=None)
+    health = json.loads(body)
+    check(status == 200 and health["status"] == "ok"
+          and health["routerVersion"]
+          and health["relays"] == 0 and health["free"] == 2,
+          "health spec shape", body)
 
     # --- basic round trip: strip developer + occx tools, inject opencode ---
     mock.queue.append((200, tool_response(
@@ -950,6 +958,19 @@ def run_tests(router, mock, tmp, store_path):
           and relays["providers"][0]["groups"][0]["models"] ==
           ["model-x", "model-y"], "fixture relays", body)
     check("secret" not in body, "relays leak no keys", body)
+    spec = relays["relays"][0]
+    check(spec["provider"] == "prov1" and spec["group"] == "grp1"
+          and spec["protocol"] == "openai-responses"
+          and [m["id"] for m in spec["models"]] == ["model-x", "model-y"]
+          and spec["models"][0]["contextWindow"] == 128000
+          and spec["models"][0]["maxMessageTokens"] == 128000
+          and spec["models"][0]["maxOutputTokens"] > 0
+          and [m["id"] for m in relays["free"]] == ["free-a", "free-b"],
+          "fixture relays spec shape", body)
+    status, _, body = router.request("GET", "/v1/health", token=None)
+    health = json.loads(body)
+    check(health["relays"] == 1 and health["free"] == 2
+          and health["routerVersion"], "health counts fixture", body)
     status, _, body = router.request("GET", "/v1/models")
     models = {m["id"]: m for m in json.loads(body)["data"]}
     entry = models.get("relay:prov1/grp1/model-x", {})

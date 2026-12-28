@@ -2400,17 +2400,47 @@ let relays_json () =
                              ])) );
              ])
   in
+  let spec_model ~id ~context ~output =
+    jobj
+      [
+        ("id", jstr id);
+        ("contextWindow", jint context);
+        ("maxOutputTokens", jint output);
+        ("maxMessageTokens", jint context);
+      ]
+  in
+  let spec_relays =
+    List.map
+      (fun group ->
+        jobj
+          [
+            ("provider", jstr group.provider_id);
+            ("group", jstr group.group_id);
+            ("protocol", jstr group.protocol);
+            ( "models",
+              jarr
+                (List.map
+                   (fun model ->
+                     spec_model ~id:model ~context:group.context_window
+                       ~output:group.max_output)
+                   group.models) );
+          ])
+      groups
+  in
+  let spec_free =
+    List.map
+      (fun model -> spec_model ~id:model ~context:272_000 ~output:16_000)
+      (free_models ())
+  in
   jobj
     [
       ("object", jstr "relays");
+      ("relays", jarr spec_relays);
+      ("free", jarr spec_free);
       ("providers", jarr providers);
-      ( "free",
-        jobj
-          [
-            ("models", jarr (List.map jstr (free_models ())));
-            ( "model_ids",
-              jarr (List.map (fun m -> jstr ("free:" ^ m)) (free_models ())) );
-          ] );
+      ("free_models", jarr (List.map jstr (free_models ())));
+      ( "free_model_ids",
+        jarr (List.map (fun m -> jstr ("free:" ^ m)) (free_models ())) );
       ( "gateway",
         jobj
           [
@@ -2454,6 +2484,8 @@ let normalize_upstream_url url =
   if ends_with url "/responses" then url
   else if ends_with url "/v1" then url ^ "/responses"
   else url ^ "/v1/responses"
+
+let router_version = "0.1.0"
 
 let opencode_version () =
   Option.value (getenv "OPENAIROUTER_OPENCODE_VERSION") ~default:"2.6.6"
@@ -4095,7 +4127,15 @@ let handle_connection fd =
         in
         if path_only = "/health" || path_only = "/v1/health" then
           respond_json fd ~status:200 ~extra_headers:[]
-            (jobj [ ("status", jstr "ok"); ("service", jstr "openairouter") ])
+            (let store = load_cxu_store () in
+             jobj
+               [
+                 ("status", jstr "ok");
+                 ("service", jstr "openairouter");
+                 ("routerVersion", jstr router_version);
+                 ("relays", jint (List.length (relay_groups store)));
+                 ("free", jint (List.length (free_models ())));
+               ])
         else if not (authorized headers) then
           respond_json fd ~status:401 ~extra_headers:[]
             (error_json ~message:"invalid openairouter token"
@@ -4302,5 +4342,5 @@ let () =
       print_endline
         (Json.to_string_pretty
            (jarr (List.map upstream_tool_json opencode_tools)))
-  | "--version" :: _ -> print_endline "openairouter 0.1.0"
+  | "--version" :: _ -> print_endline ("openairouter " ^ router_version)
   | _ -> print_string usage
