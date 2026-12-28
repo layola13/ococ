@@ -4223,8 +4223,17 @@ let rebind_identical_base db path st =
    delete_where (qualified delegates) and
    map_rows_journal.  Phase 289 wires dump_db /
    backup_db / reconcile_schema, which materialize
-   tables directly.  Each pays the same one stat;
-   the hash runs only on an inode move. *)
+   tables directly.  Phase 290 wires the remaining
+   direct materializers found by probe: scan_list_by
+   (domain list reads), p15_put / p15_insert (domain
+   writes, qualified replace via p15_put),
+   event_sequence_put, and the FK cores
+   (fk_parent_exists on child insert,
+   fk_check_parent_key, fk_cascade_one) -- those use
+   [maybe_rebind_for_table] so a bulk loop pays the
+   stat only while the table is still lazy-cold, not
+   per row after materialization.  Each pays the same
+   one stat; the hash runs only on an inode move. *)
 let maybe_rebind_base db =
   match db.base_path with
   | Some path -> (
@@ -4234,6 +4243,17 @@ let maybe_rebind_base db =
       | Some st -> ignore (rebind_identical_base db path st)
       | None -> ())
   | None -> ()
+
+(* Phase 290: rebind only when [t] will actually touch
+   the base file to materialize (lazy, not fresh);
+   a materialized/fresh table reads from memory and
+   needs no stat, so bulk loops over an already-warm
+   table pay nothing.  A later save still rebinds via
+   [stale_base]. *)
+let maybe_rebind_for_table db t =
+  match t.snap with
+  | Some st when not (snap_is_fresh st) -> maybe_rebind_base db
+  | _ -> ()
 
 (* Phase 226 lazy open: a segment carries a chunk
    table when the string is resident or the directory
@@ -4643,6 +4663,9 @@ let keyed_list db table column key of_cells scan =
    [Other_error], a lazy materialize keeps its kind.
    The historical form swallows all of it as [[]]. *)
 let scan_list_by_classified db table column value of_cells =
+  (match find_table db table with
+   | Some t -> maybe_rebind_for_table db t
+   | None -> ());
   match find_table db table with
   | None ->
       Error (classified Other_error ("no such table: " ^ table))
@@ -4913,6 +4936,9 @@ let fk_error table column parent =
     (fk_error_classified table column parent)
 
 let fk_parent_exists_classified db fk value =
+  (match find_table db fk.fk_parent with
+   | Some parent -> maybe_rebind_for_table db parent
+   | None -> ());
   match find_table db fk.fk_parent with
   | None -> Ok false
   | Some parent -> (
@@ -5005,6 +5031,7 @@ let fk_check_parent_key_classified db table columns old row =
                         match find_table db fk.fk_child with
                         | None -> Ok ()
                         | Some child -> (
+                            maybe_rebind_for_table db child;
                             match
                               column_index child.columns fk.fk_column
                             with
@@ -5108,6 +5135,9 @@ let rec fk_cascade_classified db parent_name parent_columns removed =
       (Ok ()) fk_registry
 
 and fk_cascade_one_classified db parent_name parent_columns removed fk =
+  (match find_table db fk.fk_child with
+   | Some child -> maybe_rebind_for_table db child
+   | None -> ());
   if fk.fk_parent = parent_name then
     match
       ( column_index parent_columns fk.fk_parent_column,
@@ -5899,6 +5929,9 @@ let event_sequence_get db aggregate_id =
   | Error _ -> None
 
 let event_sequence_put_classified db aggregate_id seq owner =
+  (match find_table db event_sequence_table with
+   | Some t -> maybe_rebind_for_table db t
+   | None -> ());
   match find_table db event_sequence_table with
   | None ->
       Error
@@ -6069,6 +6102,9 @@ let p15_all db table of_cells =
    kind); the string form is a wrapper returning the
    historical message byte-identically. *)
 let p15_put_classified db table cells same_key =
+  (match find_table db table with
+   | Some t -> maybe_rebind_for_table db t
+   | None -> ());
   match check_cells_classified cells with
   | Error _ as e -> e
   | Ok () -> (
@@ -6094,6 +6130,9 @@ let p15_put db table cells same_key =
    corrupt/io kind.  The string form is a wrapper returning
    the historical message byte-identically. *)
 let p15_insert_classified db table cells same_key what =
+  (match find_table db table with
+   | Some t -> maybe_rebind_for_table db t
+   | None -> ());
   match check_cells_classified cells with
   | Error _ as e -> e
   | Ok () -> (

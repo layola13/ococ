@@ -30125,8 +30125,13 @@ fsync 语义未改。
   lookup_many/meta/many_meta 无索引扫描、
   delete_where、map_rows_journal，qualified
   委托随之覆盖）；phase289 补直接物化表的
-  dump_db/backup_db/reconcile_schema，表级
-  内部 fold 未经任何 db 感知入口时仍拒、
+  dump_db/backup_db/reconcile_schema；phase290
+  补直接物化表的 scan_list_by（域表 list 读）、
+  p15_put/p15_insert（域表写，qualified replace
+  经 p15_put 覆盖）、event_sequence_put 与 FK
+  核心（子表 insert 的父表检查、父键变更、
+  cascade），仅表 lazy 冷时付 stat 重绑定；
+  表级内部 fold 未经任何 db 感知入口时仍拒、
   为明列界）。
 
 ### 正确性维度（本阶段亲测）
@@ -32426,3 +32431,142 @@ mixed-mixed writer max，并行负载下抖动），
 隔离复跑 phase268 41/41 全绿
 （OPENCODE_DUCK_DAEMON=off，不冒充单次
 顺序全量）。TMPDIR 钉 .tmp289 并清理。
+
+## 第二百九十阶段（2026-12-29，挂着项继续清：identical rename 重绑定补直接物化表的 scan_list_by/p15_put/p15_insert/event_sequence_put/FK 核心；热峰/checkpoint/CJK/fts_create/大 base load 复测守成；保持 PIE）
+
+用户定调：继续完成 Linux 版本，全面超越
+sqlite；落后如实列，不声称全面超越。两真
+阻塞（真实 opencode.db 本体差分、Win/mac
+CI 实跑）执行等用户裁定，本阶段不触发 CI、
+不碰真实库/真实密钥，主库 ack 前 fsync
+语义未改。合成 20000 行小形与大形，预热
+2 + 测 5 中位。
+
+一、identical rename 重绑定再全扫。
+
+phase289 后对剩余 db 感知公开入口逐个探针
+亲测 identical rename 首触：insert/import_rows/
+create_index/event_sequence_get/append 及带索引
+的 update_by_key/delete_by_key/sync_rows/
+list_key_hashes/prefetch_index 均已 exact；
+scan_list_by（域表 list 读：session_message/
+session_part/session_asset/blob_ref 等）、
+p15_put/p15_insert（域表写：artifact/blob/
+credential/env_secret/session_part 等，
+qualified replace 经 p15_put）、
+event_sequence_put、FK 父表检查（子表 insert
+首触，如 permission→project）仍
+replaced-under-us 拒绝——均直接
+materialize_classified 而不经
+base_fd/stale_base。现五处入口补
+maybe_rebind_for_table：仅当目标表 lazy 冷
+（snap 在且非 fresh、确将触 base 文件）才付
+一次 stat 走 phase287 重绑定（inode 已动、
+尺寸恰 base_len、全区摘要经 fd 证明吻合才
+重绑定）；表已物化/fresh 时零 stat，批量
+循环不逐行付（本机 stat 约 3µs/次量级）；
+后续 save 仍经 stale_base 重绑定。FK 三核心
+（fk_parent_exists/fk_check_parent_key/
+fk_cascade_one）同法。不同内容 rename
+（同尺寸中段翻转）、rename+外部 append
+（尺寸已动）、FULL_DIGEST=off 仍拒绝且文件
+不动。
+
+亲测：scan 首触 exact 后 save 落地；p15_put
+既有/新行首触 exact、save 落地、行数 exact；
+p15_insert 首触 exact、重复仍 UNIQUE、save
+落地；event_sequence_put 既有/新 aggregate
+首触 exact、save 后重载 exact；FK 子表
+insert 首触 exact、孤儿仍 FOREIGN KEY 拒绝、
+save 后 permission 1 行；phase289 dump 复钉；
+五入口不同内容 rename 拒绝不动、
+rename+append p15_put 拒绝、off 臂 p15_put
+拒绝（界钉）。代价 A/B（小形 p15_put，交替
+reps，预热 2+测 5 中位）：plain 中位
+27.40ms 对 identical-rename 首触中位
+27.71ms（差约 0.3ms，4MiB 全区哈希在
+p15_put 全表扫描量级内、不拆分归因）；暖表
+p15_put x200 全 exact（扫描界、非重绑定界）。
+
+二、其余挂着项复测守成（只量不攻）。
+
+热态树 Pss 中位 25762KiB（约 25.2MiB），
+create 中位 109.8ms、first 约 5.9ms，幅度
+仍高于 sqlite 进程口径，未清，守成门
+<40MiB 粗回归界（Pss 共享敏感，历轮
+25-31MiB 波动）。
+fts_create 委托中位 109.8ms 对 sqlite
+external-content FTS5 rebuild 中位 105.8ms
+（WAL+synchronous=FULL 含 commit fsync，
+预热 2+测 5）：本轮落后约 4.0ms，波动大，
+不报反超，口径差异明记，挂着不摘。
+checkpoint 尾界默认倍数单 rep：8x50 写
+p50/p95/max 18.8/70.4/100.5ms、
+checkpoints 13、file 4496835B、reload
+2.3ms，默认 16 不变（phase278 A/B 有据）。
+CJK 小样本同 phase279-289：含 CJK 叶查询
+duck 21,7,19,22,17,20 为 sqlite 22,17,7,20
+超集，database 序两侧一致（17,19,20,0），
+偏离未清（CJK 子串层为 phase202 有意设计，
+清掉即删功能，维护模式不动）。
+大 base load 全区哈希：load 中位 off
+0.28ms / on 5.49ms（20MiB 一次性约
++5.2ms），append save off 38.87 / on
+26.83ms（增量记录、fsync 方差内）。指纹
+失配比对 O(base) 界不变。
+
+收尾清单状态更新（phase275 三档，清单
+正文同步更新）：真阻塞两项不变（本体
+差分脚本待裁定运行、CI 草案待裁定
+触发）；identical rename 重绑定入口界
+再清 scan_list_by/p15_put/p15_insert/
+event_sequence_put/FK 核心（phase290），
+余表级内部 fold 一项；热态峰幅度、
+checkpoint 16x、含 CJK 叶查询超集、
+fts_create/build 口径仍挂；其余挂着项
+（resolve miss 双 hash、encode estimate、
+persist write、daemon 单独 RSS、churn
+reload、混合 p95、geopoly 无 oracle、
+真断电、多机）状态不变。
+
+仍落后项（不掩盖）：热态树 Pss 幅度未清
+（本轮约 25.2MiB、历轮至约 30.4MiB）；
+checkpoint 尾界 16x 不变；含 CJK 叶查询
+超集偏离在；fts_create/build 口径未摘挂
+（本轮 109.8 对 105.8 落后、波动不报反超）；
+大 base load 全区哈希约 +5.2ms/20MiB、
+指纹失配比对 O(base)；粗粒度 fs 年轻
+base 每 save 一遍比对、亚毫秒同 tick 与
+未 msync mmap 翻转、sealed 同尺寸原地
+翻转（unseal 认证拒绝）为明列界；
+identical rename 重绑定界（off 臂/torn/
+表级内部 fold 未经入口）明列；其余挂着
+项同 phase275 清单。真阻塞仍在，先于
+性能。
+
+未验证/诚实界：真实 opencode.db 本体
+差分未运行；FTS 真实语料同序未验；
+Windows/macOS 真机与 CI 实跑未清；
+粗粒度时间戳 fs 真机未验（本机 ns 时间戳）；
+真断电耐久未验（kill-9 亲测，ack 前
+fsync 未改）；geopoly 无 oracle；全量
+runtest 未跑（本地只跑 test_duck_*）；
+多机共享同一库文件不支持；不声称 lion
+合并门槛满足，不声称全面超越 sqlite。
+
+验证：新增 test_duck_phase290 30/30
+（docs/PIE、scan/p15_put/p15_insert/
+event_sequence_put/FK insert identical rename
+首触 exact 与 save 落地、UNIQUE/FOREIGN KEY
+仍拒、phase289 复钉、五入口不同内容拒绝、
+rename+append/off 臂界、p15_put 代价 A/B 与
+暖表循环、大 base load A/B、热峰/fts_create
+对照/checkpoint/CJK 守成）；相关 phase283
+41/41、284 54/54、285 63/63、286 76/76、
+287 86/86、288 30/30、289 24/24 全绿。
+全量 test_duck_* 273 文件四并行亲跑
+272 pass、1 fail（phase273 计时项 mixed
+writer max，并行负载下抖动），隔离复跑
+phase273 33/33 全绿
+（OPENCODE_DUCK_DAEMON=off，不冒充单次
+顺序全量）。TMPDIR 钉 .tmp290 并清理。
