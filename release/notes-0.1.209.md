@@ -64,13 +64,13 @@ Local artifacts are not uploaded.
   internal-name inference mapping, tier selection, off
   byte-restore). test_openairouter.py 883 checks,
   0 failures (mock).
-- Local real-TUI hi (iceman-free) gate: see release report;
-  true inference vs free-limit is stated there, not
-  claimed here.
+- Local real-TUI hi (iceman-free) gate: fresh HOME and
+  old-cache HOME both returned the free-limit reply
+  (754ms / 684ms), no crash -- NOT true inference.
 - Actions: asset gate 9/9 + checksums, tier
   --version/--help, stabcheck on the Actions-built full
   binary.
-- Botkeep serve check: see release report (frp not
+- Botkeep serve check: HTTP 000, not connected (frp not
   checked, per user decision).
 
 ## Please retest (real device)

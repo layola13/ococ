@@ -88,7 +88,7 @@ type data = {
   model_variants : (string * string list) list;
   context_limits : (string * int) list;
   cache_support : (string * bool) list;
-  plugin_commands : Lite_stub.Tui_plugin_js.command list;
+  plugin_commands : Tui_plugin_js.command list;
   workspace_name : string option;
   (* default model (provider, id) once the catalog has landed;
      fills an empty first-frame selection on refresh *)
@@ -932,7 +932,7 @@ let candidates_of ?(files = true) ?(skills = []) ?(references = [])
              server_commands)
         ~plugin:
           (List.filter_map
-             (fun (c : Lite_stub.Tui_plugin_js.command) ->
+             (fun (c : Tui_plugin_js.command) ->
                match (c.id, c.slash_name) with
                | Some id, Some name ->
                    Some
@@ -1281,7 +1281,7 @@ let sidebar_of ?context_limit ?(context_limits = [])
 let palette_commands plugin_commands =
   Tui_dialog.default_commands
   @ List.map
-      (fun (c : Lite_stub.Tui_plugin_js.command) ->
+      (fun (c : Tui_plugin_js.command) ->
         (* inline commands (bind only, no id) dispatch by key;
            palette commands require an id in the original *)
         let id = Option.value c.id ~default:("plugin.command:" ^ c.key) in
@@ -1531,7 +1531,7 @@ let onboarding_of data =
 
 let plugin_menu_items_of data =
   List.filter_map
-    (fun (c : Lite_stub.Tui_plugin_js.command) ->
+    (fun (c : Tui_plugin_js.command) ->
       match (c.context_menu, c.id) with
       | Some title, Some id -> Some (title, id)
       | _ -> None)
@@ -2228,12 +2228,12 @@ type hooks = {
   (* external TUI plugin keymap command dispatch: id -> input ->
      toast messages shown by the host run *)
   on_plugin_command :
-    (Lite_stub.Tui_plugin_js.dialog_request -> Json.t) ->
-    (Lite_stub.Tui_plugin_js.toast -> unit) ->
+    (Tui_plugin_js.dialog_request -> Json.t) ->
+    (Tui_plugin_js.toast -> unit) ->
     string ->
     string option ->
     string ->
-    Lite_stub.Tui_plugin_js.toast list * Json.t option * Json.t option
+    Tui_plugin_js.toast list * Json.t option * Json.t option
     * string option * string option * string option
     * string option;
   (* toasts, theme request, layout request, mode request,
@@ -2245,8 +2245,8 @@ type hooks = {
   (* slot re-render with the real panel-host input; returns
      fresh claim texts + focus/close/toggle events *)
   on_plugin_slots :
-    Lite_stub.Tui_plugin_js.slot_input ->
-    (string * string * string) list * Lite_stub.Tui_plugin_js.panel_event list;
+    Tui_plugin_js.slot_input ->
+    (string * string * string) list * Tui_plugin_js.panel_event list;
   (* diff-viewer source switch: files + source detail *)
   on_diff_source :
     Tui_app.state -> string -> Tui_feature.diff_file list * string option;
@@ -2275,8 +2275,8 @@ type hooks = {
   on_startup_data : unit -> data option;
   (* setup-time ui.dialog requests queued by plugin hosts *)
   on_plugin_pending_dialogs :
-    (Lite_stub.Tui_plugin_js.dialog_request -> Json.t) ->
-    bool * Lite_stub.Tui_plugin_js.toast list;
+    (Tui_plugin_js.dialog_request -> Json.t) ->
+    bool * Tui_plugin_js.toast list;
   (* mid-turn prompt admission (steer/queue) into the session
      inbox, and delivery change / cancel *)
   (* turn settled (final assistant message in session): host
@@ -3094,11 +3094,334 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
     let reader = ref (Tui_notty.create_input_reader !term) in
     Debug_log.log "tui run: input reader ready";
 
-    (* lite: Drive/simulation UI endpoint is not included. *)
+    (* Drive ui endpoint (simulation/frontend): when OPENCODE_DRIVE
+       is set the TUI also serves the ui websocket; actions inject
+       terminal events into this loop, capture/state/snapshot read
+       the live frame. *)
     let drive_queue : Tui_notty.term_event list ref = ref [] in
     let drive_mutex = Mutex.create () in
     let drive_consumed = ref false in
     let drive_active = ref false in
+    let drive_enqueue events =
+      Mutex.lock drive_mutex;
+      drive_queue := !drive_queue @ events;
+      Mutex.unlock drive_mutex;
+      let deadline = Unix.gettimeofday () +. 10. in
+      let rec wait () =
+        Mutex.lock drive_mutex;
+        let done_ = !drive_queue = [] && !drive_consumed in
+        Mutex.unlock drive_mutex;
+        if done_ || Unix.gettimeofday () > deadline then ()
+        else begin
+          Thread.delay 0.01;
+          wait ()
+        end
+      in
+      wait ();
+      Mutex.lock drive_mutex;
+      drive_consumed := false;
+      Mutex.unlock drive_mutex
+    in
+    let drive_frame_lines () =
+      Tui_app.render_lines ~color:true
+        ~width:(Tui_app.width !state) ~height:(Tui_app.height !state)
+        !state
+    in
+    let drive_spans line =
+      (* ANSI SGR -> CapturedSpan {text, fg, bg, attributes, width} *)
+      let fg = ref None and bg = ref None and attrs = ref [] in
+      let spans = ref [] in
+      let text = Buffer.create 64 in
+      let flush () =
+        if Buffer.length text > 0 then begin
+          let value = Buffer.contents text in
+          Buffer.clear text;
+          spans :=
+            Json.Object
+              ([
+                 ("text", Json.String value);
+                 ( "attributes",
+                   Json.Number (string_of_int (List.length !attrs)) );
+                 ( "width",
+                   Json.Number
+                     (string_of_int (Tui_util.string_width value)) );
+               ]
+              @ (match !fg with
+                 | Some value -> [ ("fg", Json.String value) ]
+                 | None -> [])
+              @
+              match !bg with
+              | Some value -> [ ("bg", Json.String value) ]
+              | None -> [])
+            :: !spans
+        end
+      in
+      let i = ref 0 in
+      let n = String.length line in
+      while !i < n do
+        if line.[!i] = '\027' && !i + 1 < n && line.[!i + 1] = '[' then begin
+          flush ();
+          let j = ref (!i + 2) in
+          while !j < n && not (line.[!j] >= '@' && line.[!j] <= '~') do
+            incr j
+          done;
+          if !j < n && line.[!j] = 'm' then begin
+            let params =
+              String.sub line (!i + 2) (!j - !i - 2)
+              |> String.split_on_char ';'
+              |> List.map (fun part ->
+                     Option.value (int_of_string_opt part) ~default:0)
+            in
+            let rec apply = function
+              | [] -> ()
+              | 0 :: rest ->
+                  fg := None;
+                  bg := None;
+                  attrs := [];
+                  apply rest
+              | 38 :: 2 :: r :: g :: b :: rest ->
+                  fg :=
+                    Some (Printf.sprintf "#%02x%02x%02x" r g b);
+                  apply rest
+              | 48 :: 2 :: r :: g :: b :: rest ->
+                  bg :=
+                    Some (Printf.sprintf "#%02x%02x%02x" r g b);
+                  apply rest
+              | code :: rest ->
+                  attrs := code :: !attrs;
+                  apply rest
+            in
+            apply params
+          end;
+          i := !j + 1
+        end
+        else begin
+          Buffer.add_char text line.[!i];
+          incr i
+        end
+      done;
+      flush ();
+      Json.Array (List.rev !spans)
+    in
+    let drive_state () =
+      let width = Tui_app.width !state and height = Tui_app.height !state in
+      let cursor = Tui_app.cursor_of_state !state in
+      let editor =
+        Json.Object
+          [
+            ("num", Json.Number "1");
+            ("x", Json.Number "0");
+            ( "y",
+              Json.Number
+                (string_of_int
+                   (match cursor with Some (_, y) -> y | None -> height - 1))
+            );
+            ("width", Json.Number (string_of_int width));
+            ("height", Json.Number "1");
+            ("focusable", Json.Bool true);
+            ("focused", Json.Bool true);
+            ("clickable", Json.Bool true);
+            ("editor", Json.Bool true);
+          ]
+      in
+      Json.Object
+        [
+          ( "focused",
+            Json.Object
+              [
+                ("renderable", Json.Number "1");
+                ("editor", Json.Bool true);
+              ] );
+          ("elements", Json.Array [ editor ]);
+        ]
+    in
+    let drive_harness : Drive_ui.harness =
+      {
+        capture =
+          (fun () ->
+            Json.Object
+              [
+                ("cols", Json.Number (string_of_int (Tui_app.width !state)));
+                ( "rows",
+                  Json.Number (string_of_int (Tui_app.height !state)) );
+                ( "cursor",
+                  Json.Array
+                    (match Tui_app.cursor_of_state !state with
+                    | Some (x, y) ->
+                        [
+                          Json.Number (string_of_int x);
+                          Json.Number (string_of_int y);
+                        ]
+                    | None -> [ Json.Number "0"; Json.Number "0" ]) );
+                ( "lines",
+                  Json.Array (List.map drive_spans (drive_frame_lines ())) );
+              ]);
+        state = drive_state;
+        snapshot =
+          (fun () ->
+            Json.Object
+              [
+                ("format", Json.String "opencode-ui-snapshot-v1");
+                ( "nodes",
+                  Json.Array
+                    (if Tui_live.awaiting_permission !state.Tui_app.live
+                     then
+                       [
+                         Json.Object
+                           [
+                             ("id", Json.String "session.permission");
+                             ("element", Json.Number "2");
+                             ("role", Json.String "dialog");
+                             ( "label",
+                               Json.String "Permission required" );
+                             ("actions", Json.Array [ Json.String "click" ]);
+                           ];
+                       ]
+                     else []) );
+              ]);
+        matches =
+          (fun text ->
+            List.exists
+              (fun line ->
+                let plain = Tui_util.strip_ansi line in
+                let rec contains i =
+                  i + String.length text <= String.length plain
+                  && (String.sub plain i (String.length text) = text
+                      || contains (i + 1))
+                in
+                text = "" || contains 0)
+              (drive_frame_lines ()));
+        execute =
+          (fun method_ params ->
+            let field name =
+              match Json.find name params with
+              | Some (Json.String value) -> value
+              | _ -> ""
+            in
+            let int_field name =
+              match Json.find name params with
+              | Some (Json.Number raw) ->
+                  Option.value (int_of_string_opt raw) ~default:0
+              | _ -> 0
+            in
+            let key_events text =
+              let events = ref [] in
+              let i = ref 0 in
+              while !i < String.length text do
+                let codepoint, len = Tui_util.decode text !i in
+                events :=
+                  `Key (`Uchar (Uchar.of_int codepoint), []) :: !events;
+                i := !i + len
+              done;
+              List.rev !events
+            in
+            let width = Tui_app.width !state
+            and height = Tui_app.height !state in
+            match method_ with
+            | "ui.type" ->
+                drive_enqueue (key_events (field "text"));
+                Ok (drive_state ())
+            | "ui.enter" ->
+                drive_enqueue [ `Key (`Enter, []) ];
+                Ok (drive_state ())
+            | "ui.press" -> (
+                let key = String.lowercase_ascii (field "key") in
+                let event =
+                  match key with
+                  | "enter" | "return" -> Some (`Key (`Enter, []))
+                  | "escape" | "esc" -> Some (`Key (`Escape, []))
+                  | "tab" -> Some (`Key (`Tab, []))
+                  | "backspace" -> Some (`Key (`Backspace, []))
+                  | "up" -> Some (`Key (`Arrow `Up, []))
+                  | "down" -> Some (`Key (`Arrow `Down, []))
+                  | "left" -> Some (`Key (`Arrow `Left, []))
+                  | "right" -> Some (`Key (`Arrow `Right, []))
+                  | _ -> None
+                in
+                match event with
+                | Some event ->
+                    drive_enqueue [ event ];
+                    Ok (drive_state ())
+                | None ->
+                    drive_enqueue (key_events (field "key"));
+                    Ok (drive_state ()))
+            | "ui.arrow" ->
+                let direction =
+                  match String.lowercase_ascii (field "direction") with
+                  | "up" -> `Up
+                  | "down" -> `Down
+                  | "left" -> `Left
+                  | _ -> `Right
+                in
+                drive_enqueue [ `Key (`Arrow direction, []) ];
+                Ok (drive_state ())
+            | "ui.resize" ->
+                let cols = int_field "cols" and rows = int_field "rows" in
+                if cols <= 0 || rows <= 0 then
+                  Error "resize cols and rows must be positive integers"
+                else begin
+                  drive_enqueue [ `Resize (cols, rows) ];
+                  Ok (drive_state ())
+                end
+            | "ui.mouse" ->
+                let x = int_field "x" and y = int_field "y" in
+                if x < 0 || y < 0 || x >= width || y >= height then
+                  Error "mouse position must be within the terminal viewport"
+                else begin
+                  drive_enqueue
+                    [
+                      `Mouse (`Press `Left, (x, y), []);
+                      `Mouse (`Release, (x, y), []);
+                    ];
+                  Ok (drive_state ())
+                end
+            | "ui.click" -> (
+                match Json.find "target" params with
+                | Some (Json.Number raw) when int_of_string_opt raw = Some 1 ->
+                    let x = int_field "x" and y = int_field "y" in
+                    if x < 0 || y < 0 || x >= width || y >= height then
+                      Error "click position must be within the target element"
+                    else begin
+                      drive_enqueue
+                        [
+                          `Mouse (`Press `Left, (x, y), []);
+                          `Mouse (`Release, (x, y), []);
+                        ];
+                      Ok (drive_state ())
+                    end
+                | Some (Json.String id) ->
+                    Error
+                      ("semantic click target is stale or unavailable: " ^ id)
+                | Some (Json.Number raw) ->
+                    Error ("click target is stale or unavailable: " ^ raw)
+                | _ -> Error "click target is stale or unavailable: ")
+            | "ui.focus" -> (
+                match Json.find "target" params with
+                | Some (Json.Number raw) when int_of_string_opt raw = Some 1 ->
+                    Ok (drive_state ())
+                | Some (Json.Number raw) ->
+                    Error ("click target is stale or unavailable: " ^ raw)
+                | _ -> Ok (drive_state ()))
+            | other -> Error ("Unknown simulation method: " ^ other));
+      }
+    in
+    (match Sys.getenv_opt "OPENCODE_DRIVE" with
+    | Some value when value <> "" && value <> "0" -> (
+        try
+          let manifest =
+            match Drive_manifest.resolve () with
+            | Ok manifest -> manifest
+            | Error _ -> failwith "drive manifest"
+          in
+          let server =
+            Drive_ui.start ~endpoint:manifest.Drive_manifest.ui
+              ~version:"2.6.6" drive_harness
+          in
+          drive_active := true;
+          Printf.eprintf "opencode drive ui websocket: %s\n%!"
+            (Drive_ui.url server)
+        with _ -> ())
+    | _ -> ());
     (* embedded terminal pane: pty registry + output buffer fed
        into the app VT screen on the loop tick *)
     let pty_registry = Pty.make_registry ~directory () in
@@ -3160,44 +3483,28 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
             Tui_notty.write_stdout escape
           end)
     in
-    (* Cached title key: sync rides every idle loop iteration,
-       and rebuilding the settings lookup + escape each second
-       churned ~1.1k words/s for a title that had not changed.
-       [window_title_sent = None] (suspend/resume reset) still
-       forces a resend. *)
-    let window_title_key : (bool * string option) option ref = ref None in
-    let title_setting =
-      List.find_opt
-        (fun (setting : Tui_dialogs.setting) ->
-          setting.path = [ "terminal"; "title" ])
-        Tui_dialogs.settings
-    in
     let sync_window_title () =
       let st = !state in
       let enabled =
-        match title_setting with
+        match
+          List.find_opt
+            (fun (setting : Tui_dialogs.setting) ->
+              setting.path = [ "terminal"; "title" ])
+            Tui_dialogs.settings
+        with
         | Some setting -> (
             match st.Tui_app.settings_stored setting with
             | Some (Tui_dialogs.SBool value) -> value
             | _ -> true)
         | None -> true
       in
-      let home = Tui_app.is_home st in
-      let key =
-        ( enabled,
-          if home then Some "\000home"
-          else (Tui_app.tui st).Tui.session.Session.title )
-      in
-      if !window_title_key <> Some key || !window_title_sent = None then begin
-        window_title_key := Some key;
-        if enabled then
-          write_window_title
-            (Tui_screens.terminal_title_escape
-               (Tui_screens.window_title
-                  (if home then `Home
-                   else
-                     `Session (Tui_app.tui st).Tui.session.Session.title)))
-      end
+      if enabled then
+        write_window_title
+          (Tui_screens.terminal_title_escape
+             (Tui_screens.window_title
+                (if Tui_app.is_home st then `Home
+                 else
+                   `Session (Tui_app.tui st).Tui.session.Session.title)))
     in
     (* util/renderer.ts destroyRenderer: the title clears on exit
        whatever terminal.title says *)
@@ -3709,7 +4016,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                   Background_jobs.list id
                   |> List.exists (fun (job : Background_jobs.job) ->
                          job.status = Background_jobs.Running)
-                  
+                  || Codemode_exec.running_jobs id <> []
                 in
                 {
                   Tui_program_status.status_id = id;
@@ -4113,7 +4420,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
           match action with
           | Tui_app.Permission_reply reply ->
               state := Tui_app.set_permission_owner !state None;
-              (reply.Lite_stub.Mini_service.decision, reply.Lite_stub.Mini_service.message)
+              (reply.Mini_service.decision, reply.Mini_service.message)
           | Tui_app.Submit text ->
               state := Tui_app.queue_submitted !state text;
               wait ()
@@ -4217,7 +4524,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                             if
                               (Tui_app.tui !state).Tui.session
                                 .Session.id
-                              = input.Lite_stub.Tui_plugin_js.session_id
+                              = input.Tui_plugin_js.session_id
                             then texts
                             else
                               (!state).Tui_app.screens
@@ -4686,7 +4993,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
        variant defaults to info, duration to 5000; with a
        sessionID whose family is not open, the title defaults
        to the session title and the toast offers Open. *)
-    let show_plugin_toast (toast : Lite_stub.Tui_plugin_js.toast) =
+    let show_plugin_toast (toast : Tui_plugin_js.toast) =
       let variant =
         match toast.variant with
         | Some "success" -> Tui_screens.Toast_success
@@ -4744,7 +5051,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
        original DialogAlert/DialogConfirm/DialogPrompt/
        DialogSelect semantics, blocking on keys until answered;
        show is queued by the host and presented here too *)
-    let plugin_dialog_answer (request : Lite_stub.Tui_plugin_js.dialog_request) =
+    let plugin_dialog_answer (request : Tui_plugin_js.dialog_request) =
       (* Whole presenter under the ask: an exception while
          building/opening the dialog must not leak ask ownership
          (the drive poller would stay paused forever). *)
@@ -4844,7 +5151,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
             in
             let footer_actions =
               List.map
-                (fun (action : Lite_stub.Tui_plugin_js.dialog_action) ->
+                (fun (action : Tui_plugin_js.dialog_action) ->
                   ( action.action_title,
                     Option.value action.action_bind ~default:"" ))
                 request.actions
@@ -5155,7 +5462,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                       match acc with
                       | Some _ -> acc
                       | None ->
-                          let action : Lite_stub.Tui_plugin_js.dialog_action =
+                          let action : Tui_plugin_js.dialog_action =
                             action
                           in
                           (match action.action_bind with
@@ -5688,16 +5995,6 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
        let last_activity = ref (Unix.gettimeofday ()) in
        let resume_attempted : (string, unit) Hashtbl.t = Hashtbl.create 8 in
        let last_foreign_check = ref 0. in
-       (* Resume probe gate: on_resume_prompt is a sqlite query
-          (session_claimed), and probing every loop iteration
-          kept the sqlite child busy forever and churned ~2.8k
-          words/s at idle. Probe on session change, when a
-          foreign owner we observed goes away (crash/close
-          mid-turn: the stale-claim case), and as a 120 s safety
-          net; the claim cannot appear any other way while we
-          view the session (the owner holds the flock while it
-          claims, and the 1 s foreign check observes it). *)
-       let resume_probe : (string * float * bool) option ref = ref None in
        (* background-work completion: the notice + wake turn
           land in the store from another thread, often inside
           one foreign-check interval, so the foreign reload
@@ -6542,7 +6839,13 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                                 ignore
                                   (Background_jobs.cancel_any ~quiet:false
                                      job.id))
-                            (Background_jobs.list member))
+                            (Background_jobs.list member);
+                          List.iter
+                            (fun (job : Codemode_exec.job_info) ->
+                              ignore
+                                (Codemode_exec.cancel_job ~quiet:false
+                                   job.id))
+                            (Codemode_exec.running_jobs member))
                         (Tui_app.subagent_subtree_ids !state id)
                   | Tui_sidebar.Shell ->
                       ignore (Background_jobs.cancel_any ~quiet:false id)
@@ -6551,7 +6854,8 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                          covers codemode and media jobs alike; a
                          user cancel is not quiet, the cancelled
                          notice still arrives *)
-                      ignore (Background_jobs.cancel_any ~quiet:false id)
+                      if not (Codemode_exec.cancel_job ~quiet:false id) then
+                        ignore (Background_jobs.cancel_any ~quiet:false id)
                   | Tui_sidebar.Terminals -> ())
               | None -> ());
              true
@@ -7377,15 +7681,15 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
           websocket MCP / Zed poll transport starts with the TUI;
           events drain on the idle tick below *)
        let editor_transport =
-         Lite_stub.Editor_transport.start ~directory:(Sys.getcwd ())
+         Editor_transport.start ~directory:(Sys.getcwd ())
            ~getenv:Sys.getenv_opt
            ~home:(Platform.Paths.current ()).Platform.Paths.home
        in
        Tui_app.set_editor_hooks
          ~preserve:(fun () ->
-           Lite_stub.Editor_transport.preserve_selection_from_new_session
+           Editor_transport.preserve_selection_from_new_session
              editor_transport)
-         ~clear:(fun () -> Lite_stub.Editor_transport.clear_selection editor_transport);
+         ~clear:(fun () -> Editor_transport.clear_selection editor_transport);
        (* routes/home.tsx onMount clearSelection +
           routes/session/index.tsx editor.reconnect(directory) on
           session mount: tracked as route transitions on the idle
@@ -7398,33 +7702,33 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
          ref (Session.id (Tui_app.tui !state).Tui.session)
        in
        if !editor_was_home then
-         Lite_stub.Editor_transport.clear_selection editor_transport;
+         Editor_transport.clear_selection editor_transport;
        let apply_editor_transport () =
          List.iter
            (fun event ->
              match event with
-             | Lite_stub.Editor_transport.Selection_changed selection ->
+             | Editor_transport.Selection_changed selection ->
                  state := Tui_app.set_editor_selection !state selection;
                  needs_draw := true
-             | Lite_stub.Editor_transport.Mention mention ->
+             | Editor_transport.Mention mention ->
                  state :=
                    Tui_app.insert_editor_mention !state
                      ~directory:(Sys.getcwd ()) mention;
                  needs_draw := true
-             | Lite_stub.Editor_transport.Server _ | Lite_stub.Editor_transport.Status _ -> ())
-           (Lite_stub.Editor_transport.drain editor_transport);
+             | Editor_transport.Server _ | Editor_transport.Status _ -> ())
+           (Editor_transport.drain editor_transport);
          let home = Tui_app.is_home !state in
          let session_id = Session.id (Tui_app.tui !state).Tui.session in
          if home && not !editor_was_home then begin
            state := Tui_app.set_editor_selection !state None;
-           Lite_stub.Editor_transport.clear_selection editor_transport;
+           Editor_transport.clear_selection editor_transport;
            needs_draw := true
          end
          else if
            (not home)
            && (!editor_was_home || session_id <> !editor_session_id)
          then
-           Lite_stub.Editor_transport.reconnect editor_transport
+           Editor_transport.reconnect editor_transport
              ~directory:(Tui_app.tui !state).Tui.directory;
          editor_was_home := home;
          editor_session_id := session_id
@@ -7537,22 +7841,10 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
             | None -> ())
          end;
          (match
-            let foreign_now = Session_claim.foreign_active current_id in
-            let probe_due =
-              match !resume_probe with
-              | Some (id, at, was_foreign) when id = current_id ->
-                  (was_foreign && not foreign_now) || now -. at >= 120.
-              | _ -> true
-            in
-            (match !resume_probe with
-             | Some (id, at, _) when id = current_id && not probe_due ->
-                 resume_probe := Some (id, at, foreign_now)
-             | _ -> resume_probe := Some (current_id, now, foreign_now));
             if
-              (not probe_due)
-              || Hashtbl.mem resume_attempted current_id
+              Hashtbl.mem resume_attempted current_id
               || Tui_app.drive_running current_id
-              || foreign_now
+              || Session_claim.foreign_active current_id
             then None
             else
               try hooks.on_resume_prompt current_session with _ -> None
@@ -7799,7 +8091,6 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
              (match hooks.on_startup_data () with
               | Some data ->
                   incr startup_landings;
-                  Gc_policy.request_trim ();
                   apply_data data
               | None -> ());
              let _presented, setup_toasts =

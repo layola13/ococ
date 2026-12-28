@@ -108,6 +108,7 @@ type state = {
   mutable counter : int;
   mutable policies : Json.t list;
   mutable flags : Json.t;
+  mutable registry : Machine_link.registry option;
   mutable handshakes : int;
   (* Real PTY / persistent-PTY / shell registries. Lifecycle events
      queue here for the serve loop to publish on the event bus. *)
@@ -124,7 +125,7 @@ type state = {
   (* experimental.machine_relays from the base config (handlers/
      machine.ts machineRelays), fed to Iroh.listen / configureRelays
      when the registry is made. *)
-  mutable machine_relays : Lite_stub.machine_relays;
+  mutable machine_relays : Machine_iroh.relays;
   (* OPENCODE_PTY_HANDOFF inherited from the replaced server
      (cli/server-process.ts), fed to Persistent.make. *)
   mutable pty_handoff : Json.t option;
@@ -139,11 +140,12 @@ type state = {
   mutable oauth_executor : Oauth_exec.executor option;
   (* push:sent records when no database is attached. *)
   push_sent : (string, Json.t) Hashtbl.t;
+  mutable push_watcher : Push_sender.watcher option;
   mutable push_session_lookup :
-    (string -> Lite_stub.push_session_info option) option;
+    (string -> Push_sender.session_info option) option;
   mutable push_hook :
-    (Lite_stub.push_notification ->
-     (Lite_stub.push_notification option, string) result)
+    (Push_sender.notification ->
+     (Push_sender.notification option, string) result)
     option;
   (* Automation prompt admission, registered by the session
      handlers that own the store: automation, run number, prompt,
@@ -162,6 +164,7 @@ type state = {
   (* Client-hosted MCP servers attached over mcp.client sockets,
      stacked by name; the most recent live one serves the name
      (core/mcp/index.ts attach). *)
+  mcp_attached : (string, Mcp.socket_attach list ref) Hashtbl.t;
   (* Automation scheduler (automation.ts): leader lease owner,
      leadership, RUN_CONCURRENCY slots, in-flight counts (the
      [running] info flag), Run-now exclusivity, watch delivery
@@ -370,6 +373,7 @@ let make_state ?(password = None) ?(machines_enabled = false)
     counter = 0;
     policies = [];
     flags = Json.Object [];
+    registry = None;
     handshakes = 0;
     events = [];
     resolved_projects = Hashtbl.create 8;
@@ -388,11 +392,13 @@ let make_state ?(password = None) ?(machines_enabled = false)
     push_session_bells = Hashtbl.create 8;
     oauth_executor = None;
     push_sent = Hashtbl.create 8;
+    push_watcher = None;
     push_session_lookup = None;
     push_hook = None;
     automation_prompt = None;
     browser_tickets = Hashtbl.create 16;
     browser_reserved_ports = Hashtbl.create 4;
+    mcp_attached = Hashtbl.create 8;
     automation_owner = random_uuid ();
     automation_leadership = `Unchecked;
     automation_mutex = Mutex.create ();
@@ -435,7 +441,11 @@ let load_persisted_hook : (state -> Sqlite_store.t -> unit) ref =
 
 let attach_db state db =
   state.db <- Some db;
-  !load_persisted_hook state db
+  !load_persisted_hook state db;
+  Server_media.attach_db Server_media.default_state db;
+  match state.registry with
+  | Some registry -> Machine_link.attach_db registry db
+  | None -> ()
 
 let configure ?password ?machines_enabled ?pair_denied ?directory
     ?project_id ?db ?machine_relays ?pty_handoff () =
@@ -458,7 +468,13 @@ let configure ?password ?machines_enabled ?pair_denied ?directory
    | Some project_id -> default_state.project_id <- project_id
    | None -> ());
   (match machine_relays with
-   | Some relays -> default_state.machine_relays <- relays
+   | Some relays ->
+       default_state.machine_relays <- relays;
+       (match default_state.registry with
+        | Some registry ->
+            Machine_link.configure_relays registry
+              (Machine_iroh.relay_mode_of ~offline:false relays)
+        | None -> ())
    | None -> ());
   (match pty_handoff with
    | Some handoff -> default_state.pty_handoff <- handoff
@@ -613,6 +629,73 @@ let now_ms () = int_of_float (Unix.gettimeofday () *. 1000.)
 
 let random_bytes count = Bytes.to_string (Platform.Process.random_bytes count)
 
+(* Home identity (machine/identity.ts): raw 32-byte seed at
+   <data>/machine/home-key, created owner-only, never replaced. *)
+let load_home_identity () =
+  let paths = Platform.Paths.current () in
+  let dir = Filename.concat paths.data "machine" in
+  let file = Filename.concat dir "home-key" in
+  let invalid reason =
+    failwith
+      (Printf.sprintf
+         "Cannot use the home key at %s: %s. Every paired machine trusts \
+          this key, so it is never replaced."
+         file reason)
+  in
+  let seed =
+    if Sys.file_exists file then begin
+      let ic = open_in_bin file in
+      let contents = really_input_string ic (in_channel_length ic) in
+      close_in ic;
+      if String.length contents <> 32 then
+        invalid
+          (Printf.sprintf "expected 32 bytes, found %d"
+             (String.length contents));
+      contents
+    end
+    else begin
+      (* Recursive: on a fresh HOME even <data>'s parents
+         (~/.local/share) may not exist yet. *)
+      Platform.Paths.mkdir_p dir;
+      let seed = random_bytes 32 in
+      let fd =
+        Unix.openfile file [ Unix.O_CLOEXEC; Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL ] 0o600
+      in
+      Http_server.write_all fd seed;
+      Unix.close fd;
+      seed
+    end
+  in
+  match Machine_link.identity_of_seed seed with
+  | Some identity -> identity
+  | None -> invalid "openssl could not derive the Ed25519 public key"
+
+let registry_of state =
+  match state.registry with
+  | Some registry -> registry
+  | None ->
+      let registry = Machine_link.make_registry (load_home_identity ()) in
+      (match state.db with
+       | Some db -> Machine_link.attach_db registry db
+       | None -> ());
+      (* handlers/machine.ts: Iroh.listen(enabled, {relays}) records
+         the relay mode on the registry; without a binding the home
+         logs once and links keep coming over WebSockets only. *)
+      Machine_link.configure_relays registry
+        (Machine_iroh.relay_mode_of ~offline:false state.machine_relays);
+      ignore
+        (Machine_iroh.listen registry ~admit:(fun _ -> true)
+           ~relays:state.machine_relays ());
+      state.registry <- Some registry;
+      registry
+
+let set_registry state registry =
+  (match state.db with
+   | Some db -> Machine_link.attach_db registry db
+   | None -> ());
+  state.registry <- Some registry
+
+
 (* Managed policy over the seeded statements (entry order,
    earliest-loaded wins): handlers/integration.ts requireConnectable
    and server/src/remote-access.ts. *)
@@ -752,39 +835,336 @@ let machine_info (machine : machine) =
           ] );
     ]
 
-(* Lite: machine routes keep their shape but answer unavailable
-   once the machines flag lets them through (disabled setups keep
-   the original ForbiddenError). *)
-let machine_lite () =
-  json ~status:501
-    (Json.Object
-       [
-         ( "error",
-           Json.Object
-             [
-               ("type", Json.String "lite.unavailable");
-               ( "message",
-                 Json.String (Lite_stub.unavailable "machines") );
-             ] );
-       ])
-
 let machine_list state =
-  if not state.machines_enabled then machine_disabled () else machine_lite ()
+  if not state.machines_enabled then machine_disabled ()
+  else data (Machine_link.list_json (registry_of state))
 
-let machine_add state _request =
-  if not state.machines_enabled then machine_disabled () else machine_lite ()
+let invite_ttl_ms = 5 * 60 * 1000
 
-let machine_remove state _params =
-  if not state.machines_enabled then machine_disabled () else machine_lite ()
+let machine_add state request =
+  if not state.machines_enabled then machine_disabled ()
+  else
+    match parse_body request with
+    | Error response -> response
+    | Ok payload -> (
+        let name = Option.value (string_field payload "name") ~default:"" in
+        if not (valid_machine_name name) then
+          invalid ~kind:"invalid_name" ~field:"name"
+            (Printf.sprintf
+               "%s is not a machine name. Use lowercase letters, digits \
+                and hyphens, starting with a letter, 2 to 63 characters, \
+                and not \"local\"."
+               (Json.to_string (Json.String name)))
+        else
+          let reach =
+            match Json.find "reach" payload with
+            | Some (Json.Array items) -> items
+            | _ -> []
+          in
+          let replace =
+            match Json.find "replace" payload with
+            | Some (Json.Bool value) -> value
+            | _ -> false
+          in
+          let registry = registry_of state in
+          match
+            Machine_link.invite registry ~name ~reach ~replace
+          with
+          | Error (Machine_link.Already_paired machine) ->
+              error "ConflictError"
+                [ ("resource", Json.String machine) ]
+                (Printf.sprintf
+                   "%s is already paired. Use replace to pair it again."
+                   (Json.to_string (Json.String machine)))
+          | Error (Machine_link.Join_too_long length) ->
+              invalid ~kind:"join_too_long" ~field:"reach"
+                (Printf.sprintf
+                   "Join string is %d characters, exceeding the %d-character \
+                    limit."
+                   length Machine_link.Join.max_length)
+          | Error (Machine_link.Invalid_name _) ->
+              invalid ~kind:"invalid_name" ~field:"name"
+                (Printf.sprintf
+                   "%s is not a machine name. Use lowercase letters, digits \
+                    and hyphens, starting with a letter, 2 to 63 characters, \
+                    and not \"local\"."
+                   (Json.to_string (Json.String name)))
+          | Ok (join, expires) ->
+              data
+                (Json.Object
+                   [
+                     ("name", Json.String name);
+                     ("join", Json.String join);
+                     ("expires", Json.Number (string_of_int expires));
+                     ("reach", Json.Array reach);
+                   ]))
 
-let machine_update state _request _params =
-  if not state.machines_enabled then machine_disabled () else machine_lite ()
+let machine_remove state params =
+  if not state.machines_enabled then machine_disabled ()
+  else
+    let name = Option.value (List.assoc_opt "name" params) ~default:"" in
+    if Machine_link.remove (registry_of state) name then no_content
+    else machine_not_found name
 
-let machine_file_ticket state _request =
-  if not state.machines_enabled then machine_disabled () else machine_lite ()
+let valid_version version =
+  match String.split_on_char '.' version with
+  | [ a; b; c ] ->
+      List.for_all
+        (fun part ->
+          part <> ""
+          && String.for_all (fun ch -> ch >= '0' && ch <= '9') part
+          && (part = "0" || part.[0] <> '0'))
+        [ a; b; c ]
+  | _ -> false
 
-let machine_file state _request ~list:_ =
-  if not state.machines_enabled then machine_disabled () else machine_lite ()
+let machine_update state request params =
+  if not state.machines_enabled then machine_disabled ()
+  else
+    let name = Option.value (List.assoc_opt "name" params) ~default:"" in
+    match parse_body request with
+    | Error response -> response
+    | Ok payload -> (
+        match string_field payload "version" with
+        | Some version when not (valid_version version) ->
+            invalid ~kind:"invalid_version" ~field:"version"
+              (Printf.sprintf "Invalid version: %s" version)
+        | version -> (
+            let registry = registry_of state in
+            if not (Machine_link.known registry name) then
+              machine_not_found name
+            else
+              match Machine_link.connection_of registry name with
+              | None ->
+                  unavailable name
+                    (Printf.sprintf
+                       "%s is offline; its worker updates once it \
+                        reconnects and is asked again."
+                       name)
+              | Some connection -> (
+                  let version =
+                    Option.value version ~default:Machine_link.worker_version
+                  in
+                  let mode = string_field payload "mode" in
+                  match
+                    Machine_link.remote_update connection ~version ~mode
+                  with
+                  | None ->
+                      unavailable name
+                        (Printf.sprintf
+                           "Lost connection to %s; the update may or may \
+                            not have started."
+                           name)
+                  | Some reply -> (
+                      match Json.find "ok" reply with
+                      | Some (Json.Bool true) ->
+                          data
+                            (Json.Object
+                               ([
+                                  ("machine", Json.String name);
+                                  ("version", Json.String version);
+                                  ( "state",
+                                    Json.String
+                                      (Option.value
+                                         (string_field reply "state")
+                                         ~default:"downloading") );
+                                ]
+                               @ (match Json.find "runningProcesses" reply with
+                                  | Some value -> [ ("runningProcesses", value) ]
+                                  | None -> [])
+                               @
+                               match Json.find "activeForwards" reply with
+                               | Some value -> [ ("activeForwards", value) ]
+                               | None -> []))
+                      | _ ->
+                          unavailable name
+                            (Option.value (string_field reply "message")
+                               ~default:
+                                 (Printf.sprintf
+                                    "Lost connection to %s; the update may \
+                                     or may not have started."
+                                    name))))))
+
+(* Machine file paths: <machine>:/… or <machine>:~/… *)
+let parse_machine_path text =
+  match String.index_opt text ':' with
+  | Some i when i > 0 ->
+      let machine = String.sub text 0 i in
+      let rest = String.sub text (i + 1) (String.length text - i - 1) in
+      if
+        (valid_machine_name machine
+        || (String.length machine > 4
+            && String.sub machine 0 4 = "wrk_"))
+        && (String.length rest > 0 && (rest.[0] = '/' || rest.[0] = '~'))
+        && not (String.contains text '\000')
+      then Some (machine, rest)
+      else None
+  | _ -> None
+
+let machine_file_ticket state request =
+  if not state.machines_enabled then machine_disabled ()
+  else
+    let text =
+      Option.value (Http_server.query_param request "path") ~default:""
+    in
+    match parse_machine_path text with
+    | None ->
+        invalid ~field:"path"
+          (Printf.sprintf
+             "Not a machine path: %s. Write <machine>:/… or \
+              <machine>:~/…"
+             (Json.to_string (Json.String text)))
+    | Some _ -> (
+        let encoded =
+          (* URLSearchParams encoding for the path value. *)
+          let buf = Buffer.create (String.length text) in
+          String.iter
+            (fun c ->
+              match c with
+              | 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '-' | '_' | '.'
+              | '~' ->
+                  Buffer.add_char buf c
+              | ' ' -> Buffer.add_char buf '+'
+              | c ->
+                  Buffer.add_string buf (Printf.sprintf "%%%02X" (Char.code c)))
+            text;
+          Buffer.contents buf
+        in
+        match
+          Server_auth.issue_file_ticket state.auth ~path:text
+            ~now_ms:(now_ms ())
+        with
+        | None ->
+            data
+              (Json.Object
+                 [
+                   ( "url",
+                     Json.String
+                       ("/api/experimental/machine/file/read?path="
+                       ^ encoded) );
+                 ])
+        | Some (ticket, expires) ->
+            data
+              (Json.Object
+                 [
+                   ( "url",
+                     Json.String
+                       ("/api/experimental/machine/file/read?path="
+                       ^ encoded ^ "&ticket=" ^ ticket) );
+                   ("expires", Json.Number (string_of_int expires));
+                 ]))
+
+let resolve_machine_path connection rest =
+  if rest = "~" then connection.Machine_link.hello.home
+  else if String.length rest >= 2 && String.sub rest 0 2 = "~/" then
+    connection.Machine_link.hello.home
+    ^ String.sub rest 1 (String.length rest - 1)
+  else rest
+
+let machine_file_error machine text kind (fs_error : Machine_link.fs_error) =
+  match fs_error.kind with
+  | "not_found" | "wrong_kind" ->
+      error "FileNotFoundError"
+        [ ("path", Json.String text) ]
+        (Printf.sprintf "%s not found: %s" kind text)
+  | _ ->
+      let message =
+        Printf.sprintf "%s could not serve %s: %s" machine text fs_error.message
+      in
+      let lowered = String.lowercase_ascii fs_error.message in
+      let contains needle =
+        let rec go i =
+          i + String.length needle <= String.length lowered
+          && (String.sub lowered i (String.length needle) = needle
+              || go (i + 1))
+        in
+        go 0
+      in
+      if
+        contains "eacces" || contains "eperm"
+        || contains "permission denied" || contains "access is denied"
+      then forbidden message
+      else
+        error "ConflictError" [ ("resource", Json.String text) ] message
+
+let machine_file state request ~list =
+  if not state.machines_enabled then machine_disabled ()
+  else
+    let text =
+      Option.value (Http_server.query_param request "path") ~default:""
+    in
+    (* file.read ticket check precedes locating the machine. *)
+    let ticket = Http_server.query_param request "ticket" in
+    if
+      (not list) && Server_auth.required state.auth
+      && ticket <> None
+      && not
+           (Server_auth.verify_file_ticket (Option.get ticket) ~path:text
+              state.auth ~now_ms:(now_ms ()))
+    then unauthorized "File ticket is invalid, expired or for another path"
+    else
+      match parse_machine_path text with
+      | None ->
+          invalid ~field:"path"
+            (Printf.sprintf
+               "Not a machine path: %s. Write <machine>:/… or \
+                <machine>:~/…"
+               (Json.to_string (Json.String text)))
+      | Some (machine, rest) -> (
+          let registry = registry_of state in
+          if not (Machine_link.known registry machine) then
+            machine_not_found machine
+          else
+            match Machine_link.connection_of registry machine with
+            | None ->
+                unavailable machine
+                  (Printf.sprintf "machine %s is offline" machine)
+            | Some connection ->
+                let absolute = resolve_machine_path connection rest in
+                if list then
+                  match Machine_link.remote_list connection absolute with
+                  | Error fs_error ->
+                      machine_file_error machine text "Directory" fs_error
+                  | Ok items ->
+                      let entries =
+                        items
+                        |> List.filter_map (fun (name, kind) ->
+                               if kind = "file" || kind = "directory" then
+                                 Some
+                                   ( kind,
+                                     machine ^ ":"
+                                     ^ (if absolute = "/" then "/" ^ name
+                                        else absolute ^ "/" ^ name) )
+                               else None)
+                        |> List.sort (fun (kind_a, path_a) (kind_b, path_b) ->
+                               if kind_a = kind_b then
+                                 String.compare path_a path_b
+                               else if kind_a = "directory" then -1
+                               else 1)
+                        |> List.map (fun (kind, path) ->
+                               Json.Object
+                                 [
+                                   ("path", Json.String path);
+                                   ("type", Json.String kind);
+                                 ])
+                      in
+                      data (Json.Array entries)
+                else
+                  match Machine_link.remote_read connection absolute with
+                  | Error fs_error ->
+                      machine_file_error machine text "File" fs_error
+                  | Ok (_info, bytes) ->
+                      let name = Filename.basename absolute in
+                      {
+                        Http_server.status = 200;
+                        headers =
+                          [
+                            ("content-type", "application/octet-stream");
+                            ( "content-disposition",
+                              Printf.sprintf "attachment; filename=%s"
+                                (Json.to_string (Json.String name)) );
+                          ];
+                        body = bytes;
+                      })
 
 (* --- generic collections (artifact/automation/blob/secret/push/
    credential/project/worktree/shell/pty/form/permission saved) --- *)
@@ -2484,8 +2864,7 @@ let connect_browser_tunnel state ~password request fd =
   if not (Pty_socket.origin_allowed request) then Error (ws_empty 403)
   else if
     request.Http_server.method_ <> "GET"
-    || not (Lite_stub.is_websocket_upgrade ~method_:request.Http_server.method_
-         ~header:(Http_server.header request))
+    || not (Machine_link.is_websocket_upgrade request)
   then Error (ws_empty 400)
   else if Http_server.query_param request "ticket" <> None then
     Error (ws_empty 403)
@@ -2605,23 +2984,145 @@ let connect_browser_tunnel state ~password request fd =
    handshake runs on its own thread (the serve loop keeps reading
    frames, buffered until the transport starts); a failed attach
    closes 1011 "attach failed" unless the client already left. *)
-let connect_mcp_client _state ~password:_ request fd =
-  (* Lite: client-hosted MCP attach is not included. *)
-  match Http_server.header request "sec-websocket-key" with
-  | None -> Error (ws_empty 400)
-  | Some key ->
-      Http_server.write_all fd (Websocket.handshake_response key);
-      let conn =
-        Pty_socket.make ~fd ~detach:(fun () -> ()) ~on_message:(fun _ -> ())
-          ~tick:(fun () -> ()) ~keepalive:None
-      in
-      Pty_socket.queue_close conn 1011 (Lite_stub.unavailable "MCP servers");
-      Ok conn
+let connect_mcp_client state ~password request fd =
+  (* Order (par170, dual-serve): auth first when no ticket is
+     presented, then the name query decode (missing, duplicate,
+     RegExp), then origin and ticket checks, then the upgrade. *)
+  let ticket = Http_server.query_param request "ticket" in
+  let name_error message =
+    Error
+      (Http_server.json_response ~status:400
+         (Json.Object
+            [
+              ("_tag", Json.String "InvalidRequestError");
+              ("message", Json.String message);
+              ("kind", Json.String "Query");
+            ]))
+  in
+  if
+    ticket = None
+    && password <> None
+    && not (Http_server.authorized ?password request)
+  then Error (Http_server.unauthorized request)
+  else if
+    List.length (List.filter (fun (n, _) -> n = "name") request.query) > 1
+  then name_error "Expected string\n  at [\"name\"]"
+  else
+    match Http_server.query_param request "name" with
+    | None -> name_error "Missing key\n  at [\"name\"]"
+    | Some name
+      when not
+             (name <> ""
+             && String.for_all
+                  (fun c ->
+                    (c >= 'a' && c <= 'z')
+                    || (c >= 'A' && c <= 'Z')
+                    || (c >= '0' && c <= '9') || c = '_' || c = '-')
+                  name) ->
+        name_error
+          "Expected a string matching the RegExp ^[a-zA-Z0-9_-]+$\n  at [\"name\"]"
+    | Some name ->
+        if not (Pty_socket.origin_allowed request) then
+          Error (ws_empty 403)
+        else
+          let directory = ws_directory state request in
+          let ticket_ok =
+            match ticket with
+            | Some ticket ->
+                Pty.Ticket.consume state.tickets
+                  {
+                    Pty.Ticket.pty_id = None;
+                    mcp_client = Some name;
+                    directory = Some directory;
+                    workspace_id = None;
+                  }
+                  ticket
+            | None -> false
+          in
+          if ticket <> None && not ticket_ok then Error (ws_empty 403)
+          else
+      match Http_server.header request "sec-websocket-key" with
+      | None -> Error (ws_empty 400)
+      | Some key ->
+          Http_server.write_all fd (Websocket.handshake_response key);
+          let conn_ref = ref None in
+          let pending_frames = ref [] in
+          let buffered = ref [] in
+          let attach_ref = ref None in
+          let deliver_ref = ref None in
+          let disconnected = ref false in
+          let enqueue frame =
+            match !conn_ref with
+            | Some conn -> Pty_socket.queue conn frame
+            | None -> pending_frames := !pending_frames @ [ frame ]
+          in
+          let stack =
+            match Hashtbl.find_opt state.mcp_attached name with
+            | Some stack -> stack
+            | None ->
+                let stack = ref [] in
+                Hashtbl.replace state.mcp_attached name stack;
+                stack
+          in
+          let detach () =
+            disconnected := true;
+            match !attach_ref with
+            | Some attach ->
+                stack :=
+                  List.filter (fun other -> other != attach) !stack;
+                attach.Mcp.ended ()
+            | None -> ()
+          in
+          let conn =
+            Pty_socket.make ~fd ~detach
+              ~on_message:(fun text ->
+                match !deliver_ref with
+                | Some deliver -> deliver text
+                | None -> buffered := !buffered @ [ text ])
+              ~tick:(fun () -> ()) ~keepalive:None
+          in
+          conn_ref := Some conn;
+          List.iter (Pty_socket.queue conn) !pending_frames;
+          ignore
+            (Thread.create
+               (fun () ->
+                 match
+                   Mcp.attach_socket ~directory ~name
+                     ~timeout_ms:30_000
+                     ~on_transport:(fun deliver _ended ->
+                       deliver_ref := Some deliver;
+                       let frames = !buffered in
+                       buffered := [];
+                       List.iter deliver frames)
+                     ~send:(fun text ->
+                       enqueue (Websocket.text_frame text))
+                     ()
+                 with
+                 | Ok attach ->
+                     if !disconnected then attach.Mcp.ended ()
+                     else begin
+                       attach_ref := Some attach;
+                       stack := attach :: !stack
+                     end
+                 | Error _ ->
+                     if not !disconnected then
+                       Pty_socket.queue_close conn 1011 "attach failed")
+               ());
+          Ok conn
 
-let mcp_attached_tools _state _name = []
+(* Attached client MCP tools for [name]: most recent live attach
+   serves the name; internal, never listed as a server. *)
+let mcp_attached_tools state name =
+  match Hashtbl.find_opt state.mcp_attached name with
+  | Some ({ contents = attach :: _ }) -> attach.Mcp.client.Mcp.listed_tools
+  | _ -> []
 
-let mcp_attached_call _state name ~tool:_ ~arguments:_ =
-  Error ("MCP server not found: " ^ name)
+let mcp_attached_call state name ~tool ~arguments =
+  match Hashtbl.find_opt state.mcp_attached name with
+  | Some ({ contents = attach :: _ }) ->
+      Mcp.tools_call ~timeout_ms:30_000 attach.Mcp.client ~name:tool
+        ~arguments
+  | _ -> Error ("MCP server not found: " ^ name)
 
 (* Websocket connect entry for the serve loop. Returns the live
    connection, or the HTTP response to send instead. *)
@@ -4966,20 +5467,167 @@ let remember_attempt ~integration_id ~kind ~attempt_id ~created ~expires
 
 (* --- push sender/watcher over this state's devices --- *)
 
-(* Lite: sealed push delivery is not included; send/clear/watch
-   are sinks (devices/settings CRUD below still works, registering
-   a new device answers lite unavailable at the crypto step). *)
-let push_send _state _notification = ()
-let push_clear _state ~ids:_ ~time:_ = ()
-let push_clear_session _state ~session_id:_ ~time:_ = ()
+let push_level state (device : push_device) session_id =
+  let bell_level bell =
+    Option.bind bell (fun bell -> string_field bell "level")
+  in
+  match bell_level (List.assoc_opt session_id device.sessions) with
+  | Some level -> level
+  | None -> (
+      match
+        bell_level (Hashtbl.find_opt state.push_session_bells session_id)
+      with
+      | Some level -> level
+      | None -> device.default_level)
+
+let push_target state session_id (device : push_device) :
+    Push_sender.target =
+  {
+    Push_sender.device_id = device.id;
+    callback_url = device.callback_url;
+    secret = device.secret;
+    level = push_level state device session_id;
+    paused = device.paused;
+  }
+
+let push_post ~url ~body =
+  (* sender.ts post: manual redirect, 10s timeout, {box} JSON.
+     Http_engine: sqrequest, curl fallback (curl argv keeps the
+     -w http_code trailer shape). *)
+  let curl_argv _config =
+    [
+      "curl"; "-sS"; "--max-time"; "10"; "--max-redirs"; "0"; "-X";
+      "POST"; "-H"; "content-type: application/json"; "--data-binary";
+      "@-"; "-w"; "\n%{http_code}"; url;
+    ]
+  in
+  match
+    Http_engine.request ~method_:"POST" ~url
+      ~headers:[ ("content-type", "application/json") ]
+      ~body:(Some body) ~redirects:0 ~curl_argv
+      ~deadline:(Unix.gettimeofday () +. 10.0)
+      ()
+  with
+  | Error _ -> Error "push post failed"
+  | Ok collected -> (
+      match collected.engine with
+      | Sqrequest.Curl ->
+          if Http_engine.exit_code collected.status <> 0 then
+            Error "push post failed"
+          else
+            (match List.rev (String.split_on_char '\n' collected.raw) with
+             | status :: _ -> (
+                 match int_of_string_opt (Http_server.trim status) with
+                 | Some status -> Ok status
+                 | None -> Error "push post failed")
+             | [] -> Error "push post failed")
+      | Sqrequest.Sqrequest _ -> (
+          match Http_engine.split_head collected.raw with
+          | Some (status, _headers, _body) -> Ok status
+          | None -> Error "push post failed"))
+
+let push_sender_env state : Push_sender.env =
+  {
+    Push_sender.paused =
+      (fun () ->
+        Json.find "paused" state.push_settings = Some (Json.Bool true));
+    targets =
+      (fun ~session_id ->
+        Hashtbl.fold
+          (fun _ device acc -> push_target state session_id device :: acc)
+          state.push_devices []);
+    device =
+      (fun device_id ->
+        Option.map
+          (push_target state "")
+          (Hashtbl.find_opt state.push_devices device_id));
+    kv_get =
+      (fun key ->
+        match state.db with
+        | Some db -> Kv.get db key
+        | None -> Hashtbl.find_opt state.push_sent key);
+    kv_set =
+      (fun key value ->
+        match state.db with
+        | Some db -> Kv.set db key value
+        | None -> Hashtbl.replace state.push_sent key value);
+    kv_remove =
+      (fun key ->
+        match state.db with
+        | Some db -> Kv.remove db key
+        | None -> Hashtbl.remove state.push_sent key);
+    kv_scan =
+      (fun prefix ->
+        match state.db with
+        | Some db ->
+            Kv.scan_all db ~limit:1000. prefix
+            |> List.map (fun (entry : Kv.entry) -> (entry.key, entry.value))
+        | None ->
+            Hashtbl.fold
+              (fun key value acc ->
+                if
+                  String.length key >= String.length prefix
+                  && String.sub key 0 (String.length prefix) = prefix
+                then (key, value) :: acc
+                else acc)
+              state.push_sent []);
+    post = push_post;
+    remove_gone =
+      (fun ~device_id ~callback_url ->
+        match Hashtbl.find_opt state.push_devices device_id with
+        | Some device when device.callback_url = callback_url ->
+            Hashtbl.remove state.push_devices device_id;
+            persist_push state
+        | _ -> ());
+    sleep_ms = (fun ms -> Unix.sleepf (float_of_int ms /. 1000.));
+  }
+
+let push_send state notification =
+  Push_sender.send (push_sender_env state) notification
+
+let push_clear state ~ids ~time =
+  Push_sender.clear (push_sender_env state) ~ids ~time
+
+let push_clear_session state ~session_id ~time =
+  Push_sender.clear_session (push_sender_env state) ~session_id ~time
 
 let set_push_session_lookup state lookup =
-  state.push_session_lookup <- Some lookup
+  state.push_session_lookup <- Some lookup;
+  state.push_watcher <- None
 
-let set_push_hook state hook = state.push_hook <- Some hook
-let clear_push_hook state = state.push_hook <- None
+let set_push_hook state hook =
+  state.push_hook <- Some hook;
+  state.push_watcher <- None
+
+let clear_push_hook state =
+  state.push_hook <- None;
+  state.push_watcher <- None
+
 let set_automation_prompt state hook = state.automation_prompt <- Some hook
-let push_watch _state _event = ()
+
+let push_watcher state =
+  match state.push_watcher with
+  | Some watcher -> watcher
+  | None ->
+      let watcher =
+        Push_sender.make_watcher
+          {
+            Push_sender.has_devices =
+              (fun () -> Hashtbl.length state.push_devices > 0);
+            lookup =
+              (fun session_id ->
+                Option.bind state.push_session_lookup (fun lookup ->
+                    lookup session_id));
+            send = push_send state;
+            clear = (fun ~ids ~time -> push_clear state ~ids ~time);
+            hook = state.push_hook;
+            now_ms;
+          }
+      in
+      state.push_watcher <- Some watcher;
+      watcher
+
+let push_watch state event = Push_sender.watch (push_watcher state) event
 
 let db_of state = state.db
 
@@ -6553,15 +7201,19 @@ let push_handler state request operation params =
                   | Some device when device.phone_key = phone_key ->
                       Some (device.server_key, device.secret)
                   | _ -> (
-                      (* Lite has no push crypto: new-device
-                         registration fails loudly below. *)
-                      None)
+                      match
+                        Push_crypto.agree ~phone_key ~id:device_id
+                      with
+                      | Some agreement ->
+                          Some (agreement.server_key, agreement.secret)
+                      | None -> None)
                 in
                 (match agreement with
                 | None ->
                     Some
                       (invalid
-                         (Lite_stub.unavailable "push notifications (device registration)"))
+                         "publicKey must be a base64 uncompressed P-256 \
+                          public key")
                 | Some (server_key, secret) ->
                 let device : push_device =
                   {
@@ -10736,8 +11388,7 @@ let browser_tunnel state request =
   if not (Pty_socket.origin_allowed request) then empty 403
   else if
     request.Http_server.method_ <> "GET"
-    || not (Lite_stub.is_websocket_upgrade ~method_:request.Http_server.method_
-         ~header:(Http_server.header request))
+    || not (Machine_link.is_websocket_upgrade request)
   then empty 400
   else if Http_server.query_param request "ticket" <> None then empty 403
   else if Http_server.header request "x-opencode-browser-ticket" = None then
@@ -12804,43 +13455,7 @@ let handler state (request : Http_server.request)
   let loc value = location_data_for state request value in
   let plain value = data value in
   let bare value = json value in
-(*
-     Lite: generate/voice/space routes (server_media.ml) are cut;
-     answer explicitly instead of falling through to a generic
-     unknown-route response. *)
-  let lite_media_response =
-    let operation =
-      let prefix = "experimental." in
-      if
-        String.length route.operation > String.length prefix
-        && String.sub route.operation 0 (String.length prefix) = prefix
-      then
-        String.sub route.operation (String.length prefix)
-          (String.length route.operation - String.length prefix)
-      else route.operation
-    in
-    if
-      String.starts_with ~prefix:"generate." operation
-      || String.starts_with ~prefix:"voice." operation
-      || String.starts_with ~prefix:"space." operation
-    then
-      Some
-        (json ~status:501
-           (Json.Object
-              [
-                ( "error",
-                  Json.Object
-                    [
-                      ("type", Json.String "lite.unavailable");
-                      ( "message",
-                        Json.String
-                          (Lite_stub.unavailable
-                             "generate/voice/space operations") );
-                    ] );
-              ]))
-    else None
-  in
-  match lite_media_response with
+  match Server_media.default_handler request route params with
   | Some _ as response -> response
   | None -> (
   match operation with
@@ -13283,6 +13898,40 @@ let default_handler request route params =
    can open it; only the Noise handshake gets past it. At most
    MAX_HANDSHAKES handshakes at once, each bounded by the 10 second
    deadline; refused handshakes close with 1008 and no reason. *)
-(* Lite: no machine link endpoint; the upgrade hook never claims
-   a connection (machine routes answer lite unavailable). *)
-let machine_link_upgrade _state _request _fd = false
+let machine_link_upgrade state (request : Http_server.request) fd =
+  if
+    request.path <> Machine_link.link_path
+    || not (Machine_link.is_websocket_upgrade request)
+    || not state.machines_enabled
+  then false
+  else if state.handshakes >= Machine_link.max_handshakes then begin
+    Http_server.write_all fd
+      (Http_server.render_response
+         { Http_server.status = 503; headers = []; body = "" });
+    true
+  end
+  else begin
+    state.handshakes <- state.handshakes + 1;
+    ignore
+      (Thread.create
+         (fun () ->
+           (try
+              Platform.Process.set_sockopt_timeout fd Unix.SO_RCVTIMEO
+                Machine_link.handshake_deadline_s;
+              (match Machine_link.ws_server_carrier fd request with
+               | None -> ()
+               | Some carrier ->
+                   ignore (Machine_link.serve (registry_of state) carrier));
+              (* Handshake done: the link lives on its reader thread;
+                 clear the deadline for the served connection. *)
+              Platform.Process.set_sockopt_timeout fd Unix.SO_RCVTIMEO 0.0
+            with _ ->
+              (try Unix.shutdown fd Unix.SHUTDOWN_ALL with _ -> ());
+              try Unix.close fd with _ -> ());
+           state.handshakes <- state.handshakes - 1)
+         ());
+    true
+  end
+
+let () =
+  Http_server.upgrade_hook := machine_link_upgrade default_state
