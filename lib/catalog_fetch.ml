@@ -28,6 +28,9 @@ type bundled =
   | Raw_text of string
   | Raw_gzip_base64 of string
   | Compiled of { base : string; date_costs : Json.t }
+  (* lite-split-16M: catalog.bin beside the binary
+     (catalog_external.ml), read lazily on first catalog need. *)
+  | External
 
 type options = {
   source : string;
@@ -53,7 +56,7 @@ let default_options ~app_version ~user_agent ~cache_dir =
     app_version;
     user_agent;
     cache_dir;
-    bundled = Some (Raw_gzip_base64 Catalog_snapshot.gzip_base64);
+    bundled = Some External;
     curl_path = "curl";
     timeout_seconds = 10;
     retries = 2;
@@ -885,6 +888,22 @@ let fetch_api t ~etag =
 (* --- bundled snapshot --- *)
 
 let decode_bundled = function
+  | External -> (
+      match Catalog_snapshot.gzip_bytes () with
+      | None -> None
+      | Some gz -> (
+          match
+            gunzip_stream gz (fun ic ->
+                Models_catalog.decode_catalog_channel ic)
+          with
+          | Some _ as streamed -> streamed
+          | None -> (
+              match gunzip_text gz with
+              | Some text -> (
+                  match Models_catalog.decode_catalog_text text with
+                  | Ok catalog -> Some catalog
+                  | Error _ -> None)
+              | None -> None)))
   | Raw_gzip_base64 encoded -> (
       match
         Option.bind (base64_decode encoded) (fun gz ->
@@ -925,6 +944,7 @@ let bundled_to_json = function
       Json.Object [ ("rawGzipBase64", Json.String encoded) ]
   | Compiled { base; date_costs } ->
       Json.Object [ ("base", Json.String base); ("dateCosts", date_costs) ]
+  | External -> Json.Object [ ("external", Json.Bool true) ]
 
 (* Embedded decoded catalog (catalog_marshal.ml, generated): the
    bundled snapshot decoded with date costs collected, hash-cons
@@ -948,10 +968,14 @@ let bundled_to_json = function
 let embedded_bundled_catalog options encoded =
   if Sys.getenv_opt "OPENCODE_DISABLE_CATALOG_EMBED" = Some "1" then None
   else
-    match
-      Catalog_marshal.decode ~schema_expected:decoded_cache_schema
-        ~snapshot_base64:encoded ~shape_ok:decoded_cache_shape_ok
-    with
+    match Catalog_external.load () with
+    | None -> None
+    | Some ext -> (
+        match
+          Catalog_marshal.decode_external
+            ~schema_expected:decoded_cache_schema
+            ~shape_ok:decoded_cache_shape_ok ext
+        with
     | Ok (catalog, date_costs) ->
         let catalog =
           Models_catalog.apply_date_costs catalog date_costs
@@ -965,12 +989,12 @@ let embedded_bundled_catalog options encoded =
         if !Models_catalog.snapshot_filter <> None then
           Some (List.filter Models_catalog.keep_snapshot catalog)
         else Some catalog
-    | Error reason ->
-        Printf.eprintf
-          "catalog embedded marshal rejected: %s; falling back to \
-           bundled snapshot decode\n%!"
-          reason;
-        None
+        | Error reason ->
+            Printf.eprintf
+              "catalog external marshal rejected: %s; falling back to \
+               bundled snapshot decode\n%!"
+              reason;
+            None)
 
 (* Cached once per isolate, invalidated on UTC day rollover. *)
 let bundled_snapshot t =
@@ -985,6 +1009,25 @@ let bundled_snapshot t =
          | _ ->
              let catalog =
                match bundled with
+               | External -> (
+                   (* cache key: snapshot digest, not the blob *)
+                   let encoded = Catalog_marshal.snapshot_base64_md5 in
+                   match decoded_cache_read t.options encoded with
+                   | Some _ as hit -> hit
+                   | None -> (
+                       match embedded_bundled_catalog t.options encoded with
+                       | Some _ as embedded ->
+                           Catalog_external.release ();
+                           embedded
+                       | None ->
+                           let decoded = decode_bundled bundled in
+                           Catalog_external.release ();
+                           (match decoded with
+                            | Some catalog ->
+                                decoded_cache_write t.options encoded
+                                  catalog
+                            | None -> ());
+                           decoded))
                | Raw_gzip_base64 encoded -> (
                    match decoded_cache_read t.options encoded with
                    | Some _ as hit -> hit

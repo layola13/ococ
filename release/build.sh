@@ -330,25 +330,34 @@ if [ "$os" = "windows" ]; then
 fi
 cp "$sq_binary" "$stage/package/bin/$sq_installed"
 chmod 755 "$stage/package/bin/$sq_installed"
+# lite-split-16M: bundled catalog is an external file beside the
+# binary (catalog_external.ml); without it the bundled catalog is
+# unavailable and only cache/fetch remain.
+if [ -f "$ROOT/catalog/catalog.bin" ]; then
+    cp "$ROOT/catalog/catalog.bin" "$stage/package/bin/catalog.bin"
+    echo "Including external catalog.bin ($(wc -c < "$ROOT/catalog/catalog.bin" | tr -d ' ') bytes)"
+else
+    echo "Error: catalog/catalog.bin missing (regenerate: release/make_catalog_bin.py)" >&2
+    exit 1
+fi
 # Web UI bundle (serve mode): ship beside the binary as web/ when
 # a bundle is available (OPENCODE_WEB_DIR or ./web in the repo).
 # The same bundle is embedded in the binary (lib/web_bundle.ml,
 # generated from ./web by release/embed_web.ml), so serve opens a
 # complete UI even without the sibling directory; the shipped
 # web/ keeps the bundle inspectable/replaceable in the tarball.
+# lite-split-16M: the web UI is cut from the lite build (no
+# embedded bundle, no sibling web/ in the package); serve answers
+# non-API paths with an explicit lite message. A user-supplied
+# OPENCODE_WEB_DIR disk bundle still works at runtime.
 web_bundle=""
-if [ -n "${OPENCODE_WEB_DIR:-}" ] && [ -f "$OPENCODE_WEB_DIR/index.html" ]; then
-    web_bundle="$OPENCODE_WEB_DIR"
-elif [ -f "$ROOT/web/index.html" ]; then
-    web_bundle="$ROOT/web"
-fi
 if [ -n "$web_bundle" ]; then
     mkdir -p "$stage/package/bin/web"
     cp -R "$web_bundle"/. "$stage/package/bin/web/"
     rm -f "$stage/package/bin/web/README.md"
     echo "Including web UI bundle from $web_bundle"
 else
-    echo "Warning: no web/ bundle found (set OPENCODE_WEB_DIR or add ./web); serve will use the embedded UI only" >&2
+    echo "Lite build: no web UI bundle packaged"
 fi
 # Release binaries are stripped by default (user directive
 # 2026-12-20): dune's release profile still compiles with -g and
@@ -422,7 +431,7 @@ case "$target" in
     linux-*)
         archive="opencode-$target.tar.gz"
         touch -d '1980-01-01T00:00:00Z' "$stage/package/bin/$installed_binary" "$stage/package/bin/$sq_installed" 2>/dev/null || true
-        archive_members="$installed_binary $sq_installed"
+        archive_members="$installed_binary $sq_installed catalog.bin"
         if [ -d "$stage/package/bin/web" ]; then
             archive_members="$archive_members web"
         fi
@@ -432,7 +441,7 @@ case "$target" in
     *)
         archive="opencode-$target.zip"
         if command -v zip >/dev/null 2>&1; then
-            (cd "$stage/package/bin" && zip -X -q "$OUT_DIR/$archive" "$installed_binary" "$sq_installed")
+            (cd "$stage/package/bin" && zip -X -q "$OUT_DIR/$archive" "$installed_binary" "$sq_installed" catalog.bin)
         else
             archive=""
             echo "Warning: no zip found, skipping standalone archive" >&2
