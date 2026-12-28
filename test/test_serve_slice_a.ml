@@ -395227,5 +395227,796 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap802\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m802\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f802\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D803 Provider_gemini ninety-seventh deep
+     boundary remainder: rotation
+     D800 gemini ninety-sixth/D801 ai_core
+     ninety-seventh/D802 openai ninety-seventh;
+     self-take continuation, D800/D801/D802
+     delivered awaiting muse booking,
+     member msgs record-only.
+     explore measured Provider_gemini 1117 lines
+     with ninety-six prior faces still has a
+     full remainder (180/256 values differ from
+     D800 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     ninety-seventh is taken. Pins flipped
+     spellings/shapes (803/1606 numerics, gen803
+     flips 215/215 gen574 pairs forward a->b,
+     same as D797 direction, opposite D800):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D800 spellings.
+     codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M803 = struct
+   module G803 = Provider_gemini let js803 = Provider_openai.json_to_string let obj803 f803 = Message.Object f803
+   let str803 s803 = Message.String s803 let b803 = string_of_bool
+   let asset803 source803 media_type803 : Ai_core.Media.asset = { source = source803; media_type = media_type803 }
+   let url803 url media_type803 = asset803 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type803 let ref803 provider id media_type803 =
+   asset803 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type803 let b64_803 data media_type803 =
+   asset803 (Ai_core.Media.Base64 { data; media_type = media_type803 }) media_type803
+   let bytes803 data media_type803 = asset803 (Ai_core.Media.Bytes { data; media_type = media_type803 })
+   media_type803 let try803 f803 = try js803 (f803 ()) with Failure m803 -> "Failure: " ^ m803
+   let req803 ?(model803 = "gemini-3-pro") msgs803 =
+   G803.default_request ~provider:"google" ~model:model803 msgs803 let contents803 ?model803 msgs803 =
+   js803 (Message.Array (G803.lower_contents (req803 ?model803 msgs803))) let call803 id803 name803 ?signature803
+   ?(input803 = obj803 [ ("a", Message.Int 1) ]) () : G803.tool_call =
+   { id = id803; name = name803; input = input803; signature = signature803 }
+   let asst803 ?(text803 = "") ?text_signature803 ?reasoning803 ?reasoning_signature803 ?(tool_calls803 = []) () =
+   G803.Assistant { text = text803; text_signature = text_signature803;
+   reasoning = reasoning803; reasoning_signature = reasoning_signature803; tool_calls = tool_calls803 }
+   let mcp803 asset803 = Ai_core.Content_part.Media { asset = asset803; filename = None; native = None }
+   let tcp803 t803 = Ai_core.Content_part.Text t803 let tool803 name803 : G803.tool =
+   Provider_openai.make_tool ~name:name803 ~description:("d-" ^ name803)
+   ~input_schema:(obj803 [ ("type", str803 "object") ]) () let err803 (e803 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e803.problem e803.message
+   (match e803.status with None -> "-" | Some i803 -> string_of_int i803) (Option.value e803.code ~default:"-")
+   (Option.value e803.body ~default:"-") (Option.value e803.cause ~default:"-") let native803 = function
+   | None -> "None" | Some l803 -> String.concat "," (List.map (fun (k803, v803) -> k803 ^ "=" ^ js803 v803) l803)
+   let usage803 = function | None -> "None" | Some u803 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u803.Turn.inputTokens with
+   | None -> "-" | Some f803 -> string_of_float f803) (match u803.outputTokens with
+   | None -> "-" | Some f803 -> string_of_float f803) (match u803.nonCachedInputTokens with
+   | None -> "-" | Some f803 -> string_of_float f803) (match u803.cacheReadInputTokens with
+   | None -> "-" | Some f803 -> string_of_float f803) (match u803.reasoningTokens with
+   | None -> "-" | Some f803 -> string_of_float f803) (match u803.totalTokens with
+   | None -> "-" | Some f803 -> string_of_float f803) (match u803.cost_usd with
+   | None -> "-" | Some f803 -> string_of_float f803) (Option.value u803.cost_source ~default:"-")
+   let norm_id803 id803 = if String.length id803 > 5 && String.sub id803 0 5 = "tool_" then "tool_GEN" else id803
+   let ev803 = function | Turn.Text_start t803 -> "Text_start " ^ t803.id | Turn.Text_delta t803 ->
+   "Text_delta " ^ t803.id ^ " " ^ t803.text ^ " native=" ^ native803 t803.native
+   | Turn.Text_end t803 -> "Text_end " ^ t803.id ^ " native=" ^ native803 t803.native
+   | Turn.Reasoning_start t803 -> "Reasoning_start " ^ t803.id | Turn.Reasoning_delta t803 ->
+   "Reasoning_delta " ^ t803.id ^ " " ^ t803.text ^ " native=" ^ native803 t803.native | Turn.Reasoning_end t803 ->
+   "Reasoning_end " ^ t803.id ^ " native=" ^ native803 t803.native | Turn.Tool_call t803 ->
+   "Tool_call " ^ norm_id803 t803.id ^ " " ^ t803.name ^ " " ^ js803 t803.input
+   ^ " native=" ^ native803 t803.native | Turn.Finish t803 ->
+   "Finish " ^ Turn.finish_reason_to_string t803.finish.reason
+   ^ " raw=" ^ Option.value t803.finish.raw ~default:"-" ^ " usage=" ^ usage803 t803.usage
+   ^ " native=" ^ native803 t803.native | Turn.Raw r803 -> "Raw " ^ js803 r803 | _ -> "Other" let evs803 = function
+   | Error e803 -> "Error " ^ err803 e803 | Ok es803 -> Printf.sprintf "Ok[%d] %s" (List.length es803)
+   (String.concat " | " (List.map ev803 es803))
+   let step1_803 payload803 = evs803 (G803.step (G803.create_parser ()) payload803) let seq803 payloads803 =
+   let parser803 = G803.create_parser () in
+   let steps803 = List.map (fun p803 -> evs803 (G803.step parser803 p803)) payloads803 in
+   String.concat " ;; " steps803 ^ " ;; finish: " ^ evs803 (Ok (G803.finish_events parser803))
+   let seqnr803 items803 = let parser803 = G803.create_parser () in let steps803 = List.map (fun item803 ->
+   match item803 with | `S s803 -> evs803 (G803.step parser803 s803)
+   | `N -> "next:" ^ evs803 (Ok (G803.next_request parser803))) items803 in String.concat " ;; " steps803
+   ^ " ;; finish: " ^ evs803 (Ok (G803.finish_events parser803)) let cand803 parts803 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts803 let gen803 r803 =
+   js803 (Option.value (G803.generation_config r803) ~default:Message.Null)
+   let body803 r803 = js803 (G803.body r803) let contains803 needle803 hay803 =
+   let n803 = String.length needle803 and h803 = String.length hay803 in let rec go803 i803 = i803 + n803 <= h803
+   && (String.sub hay803 i803 n803 = needle803 || go803 (i803 + 1)) in go803 0 let collected803 = ref []
+   let p803 _label803 value803 = let buf803 = Buffer.create (String.length value803) in String.iter (function
+   | '\n' -> Buffer.add_string buf803 "\\n" | '\t' -> Buffer.add_string buf803 "\\t"
+   | '\r' -> Buffer.add_string buf803 "\\r" | c803 -> Buffer.add_char buf803 c803) value803;
+   collected803 := Buffer.contents buf803 :: !collected803
+   let () =
+   (* A path consts (8) *)
+   p803 "path slash" (G803.path "m803;x"); p803 "path paren" (G803.path "m803(y)");
+   p803 "path star" (G803.path "m803&x"); p803 "path dquote" (G803.path "m803%q");
+   p803 "path models nested" (G803.path "models//m803");
+   p803 "consts base sentinel min" (G803.skip_thought_signature_validator ^ "|" ^ string_of_int (G803.min_thinking_budget + 1606)
+   ^ "|" ^ G803.default_base_url);
+   p803 "native keys order" (String.concat ";" (List.rev G803.native_keys));
+   p803 "lower starts edges" (G803.lower "GeMiNi803" ^ " " ^ b803 (G803.starts_with "gemini-803" "gemini")
+   ^ " " ^ b803 (G803.starts_with "" "") ^ " " ^ b803 (G803.starts_with "g803" "g803x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p803 ("routes " ^ m) (b803 (G803.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.803"; "gemini-2.5-pro-803x"; "gemini-2.5-flash_803"; "gemini-2.5;803";
+   "gemini-2.5,803"; "gemini-2.5(803)"; "gemini-2.5[803]"; "gemini-2.5<803>";
+   "gemini-2.5.8031"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash803"; "gemini-live803-2.5"; "Gemini-2.5-Pro803"; "gemini-2.5\t803" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p803 ("omits " ^ m) (b803 (G803.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-803x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-803-pro"; "gemma-6"; "gemini-1606"; "gemini-803 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro803"; "gemini-live-3-pro-803" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p803 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G803.fit_thinking_budget b m)))
+   [ (1606, Some 803); (803, Some 1606); (803, Some 576); (803, Some 566);
+   (32768, None); (32767, None); (-803, Some 803); (5, Some 803);
+   (803, Some (-1606)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p803 "escape quotes" (G803.escape_system_update_text "\"803\"&<>");
+   p803 "escape double amp" (G803.escape_system_update_text "&quot;803&quot;");
+   p803 "wrap space only" (String.escaped (G803.wrap_system_update " \t "));
+   p803 "wrap crlf" (String.escaped (G803.wrap_system_update "\ra803\nb803"));
+   p803 "text part sig empty" (js803 (G803.text_part ~signature:" " "v803 "));
+   p803 "text part empty sig" (js803 (G803.text_part ~signature:"s803" ""));
+   p803 "lower tool schema string" (js803 (G803.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str803 "803" ]) ())));
+   p803 "lower tool schema null" (js803 (G803.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p803 "lower tool schema float" (js803 (G803.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str803 "803") ())));
+   p803 "tool config required" (js803 (G803.lower_tool_config (G803.Function "f803 ")));
+   p803 "tool config none" (js803 (G803.lower_tool_config G803.Auto));
+   p803 "tool config function spaces" (js803 (G803.lower_tool_config (G803.Function " f803")));
+   p803 "escape unicode lt" (G803.escape_system_update_text "\240\159\152\128&803");
+   p803 "wrap nested tags" (G803.wrap_system_update "<<803>>");
+   p803 "lower tool desc empty" (js803 (G803.lower_tool
+   (Provider_openai.make_tool ~name:"f803" ~description:"" ~input_schema:(obj803 [ ("type", str803 "string803") ]) ())));
+   p803 "lower content part text" (js803 (G803.lower_content_part (tcp803 " ")));
+   (* F media part (16) *)
+   p803 "media video Gs mixed" (try803 (fun () -> G803.media_part (url803 "gs://b803/v803.avi" "video/x-msvideo")));
+   p803 "media image https url" (try803 (fun () -> G803.media_part (url803 "https://h803/i803.gif?x=803" "image/gif")));
+   p803 "media pdf http url" (try803 (fun () -> G803.media_part (url803 "http://h803/a803.wav" "audio/wav")));
+   p803 "media data uri video" (try803 (fun () -> G803.media_part (url803 "data:audio/mpeg;base64,AA803" "audio/mpeg")));
+   p803 "media ref google video" (try803 (fun () -> G803.media_part (ref803 "google" "files/803" "image/png")));
+   p803 "media bytes wav" (try803 (fun () -> G803.media_part (bytes803 "\137PNG803" "image/png")));
+   p803 "media b64 pdf" (try803 (fun () -> G803.media_part (b64_803 "AA803" "application/json")));
+   p803 "media url audio mp3" (try803 (fun () -> G803.media_part (url803 "gs://b803/a803.mp3" "audio/mpeg")));
+   p803 "media type svg" (try803 (fun () -> G803.media_part (b64_803 "AA803" "image/bmp")));
+   p803 "media type empty" (try803 (fun () -> G803.media_part (b64_803 "====" "image/png")));
+   p803 "media type slash only" (try803 (fun () -> G803.media_part (b64_803 "AA803" "/png")));
+   p803 "media bytes empty video" (try803 (fun () -> G803.media_part (bytes803 "" "audio/ogg")));
+   p803 "media ref other provider" (try803 (fun () -> G803.media_part (ref803 "anthropic" "file-803" "application/pdf")));
+   p803 "media gs pdf url" (try803 (fun () -> G803.media_part (url803 "gs://b803/d803.csv" "text/csv")));
+   p803 "media b64 webp" (try803 (fun () -> G803.media_part (b64_803 "AA803" "image/x-icon")));
+   p803 "media video gs query" (try803 (fun () -> G803.media_part (url803 "gs://b803/v803.mp4?x=803#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p803 "contents system only" (contents803 [ G803.System "s803"; G803.System "t803"; G803.System "u803" ]);
+   p803 "contents user assistant" (contents803 [ G803.User "u803"; G803.User "v803" ]);
+   p803 "contents reasoning sig" (contents803 [ asst803 ~reasoning803:"r803" () ]);
+   p803 "contents text sig reasoning sig" (contents803 [ asst803 ~text803:"t803" ~reasoning803:"r803" () ]);
+   p803 "contents user content media only" (contents803
+   [ G803.User_content [ mcp803 (b64_803 "AA803" "image/png"); tcp803 "x803" ] ]);
+   p803 "contents assistant content text only" ((try contents803 [ G803.Assistant_content [ mcp803 (b64_803 "AA803" "image/png") ] ] with Failure m803 -> "Failure: " ^ m803));
+   p803 "contents result then assistant" (contents803
+   [ G803.Tool_result { id = "c803"; name = "f"; content = "r803" }; asst803 ~text803:"a803" () ]);
+   p803 "contents system user system user" (contents803
+   [ G803.System "s803"; asst803 ~text803:"a803" (); G803.System "t803" ]);
+   p803 "contents reasoning sig only empty" (contents803 [ asst803 ~text_signature803:"ts803" ~reasoning_signature803:"rs803" () ]);
+   p803 "contents empty assistant" (contents803 [ G803.User "" ]);
+   p803 "contents user spaces" (contents803 [ G803.System "" ]);
+   p803 "contents system tab merge" (contents803 [ G803.User "\r803\t" ]);
+   p803 "contents two results diff" (contents803
+   [ G803.Tool_result { id = "c1"; name = "f"; content = "r803" };
+   G803.Tool_result { id = "c2"; name = "f"; content = "s803" } ]);
+   p803 "contents user content empty" (contents803 [ G803.User_content [] ]);
+   p803 "contents assistant content empty" (contents803 [ G803.Assistant_content [] ]);
+   p803 "contents live3 call keep" (contents803 ~model803:"gemini-4-pro"
+   [ asst803 ~tool_calls803:[ call803 "id803" "f" () ] () ]);
+   p803 "contents gemini2 call omit" (contents803 ~model803:"gemini-2-flash"
+   [ asst803 ~tool_calls803:[ call803 "id803" "f" () ] () ]);
+   p803 "contents user emoji" (contents803 [ G803.System "\240\159\152\128803 & \"q\"" ]);
+   p803 "contents system tags" (contents803 [ G803.User " 803 " ]);
+   p803 "contents assistant text spaces" (contents803 [ asst803 ~reasoning803:"\n803\t" () ]);
+   (* H calls results tool content (24) *)
+   p803 "calls four unsigned" (contents803 [ asst803 ~tool_calls803:
+   [ call803 "c1" "a" ~signature803:"s1" (); call803 "c2" "b" ~signature803:"s2" () ] () ]);
+   p803 "calls signed first only" (contents803 [ asst803 ~tool_calls803:
+   [ call803 "c1" "a" (); call803 "c2" "b" (); call803 "c3" "c" ~signature803:"s803" () ] () ]);
+   p803 "calls signed last only" (contents803 [ asst803 ~tool_calls803:
+   [ call803 "c1" "a" ~signature803:" " (); call803 "c2" "b" ~signature803:"\t" () ] () ]);
+   p803 "call input string" (contents803 [ asst803 ~tool_calls803:[ call803 "c803" "f" ~input803:(str803 "803") () ] () ]);
+   p803 "call input int" (contents803 [ asst803 ~tool_calls803:[ call803 "c803" "f" ~input803:(Message.Int 803) () ] () ]);
+   p803 "call input bool" (contents803 [ asst803 ~tool_calls803:[ call803 "c803" "f" ~input803:(Message.Bool true) () ] () ]);
+   p803 "call input nested array" (contents803 [ asst803 ~tool_calls803:[ call803 "c803" "f"
+   ~input803:(Message.Array [ Message.Int 803; str803 "x803" ]) () ] () ]);
+   p803 "result spaces content" (contents803 [ G803.Tool_result { id = "c803"; name = "f"; content = " " } ]);
+   p803 "result json like" (contents803 [ G803.Tool_result { id = "c803"; name = "f"; content = "{\"x\":803}" } ]);
+   p803 "results same id diff name" (contents803
+   [ G803.Tool_result { id = "c803"; name = "f"; content = "r803" };
+   G803.Tool_result { id = "c803"; name = "g"; content = "r803" } ]);
+   p803 "tool content media only modern" (contents803 [ G803.Tool_result_content { id = "c803"; name = "f";
+   content = [ mcp803 (b64_803 "AA803" "image/png") ] } ]);
+   p803 "tool content legacy text only" (contents803 ~model803:"gemini-2.5-pro"
+   [ G803.Tool_result_content { id = "c803"; name = "f"; content = [ tcp803 "a803"; mcp803 (b64_803 "AA803" "image/png") ] } ]);
+   p803 "pending flush by user" ((try contents803 [ G803.Tool_result_content { id = "c803"; name = "f";
+   content = [ mcp803 (url803 "gs://b803/v803.mp4" "video/mp4") ] }; asst803 ~text803:"next803" () ] with Failure m803 -> "Failure: " ^ m803));
+   p803 "pending flush by result" (contents803 [ G803.Tool_result_content { id = "c803"; name = "f";
+   content = [ mcp803 (b64_803 "AA803" "image/png") ] };
+   G803.User "u803" ]);
+   p803 "result omit gemini2" (contents803 ~model803:"gemini-2.5-flash"
+   [ G803.Tool_result { id = "c803"; name = "f"; content = "r803" } ]);
+   p803 "result keep gemini3" (contents803 ~model803:"gemini-4-pro"
+   [ G803.Tool_result { id = "c803"; name = "f"; content = "r803" } ]);
+   p803 "call name unicode" (contents803 [ asst803 ~tool_calls803:[ call803 "c803" "f803/g" () ] () ]);
+   p803 "call id spaces" (contents803 [ asst803 ~tool_calls803:[ call803 " c803 " "f803" () ] () ]);
+   p803 "result name empty" (contents803 [ G803.Tool_result { id = "c803"; name = ""; content = "r803" } ]);
+   p803 "tool content three texts" (contents803 [ G803.Tool_result_content { id = "c803"; name = "f";
+   content = [ mcp803 (b64_803 "AA803" "image/png"); mcp803 (b64_803 "BB803" "image/jpeg") ] } ]);
+   p803 "tool content media text media" (contents803 [ G803.Tool_result_content { id = "c803"; name = "f";
+   content = [ tcp803 "pre803"; mcp803 (b64_803 "AA803" "image/png") ] } ]);
+   p803 "tool content legacy bytes text" ((try contents803 ~model803:"gemini-2.5-flash"
+   [ G803.Tool_result_content { id = "c803"; name = "f"; content =
+   [ tcp803 "head803"; mcp803 (url803 "gs://b803/a803.mp3" "audio/mpeg") ] } ] with Failure m803 -> "Failure: " ^ m803));
+   p803 "tool content modern ref inline" ((try contents803 [ G803.Tool_result_content { id = "c803"; name = "f";
+   content = [ mcp803 (ref803 "google" "files/803" "image/png"); tcp803 "cap803" ] } ] with Failure m803 -> "Failure: " ^ m803));
+   p803 "calls text reasoning calls" (contents803 [ asst803 ~text803:"t803"
+   ~tool_calls803:[ call803 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req803 [ G803.User "hi803" ] in
+   p803 "gen temp zero" (gen803 { req0 with temperature = Some 0.803 });
+   p803 "gen temp negative" (gen803 { req0 with temperature = Some (-1.) });
+   p803 "gen top p one" (gen803 { req0 with top_p = Some 1. });
+   p803 "gen top k zero" (gen803 { req0 with top_k = Some 0 });
+   p803 "gen seed negative" (gen803 { req0 with seed = Some (-803) });
+   p803 "gen max zero" (gen803 { req0 with max_tokens = Some 0 });
+   p803 "gen penalties zero" (gen803 { req0 with frequency_penalty = Some (-0.803); presence_penalty = Some 0.803 });
+   p803 "gen stop empty list" (gen803 { req0 with stop = Some [ ""; "" ] });
+   p803 "gen stop one empty" (gen803 { req0 with stop = Some [ "a803"; "a803"; "b803" ] });
+   p803 "gen budget zero" (gen803 { req0 with options = { G803.default_options with thinking_config =
+   Some { G803.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p803 "gen budget negative" (gen803 { req0 with options = { G803.default_options with thinking_config =
+   Some { G803.thinking_budget = Some (-803); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p803 "gen include false" (gen803 { req0 with options = { G803.default_options with thinking_config =
+   Some { G803.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p803 "gen level high" (gen803 { req0 with options = { G803.default_options with thinking_config =
+   Some { G803.thinking_budget = None; include_thoughts = None; thinking_level = Some "low803" } } });
+   p803 "gen level High caps" (gen803 { req0 with options = { G803.default_options with thinking_config =
+   Some { G803.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p803 "gen level empty" (gen803 { req0 with options = { G803.default_options with thinking_config =
+   Some { G803.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p803 "body cached spaces" (body803 { req0 with options = { G803.default_options with cached_content = Some "cachedContents/abc803" } });
+   p803 "body tier flex" (body803 { req0 with options = { G803.default_options with service_tier = Some "flex803" } });
+   p803 "body tier unknown" (body803 { req0 with options = { G803.default_options with service_tier = Some "priority" } });
+   p803 "body labels empty key val" (body803 { req0 with options = { G803.default_options with
+   labels = [ ("", "v803"); ("k803", "") ] } });
+   p803 "body safety array" (body803 { req0 with options = { G803.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p803 "body safety null" (body803 { req0 with options = { G803.default_options with
+   safety_settings = Some Message.Null } });
+   p803 "body safety int" (body803 { req0 with options = { G803.default_options with
+   safety_settings = Some (Message.Int 803) } });
+   p803 "body system one empty" (body803 { req0 with system = [ ""; "" ] });
+   p803 "body tools two" (body803 { req0 with tools = [ tool803 "f803"; tool803 "g803" ] });
+   p803 "body choice required no tools" (body803 { req0 with tool_choice = Some G803.Auto });
+   p803 "body choice auto tools" (body803 { req0 with tools = [ tool803 "f803" ]; tool_choice = Some (G803.Function "f803") });
+   p803 "body model legacy" (body803 (req803 ~model803:"gemini-2.0-flash" [ G803.User "hi803" ]));
+   p803 "gen all fields" (gen803 { req0 with max_tokens = Some 1606; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 803; stop = Some [ "x803" ] });
+   (* J error of event (16) *)
+   let eoe s = err803 (G803.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p803 "err code 400 plain" (eoe {|{"error":{"message":"ia803","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p803 "err code 401" (eoe {|{"error":{"message":"ua803","code":401,"status":"UNAUTHENTICATED"}}|});
+   p803 "err code 403 plain" (eoe {|{"error":{"message":"pd803","code":403}}|});
+   p803 "err code 429 plain" (eoe {|{"error":{"message":"rl803","code":429}}|});
+   p803 "err code 500 plain" (eoe {|{"error":{"message":"int803","code":500}}|});
+   p803 "err code 502" (eoe {|{"error":{"message":"bg803","code":502}}|});
+   p803 "err code 503 no status" (eoe {|{"error":{"message":"de803","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p803 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc803","code":499}}|});
+   p803 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p803 "err code string numeric" (eoe {|{"error":{"message":"m803","code":"429"}}|});
+   p803 "err code float" (eoe {|{"error":{"message":"m803","code":400.5}}|});
+   p803 "err null fields" (eoe {|{"error":[]}|});
+   p803 "err empty object" (eoe {|{"error":803}|});
+   p803 "err details message" (eoe {|{"error":{"message":"m803","code":400,"details":[{"x":803}]}}|});
+   p803 "err status lowercase" (eoe {|{"error":{"message":"m803","code":400,"status":"invalid_argument"}}|});
+   p803 "err top level string" (eoe {|"e803"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G803.map_finish_reason r tc) in
+   p803 "fin stop no tools" (fin (Some "STOP") false);
+   p803 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p803 "fin safety no tools" (fin (Some "SAFETY") true);
+   p803 "fin recitation" (fin (Some "RECITATION") false);
+   p803 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p803 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p803 "fin spii" (fin (Some "SPII") false);
+   p803 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p803 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p803 "fin other" (fin (Some "OTHER") false);
+   p803 "fin unspecified no tools" (fin None false);
+   p803 "terminal stop" (match G803.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p803 "terminal max tokens" (match G803.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p803 "terminal other" (match G803.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p803 "terminal none" (match G803.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p803 "filtered recitation" (b803 (G803.content_filtered (Some "IMAGE_SAFETY")));
+   p803 "filtered blocklist" (b803 (G803.content_filtered (Some "SPII")));
+   p803 "filtered spii" (b803 (G803.content_filtered (Some "BLOCKLIST")));
+   p803 "filtered none" (b803 (G803.content_filtered (Some "MAX_TOKENS")));
+   p803 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G803.content_filter_reasons)
+   (List.length G803.error_finish_reasons) (List.length G803.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage803 (G803.map_usage (Stream.Json.parse_opt s)) in
+   p803 "usage prompt only" (mu {|{"promptTokenCount":1606,"candidatesTokenCount":803}|});
+   p803 "usage candidates only" (mu {|{"candidatesTokenCount":1606,"thoughtsTokenCount":803}|});
+   p803 "usage total only" (mu {|{"totalTokenCount":1606,"promptTokenCount":803}|});
+   p803 "usage thoughts only" (mu {|{"promptTokenCount":803,"cachedContentTokenCount":1606,"thoughtsTokenCount":803}|});
+   p803 "usage cached only" (mu {|{"toolUsePromptTokenCount":803,"thoughtsTokenCount":803,"candidatesTokenCount":803}|});
+   p803 "usage tooluse only" (mu {|{"promptTokenCount":-803,"candidatesTokenCount":803}|});
+   p803 "usage negative prompt" (mu {|{"totalTokenCount":803.9,"promptTokenCount":1606.5}|});
+   p803 "usage float counts" (mu {|{"promptTokenCount":803,"cost":803}|});
+   p803 "usage cost string" (mu {|{"trafficType":"ON_DEMAND803","promptTokenCount":803}|});
+   p803 "usage empty object" (mu {|null|});
+   p803 "usage null json" (mu {|{"promptTokenCount":803,"candidatesTokenCount":803,"totalTokenCount":1606,"cachedContentTokenCount":803,"thoughtsTokenCount":803,"toolUsePromptTokenCount":803,"cost":0.803}|});
+   p803 "usage extra fields" (mu {|{"candidatesTokenCount":803,"totalTokenCount":803}|});
+   let cont ss = usage803 (G803.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p803 "continued empty" (cont [ {|{"candidatesTokenCount":803,"cost":1.803}|} ]);
+   p803 "continued single" (cont [ {|{"promptTokenCount":803,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1606,"candidatesTokenCount":6}|}; {|{"promptTokenCount":803,"candidatesTokenCount":7}|} ]);
+   p803 "continued three cost" (cont
+   [ {|{"promptTokenCount":803,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p803 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":803,"totalTokenCount":1606}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":803}|} ]);
+   p803 "continued cached sum" (cont
+   [ {|{"promptTokenCount":803,"cost":0.803}|}; {|{"promptTokenCount":1606,"cost":0.444}|} ]);
+   p803 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":803}|}; {|{"candidatesTokenCount":1606}|} ]);
+   p803 "sum tokens empty" (match G803.sum_tokens [ Some 1606.; Some (-803.) ] with None -> "none" | Some f -> string_of_float f);
+   p803 "sum tokens single neg" (match G803.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p803 "step text finish same" (seq803
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi803","thought":true}]}}]}|} ]);
+   p803 "step call finish same" (seq803
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre803"},{"functionCall":{"id":"c803","name":"f","args":{"x":803}}}]}}]}|} ]);
+   p803 "step reasoning only frame" (step1_803 (cand803 {|{"thoughtSignature":"ts803"}|}));
+   p803 "step two calls same frame" (step1_803 (cand803
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":803}}}|}));
+   p803 "step thought sig only part" (step1_803 (cand803 {|{"text":"t803","thought":true,"thoughtSignature":"sig803"}|}));
+   p803 "step text empty no thought" (seq803 [ cand803 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p803 "step call args string" (step1_803 (cand803 {|{"functionCall":{"id":"c803","name":"f","args":"803"}}|}));
+   p803 "step call args int" (step1_803 (cand803 {|{"functionCall":{"id":"c803","name":"f","args":[803]}}|}));
+   p803 "step call args null" (step1_803 (cand803 {|{"functionCall":{"id":"c803","name":"f","args":null}}|}));
+   p803 "step call args array" (step1_803 (cand803 {|{"functionCall":{"id":803,"name":"f","args":{}}}|}));
+   p803 "step call id numeric" (step1_803 (cand803 {|{"functionCall":{"id":"c803","name":803,"args":{}}}|}));
+   p803 "step call name numeric" (step1_803 (cand803 {|{"functionCall":{"id":"c803","name":"f"}}|}));
+   p803 "step executable code part" (step1_803 (cand803 {|{"executableCode":{"language":"PYTHON","code":"x=803"}}|}));
+   p803 "step inline missing mime" (step1_803 (cand803 {|{"inlineData":{"data":"AA803"}}|}));
+   p803 "step inline missing data" (step1_803 (cand803 {|{"inlineData":{"mimeType":"image/png","data":803}}|}));
+   p803 "step file data part" (step1_803 (cand803 {|{"fileData":{"fileUri":"gs://b803/v803.mp4"}}|}));
+   p803 "step candidate index" (step1_803
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p803 "step finish numeric" (seq803 [ {|{"candidates":[{"finishReason":803}]}|} ]);
+   p803 "step usage only frame" (seq803 [ {|{"usageMetadata":"u803"}|} ]);
+   p803 "step feedback other" (seq803 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p803 "step error code string" (step1_803 {|{"error":{"message":"m803","code":503,"status":"UNAVAILABLE"}}|});
+   p803 "step candidates empty" (seq803 [ {|{"candidates":[{}]}|} ]);
+   p803 "step candidates null" (seq803 [ {|{"candidates":[803]}|} ]);
+   p803 "step top array" (step1_803 {|[]|});
+   p803 "step top number" (step1_803 {|803|});
+   p803 "step role MODEL caps" (step1_803 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi803"}]}}]}|});
+   p803 "step text thought false" (step1_803 (cand803 {|{"text":"hi803","thought":"true"}|}));
+   p803 "step text thought string" (step1_803 (cand803 {|{"text":"hi803"},{"functionCall":{"id":"c803","name":"f","args":{}},"thoughtSignature":"cs803"}|}));
+   (* N seq finish next sse (16) *)
+   p803 "seq text then error" (seq803 [ cand803 {|{"text":"hi803","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p803 "seq call finish max" (seq803 [ cand803 {|{"functionCall":{"id":"c803","name":"f","args":{}}}|};
+   {|{"error":{"message":"m803","code":500}}|} ]);
+   p803 "seq next before any" (seqnr803 [ `N; `S {|{"text":"hi803"}|}; `N ]);
+   p803 "seq next after finish" (seqnr803 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late803"}|} ]);
+   p803 "sse crlf" (evs803 (G803.parse_sse ("data: " ^ cand803 {|{"text":"hi803"}|} ^ "\r\n\r\n")));
+   p803 "sse multiline data" (evs803 (G803.parse_sse ("event: message803\ndata: " ^ cand803 {|{"text":"hi803"}|} ^ "\n\n")));
+   p803 "sse done marker" (evs803 (G803.parse_sse "data: [DONE] \n\n"));
+   p803 "sse empty body" (evs803 (G803.parse_sse ": only803\n\n"));
+   p803 "sse include raw error" (evs803 (G803.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m803\",\"code\":503}}\n\n"));
+   p803 "seq two finishes" (seq803 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p803 "seq feedback then finish" (seq803 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p803 "seq usage twice finish" (seq803
+   [ {|{"usageMetadata":{"promptTokenCount":803,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":1606,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p803 "sse custom route valid" (evs803 (G803.parse_sse ~route:"vertex/generate803"
+   ("data: " ^ cand803 {|{"text":"hi803"}|} ^ "\n\n")));
+   p803 "sse custom metadata key" (evs803 (G803.parse_sse ~metadata_key:"vertex803"
+   ("data: " ^ cand803 {|{"text":"hi803"}|} ^ "\n\n")));
+   p803 "seq reasoning call sig" (seq803 [ cand803 {|{"text":"r803","thought":true,"thoughtSignature":"rs803"}|};
+   cand803 {|{"functionCall":{"id":"c803","name":"f","args":{}},"thoughtSignature":"cs803"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p803 "finish events empty parser" (evs803 (Ok (G803.finish_events (G803.create_parser ()))))
+   end in
+   let all803 = List.rev !M803.collected803 in
+   let slice803 a803 b803 =
+     List.filteri (fun i803 _ -> i803 >= a803 && i803 < b803) all803
+   in
+   check "D803 1 path consts"
+     (slice803 0 8 =
+      [
+        "/models/m803;x:streamGenerateContent?alt=sse";
+        "/models/m803(y):streamGenerateContent?alt=sse";
+        "/models/m803&x:streamGenerateContent?alt=sse";
+        "/models/m803%q:streamGenerateContent?alt=sse";
+        "/models/models//m803:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|2118|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini803 false true true" ])
+   ;
+   check "D803 2 legacy suffix punct"
+     (slice803 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D803 3 legacy version caps"
+     (slice803 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D803 4 omits majors"
+     (slice803 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D803 5 omits live gemma"
+     (slice803 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D803 6 fit escape wrap"
+     (slice803 40 48 =
+      [
+        "512";
+        "803";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-803";
+        "5" ])
+   ;
+   check "D803 7 escape tool schema"
+     (slice803 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"803\"&amp;&lt;&gt;";
+        "&amp;quot;803&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra803\\nb803\\n</system-update>" ])
+   ;
+   check "D803 8 tool config media"
+     (slice803 56 64 =
+      [
+        "{\"text\":\"v803 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s803\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"803\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"803\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f803 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f803\"]}}" ])
+   ;
+   check "D803 9 media ref bytes"
+     (slice803 64 72 =
+      [
+        "\240\159\152\128&amp;803";
+        "<system-update>\\n&lt;&lt;803&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f803\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string803\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b803/v803.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D803 10 media types gs"
+     (slice803 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/803\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzgwMw==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA803\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA803\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA803\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D803 11 contents system sig"
+     (slice803 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA803\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b803/v803.mp4?x=803#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns803\\n</system-update>\"},{\"text\":\"<system-update>\\nt803\\n</system-update>\"},{\"text\":\"<system-update>\\nu803\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u803\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v803\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r803\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r803\",\"thought\":true},{\"text\":\"t803\"}]}]" ])
+   ;
+   check "D803 12 contents empty lists"
+     (slice803 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA803\"}},{\"text\":\"x803\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA803\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c803\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r803\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a803\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns803\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a803\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt803\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r803\\t\"}]}]" ])
+   ;
+   check "D803 13 contents omit emoji"
+     (slice803 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r803\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s803\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id803\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\128803 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 803 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n803\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D803 14 calls signed inputs"
+     (slice803 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s803\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c803\",\"name\":\"f\",\"args\":\"803\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c803\",\"name\":\"f\",\"args\":803},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c803\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c803\",\"name\":\"f\",\"args\":[803,\"x803\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c803\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D803 15 call inputs results"
+     (slice803 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c803\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":803}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c803\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r803\"}}},{\"functionResponse\":{\"id\":\"c803\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r803\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c803\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA803\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a803\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA803\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c803\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b803/v803.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next803\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c803\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA803\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u803\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r803\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c803\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r803\"}}}]}]" ])
+   ;
+   check "D803 16 tool content pending"
+     (slice803 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c803\",\"name\":\"f803/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c803 \",\"name\":\"f803\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c803\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r803\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c803\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA803\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB803\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c803\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre803\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA803\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c803\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap803\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/803\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t803\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D803 17 result omit keep"
+     (slice803 128 136 =
+      [
+        "{\"temperature\":0.803}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-803}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-0.803,\"presencePenalty\":0.803}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D803 18 tool content order"
+     (slice803 136 144 =
+      [
+        "{\"stopSequences\":[\"a803\",\"a803\",\"b803\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-803,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low803\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc803\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi803\"}]}]}" ])
+   ;
+   check "D803 19 gen temp top seed"
+     (slice803 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi803\"}]}],\"serviceTier\":\"flex803\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi803\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi803\"}]}],\"labels\":{\"\":\"v803\",\"k803\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi803\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi803\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi803\"}]}],\"safetySettings\":803}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi803\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi803\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f803\",\"description\":\"d-f803\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g803\",\"description\":\"d-g803\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D803 20 gen budget level body"
+     (slice803 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi803\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi803\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f803\",\"description\":\"d-f803\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f803\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi803\"}]}]}";
+        "{\"maxOutputTokens\":1606,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":803,\"stopSequences\":[\"x803\"]}";
+        "problem=invalid-request message=ia803 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia803\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua803 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua803\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd803 status=403 code=- body={\"error\":{\"message\":\"pd803\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl803 status=429 code=- body={\"error\":{\"message\":\"rl803\",\"code\":429}} cause=-" ])
+   ;
+   check "D803 21 body tier labels safety"
+     (slice803 160 168 =
+      [
+        "problem=internal message=int803 status=500 code=- body={\"error\":{\"message\":\"int803\",\"code\":500}} cause=-";
+        "problem=internal message=bg803 status=502 code=- body={\"error\":{\"message\":\"bg803\",\"code\":502}} cause=-";
+        "problem=internal message=de803 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de803\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc803 status=499 code=- body={\"error\":{\"message\":\"cc803\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m803 status=- code=429 body={\"error\":{\"message\":\"m803\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m803 status=400 code=- body={\"error\":{\"message\":\"m803\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D803 22 body system tools choice"
+     (slice803 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":803} cause=-";
+        "problem=invalid-request message=m803 status=400 code=- body={\"error\":{\"message\":\"m803\",\"code\":400,\"details\":[{\"x\":803}]}} cause=-";
+        "problem=invalid-request message=m803 status=400 code=invalid_argument body={\"error\":{\"message\":\"m803\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e803\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D803 23 error codes status"
+     (slice803 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D803 24 error fields top"
+     (slice803 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D803 25 finish mapping terminal"
+     (slice803 192 200 =
+      [
+        "in=1606. out=803. noncached=1606. cached=- reasoning=- total=2409. cost=- src=-";
+        "in=- out=2409. noncached=- cached=- reasoning=803. total=2409. cost=- src=-";
+        "in=803. out=- noncached=803. cached=- reasoning=- total=1606. cost=- src=-";
+        "in=803. out=- noncached=0. cached=1606. reasoning=803. total=803. cost=- src=-";
+        "in=803. out=1606. noncached=803. cached=- reasoning=803. total=2409. cost=- src=-";
+        "in=-803. out=803. noncached=-803. cached=- reasoning=- total=0. cost=- src=-";
+        "in=1606.5 out=- noncached=1606.5 cached=- reasoning=- total=803.9 cost=- src=-";
+        "in=803. out=- noncached=803. cached=- reasoning=- total=803. cost=803. src=provider" ])
+   ;
+   check "D803 26 filtered usage single"
+     (slice803 200 208 =
+      [
+        "in=803. out=- noncached=803. cached=- reasoning=- total=803. cost=- src=-";
+        "None";
+        "in=1606. out=1606. noncached=803. cached=803. reasoning=803. total=1606. cost=0.803 src=provider";
+        "in=- out=803. noncached=- cached=- reasoning=- total=803. cost=- src=-";
+        "in=- out=803. noncached=- cached=- reasoning=- total=803. cost=1.803 src=provider";
+        "in=803. out=18. noncached=803. cached=- reasoning=- total=821. cost=- src=-";
+        "in=803. out=3. noncached=703. cached=100. reasoning=- total=806. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=853. total=- cost=- src=-" ])
+   ;
+   check "D803 27 usage combos continued"
+     (slice803 208 216 =
+      [
+        "in=803. out=- noncached=803. cached=- reasoning=- total=803. cost=1.247 src=provider";
+        "in=- out=2409. noncached=- cached=- reasoning=- total=2409. cost=- src=-";
+        "803.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi803 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre803 native=None | Text_end text-0 native=None | Tool_call c803 f {\"x\":803} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":803} native=None" ])
+   ;
+   check "D803 28 continued sum parser"
+     (slice803 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t803 native=google={\"thoughtSignature\":\"sig803\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c803 f \"803\" native=None";
+        "Ok[1] Tool_call c803 f [803] native=None";
+        "Ok[1] Tool_call c803 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c803 f {} native=None" ])
+   ;
+   check "D803 29 parser calls args"
+     (slice803 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA803\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":803}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D803 30 parser parts candidates"
+     (slice803 232 240 =
+      [
+        "Error problem=internal message=m803 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m803\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi803 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi803 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi803 native=None | Text_end text-0 native=None | Tool_call c803 f {} native=google={\"thoughtSignature\":\"cs803\"}" ])
+   ;
+   check "D803 31 seq next sse"
+     (slice803 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi803 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c803 f {} native=None ;; Error problem=internal message=m803 status=500 code=- body={\"error\":{\"message\":\"m803\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi803 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi803 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D803 32 sse seq text finish"
+     (slice803 248 256 =
+      [
+        "Error problem=internal message=m803 status=503 code=- body={\"error\":{\"message\":\"m803\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=1606. out=2. noncached=1606. cached=- reasoning=- total=1608. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi803 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi803 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r803 native=google={\"thoughtSignature\":\"rs803\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs803\"} | Tool_call c803 f {} native=google={\"thoughtSignature\":\"cs803\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
