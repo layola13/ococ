@@ -33,6 +33,13 @@ cp "server$EXE" "tui$EXE" README.md build.sh package.sh \
    cxu_web_common.ml server.ml tui.ml "$stage/cxu-web/"
 mkdir -p "$stage/cxu-web/assets"
 cp assets/index.html "$stage/cxu-web/assets/"
+# React front-end source (build-time only; the shipped asset
+# above is precompiled, runtime needs no Bun/Node). Source is
+# included so the bundle is reproducible from the package.
+mkdir -p "$stage/cxu-web/web-src"
+cp web-src/package.json web-src/package-lock.json web-src/build.mjs \
+   web-src/index.template.html web-src/test.mjs "$stage/cxu-web/web-src/"
+cp -r web-src/src "$stage/cxu-web/web-src/"
 mkdir -p "$stage/cxu-web/lib"
 cp ../../lib/json.ml ../../lib/plugin_sdk.ml ../../lib/image_web_preview.ml "$stage/cxu-web/lib/"
 chmod +x "$stage/cxu-web/server$EXE" "$stage/cxu-web/tui$EXE"

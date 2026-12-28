@@ -23,6 +23,13 @@ state file and the serve auth.
 - Uninstall: delete the plugin directory and
   `~/.config/opencode/cxu-web.json`.
 
-Front-end: self-made single file `assets/index.html`, served
-same-origin at `/cxu-web` on the serve port. Inventory and
-phase checklist: `docs/CXU-WEB.md` in the ococ repo.
+Front-end: React 19.2 (same major as cxu web), source in
+`web-src/` (components mirroring cxu workbench: top bar,
+history sidebar, conversation/composer, right workspace
+panel, split panes, cxu theme palettes and wording),
+precompiled with esbuild into the single file
+`assets/index.html`, served same-origin at `/cxu-web` on the
+serve port. Rebuild: `cd web-src && npm install && npm run
+build` (build-time only; runtime needs no Bun/Node).
+Inventory, 1:1 checklist and phase list: `docs/CXU-WEB.md`
+in the ococ repo.

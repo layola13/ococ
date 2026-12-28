@@ -293,3 +293,52 @@ swarm 看板/群聊网页面、goal 网页面、connector/egress/savm 网页面�
 terminal PTY 网页面（后端 /api/pty 已有，前端面未做，属前端待补
 而非后端缺口）。§3 的 G01–G11 除已落地的只读子集外全部后置，
 等后端逐项实现后再恢复前端入口。
+
+## 8. React 前端 1:1 对照（用户 2026-12-28 20:23 CST）
+
+「WEB前端界面是react的」「要1：1 cxu 前端，不要原创」——前端由
+vanilla 单文件改为 React 组件化，布局/组件/交互/文案/主题逐项对照
+cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪：
+后端未实现功能暂时去掉、无假按钮。
+
+- 源码 `plugins/cxu-web/web-src/`：React 19.2.0 + ReactDOM 19.2.0
+  （与 cxu `apps/web/package.json` 同版），esbuild 0.25.0 预编译
+  bundle 内联进 `assets/index.html` 单文件；构建期工具不进包、
+  运行时零 Bun/Node。产物 258,095B，gzip 81,216B（vanilla 版
+  69,156B/gzip 约 21KB，增量为 React+ReactDOM 运行时，如实报）。
+  注：仓库 AGENTS.md「不加新 JS」为核心口径，本插件前端是用户
+  点名的 React 例外，核心仍零 JS。
+- 组件对照：`TopBar`↔`shell/WorkbenchTopBar.tsx`（dense AppBar
+  54px、标题、快速 chip、新对话、右侧工作区开关、主题快速切换、
+  语言选择、状态 chip、data-testid primary-app-bar/
+  topbar-fast-badge/topbar-conversation-status）；
+  `HistorySidebar`↔`history/HistorySidebar.tsx`（新对话、搜索历史、
+  线程行改名/归档、空状态文案照 locales cn/en）；
+  `ChatPane`↔`components/ChatPanel.tsx`+`composer/Composer.tsx`
+  （瀑布流 markdown/reasoning/工具行/图片画廊、权限卡、composer
+  模型/agent 选择、附件、@文件提及、发送/停止、placeholder 与
+  快捷键文案照 composer.* locales）；`RightWorkspacePanel`↔
+  `components/RightWorkspacePanel.tsx`（42px tabs：中转/Git/
+  文件浏览器/设置）；split 双栏 36px pane 头照
+  `shell/SplitPaneView.tsx`；主题 12 套 palette 值照
+  `theme/theme-config.ts`+`theme/core/palette.ts`（official-light/
+  codex/codex-light/codex-dark/official-black/violet-night/
+  midnight-cyan/neon-terminal/clean-dawn/claude-warm/chatgpt/
+  sakura-pink），旧 dark/light 偏好迁移 codex-dark/codex-light。
+- 功能面不回退：会话列表/新建/搜索/改名/归档、历史 cursor 分页、
+  SSE 流式 text/reasoning/tool/permission、interrupt/compact、
+  模型/agent 切换、附件 data URI+画廊 lightbox、@提及、splitview
+  双栏独立会话、theme/lang、explorer、relay 只读（key 剥离）、
+  git 只读、settings+密码 Basic、移动端抽屉，全部保留。
+- 验证：web-src 纯逻辑单测 25 项（markdown/diff/归一化/SSE
+  classify/主题迁移）；bundle JS 语法检查；serve 真起 curl
+  127.0.0.1：shell 200（258,095B、React root、中文文案）、
+  /cxu-web/api/* 与 /api/* 未授权 401、授权 200、注入假 key
+  不泄漏、off 后 shell/api 均 404。浏览器真机未验（无 headless）。
+- 未对齐明列：MUI 组件库未引入（cxu 用 MUI 7，本前端用同布局/
+  同尺寸/同文案的自制 CSS 实现，视觉细节非像素级）；cxu 顶栏的
+  immersive/Discord/会话统计/CLI 切换/系统指标、历史侧栏后端/
+  日期/视图过滤、settings 抽屉 20 区、relay 写面等后端未实现面
+  按 §7 去掉；主题背景媒体/Pet/Three/Monaco 不搬；语言仅
+  简体中文/English（cxu 10 语种，其余语种文案未搬）；虚拟滚动、
+  楼层导航、行内搜索未做。
