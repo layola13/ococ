@@ -424706,5 +424706,797 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r839 native=google={\"thoughtSignature\":\"rs839\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs839\"} | Tool_call c839 f {} native=google={\"thoughtSignature\":\"cs839\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D840 Ai_core hundred-tenth deep
+     boundary remainder: rotation D837 Ai_core
+     hundred-ninth/D838 Provider_openai
+     hundred-ninth/D839 Provider_gemini
+     hundred-ninth, next Ai_core
+     hundred-tenth; self-take continuation,
+     D837-D839 delivered awaiting muse booking,
+     member msgs record-only. explore measured
+     Ai_core 3060 lines with one hundred nine
+     prior faces still has a full remainder
+     (167/256 values differ from D837 after
+     rotation numeric normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D837 with
+     840/1680 values (gen840 flips 190/190
+     gen572 pairs reverse b->a, same as D834,
+     opposite D837 direction; pair142 forward
+     per D837 state, see gen840.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see
+     report.md. *)
+  (let module A840 = Ai_core in
+   let module M840 = Ai_core.Media in
+   let module C840 = Ai_core.Cache_policy in
+   let js840 = Json.to_string in
+   let parse840 s840 =
+     match Json.parse s840 with Ok j840 -> j840 | Error _ -> failwith s840
+   in
+   let b840 = string_of_bool in
+   let mjs840 =
+     let rec go840 = function
+       | Message.Null -> "null"
+       | Message.Bool x840 -> string_of_bool x840
+       | Message.Int i840 -> string_of_int i840
+       | Message.Float f840 -> string_of_float f840
+       | Message.String s840 -> "\"" ^ s840 ^ "\""
+       | Message.Array xs840 ->
+           "[" ^ String.concat "," (List.map go840 xs840) ^ "]"
+       | Message.Object fs840 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k840, v840) -> "\"" ^ k840 ^ "\":" ^ go840 v840) fs840)
+           ^ "}"
+     in
+     go840
+   in
+   let fo840 = function None -> "None" | Some f840 -> string_of_float f840 in
+   let hex840 s840 =
+     String.concat ""
+       (List.init (String.length s840)
+          (fun i840 -> Printf.sprintf "%02x" (Char.code s840.[i840])))
+   in
+   let collected840 = ref [] in
+   let p840 _label840 v840 = collected840 := v840 :: !collected840 in
+  (
+  (* token *)
+  p840 "sub zero neg" (fo840 (A840.subtract_tokens (Some (-840.)) (Some 840.)));
+  p840 "sub inf neginf" (fo840 (A840.subtract_tokens (Some infinity) (Some infinity)));
+  p840 "sub nan" (fo840 (A840.subtract_tokens (Some 840.) (Some nan)));
+  p840 "sub tiny" (fo840 (A840.subtract_tokens (Some 840.5) (Some 1680.)));
+  p840 "sum frac pair" (fo840 (A840.sum_tokens [Some 0.840; Some 0.431; Some (-1.)]));
+  p840 "sum big" (fo840 (A840.sum_tokens [Some 1e308; Some (-1e308)]));
+  p840 "sum two none" (fo840 (A840.sum_tokens [None; Some 840.; None]));
+  p840 "sum cancel" (fo840 (A840.sum_tokens [Some (-840.); Some 840.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p840 "visible neg o" (string_of_float (A840.visible_output_tokens (usage (Some 2520.) (Some 840.))));
+  p840 "visible r half" (string_of_float (A840.visible_output_tokens (usage (Some 0.) (Some (-840.)))));
+  p840 "visible neg pos r" (string_of_float (A840.visible_output_tokens (usage None (Some 840.))));
+  p840 "visible none r" (string_of_float (A840.visible_output_tokens (usage (Some (-1680.)) (Some (-840.)))));
+  (* tool result *)
+  p840 "trv text type" (js840 (A840.tool_result_value ~result_type:"json" (Json.Array [])));
+  p840 "trv default type" (js840 (A840.tool_result_value (Json.Object [("a840", Json.Bool true)])));
+  p840 "trv empty type" (js840 (A840.tool_result_value ~result_type:"content" (Json.String "x840")));
+  p840 "trv caps error" (js840 (A840.tool_result_value ~result_type:"Error" (Json.Number "840")));
+  List.iter (fun s -> p840 ("is_trv2 "^s) (b840 (A840.is_tool_result_value (parse840 s))))
+    [{|{"type":"error","value":840}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"840"}|}; {|{"type":"content","value":[{"type":"file","id":"f840"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":840}]}|};
+     {|{"type":840,"value":"x"}|};
+     {|[]|}; {|"x840"|}; {|{"value":840}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p840 ("san2 "^l) (hex840 (A840.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y840\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p840 "sanjson str top" (js840 (A840.sanitize_json (Json.String "\xed\xa0\x80b840")));
+  p840 "sanjson key surrogate" (js840 (A840.sanitize_json (Json.Object [("\xed\xb0\x80k840",Json.Number "1680")])));
+  p840 "sanjson nested arr" (js840 (A840.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b840",Json.Array [Json.Object [("c840",Json.String "840\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p840 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A840.Allow.all land lnot A840.Allow.atom) (A840.Allow.atom land A840.Allow.collection) (A840.Allow.special lor A840.Allow.bool) 840 (A840.Allow.neg_infinity lor A840.Allow.infinity) (A840.Allow.obj land A840.Allow.arr) (A840.Allow.str land A840.Allow.bool) (A840.Allow.num lor A840.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p840 ("repair2 "^String.escaped s) (String.escaped (A840.repair_json s)))
+    [{|{"j":[840,],}|}; "{'k':1680}"; {|"\ud800\udc00"|}; {|"\u840x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js840 (match allow with None -> A840.parse_partial s | Some a -> A840.parse_partial ~allow:a s)
+    with A840.Partial_json m -> "Partial:"^m | A840.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p840 ("pp2 "^String.escaped s) (pp s))
+    ["0b840"; "[840,1680}"; {|{"a":840]|}; "\"x840\"y"; "[840;1680]"; "nul840"; "tru840"; "fals840";
+     "[840.]"; "-.840"; "840e-"; "840."; "\"s840"; "[840,1680,]"; {|{a:840}|};
+     "[840e-999]"; "\n [ 840 ] \n"];
+  p840 "pp allow num str2" (pp ~allow:A840.Allow.num "\"s840\"");
+  p840 "pp allow str num2" (pp ~allow:A840.Allow.str "840");
+  p840 "pp allow arr obj2" (pp ~allow:A840.Allow.arr "true");
+  p840 "pp allow obj arr2" (pp ~allow:A840.Allow.obj "[840]");
+  p840 "pp allow inf neg2" (pp ~allow:A840.Allow.infinity "Infinity");
+  p840 "pp allow neginf pos2" (pp ~allow:A840.Allow.neg_infinity "-Infinity");
+  p840 "pp allow zero arr2" (pp ~allow:0 "840");
+  p840 "pp allow atom arr2" (pp ~allow:A840.Allow.atom "[840]");
+  (* merge *)
+  p840 "merge patch scalar over obj" (js840 (A840.merge_json (parse840 {|{"a":{"b":840,"c":1680}}|}) (parse840 {|{"a":1680}|})));
+  p840 "merge arr over arr" (js840 (A840.merge_json (parse840 {|{"a":[840,1680]}|}) (parse840 {|{"a":[1680]}|})));
+  p840 "merge empty obj patch" (js840 (A840.merge_json (parse840 {|{"a":840,"b":1680}|}) (parse840 {|{"c":2520}|})));
+  p840 "merge null base" (js840 (A840.merge_json (Json.Array [Json.Number "840"]) (parse840 {|{"a":840}|})));
+  p840 "merge deep keep sibling" (js840 (A840.merge_json (parse840 {|{"a":{"b":{"d":840},"c":1680}}|}) (parse840 {|{"a":{"b":{"d":1680}}}|})));
+  p840 "merge when in patch only" (js840 (A840.merge_json (parse840 {|{"a":840}|}) (parse840 {|{"when":{"x":840},"a":1680}|})));
+  p840 "merge num base obj patch" (js840 (A840.merge_json (Json.Number "840") (parse840 {|{"a":840}|})));
+  (* cost_matches *)
+  let cm w facts = match A840.cost_matches (parse840 w) facts with None -> "None" | Some v -> b840 v in
+  p840 "cm any empty2" (cm {|{"all":[]}|} []);
+  p840 "cm all both true" (cm {|{"all":[{"x":{"equals":840}},{"y":{"equals":1680}}]}|} [("x",A840.Fact_number 840.);("y",A840.Fact_number 1680.)]);
+  p840 "cm any missing fact" (cm {|{"any":[{"x":{"equals":840}},{"y":{"equals":1680}}]}|} [("x",A840.Fact_number 840.)]);
+  p840 "cm not missing" (cm {|{"not":{"x":{"equals":840}}}|} []);
+  p840 "cm not scalar" (cm {|{"not":840}|} []);
+  p840 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A840.Fact_number 840.)]);
+  p840 "cm equals num vs str" (cm {|{"x":{"equals":"s840"}}|} [("x",A840.Fact_number 840.)]);
+  p840 "cm in nums" (cm {|{"x":{"in":["a840","b840"]}}|} [("x",A840.Fact_string "c840")]);
+  p840 "cm lt str bound" (cm {|{"x":{"lt":"1680"}}|} [("x",A840.Fact_number 840.)]);
+  p840 "cm gte eq bound" (cm {|{"x":{"gte":1680}}|} [("x",A840.Fact_number 1680.)]);
+  p840 "cm lte over" (cm {|{"x":{"lte":840}}|} [("x",A840.Fact_number 1680.)]);
+  p840 "cm unknown key cond" (cm {|{"x":{"between":840}}|} [("x",A840.Fact_number 1680.)]);
+  (* override/factor *)
+  p840 "override overrides null" (js840 (A840.cost_override (parse840 {|{"price":840,"overrides":"x840"}|}) []));
+  p840 "override string item" (js840 (A840.cost_override (parse840 {|{"price":840,"overrides":[840]}|}) []));
+  p840 "override no when match" (js840 (A840.cost_override (parse840 {|{"price":840,"overrides":[{"price":1680},{"when":{},"price":2520}]}|}) []));
+  p840 "override when missing fact" (js840 (A840.cost_override (parse840 {|{"price":840,"overrides":[{"when":{"x":{"equals":840}},"price":1680},{"price":2520}]}|}) [("x",A840.Fact_number 840.)]));
+  let cf f path = string_of_float (A840.cost_factor_at (parse840 f) path) in
+  p840 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p840 "cf deep num" (cf {|{"a":{"b":1680}}|} ["a";"b";"c"]);
+  p840 "cf scalar mid path" (cf {|{"a":[840]}|} ["a";"b"]);
+  p840 "cf numeric string" (cf {|{"a":"840.5x"}|} ["a"]);
+  p840 "cf empty path obj" (cf {|{"a":840}|} []);
+  p840 "cf arr leaf" (cf {|{"a":[840,1680]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A840.estimate_cost (parse840 cost) u facts) in
+  let u = A840.empty_cost_usage in
+  p840 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1680.; cache_read_input_tokens=Some 840.} []);
+  p840 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-840.)} []);
+  p840 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1680.; reasoning_tokens=Some 840.} []);
+  p840 "est websearch zero" (est {|{"webSearch":{"price":840}}|} {u with web_searches=Some 0.} []);
+  p840 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":840}]}|}
+    {u with input_tokens=Some 840.} [("x",A840.Fact_number 2.)]);
+  p840 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":840}}}|} {u with media=[("audio","input",[("minutes",1680.)])]} []);
+  p840 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1680000.; input_tokens=Some 1680.} []);
+  p840 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A840.Fact_string s->s|A840.Fact_number n->string_of_float n|A840.Fact_bool x->b840 x))
+    (A840.cost_facts ~usage:usg ~body:(parse840 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p840 "facts tier string" (facts {|{"service_tier":"priority840","speed":"slow840"}|} Turn.empty_usage None);
+  p840 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "840h"));
+  p840 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1680.; cacheReadInputTokens=Some 840.} None);
+  p840 "trim no slash" (String.escaped (A840.trim_base_url "http://h840/api"));
+  p840 "trim empty" (String.escaped (A840.trim_base_url ""));
+  p840 "encode reserved" (A840.encode_uri_component "a/b?c#d");
+  p840 "encode tilde bang" (A840.encode_uri_component "~840._-");
+  p840 "encode space pct" (A840.encode_uri_component "x y%z840");
+  List.iter (fun s -> p840 ("valid2 "^s) (b840 (A840.valid_url s)))
+    ["https://h840:443/x"; "ws://h/x840"; "http://h/%zz"; "http://-h840";
+     "https://h/p?840"; "http://[::1]:840"; "http://h:840x"; "http://h..840"];
+  p840 "query append second" (A840.apply_query "http://h/p?x=840#frag" [("z",[""])]);
+  p840 "query empty val" (A840.apply_query "http://h/p" [("b",["v840"])]);
+  p840 "query dup keys list" (A840.apply_query "http://h/p?a=0&a=1" [("a",["840"]);("b",["1680"])]);
+  p840 "query multi vals2" (A840.apply_query "http://h/p" [("a",["840";"1680"]);("b",[])]);
+  p840 "render slash path" (match A840.endpoint_render ~base_url:"http://h/api" ~path:"/v840" () with Ok s->s|Error e->e);
+  p840 "render query list" (match A840.endpoint_render ~base_url:"http://h" ~path:"/v840/" ~query:[("a",["840";"1680"])] () with Ok s->s|Error e->e);
+  p840 "render no base path" (match A840.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A840.history_message = { role; content } in
+  let call id name ns pe = A840.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A840.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A840.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A840.History_text t -> "text:"^t | A840.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A840.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js840 r.result | A840.History_file j -> "file:"^js840 j) m.content)^"]") msgs) in
+  let txt v = parse840 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p840 "norm call result same msg" (show (A840.normalize_tool_history [msg "user" [A840.History_text "first840"]; msg "assistant" [call "c840" "f840" None false];
+    msg "tool" [res "c840" "f840" None false (txt "ok840")]]));
+  p840 "norm pe call only" (show (A840.normalize_tool_history [msg "assistant" [call "840" "h840" None true]; msg "tool" [res "840" "h840" None true (txt "ok840")]]));
+  p840 "norm dup result" (show (A840.normalize_tool_history [msg "assistant" [call "840" "f" None false; call "1680" "g" None false];
+    msg "tool" [res "840" "f" None false (txt "a840"); res "1680" "g" None false (txt "dup840")]]));
+  p840 "norm system only" (show (A840.normalize_tool_history [msg "developer" [A840.History_text "dev840"]]));
+  p840 "norm file part" (show (A840.normalize_tool_history [msg "user" [A840.History_file (parse840 {|{"uri":"u840.pdf","mime":"application/pdf"}|})]]));
+  p840 "norm ns mismatch" (show (A840.normalize_tool_history [msg "assistant" [call "840" "f" (Some "a840") false];
+    msg "tool" [res "840" "f" (Some "b840") false (txt "x840")]]));
+  p840 "norm assistant mid" (show (A840.normalize_tool_history [msg "user" [A840.History_text "mid840"]; msg "tool" [res "840" "f" None false (txt "x840")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A840.Fold_text t -> "T:"^t.text | A840.Fold_reasoning r -> "R:"^r.text
+    | A840.Fold_tool_call c -> "C:"^c.id^":"^c.name | A840.Fold_tool_result r -> "Res:"^r.id
+    | A840.Fold_compaction c -> "Comp:"^c.provider) (A840.fold_content st)) in
+  let fold evs = let st = A840.fold_empty () in List.iter (fun e -> ignore (A840.fold_reduce st e)) evs; st in
+  p840 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="840";text="a840";native=None};
+    Turn.Reasoning_delta{id="840";text="r840";native=None}; Turn.Text_delta{id="840";text="b840";native=None}]));
+  p840 "fold complete stop" (match A840.fold_complete (fold [Turn.Text_delta{id="1";text="yo840";native=None};
+    Turn.Text_delta{id="2";text="more840";native=None}]) with Some _ -> "some" | None -> "none");
+  p840 "fold partial reasoning" (match A840.partial_of_fold (fold [Turn.Text_delta{id="840";text="part840";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p840 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t840a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t840a";name="g840";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A840.fold_tool_call) -> c.id) (A840.fold_tool_calls st)));
+  p840 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost840";native=None}]));
+  p840 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin840";native=None}; Turn.Text_delta{id="1";text="b840";native=None}]));
+  p840 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r840";native=None}]));
+  (* secret/auth *)
+  let module Au840 = A840.Auth in
+  p840 "secret placeholder2" (b840 (A840.Secret.is_placeholder (A840.Secret.make "changeme840")) ^ b840 (A840.Secret.is_placeholder (A840.Secret.make "840"))
+    ^ A840.Secret.to_string (A840.Secret.make "sk-real") ^ js840 (A840.Secret.to_json (A840.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au840.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p840 "auth get header exact" (match Au840.get_header [("X-A","840");("x-a","1680")] "X-A" with Some v -> v | None -> "none");
+  p840 "auth set replace dup" (hdrs (Au840.set_header [("X-A","840");("x-a","1680")] "X-C" "2520"));
+  p840 "auth remove exact" (hdrs (Au840.remove_header [("X-A","840");("X-B","1680")] "X-A"));
+  p840 "auth bearer value" (apply (Au840.bearer " ") []);
+  p840 "auth header empty name" (apply (Au840.header "" "v840") []);
+  p840 "auth api_key env first" (apply (Au840.from_authentication ~env:(fun n -> if n="K1" then Some "v840" else None) (Au840.api_key ["K1";"K2"]) None) []);
+  p840 "auth api_key env none" (apply (Au840.from_authentication ~env:(fun _ -> Some "env840") (Au840.api_key ["K840"]) (Some None)) []);
+  p840 "auth api_key explicit none" (apply (Au840.from_authentication ~env:(fun _ -> Some "env840") (Au840.api_key ["K"]) (Some (Some ""))) []);
+  p840 "auth custom error" (apply (Au840.custom (fun _ -> Error (Au840.missing ""))) [("a840","b840")]);
+  p840 "auth and_then both ok" (apply (Au840.and_then (Au840.header "a" "840") (Au840.header "b" "1680")) []);
+  p840 "auth or_else second" (apply (Au840.or_else (Au840.header "b" "840") (Au840.header "c" "1680")) []);
+  p840 "auth to_ai_error named" (let (t,m) = Au840.to_ai_error (Au840.missing "") in t^":"^m);
+  p840 "auth config env set" (apply (Au840.credential_bearer (Au840.config ~env:(fun _ -> None) "K840")) []);
+  (* media *)
+  p840 "kind forms4" (String.concat "," (List.map M840.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p840 ("detect2 "^l) (match M840.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf840","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p840 ("ext2 "^s) (match M840.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p840 "filetype upper ext" (match M840.file_media_type "junk840" "photo840.JPG" with Some t -> t | None -> "none");
+  p840 "filetype dotfile" (match M840.file_media_type "junk840" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M840.media_type ^ "|" ^ (match a.M840.source with M840.Bytes r -> "bytes:"^hex840 r.data | M840.Base64 r -> "b64:"^r.data | M840.Url r -> "url:"^r.url | M840.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M840.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p840 ("dataurl4 "^s) (tryasset (fun () -> M840.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/840"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi840"];
+  p840 "parse data url b64" (match M840.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p840 ("isb64d "^String.escaped s) (b840 (M840.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p840 ("decodeheadd "^String.escaped s) (hex840 (M840.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p840 "b64 encode3" (String.concat "," (List.map M840.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "840"]));
+  p840 "make string url" (tryasset (fun () -> M840.make (M840.String_input "https://h/x840.png")));
+  p840 "make bytes png" (tryasset (fun () -> M840.make (M840.Bytes_input "\x89PNG840")));
+  p840 "image data url" (tryasset (fun () -> M840.image (M840.String_input "https://h/x840.gif")));
+  p840 "inline bytes2" (match M840.inline (M840.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p840 "inline url" (match M840.inline (M840.url ~media_type:"image/png" "https://h/i840.png") with Some _ -> "some" | None -> "none");
+  p840 "is_image forms2" (String.concat "," (List.map (fun mt -> b840 (M840.is_image_asset (M840.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p840 "source b64 json" (js840 (M840.source_to_json (M840.Bytes {data="";media_type="image/png"})));
+  p840 "source ref json" (js840 (M840.source_to_json (M840.Url {url="https://h/y840.png";media_type=None;expires_at=None})));
+  p840 "source of json ref" (match M840.source_of_json (parse840 {|{"type":"ref","provider":"google","id":"f840"}|}) with Some s -> js840 (M840.source_to_json s) | None -> "none");
+  p840 "asset json plain" (js840 (M840.asset_to_json (M840.url ~media_type:"image/png" "https://h/a840.png")));
+  p840 "local https ok" (match M840.local_file_rejection (M840.url "https://h/x840.png") with Some m -> m | None -> "none");
+  p840 "expires set" (fo840 (M840.expires_at (M840.url "https://h/x")));
+  p840 "from tool file https" (asset (M840.from_tool_file ~uri:"https://h/t840.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C840.No_explicit -> "none" | C840.Explicit_all -> "all" | C840.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p840 ("gateway4 "^s) (expl (C840.gateway_cache s)))
+    ["anthropic/claude-840"; "openai/gpt-840"; "google/gemini-840"; "mistral/x840"; "groq/x840"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C840.r_tools r.C840.r_system
+    (match r.C840.r_messages with None -> "none" | Some C840.Latest_user_message -> "user" | Some C840.Latest_assistant -> "asst" | Some (C840.Tail n) -> "tail"^string_of_int n) in
+  p840 "resolve object tail" (resolved (C840.resolve (Some (C840.Object {tools=Some true;system=Some true;messages=Some (Some (C840.Tail 3));ttl=Some "5m"}))));
+  p840 "resolve object none-msg" (resolved (C840.resolve (Some (C840.Object {tools=Some true;system=Some true;messages=Some (Some C840.Latest_user_message);ttl=Some "1h"}))));
+  p840 "resolve absent" (resolved (C840.resolve (Some (C840.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p840 "select no-explicit auto" (resolved (C840.select_policy C840.Explicit_all None));
+  p840 "select targets auto2" (resolved (C840.select_policy (C840.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C840.part = { kind; cache } in
+  let hint ttl : C840.hint = { ttl } in
+  let req tools system messages cache explicit : C840.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p840:C840.part) = p840.kind^(match p840.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C840.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C840.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C840.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C840.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C840.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C840.messages)^"]" in
+  let msgc role kinds : C840.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p840 "cache auto tools sys" (showreq (C840.apply (req [C840.Namespace{name="ns840";tools=[C840.Tool{name="a840";cache=None}]};C840.Tool{name="b840";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C840.Auto) C840.Explicit_all)));
+  p840 "cache manual tool hint2" (showreq (C840.with_manual (req [C840.Tool{name="t840";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C840.Explicit_all)
+    {C840.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p840 "cache manual mixed oob" (showreq (C840.with_manual (req [] [] [] None C840.Explicit_all)
+    {C840.tool_hints=[(840,hint None)];system_hints=[(-1,hint None)];message_hints=[((840,0),hint None)]}));
+  p840 "breakpoints cap0" (let bp = C840.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C840.max_breakpoints);
+  p840 "cache control hint5m" (let bp = C840.new_breakpoints () in
+    match C840.cache_control bp (Some (hint None)) with Some j -> mjs840 j | None -> "none");
+  p840 "cache control drain" (let bp = C840.new_breakpoints ~cap:1 () in
+    let first = C840.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C840.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p840 "places none policy" (b840 (C840.places_markers (req [] [] [] (Some C840.Auto) C840.Explicit_all)));
+  p840 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs840 v) (C840.openai_ttl_fields C840.Explicit_all (Some (C840.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p840 "manual of applied2" (let r = C840.apply (req [C840.Tool{name="t840";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C840.Auto) C840.Explicit_all) in
+    let m = C840.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p840 "partial to json2" (js840 (A840.partial_to_json {A840.text="hi840"}));
+  p840 "partial of json text" (match A840.partial_of_json (parse840 {|{"text":"","extra":840}|}) with Some x -> x.text | None -> "none");
+  p840 "partial of json scalar" (match A840.partial_of_json (parse840 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p840 "with partial set" (let e = {A840.reason_tag="Y840";message="m840";partial=None} in
+    match (A840.with_partial e (Some {A840.text="new840"})).partial with Some x -> x.text | None -> "none");
+  p840 "with partial keep" (let e = {A840.reason_tag="Y840";message="m840";partial=Some {A840.text="old840"}} in
+    match (A840.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E840 = A840.Extraction in
+  p840 "ext consts2" (E840.provider ^ "|" ^ E840.route_name ^ "|" ^ string_of_int (List.length E840.answer_types));
+  p840 "ext endpoint plain" (E840.endpoint_path "a/b/c840" ^ "|" ^ E840.endpoint_path "/");
+  p840 "ext body plain" (js840 (E840.body ~model_id:"m840" ~input:"input840" ~fields:[("h840", parse840 {|{"type":"text"}|});("i840", parse840 {|{"type":"list"}|})] ()));
+  p840 "ext validate bogus" (match E840.validate_fields [("f840", parse840 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p840 "ext is answer3" (String.concat "," (List.map (fun t -> b840 (E840.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E840.decode_answer t (parse840 s) with Ok j -> js840 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p840 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x840"}|}); ("number",{|{"value":840.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[840]}|});
+     ("estimate",{|{"value":840}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E840.decode_response ~fields (parse840 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js840 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo840 u.inputTokens^"/"^fo840 u.outputTokens^"/"^fo840 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p840 "ext resp two fields" (resp [("f",parse840 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b840"}},"usage":{"inputTokens":840,"outputTokens":1680,"totalTokens":2520}}}|});
+  p840 "ext resp extra answer" (resp [("f",parse840 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x840"}}}}|});
+  p840 "ext resp empty env" (resp [("f",parse840 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp840 = A840.Compaction in
+  p840 "comp part full" (match Cp840.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q840");("id",Message.String "i840");("encrypted",Message.String "enc840")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p840 "comp part summary only2" (match Cp840.part_of_json (Message.Object [("provider",Message.String "p840")]) with
+    Some c -> c.provider | None -> "none");
+  p840 "comp part null" (match Cp840.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p840 "comp resp with usage" (match Cp840.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 1680)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b840 (u <> None) | None -> "none");
+  p840 "comp resp scalar" (match Cp840.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p840 "comp can forms2" (String.concat "," (List.map (fun m -> b840 (Cp840.can_compact ?mechanism:m Cp840.no_compact_api))
+    [Some "trigger"; Some "auto840"; None]));
+  p840 "comp unsupported trigger2" (match Cp840.unsupported_compaction ~provider:"p840" ~route:"r840" ~mechanism:"trigger840" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p840 "comp unsupported endpoint2" (match Cp840.unsupported_compaction ~provider:"p840" ~route:"r840" ~mechanism:"auto840" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re840 = A840.Request_encoding in
+  p840 "enc of valid2" (String.concat "," (List.map (fun s -> match Re840.of_string s with Some e -> Re840.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none840"]));
+  p840 "enc threshold2" (string_of_int (Re840.fast_gzip_threshold mod 840));
+  p840 "enc headers gzip" (let (hs, body) = Re840.headers ~encoding:Re840.Gzip "hi840" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p840 "enc compress small" (match Re840.compress "x840" (Some Re840.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p840 "enc compress none enc" (match Re840.compress "" (Some Re840.None_encoding) with Some _ -> "some" | None -> "none");
+  p840 "enc decompress plain" (match Re840.decompress Re840.Zstd "not-zstd840" with Some s -> s | None -> "none");
+  (* route *)
+  let module R840 = A840.Route_adapter in
+  let proto : (Json.t, string, int) R840.protocol = { id="p1680";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R840.http ~name:"n840" ~kind:"k840" ~protocol:proto ~path:"/v840/" in
+  let model = { R840.id="m840"; provider="prov840"; api } in
+  let reqh = R840.request ~model:{model with api=R840.with_base_url api "http://h"} ~prompt:"yo840" in
+  p840 "route compile slash" (match R840.compile reqh with Ok pr -> pr.url ^ " " ^ js840 pr.body | Error e -> e.message);
+  p840 "route terminal ok" (match R840.require_terminal ~route:"r840"
+      [Turn.Text_delta{id="1";text="only840";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p840 "route terminal no finish" (match R840.require_terminal ~route:"r840"
+      [Turn.Text_delta{id="1";text="hi840";native=None}; Turn.Text_delta{id="2";text="more840";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p840 "route stream empty" (match R840.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p840 "route generate finish2" (match R840.generate ~send:(fun ~url:_ ~body:_ -> "x840\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all840 = List.rev !collected840 in
+   let slice840 a840 b840 =
+     List.filteri (fun i840 _ -> i840 >= a840 && i840 < b840) all840
+   in
+   check "D840 1 token sub sum"
+     (slice840 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.271";
+        "0.";
+        "840.";
+        "0.5" ])
+   ;
+   check "D840 2 visible tool-result"
+     (slice840 8 16 =
+      [
+        "1680.";
+        "840.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a840\":true}}";
+        "{\"type\":\"content\",\"value\":\"x840\"}";
+        "{\"type\":\"Error\",\"value\":840}" ])
+   ;
+   check "D840 3 is-value sanitize"
+     (slice840 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D840 4 sanitize json allow repair"
+     (slice840 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D840 5 repair parse-partial"
+     (slice840 32 40 =
+      [
+        "79383430090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b840\"";
+        "{\"\239\191\189k840\":1680}";
+        "{\"a\":[{\"b840\":[{\"c840\":\"840\239\191\189\"}]}]}";
+        "12 0 496 840 384 0 0 10";
+        "{\\\"j\\\":[840,],}" ])
+   ;
+   check "D840 6 parse-partial shapes"
+     (slice840 40 48 =
+      [
+        "{'k':1680}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u840x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[840,1680]";
+        "{\"a\":840}" ])
+   ;
+   check "D840 7 parse-partial allow merge"
+     (slice840 48 56 =
+      [
+        "\"x840\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "840" ])
+   ;
+   check "D840 8 merge cost-matches"
+     (slice840 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s840\"";
+        "[840,1680]";
+        "{}";
+        "[840e-999]";
+        "[840]";
+        "\"s840\"";
+        "840" ])
+   ;
+   check "D840 9 cost-matches ops"
+     (slice840 64 72 =
+      [
+        "true";
+        "[840]";
+        "Infinity";
+        "-Infinity";
+        "840";
+        "[840]";
+        "{\"a\":1680}";
+        "{\"a\":[1680]}" ])
+   ;
+   check "D840 10 override factor"
+     (slice840 72 80 =
+      [
+        "{\"a\":840,\"b\":1680,\"c\":2520}";
+        "{\"a\":840}";
+        "{\"a\":{\"b\":{\"d\":1680},\"c\":1680}}";
+        "{\"a\":1680,\"when\":{\"x\":840}}";
+        "{\"a\":840}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D840 11 factor estimate"
+     (slice840 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D840 12 estimate facts trim encode"
+     (slice840 88 96 =
+      [
+        "false";
+        "{\"price\":840,\"overrides\":\"x840\"}";
+        "{\"price\":840,\"overrides\":[840]}";
+        "{\"price\":2520,\"overrides\":[{\"price\":1680},{\"when\":{},\"price\":2520}],\"when\":{}}";
+        "{\"price\":1680,\"overrides\":[{\"when\":{\"x\":{\"equals\":840}},\"price\":1680},{\"price\":2520}],\"when\":{\"x\":{\"equals\":840}}}";
+        "1.";
+        "1680.";
+        "1." ])
+   ;
+   check "D840 13 encode valid-url"
+     (slice840 96 104 =
+      [
+        "1.";
+        "840.";
+        "1.";
+        "840.";
+        "0.";
+        "1680.";
+        "0.";
+        "840." ])
+   ;
+   check "D840 14 valid-url query endpoint"
+     (slice840 104 112 =
+      [
+        "0.";
+        "1680.";
+        "nan";
+        "serviceTier=priority840,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=840h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1680.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h840/api";
+        "" ])
+   ;
+   check "D840 15 endpoint normalize"
+     (slice840 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~840._-";
+        "x%20y%25z840";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D840 16 normalize fold"
+     (slice840 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=840#frag&z=";
+        "http://h/p?b=v840";
+        "http://h/p?a=840&b=1680";
+        "http://h/p?a=840&a=1680";
+        "http://h/api/v840" ])
+   ;
+   check "D840 17 fold secret auth"
+     (slice840 128 136 =
+      [
+        "http://h/v840/?a=840&a=1680";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first840] | assistant:[call:c840/f840] | tool:[res:c840/f840={\"type\":\"text\",\"value\":\"ok840\"}]";
+        "assistant:[call:840/h840] | tool:[res:840/h840={\"type\":\"text\",\"value\":\"ok840\"}]";
+        "assistant:[call:840/f,call:1680/g] | tool:[res:840/f={\"type\":\"text\",\"value\":\"a840\"},res:1680/g={\"type\":\"text\",\"value\":\"dup840\"}]";
+        "developer:[text:dev840]";
+        "user:[file:{\"uri\":\"u840.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:840/f] | tool:[res:840/f={\"type\":\"text\",\"value\":\"x840\"}]" ])
+   ;
+   check "D840 18 auth headers api-key"
+     (slice840 136 144 =
+      [
+        "user:[text:mid840] | tool:[res:840/f={\"type\":\"text\",\"value\":\"x840\"}]";
+        "T:a840b840,R:r840";
+        "none";
+        "Some:part840";
+        "t840a,t840a";
+        "T:ghost840";
+        "T:fin840b840";
+        "R:r840" ])
+   ;
+   check "D840 19 auth custom media kind"
+     (slice840 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "840";
+        "X-A=840,x-a=1680,x-c=2520";
+        "X-B=1680";
+        "Ok authorization=Bearer  ";
+        "Ok =v840";
+        "Ok authorization=Bearer v840";
+        "Ok " ])
+   ;
+   check "D840 20 media detect extension"
+     (slice840 152 160 =
+      [
+        "Ok authorization=Bearer env840";
+        "Err :Missing auth credential: ";
+        "Ok a=840,b=1680";
+        "Ok b=840";
+        "Authentication:Missing auth credential: ";
+        "Err K840:K840 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D840 21 media data-url base64"
+     (slice840 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D840 22 base64 make inline"
+     (slice840 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/840";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D840 23 inline source asset"
+     (slice840 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D840 24 asset gateway resolve"
+     (slice840 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,ODQw";
+        "application/octet-stream|url:https://h/x840.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x840.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D840 25 resolve select cache"
+     (slice840 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y840.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f840\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a840.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t840.png";
+        "all" ])
+   ;
+   check "D840 26 cache manual breakpoints"
+     (slice840 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D840 27 breakpoints places partial"
+     (slice840 208 216 =
+      [
+        "true false none";
+        "tools[ns840(1),b840*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t840*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D840 28 partial extraction"
+     (slice840 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi840\"}";
+        "";
+        "none";
+        "new840";
+        "old840";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D840 29 extraction decode response"
+     (slice840 224 232 =
+      [
+        "/a/b/c840|//";
+        "{\"model\":\"m840\",\"state\":\"input840\",\"fields\":{\"h840\":{\"type\":\"text\"},\"i840\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x840\"}";
+        "{\"value\":840.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[840]}" ])
+   ;
+   check "D840 30 compaction encoding"
+     (slice840 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b840\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q840/i840";
+        "none";
+        "none" ])
+   ;
+   check "D840 31 encoding route"
+     (slice840 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger840";
+        "Unknown compaction mechanism: auto840";
+        "gzip,zstd,none,none";
+        "512";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D840 32 route terminal stream"
+     (slice840 248 256 =
+      [
+        "17";
+        "none";
+        "none";
+        "http://h/v840/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
