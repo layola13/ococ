@@ -372930,5 +372930,813 @@ finish") reqh with
         "ok 1";
         "ok parts=1" ]))
   ;
+  (* D775 Provider_openai eighty-eighth deep
+     boundary remainder: rotation D772 openai
+     eighty-seventh/D773 gemini eighty-seventh/
+     D774 ai_core eighty-eighth, next openai
+     eighty-eighth; self-take continuation,
+     muse104148 D771 booked, D772/D773/D774
+     delivered awaiting muse booking,
+     muse104162 routine covered by delivery
+     report, member msgs record-only.
+     explore measured Provider_openai 2004
+     lines with eighty-seven prior faces still
+     has a full remainder (160/256 values
+     differ from D772 after rotation numeric
+     normalization, generic-numeric 137/256),
+     so Provider_openai eighty-eighth is taken.
+     Pins flipped spellings/shapes with
+     775/1550 values (255/255 gen573 shapes
+     flipped forward a->b, same as D769
+     direction, opposite D772, no exceptions):
+     consts order and model body, json float,
+     message_of_json, json_of_message, opt/int
+     field, native header, audio, media,
+     lower_user_content, wrap, assistant,
+     tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body775.inc /
+     labels775.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P775 = Provider_openai in
+  let js775 = P775.json_to_string in
+  let obj775 f775 = Message.Object f775 in
+  let str775 s775 = Message.String s775 in
+  let so775 = function None -> "None" | Some s775 -> "Some " ^ s775 in
+  let fo775 = function
+    | None -> "None" | Some f775 -> "Some " ^ string_of_float f775 in
+  let io775 = function
+    | None -> "None" | Some i775 -> "Some " ^ string_of_int i775 in
+  let b775 = string_of_bool in
+  let req775 ?(provider775 = "openai") ?(base_url775 = "")
+      ?(model775 = "m775") msgs775 =
+    { (P775.default_request ~provider:provider775 ~model:model775 msgs775)
+      with P775.base_url = base_url775 } in
+  let err775 (e775 : P775.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e775.problem e775.message (io775 e775.status) (so775 e775.code)
+      (so775 e775.body)
+      (match e775.http with
+       | None -> "None"
+       | Some h775 ->
+           h775.Provider_error.url ^ "/" ^ string_of_int h775.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k775, v775) -> k775 ^ "=" ^ v775) h775.headers))
+      (io775 e775.retry_after_ms) (so775 e775.cause) in
+  let usage775 = function
+    | None -> "None"
+    | Some (u775 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo775 u775.inputTokens) (fo775 u775.outputTokens)
+          (fo775 u775.nonCachedInputTokens) (fo775 u775.cacheReadInputTokens)
+          (fo775 u775.cacheWriteInputTokens) (fo775 u775.reasoningTokens)
+          (fo775 u775.totalTokens) (fo775 u775.cost_usd)
+          (match u775.cost_source with None -> "-" | Some s775 -> s775) in
+  let ev775 = function
+    | Turn.Text_start t775 -> "Text_start " ^ t775.id
+    | Turn.Text_delta t775 -> "Text_delta " ^ t775.id ^ " " ^ t775.text
+    | Turn.Text_end t775 -> "Text_end " ^ t775.id
+    | Turn.Reasoning_start t775 -> "Reasoning_start " ^ t775.id
+    | Turn.Reasoning_delta t775 ->
+        "Reasoning_delta " ^ t775.id ^ " " ^ t775.text
+    | Turn.Reasoning_end t775 -> "Reasoning_end " ^ t775.id
+    | Turn.Tool_input_start t775 -> "Tool_input_start " ^ t775.id ^ " " ^ t775.name
+    | Turn.Tool_input_delta t775 ->
+        "Tool_input_delta " ^ t775.id ^ " " ^ t775.name ^ " " ^ t775.text
+    | Turn.Tool_input_end t775 -> "Tool_input_end " ^ t775.id ^ " " ^ t775.name
+    | Turn.Tool_input_error t775 ->
+        "Tool_input_error " ^ t775.id ^ " " ^ t775.name ^ " raw=" ^ t775.raw
+    | Turn.Tool_call t775 ->
+        "Tool_call " ^ t775.id ^ " " ^ t775.name ^ " " ^ js775 t775.input
+        ^ " pe=" ^ (match t775.providerExecuted with
+                    | None -> "-" | Some x775 -> b775 x775)
+        ^ " nat=" ^ (match t775.native with
+                     | None -> "-" | Some ns775 -> js775 (obj775 ns775))
+    | Turn.Finish t775 ->
+        "Finish " ^ Turn.finish_reason_to_string t775.finish.Turn.reason
+        ^ " raw=" ^ Option.value t775.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage775 t775.usage
+    | Turn.Raw r775 -> "Raw " ^ js775 r775
+    | _ -> "Other" in
+  let evs775 = function
+    | Ok es775 ->
+        "Ok[" ^ string_of_int (List.length es775) ^ "] "
+        ^ String.concat " | " (List.map ev775 es775)
+    | Error e775 -> "Error " ^ err775 e775 in
+  let seq775 ?(require775 = true) ?(raw775 = false) payloads775 =
+    let parser775 =
+      P775.create_parser ~require_finish_reason:require775
+        ~include_raw:raw775 () in
+    let steps775 =
+      List.map (fun p775 -> evs775 (P775.step parser775 p775)) payloads775 in
+    String.concat " ;; " steps775
+    ^ " ;; finish: " ^ evs775 (P775.finish_events parser775) in
+  let sse775 ?(require775 = true) ?(raw775 = false) body775 =
+    evs775
+      (P775.parse_sse ~require_finish_reason:require775 ~include_raw:raw775
+         body775) in
+  let expl775 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t775 ->
+        "targets[" ^ String.concat "," t775.targets ^ "]cap="
+        ^ io775 t775.max_breakpoints in
+  let asset775 source775 mt775 : Ai_core.Media.asset =
+    { source = source775; media_type = mt775 } in
+  let bytes775 mt775 data775 =
+    asset775 (Ai_core.Media.Bytes { data = data775; media_type = mt775 }) mt775 in
+  let b64_775 mt775 data775 =
+    asset775 (Ai_core.Media.Base64 { data = data775; media_type = mt775 }) mt775 in
+  let url775 mt775 u775 =
+    asset775
+      (Ai_core.Media.Url { url = u775; media_type = Some mt775; expires_at = None })
+      mt775 in
+  let ref775 mt775 =
+    asset775
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt775 })
+      mt775 in
+  let try775 f775 = try js775 (f775 ()) with Failure m775 -> "Failure:" ^ m775 in
+  let text775 t775 = Ai_core.Content_part.Text t775 in
+  let med775 ?filename775 a775 =
+    Ai_core.Content_part.Media { asset = a775; filename = filename775; native = None } in
+  let marker775 = Some (obj775 [ ("type", str775 "ephemeral") ]) in
+  let asst775 ?(text775 = "") ?reasoning775 ?(parts775 = []) ?(calls775 = []) () =
+    P775.Assistant
+      { text = text775; reasoning = reasoning775; reasoning_parts = parts775;
+        tool_calls = calls775 } in
+  let call775 id775 name775 input775 : P775.tool_call =
+    { id = id775; name = name775; input = input775; native = None } in
+  let tool775 name775 =
+    P775.make_tool ~name:name775 ~description:"d" ~input_schema:(obj775 []) () in
+  let body775 r775 = try775 (fun () -> P775.body r775) in
+  let schema775 =
+    obj775
+      [ ("type", str775 "object");
+        ("properties", obj775 [ ("input", obj775 [ ("type", str775 "string") ]) ]);
+        ("required", Message.Array [ str775 "input" ]) ] in
+  let ff775 name775 =
+    P775.make_tool ~name:name775 ~description:"d" ~input_schema:schema775
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl775 r775 = expl775 (P775.explicit_of_request r775) in
+  let fr775 r775 =
+    match P775.map_finish_reason r775 with
+    | Ok f775 -> Turn.finish_reason_to_string f775
+    | Error e775 -> "Error:" ^ e775.problem ^ ":" ^ e775.message in
+   let collected775 = ref [] in
+   let p775 _label775 value775 = collected775 := value775 :: !collected775 in
+  (
+  p775 "consts rev" (P775.path ^ "|" ^ P775.default_base_url ^ "|" ^ P775.adapter);
+  p775 "body empty model slash" (body775 (req775 ~model775:"775@Model:775;z=1550" []));
+  p775 "js float 0" (js775 (Message.Float (775.375)));
+  p775 "js float 1" (js775 (Message.Float (-0.775)));
+  p775 "js float 2" (js775 (Message.Float (7.75e11)));
+  p775 "js float 3" (js775 (Message.Float (-1.550e14)));
+  p775 "js float 4" (js775 (Message.Float (775.1550)));
+  p775 "js float 5" (js775 (Message.Float (2e-323)));
+  p775 "js float 6" (js775 (Message.Float (7.75e-308)));
+  p775 "js float 7" (js775 (Message.Float (2.2250738585072014e-308)));
+  p775 "mj '00'" (js775 (P775.message_of_json (Json.Number "77500")));
+  p775 "mj '-00'" (js775 (P775.message_of_json (Json.Number "+775.5")));
+  p775 "mj '+2'" (js775 (P775.message_of_json (Json.Number "775E3")));
+  p775 "mj '007'" (js775 (P775.message_of_json (Json.Number "775_000_775")));
+  p775 "mj '2.'" (js775 (P775.message_of_json (Json.Number "775.e2")));
+  p775 "mj '.25'" (js775 (P775.message_of_json (Json.Number "-.775")));
+  p775 "mj '2e'" (js775 (P775.message_of_json (Json.Number "775e")));
+  p775 "mj '2e-'" (js775 (P775.message_of_json (Json.Number "775e+")));
+  p775 "mj '0x1f'" (js775 (P775.message_of_json (Json.Number "0b101")));
+  p775 "mj '2_000'" (js775 (P775.message_of_json (Json.Number "775_")));
+  p775 "jom 0.2" (Json.to_string (P775.json_of_message (Message.Float (0.))));
+  p775 "jom 2e6" (Json.to_string (P775.json_of_message (Message.Float (-7.75e5))));
+  p775 "jom 2e7" (Json.to_string (P775.json_of_message (Message.Float (7.75e-7))));
+  p775 "jom -2e-7" (Json.to_string (P775.json_of_message (Message.Float (2.718281828459045))));
+  p775 "jom 5.491234775890123" (Json.to_string (P775.json_of_message (Message.Float (nan))));
+  p775 "jom nan" (Json.to_string (P775.json_of_message (Message.Float (neg_infinity))));
+  p775 "jom infinity" (Json.to_string (P775.json_of_message (Message.Float (775.775))));
+  p775 "jom neg_infinity" (Json.to_string (P775.json_of_message (Message.Float (-775775775775775775.))));
+  p775 "field shape" (js775 (obj775 (P775.opt_field "aa775" (Some Message.Null) [("bb775", Message.Int 775)])));
+  p775 "field shape" (io775 (P775.int_field "nn775" (obj775 [("nn775", Message.Bool false)])));
+  p775 "native header" ((match P775.native_header (Some [("a", obj775 [("header", Message.Array [])])]) with None -> "None" | Some j775 -> Json.to_string j775));
+  p775 "native header" ((match P775.native_header (Some [("a", str775 "header")]) with None -> "None" | Some j775 -> Json.to_string j775));
+  p775 "native header" ((match P775.native_header (Some [("a", obj775 [("header", Message.Int 1550)]); ("b", obj775 [("header", Message.Array [str775 "h775"])])]) with None -> "None" | Some j775 -> Json.to_string j775));
+  p775 "native header" ((match P775.native_header (Some [("a", obj775 [("Header", str775 "cap775")])]) with None -> "None" | Some j775 -> Json.to_string j775));
+  p775 "native header" ((match P775.native_header (Some [("a", obj775 [("header", obj775 [("z775", str775 "nested775")])])]) with None -> "None" | Some j775 -> Json.to_string j775));
+  p775 "native header" ((match P775.native_header (Some [("k775", obj775 [("header", obj775 [])])]) with None -> "None" | Some j775 -> Json.to_string j775));
+  p775 "native header" ((match P775.native_header (Some [("a", obj775 [("header", Message.Null); ("header", str775 "second775")])]) with None -> "None" | Some j775 -> Json.to_string j775));
+  p775 "native header" ((match P775.native_header (Some [("header", obj775 [("header", str775 "deep775")])]) with None -> "None" | Some j775 -> Json.to_string j775));
+  p775 "audio audio/aac775" (P775.audio_format "audio/opus775");
+  p775 "audio audio/x-aac775" (P775.audio_format "audio/x-opus775");
+  p775 "audio audio/xx-aac775" (P775.audio_format "audio/vnd.opus775");
+  p775 "audio audio/X-AAC775" (P775.audio_format "Audio/Opus775");
+  p775 "audio aac" (P775.audio_format "opus");
+  p775 "audio x-flac" (P775.audio_format "x-opus");
+  p775 "audio audio/vnd.wave;codecs=775" (P775.audio_format "audio/ogg; codecs=775");
+  p775 "audio audio/" (P775.audio_format "audio775");
+  p775 "audio /" (P775.audio_format "775/");
+  p775 "audio " (P775.audio_format " ");
+  p775 "media" (try775 (fun () -> P775.lower_media_part (bytes775 "image/jxl775" "zz775") None));
+  p775 "media" (try775 (fun () -> P775.lower_media_part (b64_775 "image/bmp775" "Qk0=") (Some "x775.bmp")));
+  p775 "media" (try775 (fun () -> P775.lower_media_part (url775 "video/webm775" "http://v775") None));
+  p775 "media" (try775 (fun () -> P775.lower_media_part (bytes775 "video/mov775" "zz775") None));
+  p775 "media" (try775 (fun () -> P775.lower_media_part (ref775 "audio/mpeg775") None));
+  p775 "media" (try775 (fun () -> P775.lower_media_part (ref775 "image/gif775") (Some "n775.gif")));
+  p775 "media" (try775 (fun () -> P775.lower_media_part (bytes775 "text/csv775" "a,775") None));
+  p775 "media" (try775 (fun () -> P775.lower_media_part (url775 "audio/mpeg" "http://j775") None));
+  p775 "media" (try775 (fun () -> P775.lower_media_part (bytes775 "audio/aac775" "zz775") (Some "a775.aac")));
+  p775 "media" (try775 (fun () -> P775.lower_media_part (b64_775 "audio/opus775" "T2dn") None));
+  p775 "luc" (try775 (fun () -> P775.lower_user_content None [text775 "a775"; text775 "b775"]));
+  p775 "luc" (try775 (fun () -> P775.lower_user_content marker775 [text775 "m775"; med775 (bytes775 "image/png" "zz")]));
+  p775 "luc" (try775 (fun () -> P775.lower_user_content None [med775 (url775 "image/png" "http://i"); med775 (url775 "image/jpeg" "http://j")]));
+  p775 "luc" (try775 (fun () -> P775.lower_user_content marker775 []));
+  p775 "luc" (try775 (fun () -> P775.lower_user_content None [text775 ""]));
+  p775 "luc" (try775 (fun () -> P775.lower_user_content None [med775 (url775 "image/png" "http://i"); text775 "after775"]));
+  p775 "luc" (try775 (fun () -> P775.lower_user_content marker775 [text775 "x775"]));
+  p775 "luc" (try775 (fun () -> P775.lower_user_content (Some (obj775 [("type", str775 "ephemeral"); ("ttl", str775 "775")])) [text775 "b775"]));
+  p775 "wrap lower" (P775.wrap_system_update "&775;");
+  p775 "wrap lower" (P775.wrap_system_update "\"775\" & 'x'");
+  p775 "wrap lower" (P775.wrap_system_update "&quot;775&quot;");
+  p775 "wrap lower" (try775 (fun () -> P775.lower_message (P775.System "\r775")));
+  p775 "wrap lower" (try775 (fun () -> P775.lower_message (P775.User "\t u775 \n")));
+  p775 "wrap lower" (try775 (fun () -> P775.lower_message (P775.System_update "  ")));
+  p775 "wrap lower" (try775 (fun () -> P775.lower_message ~groq:true (P775.System_update "x775")));
+  p775 "wrap lower" (try775 (fun () -> P775.lower_message (P775.User_content [])));
+  p775 "wrap lower" (try775 (fun () -> P775.lower_message (P775.User_content [text775 "h775"; text775 "i775"])));
+  p775 "wrap lower" (try775 (fun () -> P775.lower_message ~custom:(P775.custom_tools [ff775 "f775"] ["grammar775"]) (P775.User "u775")));
+  p775 "assistant" (try775 (fun () -> P775.lower_message (asst775 ~text775:"a775" ~reasoning775:"r775" ())));
+  p775 "assistant" (try775 (fun () -> P775.lower_message (asst775 ~reasoning775:"" ())));
+  p775 "assistant" (try775 (fun () -> P775.lower_message ~groq:true (asst775 ~reasoning775:"r775" ())));
+  p775 "assistant" (try775 (fun () -> P775.lower_message (asst775 ~calls775:[call775 "775" "f775" (Message.Array [Message.Int 775])] ())));
+  p775 "assistant" (try775 (fun () -> P775.lower_message (asst775 ~text775:"t" ~calls775:[call775 "1" "f" (obj775 [("n775", str775 "v775")])] ())));
+  p775 "assistant" (try775 (fun () -> P775.lower_message (asst775 ~calls775:[call775 "1" "f" (Message.Float 7.75); call775 "22" "g" (Message.Bool false)] ())));
+  p775 "assistant" (try775 (fun () -> P775.lower_message ~custom:(P775.custom_tools [ff775 "f775"] ["text"]) (asst775 ~calls775:[call775 "1" "f" (obj775 [("input", str775 "hi775")])] ())));
+  p775 "assistant" (try775 (fun () -> P775.lower_message ~custom:(P775.custom_tools [ff775 "f775"] ["text"]) (asst775 ~calls775:[call775 "1" "f" (obj775 [("input", Message.Null)])] ())));
+  p775 "assistant" (try775 (fun () -> P775.lower_message ~custom:(P775.custom_tools [ff775 "f775"] ["text"]) (asst775 ~calls775:[call775 "1" "g" (obj775 [("input", obj775 [])])] ())));
+  p775 "assistant" (try775 (fun () -> P775.lower_message (asst775 ~parts775:[("p775", None); ("q775", Some [("openai", obj775 [("k775", str775 "v775")])])] ~text775:"t775" ())));
+  p775 "toolcontent" (try775 (fun () -> P775.lower_message (P775.Tool_result {id="x775"; content="r775"})));
+  p775 "toolcontent" (try775 (fun () -> P775.lower_message (P775.Tool_result {id=" "; content=" "})));
+  p775 "toolcontent" (try775 (fun () -> P775.lower_message (P775.Tool_result_content {id="1"; content=[med775 (url775 "image/png" "http://i"); text775 "cap775 tail"]})));
+  p775 "toolcontent" (try775 (fun () -> P775.lower_message (P775.Tool_result_content {id="1"; content=[text775 "only775"]})));
+  p775 "toolcontent" (try775 (fun () -> P775.lower_message (P775.Assistant_content [])));
+  p775 "toolcontent" (try775 (fun () -> P775.lower_message (P775.Assistant_content [text775 "a775"; med775 (url775 "image/png" "http://i")])));
+  p775 "toolcontent" (try775 (fun () -> P775.lower_message (P775.Assistant_compaction {provider="r775"; id=None; encrypted=Some "e775"; text=None})));
+  p775 "toolcontent" (try775 (fun () -> P775.lower_message (P775.Effort_update (Some "low775"))));
+  p775 "cached" (try775 (fun () -> P775.lower_message_cached marker775 (P775.System "s775")));
+  p775 "cached" (try775 (fun () -> P775.lower_message_cached None (P775.User_content [text775 "c775"])));
+  p775 "cached" (try775 (fun () -> P775.lower_message_cached marker775 (P775.User "u775")));
+  p775 "cached" (try775 (fun () -> P775.lower_message_cached marker775 (P775.User_content [text775 "a775"; text775 "b775"])));
+  p775 "cached" (try775 (fun () -> P775.lower_message_cached marker775 (asst775 ~text775:"t775" ~reasoning775:"r775" ())));
+  p775 "cached" (try775 (fun () -> P775.lower_message_cached marker775 (P775.Tool_result {id="1"; content="r775"})));
+  p775 "cached" (js775 (Message.Array (P775.lower_messages_cached marker775 (P775.User "u775"))));
+  p775 "cached" (js775 (Message.Array (P775.lower_messages_cached None (P775.Tool_result_content {id="1"; content=[text775 "a775"; text775 "b775"]}))));
+  p775 "cached" (js775 (Message.Array (P775.lower_messages_cached None (P775.User_content [med775 (url775 "image/png" "http://i")]))));
+  p775 "cached" (try775 (fun () -> P775.lower_message_cached marker775 (P775.System_update "x775")));
+  p775 "has tool" (b775 (P775.has_tool_history [P775.Tool_result {id="1"; content="r775"}]));
+  p775 "has tool" (b775 (P775.has_tool_history [asst775 ~calls775:[call775 "1" "f775" (obj775 [])] ()]));
+  p775 "has tool" (b775 (P775.has_tool_history [P775.System_update "x775"]));
+  p775 "has tool" (b775 (P775.has_tool_history [P775.Assistant_content [med775 (url775 "image/png" "http://i")]]));
+  p775 "has tool" (b775 (P775.has_tool_history [asst775 ~parts775:[("p775", None)] ()]));
+  p775 "has tool" (b775 (P775.has_tool_history [P775.User "u775"; P775.Tool_result_content {id="1"; content=[text775 "r775"]}]));
+  p775 "contains" (b775 (P775.contains_sub "7755" "55"));
+  p775 "contains" (b775 (P775.contains_sub "abc" "c775"));
+  p775 "contains" (b775 (P775.contains_sub "" "775"));
+  p775 "detect" (P775.max_tokens_field (req775 ~provider775:"groq775" ~base_url775:"" []) ^ "/" ^ b775 (P775.supports_store (req775 ~provider775:"groq775" ~base_url775:"" [])) ^ "/" ^ b775 (P775.supports_strict_mode (req775 ~provider775:"groq775" ~base_url775:"" [])));
+  p775 "detect" (P775.max_tokens_field (req775 ~provider775:"openrouter775" ~base_url775:"" []) ^ "/" ^ b775 (P775.supports_store (req775 ~provider775:"openrouter775" ~base_url775:"" [])) ^ "/" ^ b775 (P775.supports_strict_mode (req775 ~provider775:"openrouter775" ~base_url775:"" [])));
+  p775 "detect" (P775.max_tokens_field (req775 ~provider775:"together775" ~base_url775:"" []) ^ "/" ^ b775 (P775.supports_store (req775 ~provider775:"together775" ~base_url775:"" [])) ^ "/" ^ b775 (P775.supports_strict_mode (req775 ~provider775:"together775" ~base_url775:"" [])));
+  p775 "detect" (P775.max_tokens_field (req775 ~provider775:"fireworks775" ~base_url775:"" []) ^ "/" ^ b775 (P775.supports_store (req775 ~provider775:"fireworks775" ~base_url775:"" [])) ^ "/" ^ b775 (P775.supports_strict_mode (req775 ~provider775:"fireworks775" ~base_url775:"" [])));
+  p775 "detect" (P775.max_tokens_field (req775 ~provider775:"cerebras775" ~base_url775:"" []) ^ "/" ^ b775 (P775.supports_store (req775 ~provider775:"cerebras775" ~base_url775:"" [])) ^ "/" ^ b775 (P775.supports_strict_mode (req775 ~provider775:"cerebras775" ~base_url775:"" [])));
+  p775 "detect" (P775.max_tokens_field (req775 ~provider775:"xai775" ~base_url775:"" []) ^ "/" ^ b775 (P775.supports_store (req775 ~provider775:"xai775" ~base_url775:"" [])) ^ "/" ^ b775 (P775.supports_strict_mode (req775 ~provider775:"xai775" ~base_url775:"" [])));
+  p775 "detect" (P775.max_tokens_field (req775 ~provider775:"perplexity775" ~base_url775:"" []) ^ "/" ^ b775 (P775.supports_store (req775 ~provider775:"perplexity775" ~base_url775:"" [])) ^ "/" ^ b775 (P775.supports_strict_mode (req775 ~provider775:"perplexity775" ~base_url775:"" [])));
+  p775 "detect" (P775.max_tokens_field (req775 ~provider775:"x" ~base_url775:"https://api.z.ai/api/paas/v4" []) ^ "/" ^ b775 (P775.supports_store (req775 ~provider775:"x" ~base_url775:"https://api.deepseek.com/v1" [])) ^ "/" ^ b775 (P775.supports_strict_mode (req775 ~provider775:"x" ~base_url775:"https://api.deepseek.com/v1" [])));
+  p775 "detect" (P775.max_tokens_field (req775 ~provider775:"x" ~base_url775:"https://api.moonshot.cn/v1" []) ^ "/" ^ b775 (P775.supports_store (req775 ~provider775:"x" ~base_url775:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b775 (P775.supports_strict_mode (req775 ~provider775:"x" ~base_url775:"https://api.z.ai/api/paas/v4" [])));
+  p775 "explicit" (show_expl775 (req775 ~provider775:"openai" ~base_url775:"" ~model775:"gpt-775" []));
+  p775 "explicit" (show_expl775 (req775 ~provider775:"digitalocean" ~base_url775:"" ~model775:"m775" []));
+  p775 "explicit" (show_expl775 (req775 ~provider775:"openrouter" ~base_url775:"" ~model775:"anthropic/claude-775" []));
+  p775 "explicit" (show_expl775 (req775 ~provider775:"openrouter" ~base_url775:"" ~model775:"openai/gpt-775-mini" []));
+  p775 "explicit" (show_expl775 (req775 ~provider775:"alibaba" ~base_url775:"" ~model775:"qwen3-775-max" []));
+  p775 "explicit" (show_expl775 (req775 ~provider775:"alibaba" ~base_url775:"" ~model775:"qwq-775" []));
+  p775 "explicit" (show_expl775 (req775 ~provider775:"alibaba" ~base_url775:"" ~model775:"glm-775" []));
+  p775 "explicit" (show_expl775 (req775 ~provider775:"x" ~base_url775:"https://openrouter.ai/api/v1" ~model775:"google/gemini-775" []));
+  p775 "explicit" (show_expl775 (req775 ~provider775:"x" ~base_url775:"https://inference.do-ai.run/v1" ~model775:"claude775" []));
+  p775 "split" ((let (s775,o775,r775)=P775.split_system [P775.System "a775"] in String.concat "+" s775 ^ "@" ^ string_of_int o775 ^ "/" ^ string_of_int (List.length r775)));
+  p775 "split" ((let (s775,o775,r775)=P775.split_system [P775.System_update "x775"; P775.System "a775"; P775.User "u"] in String.concat "+" s775 ^ "@" ^ string_of_int o775 ^ "/" ^ string_of_int (List.length r775)));
+  p775 "split" ((let (s775,o775,r775)=P775.split_system [P775.User "u"; P775.System_update "x775"] in String.concat "+" s775 ^ "@" ^ string_of_int o775 ^ "/" ^ string_of_int (List.length r775)));
+  p775 "split" ((let (s775,o775,r775)=P775.split_system [P775.System ""; P775.User "u"; P775.System "d775"] in String.concat "+" s775 ^ "@" ^ string_of_int o775 ^ "/" ^ string_of_int (List.length r775)));
+  p775 "abstract" ((let a775=P775.abstract_message (P775.System "s775") in a775.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt775 -> pt775.Ai_core.Cache_policy.kind) a775.content)));
+  p775 "abstract" ((let a775=P775.abstract_message (P775.User "u775") in a775.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt775 -> pt775.Ai_core.Cache_policy.kind) a775.content)));
+  p775 "abstract" ((let a775=P775.abstract_message (P775.Tool_result {id="1"; content="r775"}) in a775.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt775 -> pt775.Ai_core.Cache_policy.kind) a775.content)));
+  p775 "abstract" ((let a775=P775.abstract_message (P775.Assistant_content [text775 "a775"]) in a775.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt775 -> pt775.Ai_core.Cache_policy.kind) a775.content)));
+  p775 "abstract" ((let a775=P775.abstract_message (P775.Effort_update None) in a775.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt775 -> pt775.Ai_core.Cache_policy.kind) a775.content)));
+  p775 "cache" ((let (mm775,tm775)=P775.cache_markers (req775 [P775.User "u775"]) in string_of_int (List.length mm775) ^ "/" ^ string_of_int (List.length tm775)));
+  p775 "cache" ((let (mm775,tm775)=P775.cache_markers { (req775 ~provider775:"openrouter" [P775.System "s"; P775.User "u"]) with P775.tools=[tool775 "f775"] } in String.concat "," (List.map (fun (i775,m775)->string_of_int i775 ^ "=" ^ (match m775 with None->"-"|Some v775->js775 v775)) mm775) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v775->js775 v775) tm775)));
+  p775 "cache" ((let p775=P775.cache_placement { (req775 ~provider775:"digitalocean" [P775.System "s"; P775.User "u"]) with P775.tools=[tool775 "f775"; tool775 "g775"] } in string_of_int (List.length p775.system_hints) ^ "/" ^ string_of_int (List.length p775.message_hints) ^ "/" ^ string_of_int (List.length p775.tool_hints)));
+  p775 "cache" (body775 { (req775 ~provider775:"openrouter" [P775.System "s"; P775.User "u"]) with P775.tools=[tool775 "f775"] });
+  p775 "cache" (body775 { (req775 [P775.System "s"; P775.User "u"]) with P775.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some true });
+  p775 "cache" (body775 { (req775 [P775.System "s"; P775.User "u"]) with P775.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=None });
+  p775 "body opts" (body775 { (req775 [P775.User "u"]) with P775.max_tokens=Some 775 });
+  p775 "body opts" (body775 { (req775 [P775.User "u"]) with P775.temperature=Some 0.775 });
+  p775 "body opts" (body775 { (req775 [P775.User "u"]) with P775.top_p=Some 0.775; frequency_penalty=Some 0.775; presence_penalty=Some (-0.775) });
+  p775 "body opts" (body775 { (req775 [P775.User "u"]) with P775.seed=Some 775; stop=Some ["b775"] });
+  p775 "body opts" (body775 { (req775 [P775.User "u"]) with P775.reasoning_effort=Some "low775" });
+  p775 "body opts" (body775 { (req775 [P775.User "u"]) with P775.store=Some true });
+  p775 "body opts" (body775 { (req775 [P775.User "u"]) with P775.parallel_tool_calls=Some false });
+  p775 "body opts" (body775 { (req775 [P775.User "u"]) with P775.metadata=Some [("k775","v775")]; safety_identifier=Some "s775"; prompt_cache_key=Some "k775"; service_tier=Some "default775"; verbosity=Some "low775" });
+  p775 "body opts" (body775 { (req775 [P775.User "u"]) with P775.stream_usage=true });
+  p775 "body tools" (body775 { (req775 [P775.User "u"]) with P775.tools=[tool775 "f775"] });
+  p775 "body tools" (body775 { (req775 [P775.User "u"]) with P775.tools=[tool775 "f775"; tool775 "g775"]; tool_choice=Some P775.Auto });
+  p775 "body tools" (body775 { (req775 [P775.User "u"]) with P775.tools=[tool775 "f775"; tool775 "g775"]; tool_choice=Some P775.Required });
+  p775 "body tools" (body775 { (req775 [P775.User "u"]) with P775.tools=[tool775 "f775"]; tool_choice=Some P775.None_choice });
+  p775 "body tools" (body775 { (req775 [P775.User "u"]) with P775.tools=[tool775 "f775"]; tool_choice=Some (P775.Function "g775") });
+  p775 "body tools" (body775 { (req775 [P775.User "u"]) with P775.tool_choice=Some P775.Auto });
+  p775 "body tools" (body775 { (req775 [P775.User "u"]) with P775.tool_choice=Some P775.None_choice });
+  p775 "body tools" (body775 { (req775 [P775.User "u"]) with P775.tools=[P775.make_tool ~name:"" ~description:"" ~input_schema:Message.Null ()] });
+  p775 "body tools" (body775 { (req775 ~provider775:"groq" [P775.User "u"]) with P775.groq=true; tools=[tool775 "f775"] });
+  p775 "body msgs" (body775 (req775 [P775.System "s775"; P775.User "u775"; asst775 ~text775:"a775" (); P775.User "v775"]));
+  p775 "body msgs" (body775 (req775 [P775.User "u"; P775.System_update "x775"; P775.User "v775"]));
+  p775 "body msgs" (body775 (req775 [P775.System "s775"; P775.System_update "x775"; P775.User "u"]));
+  p775 "body msgs" (body775 (req775 [P775.System ""; P775.System "s775"; P775.User "u"]));
+  p775 "body msgs" (body775 { (req775 [P775.User "u"]) with P775.groq=true; reasoning_format=Some "raw"; include_reasoning=Some false; user=Some "u775" });
+  p775 "body msgs" (body775 { (req775 ~model775:"gpt-oss-775b" [P775.User "u"]) with P775.groq=true });
+  p775 "body msgs" (body775 { (req775 [asst775 ~text775:"t775" ~reasoning775:"r775" ()]) with P775.groq=true });
+  p775 "body msgs" (body775 (req775 [P775.Tool_result {id="1"; content="r775"}; P775.User "u775"]));
+  p775 "classify" (err775 (P775.classify ~message:"m775" ()));
+  p775 "classify" (err775 (P775.classify ~message:"" ~status:775 ()));
+  p775 "classify" (err775 (P775.classify ~message:"Rate limit exceeded775" ()));
+  p775 "classify" (err775 (P775.classify ~message:"insufficient quota775" ~status:402 ()));
+  p775 "classify" (err775 (P775.classify ~message:"m" ~status:775 ~code:"invalid api key775" ()));
+  p775 "classify" (err775 (P775.classify ~message:"m" ~status:775 ~code:"model not found775" ()));
+  p775 "classify" (err775 (P775.classify ~message:"m" ~status:775 ~retry_after_ms:775 ()));
+  p775 "classify" (err775 (P775.classify ~message:"m" ~status:775 ~headers:[("retry-after","775")] ~url:"https://api.openai.com/v775" ()));
+  p775 "classify" (err775 (P775.classify ~message:"Context length exceeded775" ~status:775 ()));
+  p775 "http ci" (err775 (P775.with_http (P775.classify ~message:"m775" ()) ~url:"https://c775" ~status:775 ~headers:[]));
+  p775 "http ci" (err775 (P775.with_http (P775.classify ~message:"m775b" ~status:775 ()) ~url:"https://d775" ~status:(-775) ~headers:[("Z775","w")]));
+  p775 "http ci" (b775 (P775.contains_ci "World775" "ORL"));
+  p775 "http ci" (b775 (P775.contains_ci "World775" "orld775 "));
+  p775 "http ci" (b775 (P775.contains_ci "" "a"));
+  p775 "http ci" (b775 (P775.contains_ci "xyz775" ""));
+  p775 "finish stop" (fr775 "STOP");
+  p775 "finish length" (fr775 "Length");
+  p775 "finish tool_calls" (fr775 "tool-calls");
+  p775 "finish content_filter" (fr775 "content-filter");
+  p775 "finish function_call" (fr775 "function-call");
+  p775 "finish eos" (fr775 "EOS");
+  p775 "finish end_turn" (fr775 "end-turn");
+  p775 "finish max_tokens" (fr775 "max-tokens");
+  p775 "finish refusal" (fr775 "Refusal");
+  p775 "usage" (fo775 (P775.sum_tokens [Some 775.; Some 7.75]));
+  p775 "usage" (fo775 (P775.sum_tokens [Some (-775.); Some 775.]));
+  p775 "usage" (usage775 (P775.map_usage None));
+  p775 "usage" (usage775 (P775.map_usage (Some (obj775 []))));
+  p775 "usage" (usage775 (P775.map_usage (Some (obj775 [("prompt_tokens",Message.Int 775);("completion_tokens",Message.Int 775);("total_tokens",Message.Int 1550)]))));
+  p775 "usage" (usage775 (P775.map_usage (Some (obj775 [("prompt_tokens",Message.Int 775);("prompt_tokens_details",obj775 [("cached_tokens",Message.Int 775)])]))));
+  p775 "usage" (usage775 (P775.map_usage (Some (obj775 [("completion_tokens",Message.Int 775);("completion_tokens_details",obj775 [("reasoning_tokens",Message.Int 775)])]))));
+  p775 "usage" (usage775 (P775.map_usage (Some (obj775 [("prompt_tokens",Message.Float 775.9);("completion_tokens",str775 "775")]))));
+  p775 "usage" (usage775 (P775.map_usage (Some (obj775 [("cost",Message.Float 0.775)]))));
+  p775 "reasoning" ((match P775.reasoning_delta (obj775 [("reasoning_content",str775 "r775")]) with None->"None"|Some (k775,t775)->k775^"="^t775));
+  p775 "reasoning" ((match P775.reasoning_delta (obj775 [("reasoning",str775 "r775")]) with None->"None"|Some (k775,t775)->k775^"="^t775));
+  p775 "reasoning" ((match P775.reasoning_delta (obj775 [("reasoning_text",str775 "r775b");("reasoning",str775 "r775")]) with None->"None"|Some (k775,t775)->k775^"="^t775));
+  p775 "reasoning" ((match P775.reasoning_delta (obj775 []) with None->"None"|Some (k775,t775)->k775^"="^t775));
+  p775 "reasoning" (so775 (P775.reasoning_detail_text (obj775 [("reasoning_details",Message.Array [obj775 [("type",str775 "reasoning.text");("text",str775 "T775")]])]) ~hide_summary:false));
+  p775 "reasoning" (so775 (P775.reasoning_detail_text (obj775 [("reasoning_details",Message.Array [obj775 [("type",str775 "summary");("summary",str775 "S775")]])]) ~hide_summary:true));
+  p775 "reasoning" (so775 (P775.reasoning_detail_text (obj775 [("reasoning_details",str775 "x775")]) ~hide_summary:false));
+  p775 "reasoning" (so775 (P775.reasoning_detail_text (obj775 [("reasoning_details",Message.Array [obj775 [("type",str775 "other775")]])]) ~hide_summary:false));
+  p775 "step" (seq775 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"e775\",\"function\":{\"name\":\"g775\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p775 "step" (seq775 ["{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p775 "step" (seq775 ["{\"choices\":[{\"delta\":{\"refusal\":\"no775\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p775 "step" (seq775 ["{\"error\":{\"message\":\"boom775\",\"code\":\"c775\"}}"]);
+  p775 "step" (seq775 ["garbage775"; "{\"choices\":[{\"delta\":{\"content\":\"a775\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p775 "step" (seq775 ["{\"choices\":[{\"delta\":{\"content\":775},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p775 "step" (seq775 ["{\"choices\":null}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p775 "step" (seq775 ["{\"choices\":[{\"delta\":null,\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p775 "step" (seq775 ["{\"choices\":[{\"delta\":{\"content\":\"a775\",\"reasoning_content\":\"r775\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p775 "step usage" (seq775 ["{\"usage\":{\"prompt_tokens\":775,\"prompt_tokens_details\":{\"cached_tokens\":775}}}"; "[DONE]"]);
+  p775 "step usage" (seq775 ["{\"choices\":[{\"delta\":{\"content\":\"a775\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":1550}}"; "[DONE]"]);
+  p775 "step usage" (seq775 ~raw775:true ["{\"choices\":[{\"delta\":{\"content\":\"a775\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p775 "step usage" (seq775 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r775\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p775 "step usage" (seq775 ["{\"choices\":[{\"delta\":{\"content\":\"x775\"},\"finish_reason\":\"eos775\"}]}"; "[DONE]"]);
+  p775 "step usage" (seq775 ["{\"choices\":[{\"delta\":{\"content\":\"a775\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":7.75}}"; "[DONE]"]);
+  p775 "step tools" (seq775 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":1,\"id\":\"d775\",\"function\":{\"name\":\"g775\",\"arguments\":\"{\\\"y\\\":775}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p775 "step tools" (seq775 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c775\",\"function\":{\"name\":\"f775\",\"arguments\":\"{\\\"x775\\\":\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"775\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p775 "step tools" (seq775 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c775\",\"function\":{\"name\":\"f775\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c775\",\"function\":{\"name\":\"f775\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p775 "step tools" (seq775 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c775\",\"function\":{\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p775 "step tools" (seq775 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":775,\"function\":{\"name\":\"f775\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p775 "step tools" (seq775 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c775\",\"function\":{\"name\":\"f775\",\"arguments\":\"not json775\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p775 "sse" (sse775 "id: 775\ndata: {\"choices\":[{\"delta\":{\"content\":\"a775\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p775 "sse" (sse775 "retry: 775\ndata: {\"choices\":[{\"delta\":{\"content\":\"b775\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p775 "sse" (sse775 "data: [DONE] \n\n");
+  p775 "sse" (sse775 "");
+  p775 "sse" (sse775 ~require775:false "data: {\"choices\":[{\"delta\":{\"content\":\"a775\"},\"finish_reason\":\"length\"}]}\n\n");
+  p775 "sse" (sse775 "event: error775\ndata: {\"error\":{\"message\":\"boom775\"}}\n\n");
+  p775 "sse" (sse775 "data: {\"choices\":[{\"delta\":{\"content\":\"a775\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]");
+  p775 "sse" (sse775 "data: {\"choices\":[{\"delta\":{\"content\":\"a775\"}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p775 "custom" (String.concat "," (List.map fst (P775.custom_tools [ff775 "f775"] ["text"; "grammar775"])));
+  p775 "custom" (String.concat "," (List.map fst (P775.custom_tools [ff775 "f775"; ff775 "g775"] ["text"])));
+  p775 "custom" (String.concat "," (List.map fst (P775.custom_tools [ff775 "f775"] [])));
+  p775 "custom" (body775 { (req775 [P775.User "u"]) with P775.tools=[ff775 "f775"]; freeform_formats=["grammar775"; "text"] });
+  p775 "custom" (body775 { (req775 [P775.User "u"]) with P775.tools=[tool775 "g775"; ff775 "f775"]; freeform_formats=["text"] });
+  p775 "custom" (body775 { (req775 [P775.User "u"; asst775 ~calls775:[call775 "c1" "f775" (obj775 [("input",str775 "hi775")])] ()]) with P775.tools=[ff775 "f775"]; freeform_formats=["text"] });
+  p775 "tail" (body775 (req775 ~provider775:"openrouter" ~base_url775:"https://example.org/v775" ~model775:"org775/m775" [P775.User "u"]));
+  p775 "tail" (js775 (Message.Array [Message.Array [Message.Int 775]; Message.Null; str775 "y775"]));
+  p775 "tail" (seq775 ["{\"choices\":[{\"delta\":{\"content\":\"a775\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late775\"}}"]);
+  p775 "tail" (usage775 (P775.map_usage (Some (obj775 [("cost",Message.Float 0.775);("prompt_tokens",Message.Int 1550)]))));
+  p775 "tail" (fr775 "length775");
+  p775 "tail" (P775.audio_format "audio/ogg; codecs=opus775");
+  p775 "tail" (try775 (fun () -> P775.lower_message (P775.User_content [med775 (url775 "image/png" "http://i"); text775 "cap775"])));
+  p775 "tail" (body775 { (req775 [P775.User "u"]) with P775.tools=[tool775 "f775"]; parallel_tool_calls=Some false; tool_choice=Some P775.None_choice })
+   );
+   let all775 = List.rev !collected775 in
+   let slice775 a775 b775 =
+     List.filteri (fun i775 _ -> i775 >= a775 && i775 < b775) all775
+   in
+   check "D775 1 consts rev"
+     (slice775 0 8 =
+      [
+        "/chat/completions|https://api.openai.com/v1|openai-chat";
+        "{\"model\":\"775@Model:775;z=1550\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "775.375";
+        "-0.775";
+        "775000000000.0";
+        "-155000000000000.0";
+        "775.155";
+        "1.97626e-323" ])
+   ;
+   check "D775 2 js float 6"
+     (slice775 8 16 =
+      [
+        "7.75e-308";
+        "2.22507e-308";
+        "77500";
+        "775.5";
+        "775000.0";
+        "775000775";
+        "77500.0";
+        "-0.775" ])
+   ;
+   check "D775 3 mj '2e'"
+     (slice775 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "5";
+        "775";
+        "0";
+        "-775000";
+        "7.75e-07";
+        "2.71828" ])
+   ;
+   check "D775 4 jom 5.491234775890123"
+     (slice775 24 32 =
+      [
+        "nan";
+        "-inf";
+        "775.775";
+        "-7.75776e+17";
+        "{\"bb775\":775,\"aa775\":null}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D775 5 native header"
+     (slice775 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"deep775\"";
+        "opus775";
+        "opus775" ])
+   ;
+   check "D775 6 audio audio/xx-aac775"
+     (slice775 40 48 =
+      [
+        "vnd.opus775";
+        "Opus775";
+        "opus";
+        "opus";
+        "ogg; codecs=775";
+        "audio775";
+        "";
+        " " ])
+   ;
+   check "D775 7 media"
+     (slice775 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/jxl775;base64,eno3NzU=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/bmp775;base64,Qk0=\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v775\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/mov775;base64,eno3NzU=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/csv775";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D775 8 media"
+     (slice775 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno3NzU=\",\"format\":\"aac775\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"T2dn\",\"format\":\"opus775\"}}";
+        "\"a775b775\"";
+        "[{\"type\":\"text\",\"text\":\"m775\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}}]";
+        "[]";
+        "\"\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"after775\"}]" ])
+   ;
+   check "D775 9 luc"
+     (slice775 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"x775\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"text\",\"text\":\"b775\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"775\"}}]";
+        "<system-update>\010&amp;775;\010</system-update>";
+        "<system-update>\010\"775\" &amp; 'x'\010</system-update>";
+        "<system-update>\010&amp;quot;775&amp;quot;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\r775\"}";
+        "{\"role\":\"user\",\"content\":\"\\t u775 \\n\"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n  \\n</system-update>\"}" ])
+   ;
+   check "D775 10 wrap lower"
+     (slice775 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx775\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h775i775\"}";
+        "{\"role\":\"user\",\"content\":\"u775\"}";
+        "{\"role\":\"assistant\",\"content\":\"a775\",\"reasoning_content\":\"r775\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r775\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"775\",\"type\":\"function\",\"function\":{\"name\":\"f775\",\"arguments\":\"[775]\"}}]}" ])
+   ;
+   check "D775 11 assistant"
+     (slice775 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"n775\\\":\\\"v775\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"7.75\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"false\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"hi775\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":null}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":{}}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t775\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"x775\",\"content\":\"r775\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\" \",\"content\":\" \"}" ])
+   ;
+   check "D775 12 toolcontent"
+     (slice775 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap775 tail\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only775\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"s775\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":\"c775\"}" ])
+   ;
+   check "D775 13 cached"
+     (slice775 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u775\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"a775\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"b775\"}]}";
+        "{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"t775\",\"cache_control\":{\"type\":\"ephemeral\"}}],\"reasoning_content\":\"r775\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"r775\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u775\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"a775\\nb775\"}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"<system-update>\\nx775\\n</system-update>\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D775 14 has tool"
+     (slice775 104 112 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "true";
+        "false" ])
+   ;
+   check "D775 15 contains"
+     (slice775 112 120 =
+      [
+        "false";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D775 16 detect"
+     (slice775 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_completion_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D775 17 explicit"
+     (slice775 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a775@1/0";
+        "@0/3";
+        "@0/2";
+        "@1/2";
+        "system:text" ])
+   ;
+   check "D775 18 abstract"
+     (slice775 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-";
+        "1/1/1";
+        "{\"model\":\"m775\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f775\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D775 19 cache"
+     (slice775 144 152 =
+      [
+        "{\"model\":\"m775\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m775\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m775\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":775,\"store\":false}";
+        "{\"model\":\"m775\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":0.775,\"store\":false}";
+        "{\"model\":\"m775\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":0.775,\"frequency_penalty\":0.775,\"presence_penalty\":-0.775,\"store\":false}";
+        "{\"model\":\"m775\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":775,\"stop\":[\"b775\"],\"store\":false}";
+        "{\"model\":\"m775\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"low775\",\"store\":false}";
+        "{\"model\":\"m775\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":true}" ])
+   ;
+   check "D775 20 body opts"
+     (slice775 152 160 =
+      [
+        "{\"model\":\"m775\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m775\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"prompt_cache_key\":\"k775\",\"verbosity\":\"low775\",\"service_tier\":\"default775\",\"metadata\":{\"k775\":\"v775\"},\"safety_identifier\":\"s775\"}";
+        "{\"model\":\"m775\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m775\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f775\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m775\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f775\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g775\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m775\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f775\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g775\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m775\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f775\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"g775\", which is not one of the request's tools" ])
+   ;
+   check "D775 21 body tools"
+     (slice775 160 168 =
+      [
+        "{\"model\":\"m775\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m775\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m775\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"\",\"description\":\"\",\"parameters\":null,\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m775\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f775\",\"description\":\"d\",\"parameters\":{}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m775\",\"messages\":[{\"role\":\"system\",\"content\":\"s775\"},{\"role\":\"user\",\"content\":\"u775\"},{\"role\":\"assistant\",\"content\":\"a775\"},{\"role\":\"user\",\"content\":\"v775\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m775\",\"messages\":[{\"role\":\"user\",\"content\":\"u\\n<system-update>\\nx775\\n</system-update>\"},{\"role\":\"user\",\"content\":\"v775\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m775\",\"messages\":[{\"role\":\"system\",\"content\":\"s775\"},{\"role\":\"user\",\"content\":\"<system-update>\\nx775\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m775\",\"messages\":[{\"role\":\"system\",\"content\":\"\"},{\"role\":\"system\",\"content\":\"s775\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D775 22 body msgs"
+     (slice775 168 176 =
+      [
+        "{\"model\":\"m775\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"raw\",\"include_reasoning\":false,\"user\":\"u775\"}";
+        "{\"model\":\"gpt-oss-775b\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m775\",\"messages\":[{\"role\":\"assistant\",\"content\":\"t775\",\"reasoning\":\"r775\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m775\",\"messages\":[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r775\"},{\"role\":\"user\",\"content\":\"u775\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg=m775 status=None code=None body=None http=None retry=None cause=None";
+        "problem=internal msg= status=Some 775 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=Rate limit exceeded775 status=None code=None body=None http=None retry=None cause=None";
+        "problem=quota msg=insufficient quota775 status=Some 402 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D775 23 classify"
+     (slice775 176 184 =
+      [
+        "problem=internal msg=m status=Some 775 code=Some invalid api key775 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 775 code=Some model not found775 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 775 code=None body=None http=None retry=Some 775 cause=None";
+        "problem=internal msg=m status=Some 775 code=None body=None http=https://api.openai.com/v775/775/retry-after=775 retry=None cause=None";
+        "problem=internal msg=Context length exceeded775 status=Some 775 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m775 status=Some 775 code=None body=None http=https://c775/775/ retry=None cause=None";
+        "problem=internal msg=m775b status=Some 775 code=None body=None http=https://d775/-775/z775=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D775 24 http ci"
+     (slice775 184 192 =
+      [
+        "false";
+        "false";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D775 25 finish eos"
+     (slice775 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 782.75";
+        "Some 0.";
+        "None";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-" ])
+   ;
+   check "D775 26 usage"
+     (slice775 200 208 =
+      [
+        "in=Some 775. out=Some 775. nonc=Some 775. cr=None cw=None rs=None tot=Some 1550. cost=None src=-";
+        "in=Some 775. out=None nonc=Some 0. cr=Some 775. cw=None rs=None tot=Some 775. cost=None src=-";
+        "in=None out=Some 775. nonc=None cr=None cw=None rs=Some 775. tot=Some 775. cost=None src=-";
+        "in=Some 775.9 out=None nonc=Some 775.9 cr=None cw=None rs=None tot=Some 775.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.775 src=provider";
+        "reasoning_content=r775";
+        "reasoning=r775";
+        "reasoning=r775" ])
+   ;
+   check "D775 27 reasoning"
+     (slice775 208 216 =
+      [
+        "None";
+        "Some T775";
+        "None";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start e775 g775 | Tool_input_delta e775 g775 {} ;; Ok[3] Tool_input_end e775 g775 | Tool_call e775 g775 {} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 no775 ;; Ok[2] Text_end text-0 | Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D775 28 step"
+     (slice775 216 224 =
+      [
+        "Error problem=unknown msg=boom775 status=None code=Some c775 body=Some {\"error\":{\"message\":\"boom775\",\"code\":\"c775\"}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a775 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r775 | Text_start text-0 | Text_delta text-0 a775 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a775 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1550. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1550. cost=None src=-" ])
+   ;
+   check "D775 29 step usage"
+     (slice775 224 232 =
+      [
+        "Ok[3] Raw {\"choices\":[{\"delta\":{\"content\":\"a775\"},\"finish_reason\":\"stop\"}]} | Text_start text-0 | Text_delta text-0 a775 ;; Ok[3] Raw \"[DONE]\" | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r775 ;; Ok[2] Reasoning_end reasoning-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x775 ;; Ok[2] Text_end text-0 | Finish unknown raw=eos775 usage=None ;; finish: Ok[1] Finish unknown raw=eos775 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a775 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 7.75 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 7.75 src=provider";
+        "Ok[2] Tool_input_start d775 g775 | Tool_input_delta d775 g775 {\"y\":775} ;; Ok[3] Tool_input_end d775 g775 | Tool_call d775 g775 {\"y\":775} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c775 f775 | Tool_input_delta c775 f775 {} | Tool_input_delta c775 f775 {} ;; Ok[3] Tool_input_end c775 f775 | Tool_input_error c775 f775 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D775 30 step tools"
+     (slice775 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c775 f775 | Tool_input_delta c775 f775 not json775 ;; Ok[3] Tool_input_end c775 f775 | Tool_input_error c775 f775 raw=not json775 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a775 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b775 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a775 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom775 status=None code=None body=Some {\"error\":{\"message\":\"boom775\"}} http=None retry=None cause=None" ])
+   ;
+   check "D775 31 sse"
+     (slice775 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a775 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a775 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f775";
+        "f775,g775";
+        "";
+        "{\"model\":\"m775\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f775\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m775\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g775\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"custom\",\"custom\":{\"name\":\"f775\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m775\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f775\",\"input\":\"hi775\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f775\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D775 32 tail"
+     (slice775 248 256 =
+      [
+        "{\"model\":\"org775/m775\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[[775],null,\"y775\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a775 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late775 status=None code=None body=Some {\"error\":{\"message\":\"late775\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=Some 1550. out=None nonc=Some 1550. cr=None cw=None rs=None tot=Some 1550. cost=Some 0.775 src=provider";
+        "unknown";
+        "ogg; codecs=opus775";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap775\"}]}";
+        "{\"model\":\"m775\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f775\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
