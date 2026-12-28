@@ -381688,5 +381688,795 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r785 native=google={\"thoughtSignature\":\"rs785\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs785\"} | Tool_call c785 f {} native=google={\"thoughtSignature\":\"cs785\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D786 Ai_core ninety-second deep boundary
+     remainder: rotation D783 Ai_core
+     ninety-first/D784 Provider_openai
+     ninety-first/D785 Provider_gemini
+     ninety-first, next Ai_core ninety-second;
+     self-take continuation, member msgs
+     record-only.
+     explore measured Ai_core 3060 lines with
+     ninety-one prior faces still has a full
+     remainder (167/256 values differ from D783
+     after rotation numeric normalization,
+     generic-numeric 145/256), so no fallback.
+     Pins flipped spellings/shapes vs D783 with
+     786/1572 values (gen786 flips 190/190 gen572
+     pairs reverse b->a, same as D780, opposite
+     D783 direction; pair142 forward per D783
+     state, see gen786.py): token/visible
+     arithmetic edges, tool-result/is-value
+     shapes, sanitize surrogate/overlong, Allow
+     combos, repair, parse-partial and allow
+     cross gates, merge, cost-matches ops,
+     override/factor, estimate, facts/trim/encode/
+     valid-url/query/endpoint, normalize, fold,
+     secret/auth headers, media kind/detect/
+     data-url/base64/make/inline/source/asset,
+     gateway/cache resolve/select/manual/
+     breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A786 = Ai_core in
+   let module M786 = Ai_core.Media in
+   let module C786 = Ai_core.Cache_policy in
+   let js786 = Json.to_string in
+   let parse786 s786 =
+     match Json.parse s786 with Ok j786 -> j786 | Error _ -> failwith s786
+   in
+   let b786 = string_of_bool in
+   let mjs786 =
+     let rec go786 = function
+       | Message.Null -> "null"
+       | Message.Bool x786 -> string_of_bool x786
+       | Message.Int i786 -> string_of_int i786
+       | Message.Float f786 -> string_of_float f786
+       | Message.String s786 -> "\"" ^ s786 ^ "\""
+       | Message.Array xs786 ->
+           "[" ^ String.concat "," (List.map go786 xs786) ^ "]"
+       | Message.Object fs786 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k786, v786) -> "\"" ^ k786 ^ "\":" ^ go786 v786) fs786)
+           ^ "}"
+     in
+     go786
+   in
+   let fo786 = function None -> "None" | Some f786 -> string_of_float f786 in
+   let hex786 s786 =
+     String.concat ""
+       (List.init (String.length s786)
+          (fun i786 -> Printf.sprintf "%02x" (Char.code s786.[i786])))
+   in
+   let collected786 = ref [] in
+   let p786 _label786 v786 = collected786 := v786 :: !collected786 in
+  (
+  (* token *)
+  p786 "sub zero neg" (fo786 (A786.subtract_tokens (Some (-786.)) (Some 786.)));
+  p786 "sub inf neginf" (fo786 (A786.subtract_tokens (Some infinity) (Some infinity)));
+  p786 "sub nan" (fo786 (A786.subtract_tokens (Some 786.) (Some nan)));
+  p786 "sub tiny" (fo786 (A786.subtract_tokens (Some 786.5) (Some 1572.)));
+  p786 "sum frac pair" (fo786 (A786.sum_tokens [Some 0.786; Some 0.431; Some (-1.)]));
+  p786 "sum big" (fo786 (A786.sum_tokens [Some 1e308; Some (-1e308)]));
+  p786 "sum two none" (fo786 (A786.sum_tokens [None; Some 786.; None]));
+  p786 "sum cancel" (fo786 (A786.sum_tokens [Some (-786.); Some 786.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p786 "visible neg o" (string_of_float (A786.visible_output_tokens (usage (Some 2358.) (Some 786.))));
+  p786 "visible r half" (string_of_float (A786.visible_output_tokens (usage (Some 0.) (Some (-786.)))));
+  p786 "visible neg pos r" (string_of_float (A786.visible_output_tokens (usage None (Some 786.))));
+  p786 "visible none r" (string_of_float (A786.visible_output_tokens (usage (Some (-1572.)) (Some (-786.)))));
+  (* tool result *)
+  p786 "trv text type" (js786 (A786.tool_result_value ~result_type:"json" (Json.Array [])));
+  p786 "trv default type" (js786 (A786.tool_result_value (Json.Object [("a786", Json.Bool true)])));
+  p786 "trv empty type" (js786 (A786.tool_result_value ~result_type:"content" (Json.String "x786")));
+  p786 "trv caps error" (js786 (A786.tool_result_value ~result_type:"Error" (Json.Number "786")));
+  List.iter (fun s -> p786 ("is_trv2 "^s) (b786 (A786.is_tool_result_value (parse786 s))))
+    [{|{"type":"error","value":786}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"786"}|}; {|{"type":"content","value":[{"type":"file","id":"f786"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":786}]}|};
+     {|{"type":786,"value":"x"}|};
+     {|[]|}; {|"x786"|}; {|{"value":786}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p786 ("san2 "^l) (hex786 (A786.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y786\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p786 "sanjson str top" (js786 (A786.sanitize_json (Json.String "\xed\xa0\x80b786")));
+  p786 "sanjson key surrogate" (js786 (A786.sanitize_json (Json.Object [("\xed\xb0\x80k786",Json.Number "1572")])));
+  p786 "sanjson nested arr" (js786 (A786.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b786",Json.Array [Json.Object [("c786",Json.String "786\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p786 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A786.Allow.all land lnot A786.Allow.atom) (A786.Allow.atom land A786.Allow.collection) (A786.Allow.special lor A786.Allow.bool) 786 (A786.Allow.neg_infinity lor A786.Allow.infinity) (A786.Allow.obj land A786.Allow.arr) (A786.Allow.str land A786.Allow.bool) (A786.Allow.num lor A786.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p786 ("repair2 "^String.escaped s) (String.escaped (A786.repair_json s)))
+    [{|{"j":[786,],}|}; "{'k':1572}"; {|"\ud800\udc00"|}; {|"\u786x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js786 (match allow with None -> A786.parse_partial s | Some a -> A786.parse_partial ~allow:a s)
+    with A786.Partial_json m -> "Partial:"^m | A786.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p786 ("pp2 "^String.escaped s) (pp s))
+    ["0b786"; "[786,1572}"; {|{"a":786]|}; "\"x786\"y"; "[786;1572]"; "nul786"; "tru786"; "fals786";
+     "[786.]"; "-.786"; "786e-"; "786."; "\"s786"; "[786,1572,]"; {|{a:786}|};
+     "[786e-999]"; "\n [ 786 ] \n"];
+  p786 "pp allow num str2" (pp ~allow:A786.Allow.num "\"s786\"");
+  p786 "pp allow str num2" (pp ~allow:A786.Allow.str "786");
+  p786 "pp allow arr obj2" (pp ~allow:A786.Allow.arr "true");
+  p786 "pp allow obj arr2" (pp ~allow:A786.Allow.obj "[786]");
+  p786 "pp allow inf neg2" (pp ~allow:A786.Allow.infinity "Infinity");
+  p786 "pp allow neginf pos2" (pp ~allow:A786.Allow.neg_infinity "-Infinity");
+  p786 "pp allow zero arr2" (pp ~allow:0 "786");
+  p786 "pp allow atom arr2" (pp ~allow:A786.Allow.atom "[786]");
+  (* merge *)
+  p786 "merge patch scalar over obj" (js786 (A786.merge_json (parse786 {|{"a":{"b":786,"c":1572}}|}) (parse786 {|{"a":1572}|})));
+  p786 "merge arr over arr" (js786 (A786.merge_json (parse786 {|{"a":[786,1572]}|}) (parse786 {|{"a":[1572]}|})));
+  p786 "merge empty obj patch" (js786 (A786.merge_json (parse786 {|{"a":786,"b":1572}|}) (parse786 {|{"c":2358}|})));
+  p786 "merge null base" (js786 (A786.merge_json (Json.Array [Json.Number "786"]) (parse786 {|{"a":786}|})));
+  p786 "merge deep keep sibling" (js786 (A786.merge_json (parse786 {|{"a":{"b":{"d":786},"c":1572}}|}) (parse786 {|{"a":{"b":{"d":1572}}}|})));
+  p786 "merge when in patch only" (js786 (A786.merge_json (parse786 {|{"a":786}|}) (parse786 {|{"when":{"x":786},"a":1572}|})));
+  p786 "merge num base obj patch" (js786 (A786.merge_json (Json.Number "786") (parse786 {|{"a":786}|})));
+  (* cost_matches *)
+  let cm w facts = match A786.cost_matches (parse786 w) facts with None -> "None" | Some v -> b786 v in
+  p786 "cm any empty2" (cm {|{"all":[]}|} []);
+  p786 "cm all both true" (cm {|{"all":[{"x":{"equals":786}},{"y":{"equals":1572}}]}|} [("x",A786.Fact_number 786.);("y",A786.Fact_number 1572.)]);
+  p786 "cm any missing fact" (cm {|{"any":[{"x":{"equals":786}},{"y":{"equals":1572}}]}|} [("x",A786.Fact_number 786.)]);
+  p786 "cm not missing" (cm {|{"not":{"x":{"equals":786}}}|} []);
+  p786 "cm not scalar" (cm {|{"not":786}|} []);
+  p786 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A786.Fact_number 786.)]);
+  p786 "cm equals num vs str" (cm {|{"x":{"equals":"s786"}}|} [("x",A786.Fact_number 786.)]);
+  p786 "cm in nums" (cm {|{"x":{"in":["a786","b786"]}}|} [("x",A786.Fact_string "c786")]);
+  p786 "cm lt str bound" (cm {|{"x":{"lt":"1572"}}|} [("x",A786.Fact_number 786.)]);
+  p786 "cm gte eq bound" (cm {|{"x":{"gte":1572}}|} [("x",A786.Fact_number 1572.)]);
+  p786 "cm lte over" (cm {|{"x":{"lte":786}}|} [("x",A786.Fact_number 1572.)]);
+  p786 "cm unknown key cond" (cm {|{"x":{"between":786}}|} [("x",A786.Fact_number 1572.)]);
+  (* override/factor *)
+  p786 "override overrides null" (js786 (A786.cost_override (parse786 {|{"price":786,"overrides":"x786"}|}) []));
+  p786 "override string item" (js786 (A786.cost_override (parse786 {|{"price":786,"overrides":[786]}|}) []));
+  p786 "override no when match" (js786 (A786.cost_override (parse786 {|{"price":786,"overrides":[{"price":1572},{"when":{},"price":2358}]}|}) []));
+  p786 "override when missing fact" (js786 (A786.cost_override (parse786 {|{"price":786,"overrides":[{"when":{"x":{"equals":786}},"price":1572},{"price":2358}]}|}) [("x",A786.Fact_number 786.)]));
+  let cf f path = string_of_float (A786.cost_factor_at (parse786 f) path) in
+  p786 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p786 "cf deep num" (cf {|{"a":{"b":1572}}|} ["a";"b";"c"]);
+  p786 "cf scalar mid path" (cf {|{"a":[786]}|} ["a";"b"]);
+  p786 "cf numeric string" (cf {|{"a":"786.5x"}|} ["a"]);
+  p786 "cf empty path obj" (cf {|{"a":786}|} []);
+  p786 "cf arr leaf" (cf {|{"a":[786,1572]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A786.estimate_cost (parse786 cost) u facts) in
+  let u = A786.empty_cost_usage in
+  p786 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1572.; cache_read_input_tokens=Some 786.} []);
+  p786 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-786.)} []);
+  p786 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1572.; reasoning_tokens=Some 786.} []);
+  p786 "est websearch zero" (est {|{"webSearch":{"price":786}}|} {u with web_searches=Some 0.} []);
+  p786 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":786}]}|}
+    {u with input_tokens=Some 786.} [("x",A786.Fact_number 2.)]);
+  p786 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":786}}}|} {u with media=[("audio","input",[("minutes",1572.)])]} []);
+  p786 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1572000.; input_tokens=Some 1572.} []);
+  p786 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A786.Fact_string s->s|A786.Fact_number n->string_of_float n|A786.Fact_bool x->b786 x))
+    (A786.cost_facts ~usage:usg ~body:(parse786 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p786 "facts tier string" (facts {|{"service_tier":"priority786","speed":"slow786"}|} Turn.empty_usage None);
+  p786 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "786h"));
+  p786 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1572.; cacheReadInputTokens=Some 786.} None);
+  p786 "trim no slash" (String.escaped (A786.trim_base_url "http://h786/api"));
+  p786 "trim empty" (String.escaped (A786.trim_base_url ""));
+  p786 "encode reserved" (A786.encode_uri_component "a/b?c#d");
+  p786 "encode tilde bang" (A786.encode_uri_component "~786._-");
+  p786 "encode space pct" (A786.encode_uri_component "x y%z786");
+  List.iter (fun s -> p786 ("valid2 "^s) (b786 (A786.valid_url s)))
+    ["https://h786:443/x"; "ws://h/x786"; "http://h/%zz"; "http://-h786";
+     "https://h/p?786"; "http://[::1]:786"; "http://h:786x"; "http://h..786"];
+  p786 "query append second" (A786.apply_query "http://h/p?x=786#frag" [("z",[""])]);
+  p786 "query empty val" (A786.apply_query "http://h/p" [("b",["v786"])]);
+  p786 "query dup keys list" (A786.apply_query "http://h/p?a=0&a=1" [("a",["786"]);("b",["1572"])]);
+  p786 "query multi vals2" (A786.apply_query "http://h/p" [("a",["786";"1572"]);("b",[])]);
+  p786 "render slash path" (match A786.endpoint_render ~base_url:"http://h/api" ~path:"/v786" () with Ok s->s|Error e->e);
+  p786 "render query list" (match A786.endpoint_render ~base_url:"http://h" ~path:"/v786/" ~query:[("a",["786";"1572"])] () with Ok s->s|Error e->e);
+  p786 "render no base path" (match A786.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A786.history_message = { role; content } in
+  let call id name ns pe = A786.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A786.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A786.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A786.History_text t -> "text:"^t | A786.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A786.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js786 r.result | A786.History_file j -> "file:"^js786 j) m.content)^"]") msgs) in
+  let txt v = parse786 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p786 "norm call result same msg" (show (A786.normalize_tool_history [msg "user" [A786.History_text "first786"]; msg "assistant" [call "c786" "f786" None false];
+    msg "tool" [res "c786" "f786" None false (txt "ok786")]]));
+  p786 "norm pe call only" (show (A786.normalize_tool_history [msg "assistant" [call "786" "h786" None true]; msg "tool" [res "786" "h786" None true (txt "ok786")]]));
+  p786 "norm dup result" (show (A786.normalize_tool_history [msg "assistant" [call "786" "f" None false; call "1572" "g" None false];
+    msg "tool" [res "786" "f" None false (txt "a786"); res "1572" "g" None false (txt "dup786")]]));
+  p786 "norm system only" (show (A786.normalize_tool_history [msg "developer" [A786.History_text "dev786"]]));
+  p786 "norm file part" (show (A786.normalize_tool_history [msg "user" [A786.History_file (parse786 {|{"uri":"u786.pdf","mime":"application/pdf"}|})]]));
+  p786 "norm ns mismatch" (show (A786.normalize_tool_history [msg "assistant" [call "786" "f" (Some "a786") false];
+    msg "tool" [res "786" "f" (Some "b786") false (txt "x786")]]));
+  p786 "norm assistant mid" (show (A786.normalize_tool_history [msg "user" [A786.History_text "mid786"]; msg "tool" [res "786" "f" None false (txt "x786")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A786.Fold_text t -> "T:"^t.text | A786.Fold_reasoning r -> "R:"^r.text
+    | A786.Fold_tool_call c -> "C:"^c.id^":"^c.name | A786.Fold_tool_result r -> "Res:"^r.id
+    | A786.Fold_compaction c -> "Comp:"^c.provider) (A786.fold_content st)) in
+  let fold evs = let st = A786.fold_empty () in List.iter (fun e -> ignore (A786.fold_reduce st e)) evs; st in
+  p786 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="786";text="a786";native=None};
+    Turn.Reasoning_delta{id="786";text="r786";native=None}; Turn.Text_delta{id="786";text="b786";native=None}]));
+  p786 "fold complete stop" (match A786.fold_complete (fold [Turn.Text_delta{id="1";text="yo786";native=None};
+    Turn.Text_delta{id="2";text="more786";native=None}]) with Some _ -> "some" | None -> "none");
+  p786 "fold partial reasoning" (match A786.partial_of_fold (fold [Turn.Text_delta{id="786";text="part786";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p786 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t786a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t786a";name="g786";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A786.fold_tool_call) -> c.id) (A786.fold_tool_calls st)));
+  p786 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost786";native=None}]));
+  p786 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin786";native=None}; Turn.Text_delta{id="1";text="b786";native=None}]));
+  p786 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r786";native=None}]));
+  (* secret/auth *)
+  let module Au786 = A786.Auth in
+  p786 "secret placeholder2" (b786 (A786.Secret.is_placeholder (A786.Secret.make "changeme786")) ^ b786 (A786.Secret.is_placeholder (A786.Secret.make "786"))
+    ^ A786.Secret.to_string (A786.Secret.make "sk-real") ^ js786 (A786.Secret.to_json (A786.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au786.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p786 "auth get header exact" (match Au786.get_header [("X-A","786");("x-a","1572")] "X-A" with Some v -> v | None -> "none");
+  p786 "auth set replace dup" (hdrs (Au786.set_header [("X-A","786");("x-a","1572")] "X-C" "2358"));
+  p786 "auth remove exact" (hdrs (Au786.remove_header [("X-A","786");("X-B","1572")] "X-A"));
+  p786 "auth bearer value" (apply (Au786.bearer " ") []);
+  p786 "auth header empty name" (apply (Au786.header "" "v786") []);
+  p786 "auth api_key env first" (apply (Au786.from_authentication ~env:(fun n -> if n="K1" then Some "v786" else None) (Au786.api_key ["K1";"K2"]) None) []);
+  p786 "auth api_key env none" (apply (Au786.from_authentication ~env:(fun _ -> Some "env786") (Au786.api_key ["K786"]) (Some None)) []);
+  p786 "auth api_key explicit none" (apply (Au786.from_authentication ~env:(fun _ -> Some "env786") (Au786.api_key ["K"]) (Some (Some ""))) []);
+  p786 "auth custom error" (apply (Au786.custom (fun _ -> Error (Au786.missing ""))) [("a786","b786")]);
+  p786 "auth and_then both ok" (apply (Au786.and_then (Au786.header "a" "786") (Au786.header "b" "1572")) []);
+  p786 "auth or_else second" (apply (Au786.or_else (Au786.header "b" "786") (Au786.header "c" "1572")) []);
+  p786 "auth to_ai_error named" (let (t,m) = Au786.to_ai_error (Au786.missing "") in t^":"^m);
+  p786 "auth config env set" (apply (Au786.credential_bearer (Au786.config ~env:(fun _ -> None) "K786")) []);
+  (* media *)
+  p786 "kind forms4" (String.concat "," (List.map M786.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p786 ("detect2 "^l) (match M786.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf786","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p786 ("ext2 "^s) (match M786.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p786 "filetype upper ext" (match M786.file_media_type "junk786" "photo786.JPG" with Some t -> t | None -> "none");
+  p786 "filetype dotfile" (match M786.file_media_type "junk786" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M786.media_type ^ "|" ^ (match a.M786.source with M786.Bytes r -> "bytes:"^hex786 r.data | M786.Base64 r -> "b64:"^r.data | M786.Url r -> "url:"^r.url | M786.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M786.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p786 ("dataurl4 "^s) (tryasset (fun () -> M786.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/786"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi786"];
+  p786 "parse data url b64" (match M786.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p786 ("isb64d "^String.escaped s) (b786 (M786.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p786 ("decodeheadd "^String.escaped s) (hex786 (M786.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p786 "b64 encode3" (String.concat "," (List.map M786.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "786"]));
+  p786 "make string url" (tryasset (fun () -> M786.make (M786.String_input "https://h/x786.png")));
+  p786 "make bytes png" (tryasset (fun () -> M786.make (M786.Bytes_input "\x89PNG786")));
+  p786 "image data url" (tryasset (fun () -> M786.image (M786.String_input "https://h/x786.gif")));
+  p786 "inline bytes2" (match M786.inline (M786.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p786 "inline url" (match M786.inline (M786.url ~media_type:"image/png" "https://h/i786.png") with Some _ -> "some" | None -> "none");
+  p786 "is_image forms2" (String.concat "," (List.map (fun mt -> b786 (M786.is_image_asset (M786.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p786 "source b64 json" (js786 (M786.source_to_json (M786.Bytes {data="";media_type="image/png"})));
+  p786 "source ref json" (js786 (M786.source_to_json (M786.Url {url="https://h/y786.png";media_type=None;expires_at=None})));
+  p786 "source of json ref" (match M786.source_of_json (parse786 {|{"type":"ref","provider":"google","id":"f786"}|}) with Some s -> js786 (M786.source_to_json s) | None -> "none");
+  p786 "asset json plain" (js786 (M786.asset_to_json (M786.url ~media_type:"image/png" "https://h/a786.png")));
+  p786 "local https ok" (match M786.local_file_rejection (M786.url "https://h/x786.png") with Some m -> m | None -> "none");
+  p786 "expires set" (fo786 (M786.expires_at (M786.url "https://h/x")));
+  p786 "from tool file https" (asset (M786.from_tool_file ~uri:"https://h/t786.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C786.No_explicit -> "none" | C786.Explicit_all -> "all" | C786.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p786 ("gateway4 "^s) (expl (C786.gateway_cache s)))
+    ["anthropic/claude-786"; "openai/gpt-786"; "google/gemini-786"; "mistral/x786"; "groq/x786"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C786.r_tools r.C786.r_system
+    (match r.C786.r_messages with None -> "none" | Some C786.Latest_user_message -> "user" | Some C786.Latest_assistant -> "asst" | Some (C786.Tail n) -> "tail"^string_of_int n) in
+  p786 "resolve object tail" (resolved (C786.resolve (Some (C786.Object {tools=Some true;system=Some true;messages=Some (Some (C786.Tail 3));ttl=Some "5m"}))));
+  p786 "resolve object none-msg" (resolved (C786.resolve (Some (C786.Object {tools=Some true;system=Some true;messages=Some (Some C786.Latest_user_message);ttl=Some "1h"}))));
+  p786 "resolve absent" (resolved (C786.resolve (Some (C786.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p786 "select no-explicit auto" (resolved (C786.select_policy C786.Explicit_all None));
+  p786 "select targets auto2" (resolved (C786.select_policy (C786.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C786.part = { kind; cache } in
+  let hint ttl : C786.hint = { ttl } in
+  let req tools system messages cache explicit : C786.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p786:C786.part) = p786.kind^(match p786.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C786.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C786.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C786.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C786.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C786.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C786.messages)^"]" in
+  let msgc role kinds : C786.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p786 "cache auto tools sys" (showreq (C786.apply (req [C786.Namespace{name="ns786";tools=[C786.Tool{name="a786";cache=None}]};C786.Tool{name="b786";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C786.Auto) C786.Explicit_all)));
+  p786 "cache manual tool hint2" (showreq (C786.with_manual (req [C786.Tool{name="t786";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C786.Explicit_all)
+    {C786.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p786 "cache manual mixed oob" (showreq (C786.with_manual (req [] [] [] None C786.Explicit_all)
+    {C786.tool_hints=[(786,hint None)];system_hints=[(-1,hint None)];message_hints=[((786,0),hint None)]}));
+  p786 "breakpoints cap0" (let bp = C786.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C786.max_breakpoints);
+  p786 "cache control hint5m" (let bp = C786.new_breakpoints () in
+    match C786.cache_control bp (Some (hint None)) with Some j -> mjs786 j | None -> "none");
+  p786 "cache control drain" (let bp = C786.new_breakpoints ~cap:1 () in
+    let first = C786.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C786.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p786 "places none policy" (b786 (C786.places_markers (req [] [] [] (Some C786.Auto) C786.Explicit_all)));
+  p786 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs786 v) (C786.openai_ttl_fields C786.Explicit_all (Some (C786.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p786 "manual of applied2" (let r = C786.apply (req [C786.Tool{name="t786";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C786.Auto) C786.Explicit_all) in
+    let m = C786.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p786 "partial to json2" (js786 (A786.partial_to_json {A786.text="hi786"}));
+  p786 "partial of json text" (match A786.partial_of_json (parse786 {|{"text":"","extra":786}|}) with Some x -> x.text | None -> "none");
+  p786 "partial of json scalar" (match A786.partial_of_json (parse786 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p786 "with partial set" (let e = {A786.reason_tag="Y786";message="m786";partial=None} in
+    match (A786.with_partial e (Some {A786.text="new786"})).partial with Some x -> x.text | None -> "none");
+  p786 "with partial keep" (let e = {A786.reason_tag="Y786";message="m786";partial=Some {A786.text="old786"}} in
+    match (A786.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E786 = A786.Extraction in
+  p786 "ext consts2" (E786.provider ^ "|" ^ E786.route_name ^ "|" ^ string_of_int (List.length E786.answer_types));
+  p786 "ext endpoint plain" (E786.endpoint_path "a/b/c786" ^ "|" ^ E786.endpoint_path "/");
+  p786 "ext body plain" (js786 (E786.body ~model_id:"m786" ~input:"input786" ~fields:[("h786", parse786 {|{"type":"text"}|});("i786", parse786 {|{"type":"list"}|})] ()));
+  p786 "ext validate bogus" (match E786.validate_fields [("f786", parse786 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p786 "ext is answer3" (String.concat "," (List.map (fun t -> b786 (E786.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E786.decode_answer t (parse786 s) with Ok j -> js786 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p786 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x786"}|}); ("number",{|{"value":786.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[786]}|});
+     ("estimate",{|{"value":786}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E786.decode_response ~fields (parse786 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js786 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo786 u.inputTokens^"/"^fo786 u.outputTokens^"/"^fo786 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p786 "ext resp two fields" (resp [("f",parse786 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b786"}},"usage":{"inputTokens":786,"outputTokens":1572,"totalTokens":2358}}}|});
+  p786 "ext resp extra answer" (resp [("f",parse786 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x786"}}}}|});
+  p786 "ext resp empty env" (resp [("f",parse786 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp786 = A786.Compaction in
+  p786 "comp part full" (match Cp786.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q786");("id",Message.String "i786");("encrypted",Message.String "enc786")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p786 "comp part summary only2" (match Cp786.part_of_json (Message.Object [("provider",Message.String "p786")]) with
+    Some c -> c.provider | None -> "none");
+  p786 "comp part null" (match Cp786.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p786 "comp resp with usage" (match Cp786.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 1572)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b786 (u <> None) | None -> "none");
+  p786 "comp resp scalar" (match Cp786.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p786 "comp can forms2" (String.concat "," (List.map (fun m -> b786 (Cp786.can_compact ?mechanism:m Cp786.no_compact_api))
+    [Some "trigger"; Some "auto786"; None]));
+  p786 "comp unsupported trigger2" (match Cp786.unsupported_compaction ~provider:"p786" ~route:"r786" ~mechanism:"trigger786" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p786 "comp unsupported endpoint2" (match Cp786.unsupported_compaction ~provider:"p786" ~route:"r786" ~mechanism:"auto786" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re786 = A786.Request_encoding in
+  p786 "enc of valid2" (String.concat "," (List.map (fun s -> match Re786.of_string s with Some e -> Re786.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none786"]));
+  p786 "enc threshold2" (string_of_int (Re786.fast_gzip_threshold mod 786));
+  p786 "enc headers gzip" (let (hs, body) = Re786.headers ~encoding:Re786.Gzip "hi786" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p786 "enc compress small" (match Re786.compress "x786" (Some Re786.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p786 "enc compress none enc" (match Re786.compress "" (Some Re786.None_encoding) with Some _ -> "some" | None -> "none");
+  p786 "enc decompress plain" (match Re786.decompress Re786.Zstd "not-zstd786" with Some s -> s | None -> "none");
+  (* route *)
+  let module R786 = A786.Route_adapter in
+  let proto : (Json.t, string, int) R786.protocol = { id="p1572";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R786.http ~name:"n786" ~kind:"k786" ~protocol:proto ~path:"/v786/" in
+  let model = { R786.id="m786"; provider="prov786"; api } in
+  let reqh = R786.request ~model:{model with api=R786.with_base_url api "http://h"} ~prompt:"yo786" in
+  p786 "route compile slash" (match R786.compile reqh with Ok pr -> pr.url ^ " " ^ js786 pr.body | Error e -> e.message);
+  p786 "route terminal ok" (match R786.require_terminal ~route:"r786"
+      [Turn.Text_delta{id="1";text="only786";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p786 "route terminal no finish" (match R786.require_terminal ~route:"r786"
+      [Turn.Text_delta{id="1";text="hi786";native=None}; Turn.Text_delta{id="2";text="more786";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p786 "route stream empty" (match R786.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p786 "route generate finish2" (match R786.generate ~send:(fun ~url:_ ~body:_ -> "x786\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all786 = List.rev !collected786 in
+   let slice786 a786 b786 =
+     List.filteri (fun i786 _ -> i786 >= a786 && i786 < b786) all786
+   in
+   check "D786 1 token sub sum"
+     (slice786 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.217";
+        "0.";
+        "786.";
+        "0.5" ])
+   ;
+   check "D786 2 visible tool-result"
+     (slice786 8 16 =
+      [
+        "1572.";
+        "786.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a786\":true}}";
+        "{\"type\":\"content\",\"value\":\"x786\"}";
+        "{\"type\":\"Error\",\"value\":786}" ])
+   ;
+   check "D786 3 is-value sanitize"
+     (slice786 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D786 4 sanitize json allow repair"
+     (slice786 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D786 5 repair parse-partial"
+     (slice786 32 40 =
+      [
+        "79373836090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b786\"";
+        "{\"\239\191\189k786\":1572}";
+        "{\"a\":[{\"b786\":[{\"c786\":\"786\239\191\189\"}]}]}";
+        "12 0 496 786 384 0 0 10";
+        "{\\\"j\\\":[786,],}" ])
+   ;
+   check "D786 6 parse-partial shapes"
+     (slice786 40 48 =
+      [
+        "{'k':1572}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u786x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[786,1572]";
+        "{\"a\":786}" ])
+   ;
+   check "D786 7 parse-partial allow merge"
+     (slice786 48 56 =
+      [
+        "\"x786\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "786" ])
+   ;
+   check "D786 8 merge cost-matches"
+     (slice786 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s786\"";
+        "[786,1572]";
+        "{}";
+        "[786e-999]";
+        "[786]";
+        "\"s786\"";
+        "786" ])
+   ;
+   check "D786 9 cost-matches ops"
+     (slice786 64 72 =
+      [
+        "true";
+        "[786]";
+        "Infinity";
+        "-Infinity";
+        "786";
+        "[786]";
+        "{\"a\":1572}";
+        "{\"a\":[1572]}" ])
+   ;
+   check "D786 10 override factor"
+     (slice786 72 80 =
+      [
+        "{\"a\":786,\"b\":1572,\"c\":2358}";
+        "{\"a\":786}";
+        "{\"a\":{\"b\":{\"d\":1572},\"c\":1572}}";
+        "{\"a\":1572,\"when\":{\"x\":786}}";
+        "{\"a\":786}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D786 11 factor estimate"
+     (slice786 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D786 12 estimate facts trim encode"
+     (slice786 88 96 =
+      [
+        "false";
+        "{\"price\":786,\"overrides\":\"x786\"}";
+        "{\"price\":786,\"overrides\":[786]}";
+        "{\"price\":2358,\"overrides\":[{\"price\":1572},{\"when\":{},\"price\":2358}],\"when\":{}}";
+        "{\"price\":1572,\"overrides\":[{\"when\":{\"x\":{\"equals\":786}},\"price\":1572},{\"price\":2358}],\"when\":{\"x\":{\"equals\":786}}}";
+        "1.";
+        "1572.";
+        "1." ])
+   ;
+   check "D786 13 encode valid-url"
+     (slice786 96 104 =
+      [
+        "1.";
+        "786.";
+        "1.";
+        "786.";
+        "0.";
+        "1572.";
+        "0.";
+        "786." ])
+   ;
+   check "D786 14 valid-url query endpoint"
+     (slice786 104 112 =
+      [
+        "0.";
+        "1572.";
+        "nan";
+        "serviceTier=priority786,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=786h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1572.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h786/api";
+        "" ])
+   ;
+   check "D786 15 endpoint normalize"
+     (slice786 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~786._-";
+        "x%20y%25z786";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D786 16 normalize fold"
+     (slice786 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=786#frag&z=";
+        "http://h/p?b=v786";
+        "http://h/p?a=786&b=1572";
+        "http://h/p?a=786&a=1572";
+        "http://h/api/v786" ])
+   ;
+   check "D786 17 fold secret auth"
+     (slice786 128 136 =
+      [
+        "http://h/v786/?a=786&a=1572";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first786] | assistant:[call:c786/f786] | tool:[res:c786/f786={\"type\":\"text\",\"value\":\"ok786\"}]";
+        "assistant:[call:786/h786] | tool:[res:786/h786={\"type\":\"text\",\"value\":\"ok786\"}]";
+        "assistant:[call:786/f,call:1572/g] | tool:[res:786/f={\"type\":\"text\",\"value\":\"a786\"},res:1572/g={\"type\":\"text\",\"value\":\"dup786\"}]";
+        "developer:[text:dev786]";
+        "user:[file:{\"uri\":\"u786.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:786/f] | tool:[res:786/f={\"type\":\"text\",\"value\":\"x786\"}]" ])
+   ;
+   check "D786 18 auth headers api-key"
+     (slice786 136 144 =
+      [
+        "user:[text:mid786] | tool:[res:786/f={\"type\":\"text\",\"value\":\"x786\"}]";
+        "T:a786b786,R:r786";
+        "none";
+        "Some:part786";
+        "t786a,t786a";
+        "T:ghost786";
+        "T:fin786b786";
+        "R:r786" ])
+   ;
+   check "D786 19 auth custom media kind"
+     (slice786 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "786";
+        "X-A=786,x-a=1572,x-c=2358";
+        "X-B=1572";
+        "Ok authorization=Bearer  ";
+        "Ok =v786";
+        "Ok authorization=Bearer v786";
+        "Ok " ])
+   ;
+   check "D786 20 media detect extension"
+     (slice786 152 160 =
+      [
+        "Ok authorization=Bearer env786";
+        "Err :Missing auth credential: ";
+        "Ok a=786,b=1572";
+        "Ok b=786";
+        "Authentication:Missing auth credential: ";
+        "Err K786:K786 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D786 21 media data-url base64"
+     (slice786 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D786 22 base64 make inline"
+     (slice786 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/786";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D786 23 inline source asset"
+     (slice786 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D786 24 asset gateway resolve"
+     (slice786 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,Nzg2";
+        "application/octet-stream|url:https://h/x786.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x786.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D786 25 resolve select cache"
+     (slice786 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y786.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f786\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a786.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t786.png";
+        "all" ])
+   ;
+   check "D786 26 cache manual breakpoints"
+     (slice786 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D786 27 breakpoints places partial"
+     (slice786 208 216 =
+      [
+        "true false none";
+        "tools[ns786(1),b786*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t786*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D786 28 partial extraction"
+     (slice786 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi786\"}";
+        "";
+        "none";
+        "new786";
+        "old786";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D786 29 extraction decode response"
+     (slice786 224 232 =
+      [
+        "/a/b/c786|//";
+        "{\"model\":\"m786\",\"state\":\"input786\",\"fields\":{\"h786\":{\"type\":\"text\"},\"i786\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x786\"}";
+        "{\"value\":786.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[786]}" ])
+   ;
+   check "D786 30 compaction encoding"
+     (slice786 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b786\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q786/i786";
+        "none";
+        "none" ])
+   ;
+   check "D786 31 encoding route"
+     (slice786 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger786";
+        "Unknown compaction mechanism: auto786";
+        "gzip,zstd,none,none";
+        "104";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D786 32 route terminal stream"
+     (slice786 248 256 =
+      [
+        "17";
+        "none";
+        "none";
+        "http://h/v786/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
