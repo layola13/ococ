@@ -363,8 +363,39 @@ VPA 地址区相对、CUU/CUD/CNL/CPL 钳制不出区，CPR/DECXCPR
 scrollback、区下行保屏位，子区滚出行丢弃同 xterm），alt
 同理走既有区滚动；DECSC/DECRC 保存恢复 origin+autowrap，
 main/alt 各自保存 origin 与区随切换恢复，DECSTR 清除，
-resize 钳制区与光标。左右边距（?69）未实现恒答 4，列
-原点恒为第 1 列。
+resize 钳制区与光标。
+终端左右边距（DECLRMM ?69 / DECSLRM）已补（2026-12-29，
+划掉残留「左右边距（?69）未模拟」）：xterm 语义——?69
+置位/复位与 DECSLRM 均 home（origin 置位到滚动区左上+
+左-margin，复位/无 origin 到屏左上，同 DECOM 口径），
+?69 复位恢复全宽边距，DECRQM ?69 答真实状态（1/2，
+不再答 4）；CSI Pl;Pr s 仅 ?69 置位时是 DECSLRM（缺省
+Pl=1/Pr=屏宽、钳制到屏内、Pl>=Pr 非法整序忽略边距与
+光标不变），?69 未置位时同序列是 SCOSC 保存光标不误
+吞；origin 下 CUP/HVP/CHA/HPA 列相对左-margin 并钳制
+不出边距、CPR/DECXCPR 列相对左-margin（pending 报右-
+margin），无 origin 时绝对定位可到边距外、CPR 绝对列；
+CUF/HT 边距内停右-margin、边距外右侧可到屏边、左侧
+可进入但不越右-margin，CUB/BS 对称停左-margin，CR/
+NEL/CNL/CPL 边距内回左-margin、边距外回第 1 列；自动
+换行在右-margin 折回左-margin（边距外打印在屏边折回
+第 1 列，宽字不劈右-margin、autowrap 关时停右-margin
+覆写），续行 wrapped 标记正确、左-margin 前导 pad 在
+reflow 时丢弃不注入空格；LF/IND/NEL/RI/SU/SD 与上下
+滚动区组合时只滚边距列、边距外列保屏位（alt、主缓冲
+origin、主缓冲可见区底/子区均然，滚出边距段丢弃不进
+scrollback 同 xterm，边距外光标 LF/RI 不滚区只移行），
+IL/DL 边距内只移边距列、边距外光标无-op 且生效时光标
+回左-margin（无边距回第 1 列），ICH/DCH/插入模式边距
+内只移边距列、边距外光标无-op（xterm InsertChar/
+DeleteChar 早退），ECH/EL/ED 不受边距影响整段擦除到
+屏边/整行（同 xterm ClearRight/ClearInLine2）；DECSC/
+DECRC 保存恢复边距+?69，main/alt 各自保存随切换恢复
+（47 保留 alt 边距），XTSAVE/XTRESTORE ?69 只存模式，
+DECSTR/RIS 清除，resize 钳制边距与光标、右-margin
+pending 跨变宽保留。残留：reflow 仍按整行逻辑行（同行边距
+外内容会并入逻辑行），XTRESTORE ?69 不恢复边距值，
+浏览器真机未验。
 终端 PTY 同会话重连已补（2026-12-28，划掉连通性扫描残留
 「PTY 无同会话重连」）：后端 meta cursor 不再只回放后发一
 次——replay 前发 replay_start、每 replay/live chunk 后发
@@ -554,8 +585,9 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   终端 PTY 同会话重连已做（见 §7），终端图片粘贴/文件
   拖放已做（见 §7），但浏览器真机未验（粘贴/拖放手势、
   上传状态条与插入渲染未亲验）；终端 origin mode（DECOM
-  ?6）已做（见 §7），终端残留小项：左右边距（?69）未模拟、
-  Ambiguous 宽度按 1 列；查询未答
+  ?6）已做（见 §7），终端左右边距（DECLRMM ?69/
+  DECSLRM）已做（见 §7），终端残留小项：Ambiguous
+  宽度按 1 列；查询未答
   明列：XTWINOPS 13t 窗口位置/15t 屏幕像素/14;2t 窗口像素
   （浏览器内无真值，不编造）、OSC 52 剪贴板查询（浏览器
   剪贴板不可同步读）、kitty 键盘协议 CSI ?u、DECRQSS/

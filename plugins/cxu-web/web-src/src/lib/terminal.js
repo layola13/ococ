@@ -214,6 +214,12 @@ export function createTerm(cols, screenRows) {
     // Origin mode (DECOM ?6), per buffer like the scroll
     // region: stashed/restored with main/alt on switch.
     originMode: false,
+    // Left/right margin mode (DECLRMM ?69) + margins
+    // (DECSLRM, 0-based inclusive), per buffer like the
+    // scroll region. Margins are full width whenever ?69
+    // is reset, so margin-unaware paths see the screen.
+    marginMode: false,
+    margins: { left: 0, right: clampInt(cols, 80, 1, 1000) - 1 },
     // Tracked modes, so DECRQM answers match real state:
     // 1 app cursor keys, 6 origin, 25 cursor visible, 66 app keypad,
     // 67 backarrow sends BS, 1004 focus events, 2004
@@ -252,10 +258,17 @@ function cursorPos(term) {
     row -= term.rows.length - term.screenRows;
   }
   // Origin mode: CPR/DECXCPR report relative to the
-  // scroll-region origin, mirroring CUP addressing.
+  // scroll-region origin, mirroring CUP addressing; the
+  // column origin is the left margin. Without origin the
+  // column is absolute even when margins are set.
+  // Wrap-pending reports the right margin / last column.
   if (term.originMode) row -= regionOf(term).top;
   row = Math.max(0, Math.min(term.screenRows - 1, row));
-  const col = Math.max(0, Math.min(term.cols - 1, term.col));
+  let col = effCol(term);
+  if (term.originMode) {
+    const m = marginsOf(term);
+    col = Math.max(0, Math.min(m.right - m.left, col - m.left));
+  } else col = Math.max(0, Math.min(term.cols - 1, col));
   return { row: row + 1, col: col + 1 };
 }
 export function setTermCellSize(term, widthPx, heightPx) {
@@ -304,7 +317,112 @@ function fixLine(line) {
 // predecessor changes clears the flag (content stays, it
 // just becomes its own logical line).
 const clearWrapped = (row) => { if (row) delete row.wrapped; };
-function scrollRegion(term, top, bottom, n, down) {
+// --- Left/right margins (DECLRMM ?69 / DECSLRM) ---
+// xterm semantics: ?69 enables margin mode, CSI Pl;Pr s
+// then sets the margins (without ?69 that sequence is
+// SCOSC save-cursor, never margins). Resetting ?69
+// restores full-width margins. Set/reset and DECSLRM all
+// home the cursor (homeCursor: region top + left margin
+// under origin mode, screen top-left otherwise, the same
+// caliber as DECOM/DECSTBM). Inside the margins, wrap,
+// cursor motion and scrolling/editing stop at the margin
+// columns and columns outside the margins are preserved;
+// a cursor outside the margins keeps absolute positioning
+// and movement in its outside segment (see cursorRight /
+// cursorLeft / segmentRight for the exact rules).
+const marginsOf = (term) => term.margins || { left: 0, right: term.cols - 1 };
+const fullMargins = (term) => ({ left: 0, right: term.cols - 1 });
+const narrowMargins = (term) => {
+  const m = marginsOf(term);
+  return !!term.marginMode && (m.left > 0 || m.right < term.cols - 1);
+};
+const inMargins = (term, col = term.col) => {
+  const m = marginsOf(term);
+  return col >= m.left && col <= m.right;
+};
+// Visual cursor column: wrap-pending sits one past the
+// right margin (or screen edge) but displays/reports on it.
+const effCol = (term) => term.wrapPending ? Math.max(0, term.col - 1) : term.col;
+// Right bound for ICH/DCH/insert-mode shifts: the right
+// margin for a cursor inside the margins, else the screen
+// edge. With margin mode on, a cursor outside the margins
+// makes ICH/DCH (and insert-mode shifting) a no-op, as in
+// xterm (InsertChar/DeleteChar return early there); ECH
+// and EL/ED ignore the margins entirely (see case "X").
+function segmentRight(term, col) {
+  if (!term.marginMode) return term.cols - 1;
+  const m = marginsOf(term);
+  return col < m.left ? m.left - 1 : col <= m.right ? m.right : term.cols - 1;
+}
+const blankCellObj = () => ({ ch: " ", st: null });
+function writeSegment(line, col, segRight, seg) {
+  while (line.length <= segRight) line.push(blankCellObj());
+  for (let c = col; c <= segRight; c++) line[c] = seg[c - col] || blankCellObj();
+  // Trim trailing plain blanks, but never below col: the
+  // caller may print at col next and must not leave holes.
+  while (line.length > col && line[line.length - 1]
+      && isPlainBlank(line[line.length - 1])) line.pop();
+  fixLine(line);
+}
+function insertCells(term, line, col, count) {
+  if (term.marginMode && !inMargins(term, col)) return;
+  const segRight = segmentRight(term, col);
+  if (col > segRight || count <= 0) return;
+  count = Math.min(count, segRight - col + 1);
+  const seg = [];
+  for (let c = col; c <= segRight; c++) seg.push(line[c] || blankCellObj());
+  for (let k = 0; k < count; k++) seg.unshift(blankCellObj());
+  seg.length = segRight - col + 1;
+  writeSegment(line, col, segRight, seg);
+}
+function deleteCells(term, line, col, count) {
+  if (term.marginMode && !inMargins(term, col)) return;
+  const segRight = segmentRight(term, col);
+  if (col > segRight || count <= 0) return;
+  count = Math.min(count, segRight - col + 1);
+  const seg = [];
+  for (let c = col; c <= segRight; c++) seg.push(line[c] || blankCellObj());
+  seg.splice(0, count);
+  while (seg.length < segRight - col + 1) seg.push(blankCellObj());
+  writeSegment(line, col, segRight, seg);
+}
+// Scroll only the margin columns of rows top..bottom;
+// columns outside the margins keep their screen position
+// on every row. Scrolled-out margin segments are
+// discarded (xterm does not save partial-width scrolls to
+// scrollback). Affected rows stop being wrap continuations:
+// their margin segment's predecessor changed.
+function scrollCols(term, top, bottom, n, down) {
+  const { left, right } = marginsOf(term);
+  n = Math.min(n, bottom - top + 1);
+  if (n <= 0 || bottom < top) return;
+  ensureRow(term, bottom);
+  const segs = [];
+  for (let r = top; r <= bottom; r++) {
+    const line = term.rows[r] || [], seg = [];
+    for (let c = left; c <= right; c++) seg.push(line[c] || blankCellObj());
+    segs.push(seg);
+  }
+  const blankSeg = () => Array.from({ length: right - left + 1 }, blankCellObj);
+  const moved = down
+    ? [...Array.from({ length: n }, blankSeg), ...segs.slice(0, segs.length - n)]
+    : [...segs.slice(n), ...Array.from({ length: n }, blankSeg)];
+  for (let r = top; r <= bottom; r++) {
+    const line = term.rows[r];
+    while (line.length <= right) line.push(blankCellObj());
+    for (let c = left; c <= right; c++) line[c] = moved[r - top][c - left];
+    while (line.length && line[line.length - 1]
+        && isPlainBlank(line[line.length - 1])) line.pop();
+    fixLine(line);
+    clearWrapped(line);
+  }
+  clearWrapped(term.rows[bottom + 1]);
+}
+function scrollRegion(term, top, bottom, n, down, marginCols = false) {
+  if (marginCols && narrowMargins(term)) {
+    scrollCols(term, top, bottom, n, down);
+    return;
+  }
   n = Math.min(n, bottom - top + 1);
   for (let k = 0; k < n; k++) {
     if (down) {
@@ -321,8 +439,8 @@ function scrollRegion(term, top, bottom, n, down) {
 const regionOf = (term) => term.region || { top: 0, bottom: term.screenRows - 1 };
 // Origin mode (DECOM, DEC private mode 6): cursor
 // addressing is relative to the scroll region's top-left
-// (left/right margins are not implemented, ?69 reports
-// permanently reset, so the column origin is column 1)
+// (column origin is the left margin when DECLRMM ?69
+// margins are set, else column 1)
 // and the cursor cannot move outside the region. Setting
 // or resetting the mode homes the cursor (region top-left
 // when set, screen top-left when reset), as does DECSTBM.
@@ -339,16 +457,50 @@ function originBounds(term) {
 }
 function clampOrigin(term) {
   if (!term.originMode) return;
-  const b = originBounds(term);
+  const b = originBounds(term), m = marginsOf(term);
   term.row = Math.max(b.top, Math.min(b.bottom, term.row));
-  term.col = Math.max(0, Math.min(term.cols - 1, term.col));
+  term.col = Math.max(m.left, Math.min(m.right, term.col));
   ensureRow(term, term.row);
 }
+// Home: origin mode homes to the region top + left
+// margin; otherwise screen top-left (column 1), even
+// when margins are set. DECOM, DECSTBM, DECLRMM and
+// DECSLRM all home through here.
 function homeCursor(term) {
   term.row = term.originMode ? originBounds(term).top : screenTop(term);
-  term.col = 0;
+  term.col = term.originMode ? marginsOf(term).left : 0;
+  term.wrapPending = false;
   ensureRow(term, term.row);
 }
+// CUF/HPR: a cursor at or left of the right margin stops
+// at the right margin (entering the margins from the left
+// is allowed, crossing the right margin is not); a cursor
+// already right of the margin moves to the screen edge.
+// Wrap-pending CUF stays on the margin/edge it pends on.
+function cursorRight(term, n, wasPending) {
+  const m = marginsOf(term);
+  if (wasPending) { term.col = Math.min(term.col - 1, term.cols - 1); return; }
+  if (term.marginMode && term.col > m.right)
+    term.col = Math.min(term.col + n, term.cols - 1);
+  else if (term.marginMode) term.col = Math.min(term.col + n, m.right);
+  else term.col = Math.min(term.col + n, term.cols - 1);
+}
+// CUB/HPB/BS: a cursor at or right of the left margin
+// stops at the left margin (entering from the right is
+// allowed, crossing the left margin is not); a cursor
+// already left of the margin moves to column 1.
+function cursorLeft(term, n) {
+  const m = marginsOf(term);
+  if (term.marginMode && term.col >= m.left)
+    term.col = Math.max(term.col - n, m.left);
+  else term.col = Math.max(term.col - n, 0);
+}
+// Column a CR/NEL/CNL/CPL returns to: the left margin
+// when the cursor is inside the margins (or origin mode,
+// which keeps it there), else column 1.
+const carriageCol = (term) =>
+  (term.originMode || (term.marginMode && inMargins(term, effCol(term))))
+    ? marginsOf(term).left : 0;
 // Scroll the main buffer's visible scroll region in place
 // (sub-region origin mode): lines above/below the region
 // stay put; the line scrolled out of a sub-region is
@@ -356,6 +508,7 @@ function homeCursor(term) {
 // saves lines to scrollback, handled in lineFeed).
 function scrollMainRegion(term, down) {
   const b = originBounds(term);
+  if (narrowMargins(term)) { scrollCols(term, b.top, b.bottom, 1, down); return; }
   ensureRow(term, b.bottom);
   if (down) {
     term.rows.splice(b.bottom, 1); term.rows.splice(b.top, 0, []);
@@ -366,15 +519,19 @@ function scrollMainRegion(term, down) {
   }
 }
 function lineFeed(term) {
+  const wasIn = inMargins(term, effCol(term));
   term.wrapPending = false;
   if (!term.alt && term.originMode) {
     const b = originBounds(term);
     if (term.row >= b.bottom) {
-      if (regionOf(term).top === 0) {
+      if (regionOf(term).top === 0 && !narrowMargins(term)) {
         // Top-anchored region: insert the blank below the
         // region instead of discarding its top line, so
         // scrolled lines stay in scrollback and lines
         // below the region keep their screen position.
+        // With narrow margins the scroll is column-only
+        // (scrollMainRegion/scrollCols) and the scrolled-out
+        // margin segment is discarded, as in xterm.
         ensureRow(term, b.bottom);
         term.rows.splice(b.bottom + 1, 0, []);
         term.row = b.bottom + 1;
@@ -386,13 +543,28 @@ function lineFeed(term) {
     ensureRow(term, term.row);
     return;
   }
-  if (!term.alt) { term.row++; ensureRow(term, term.row); return; }
+  if (!term.alt) {
+    // Narrow margins, cursor inside them at the visible
+    // region bottom: scroll only the margin columns so
+    // outside columns keep their screen position, instead
+    // of appending a scrollback row that shifts them.
+    if (narrowMargins(term) && wasIn) {
+      const { top, bottom } = regionOf(term), base = screenTop(term);
+      if (term.row === base + bottom) {
+        scrollCols(term, base + top, base + bottom, 1, false);
+        return;
+      }
+    }
+    term.row++; ensureRow(term, term.row); return;
+  }
   const { top, bottom } = regionOf(term);
-  if (term.row === bottom) scrollRegion(term, top, bottom, 1, false);
+  if (term.row === bottom && (!term.marginMode || wasIn))
+    scrollRegion(term, top, bottom, 1, false, true);
   else if (term.row < term.screenRows - 1) term.row++;
   else scrollRegion(term, 0, term.screenRows - 1, 1, false);
 }
 function reverseIndex(term) {
+  const wasIn = inMargins(term, effCol(term));
   term.wrapPending = false;
   if (!term.alt && term.originMode) {
     const b = originBounds(term);
@@ -401,9 +573,19 @@ function reverseIndex(term) {
     ensureRow(term, term.row);
     return;
   }
-  if (!term.alt) { term.row = Math.max(0, term.row - 1); return; }
+  if (!term.alt) {
+    if (narrowMargins(term) && wasIn) {
+      const { top, bottom } = regionOf(term), base = screenTop(term);
+      if (term.row === base + top) {
+        scrollCols(term, base + top, base + bottom, 1, true);
+        return;
+      }
+    }
+    term.row = Math.max(0, term.row - 1); return;
+  }
   const { top, bottom } = regionOf(term);
-  if (term.row === top) scrollRegion(term, top, bottom, 1, true);
+  if (term.row === top && (!term.marginMode || wasIn))
+    scrollRegion(term, top, bottom, 1, true, true);
   else term.row = Math.max(0, term.row - 1);
 }
 // Cell a combining / ZWJ-joined char attaches to: the last
@@ -427,19 +609,37 @@ function putChar(term, ch) {
     const cell = attachCell(term);
     if (cell) { cell.ch += ch; return; }
   }
+  const m = marginsOf(term);
+  // Wrap target column: the left margin when the pending /
+  // wide-char edge is the right margin, else column 1
+  // (printing outside the margins wraps at the screen edge
+  // back to column 1, as in xterm).
+  const wrapTo = (edgeCol) =>
+    (term.marginMode && edgeCol >= m.left && edgeCol <= m.right) ? m.left : 0;
   let wrappedNow = false;
+  const doWrap = (edgeCol) => {
+    term.col = wrapTo(edgeCol); lineFeed(term); wrappedNow = true;
+    const line = curLine(term);
+    line.wrapped = true;
+    // Leading margin blanks are filler, not typed content:
+    // pad-mark them so reflow drops them instead of joining
+    // them into the logical line as spaces.
+    while (line.length < term.col) line.push({ ch: " ", st: null, pad: true });
+  };
   if (term.wrapPending) {
+    const pendingCol = term.col - 1;
     term.wrapPending = false;
-    if (term.wrapMode) {
-      term.col = 0; lineFeed(term); wrappedNow = true;
-      curLine(term).wrapped = true;
-    }
+    if (term.wrapMode) doWrap(pendingCol);
+    else term.col = Math.min(pendingCol, term.cols - 1);
   }
   if (term.col >= term.cols) term.col = term.cols - 1;
-  if (w === 2 && term.col === term.cols - 1) {
-    // A wide char never splits across the line end: blank
-    // the last cell and wrap the whole char (xterm), or
-    // drop it to a blank when autowrap is off.
+  const colBefore = term.col;
+  const rightEdge = (term.marginMode && inMargins(term, colBefore))
+    ? m.right : term.cols - 1;
+  if (w === 2 && term.col === rightEdge) {
+    // A wide char never splits across the right margin /
+    // line end: blank that cell and wrap the whole char
+    // (xterm), or drop it to a blank when autowrap is off.
     const line = curLine(term);
     while (line.length < term.col) line.push({ ch: " ", st: null });
     clearPairAt(line, term.col);
@@ -447,34 +647,34 @@ function putChar(term, ch) {
     // instead of turning it into a real space.
     line[term.col] = { ch: " ", st: { ...term.style }, pad: true };
     if (!term.wrapMode) return;
-    term.col = 0; lineFeed(term); wrappedNow = true;
-    curLine(term).wrapped = true;
+    doWrap(rightEdge);
   }
-  // Printing from column 0 other than via autowrap (CR/CUP
-  // then print) starts a new logical line on this row.
-  if (term.col === 0 && !wrappedNow) clearWrapped(curLine(term));
+  // Printing from column 1 / the left margin other than via
+  // autowrap (CR/CUP then print) starts a new logical line.
+  if (!wrappedNow && (term.col === 0
+      || (term.marginMode && term.col === m.left))) clearWrapped(curLine(term));
   const line = curLine(term);
   while (line.length < term.col) line.push({ ch: " ", st: null });
-  if (term.insertMode) { // ANSI mode 4: shift right, drop tail
-    for (let k = 0; k < w; k++) line.splice(term.col, 0, { ch: " ", st: null });
-    if (line.length > term.cols) line.length = term.cols;
-    fixLine(line);
-  }
+  if (term.insertMode) insertCells(term, line, term.col, w); // ANSI 4, segment-bound
   clearPairAt(line, term.col);
   if (w === 2) clearPairAt(line, term.col + 1);
   line[term.col] = { ch, st: { ...term.style } };
   if (w === 2) line[term.col + 1] = { ch: "", st: { ...term.style } };
   term.col += w;
-  if (term.col >= term.cols) {
-    if (term.wrapMode) { term.col = term.cols; term.wrapPending = true; }
-    else term.col = term.cols - 1;
+  if (term.col > rightEdge) {
+    if (term.wrapMode) { term.col = rightEdge + 1; term.wrapPending = true; }
+    else term.col = rightEdge;
   }
 }
 function saveCursor(term) {
-  // DECSC also saves origin mode and autowrap (VT/xterm).
-  term.saved = { row: term.row, col: Math.min(term.col, term.cols - 1),
+  // DECSC also saves origin mode, autowrap and the
+  // left/right margins + ?69 state (VT/xterm). A pending
+  // wrap saves the margin/edge column it pends on.
+  term.saved = { row: term.row,
+    col: Math.min(effCol(term), term.cols - 1),
     style: { ...term.style }, alt: term.alt,
-    originMode: term.originMode, wrapMode: term.wrapMode };
+    originMode: term.originMode, wrapMode: term.wrapMode,
+    marginMode: !!term.marginMode, margins: { ...marginsOf(term) } };
 }
 function restoreCursor(term) {
   const s = term.saved;
@@ -484,9 +684,22 @@ function restoreCursor(term) {
   term.style = { ...s.style };
   if (s.originMode !== undefined) term.originMode = s.originMode;
   if (s.wrapMode !== undefined) term.wrapMode = s.wrapMode;
+  if (s.marginMode !== undefined) {
+    term.marginMode = s.marginMode;
+    term.margins = s.marginMode && s.margins
+      ? clampMargins(term, s.margins) : fullMargins(term);
+  }
   term.wrapPending = false; term.joinNext = false;
   ensureRow(term, term.row);
   clampOrigin(term);
+}
+// Clamp a margins pair into the current geometry, keeping
+// left < right whenever the screen is at least 2 columns.
+function clampMargins(term, m) {
+  if (term.cols <= 1) return { left: 0, right: 0 };
+  const right = Math.max(1, Math.min(m.right, term.cols - 1));
+  const left = Math.max(0, Math.min(m.left, right - 1));
+  return { left, right };
 }
 // DECSET 47/1047/1049 enter, DECRST leave, xterm semantics:
 // 47 = alt (contents kept between switches), 1047 = alt
@@ -501,6 +714,7 @@ function enterAlt(term, mode) {
   term.main = { rows: term.rows, row: term.row, col: term.col,
     scrollTop: term.scrollTop, region: term.region,
     originMode: term.originMode,
+    marginMode: !!term.marginMode, margins: { ...marginsOf(term) },
     wrapPending: term.wrapPending,
     altStartRow: Math.min(term.row, term.screenRows - 1) };
   term.alt = true;
@@ -508,10 +722,14 @@ function enterAlt(term, mode) {
     term.rows = term.altSaved.rows; term.region = term.altSaved.region;
     term.scrollTop = term.altSaved.scrollTop;
     term.originMode = !!term.altSaved.originMode;
+    term.marginMode = !!term.altSaved.marginMode;
+    term.margins = term.marginMode && term.altSaved.margins
+      ? clampMargins(term, term.altSaved.margins) : fullMargins(term);
     normalizeScreen(term, term.rows);
   } else {
     term.rows = blankScreen(term); term.region = null; term.scrollTop = null;
     term.originMode = false;
+    term.marginMode = false; term.margins = fullMargins(term);
   }
   term.row = term.main.altStartRow;
   term.col = Math.min(term.col, term.cols - 1);
@@ -522,16 +740,22 @@ function exitAlt(term, mode) {
   if (!term.alt || !term.main) return;
   term.altSaved = mode === 1047 ? null
     : { rows: term.rows, region: term.region, scrollTop: term.scrollTop,
-        originMode: term.originMode };
+        originMode: term.originMode,
+        marginMode: !!term.marginMode, margins: { ...marginsOf(term) } };
   const main = term.main;
   term.alt = false; term.main = null;
   term.rows = main.rows; term.region = main.region;
   term.scrollTop = main.scrollTop;
   term.originMode = !!main.originMode;
+  term.marginMode = !!main.marginMode;
+  term.margins = term.marginMode && main.margins
+    ? clampMargins(term, main.margins) : fullMargins(term);
   if (mode === 1049) {
     if (term.saved && !term.saved.alt) restoreCursor(term);
     else { term.row = main.row; term.col = Math.min(main.col, term.cols - 1); }
-    term.wrapPending = main.wrapPending && term.col >= term.cols;
+    const edge = term.marginMode ? marginsOf(term).right : term.cols - 1;
+    term.wrapPending = main.wrapPending && term.col >= edge;
+    if (term.wrapPending) term.col = edge + 1;
   } else {
     // No cursor restore: the alt cursor carries back,
     // offset from where it entered the alt screen.
@@ -578,11 +802,18 @@ function reflowRows(rows, newCols, points) {
     while (j < rows.length && rows[j].wrapped) j++;
     // Collect the logical line's cells and each row's
     // starting logical offset / contributed width.
-    const cells = [], rowStart = [], rowWidth = [];
+    const cells = [], rowStart = [], rowWidth = [], rowPadDrop = [];
     let width = 0;
     for (let r = i; r < j; r++) {
       rowStart.push(width);
       let kept = rows[r].slice();
+      // Continuation rows printed at a left margin carry
+      // pad-marked leading blanks: filler, not logical-line
+      // spaces, so reflow drops them (cursor offsets below
+      // subtract the same count).
+      let padDrop = 0;
+      if (r > i) while (kept.length && kept[0].pad) { kept.shift(); padDrop++; }
+      rowPadDrop.push(padDrop);
       if (r < j - 1) { // wraps to next: drop the pad blank
         if (kept.length && kept[kept.length - 1].pad) kept.pop();
       } else {
@@ -623,8 +854,9 @@ function reflowRows(rows, newCols, points) {
       const local = pt.row - i;
       // Cursor past a shortened non-final row clamps to that
       // row's end; past the final row it keeps its offset.
+      const ptCol = Math.max(0, pt.col - rowPadDrop[local]);
       const col = local < j - i - 1
-        ? Math.min(pt.col, rowWidth[local]) : pt.col;
+        ? Math.min(ptCol, rowWidth[local]) : ptCol;
       const at = rowStart[local] + col;
       let pos;
       if (at <= offset && bounds.has(at)) pos = { ...bounds.get(at) };
@@ -689,6 +921,10 @@ function reflowMain(term, state, newCols) {
 export function resizeTerm(term, cols, screenRows) {
   const newCols = clampInt(cols, term.cols, 1, 1000);
   const colsChanged = newCols !== term.cols;
+  // A wrap pending on the right margin survives resize
+  // (margins clamp below, the pending column follows).
+  const pendingMargin = term.wrapPending && term.marginMode
+    && effCol(term) === marginsOf(term).right;
   term.cols = newCols;
   term.screenRows = clampInt(screenRows, term.screenRows, 1, 500);
   const clampRegion = (holder) => {
@@ -707,12 +943,26 @@ export function resizeTerm(term, cols, screenRows) {
     reflowMain(term, term, newCols);
   }
   clampRegion(term); clampRegion(term.main); clampRegion(term.altSaved);
+  const clampHolderMargins = (holder) => {
+    if (!holder) return;
+    holder.margins = holder.marginMode && holder.margins
+      ? clampMargins(term, holder.margins) : fullMargins(term);
+  };
+  clampHolderMargins(term); clampHolderMargins(term.main);
+  clampHolderMargins(term.altSaved);
+  if (term.saved && term.saved.margins) {
+    term.saved.margins = term.saved.marginMode
+      ? clampMargins(term, term.saved.margins) : fullMargins(term);
+  }
   if (term.altSaved) normalizeScreen(term, term.altSaved.rows);
   clampOrigin(term);
   if (term.saved && term.saved.col > term.cols - 1) {
     term.saved.col = term.cols - 1;
   }
-  if (term.wrapPending && term.col === term.cols) {
+  if (pendingMargin) {
+    term.wrapPending = true;
+    term.col = marginsOf(term).right + 1;
+  } else if (term.wrapPending && term.col === term.cols) {
     // pending wrap exactly at the new right edge: keep it
   } else if (term.col > term.cols - 1) {
     term.col = term.cols - 1; term.wrapPending = false;
@@ -763,6 +1013,17 @@ function applyDecMode(term, params, set) {
       term.wrapPending = false; term.joinNext = false;
       homeCursor(term);
     }
+    else if (p === 69) { // DECLRMM left/right margin mode
+      if (set) {
+        if (!term.marginMode) term.margins = fullMargins(term);
+        term.marginMode = true;
+      } else {
+        term.marginMode = false;
+        term.margins = fullMargins(term); // reset: full width
+      }
+      term.wrapPending = false; term.joinNext = false;
+      homeCursor(term); // same home caliber as DECOM
+    }
     else if (p === 7) term.wrapMode = set; // DECAWM
     else if (p === 25) term.modes.cursorVisible = set; // DECTCEM
     else if (p === 66) term.modes.appKeypad = set; // DECNKM
@@ -790,7 +1051,7 @@ function applyAnsiMode(term, params, set) {
 // recognized (0). Nothing is reported set that is not.
 const DEC_PERM_RESET = new Set([
   3, 4, 9, 12, 13, 14, 18, 19, 38, 40, 41, 42, 43, 44, 45, 46,
-  69, 80, 95, 1000, 1001, 1002, 1003, 1005, 1006, 1007, 1010, 1011,
+  80, 95, 1000, 1001, 1002, 1003, 1005, 1006, 1007, 1010, 1011,
   1015, 1016, 1034, 1035, 1036, 1037, 1040, 1041, 1042, 1043, 1044,
   1045, 1050, 1051, 1052, 1053, 1060, 1061, 2026, 2027, 2031, 2048,
 ]);
@@ -816,6 +1077,7 @@ function modeValue(term, priv, ps) {
     case 25: return on(term.modes.cursorVisible);
     case 47: case 1047: case 1049: return on(term.alt);
     case 66: return on(term.modes.appKeypad);
+    case 69: return on(term.marginMode); // DECLRMM, real state
     case 67: return on(term.modes.backarrowBS);
     case 1004: return on(term.modes.focus);
     case 1039: return 3; // Alt sends ESC (keyToPty)
@@ -938,6 +1200,7 @@ function applyCsi(term, params, prefix, inter, final) {
       if (v >= 0 && v <= 6) term.cursorStyle = v;
     } else if (inter === "!" && final === "p" && !priv) { // DECSTR soft reset
       term.style = blankStyle(); term.region = null; term.originMode = false;
+      term.marginMode = false; term.margins = fullMargins(term);
       term.wrapMode = true; term.insertMode = false; term.newlineMode = false;
       term.modes.appCursor = false; term.modes.cursorVisible = true;
       term.modes.bracketedPaste = false; term.reverseVideo = false;
@@ -953,7 +1216,14 @@ function applyCsi(term, params, prefix, inter, final) {
   if (priv && final === "s") { saveDecModes(term, params); return; }
   if (priv && final === "r") { restoreDecModes(term, params); return; }
   if (priv && final !== "J" && final !== "K") return; // DECSED/DECSEL share erase
+  const wasPending = term.wrapPending;
   term.wrapPending = false; term.joinNext = false;
+  // A pending wrap displays on the right margin / edge:
+  // vertical moves and editing act from that column, not
+  // one past it. CUF/CUB keep the sentinel (cursorRight /
+  // cursorLeft give the xterm pending semantics), and
+  // absolute addressing overwrites the column anyway.
+  if (wasPending && !"CDa".includes(final)) term.col -= 1;
   const line = curLine(term);
   const clampCol = () => { term.col = Math.max(0, Math.min(term.cols - 1, term.col)); };
   const clampRow = () => {
@@ -999,36 +1269,71 @@ function applyCsi(term, params, prefix, inter, final) {
       break;
     }
     case "H": case "f":
-      // CUP/HVP: region-relative and clamped under origin
-      // mode, absolute screen addressing otherwise.
+      // CUP/HVP: region-relative (row from region top,
+      // column from left margin) and clamped inside the
+      // region+margins under origin mode; absolute screen
+      // addressing otherwise, so a non-origin cursor can
+      // be positioned outside the margins.
       term.row = (term.originMode ? originBounds(term).top : 0) + n(0, 1) - 1;
-      term.col = n(1, 1) - 1; clampOrigin(term); clampRow(); clampCol(); break;
+      term.col = (term.originMode ? marginsOf(term).left : 0) + n(1, 1) - 1;
+      clampOrigin(term); clampRow(); clampCol(); break;
     case "A": term.row -= n(0, 1); clampOrigin(term); clampRow(); break;
     case "B": term.row += n(0, 1); clampOrigin(term); clampRow(); break;
-    case "C": case "a": term.col += n(0, 1); clampCol(); break;
-    case "D": term.col -= n(0, 1); clampCol(); break;
-    case "E": term.row += n(0, 1); term.col = 0; clampOrigin(term); clampRow(); break;
-    case "F": term.row -= n(0, 1); term.col = 0; clampOrigin(term); clampRow(); break;
-    case "G": case "`": term.col = n(0, 1) - 1; clampCol(); break;
+    case "C": case "a": cursorRight(term, n(0, 1), wasPending); break;
+    case "D": cursorLeft(term, n(0, 1)); break;
+    case "E": term.row += n(0, 1); term.col = carriageCol(term);
+      clampOrigin(term); clampRow(); break;
+    case "F": term.row -= n(0, 1); term.col = carriageCol(term);
+      clampOrigin(term); clampRow(); break;
+    case "G": case "`": // CHA/HPA: left-margin-relative under origin
+      term.col = (term.originMode ? marginsOf(term).left : 0) + n(0, 1) - 1;
+      clampOrigin(term); clampCol(); break;
     case "d": // VPA: line is region-relative under origin mode
       term.row = (term.originMode ? originBounds(term).top : 0) + n(0, 1) - 1;
       clampOrigin(term); clampRow(); break;
-    case "s": if (params.length <= 1) saveCursor(term); break; // Pl;Pr s margins unimplemented
+    case "s": {
+      // The key distinction: with DECLRMM (?69) set this is
+      // DECSLRM set-margins; without it, CSI s (with or
+      // without parameters) is SCOSC save-cursor and must
+      // never be swallowed as margins.
+      if (!term.marginMode) { saveCursor(term); break; }
+      // DECSLRM Pl;Pr: missing/0 default to 1 / screen
+      // width, values clamp to the screen, and an invalid
+      // pair (Pl >= Pr after defaults/clamping) is ignored
+      // entirely, margins and cursor unchanged (xterm).
+      const pl = Math.max(1, Math.min(n(0, 1), term.cols));
+      const pr = Math.max(1, Math.min(
+        params[1] == null || params[1] === 0 ? term.cols : params[1], term.cols));
+      if (pl < pr) {
+        term.margins = { left: pl - 1, right: pr - 1 };
+        homeCursor(term);
+      }
+      break;
+    }
     case "u": if (params.length === 0) restoreCursor(term); break; // Ps u is kitty pop
-    case "X": {
+    case "X": { // ECH: the right margin has no effect (xterm
+      // ClearRight / ghostty): erase up to the screen edge.
+      // EL/ED likewise erase whole line/screen parts and
+      // ignore the left/right margins.
       const count = n(0, 1);
-      for (let c = term.col; c < term.col + count && c < line.length; c++) blankCell(line, c);
-      if (term.col === 0 && count >= line.length) {
+      const end = Math.min(term.col + count - 1, term.cols - 1);
+      for (let c = term.col; c <= end && c < line.length; c++) blankCell(line, c);
+      if (term.col === 0 && end >= line.length - 1) {
         clearWrapped(line); clearWrapped(term.rows[term.row + 1]);
       }
       break;
     }
-    case "P": line.splice(term.col, n(0, 1)); fixLine(line); break;
-    case "@":
-      for (let k = 0; k < n(0, 1); k++) line.splice(term.col, 0, { ch: " ", st: null });
-      fixLine(line); break;
+    case "P": deleteCells(term, line, term.col, n(0, 1)); break; // DCH, margin-bound
+    case "@": insertCells(term, line, term.col, n(0, 1)); break; // ICH, margin-bound
     case "L": case "M": {
       const count = n(0, 1);
+      // IL/DL act only when the cursor is inside the
+      // scrolling region rectangle: with narrow margins a
+      // cursor outside the margin columns is a no-op, and
+      // inside, only the margin columns shift (outside
+      // columns keep their screen position on every row).
+      if (narrowMargins(term) && !inMargins(term)) break;
+      let acted = false;
       // IL pushes the cursor row down behind a blank, DL
       // pulls the row below up behind a new predecessor:
       // either way that row stops being a continuation.
@@ -1036,40 +1341,76 @@ function applyCsi(term, params, prefix, inter, final) {
       if (term.alt) {
         const { top, bottom } = regionOf(term);
         if (term.row >= top && term.row <= bottom) {
-          for (let k = 0; k < count; k++) {
-            if (final === "L") { term.rows.splice(bottom, 1); term.rows.splice(term.row, 0, []); }
-            else { term.rows.splice(term.row, 1); term.rows.splice(bottom, 0, []); }
+          acted = true;
+          if (narrowMargins(term)) {
+            scrollCols(term, term.row, bottom, count, final === "L");
+          } else {
+            for (let k = 0; k < count; k++) {
+              if (final === "L") { term.rows.splice(bottom, 1); term.rows.splice(term.row, 0, []); }
+              else { term.rows.splice(term.row, 1); term.rows.splice(bottom, 0, []); }
+            }
+            normalizeScreen(term, term.rows);
           }
-          normalizeScreen(term, term.rows);
         }
         if (final === "M") clearWrapped(term.rows[term.row]);
       } else if (term.originMode) {
         const b = originBounds(term);
         if (term.row >= b.top && term.row <= b.bottom) {
-          ensureRow(term, b.bottom);
-          for (let k = 0; k < count; k++) {
-            if (final === "L") { term.rows.splice(b.bottom, 1); term.rows.splice(term.row, 0, []); }
-            else { term.rows.splice(term.row, 1); term.rows.splice(b.bottom, 0, []); }
+          acted = true;
+          if (narrowMargins(term)) {
+            scrollCols(term, term.row, b.bottom, count, final === "L");
+          } else {
+            ensureRow(term, b.bottom);
+            for (let k = 0; k < count; k++) {
+              if (final === "L") { term.rows.splice(b.bottom, 1); term.rows.splice(term.row, 0, []); }
+              else { term.rows.splice(term.row, 1); term.rows.splice(b.bottom, 0, []); }
+            }
           }
         }
         if (final === "M") clearWrapped(term.rows[term.row]);
+      } else if (narrowMargins(term)) {
+        // Main buffer, no origin: IL/DL already operate on
+        // scrollback rows here, so shift only the margin
+        // columns from the cursor row to the visible bottom.
+        const bottom = Math.max(term.rows.length - 1,
+          screenTop(term) + term.screenRows - 1);
+        scrollCols(term, term.row, bottom, count, final === "L");
+        acted = true;
       } else if (final === "L") {
         for (let k = 0; k < count; k++) term.rows.splice(term.row, 0, []);
+        acted = true;
       } else {
         term.rows.splice(term.row, count);
         if (!term.rows.length) term.rows = [[]];
         clearWrapped(term.rows[term.row]);
+        acted = true;
+      }
+      // IL/DL move the cursor to the left margin (column 1
+      // without margin mode), VT/xterm; a no-op IL/DL
+      // (outside the region rectangle) leaves it put.
+      if (acted) term.col = term.marginMode ? marginsOf(term).left : 0;
+      break;
+    }
+    case "S": case "T": { // SU/SD scroll the region rectangle
+      const down = final === "T", count = n(0, 1);
+      if (term.alt) {
+        const r = regionOf(term);
+        scrollRegion(term, r.top, r.bottom, count, down, true);
+      } else if (term.originMode) {
+        if (narrowMargins(term)) {
+          const b = originBounds(term);
+          scrollCols(term, b.top, b.bottom, count, down);
+        } else for (let k = 0; k < count; k++) scrollMainRegion(term, down);
+      } else if (term.marginMode) {
+        // Main buffer with margins: SU/SD scroll the
+        // visible region's margin columns (full-width
+        // margins scroll whole visible rows); without
+        // margins main SU/SD stays a no-op as before.
+        const r = regionOf(term), base = screenTop(term);
+        scrollCols(term, base + r.top, base + r.bottom, count, down);
       }
       break;
     }
-    case "S":
-      if (term.alt) { const r = regionOf(term); scrollRegion(term, r.top, r.bottom, n(0, 1), false); }
-      else if (term.originMode) for (let k = 0; k < n(0, 1); k++) scrollMainRegion(term, false);
-      break;
-    case "T":
-      if (term.alt) { const r = regionOf(term); scrollRegion(term, r.top, r.bottom, n(0, 1), true); }
-      else if (term.originMode) for (let k = 0; k < n(0, 1); k++) scrollMainRegion(term, true);
-      break;
     case "r": { // DECSTBM scroll region, cursor home
       const top = n(0, 1) - 1;
       const bottom = (params[1] == null || params[1] === 0 ? term.screenRows : params[1]) - 1;
@@ -1186,7 +1527,7 @@ export function feedTerm(term, chunk) {
       if (kind === "7") saveCursor(term);
       else if (kind === "8") restoreCursor(term);
       else if (kind === "D") lineFeed(term); // IND
-      else if (kind === "E") { term.col = 0; lineFeed(term); } // NEL
+      else if (kind === "E") { term.col = carriageCol(term); lineFeed(term); } // NEL
       else if (kind === "M") reverseIndex(term); // RI
       else if (kind === "Z") reply(term, "\x1b[?62;22c"); // DECID = DA1
       else if (kind === "c") { // RIS full reset, geometry/replies kept
@@ -1196,17 +1537,23 @@ export function feedTerm(term, chunk) {
       }
       i += 2; continue;
     }
-    if (ch === "\r") { term.col = 0; term.wrapPending = false; term.joinNext = false; }
+    if (ch === "\r") { // CR: left margin inside margins, else column 1
+      term.col = carriageCol(term);
+      term.wrapPending = false; term.joinNext = false;
+    }
     else if (ch === "\n" || ch === "\x0b" || ch === "\x0c") {
       term.joinNext = false;
-      if (term.newlineMode) term.col = 0; // ANSI 20 LNM
+      if (term.newlineMode) term.col = carriageCol(term); // ANSI 20 LNM
       lineFeed(term);
     }
-    else if (ch === "\b" || ch === "\x7f") {
-      term.col = Math.max(0, Math.min(term.col, term.cols) - 1);
+    else if (ch === "\b" || ch === "\x7f") { // BS stops at left margin
+      cursorLeft(term, 1);
       term.wrapPending = false; term.joinNext = false;
-    } else if (ch === "\t") {
-      term.col = Math.min(term.cols - 1, (Math.floor(Math.min(term.col, term.cols - 1) / 8) + 1) * 8);
+    } else if (ch === "\t") { // HT stops at right margin inside margins
+      const eff = effCol(term), m = marginsOf(term);
+      const next = (Math.floor(Math.min(eff, term.cols - 1) / 8) + 1) * 8;
+      term.col = Math.min(next,
+        term.marginMode && eff <= m.right ? m.right : term.cols - 1);
       term.wrapPending = false; term.joinNext = false;
     } else if (ch >= " " && !(ch >= "\x7f" && ch <= "\x9f")) {
       const cp = s.codePointAt(i);
@@ -1237,7 +1584,7 @@ export function termLines(term) {
   let curRow = -1, curCol = -1;
   if (term.modes && term.modes.cursorVisible) {
     curRow = term.row;
-    curCol = Math.max(0, Math.min(term.cols - 1, term.col));
+    curCol = Math.max(0, Math.min(term.cols - 1, effCol(term)));
     const line = term.rows[curRow];
     if (line && isCont(line, curCol)) curCol--;
   }

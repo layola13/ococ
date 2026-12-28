@@ -817,4 +817,373 @@ const owr = createTerm(5, 4);
 feedTerm(owr, "\x1b[?1049h\x1b[Ha\r\nb\r\nc\r\nd\x1b[2;3r\x1b[?6h\x1b[2;5Hxy");
 ok(termText(owr) === "a\nc   x\ny\nd" && owr.row === 2,
   "DECOM alt: autowrap at region bottom scrolls region");
+
+// --- left/right margins DECLRMM ?69 / DECSLRM (red probe
+// first: DECRQM ?69 answered 4, DECSLRM did not wrap,
+// CSI Pl;Pr s without ?69 did not save the cursor, and
+// region scrolling moved margin-external columns) ---
+const lmTerm = (cols = 10, rows = 6) => {
+  const t = createTerm(cols, rows);
+  feedTerm(t, "\x1b[?69h\x1b[3;6s"); // margins cols 3..6 (0-based 2..5)
+  return t;
+};
+const lm = createTerm(10, 6);
+ok(ask(lm, "\x1b[?69$p") === "\x1b[?69;2$y", "DECLRMM: DECRQM ?69 reset by default");
+feedTerm(lm, "\x1b[3;4H\x1b[?69h");
+ok(lm.row === 0 && lm.col === 0, "DECLRMM: set homes to screen top-left (no origin)");
+ok(ask(lm, "\x1b[?69$p") === "\x1b[?69;1$y", "DECLRMM: DECRQM ?69 set after ?69h");
+feedTerm(lm, "\x1b[2;2H\x1b[3;6s");
+ok(lm.row === 0 && lm.col === 0 && lm.margins.left === 2 && lm.margins.right === 5,
+  "DECSLRM: sets margins and homes");
+feedTerm(lm, "\x1b[1;3Habcdefgh");
+ok(termText(lm).startsWith("  abcd\n  efgh") && lm.rows[1].wrapped === true,
+  "DECSLRM: autowrap at right margin back to left margin, wrapped flag set");
+ok(ask(lm, "\x1b[6n") === "\x1b[2;6R" && ask(lm, "\x1b[?6n") === "\x1b[?2;6R",
+  "DECSLRM: CPR/DECXCPR wrap-pending reports right margin");
+feedTerm(lm, "i");
+ok(termText(lm).startsWith("  abcd\n  efgh\n  i") && lm.col === 3,
+  "DECSLRM: next char after pending wraps to left margin");
+// SCOSC distinction: without ?69, CSI Pl;Pr s saves cursor
+const lsc = createTerm(10, 6);
+feedTerm(lsc, "\x1b[2;4H\x1b[3;6s\x1b[5;5H\x1b8");
+ok(lsc.row === 1 && lsc.col === 3 && !lsc.marginMode,
+  "SCOSC: CSI Pl;Pr s without ?69 saves cursor, not margins");
+feedTerm(lsc, "\x1b[2;4H\x1b[s\x1b[5;5H\x1b[u");
+ok(lsc.row === 1 && lsc.col === 3, "SCOSC: CSI s / CSI u save+restore without ?69");
+// with ?69, bare CSI s is DECSLRM defaults (full width), not save
+const ldef = lmTerm();
+feedTerm(ldef, "\x1b[2;4H\x1b[s");
+ok(ldef.margins.left === 0 && ldef.margins.right === 9 && ldef.row === 0 && ldef.col === 0,
+  "DECSLRM: bare CSI s with ?69 resets margins to full width and homes");
+feedTerm(ldef, "\x1b[;6s");
+ok(ldef.margins.left === 0 && ldef.margins.right === 5,
+  "DECSLRM: missing Pl defaults to 1");
+feedTerm(ldef, "\x1b[3s");
+ok(ldef.margins.left === 2 && ldef.margins.right === 9,
+  "DECSLRM: missing Pr defaults to screen width");
+feedTerm(ldef, "\x1b[3;999s");
+ok(ldef.margins.left === 2 && ldef.margins.right === 9,
+  "DECSLRM: Pr clamps to screen width");
+feedTerm(ldef, "\x1b[2;2H\x1b[6;3s");
+ok(ldef.margins.left === 2 && ldef.margins.right === 9 && ldef.row === 1 && ldef.col === 1,
+  "DECSLRM: invalid Pl>=Pr ignored, margins+cursor unchanged");
+feedTerm(ldef, "\x1b[999;1000s");
+ok(ldef.margins.left === 2 && ldef.margins.right === 9,
+  "DECSLRM: both beyond screen ignored after clamping");
+// reset ?69: full width, home, real DECRQM
+const lrst = lmTerm();
+feedTerm(lrst, "\x1b[1;3Habcd\x1b[?69l");
+ok(!lrst.marginMode && lrst.margins.left === 0 && lrst.margins.right === 9
+  && lrst.row === 0 && lrst.col === 0, "DECLRMM: reset restores full width and homes");
+ok(ask(lrst, "\x1b[?69$p") === "\x1b[?69;2$y", "DECLRMM: DECRQM ?69 reset after ?69l");
+feedTerm(lrst, "\x1b[2;1H0123456789A");
+ok(termText(lrst).split("\n")[1] === "0123456789"
+  && termText(lrst).split("\n")[2] === "A",
+  "DECLRMM: after reset wrap is at screen edge again");
+// origin + margins: addressing/home/CPR relative to left margin
+const lom = createTerm(10, 6);
+feedTerm(lom, "\x1b[2;4r\x1b[?69h\x1b[3;6s\x1b[?6h");
+ok(lom.row === 1 && lom.col === 2, "DECOM+DECLRMM: origin set homes to region top + left margin");
+feedTerm(lom, "\x1b[2;3HX");
+ok(lom.row === 2 && lom.col === 5 && termText(lom).split("\n")[2] === "    X",
+  "DECOM+DECLRMM: CUP column relative to left margin");
+ok(ask(lom, "\x1b[6n") === "\x1b[2;4R" && ask(lom, "\x1b[?6n") === "\x1b[?2;4R",
+  "DECOM+DECLRMM: CPR/DECXCPR column relative to left margin");
+feedTerm(lom, "\x1b[99;99H");
+ok(lom.row === 3 && lom.col === 5, "DECOM+DECLRMM: CUP clamped inside region+margins");
+feedTerm(lom, "\x1b[99G");
+ok(lom.col === 5, "DECOM+DECLRMM: CHA clamped to right margin");
+feedTerm(lom, "\x1b[1G");
+ok(lom.col === 2, "DECOM+DECLRMM: CHA 1 is left margin");
+feedTerm(lom, "\x1b[3;5r");
+ok(lom.row === 2 && lom.col === 2, "DECOM+DECLRMM: DECSTBM homes to region top + left margin");
+feedTerm(lom, "\x1b[?6l");
+ok(lom.row === 0 && lom.col === 0, "DECOM+DECLRMM: origin reset homes to screen top-left");
+feedTerm(lom, "\x1b[1;9H");
+ok(lom.col === 8, "DECLRMM: non-origin CUP can position outside margins");
+feedTerm(lom, "\x1b[10G");
+ok(lom.col === 9, "DECLRMM: non-origin CHA absolute outside margins");
+// origin pending CPR is margin-relative width
+const lop = createTerm(10, 6);
+feedTerm(lop, "\x1b[?69h\x1b[3;6s\x1b[?6h\x1b[1;1Habcd");
+ok(ask(lop, "\x1b[6n") === "\x1b[1;4R",
+  "DECOM+DECLRMM: pending CPR reports margin-relative right margin");
+// relative cursor motion rules inside/outside margins
+const lmv = lmTerm();
+feedTerm(lmv, "\x1b[1;4H\x1b[99C");
+ok(lmv.col === 5, "DECLRMM: CUF inside stops at right margin");
+feedTerm(lmv, "\x1b[1;9H\x1b[99C");
+ok(lmv.col === 9, "DECLRMM: CUF outside right moves to screen edge");
+feedTerm(lmv, "\x1b[1;1H\x1b[99C");
+ok(lmv.col === 5, "DECLRMM: CUF from left outside enters but stops at right margin");
+feedTerm(lmv, "\x1b[1;5H\x1b[99D");
+ok(lmv.col === 2, "DECLRMM: CUB inside stops at left margin");
+feedTerm(lmv, "\x1b[1;2H\x1b[99D");
+ok(lmv.col === 0, "DECLRMM: CUB outside left moves to column 1");
+feedTerm(lmv, "\x1b[1;9H\x1b[1D");
+ok(lmv.col === 7, "DECLRMM: CUB outside right small move stays outside");
+feedTerm(lmv, "\x1b[99D");
+ok(lmv.col === 2, "DECLRMM: CUB from outside right stops at left margin");
+feedTerm(lmv, "\x1b[1;3H\t");
+ok(lmv.col === 5, "DECLRMM: HT inside stops at right margin");
+feedTerm(lmv, "\x1b[1;9H\t");
+ok(lmv.col === 9, "DECLRMM: HT outside right goes to screen edge");
+feedTerm(lmv, "\x1b[1;3H\b");
+ok(lmv.col === 2, "DECLRMM: BS at left margin stays");
+feedTerm(lmv, "\x1b[1;2H\b");
+ok(lmv.col === 0, "DECLRMM: BS outside left moves left");
+feedTerm(lmv, "\x1b[1;3Habcd\b");
+ok(lmv.col === 5 && !lmv.wrapPending, "DECLRMM: BS from wrap-pending lands on right margin");
+feedTerm(lmv, "\x1b[1;3Habcd\x1b[C");
+ok(lmv.col === 5, "DECLRMM: CUF from wrap-pending stays on right margin");
+// CR / NEL / CNL / CPL carriage column
+const lcr = lmTerm();
+feedTerm(lcr, "\x1b[1;5H\r");
+ok(lcr.col === 2, "DECLRMM: CR inside returns to left margin");
+feedTerm(lcr, "\x1b[1;9H\r");
+ok(lcr.col === 0, "DECLRMM: CR outside returns to column 1");
+feedTerm(lcr, "\x1b[1;5H\x1bE");
+ok(lcr.row === 1 && lcr.col === 2, "DECLRMM: NEL inside goes to left margin next line");
+feedTerm(lcr, "\x1b[2E");
+ok(lcr.row === 3 && lcr.col === 2, "DECLRMM: CNL inside goes to left margin");
+feedTerm(lcr, "\x1b[2F");
+ok(lcr.row === 1 && lcr.col === 2, "DECLRMM: CPL inside goes to left margin");
+// printing outside margins
+const lout = lmTerm();
+feedTerm(lout, "\x1b[1;8Hxyzab");
+ok(termText(lout) === "       xyz\nab",
+  "DECLRMM: print outside right wraps at screen edge to column 1");
+const lout2 = lmTerm();
+feedTerm(lout2, "\x1b[1;1Habcdefg");
+ok(termText(lout2) === "abcdef\n  g",
+  "DECLRMM: print from left outside crosses in and wraps at right margin");
+// autowrap off + wide char at right margin
+const lnw = lmTerm();
+feedTerm(lnw, "\x1b[?7l\x1b[1;3HabcdZ");
+ok(termText(lnw) === "  abcZ" && lnw.col === 5,
+  "DECLRMM: autowrap off overwrites at right margin, no wrap");
+const lwide = lmTerm();
+feedTerm(lwide, "\x1b[1;3Habc\u4e2d");
+ok(termText(lwide) === "  abc\n  \u4e2d" && lwide.rows[1].wrapped === true,
+  "DECLRMM: wide char at right margin wraps whole to left margin");
+// alt region scrolling: only margin columns move
+const lalt = createTerm(10, 4);
+feedTerm(lalt, "\x1b[?1049h\x1b[HAabcdWXYZ\r\nBefghWXYZ\r\nCijklWXYZ\r\nDmnopWXYZ"
+  + "\x1b[?69h\x1b[2;5s\x1b[2;4r\x1b[4;2H\n");
+ok(termText(lalt) === "AabcdWXYZ\nBijklWXYZ\nCmnopWXYZ\nD    WXYZ" && lalt.row === 3,
+  "DECLRMM alt: LF at region bottom scrolls margin columns only");
+feedTerm(lalt, "\x1b[2;2H\x1bM");
+ok(termText(lalt) === "AabcdWXYZ\nB    WXYZ\nCijklWXYZ\nDmnopWXYZ" && lalt.row === 1,
+  "DECLRMM alt: RI at region top scrolls margin columns down only");
+feedTerm(lalt, "\x1b[S");
+ok(termText(lalt) === "AabcdWXYZ\nBijklWXYZ\nCmnopWXYZ\nD    WXYZ",
+  "DECLRMM alt: SU scrolls margin columns only");
+feedTerm(lalt, "\x1b[T");
+ok(termText(lalt) === "AabcdWXYZ\nB    WXYZ\nCijklWXYZ\nDmnopWXYZ",
+  "DECLRMM alt: SD scrolls margin columns only");
+// LF/RI outside margins do not scroll the region
+const lout3 = createTerm(10, 4);
+feedTerm(lout3, "\x1b[?1049h\x1b[HAabcdWXYZ\r\nBefghWXYZ\r\nCijklWXYZ\r\nDmnopWXYZ"
+  + "\x1b[?69h\x1b[2;5s\x1b[2;3r\x1b[3;9H\n");
+ok(lout3.row === 3 && termText(lout3).startsWith("AabcdWXYZ\nBefghWXYZ"),
+  "DECLRMM alt: LF outside margins at region bottom moves down, no scroll");
+feedTerm(lout3, "\x1b[2;9H\x1bM");
+ok(lout3.row === 0 && termText(lout3).startsWith("AabcdWXYZ\nBefghWXYZ"),
+  "DECLRMM alt: RI outside margins at region top moves up, no scroll");
+// IL/DL margin columns only; outside cursor is a no-op
+const lil = createTerm(10, 4);
+feedTerm(lil, "\x1b[?1049h\x1b[HAabcdWXYZ\r\nBefghWXYZ\r\nCijklWXYZ\r\nDmnopWXYZ"
+  + "\x1b[?69h\x1b[2;5s\x1b[2;3H\x1b[L");
+ok(termText(lil) === "AabcdWXYZ\nB    WXYZ\nCefghWXYZ\nDijklWXYZ",
+  "DECLRMM alt: IL inserts blank margin segment, outside preserved");
+feedTerm(lil, "\x1b[M");
+ok(termText(lil) === "AabcdWXYZ\nBefghWXYZ\nCijklWXYZ\nD    WXYZ",
+  "DECLRMM alt: DL deletes margin segment, outside preserved");
+const lil2 = createTerm(10, 4);
+feedTerm(lil2, "\x1b[?1049h\x1b[HAabcdWXYZ\r\nBefghWXYZ\x1b[?69h\x1b[2;5s\x1b[2;9H\x1b[L");
+ok(termText(lil2).startsWith("AabcdWXYZ\nBefghWXYZ"),
+  "DECLRMM alt: IL with cursor outside margins is a no-op");
+// ICH/DCH/ECH segment-bound
+const led = createTerm(10, 6);
+feedTerm(led, "abcdefghij\x1b[?69h\x1b[3;6s\x1b[1;4H\x1b[2@");
+ok(termText(led) === "abc  dghij",
+  "DECLRMM: ICH shifts inside margins, right outside preserved");
+const led2 = createTerm(10, 6);
+feedTerm(led2, "abcdefghij\x1b[?69h\x1b[3;6s\x1b[1;4H\x1b[2P");
+ok(termText(led2) === "abcf  ghij",
+  "DECLRMM: DCH blanks at right margin, right outside not pulled in");
+const led3 = createTerm(10, 6);
+feedTerm(led3, "abcdefghij\x1b[?69h\x1b[3;6s\x1b[1;4H\x1b[99X");
+ok(termText(led3) === "abc",
+  "DECLRMM: ECH ignores right margin, erases to screen edge (xterm)");
+const led4 = createTerm(10, 6);
+feedTerm(led4, "abcdefghij\x1b[?69h\x1b[3;6s\x1b[4h\x1b[1;4HZ");
+ok(termText(led4) === "abcZdeghij",
+  "DECLRMM: insert-mode print shifts inside margins only");
+// main buffer: origin scroll + non-origin visible-bottom scroll + IL
+const lmain = createTerm(10, 4);
+feedTerm(lmain, "AabcdWXYZ\r\nBefghWXYZ\r\nCijklWXYZ\r\nDmnopWXYZ"
+  + "\x1b[2;4r\x1b[?69h\x1b[2;5s\x1b[?6h\x1b[3;1H\n");
+ok(termText(lmain) === "AabcdWXYZ\nBijklWXYZ\nCmnopWXYZ\nD    WXYZ",
+  "DECLRMM main origin: LF scrolls margin columns, outside+above preserved");
+const lmain2 = createTerm(10, 4);
+feedTerm(lmain2, "AabcdWXYZ\r\nBefghWXYZ\r\nCijklWXYZ\r\nDmnopWXYZ"
+  + "\x1b[?69h\x1b[2;5s\x1b[4;2H\n");
+ok(termText(lmain2) === "AefghWXYZ\nBijklWXYZ\nCmnopWXYZ\nD    WXYZ",
+  "DECLRMM main: LF at visible bottom scrolls margin columns, outside preserved");
+const lmain3 = createTerm(10, 4);
+feedTerm(lmain3, "AabcdWXYZ\r\nBefghWXYZ\r\nCijklWXYZ\r\nDmnopWXYZ"
+  + "\x1b[?69h\x1b[2;5s\x1b[2;3H\x1b[L");
+ok(termText(lmain3) === "AabcdWXYZ\nB    WXYZ\nCefghWXYZ\nDijklWXYZ",
+  "DECLRMM main: IL shifts margin columns only");
+// DECSC/DECRC + XTSAVE/XTRESTORE save margins and ?69
+const lsave = lmTerm();
+feedTerm(lsave, "\x1b[2;4H\x1b7\x1b[?69l\x1b8");
+ok(ask(lsave, "\x1b[?69$p") === "\x1b[?69;1$y"
+  && lsave.margins.left === 2 && lsave.margins.right === 5
+  && lsave.row === 1 && lsave.col === 3,
+  "DECLRMM: DECRC restores margins, ?69 and cursor");
+const lxs = lmTerm();
+feedTerm(lxs, "\x1b[?69s\x1b[?69l\x1b[?69r");
+ok(ask(lxs, "\x1b[?69$p") === "\x1b[?69;1$y",
+  "DECLRMM: XTRESTORE ?69 restores set margin mode");
+// main/alt isolation, 47 preservation
+const liso = lmTerm();
+feedTerm(liso, "\x1b[?1049h");
+ok(ask(liso, "\x1b[?69$p") === "\x1b[?69;2$y",
+  "DECLRMM alt: fresh alt margin mode reset");
+feedTerm(liso, "\x1b[?69h\x1b[4;8s\x1b[?1049l");
+ok(ask(liso, "\x1b[?69$p") === "\x1b[?69;1$y"
+  && liso.margins.left === 2 && liso.margins.right === 5,
+  "DECLRMM alt: exit restores main margins, alt margins not leaked");
+const l47 = createTerm(10, 6);
+feedTerm(l47, "\x1b[?47h\x1b[?69h\x1b[4;8s\x1b[?47l");
+ok(ask(l47, "\x1b[?69$p") === "\x1b[?69;2$y",
+  "DECLRMM 47: main margin mode untouched by alt");
+feedTerm(l47, "\x1b[?47h");
+ok(ask(l47, "\x1b[?69$p") === "\x1b[?69;1$y"
+  && l47.margins.left === 3 && l47.margins.right === 7,
+  "DECLRMM 47: re-enter restores alt margins");
+// DECSTR / RIS clear
+const lstr = lmTerm();
+feedTerm(lstr, "\x1b[!p");
+ok(ask(lstr, "\x1b[?69$p") === "\x1b[?69;2$y" && lstr.margins.right === 9,
+  "DECLRMM: DECSTR soft reset clears margin mode and margins");
+const lris = lmTerm();
+feedTerm(lris, "\x1bc");
+ok(ask(lris, "\x1b[?69$p") === "\x1b[?69;2$y" && lris.margins.right === 9,
+  "DECLRMM: RIS clears margin mode and margins");
+// resize clamps margins+cursor; pending margin survives widen
+const lrz = createTerm(10, 6);
+feedTerm(lrz, "\x1b[?1049h\x1b[?69h\x1b[8;10s\x1b[?6h\x1b[1;3H");
+resizeTerm(lrz, 6, 4);
+ok(lrz.margins.left === 4 && lrz.margins.right === 5 && lrz.col <= 5,
+  "DECLRMM resize alt: margins and origin cursor clamped");
+const lrz2 = lmTerm();
+feedTerm(lrz2, "\x1b[1;3Habcd");
+resizeTerm(lrz2, 20, 6);
+ok(lrz2.wrapPending && lrz2.col === 6 && lrz2.margins.right === 5,
+  "DECLRMM resize main: wrap-pending on right margin survives widen");
+feedTerm(lrz2, "Z");
+ok(termText(lrz2) === "  abcd\n  Z",
+  "DECLRMM resize main: print after widen still wraps to left margin");
+const lrz3 = lmTerm();
+feedTerm(lrz3, "\x1b[1;3Habcd");
+resizeTerm(lrz3, 4, 6);
+ok(lrz3.margins.left === 2 && lrz3.margins.right === 3,
+  "DECLRMM resize main: margins clamp into narrower width");
+// reflow interaction: wrapped margin line rejoins without
+// margin spaces; narrowing keeps content
+const lrf = lmTerm();
+feedTerm(lrf, "\x1b[1;3Habcdefgh");
+resizeTerm(lrf, 20, 6);
+ok(termText(lrf).includes("abcdefgh") && !termText(lrf).includes("abcd  efgh"),
+  "DECLRMM reflow: widen rejoins margin-wrapped line, no margin spaces injected");
+const lrf2 = lmTerm();
+feedTerm(lrf2, "\x1b[1;3Habcdefgh");
+resizeTerm(lrf2, 5, 6);
+ok(termText(lrf2).replace(/[ \n]/g, "") === "abcdefgh",
+  "DECLRMM reflow: narrow keeps margin-wrapped content");
+// malformed + per-tab isolation
+const lmal = createTerm(10, 4);
+feedTerm(lmal, "keep\x1b[?69;999h\x1b[999;999s\x1b[?69l\x1b[?0h");
+ok(termText(lmal).startsWith("keep") && !lmal.marginMode,
+  "DECLRMM malformed: mixed/unknown/huge params safe, main kept");
+const ltabs = createTermTabs();
+const ltA = addTermTab(ltabs, { cols: 10, rows: 4 });
+const ltB = addTermTab(ltabs, { cols: 10, rows: 4 });
+feedTab(ltabs, ltA.key, "\x1b[?69h\x1b[?69$p");
+feedTab(ltabs, ltB.key, "\x1b[?69$p");
+ok(takeTermReplies(ltA.term) === "\x1b[?69;1$y"
+  && takeTermReplies(ltB.term) === "\x1b[?69;2$y",
+  "DECLRMM: margin state per tab isolated");
+// combinations: NEL/IND scroll, sub-region main LF/RI,
+// DECSLRM does not save cursor, repeated ?69h keeps margins
+const lnel = createTerm(10, 4);
+feedTerm(lnel, "\x1b[?1049h\x1b[HAabcdWXYZ\r\nBefghWXYZ\r\nCijklWXYZ\r\nDmnopWXYZ"
+  + "\x1b[?69h\x1b[2;5s\x1b[2;4r\x1b[4;3H\x1bE");
+ok(termText(lnel) === "AabcdWXYZ\nBijklWXYZ\nCmnopWXYZ\nD    WXYZ"
+  && lnel.row === 3 && lnel.col === 1,
+  "DECLRMM alt: NEL at region bottom scrolls margin columns, lands left margin");
+feedTerm(lnel, "\x1b[2;3H\x1bD\x1bD\x1bD");
+ok(lnel.row === 3 && termText(lnel).startsWith("AabcdWXYZ\nBmnopWXYZ"),
+  "DECLRMM alt: IND at region bottom scrolls margin columns");
+const lsub = createTerm(10, 6);
+feedTerm(lsub, "AabcdWXYZ\r\nBefghWXYZ\r\nCijklWXYZ\r\nDmnopWXYZ\r\nEqrstWXYZ"
+  + "\x1b[2;3r\x1b[?69h\x1b[2;5s\x1b[3;2H\n");
+ok(termText(lsub).startsWith("AabcdWXYZ\nBijklWXYZ\nC    WXYZ\nDmnopWXYZ")
+  && lsub.row === 2,
+  "DECLRMM main: LF at sub-region bottom scrolls margin columns, below preserved");
+feedTerm(lsub, "\x1b[2;2H\x1bM");
+ok(termText(lsub).startsWith("AabcdWXYZ\nB    WXYZ\nCijklWXYZ\nDmnopWXYZ"),
+  "DECLRMM main: RI at sub-region top scrolls margin columns down");
+const lnosave = createTerm(10, 6);
+feedTerm(lnosave, "\x1b[2;4H\x1b7\x1b[?69h\x1b[3;6s\x1b[5;5H\x1b8");
+ok(lnosave.row === 1 && lnosave.col === 3 && !lnosave.marginMode,
+  "DECSLRM: does not overwrite DECSC saved cursor/margin state");
+const lrep = lmTerm();
+feedTerm(lrep, "\x1b[?69h");
+ok(lrep.margins.left === 2 && lrep.margins.right === 5 && lrep.row === 0,
+  "DECLRMM: repeated ?69h keeps margins and homes");
+const lhuge = lmTerm();
+feedTerm(lhuge, "\x1b[1;3Habcdefghij\x1b[1;4H\x1b[999999@\x1b[999999P\x1b[999999L\x1b[999999S");
+ok(lhuge.marginMode && lhuge.col === 2,
+  "DECLRMM malformed: huge ICH/DCH/IL/SU counts capped, no hang");
+// audit fixes (red probe first): ICH/DCH/insert-mode with
+// the cursor outside the margins are no-ops (xterm
+// InsertChar/DeleteChar return early), ECH/EL/ED ignore
+// the margins, IL/DL move the cursor to the left margin
+const loutEd = () => { const t = createTerm(10, 6);
+  feedTerm(t, "abcdefghij\x1b[?69h\x1b[3;6s"); return t; };
+for (const [seq, name] of [
+  ["\x1b[1;8H\x1b[2@", "ICH outside right margin is a no-op"],
+  ["\x1b[1;1H\x1b[2@", "ICH outside left margin is a no-op"],
+  ["\x1b[1;8H\x1b[2P", "DCH outside right margin is a no-op"],
+  ["\x1b[1;1H\x1b[2P", "DCH outside left margin is a no-op"],
+]) { const t = loutEd(); feedTerm(t, seq);
+  ok(termText(t) === "abcdefghij", "DECLRMM audit: " + name); }
+const linsOut = loutEd();
+feedTerm(linsOut, "\x1b[4h\x1b[1;8HZ");
+ok(termText(linsOut) === "abcdefgZij",
+  "DECLRMM audit: insert-mode print outside margins overwrites, no shift");
+const lel0 = loutEd(); feedTerm(lel0, "\x1b[1;4H\x1b[K");
+ok(termText(lel0) === "abc",
+  "DECLRMM audit: EL0 inside margins erases to screen edge (xterm)");
+const lel1 = loutEd(); feedTerm(lel1, "\x1b[1;4H\x1b[1K");
+ok(termText(lel1) === "    efghij",
+  "DECLRMM audit: EL1 inside margins erases from column 1 (xterm)");
+const led0 = loutEd(); feedTerm(led0, "\x1b[1;4H\x1b[J");
+ok(termText(led0) === "abc",
+  "DECLRMM audit: ED0 inside margins erases to screen edge (xterm)");
+const lilCol = createTerm(10, 4);
+feedTerm(lilCol, "\x1b[?1049h\x1b[HAabcdWXYZ\r\nBefghWXYZ\r\nCijklWXYZ\r\nDmnopWXYZ"
+  + "\x1b[?69h\x1b[2;5s\x1b[2;4H\x1b[L");
+ok(lilCol.col === 1, "DECLRMM audit: IL moves cursor to left margin");
+feedTerm(lilCol, "\x1b[2;4H\x1b[M");
+ok(lilCol.col === 1, "DECLRMM audit: DL moves cursor to left margin");
+const lilNoop = createTerm(10, 4);
+feedTerm(lilNoop, "\x1b[?1049h\x1b[HAabcdWXYZ\r\nBefghWXYZ"
+  + "\x1b[?69h\x1b[2;5s\x1b[2;9H\x1b[L");
+ok(lilNoop.col === 8,
+  "DECLRMM audit: no-op IL outside margins leaves cursor put");
 console.log(`cxu-web web-src tests: ${n} passed`);
