@@ -317292,5 +317292,791 @@ finish") reqh with
         "Ok[1] Tool_call c704 f {} native=google={\"thoughtSignature\":\"cs704\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r704 native=google={\"thoughtSignature\":\"rs704\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs704\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D705 Ai_core sixty-fifth deep boundary
+     remainder (self-select): rotation D702 Ai_core
+     sixty-fourth/D703 Provider_openai sixty-fourth/
+     D704 Provider_gemini sixty-fourth, next Ai_core
+     sixty-fifth; D704 delivered.
+     explore measured Ai_core 3060
+     lines with sixty-four prior faces still has
+     a full remainder (167/256 values differ from D702
+     after rotation numeric normalization, generic-
+     numeric 145/256), so no fallback. Pins flipped
+     spellings/shapes vs D702 with 705/1410 values
+     (gen705 flips 190/190 gen572 pairs forward a->b,
+     opposite D702 direction, same as D699; pair142
+     reverse per D702 state, see gen705.py):
+     token/visible arithmetic edges, tool-result/
+     is-value shapes, sanitize surrogate/overlong,
+     Allow combos, repair, parse-partial and allow
+     cross gates, merge, cost-matches ops,
+     override/factor, estimate, facts/trim/encode/
+     valid-url/query/endpoint, normalize, fold,
+     secret/auth headers, media kind/detect/
+     data-url/base64/make/inline/source/asset,
+     gateway/cache resolve/select/manual/
+     breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A705 = Ai_core in
+   let module M705 = Ai_core.Media in
+   let module C705 = Ai_core.Cache_policy in
+   let js705 = Json.to_string in
+   let parse705 s705 =
+     match Json.parse s705 with Ok j705 -> j705 | Error _ -> failwith s705
+   in
+   let b705 = string_of_bool in
+   let mjs705 =
+     let rec go705 = function
+       | Message.Null -> "null"
+       | Message.Bool x705 -> string_of_bool x705
+       | Message.Int i705 -> string_of_int i705
+       | Message.Float f705 -> string_of_float f705
+       | Message.String s705 -> "\"" ^ s705 ^ "\""
+       | Message.Array xs705 ->
+           "[" ^ String.concat "," (List.map go705 xs705) ^ "]"
+       | Message.Object fs705 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k705, v705) -> "\"" ^ k705 ^ "\":" ^ go705 v705) fs705)
+           ^ "}"
+     in
+     go705
+   in
+   let fo705 = function None -> "None" | Some f705 -> string_of_float f705 in
+   let hex705 s705 =
+     String.concat ""
+       (List.init (String.length s705)
+          (fun i705 -> Printf.sprintf "%02x" (Char.code s705.[i705])))
+   in
+   let collected705 = ref [] in
+   let p705 _label705 v705 = collected705 := v705 :: !collected705 in
+  (
+  (* token *)
+  p705 "sub zero neg" (fo705 (A705.subtract_tokens (Some 0.) (Some (-705.))));
+  p705 "sub inf neginf" (fo705 (A705.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p705 "sub nan" (fo705 (A705.subtract_tokens (Some nan) (Some nan)));
+  p705 "sub tiny" (fo705 (A705.subtract_tokens (Some 1410.) (Some 705.5)));
+  p705 "sum frac pair" (fo705 (A705.sum_tokens [Some 705.5; Some (-705.5); None]));
+  p705 "sum big" (fo705 (A705.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p705 "sum two none" (fo705 (A705.sum_tokens [None; None]));
+  p705 "sum cancel" (fo705 (A705.sum_tokens [Some 1.705; Some (-0.705); Some 1410.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p705 "visible neg o" (string_of_float (A705.visible_output_tokens (usage (Some 1410.) (Some 1410.))));
+  p705 "visible r half" (string_of_float (A705.visible_output_tokens (usage (Some (-705.)) (Some 0.))));
+  p705 "visible neg pos r" (string_of_float (A705.visible_output_tokens (usage None None)));
+  p705 "visible none r" (string_of_float (A705.visible_output_tokens (usage (Some 705.) (Some (-1410.)))));
+  (* tool result *)
+  p705 "trv text type" (js705 (A705.tool_result_value ~result_type:"error" (Json.String "e705")));
+  p705 "trv default type" (js705 (A705.tool_result_value (Json.Array [Json.Number "705"])));
+  p705 "trv empty type" (js705 (A705.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p705 "trv caps error" (js705 (A705.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p705 ("is_trv2 "^s) (b705 (A705.is_tool_result_value (parse705 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"705"}|};
+     {|{"type":"content","value":705}|}; {|{"type":"content","value":[{"type":"file","uri":"u705"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|705|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p705 ("san2 "^l) (hex705 (A705.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny705");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p705 "sanjson str top" (js705 (A705.sanitize_json (Json.String "a705\xed\xb0\x80")));
+  p705 "sanjson key surrogate" (js705 (A705.sanitize_json (Json.Object [("k705\xed\xa0\x80",Json.String "v705")])));
+  p705 "sanjson nested arr" (js705 (A705.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b705",Json.Array [Json.Object [("c705",Json.String "\xed\xb0\x80705")]])]])])));
+  (* allow *)
+  p705 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A705.Allow.atom lor A705.Allow.collection) (A705.Allow.all land A705.Allow.special) (A705.Allow.bool land A705.Allow.str) (lnot 705) (A705.Allow.infinity land A705.Allow.neg_infinity) (A705.Allow.arr lor A705.Allow.obj) (A705.Allow.num land A705.Allow.bool) (A705.Allow.str lor A705.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p705 ("repair2 "^String.escaped s) (String.escaped (A705.repair_json s)))
+    [{|{"i":705,}|}; "{'j':1410}"; {|"\udc00\ud800"|}; {|"\u705"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js705 (match allow with None -> A705.parse_partial s | Some a -> A705.parse_partial ~allow:a s)
+    with A705.Partial_json m -> "Partial:"^m | A705.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p705 ("pp2 "^String.escaped s) (pp s))
+    ["0x705"; "[705,1410)"; {|{"a":705)}|}; "\"x705\"z"; "[705:1410]"; "null705"; "true705"; "false705";
+     "[.705]"; "+705"; "705e+"; ".705"; "\"t705"; "[705,1410;]"; {|{'a':705}|};
+     "[705e999]"; "\t[705]\r"];
+  p705 "pp allow num str2" (pp ~allow:A705.Allow.num "true");
+  p705 "pp allow str num2" (pp ~allow:A705.Allow.str "null");
+  p705 "pp allow arr obj2" (pp ~allow:A705.Allow.arr "{\"a\":705}");
+  p705 "pp allow obj arr2" (pp ~allow:A705.Allow.obj "\"s705\"");
+  p705 "pp allow inf neg2" (pp ~allow:A705.Allow.infinity "-Infinity");
+  p705 "pp allow neginf pos2" (pp ~allow:A705.Allow.neg_infinity "Infinity");
+  p705 "pp allow zero arr2" (pp ~allow:0 "true");
+  p705 "pp allow atom arr2" (pp ~allow:A705.Allow.atom "{\"a\":705}");
+  (* merge *)
+  p705 "merge patch scalar over obj" (js705 (A705.merge_json (parse705 {|{"a":705}|}) (parse705 {|{"a":{"b":1410}}|})));
+  p705 "merge arr over arr" (js705 (A705.merge_json (parse705 {|{"a":[705]}|}) (parse705 {|{"a":705}|})));
+  p705 "merge empty obj patch" (js705 (A705.merge_json (parse705 {|{"a":705}|}) (parse705 {|{}|})));
+  p705 "merge null base" (js705 (A705.merge_json Json.Null (parse705 {|{"a":705}|})));
+  p705 "merge deep keep sibling" (js705 (A705.merge_json (parse705 {|{"a":{"b":705,"c":1410}}|}) (parse705 {|{"a":{"c":2115}}|})));
+  p705 "merge when in patch only" (js705 (A705.merge_json (parse705 {|{"when":{"x":705},"a":705}|}) (parse705 {|{"a":1410}|})));
+  p705 "merge num base obj patch" (js705 (A705.merge_json (Json.String "s705") (parse705 {|{"a":705}|})));
+  (* cost_matches *)
+  let cm w facts = match A705.cost_matches (parse705 w) facts with None -> "None" | Some v -> b705 v in
+  p705 "cm any empty2" (cm {|{"any":[]}|} []);
+  p705 "cm all both true" (cm {|{"all":[{"x":{"equals":705}},{"y":{"equals":1410}}]}|} [("x",A705.Fact_number 705.);("y",A705.Fact_number 705.)]);
+  p705 "cm any missing fact" (cm {|{"any":[{"x":{"equals":705}},{"y":{"equals":1410}}]}|} [("y",A705.Fact_number 1410.)]);
+  p705 "cm not missing" (cm {|{"not":{"x":{"equals":705}}}|} [("x",A705.Fact_number 705.)]);
+  p705 "cm not scalar" (cm {|{"not":"x705"}|} []);
+  p705 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A705.Fact_number 705.)]);
+  p705 "cm equals num vs str" (cm {|{"x":{"equals":705}}|} [("x",A705.Fact_string "705")]);
+  p705 "cm in nums" (cm {|{"x":{"in":[705,1410]}}|} [("x",A705.Fact_number 1410.)]);
+  p705 "cm lt str bound" (cm {|{"x":{"lt":705}}|} [("x",A705.Fact_number 705.)]);
+  p705 "cm gte eq bound" (cm {|{"x":{"gte":1410}}|} [("x",A705.Fact_number 705.)]);
+  p705 "cm lte over" (cm {|{"x":{"lte":1410}}|} [("x",A705.Fact_number 1410.)]);
+  p705 "cm unknown key cond" (cm {|{"x":{"neq":705}}|} [("x",A705.Fact_number 1410.)]);
+  (* override/factor *)
+  p705 "override overrides null" (js705 (A705.cost_override (parse705 {|{"price":705,"overrides":null}|}) []));
+  p705 "override string item" (js705 (A705.cost_override (parse705 {|{"price":705,"overrides":["x705"]}|}) []));
+  p705 "override no when match" (js705 (A705.cost_override (parse705 {|{"price":705,"overrides":[{"when":{"x":{"equals":1}},"price":1410},{"price":2115}]}|}) []));
+  p705 "override when missing fact" (js705 (A705.cost_override (parse705 {|{"price":705,"overrides":[{"when":{"x":{"equals":705}},"price":1410},{"price":2115}]}|}) []));
+  let cf f path = string_of_float (A705.cost_factor_at (parse705 f) path) in
+  p705 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p705 "cf deep num" (cf {|{"a":{"b":1410}}|} ["a";"b"]);
+  p705 "cf scalar mid path" (cf {|{"a":705}|} ["a";"b"]);
+  p705 "cf numeric string" (cf {|{"a":"x705"}|} ["a"]);
+  p705 "cf empty path obj" (cf {|705|} []);
+  p705 "cf arr leaf" (cf {|{"a":[705,1410]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A705.estimate_cost (parse705 cost) u facts) in
+  let u = A705.empty_cost_usage in
+  p705 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1410.; cache_read_input_tokens=Some 1410.} []);
+  p705 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p705 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 705.; reasoning_tokens=Some 1410.} []);
+  p705 "est websearch zero" (est {|{"webSearch":{"price":705}}|} {u with web_searches=Some 2.} []);
+  p705 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":705}]}|}
+    {u with input_tokens=Some 705.} [("x",A705.Fact_number 1.)]);
+  p705 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":705}}}|} {u with media=[("audio","input",[("seconds",1410.)])]} []);
+  p705 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 705000.; input_tokens=Some 1410.} []);
+  p705 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A705.Fact_string s->s|A705.Fact_number n->string_of_float n|A705.Fact_bool x->b705 x))
+    (A705.cost_facts ~usage:usg ~body:(parse705 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p705 "facts tier string" (facts {|{"service_tier":"flex705","speed":"fast705"}|} Turn.empty_usage None);
+  p705 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p705 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1410.; cacheReadInputTokens=Some 1410.} None);
+  p705 "trim no slash" (String.escaped (A705.trim_base_url "http://h705/api/"));
+  p705 "trim empty" (String.escaped (A705.trim_base_url "/"));
+  p705 "encode reserved" (A705.encode_uri_component "a+b=c&d");
+  p705 "encode tilde bang" (A705.encode_uri_component "!705*()");
+  p705 "encode space pct" (A705.encode_uri_component "x@y:z705");
+  List.iter (fun s -> p705 ("valid2 "^s) (b705 (A705.valid_url s)))
+    ["http://h705:80/x"; "wss://h/x705"; "https://h/%2"; "http://h705-";
+     "https://h/p#705"; "http://[::1]"; "http://h:0"; "http://.h705"];
+  p705 "query append second" (A705.apply_query "http://h/p#frag" [("z",["705"])]);
+  p705 "query empty val" (A705.apply_query "http://h/p?b=0" [("b",[""])]);
+  p705 "query dup keys list" (A705.apply_query "http://h/p?a=0" [("a",["705";"1410"])]);
+  p705 "query multi vals2" (A705.apply_query "http://h/p" [("a",[]);("b",["705"])]);
+  p705 "render slash path" (match A705.endpoint_render ~base_url:"http://h/api/" ~path:"v705" () with Ok s->s|Error e->e);
+  p705 "render query list" (match A705.endpoint_render ~base_url:"http://h/" ~path:"/v705" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p705 "render no base path" (match A705.endpoint_render ~base_url:"" ~path:"/v705" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A705.history_message = { role; content } in
+  let call id name ns pe = A705.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A705.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A705.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A705.History_text t -> "text:"^t | A705.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A705.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js705 r.result | A705.History_file j -> "file:"^js705 j) m.content)^"]") msgs) in
+  let txt v = parse705 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p705 "norm call result same msg" (show (A705.normalize_tool_history [msg "assistant" [A705.History_text "first705"]; msg "assistant" [call "c705" "f705" None false];
+    msg "tool" [res "c705" "f705" None false (txt "ok705")]]));
+  p705 "norm pe call only" (show (A705.normalize_tool_history [msg "assistant" [call "705" "h705" (Some "ns705") true]; msg "tool" [res "705" "h705" (Some "ns705") true (txt "ok705")]]));
+  p705 "norm dup result" (show (A705.normalize_tool_history [msg "assistant" [call "705" "f" None false; call "1410" "g" None true];
+    msg "tool" [res "705" "f" None false (txt "a705"); res "1410" "g" None true (txt "dup705")]]));
+  p705 "norm system only" (show (A705.normalize_tool_history [msg "system" [A705.History_text "dev705"]]));
+  p705 "norm file part" (show (A705.normalize_tool_history [msg "user" [A705.History_file (parse705 {|{"uri":"u705.png","mime":"image/png"}|})]]));
+  p705 "norm ns mismatch" (show (A705.normalize_tool_history [msg "assistant" [call "705" "f" (Some "a705") false];
+    msg "tool" [res "705" "f" None false (txt "x705")]]));
+  p705 "norm assistant mid" (show (A705.normalize_tool_history [msg "assistant" [A705.History_text "mid705"]; msg "tool" [res "705" "f" None false (txt "x705")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A705.Fold_text t -> "T:"^t.text | A705.Fold_reasoning r -> "R:"^r.text
+    | A705.Fold_tool_call c -> "C:"^c.id^":"^c.name | A705.Fold_tool_result r -> "Res:"^r.id
+    | A705.Fold_compaction c -> "Comp:"^c.provider) (A705.fold_content st)) in
+  let fold evs = let st = A705.fold_empty () in List.iter (fun e -> ignore (A705.fold_reduce st e)) evs; st in
+  p705 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="705";text="a705";native=None};
+    Turn.Reasoning_delta{id="1410";text="r705";native=None}; Turn.Text_delta{id="705";text="b705";native=None}]));
+  p705 "fold complete stop" (match A705.fold_complete (fold [Turn.Text_delta{id="1";text="yo705";native=None};
+    Turn.Text_delta{id="1";text="more705";native=None}]) with Some _ -> "some" | None -> "none");
+  p705 "fold partial reasoning" (match A705.partial_of_fold (fold [Turn.Reasoning_delta{id="705";text="part705";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p705 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t705a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t705b";name="g705";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A705.fold_tool_call) -> c.id) (A705.fold_tool_calls st)));
+  p705 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p705 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b705";native=None}]));
+  p705 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au705 = A705.Auth in
+  p705 "secret placeholder2" (b705 (A705.Secret.is_placeholder (A705.Secret.make "placeholder705")) ^ b705 (A705.Secret.is_placeholder (A705.Secret.make ""))
+    ^ A705.Secret.to_string (A705.Secret.make "sk-705") ^ js705 (A705.Secret.to_json (A705.Secret.make "sk-705")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au705.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p705 "auth get header exact" (match Au705.get_header [("X-A","705");("x-a","1410")] "x-a" with Some v -> v | None -> "none");
+  p705 "auth set replace dup" (hdrs (Au705.set_header [("X-A","705");("x-a","1410")] "X-A" "2115"));
+  p705 "auth remove exact" (hdrs (Au705.remove_header [("X-A","705");("X-B","1410")] "x-b"));
+  p705 "auth bearer value" (apply (Au705.bearer "tok705") []);
+  p705 "auth header empty name" (apply (Au705.header "X-705" "") []);
+  p705 "auth api_key env first" (apply (Au705.from_authentication ~env:(fun n -> if n="K2" then Some "v705" else None) (Au705.api_key ["K1";"K2"]) None) []);
+  p705 "auth api_key env none" (apply (Au705.from_authentication ~env:(fun _ -> Some "env705") (Au705.api_key ["K705"]) None) []);
+  p705 "auth api_key explicit none" (apply (Au705.from_authentication ~env:(fun _ -> Some "env705") (Au705.api_key ["K"]) (Some (Some "tok705"))) []);
+  p705 "auth custom error" (apply (Au705.custom (fun hs -> Ok hs)) [("a705","b705")]);
+  p705 "auth and_then both ok" (apply (Au705.and_then (Au705.header "a" "705") (Au705.header "a" "1410")) []);
+  p705 "auth or_else second" (apply (Au705.or_else (Au705.custom (fun _ -> Error (Au705.missing "x705"))) (Au705.header "c" "1410")) []);
+  p705 "auth to_ai_error named" (let (t,m) = Au705.to_ai_error (Au705.missing "K705") in t^":"^m);
+  p705 "auth config env set" (apply (Au705.credential_bearer (Au705.config ~env:(fun _ -> Some "env705") "K705")) []);
+  (* media *)
+  p705 "kind forms4" (String.concat "," (List.map M705.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p705 ("detect2 "^l) (match M705.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf705","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p705 ("ext2 "^s) (match M705.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p705 "filetype upper ext" (match M705.file_media_type "junk705" "photo705.PNG" with Some t -> t | None -> "none");
+  p705 "filetype dotfile" (match M705.file_media_type "junk705" "noext705" with Some t -> t | None -> "none");
+  let asset a = a.M705.media_type ^ "|" ^ (match a.M705.source with M705.Bytes r -> "bytes:"^hex705 r.data | M705.Base64 r -> "b64:"^r.data | M705.Url r -> "url:"^r.url | M705.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M705.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p705 ("dataurl4 "^s) (tryasset (fun () -> M705.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p705 "parse data url b64" (match M705.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p705 ("isb64d "^String.escaped s) (b705 (M705.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p705 ("decodeheadd "^String.escaped s) (hex705 (M705.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p705 "b64 encode3" (String.concat "," (List.map M705.base64_encode [""; "a"; "ab"; "\x00\x01"; "1410"]));
+  p705 "make string url" (tryasset (fun () -> M705.make (M705.String_input "https://h/x705.jpg")));
+  p705 "make bytes png" (tryasset (fun () -> M705.make (M705.Bytes_input "GIF89a705")));
+  p705 "image data url" (tryasset (fun () -> M705.image (M705.String_input "https://h/x705.mp4")));
+  p705 "inline bytes2" (match M705.inline (M705.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p705 "inline url" (match M705.inline (M705.url ~media_type:"video/mp4" "https://h/i705.mp4") with Some _ -> "some" | None -> "none");
+  p705 "is_image forms2" (String.concat "," (List.map (fun mt -> b705 (M705.is_image_asset (M705.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p705 "source b64 json" (js705 (M705.source_to_json (M705.Base64 {data="QQ==";media_type="image/gif"})));
+  p705 "source ref json" (js705 (M705.source_to_json (M705.Ref {provider="openai";id="f705";media_type=Some "image/png"})));
+  p705 "source of json ref" (match M705.source_of_json (parse705 {|{"type":"url","url":"https://h/z705.png"}|}) with Some s -> js705 (M705.source_to_json s) | None -> "none");
+  p705 "asset json plain" (js705 (M705.asset_to_json (M705.bytes ~media_type:"image/gif" "GIF89a")));
+  p705 "local https ok" (match M705.local_file_rejection (M705.url "file:///tmp/x705.png") with Some m -> m | None -> "none");
+  p705 "expires set" (fo705 (M705.expires_at (M705.url ~expires_at:705. "https://h/x")));
+  p705 "from tool file https" (asset (M705.from_tool_file ~uri:"https://h/t705.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C705.No_explicit -> "none" | C705.Explicit_all -> "all" | C705.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p705 ("gateway4 "^s) (expl (C705.gateway_cache s)))
+    ["anthropic/claude-705"; "azure/gpt-705"; "vertex/gemini-705"; "cohere/x705"; "xai/x705"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C705.r_tools r.C705.r_system
+    (match r.C705.r_messages with None -> "none" | Some C705.Latest_user_message -> "user" | Some C705.Latest_assistant -> "asst" | Some (C705.Tail n) -> "tail"^string_of_int n) in
+  p705 "resolve object tail" (resolved (C705.resolve (Some (C705.Object {tools=Some true;system=Some true;messages=Some (Some (C705.Tail 0));ttl=Some "1h"}))));
+  p705 "resolve object none-msg" (resolved (C705.resolve (Some (C705.Object {tools=Some true;system=Some true;messages=Some (Some C705.Latest_assistant);ttl=Some "24h"}))));
+  p705 "resolve absent" (resolved (C705.resolve None));
+  p705 "select no-explicit auto" (resolved (C705.select_policy C705.No_explicit None));
+  p705 "select targets auto2" (resolved (C705.select_policy (C705.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C705.part = { kind; cache } in
+  let hint ttl : C705.hint = { ttl } in
+  let req tools system messages cache explicit : C705.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p705:C705.part) = p705.kind^(match p705.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C705.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C705.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C705.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C705.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C705.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C705.messages)^"]" in
+  let msgc role kinds : C705.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p705 "cache auto tools sys" (showreq (C705.apply (req [C705.Tool{name="b705";cache=None};C705.Namespace{name="ns705";tools=[C705.Tool{name="a705";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C705.Auto) C705.Explicit_all)));
+  p705 "cache manual tool hint2" (showreq (C705.with_manual (req [C705.Tool{name="t705";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C705.Explicit_all)
+    {C705.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p705 "cache manual mixed oob" (showreq (C705.with_manual (req [] [] [] None C705.Explicit_all)
+    {C705.tool_hints=[(-1,hint None)];system_hints=[(705,hint None)];message_hints=[((0,705),hint None)]}));
+  p705 "breakpoints cap0" (let bp = C705.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C705.max_breakpoints);
+  p705 "cache control hint5m" (let bp = C705.new_breakpoints () in
+    match C705.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs705 j | None -> "none");
+  p705 "cache control drain" (let bp = C705.new_breakpoints ~cap:2 () in
+    let first = C705.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C705.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p705 "places none policy" (b705 (C705.places_markers (req [] [] [] None C705.No_explicit)));
+  p705 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs705 v) (C705.openai_ttl_fields C705.Explicit_all (Some (C705.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p705 "manual of applied2" (let r = C705.apply (req [C705.Tool{name="t705";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C705.Auto) C705.Explicit_all) in
+    let m = C705.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p705 "partial to json2" (js705 (A705.partial_to_json {A705.text=""}));
+  p705 "partial of json text" (match A705.partial_of_json (parse705 {|{"text":"hi705"}|}) with Some x -> x.text | None -> "none");
+  p705 "partial of json scalar" (match A705.partial_of_json (parse705 {|{"text":705}|}) with Some x -> x.text | None -> "none");
+  p705 "with partial set" (let e = {A705.reason_tag="Y705";message="m705";partial=None} in
+    match (A705.with_partial e (Some {A705.text=""})).partial with Some x -> x.text | None -> "none");
+  p705 "with partial keep" (let e = {A705.reason_tag="Y705";message="m705";partial=Some {A705.text=""}} in
+    match (A705.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E705 = A705.Extraction in
+  p705 "ext consts2" (E705.provider ^ "|" ^ E705.route_name ^ "|" ^ string_of_int (List.length E705.answer_types));
+  p705 "ext endpoint plain" (E705.endpoint_path "/a/b705/" ^ "|" ^ E705.endpoint_path "");
+  p705 "ext body plain" (js705 (E705.body ~model_id:"m705" ~input:"" ~fields:[] ()));
+  p705 "ext validate bogus" (match E705.validate_fields [("f705", parse705 {|{"type":"bogus705"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p705 "ext is answer3" (String.concat "," (List.map (fun t -> b705 (E705.is_answer_type t)) ["boolean";"estimate";"bogus705";""]));
+  let dec t s = match E705.decode_answer t (parse705 s) with Ok j -> js705 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p705 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":705}|}); ("number",{|{"value":"705"}|});
+     ("date",{|{"value":705}|}); ("list",{|{"value":"x705"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E705.decode_response ~fields (parse705 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js705 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo705 u.inputTokens^"/"^fo705 u.outputTokens^"/"^fo705 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p705 "ext resp two fields" (resp [("f",parse705 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b705"}}}}|});
+  p705 "ext resp extra answer" (resp [("f",parse705 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":705}}}}|});
+  p705 "ext resp empty env" (resp [("f",parse705 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp705 = A705.Compaction in
+  p705 "comp part full" (match Cp705.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q705");("encrypted",Message.String "enc705")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p705 "comp part summary only2" (match Cp705.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p705")]) with
+    Some c -> c.provider | None -> "none");
+  p705 "comp part null" (match Cp705.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p705 "comp resp with usage" (match Cp705.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b705 (u <> None) | None -> "none");
+  p705 "comp resp scalar" (match Cp705.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p705 "comp can forms2" (String.concat "," (List.map (fun m -> b705 (Cp705.can_compact ?mechanism:m Cp705.no_compact_api))
+    [Some "endpoint"; Some "trigger705"; Some ""]));
+  p705 "comp unsupported trigger2" (match Cp705.unsupported_compaction ~provider:"p705" ~route:"r705" ~mechanism:"endpoint705" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p705 "comp unsupported endpoint2" (match Cp705.unsupported_compaction ~provider:"p705" ~route:"r705" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re705 = A705.Request_encoding in
+  p705 "enc of valid2" (String.concat "," (List.map (fun s -> match Re705.of_string s with Some e -> Re705.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p705 "enc threshold2" (string_of_int (Re705.fast_gzip_threshold / 705));
+  p705 "enc headers gzip" (let (hs, body) = Re705.headers ~encoding:Re705.Zstd "hi705" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p705 "enc compress small" (match Re705.compress "x705" (Some Re705.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p705 "enc compress none enc" (match Re705.compress "x705" (Some Re705.None_encoding) with Some _ -> "some" | None -> "none");
+  p705 "enc decompress plain" (match Re705.decompress Re705.Gzip "not-gzip705" with Some s -> s | None -> "none");
+  (* route *)
+  let module R705 = A705.Route_adapter in
+  let proto : (Json.t, string, int) R705.protocol = { id="p705";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R705.http ~name:"n705" ~kind:"k705" ~protocol:proto ~path:"v705" in
+  let model = { R705.id="m705"; provider="prov705"; api } in
+  let reqh = R705.request ~model:{model with api=R705.with_base_url api "http://h/base705/"} ~prompt:"hi705" in
+  p705 "route compile slash" (match R705.compile reqh with Ok pr -> pr.url ^ " " ^ js705 pr.body | Error e -> e.message);
+  p705 "route terminal ok" (match R705.require_terminal ~route:"r705"
+      [Turn.Text_delta{id="1";text="hi705";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p705 "route terminal no finish" (match R705.require_terminal ~route:"r705"
+      [Turn.Text_delta{id="1";text="hi705";native=None}; Turn.Text_delta{id="2";text="more705";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p705 "route stream empty" (match R705.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p705 "route generate finish2" (match R705.generate ~send:(fun ~url:_ ~body:_ -> "a705\nb705\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all705 = List.rev !collected705 in
+   let slice705 a705 b705 =
+     List.filteri (fun i705 _ -> i705 >= a705 && i705 < b705) all705
+   in
+   check "D705 1 token sub sum"
+     (slice705 0 8 =
+      [
+        "705.";
+        "0.";
+        "nan";
+        "704.5";
+        "0.";
+        "-inf";
+        "None";
+        "1411." ])
+   ;
+   check "D705 2 visible tool-result"
+     (slice705 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "2115.";
+        "{\"type\":\"error\",\"value\":\"e705\"}";
+        "{\"type\":\"json\",\"value\":[705]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D705 3 is-value sanitize"
+     (slice705 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D705 4 sanitize json allow repair"
+     (slice705 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D705 5 repair parse-partial"
+     (slice705 32 40 =
+      [
+        "780d0a79373035";
+        "0b1b";
+        "e29da4";
+        "\"a705\239\191\189\"";
+        "{\"k705\239\191\189\":\"v705\"}";
+        "{\"a\":[{\"b705\":[{\"c705\":\"\239\191\189705\"}]}]}";
+        "511 496 0 -706 0 12 0 13";
+        "{\\\"i\\\":705,}" ])
+   ;
+   check "D705 6 parse-partial shapes"
+     (slice705 40 48 =
+      [
+        "{'j':1410}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u705\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[705]";
+        "{}" ])
+   ;
+   check "D705 7 parse-partial allow merge"
+     (slice705 48 56 =
+      [
+        "\"x705\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "705" ])
+   ;
+   check "D705 8 merge cost-matches"
+     (slice705 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t705\"";
+        "[705]";
+        "{}";
+        "[705e999]";
+        "[705]";
+        "true";
+        "null" ])
+   ;
+   check "D705 9 cost-matches ops"
+     (slice705 64 72 =
+      [
+        "{\"a\":705}";
+        "\"s705\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":705}";
+        "{\"a\":{\"b\":1410}}";
+        "{\"a\":705}" ])
+   ;
+   check "D705 10 override factor"
+     (slice705 72 80 =
+      [
+        "{\"a\":705}";
+        "{\"a\":705}";
+        "{\"a\":{\"b\":705,\"c\":2115}}";
+        "{\"when\":{\"x\":705},\"a\":1410}";
+        "{\"a\":705}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D705 11 factor estimate"
+     (slice705 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D705 12 estimate facts trim encode"
+     (slice705 88 96 =
+      [
+        "false";
+        "{\"price\":705,\"overrides\":null}";
+        "{\"price\":705,\"overrides\":[\"x705\"]}";
+        "{\"price\":705,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1410},{\"price\":2115}]}";
+        "{\"price\":705,\"overrides\":[{\"when\":{\"x\":{\"equals\":705}},\"price\":1410},{\"price\":2115}]}";
+        "1.";
+        "1410.";
+        "705." ])
+   ;
+   check "D705 13 encode valid-url"
+     (slice705 96 104 =
+      [
+        "1.";
+        "705.";
+        "1.";
+        "0.";
+        "0.";
+        "1410.";
+        "1.41";
+        "1410." ])
+   ;
+   check "D705 14 valid-url query endpoint"
+     (slice705 104 112 =
+      [
+        "994050.";
+        "705.";
+        "inf";
+        "serviceTier=flex705,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1410.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h705/api";
+        "" ])
+   ;
+   check "D705 15 endpoint normalize"
+     (slice705 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!705*()";
+        "x%40y%3Az705";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D705 16 normalize fold"
+     (slice705 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=705";
+        "http://h/p?b=";
+        "http://h/p?a=705&a=1410";
+        "http://h/p?b=705";
+        "http://h/apiv705" ])
+   ;
+   check "D705 17 fold secret auth"
+     (slice705 128 136 =
+      [
+        "http://h/v705?";
+        "InvalidRequest: Invalid request URL: /v705";
+        "assistant:[text:first705] | assistant:[call:c705/f705] | tool:[res:c705/f705={\"type\":\"text\",\"value\":\"ok705\"}]";
+        "assistant:[call:705/h705] | tool:[res:705/h705={\"type\":\"text\",\"value\":\"ok705\"}]";
+        "assistant:[call:705/f,call:1410/g] | tool:[res:705/f={\"type\":\"text\",\"value\":\"a705\"},res:1410/g={\"type\":\"text\",\"value\":\"dup705\"}]";
+        "system:[text:dev705]";
+        "user:[file:{\"uri\":\"u705.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:705/f] | tool:[res:705/f={\"type\":\"text\",\"value\":\"x705\"}]" ])
+   ;
+   check "D705 18 auth headers api-key"
+     (slice705 136 144 =
+      [
+        "assistant:[text:mid705] | tool:[res:705/f={\"type\":\"text\",\"value\":\"x705\"}]";
+        "T:a705b705,R:r705";
+        "none";
+        "None";
+        "t705a,t705b";
+        "";
+        "T:ab705";
+        "R:r" ])
+   ;
+   check "D705 19 auth custom media kind"
+     (slice705 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "705";
+        "x-a=2115";
+        "X-A=705";
+        "Ok authorization=Bearer tok705";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v705";
+        "Ok authorization=Bearer env705" ])
+   ;
+   check "D705 20 media detect extension"
+     (slice705 152 160 =
+      [
+        "Ok authorization=Bearer tok705";
+        "Ok a705=b705";
+        "Ok a=1410";
+        "Ok c=1410";
+        "Authentication:Missing auth credential: K705";
+        "Ok authorization=Bearer env705";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D705 21 media data-url base64"
+     (slice705 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D705 22 base64 make inline"
+     (slice705 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D705 23 inline source asset"
+     (slice705 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D705 24 asset gateway resolve"
+     (slice705 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTQxMA==";
+        "application/octet-stream|url:https://h/x705.jpg";
+        "image/gif|bytes:474946383961373035";
+        "application/octet-stream|url:https://h/x705.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D705 25 resolve select cache"
+     (slice705 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f705\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z705.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "705.";
+        "audio/mpeg|url:https://h/t705.mp3";
+        "all" ])
+   ;
+   check "D705 26 cache manual breakpoints"
+     (slice705 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D705 27 breakpoints places partial"
+     (slice705 208 216 =
+      [
+        "false true none";
+        "tools[b705,ns705(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t705] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D705 28 partial extraction"
+     (slice705 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi705";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D705 29 extraction decode response"
+     (slice705 224 232 =
+      [
+        "//a/b705/|/";
+        "{\"model\":\"m705\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D705 30 compaction encoding"
+     (slice705 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b705\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q705/-";
+        "none";
+        "none" ])
+   ;
+   check "D705 31 encoding route"
+     (slice705 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint705";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "2974";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D705 32 route terminal stream"
+     (slice705 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base705/v705 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
