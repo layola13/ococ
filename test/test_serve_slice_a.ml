@@ -357020,5 +357020,796 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap754\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m754\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f754\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D755 Provider_gemini eighty-first deep
+     boundary remainder: rotation
+     D752 gemini eightieth/D753 ai_core
+     eighty-first/D754 openai eighty-first;
+     self-take continuation, D754 sent 103806
+     awaiting muse booking, no new muse
+     message, member msgs record-only.
+     explore measured Provider_gemini 1117 lines
+     with eighty prior faces still has a
+     full remainder (180/256 values differ from
+     D752 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     eighty-first is taken. Pins flipped
+     spellings/shapes (755/1510 numerics, gen755
+     flips 215/215 gen574 pairs forward a->b,
+     opposite D752 direction, same as D749):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D752 spellings.
+     codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M755 = struct
+   module G755 = Provider_gemini let js755 = Provider_openai.json_to_string let obj755 f755 = Message.Object f755
+   let str755 s755 = Message.String s755 let b755 = string_of_bool
+   let asset755 source755 media_type755 : Ai_core.Media.asset = { source = source755; media_type = media_type755 }
+   let url755 url media_type755 = asset755 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type755 let ref755 provider id media_type755 =
+   asset755 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type755 let b64_755 data media_type755 =
+   asset755 (Ai_core.Media.Base64 { data; media_type = media_type755 }) media_type755
+   let bytes755 data media_type755 = asset755 (Ai_core.Media.Bytes { data; media_type = media_type755 })
+   media_type755 let try755 f755 = try js755 (f755 ()) with Failure m755 -> "Failure: " ^ m755
+   let req755 ?(model755 = "gemini-3-pro") msgs755 =
+   G755.default_request ~provider:"google" ~model:model755 msgs755 let contents755 ?model755 msgs755 =
+   js755 (Message.Array (G755.lower_contents (req755 ?model755 msgs755))) let call755 id755 name755 ?signature755
+   ?(input755 = obj755 [ ("a", Message.Int 1) ]) () : G755.tool_call =
+   { id = id755; name = name755; input = input755; signature = signature755 }
+   let asst755 ?(text755 = "") ?text_signature755 ?reasoning755 ?reasoning_signature755 ?(tool_calls755 = []) () =
+   G755.Assistant { text = text755; text_signature = text_signature755;
+   reasoning = reasoning755; reasoning_signature = reasoning_signature755; tool_calls = tool_calls755 }
+   let mcp755 asset755 = Ai_core.Content_part.Media { asset = asset755; filename = None; native = None }
+   let tcp755 t755 = Ai_core.Content_part.Text t755 let tool755 name755 : G755.tool =
+   Provider_openai.make_tool ~name:name755 ~description:("d-" ^ name755)
+   ~input_schema:(obj755 [ ("type", str755 "object") ]) () let err755 (e755 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e755.problem e755.message
+   (match e755.status with None -> "-" | Some i755 -> string_of_int i755) (Option.value e755.code ~default:"-")
+   (Option.value e755.body ~default:"-") (Option.value e755.cause ~default:"-") let native755 = function
+   | None -> "None" | Some l755 -> String.concat "," (List.map (fun (k755, v755) -> k755 ^ "=" ^ js755 v755) l755)
+   let usage755 = function | None -> "None" | Some u755 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u755.Turn.inputTokens with
+   | None -> "-" | Some f755 -> string_of_float f755) (match u755.outputTokens with
+   | None -> "-" | Some f755 -> string_of_float f755) (match u755.nonCachedInputTokens with
+   | None -> "-" | Some f755 -> string_of_float f755) (match u755.cacheReadInputTokens with
+   | None -> "-" | Some f755 -> string_of_float f755) (match u755.reasoningTokens with
+   | None -> "-" | Some f755 -> string_of_float f755) (match u755.totalTokens with
+   | None -> "-" | Some f755 -> string_of_float f755) (match u755.cost_usd with
+   | None -> "-" | Some f755 -> string_of_float f755) (Option.value u755.cost_source ~default:"-")
+   let norm_id755 id755 = if String.length id755 > 5 && String.sub id755 0 5 = "tool_" then "tool_GEN" else id755
+   let ev755 = function | Turn.Text_start t755 -> "Text_start " ^ t755.id | Turn.Text_delta t755 ->
+   "Text_delta " ^ t755.id ^ " " ^ t755.text ^ " native=" ^ native755 t755.native
+   | Turn.Text_end t755 -> "Text_end " ^ t755.id ^ " native=" ^ native755 t755.native
+   | Turn.Reasoning_start t755 -> "Reasoning_start " ^ t755.id | Turn.Reasoning_delta t755 ->
+   "Reasoning_delta " ^ t755.id ^ " " ^ t755.text ^ " native=" ^ native755 t755.native | Turn.Reasoning_end t755 ->
+   "Reasoning_end " ^ t755.id ^ " native=" ^ native755 t755.native | Turn.Tool_call t755 ->
+   "Tool_call " ^ norm_id755 t755.id ^ " " ^ t755.name ^ " " ^ js755 t755.input
+   ^ " native=" ^ native755 t755.native | Turn.Finish t755 ->
+   "Finish " ^ Turn.finish_reason_to_string t755.finish.reason
+   ^ " raw=" ^ Option.value t755.finish.raw ~default:"-" ^ " usage=" ^ usage755 t755.usage
+   ^ " native=" ^ native755 t755.native | Turn.Raw r755 -> "Raw " ^ js755 r755 | _ -> "Other" let evs755 = function
+   | Error e755 -> "Error " ^ err755 e755 | Ok es755 -> Printf.sprintf "Ok[%d] %s" (List.length es755)
+   (String.concat " | " (List.map ev755 es755))
+   let step1_755 payload755 = evs755 (G755.step (G755.create_parser ()) payload755) let seq755 payloads755 =
+   let parser755 = G755.create_parser () in
+   let steps755 = List.map (fun p755 -> evs755 (G755.step parser755 p755)) payloads755 in
+   String.concat " ;; " steps755 ^ " ;; finish: " ^ evs755 (Ok (G755.finish_events parser755))
+   let seqnr755 items755 = let parser755 = G755.create_parser () in let steps755 = List.map (fun item755 ->
+   match item755 with | `S s755 -> evs755 (G755.step parser755 s755)
+   | `N -> "next:" ^ evs755 (Ok (G755.next_request parser755))) items755 in String.concat " ;; " steps755
+   ^ " ;; finish: " ^ evs755 (Ok (G755.finish_events parser755)) let cand755 parts755 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts755 let gen755 r755 =
+   js755 (Option.value (G755.generation_config r755) ~default:Message.Null)
+   let body755 r755 = js755 (G755.body r755) let contains755 needle755 hay755 =
+   let n755 = String.length needle755 and h755 = String.length hay755 in let rec go755 i755 = i755 + n755 <= h755
+   && (String.sub hay755 i755 n755 = needle755 || go755 (i755 + 1)) in go755 0 let collected755 = ref []
+   let p755 _label755 value755 = let buf755 = Buffer.create (String.length value755) in String.iter (function
+   | '\n' -> Buffer.add_string buf755 "\\n" | '\t' -> Buffer.add_string buf755 "\\t"
+   | '\r' -> Buffer.add_string buf755 "\\r" | c755 -> Buffer.add_char buf755 c755) value755;
+   collected755 := Buffer.contents buf755 :: !collected755
+   let () =
+   (* A path consts (8) *)
+   p755 "path slash" (G755.path "m755;x"); p755 "path paren" (G755.path "m755(y)");
+   p755 "path star" (G755.path "m755&x"); p755 "path dquote" (G755.path "m755%q");
+   p755 "path models nested" (G755.path "models//m755");
+   p755 "consts base sentinel min" (G755.skip_thought_signature_validator ^ "|" ^ string_of_int (G755.min_thinking_budget + 1510)
+   ^ "|" ^ G755.default_base_url);
+   p755 "native keys order" (String.concat ";" (List.rev G755.native_keys));
+   p755 "lower starts edges" (G755.lower "GeMiNi755" ^ " " ^ b755 (G755.starts_with "gemini-755" "gemini")
+   ^ " " ^ b755 (G755.starts_with "" "") ^ " " ^ b755 (G755.starts_with "g755" "g755x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p755 ("routes " ^ m) (b755 (G755.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.755"; "gemini-2.5-pro-755x"; "gemini-2.5-flash_755"; "gemini-2.5;755";
+   "gemini-2.5,755"; "gemini-2.5(755)"; "gemini-2.5[755]"; "gemini-2.5<755>";
+   "gemini-2.5.7551"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash755"; "gemini-live755-2.5"; "Gemini-2.5-Pro755"; "gemini-2.5\t755" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p755 ("omits " ^ m) (b755 (G755.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-755x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-755-pro"; "gemma-6"; "gemini-1510"; "gemini-755 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro755"; "gemini-live-3-pro-755" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p755 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G755.fit_thinking_budget b m)))
+   [ (1510, Some 755); (755, Some 1510); (755, Some 576); (755, Some 566);
+   (32768, None); (32767, None); (-755, Some 755); (5, Some 755);
+   (755, Some (-1510)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p755 "escape quotes" (G755.escape_system_update_text "\"755\"&<>");
+   p755 "escape double amp" (G755.escape_system_update_text "&quot;755&quot;");
+   p755 "wrap space only" (String.escaped (G755.wrap_system_update " \t "));
+   p755 "wrap crlf" (String.escaped (G755.wrap_system_update "\ra755\nb755"));
+   p755 "text part sig empty" (js755 (G755.text_part ~signature:" " "v755 "));
+   p755 "text part empty sig" (js755 (G755.text_part ~signature:"s755" ""));
+   p755 "lower tool schema string" (js755 (G755.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str755 "755" ]) ())));
+   p755 "lower tool schema null" (js755 (G755.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p755 "lower tool schema float" (js755 (G755.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str755 "755") ())));
+   p755 "tool config required" (js755 (G755.lower_tool_config (G755.Function "f755 ")));
+   p755 "tool config none" (js755 (G755.lower_tool_config G755.Auto));
+   p755 "tool config function spaces" (js755 (G755.lower_tool_config (G755.Function " f755")));
+   p755 "escape unicode lt" (G755.escape_system_update_text "\240\159\152\128&755");
+   p755 "wrap nested tags" (G755.wrap_system_update "<<755>>");
+   p755 "lower tool desc empty" (js755 (G755.lower_tool
+   (Provider_openai.make_tool ~name:"f755" ~description:"" ~input_schema:(obj755 [ ("type", str755 "string755") ]) ())));
+   p755 "lower content part text" (js755 (G755.lower_content_part (tcp755 " ")));
+   (* F media part (16) *)
+   p755 "media video Gs mixed" (try755 (fun () -> G755.media_part (url755 "gs://b755/v755.avi" "video/x-msvideo")));
+   p755 "media image https url" (try755 (fun () -> G755.media_part (url755 "https://h755/i755.gif?x=755" "image/gif")));
+   p755 "media pdf http url" (try755 (fun () -> G755.media_part (url755 "http://h755/a755.wav" "audio/wav")));
+   p755 "media data uri video" (try755 (fun () -> G755.media_part (url755 "data:audio/mpeg;base64,AA755" "audio/mpeg")));
+   p755 "media ref google video" (try755 (fun () -> G755.media_part (ref755 "google" "files/755" "image/png")));
+   p755 "media bytes wav" (try755 (fun () -> G755.media_part (bytes755 "\137PNG755" "image/png")));
+   p755 "media b64 pdf" (try755 (fun () -> G755.media_part (b64_755 "AA755" "application/json")));
+   p755 "media url audio mp3" (try755 (fun () -> G755.media_part (url755 "gs://b755/a755.mp3" "audio/mpeg")));
+   p755 "media type svg" (try755 (fun () -> G755.media_part (b64_755 "AA755" "image/bmp")));
+   p755 "media type empty" (try755 (fun () -> G755.media_part (b64_755 "====" "image/png")));
+   p755 "media type slash only" (try755 (fun () -> G755.media_part (b64_755 "AA755" "/png")));
+   p755 "media bytes empty video" (try755 (fun () -> G755.media_part (bytes755 "" "audio/ogg")));
+   p755 "media ref other provider" (try755 (fun () -> G755.media_part (ref755 "anthropic" "file-755" "application/pdf")));
+   p755 "media gs pdf url" (try755 (fun () -> G755.media_part (url755 "gs://b755/d755.csv" "text/csv")));
+   p755 "media b64 webp" (try755 (fun () -> G755.media_part (b64_755 "AA755" "image/x-icon")));
+   p755 "media video gs query" (try755 (fun () -> G755.media_part (url755 "gs://b755/v755.mp4?x=755#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p755 "contents system only" (contents755 [ G755.System "s755"; G755.System "t755"; G755.System "u755" ]);
+   p755 "contents user assistant" (contents755 [ G755.User "u755"; G755.User "v755" ]);
+   p755 "contents reasoning sig" (contents755 [ asst755 ~reasoning755:"r755" () ]);
+   p755 "contents text sig reasoning sig" (contents755 [ asst755 ~text755:"t755" ~reasoning755:"r755" () ]);
+   p755 "contents user content media only" (contents755
+   [ G755.User_content [ mcp755 (b64_755 "AA755" "image/png"); tcp755 "x755" ] ]);
+   p755 "contents assistant content text only" ((try contents755 [ G755.Assistant_content [ mcp755 (b64_755 "AA755" "image/png") ] ] with Failure m755 -> "Failure: " ^ m755));
+   p755 "contents result then assistant" (contents755
+   [ G755.Tool_result { id = "c755"; name = "f"; content = "r755" }; asst755 ~text755:"a755" () ]);
+   p755 "contents system user system user" (contents755
+   [ G755.System "s755"; asst755 ~text755:"a755" (); G755.System "t755" ]);
+   p755 "contents reasoning sig only empty" (contents755 [ asst755 ~text_signature755:"ts755" ~reasoning_signature755:"rs755" () ]);
+   p755 "contents empty assistant" (contents755 [ G755.User "" ]);
+   p755 "contents user spaces" (contents755 [ G755.System "" ]);
+   p755 "contents system tab merge" (contents755 [ G755.User "\r755\t" ]);
+   p755 "contents two results diff" (contents755
+   [ G755.Tool_result { id = "c1"; name = "f"; content = "r755" };
+   G755.Tool_result { id = "c2"; name = "f"; content = "s755" } ]);
+   p755 "contents user content empty" (contents755 [ G755.User_content [] ]);
+   p755 "contents assistant content empty" (contents755 [ G755.Assistant_content [] ]);
+   p755 "contents live3 call keep" (contents755 ~model755:"gemini-4-pro"
+   [ asst755 ~tool_calls755:[ call755 "id755" "f" () ] () ]);
+   p755 "contents gemini2 call omit" (contents755 ~model755:"gemini-2-flash"
+   [ asst755 ~tool_calls755:[ call755 "id755" "f" () ] () ]);
+   p755 "contents user emoji" (contents755 [ G755.System "\240\159\152\128755 & \"q\"" ]);
+   p755 "contents system tags" (contents755 [ G755.User " 755 " ]);
+   p755 "contents assistant text spaces" (contents755 [ asst755 ~reasoning755:"\n755\t" () ]);
+   (* H calls results tool content (24) *)
+   p755 "calls four unsigned" (contents755 [ asst755 ~tool_calls755:
+   [ call755 "c1" "a" ~signature755:"s1" (); call755 "c2" "b" ~signature755:"s2" () ] () ]);
+   p755 "calls signed first only" (contents755 [ asst755 ~tool_calls755:
+   [ call755 "c1" "a" (); call755 "c2" "b" (); call755 "c3" "c" ~signature755:"s755" () ] () ]);
+   p755 "calls signed last only" (contents755 [ asst755 ~tool_calls755:
+   [ call755 "c1" "a" ~signature755:" " (); call755 "c2" "b" ~signature755:"\t" () ] () ]);
+   p755 "call input string" (contents755 [ asst755 ~tool_calls755:[ call755 "c755" "f" ~input755:(str755 "755") () ] () ]);
+   p755 "call input int" (contents755 [ asst755 ~tool_calls755:[ call755 "c755" "f" ~input755:(Message.Int 755) () ] () ]);
+   p755 "call input bool" (contents755 [ asst755 ~tool_calls755:[ call755 "c755" "f" ~input755:(Message.Bool true) () ] () ]);
+   p755 "call input nested array" (contents755 [ asst755 ~tool_calls755:[ call755 "c755" "f"
+   ~input755:(Message.Array [ Message.Int 755; str755 "x755" ]) () ] () ]);
+   p755 "result spaces content" (contents755 [ G755.Tool_result { id = "c755"; name = "f"; content = " " } ]);
+   p755 "result json like" (contents755 [ G755.Tool_result { id = "c755"; name = "f"; content = "{\"x\":755}" } ]);
+   p755 "results same id diff name" (contents755
+   [ G755.Tool_result { id = "c755"; name = "f"; content = "r755" };
+   G755.Tool_result { id = "c755"; name = "g"; content = "r755" } ]);
+   p755 "tool content media only modern" (contents755 [ G755.Tool_result_content { id = "c755"; name = "f";
+   content = [ mcp755 (b64_755 "AA755" "image/png") ] } ]);
+   p755 "tool content legacy text only" (contents755 ~model755:"gemini-2.5-pro"
+   [ G755.Tool_result_content { id = "c755"; name = "f"; content = [ tcp755 "a755"; mcp755 (b64_755 "AA755" "image/png") ] } ]);
+   p755 "pending flush by user" ((try contents755 [ G755.Tool_result_content { id = "c755"; name = "f";
+   content = [ mcp755 (url755 "gs://b755/v755.mp4" "video/mp4") ] }; asst755 ~text755:"next755" () ] with Failure m755 -> "Failure: " ^ m755));
+   p755 "pending flush by result" (contents755 [ G755.Tool_result_content { id = "c755"; name = "f";
+   content = [ mcp755 (b64_755 "AA755" "image/png") ] };
+   G755.User "u755" ]);
+   p755 "result omit gemini2" (contents755 ~model755:"gemini-2.5-flash"
+   [ G755.Tool_result { id = "c755"; name = "f"; content = "r755" } ]);
+   p755 "result keep gemini3" (contents755 ~model755:"gemini-4-pro"
+   [ G755.Tool_result { id = "c755"; name = "f"; content = "r755" } ]);
+   p755 "call name unicode" (contents755 [ asst755 ~tool_calls755:[ call755 "c755" "f755/g" () ] () ]);
+   p755 "call id spaces" (contents755 [ asst755 ~tool_calls755:[ call755 " c755 " "f755" () ] () ]);
+   p755 "result name empty" (contents755 [ G755.Tool_result { id = "c755"; name = ""; content = "r755" } ]);
+   p755 "tool content three texts" (contents755 [ G755.Tool_result_content { id = "c755"; name = "f";
+   content = [ mcp755 (b64_755 "AA755" "image/png"); mcp755 (b64_755 "BB755" "image/jpeg") ] } ]);
+   p755 "tool content media text media" (contents755 [ G755.Tool_result_content { id = "c755"; name = "f";
+   content = [ tcp755 "pre755"; mcp755 (b64_755 "AA755" "image/png") ] } ]);
+   p755 "tool content legacy bytes text" ((try contents755 ~model755:"gemini-2.5-flash"
+   [ G755.Tool_result_content { id = "c755"; name = "f"; content =
+   [ tcp755 "head755"; mcp755 (url755 "gs://b755/a755.mp3" "audio/mpeg") ] } ] with Failure m755 -> "Failure: " ^ m755));
+   p755 "tool content modern ref inline" ((try contents755 [ G755.Tool_result_content { id = "c755"; name = "f";
+   content = [ mcp755 (ref755 "google" "files/755" "image/png"); tcp755 "cap755" ] } ] with Failure m755 -> "Failure: " ^ m755));
+   p755 "calls text reasoning calls" (contents755 [ asst755 ~text755:"t755"
+   ~tool_calls755:[ call755 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req755 [ G755.User "hi755" ] in
+   p755 "gen temp zero" (gen755 { req0 with temperature = Some 0.755 });
+   p755 "gen temp negative" (gen755 { req0 with temperature = Some (-1.) });
+   p755 "gen top p one" (gen755 { req0 with top_p = Some 1. });
+   p755 "gen top k zero" (gen755 { req0 with top_k = Some 0 });
+   p755 "gen seed negative" (gen755 { req0 with seed = Some (-755) });
+   p755 "gen max zero" (gen755 { req0 with max_tokens = Some 0 });
+   p755 "gen penalties zero" (gen755 { req0 with frequency_penalty = Some (-0.755); presence_penalty = Some 0.755 });
+   p755 "gen stop empty list" (gen755 { req0 with stop = Some [ ""; "" ] });
+   p755 "gen stop one empty" (gen755 { req0 with stop = Some [ "a755"; "a755"; "b755" ] });
+   p755 "gen budget zero" (gen755 { req0 with options = { G755.default_options with thinking_config =
+   Some { G755.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p755 "gen budget negative" (gen755 { req0 with options = { G755.default_options with thinking_config =
+   Some { G755.thinking_budget = Some (-755); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p755 "gen include false" (gen755 { req0 with options = { G755.default_options with thinking_config =
+   Some { G755.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p755 "gen level high" (gen755 { req0 with options = { G755.default_options with thinking_config =
+   Some { G755.thinking_budget = None; include_thoughts = None; thinking_level = Some "low755" } } });
+   p755 "gen level High caps" (gen755 { req0 with options = { G755.default_options with thinking_config =
+   Some { G755.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p755 "gen level empty" (gen755 { req0 with options = { G755.default_options with thinking_config =
+   Some { G755.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p755 "body cached spaces" (body755 { req0 with options = { G755.default_options with cached_content = Some "cachedContents/abc755" } });
+   p755 "body tier flex" (body755 { req0 with options = { G755.default_options with service_tier = Some "flex755" } });
+   p755 "body tier unknown" (body755 { req0 with options = { G755.default_options with service_tier = Some "priority" } });
+   p755 "body labels empty key val" (body755 { req0 with options = { G755.default_options with
+   labels = [ ("", "v755"); ("k755", "") ] } });
+   p755 "body safety array" (body755 { req0 with options = { G755.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p755 "body safety null" (body755 { req0 with options = { G755.default_options with
+   safety_settings = Some Message.Null } });
+   p755 "body safety int" (body755 { req0 with options = { G755.default_options with
+   safety_settings = Some (Message.Int 755) } });
+   p755 "body system one empty" (body755 { req0 with system = [ ""; "" ] });
+   p755 "body tools two" (body755 { req0 with tools = [ tool755 "f755"; tool755 "g755" ] });
+   p755 "body choice required no tools" (body755 { req0 with tool_choice = Some G755.Auto });
+   p755 "body choice auto tools" (body755 { req0 with tools = [ tool755 "f755" ]; tool_choice = Some (G755.Function "f755") });
+   p755 "body model legacy" (body755 (req755 ~model755:"gemini-2.0-flash" [ G755.User "hi755" ]));
+   p755 "gen all fields" (gen755 { req0 with max_tokens = Some 1510; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 755; stop = Some [ "x755" ] });
+   (* J error of event (16) *)
+   let eoe s = err755 (G755.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p755 "err code 400 plain" (eoe {|{"error":{"message":"ia755","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p755 "err code 401" (eoe {|{"error":{"message":"ua755","code":401,"status":"UNAUTHENTICATED"}}|});
+   p755 "err code 403 plain" (eoe {|{"error":{"message":"pd755","code":403}}|});
+   p755 "err code 429 plain" (eoe {|{"error":{"message":"rl755","code":429}}|});
+   p755 "err code 500 plain" (eoe {|{"error":{"message":"int755","code":500}}|});
+   p755 "err code 502" (eoe {|{"error":{"message":"bg755","code":502}}|});
+   p755 "err code 503 no status" (eoe {|{"error":{"message":"de755","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p755 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc755","code":499}}|});
+   p755 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p755 "err code string numeric" (eoe {|{"error":{"message":"m755","code":"429"}}|});
+   p755 "err code float" (eoe {|{"error":{"message":"m755","code":400.5}}|});
+   p755 "err null fields" (eoe {|{"error":[]}|});
+   p755 "err empty object" (eoe {|{"error":755}|});
+   p755 "err details message" (eoe {|{"error":{"message":"m755","code":400,"details":[{"x":755}]}}|});
+   p755 "err status lowercase" (eoe {|{"error":{"message":"m755","code":400,"status":"invalid_argument"}}|});
+   p755 "err top level string" (eoe {|"e755"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G755.map_finish_reason r tc) in
+   p755 "fin stop no tools" (fin (Some "STOP") false);
+   p755 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p755 "fin safety no tools" (fin (Some "SAFETY") true);
+   p755 "fin recitation" (fin (Some "RECITATION") false);
+   p755 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p755 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p755 "fin spii" (fin (Some "SPII") false);
+   p755 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p755 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p755 "fin other" (fin (Some "OTHER") false);
+   p755 "fin unspecified no tools" (fin None false);
+   p755 "terminal stop" (match G755.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p755 "terminal max tokens" (match G755.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p755 "terminal other" (match G755.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p755 "terminal none" (match G755.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p755 "filtered recitation" (b755 (G755.content_filtered (Some "IMAGE_SAFETY")));
+   p755 "filtered blocklist" (b755 (G755.content_filtered (Some "SPII")));
+   p755 "filtered spii" (b755 (G755.content_filtered (Some "BLOCKLIST")));
+   p755 "filtered none" (b755 (G755.content_filtered (Some "MAX_TOKENS")));
+   p755 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G755.content_filter_reasons)
+   (List.length G755.error_finish_reasons) (List.length G755.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage755 (G755.map_usage (Stream.Json.parse_opt s)) in
+   p755 "usage prompt only" (mu {|{"promptTokenCount":1510,"candidatesTokenCount":755}|});
+   p755 "usage candidates only" (mu {|{"candidatesTokenCount":1510,"thoughtsTokenCount":755}|});
+   p755 "usage total only" (mu {|{"totalTokenCount":1510,"promptTokenCount":755}|});
+   p755 "usage thoughts only" (mu {|{"promptTokenCount":755,"cachedContentTokenCount":1510,"thoughtsTokenCount":755}|});
+   p755 "usage cached only" (mu {|{"toolUsePromptTokenCount":755,"thoughtsTokenCount":755,"candidatesTokenCount":755}|});
+   p755 "usage tooluse only" (mu {|{"promptTokenCount":-755,"candidatesTokenCount":755}|});
+   p755 "usage negative prompt" (mu {|{"totalTokenCount":755.9,"promptTokenCount":1510.5}|});
+   p755 "usage float counts" (mu {|{"promptTokenCount":755,"cost":755}|});
+   p755 "usage cost string" (mu {|{"trafficType":"ON_DEMAND755","promptTokenCount":755}|});
+   p755 "usage empty object" (mu {|null|});
+   p755 "usage null json" (mu {|{"promptTokenCount":755,"candidatesTokenCount":755,"totalTokenCount":1510,"cachedContentTokenCount":755,"thoughtsTokenCount":755,"toolUsePromptTokenCount":755,"cost":0.755}|});
+   p755 "usage extra fields" (mu {|{"candidatesTokenCount":755,"totalTokenCount":755}|});
+   let cont ss = usage755 (G755.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p755 "continued empty" (cont [ {|{"candidatesTokenCount":755,"cost":1.755}|} ]);
+   p755 "continued single" (cont [ {|{"promptTokenCount":755,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1510,"candidatesTokenCount":6}|}; {|{"promptTokenCount":755,"candidatesTokenCount":7}|} ]);
+   p755 "continued three cost" (cont
+   [ {|{"promptTokenCount":755,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p755 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":755,"totalTokenCount":1510}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":755}|} ]);
+   p755 "continued cached sum" (cont
+   [ {|{"promptTokenCount":755,"cost":0.755}|}; {|{"promptTokenCount":1510,"cost":0.444}|} ]);
+   p755 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":755}|}; {|{"candidatesTokenCount":1510}|} ]);
+   p755 "sum tokens empty" (match G755.sum_tokens [ Some 1510.; Some (-755.) ] with None -> "none" | Some f -> string_of_float f);
+   p755 "sum tokens single neg" (match G755.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p755 "step text finish same" (seq755
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi755","thought":true}]}}]}|} ]);
+   p755 "step call finish same" (seq755
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre755"},{"functionCall":{"id":"c755","name":"f","args":{"x":755}}}]}}]}|} ]);
+   p755 "step reasoning only frame" (step1_755 (cand755 {|{"thoughtSignature":"ts755"}|}));
+   p755 "step two calls same frame" (step1_755 (cand755
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":755}}}|}));
+   p755 "step thought sig only part" (step1_755 (cand755 {|{"text":"t755","thought":true,"thoughtSignature":"sig755"}|}));
+   p755 "step text empty no thought" (seq755 [ cand755 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p755 "step call args string" (step1_755 (cand755 {|{"functionCall":{"id":"c755","name":"f","args":"755"}}|}));
+   p755 "step call args int" (step1_755 (cand755 {|{"functionCall":{"id":"c755","name":"f","args":[755]}}|}));
+   p755 "step call args null" (step1_755 (cand755 {|{"functionCall":{"id":"c755","name":"f","args":null}}|}));
+   p755 "step call args array" (step1_755 (cand755 {|{"functionCall":{"id":755,"name":"f","args":{}}}|}));
+   p755 "step call id numeric" (step1_755 (cand755 {|{"functionCall":{"id":"c755","name":755,"args":{}}}|}));
+   p755 "step call name numeric" (step1_755 (cand755 {|{"functionCall":{"id":"c755","name":"f"}}|}));
+   p755 "step executable code part" (step1_755 (cand755 {|{"executableCode":{"language":"PYTHON","code":"x=755"}}|}));
+   p755 "step inline missing mime" (step1_755 (cand755 {|{"inlineData":{"data":"AA755"}}|}));
+   p755 "step inline missing data" (step1_755 (cand755 {|{"inlineData":{"mimeType":"image/png","data":755}}|}));
+   p755 "step file data part" (step1_755 (cand755 {|{"fileData":{"fileUri":"gs://b755/v755.mp4"}}|}));
+   p755 "step candidate index" (step1_755
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p755 "step finish numeric" (seq755 [ {|{"candidates":[{"finishReason":755}]}|} ]);
+   p755 "step usage only frame" (seq755 [ {|{"usageMetadata":"u755"}|} ]);
+   p755 "step feedback other" (seq755 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p755 "step error code string" (step1_755 {|{"error":{"message":"m755","code":503,"status":"UNAVAILABLE"}}|});
+   p755 "step candidates empty" (seq755 [ {|{"candidates":[{}]}|} ]);
+   p755 "step candidates null" (seq755 [ {|{"candidates":[755]}|} ]);
+   p755 "step top array" (step1_755 {|[]|});
+   p755 "step top number" (step1_755 {|755|});
+   p755 "step role MODEL caps" (step1_755 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi755"}]}}]}|});
+   p755 "step text thought false" (step1_755 (cand755 {|{"text":"hi755","thought":"true"}|}));
+   p755 "step text thought string" (step1_755 (cand755 {|{"text":"hi755"},{"functionCall":{"id":"c755","name":"f","args":{}},"thoughtSignature":"cs755"}|}));
+   (* N seq finish next sse (16) *)
+   p755 "seq text then error" (seq755 [ cand755 {|{"text":"hi755","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p755 "seq call finish max" (seq755 [ cand755 {|{"functionCall":{"id":"c755","name":"f","args":{}}}|};
+   {|{"error":{"message":"m755","code":500}}|} ]);
+   p755 "seq next before any" (seqnr755 [ `N; `S {|{"text":"hi755"}|}; `N ]);
+   p755 "seq next after finish" (seqnr755 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late755"}|} ]);
+   p755 "sse crlf" (evs755 (G755.parse_sse ("data: " ^ cand755 {|{"text":"hi755"}|} ^ "\r\n\r\n")));
+   p755 "sse multiline data" (evs755 (G755.parse_sse ("event: message755\ndata: " ^ cand755 {|{"text":"hi755"}|} ^ "\n\n")));
+   p755 "sse done marker" (evs755 (G755.parse_sse "data: [DONE] \n\n"));
+   p755 "sse empty body" (evs755 (G755.parse_sse ": only755\n\n"));
+   p755 "sse include raw error" (evs755 (G755.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m755\",\"code\":503}}\n\n"));
+   p755 "seq two finishes" (seq755 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p755 "seq feedback then finish" (seq755 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p755 "seq usage twice finish" (seq755
+   [ {|{"usageMetadata":{"promptTokenCount":755,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":1510,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p755 "sse custom route valid" (evs755 (G755.parse_sse ~route:"vertex/generate755"
+   ("data: " ^ cand755 {|{"text":"hi755"}|} ^ "\n\n")));
+   p755 "sse custom metadata key" (evs755 (G755.parse_sse ~metadata_key:"vertex755"
+   ("data: " ^ cand755 {|{"text":"hi755"}|} ^ "\n\n")));
+   p755 "seq reasoning call sig" (seq755 [ cand755 {|{"text":"r755","thought":true,"thoughtSignature":"rs755"}|};
+   cand755 {|{"functionCall":{"id":"c755","name":"f","args":{}},"thoughtSignature":"cs755"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p755 "finish events empty parser" (evs755 (Ok (G755.finish_events (G755.create_parser ()))))
+   end in
+   let all755 = List.rev !M755.collected755 in
+   let slice755 a755 b755 =
+     List.filteri (fun i755 _ -> i755 >= a755 && i755 < b755) all755
+   in
+   check "D755 1 path consts"
+     (slice755 0 8 =
+      [
+        "/models/m755;x:streamGenerateContent?alt=sse";
+        "/models/m755(y):streamGenerateContent?alt=sse";
+        "/models/m755&x:streamGenerateContent?alt=sse";
+        "/models/m755%q:streamGenerateContent?alt=sse";
+        "/models/models//m755:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|2022|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini755 false true true" ])
+   ;
+   check "D755 2 legacy suffix punct"
+     (slice755 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D755 3 legacy version caps"
+     (slice755 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D755 4 omits majors"
+     (slice755 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D755 5 omits live gemma"
+     (slice755 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D755 6 fit escape wrap"
+     (slice755 40 48 =
+      [
+        "512";
+        "755";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-755";
+        "5" ])
+   ;
+   check "D755 7 escape tool schema"
+     (slice755 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"755\"&amp;&lt;&gt;";
+        "&amp;quot;755&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra755\\nb755\\n</system-update>" ])
+   ;
+   check "D755 8 tool config media"
+     (slice755 56 64 =
+      [
+        "{\"text\":\"v755 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s755\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"755\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"755\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f755 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f755\"]}}" ])
+   ;
+   check "D755 9 media ref bytes"
+     (slice755 64 72 =
+      [
+        "\240\159\152\128&amp;755";
+        "<system-update>\\n&lt;&lt;755&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f755\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string755\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b755/v755.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D755 10 media types gs"
+     (slice755 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/755\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzc1NQ==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA755\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA755\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA755\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D755 11 contents system sig"
+     (slice755 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA755\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b755/v755.mp4?x=755#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns755\\n</system-update>\"},{\"text\":\"<system-update>\\nt755\\n</system-update>\"},{\"text\":\"<system-update>\\nu755\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u755\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v755\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r755\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r755\",\"thought\":true},{\"text\":\"t755\"}]}]" ])
+   ;
+   check "D755 12 contents empty lists"
+     (slice755 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA755\"}},{\"text\":\"x755\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA755\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c755\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r755\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a755\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns755\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a755\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt755\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r755\\t\"}]}]" ])
+   ;
+   check "D755 13 contents omit emoji"
+     (slice755 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r755\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s755\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id755\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\128755 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 755 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n755\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D755 14 calls signed inputs"
+     (slice755 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s755\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c755\",\"name\":\"f\",\"args\":\"755\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c755\",\"name\":\"f\",\"args\":755},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c755\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c755\",\"name\":\"f\",\"args\":[755,\"x755\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c755\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D755 15 call inputs results"
+     (slice755 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c755\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":755}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c755\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r755\"}}},{\"functionResponse\":{\"id\":\"c755\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r755\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c755\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA755\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a755\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA755\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c755\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b755/v755.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next755\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c755\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA755\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u755\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r755\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c755\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r755\"}}}]}]" ])
+   ;
+   check "D755 16 tool content pending"
+     (slice755 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c755\",\"name\":\"f755/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c755 \",\"name\":\"f755\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c755\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r755\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c755\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA755\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB755\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c755\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre755\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA755\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c755\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap755\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/755\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t755\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D755 17 result omit keep"
+     (slice755 128 136 =
+      [
+        "{\"temperature\":0.755}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-755}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-0.755,\"presencePenalty\":0.755}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D755 18 tool content order"
+     (slice755 136 144 =
+      [
+        "{\"stopSequences\":[\"a755\",\"a755\",\"b755\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-755,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low755\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc755\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi755\"}]}]}" ])
+   ;
+   check "D755 19 gen temp top seed"
+     (slice755 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi755\"}]}],\"serviceTier\":\"flex755\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi755\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi755\"}]}],\"labels\":{\"\":\"v755\",\"k755\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi755\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi755\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi755\"}]}],\"safetySettings\":755}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi755\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi755\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f755\",\"description\":\"d-f755\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g755\",\"description\":\"d-g755\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D755 20 gen budget level body"
+     (slice755 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi755\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi755\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f755\",\"description\":\"d-f755\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f755\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi755\"}]}]}";
+        "{\"maxOutputTokens\":1510,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":755,\"stopSequences\":[\"x755\"]}";
+        "problem=invalid-request message=ia755 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia755\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua755 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua755\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd755 status=403 code=- body={\"error\":{\"message\":\"pd755\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl755 status=429 code=- body={\"error\":{\"message\":\"rl755\",\"code\":429}} cause=-" ])
+   ;
+   check "D755 21 body tier labels safety"
+     (slice755 160 168 =
+      [
+        "problem=internal message=int755 status=500 code=- body={\"error\":{\"message\":\"int755\",\"code\":500}} cause=-";
+        "problem=internal message=bg755 status=502 code=- body={\"error\":{\"message\":\"bg755\",\"code\":502}} cause=-";
+        "problem=internal message=de755 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de755\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc755 status=499 code=- body={\"error\":{\"message\":\"cc755\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m755 status=- code=429 body={\"error\":{\"message\":\"m755\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m755 status=400 code=- body={\"error\":{\"message\":\"m755\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D755 22 body system tools choice"
+     (slice755 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":755} cause=-";
+        "problem=invalid-request message=m755 status=400 code=- body={\"error\":{\"message\":\"m755\",\"code\":400,\"details\":[{\"x\":755}]}} cause=-";
+        "problem=invalid-request message=m755 status=400 code=invalid_argument body={\"error\":{\"message\":\"m755\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e755\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D755 23 error codes status"
+     (slice755 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D755 24 error fields top"
+     (slice755 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D755 25 finish mapping terminal"
+     (slice755 192 200 =
+      [
+        "in=1510. out=755. noncached=1510. cached=- reasoning=- total=2265. cost=- src=-";
+        "in=- out=2265. noncached=- cached=- reasoning=755. total=2265. cost=- src=-";
+        "in=755. out=- noncached=755. cached=- reasoning=- total=1510. cost=- src=-";
+        "in=755. out=- noncached=0. cached=1510. reasoning=755. total=755. cost=- src=-";
+        "in=755. out=1510. noncached=755. cached=- reasoning=755. total=2265. cost=- src=-";
+        "in=-755. out=755. noncached=-755. cached=- reasoning=- total=0. cost=- src=-";
+        "in=1510.5 out=- noncached=1510.5 cached=- reasoning=- total=755.9 cost=- src=-";
+        "in=755. out=- noncached=755. cached=- reasoning=- total=755. cost=755. src=provider" ])
+   ;
+   check "D755 26 filtered usage single"
+     (slice755 200 208 =
+      [
+        "in=755. out=- noncached=755. cached=- reasoning=- total=755. cost=- src=-";
+        "None";
+        "in=1510. out=1510. noncached=755. cached=755. reasoning=755. total=1510. cost=0.755 src=provider";
+        "in=- out=755. noncached=- cached=- reasoning=- total=755. cost=- src=-";
+        "in=- out=755. noncached=- cached=- reasoning=- total=755. cost=1.755 src=provider";
+        "in=755. out=18. noncached=755. cached=- reasoning=- total=773. cost=- src=-";
+        "in=755. out=3. noncached=655. cached=100. reasoning=- total=758. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=805. total=- cost=- src=-" ])
+   ;
+   check "D755 27 usage combos continued"
+     (slice755 208 216 =
+      [
+        "in=755. out=- noncached=755. cached=- reasoning=- total=755. cost=1.199 src=provider";
+        "in=- out=2265. noncached=- cached=- reasoning=- total=2265. cost=- src=-";
+        "755.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi755 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre755 native=None | Text_end text-0 native=None | Tool_call c755 f {\"x\":755} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":755} native=None" ])
+   ;
+   check "D755 28 continued sum parser"
+     (slice755 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t755 native=google={\"thoughtSignature\":\"sig755\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c755 f \"755\" native=None";
+        "Ok[1] Tool_call c755 f [755] native=None";
+        "Ok[1] Tool_call c755 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c755 f {} native=None" ])
+   ;
+   check "D755 29 parser calls args"
+     (slice755 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA755\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":755}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D755 30 parser parts candidates"
+     (slice755 232 240 =
+      [
+        "Error problem=internal message=m755 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m755\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi755 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi755 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi755 native=None | Text_end text-0 native=None | Tool_call c755 f {} native=google={\"thoughtSignature\":\"cs755\"}" ])
+   ;
+   check "D755 31 seq next sse"
+     (slice755 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi755 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c755 f {} native=None ;; Error problem=internal message=m755 status=500 code=- body={\"error\":{\"message\":\"m755\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi755 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi755 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D755 32 sse seq text finish"
+     (slice755 248 256 =
+      [
+        "Error problem=internal message=m755 status=503 code=- body={\"error\":{\"message\":\"m755\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=1510. out=2. noncached=1510. cached=- reasoning=- total=1512. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi755 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi755 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r755 native=google={\"thoughtSignature\":\"rs755\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs755\"} | Tool_call c755 f {} native=google={\"thoughtSignature\":\"cs755\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
