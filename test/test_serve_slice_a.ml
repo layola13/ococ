@@ -305404,5 +305404,792 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r689 native=google={\"thoughtSignature\":\"rs689\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs689\"} | Tool_call c689 f {} native=google={\"thoughtSignature\":\"cs689\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D690 Ai_core sixtieth deep boundary
+     remainder (self-select): rotation D687 Ai_core
+     fifty-ninth/D688 Provider_openai fifty-ninth/
+     D689 Provider_gemini fifty-ninth, next Ai_core
+     sixtieth; D689 delivered.
+     explore measured Ai_core 3060
+     lines with fifty-nine prior faces still has
+     a full remainder (167/256 values differ from D687
+     after rotation numeric normalization, generic-
+     numeric 149/256), so no fallback. Pins flipped
+     spellings/shapes vs D687 with 690/1380 values
+     (gen690 flips 190/190 gen572 pairs reverse b->a,
+     opposite D687 direction, same as D684; pair142
+     forward per D687 state, see gen690.py):
+     token/visible arithmetic edges, tool-result/
+     is-value shapes, sanitize surrogate/overlong,
+     Allow combos, repair, parse-partial and allow
+     cross gates, merge, cost-matches ops,
+     override/factor, estimate, facts/trim/encode/
+     valid-url/query/endpoint, normalize, fold,
+     secret/auth headers, media kind/detect/
+     data-url/base64/make/inline/source/asset,
+     gateway/cache resolve/select/manual/
+     breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A690 = Ai_core in
+   let module M690 = Ai_core.Media in
+   let module C690 = Ai_core.Cache_policy in
+   let js690 = Json.to_string in
+   let parse690 s690 =
+     match Json.parse s690 with Ok j690 -> j690 | Error _ -> failwith s690
+   in
+   let b690 = string_of_bool in
+   let mjs690 =
+     let rec go690 = function
+       | Message.Null -> "null"
+       | Message.Bool x690 -> string_of_bool x690
+       | Message.Int i690 -> string_of_int i690
+       | Message.Float f690 -> string_of_float f690
+       | Message.String s690 -> "\"" ^ s690 ^ "\""
+       | Message.Array xs690 ->
+           "[" ^ String.concat "," (List.map go690 xs690) ^ "]"
+       | Message.Object fs690 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k690, v690) -> "\"" ^ k690 ^ "\":" ^ go690 v690) fs690)
+           ^ "}"
+     in
+     go690
+   in
+   let fo690 = function None -> "None" | Some f690 -> string_of_float f690 in
+   let hex690 s690 =
+     String.concat ""
+       (List.init (String.length s690)
+          (fun i690 -> Printf.sprintf "%02x" (Char.code s690.[i690])))
+   in
+   let collected690 = ref [] in
+   let p690 _label690 v690 = collected690 := v690 :: !collected690 in
+  (
+  (* token *)
+  p690 "sub zero neg" (fo690 (A690.subtract_tokens (Some (-690.)) (Some 690.)));
+  p690 "sub inf neginf" (fo690 (A690.subtract_tokens (Some infinity) (Some infinity)));
+  p690 "sub nan" (fo690 (A690.subtract_tokens (Some 690.) (Some nan)));
+  p690 "sub tiny" (fo690 (A690.subtract_tokens (Some 690.5) (Some 1380.)));
+  p690 "sum frac pair" (fo690 (A690.sum_tokens [Some 0.690; Some 0.431; Some (-1.)]));
+  p690 "sum big" (fo690 (A690.sum_tokens [Some 1e308; Some (-1e308)]));
+  p690 "sum two none" (fo690 (A690.sum_tokens [None; Some 690.; None]));
+  p690 "sum cancel" (fo690 (A690.sum_tokens [Some (-690.); Some 690.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p690 "visible neg o" (string_of_float (A690.visible_output_tokens (usage (Some 2070.) (Some 690.))));
+  p690 "visible r half" (string_of_float (A690.visible_output_tokens (usage (Some 0.) (Some (-690.)))));
+  p690 "visible neg pos r" (string_of_float (A690.visible_output_tokens (usage None (Some 690.))));
+  p690 "visible none r" (string_of_float (A690.visible_output_tokens (usage (Some (-1380.)) (Some (-690.)))));
+  (* tool result *)
+  p690 "trv text type" (js690 (A690.tool_result_value ~result_type:"json" (Json.Array [])));
+  p690 "trv default type" (js690 (A690.tool_result_value (Json.Object [("a690", Json.Bool true)])));
+  p690 "trv empty type" (js690 (A690.tool_result_value ~result_type:"content" (Json.String "x690")));
+  p690 "trv caps error" (js690 (A690.tool_result_value ~result_type:"Error" (Json.Number "690")));
+  List.iter (fun s -> p690 ("is_trv2 "^s) (b690 (A690.is_tool_result_value (parse690 s))))
+    [{|{"type":"error","value":690}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"690"}|}; {|{"type":"content","value":[{"type":"file","id":"f690"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":690}]}|};
+     {|{"type":690,"value":"x"}|};
+     {|[]|}; {|"x690"|}; {|{"value":690}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p690 ("san2 "^l) (hex690 (A690.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y690\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p690 "sanjson str top" (js690 (A690.sanitize_json (Json.String "\xed\xa0\x80b690")));
+  p690 "sanjson key surrogate" (js690 (A690.sanitize_json (Json.Object [("\xed\xb0\x80k690",Json.Number "1380")])));
+  p690 "sanjson nested arr" (js690 (A690.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b690",Json.Array [Json.Object [("c690",Json.String "690\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p690 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A690.Allow.all land lnot A690.Allow.atom) (A690.Allow.atom land A690.Allow.collection) (A690.Allow.special lor A690.Allow.bool) 690 (A690.Allow.neg_infinity lor A690.Allow.infinity) (A690.Allow.obj land A690.Allow.arr) (A690.Allow.str land A690.Allow.bool) (A690.Allow.num lor A690.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p690 ("repair2 "^String.escaped s) (String.escaped (A690.repair_json s)))
+    [{|{"j":[690,],}|}; "{'k':1380}"; {|"\ud800\udc00"|}; {|"\u690x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js690 (match allow with None -> A690.parse_partial s | Some a -> A690.parse_partial ~allow:a s)
+    with A690.Partial_json m -> "Partial:"^m | A690.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p690 ("pp2 "^String.escaped s) (pp s))
+    ["0b690"; "[690,1380}"; {|{"a":690]|}; "\"x690\"y"; "[690;1380]"; "nul690"; "tru690"; "fals690";
+     "[690.]"; "-.690"; "690e-"; "690."; "\"s690"; "[690,1380,]"; {|{a:690}|};
+     "[690e-999]"; "\n [ 690 ] \n"];
+  p690 "pp allow num str2" (pp ~allow:A690.Allow.num "\"s690\"");
+  p690 "pp allow str num2" (pp ~allow:A690.Allow.str "690");
+  p690 "pp allow arr obj2" (pp ~allow:A690.Allow.arr "true");
+  p690 "pp allow obj arr2" (pp ~allow:A690.Allow.obj "[690]");
+  p690 "pp allow inf neg2" (pp ~allow:A690.Allow.infinity "Infinity");
+  p690 "pp allow neginf pos2" (pp ~allow:A690.Allow.neg_infinity "-Infinity");
+  p690 "pp allow zero arr2" (pp ~allow:0 "690");
+  p690 "pp allow atom arr2" (pp ~allow:A690.Allow.atom "[690]");
+  (* merge *)
+  p690 "merge patch scalar over obj" (js690 (A690.merge_json (parse690 {|{"a":{"b":690,"c":1380}}|}) (parse690 {|{"a":1380}|})));
+  p690 "merge arr over arr" (js690 (A690.merge_json (parse690 {|{"a":[690,1380]}|}) (parse690 {|{"a":[1380]}|})));
+  p690 "merge empty obj patch" (js690 (A690.merge_json (parse690 {|{"a":690,"b":1380}|}) (parse690 {|{"c":2070}|})));
+  p690 "merge null base" (js690 (A690.merge_json (Json.Array [Json.Number "690"]) (parse690 {|{"a":690}|})));
+  p690 "merge deep keep sibling" (js690 (A690.merge_json (parse690 {|{"a":{"b":{"d":690},"c":1380}}|}) (parse690 {|{"a":{"b":{"d":1380}}}|})));
+  p690 "merge when in patch only" (js690 (A690.merge_json (parse690 {|{"a":690}|}) (parse690 {|{"when":{"x":690},"a":1380}|})));
+  p690 "merge num base obj patch" (js690 (A690.merge_json (Json.Number "690") (parse690 {|{"a":690}|})));
+  (* cost_matches *)
+  let cm w facts = match A690.cost_matches (parse690 w) facts with None -> "None" | Some v -> b690 v in
+  p690 "cm any empty2" (cm {|{"all":[]}|} []);
+  p690 "cm all both true" (cm {|{"all":[{"x":{"equals":690}},{"y":{"equals":1380}}]}|} [("x",A690.Fact_number 690.);("y",A690.Fact_number 1380.)]);
+  p690 "cm any missing fact" (cm {|{"any":[{"x":{"equals":690}},{"y":{"equals":1380}}]}|} [("x",A690.Fact_number 690.)]);
+  p690 "cm not missing" (cm {|{"not":{"x":{"equals":690}}}|} []);
+  p690 "cm not scalar" (cm {|{"not":690}|} []);
+  p690 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A690.Fact_number 690.)]);
+  p690 "cm equals num vs str" (cm {|{"x":{"equals":"s690"}}|} [("x",A690.Fact_number 690.)]);
+  p690 "cm in nums" (cm {|{"x":{"in":["a690","b690"]}}|} [("x",A690.Fact_string "c690")]);
+  p690 "cm lt str bound" (cm {|{"x":{"lt":"1380"}}|} [("x",A690.Fact_number 690.)]);
+  p690 "cm gte eq bound" (cm {|{"x":{"gte":1380}}|} [("x",A690.Fact_number 1380.)]);
+  p690 "cm lte over" (cm {|{"x":{"lte":690}}|} [("x",A690.Fact_number 1380.)]);
+  p690 "cm unknown key cond" (cm {|{"x":{"between":690}}|} [("x",A690.Fact_number 1380.)]);
+  (* override/factor *)
+  p690 "override overrides null" (js690 (A690.cost_override (parse690 {|{"price":690,"overrides":"x690"}|}) []));
+  p690 "override string item" (js690 (A690.cost_override (parse690 {|{"price":690,"overrides":[690]}|}) []));
+  p690 "override no when match" (js690 (A690.cost_override (parse690 {|{"price":690,"overrides":[{"price":1380},{"when":{},"price":2070}]}|}) []));
+  p690 "override when missing fact" (js690 (A690.cost_override (parse690 {|{"price":690,"overrides":[{"when":{"x":{"equals":690}},"price":1380},{"price":2070}]}|}) [("x",A690.Fact_number 690.)]));
+  let cf f path = string_of_float (A690.cost_factor_at (parse690 f) path) in
+  p690 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p690 "cf deep num" (cf {|{"a":{"b":1380}}|} ["a";"b";"c"]);
+  p690 "cf scalar mid path" (cf {|{"a":[690]}|} ["a";"b"]);
+  p690 "cf numeric string" (cf {|{"a":"690.5x"}|} ["a"]);
+  p690 "cf empty path obj" (cf {|{"a":690}|} []);
+  p690 "cf arr leaf" (cf {|{"a":[690,1380]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A690.estimate_cost (parse690 cost) u facts) in
+  let u = A690.empty_cost_usage in
+  p690 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1380.; cache_read_input_tokens=Some 690.} []);
+  p690 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-690.)} []);
+  p690 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1380.; reasoning_tokens=Some 690.} []);
+  p690 "est websearch zero" (est {|{"webSearch":{"price":690}}|} {u with web_searches=Some 0.} []);
+  p690 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":690}]}|}
+    {u with input_tokens=Some 690.} [("x",A690.Fact_number 2.)]);
+  p690 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":690}}}|} {u with media=[("audio","input",[("minutes",1380.)])]} []);
+  p690 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1380000.; input_tokens=Some 1380.} []);
+  p690 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A690.Fact_string s->s|A690.Fact_number n->string_of_float n|A690.Fact_bool x->b690 x))
+    (A690.cost_facts ~usage:usg ~body:(parse690 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p690 "facts tier string" (facts {|{"service_tier":"priority690","speed":"slow690"}|} Turn.empty_usage None);
+  p690 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "690h"));
+  p690 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1380.; cacheReadInputTokens=Some 690.} None);
+  p690 "trim no slash" (String.escaped (A690.trim_base_url "http://h690/api"));
+  p690 "trim empty" (String.escaped (A690.trim_base_url ""));
+  p690 "encode reserved" (A690.encode_uri_component "a/b?c#d");
+  p690 "encode tilde bang" (A690.encode_uri_component "~690._-");
+  p690 "encode space pct" (A690.encode_uri_component "x y%z690");
+  List.iter (fun s -> p690 ("valid2 "^s) (b690 (A690.valid_url s)))
+    ["https://h690:443/x"; "ws://h/x690"; "http://h/%zz"; "http://-h690";
+     "https://h/p?690"; "http://[::1]:690"; "http://h:690x"; "http://h..690"];
+  p690 "query append second" (A690.apply_query "http://h/p?x=690#frag" [("z",[""])]);
+  p690 "query empty val" (A690.apply_query "http://h/p" [("b",["v690"])]);
+  p690 "query dup keys list" (A690.apply_query "http://h/p?a=0&a=1" [("a",["690"]);("b",["1380"])]);
+  p690 "query multi vals2" (A690.apply_query "http://h/p" [("a",["690";"1380"]);("b",[])]);
+  p690 "render slash path" (match A690.endpoint_render ~base_url:"http://h/api" ~path:"/v690" () with Ok s->s|Error e->e);
+  p690 "render query list" (match A690.endpoint_render ~base_url:"http://h" ~path:"/v690/" ~query:[("a",["690";"1380"])] () with Ok s->s|Error e->e);
+  p690 "render no base path" (match A690.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A690.history_message = { role; content } in
+  let call id name ns pe = A690.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A690.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A690.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A690.History_text t -> "text:"^t | A690.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A690.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js690 r.result | A690.History_file j -> "file:"^js690 j) m.content)^"]") msgs) in
+  let txt v = parse690 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p690 "norm call result same msg" (show (A690.normalize_tool_history [msg "user" [A690.History_text "first690"]; msg "assistant" [call "c690" "f690" None false];
+    msg "tool" [res "c690" "f690" None false (txt "ok690")]]));
+  p690 "norm pe call only" (show (A690.normalize_tool_history [msg "assistant" [call "690" "h690" None true]; msg "tool" [res "690" "h690" None true (txt "ok690")]]));
+  p690 "norm dup result" (show (A690.normalize_tool_history [msg "assistant" [call "690" "f" None false; call "1380" "g" None false];
+    msg "tool" [res "690" "f" None false (txt "a690"); res "1380" "g" None false (txt "dup690")]]));
+  p690 "norm system only" (show (A690.normalize_tool_history [msg "developer" [A690.History_text "dev690"]]));
+  p690 "norm file part" (show (A690.normalize_tool_history [msg "user" [A690.History_file (parse690 {|{"uri":"u690.pdf","mime":"application/pdf"}|})]]));
+  p690 "norm ns mismatch" (show (A690.normalize_tool_history [msg "assistant" [call "690" "f" (Some "a690") false];
+    msg "tool" [res "690" "f" (Some "b690") false (txt "x690")]]));
+  p690 "norm assistant mid" (show (A690.normalize_tool_history [msg "user" [A690.History_text "mid690"]; msg "tool" [res "690" "f" None false (txt "x690")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A690.Fold_text t -> "T:"^t.text | A690.Fold_reasoning r -> "R:"^r.text
+    | A690.Fold_tool_call c -> "C:"^c.id^":"^c.name | A690.Fold_tool_result r -> "Res:"^r.id
+    | A690.Fold_compaction c -> "Comp:"^c.provider) (A690.fold_content st)) in
+  let fold evs = let st = A690.fold_empty () in List.iter (fun e -> ignore (A690.fold_reduce st e)) evs; st in
+  p690 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="690";text="a690";native=None};
+    Turn.Reasoning_delta{id="690";text="r690";native=None}; Turn.Text_delta{id="690";text="b690";native=None}]));
+  p690 "fold complete stop" (match A690.fold_complete (fold [Turn.Text_delta{id="1";text="yo690";native=None};
+    Turn.Text_delta{id="2";text="more690";native=None}]) with Some _ -> "some" | None -> "none");
+  p690 "fold partial reasoning" (match A690.partial_of_fold (fold [Turn.Text_delta{id="690";text="part690";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p690 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t690a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t690a";name="g690";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A690.fold_tool_call) -> c.id) (A690.fold_tool_calls st)));
+  p690 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost690";native=None}]));
+  p690 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin690";native=None}; Turn.Text_delta{id="1";text="b690";native=None}]));
+  p690 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r690";native=None}]));
+  (* secret/auth *)
+  let module Au690 = A690.Auth in
+  p690 "secret placeholder2" (b690 (A690.Secret.is_placeholder (A690.Secret.make "changeme690")) ^ b690 (A690.Secret.is_placeholder (A690.Secret.make "690"))
+    ^ A690.Secret.to_string (A690.Secret.make "sk-real") ^ js690 (A690.Secret.to_json (A690.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au690.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p690 "auth get header exact" (match Au690.get_header [("X-A","690");("x-a","1380")] "X-A" with Some v -> v | None -> "none");
+  p690 "auth set replace dup" (hdrs (Au690.set_header [("X-A","690");("x-a","1380")] "X-C" "2070"));
+  p690 "auth remove exact" (hdrs (Au690.remove_header [("X-A","690");("X-B","1380")] "X-A"));
+  p690 "auth bearer value" (apply (Au690.bearer " ") []);
+  p690 "auth header empty name" (apply (Au690.header "" "v690") []);
+  p690 "auth api_key env first" (apply (Au690.from_authentication ~env:(fun n -> if n="K1" then Some "v690" else None) (Au690.api_key ["K1";"K2"]) None) []);
+  p690 "auth api_key env none" (apply (Au690.from_authentication ~env:(fun _ -> Some "env690") (Au690.api_key ["K690"]) (Some None)) []);
+  p690 "auth api_key explicit none" (apply (Au690.from_authentication ~env:(fun _ -> Some "env690") (Au690.api_key ["K"]) (Some (Some ""))) []);
+  p690 "auth custom error" (apply (Au690.custom (fun _ -> Error (Au690.missing ""))) [("a690","b690")]);
+  p690 "auth and_then both ok" (apply (Au690.and_then (Au690.header "a" "690") (Au690.header "b" "1380")) []);
+  p690 "auth or_else second" (apply (Au690.or_else (Au690.header "b" "690") (Au690.header "c" "1380")) []);
+  p690 "auth to_ai_error named" (let (t,m) = Au690.to_ai_error (Au690.missing "") in t^":"^m);
+  p690 "auth config env set" (apply (Au690.credential_bearer (Au690.config ~env:(fun _ -> None) "K690")) []);
+  (* media *)
+  p690 "kind forms4" (String.concat "," (List.map M690.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p690 ("detect2 "^l) (match M690.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf690","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p690 ("ext2 "^s) (match M690.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p690 "filetype upper ext" (match M690.file_media_type "junk690" "photo690.JPG" with Some t -> t | None -> "none");
+  p690 "filetype dotfile" (match M690.file_media_type "junk690" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M690.media_type ^ "|" ^ (match a.M690.source with M690.Bytes r -> "bytes:"^hex690 r.data | M690.Base64 r -> "b64:"^r.data | M690.Url r -> "url:"^r.url | M690.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M690.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p690 ("dataurl4 "^s) (tryasset (fun () -> M690.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/690"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi690"];
+  p690 "parse data url b64" (match M690.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p690 ("isb64d "^String.escaped s) (b690 (M690.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p690 ("decodeheadd "^String.escaped s) (hex690 (M690.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p690 "b64 encode3" (String.concat "," (List.map M690.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "690"]));
+  p690 "make string url" (tryasset (fun () -> M690.make (M690.String_input "https://h/x690.png")));
+  p690 "make bytes png" (tryasset (fun () -> M690.make (M690.Bytes_input "\x89PNG690")));
+  p690 "image data url" (tryasset (fun () -> M690.image (M690.String_input "https://h/x690.gif")));
+  p690 "inline bytes2" (match M690.inline (M690.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p690 "inline url" (match M690.inline (M690.url ~media_type:"image/png" "https://h/i690.png") with Some _ -> "some" | None -> "none");
+  p690 "is_image forms2" (String.concat "," (List.map (fun mt -> b690 (M690.is_image_asset (M690.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p690 "source b64 json" (js690 (M690.source_to_json (M690.Bytes {data="";media_type="image/png"})));
+  p690 "source ref json" (js690 (M690.source_to_json (M690.Url {url="https://h/y690.png";media_type=None;expires_at=None})));
+  p690 "source of json ref" (match M690.source_of_json (parse690 {|{"type":"ref","provider":"google","id":"f690"}|}) with Some s -> js690 (M690.source_to_json s) | None -> "none");
+  p690 "asset json plain" (js690 (M690.asset_to_json (M690.url ~media_type:"image/png" "https://h/a690.png")));
+  p690 "local https ok" (match M690.local_file_rejection (M690.url "https://h/x690.png") with Some m -> m | None -> "none");
+  p690 "expires set" (fo690 (M690.expires_at (M690.url "https://h/x")));
+  p690 "from tool file https" (asset (M690.from_tool_file ~uri:"https://h/t690.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C690.No_explicit -> "none" | C690.Explicit_all -> "all" | C690.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p690 ("gateway4 "^s) (expl (C690.gateway_cache s)))
+    ["anthropic/claude-690"; "openai/gpt-690"; "google/gemini-690"; "mistral/x690"; "groq/x690"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C690.r_tools r.C690.r_system
+    (match r.C690.r_messages with None -> "none" | Some C690.Latest_user_message -> "user" | Some C690.Latest_assistant -> "asst" | Some (C690.Tail n) -> "tail"^string_of_int n) in
+  p690 "resolve object tail" (resolved (C690.resolve (Some (C690.Object {tools=Some true;system=Some true;messages=Some (Some (C690.Tail 3));ttl=Some "5m"}))));
+  p690 "resolve object none-msg" (resolved (C690.resolve (Some (C690.Object {tools=Some true;system=Some true;messages=Some (Some C690.Latest_user_message);ttl=Some "1h"}))));
+  p690 "resolve absent" (resolved (C690.resolve (Some (C690.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p690 "select no-explicit auto" (resolved (C690.select_policy C690.Explicit_all None));
+  p690 "select targets auto2" (resolved (C690.select_policy (C690.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C690.part = { kind; cache } in
+  let hint ttl : C690.hint = { ttl } in
+  let req tools system messages cache explicit : C690.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p690:C690.part) = p690.kind^(match p690.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C690.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C690.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C690.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C690.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C690.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C690.messages)^"]" in
+  let msgc role kinds : C690.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p690 "cache auto tools sys" (showreq (C690.apply (req [C690.Namespace{name="ns690";tools=[C690.Tool{name="a690";cache=None}]};C690.Tool{name="b690";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C690.Auto) C690.Explicit_all)));
+  p690 "cache manual tool hint2" (showreq (C690.with_manual (req [C690.Tool{name="t690";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C690.Explicit_all)
+    {C690.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p690 "cache manual mixed oob" (showreq (C690.with_manual (req [] [] [] None C690.Explicit_all)
+    {C690.tool_hints=[(690,hint None)];system_hints=[(-1,hint None)];message_hints=[((690,0),hint None)]}));
+  p690 "breakpoints cap0" (let bp = C690.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C690.max_breakpoints);
+  p690 "cache control hint5m" (let bp = C690.new_breakpoints () in
+    match C690.cache_control bp (Some (hint None)) with Some j -> mjs690 j | None -> "none");
+  p690 "cache control drain" (let bp = C690.new_breakpoints ~cap:1 () in
+    let first = C690.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C690.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p690 "places none policy" (b690 (C690.places_markers (req [] [] [] (Some C690.Auto) C690.Explicit_all)));
+  p690 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs690 v) (C690.openai_ttl_fields C690.Explicit_all (Some (C690.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p690 "manual of applied2" (let r = C690.apply (req [C690.Tool{name="t690";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C690.Auto) C690.Explicit_all) in
+    let m = C690.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p690 "partial to json2" (js690 (A690.partial_to_json {A690.text="hi690"}));
+  p690 "partial of json text" (match A690.partial_of_json (parse690 {|{"text":"","extra":690}|}) with Some x -> x.text | None -> "none");
+  p690 "partial of json scalar" (match A690.partial_of_json (parse690 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p690 "with partial set" (let e = {A690.reason_tag="Y690";message="m690";partial=None} in
+    match (A690.with_partial e (Some {A690.text="new690"})).partial with Some x -> x.text | None -> "none");
+  p690 "with partial keep" (let e = {A690.reason_tag="Y690";message="m690";partial=Some {A690.text="old690"}} in
+    match (A690.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E690 = A690.Extraction in
+  p690 "ext consts2" (E690.provider ^ "|" ^ E690.route_name ^ "|" ^ string_of_int (List.length E690.answer_types));
+  p690 "ext endpoint plain" (E690.endpoint_path "a/b/c690" ^ "|" ^ E690.endpoint_path "/");
+  p690 "ext body plain" (js690 (E690.body ~model_id:"m690" ~input:"input690" ~fields:[("h690", parse690 {|{"type":"text"}|});("i690", parse690 {|{"type":"list"}|})] ()));
+  p690 "ext validate bogus" (match E690.validate_fields [("f690", parse690 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p690 "ext is answer3" (String.concat "," (List.map (fun t -> b690 (E690.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E690.decode_answer t (parse690 s) with Ok j -> js690 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p690 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x690"}|}); ("number",{|{"value":690.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[690]}|});
+     ("estimate",{|{"value":690}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E690.decode_response ~fields (parse690 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js690 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo690 u.inputTokens^"/"^fo690 u.outputTokens^"/"^fo690 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p690 "ext resp two fields" (resp [("f",parse690 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b690"}},"usage":{"inputTokens":690,"outputTokens":1380,"totalTokens":2070}}}|});
+  p690 "ext resp extra answer" (resp [("f",parse690 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x690"}}}}|});
+  p690 "ext resp empty env" (resp [("f",parse690 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp690 = A690.Compaction in
+  p690 "comp part full" (match Cp690.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q690");("id",Message.String "i690");("encrypted",Message.String "enc690")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p690 "comp part summary only2" (match Cp690.part_of_json (Message.Object [("provider",Message.String "p690")]) with
+    Some c -> c.provider | None -> "none");
+  p690 "comp part null" (match Cp690.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p690 "comp resp with usage" (match Cp690.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 1380)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b690 (u <> None) | None -> "none");
+  p690 "comp resp scalar" (match Cp690.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p690 "comp can forms2" (String.concat "," (List.map (fun m -> b690 (Cp690.can_compact ?mechanism:m Cp690.no_compact_api))
+    [Some "trigger"; Some "auto690"; None]));
+  p690 "comp unsupported trigger2" (match Cp690.unsupported_compaction ~provider:"p690" ~route:"r690" ~mechanism:"trigger690" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p690 "comp unsupported endpoint2" (match Cp690.unsupported_compaction ~provider:"p690" ~route:"r690" ~mechanism:"auto690" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re690 = A690.Request_encoding in
+  p690 "enc of valid2" (String.concat "," (List.map (fun s -> match Re690.of_string s with Some e -> Re690.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none690"]));
+  p690 "enc threshold2" (string_of_int (Re690.fast_gzip_threshold mod 690));
+  p690 "enc headers gzip" (let (hs, body) = Re690.headers ~encoding:Re690.Gzip "hi690" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p690 "enc compress small" (match Re690.compress "x690" (Some Re690.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p690 "enc compress none enc" (match Re690.compress "" (Some Re690.None_encoding) with Some _ -> "some" | None -> "none");
+  p690 "enc decompress plain" (match Re690.decompress Re690.Zstd "not-zstd690" with Some s -> s | None -> "none");
+  (* route *)
+  let module R690 = A690.Route_adapter in
+  let proto : (Json.t, string, int) R690.protocol = { id="p1380";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R690.http ~name:"n690" ~kind:"k690" ~protocol:proto ~path:"/v690/" in
+  let model = { R690.id="m690"; provider="prov690"; api } in
+  let reqh = R690.request ~model:{model with api=R690.with_base_url api "http://h"} ~prompt:"yo690" in
+  p690 "route compile slash" (match R690.compile reqh with Ok pr -> pr.url ^ " " ^ js690 pr.body | Error e -> e.message);
+  p690 "route terminal ok" (match R690.require_terminal ~route:"r690"
+      [Turn.Text_delta{id="1";text="only690";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p690 "route terminal no finish" (match R690.require_terminal ~route:"r690"
+      [Turn.Text_delta{id="1";text="hi690";native=None}; Turn.Text_delta{id="2";text="more690";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p690 "route stream empty" (match R690.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p690 "route generate finish2" (match R690.generate ~send:(fun ~url:_ ~body:_ -> "x690\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all690 = List.rev !collected690 in
+   let slice690 a690 b690 =
+     List.filteri (fun i690 _ -> i690 >= a690 && i690 < b690) all690
+   in
+   check "D690 1 token sub sum"
+     (slice690 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.121";
+        "0.";
+        "690.";
+        "0.5" ])
+   ;
+   check "D690 2 visible tool-result"
+     (slice690 8 16 =
+      [
+        "1380.";
+        "690.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a690\":true}}";
+        "{\"type\":\"content\",\"value\":\"x690\"}";
+        "{\"type\":\"Error\",\"value\":690}" ])
+   ;
+   check "D690 3 is-value sanitize"
+     (slice690 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D690 4 sanitize json allow repair"
+     (slice690 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D690 5 repair parse-partial"
+     (slice690 32 40 =
+      [
+        "79363930090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b690\"";
+        "{\"\239\191\189k690\":1380}";
+        "{\"a\":[{\"b690\":[{\"c690\":\"690\239\191\189\"}]}]}";
+        "12 0 496 690 384 0 0 10";
+        "{\\\"j\\\":[690,],}" ])
+   ;
+   check "D690 6 parse-partial shapes"
+     (slice690 40 48 =
+      [
+        "{'k':1380}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u690x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[690,1380]";
+        "{\"a\":690}" ])
+   ;
+   check "D690 7 parse-partial allow merge"
+     (slice690 48 56 =
+      [
+        "\"x690\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "690" ])
+   ;
+   check "D690 8 merge cost-matches"
+     (slice690 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s690\"";
+        "[690,1380]";
+        "{}";
+        "[690e-999]";
+        "[690]";
+        "\"s690\"";
+        "690" ])
+   ;
+   check "D690 9 cost-matches ops"
+     (slice690 64 72 =
+      [
+        "true";
+        "[690]";
+        "Infinity";
+        "-Infinity";
+        "690";
+        "[690]";
+        "{\"a\":1380}";
+        "{\"a\":[1380]}" ])
+   ;
+   check "D690 10 override factor"
+     (slice690 72 80 =
+      [
+        "{\"a\":690,\"b\":1380,\"c\":2070}";
+        "{\"a\":690}";
+        "{\"a\":{\"b\":{\"d\":1380},\"c\":1380}}";
+        "{\"a\":1380,\"when\":{\"x\":690}}";
+        "{\"a\":690}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D690 11 factor estimate"
+     (slice690 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D690 12 estimate facts trim encode"
+     (slice690 88 96 =
+      [
+        "false";
+        "{\"price\":690,\"overrides\":\"x690\"}";
+        "{\"price\":690,\"overrides\":[690]}";
+        "{\"price\":2070,\"overrides\":[{\"price\":1380},{\"when\":{},\"price\":2070}],\"when\":{}}";
+        "{\"price\":1380,\"overrides\":[{\"when\":{\"x\":{\"equals\":690}},\"price\":1380},{\"price\":2070}],\"when\":{\"x\":{\"equals\":690}}}";
+        "1.";
+        "1380.";
+        "1." ])
+   ;
+   check "D690 13 encode valid-url"
+     (slice690 96 104 =
+      [
+        "1.";
+        "690.";
+        "1.";
+        "690.";
+        "0.";
+        "1380.";
+        "0.";
+        "690." ])
+   ;
+   check "D690 14 valid-url query endpoint"
+     (slice690 104 112 =
+      [
+        "0.";
+        "1380.";
+        "nan";
+        "serviceTier=priority690,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=690h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1380.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h690/api";
+        "" ])
+   ;
+   check "D690 15 endpoint normalize"
+     (slice690 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~690._-";
+        "x%20y%25z690";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D690 16 normalize fold"
+     (slice690 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=690#frag&z=";
+        "http://h/p?b=v690";
+        "http://h/p?a=690&b=1380";
+        "http://h/p?a=690&a=1380";
+        "http://h/api/v690" ])
+   ;
+   check "D690 17 fold secret auth"
+     (slice690 128 136 =
+      [
+        "http://h/v690/?a=690&a=1380";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first690] | assistant:[call:c690/f690] | tool:[res:c690/f690={\"type\":\"text\",\"value\":\"ok690\"}]";
+        "assistant:[call:690/h690] | tool:[res:690/h690={\"type\":\"text\",\"value\":\"ok690\"}]";
+        "assistant:[call:690/f,call:1380/g] | tool:[res:690/f={\"type\":\"text\",\"value\":\"a690\"},res:1380/g={\"type\":\"text\",\"value\":\"dup690\"}]";
+        "developer:[text:dev690]";
+        "user:[file:{\"uri\":\"u690.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:690/f] | tool:[res:690/f={\"type\":\"text\",\"value\":\"x690\"}]" ])
+   ;
+   check "D690 18 auth headers api-key"
+     (slice690 136 144 =
+      [
+        "user:[text:mid690] | tool:[res:690/f={\"type\":\"text\",\"value\":\"x690\"}]";
+        "T:a690b690,R:r690";
+        "none";
+        "Some:part690";
+        "t690a,t690a";
+        "T:ghost690";
+        "T:fin690b690";
+        "R:r690" ])
+   ;
+   check "D690 19 auth custom media kind"
+     (slice690 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "690";
+        "X-A=690,x-a=1380,x-c=2070";
+        "X-B=1380";
+        "Ok authorization=Bearer  ";
+        "Ok =v690";
+        "Ok authorization=Bearer v690";
+        "Ok " ])
+   ;
+   check "D690 20 media detect extension"
+     (slice690 152 160 =
+      [
+        "Ok authorization=Bearer env690";
+        "Err :Missing auth credential: ";
+        "Ok a=690,b=1380";
+        "Ok b=690";
+        "Authentication:Missing auth credential: ";
+        "Err K690:K690 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D690 21 media data-url base64"
+     (slice690 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D690 22 base64 make inline"
+     (slice690 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/690";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D690 23 inline source asset"
+     (slice690 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D690 24 asset gateway resolve"
+     (slice690 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,Njkw";
+        "application/octet-stream|url:https://h/x690.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x690.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D690 25 resolve select cache"
+     (slice690 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y690.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f690\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a690.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t690.png";
+        "all" ])
+   ;
+   check "D690 26 cache manual breakpoints"
+     (slice690 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D690 27 breakpoints places partial"
+     (slice690 208 216 =
+      [
+        "true false none";
+        "tools[ns690(1),b690*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t690*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D690 28 partial extraction"
+     (slice690 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi690\"}";
+        "";
+        "none";
+        "new690";
+        "old690";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D690 29 extraction decode response"
+     (slice690 224 232 =
+      [
+        "/a/b/c690|//";
+        "{\"model\":\"m690\",\"state\":\"input690\",\"fields\":{\"h690\":{\"type\":\"text\"},\"i690\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x690\"}";
+        "{\"value\":690.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[690]}" ])
+   ;
+   check "D690 30 compaction encoding"
+     (slice690 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b690\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q690/i690";
+        "none";
+        "none" ])
+   ;
+   check "D690 31 encoding route"
+     (slice690 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger690";
+        "Unknown compaction mechanism: auto690";
+        "gzip,zstd,none,none";
+        "242";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D690 32 route terminal stream"
+     (slice690 248 256 =
+      [
+        "17";
+        "none";
+        "none";
+        "http://h/v690/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
