@@ -7501,12 +7501,17 @@ type a2c_part =
      has no audio spelling, so that emit degrades to a
      visible placeholder instead of dropping it silently *)
   | A2c_audio of string * Json.t option
-  (* video: data URI (video/mp4, ...) or URL, cache_control.
-     Chat spells it video_url {url}, Gemini inlineData /
-     fileData; Responses and Anthropic Messages have no
+  (* video: data URI (video/mp4, ...) or URL, cache_control,
+     processing metadata in Gemini videoMetadata shape
+     ({startOffset, endOffset, fps}, values verbatim), and
+     an explicitly declared video/* mime when the source
+     carried one. Chat spells it video_url {url, fps},
+     Gemini inlineData / fileData plus the videoMetadata
+     sibling; Responses and Anthropic Messages have no
      video spelling, so those emits degrade to a visible
      placeholder instead of dropping it silently *)
-  | A2c_video of string * Json.t option
+  | A2c_video of
+      string * Json.t option * Json.t option * string option
   (* document/PDF: url or data URI, filename, cache_control,
      context, citations enabled (Anthropic document fields;
      context rides other wires as a text block before the
@@ -9949,9 +9954,21 @@ let a2c_input_audio_block url =
       [ ("type", Json.String "text");
         ("text", Json.String ("[Audio attached: " ^ url ^ "]")) ]
 
-(* video blocks: Chat {type:video_url, video_url:{url}},
+(* video blocks: Chat {type:video_url, video_url:{url, fps}},
    some clients {type:input_video, input_video:{data,format}}
-   or type video with a source url/data + media_type *)
+   or type video with a source url/data + media_type + fps.
+   Processing metadata (frame sampling fps, clipping
+   start/end offsets) rides a Gemini-shaped videoMetadata
+   sibling ({startOffset, endOffset, fps}; snake_case
+   video_metadata/start_offset/end_offset from SDK-shaped
+   clients normalize to it) or a bare fps field on the
+   video_url/source/input_video object. Only the three
+   known fields are kept, values verbatim: a string fps or
+   an unknown metadata field is not rewritten into a shape
+   the upstream never sent. An explicitly declared
+   video/* mime is kept for wires that spell mimeType; a
+   non-video media_type on a video block is ignored rather
+   than mislabeling the part. *)
 let a2c_video_of_json item cache =
   let nested =
     match get "input_video" item with
@@ -9965,6 +9982,90 @@ let a2c_video_of_json item cache =
         | Some _ as value -> value
         | None -> get_string name item)
     | None -> get_string name item
+  in
+  let containers =
+    List.filter_map
+      (fun value -> value)
+      [ get "source" item; get "video_url" item; nested;
+        Some item ]
+  in
+  let container_field names =
+    let rec go = function
+      | [] -> None
+      | container :: rest -> (
+          let rec pick = function
+            | [] -> None
+            | name :: names -> (
+                match get name container with
+                | Some _ as value -> value
+                | None -> pick names)
+          in
+          match pick names with
+          | Some _ as value -> value
+          | None -> go rest)
+    in
+    go containers
+  in
+  let mime =
+    match
+      container_field [ "media_type"; "mime_type"; "mimeType" ]
+    with
+    | Some (Json.String media)
+      when String.length media > 6
+           && String.sub media 0 6 = "video/" ->
+        Some media
+    | _ -> None
+  in
+  let metadata =
+    let declared =
+      match
+        container_field [ "videoMetadata"; "video_metadata" ]
+      with
+      | Some (Json.Object _ as value) -> Some value
+      | _ -> None
+    in
+    let offset camel snake =
+      let value =
+        match declared with
+        | Some declared -> (
+            match get camel declared with
+            | Some _ as value -> value
+            | None -> get snake declared)
+        | None -> None
+      in
+      match value with
+      | Some (Json.String text) when text <> "" ->
+          Some (camel, Json.String text)
+      | Some (Json.Number text) ->
+          (* Gemini offsets are duration strings ("5s"); a
+             bare numeric offset from an SDK-shaped client
+             means seconds, so spell it that way *)
+          Some (camel, Json.String (text ^ "s"))
+      | _ -> None
+    in
+    let fps =
+      let value =
+        match declared with
+        | Some declared -> get "fps" declared
+        | None -> None
+      in
+      let value =
+        match value with
+        | Some _ as value -> value
+        | None -> container_field [ "fps" ]
+      in
+      match value with
+      | Some (Json.Number _ as value) -> Some ("fps", value)
+      | _ -> None
+    in
+    match
+      List.filter_map
+        (fun value -> value)
+        [ offset "startOffset" "start_offset";
+          offset "endOffset" "end_offset"; fps ]
+    with
+    | [] -> None
+    | fields -> Some (Json.Object fields)
   in
   let url =
     match field "data" with
@@ -9990,27 +10091,53 @@ let a2c_video_of_json item cache =
                 | None -> (
                     match get_string "data" source with
                     | Some data when data <> "" ->
-                        let media =
-                          match get_string "media_type" source with
-                          | Some _ as value -> value
-                          | None -> get_string "mime_type" source
-                        in
                         Some
                           ("data:"
-                          ^ Option.value media ~default:"video/mp4"
+                          ^ Option.value mime
+                              ~default:"video/mp4"
                           ^ ";base64," ^ data)
                     | _ -> None))
             | None -> get_string "url" item))
   in
   match url with
-  | Some url when url <> "" -> Some (A2c_video (url, cache))
+  | Some url when url <> "" ->
+      Some (A2c_video (url, cache, metadata, mime))
   | _ -> None
 
-(* Chat wire video block for a canonical video part *)
-let a2c_video_url_block url =
+(* Chat wire video block for a canonical video part: fps
+   restores inside video_url (its documented chat field);
+   clipping offsets have no chat field, so they ride the
+   same videoMetadata sibling they arrived on instead of
+   being dropped *)
+let a2c_video_url_block url metadata =
+  let fps =
+    match metadata with
+    | Some metadata -> get "fps" metadata
+    | None -> None
+  in
+  let clipping =
+    match metadata with
+    | Some metadata ->
+        List.filter_map
+          (fun name ->
+            match get name metadata with
+            | Some value -> Some (name, value)
+            | None -> None)
+          [ "startOffset"; "endOffset" ]
+    | None -> []
+  in
   Json.Object
-    [ ("type", Json.String "video_url");
-      ("video_url", Json.Object [ ("url", Json.String url) ]) ]
+    ([ ("type", Json.String "video_url");
+       ( "video_url",
+         Json.Object
+           ([ ("url", Json.String url) ]
+           @
+           match fps with
+           | Some fps -> [ ("fps", fps) ]
+           | None -> []) ) ]
+    @
+    if clipping = [] then []
+    else [ ("videoMetadata", Json.Object clipping) ])
 
 (* Chat/Responses wire refusal block for a canonical
    refusal part (assistant messages only on those wires) *)
@@ -10191,7 +10318,7 @@ let a2c_parse_content value =
                      if contains_sub url "data:audio/" then
                        Some (A2c_audio (url, cache))
                      else if contains_sub url "data:video/" then
-                       Some (A2c_video (url, cache))
+                       Some (A2c_video (url, cache, None, None))
                      else if
                        String.length url > 5
                        && String.sub url 0 5 = "data:"
@@ -12135,8 +12262,8 @@ let a2c_translate_request body model =
                            ])
                   | A2c_audio (url, _) ->
                       Some (a2c_input_audio_block url)
-                  | A2c_video (url, _) ->
-                      Some (a2c_video_url_block url)
+                  | A2c_video (url, _, metadata, _) ->
+                      Some (a2c_video_url_block url metadata)
                   | A2c_document (url, filename, _, _, _) ->
                       Some (a2c_chat_file_block url filename)
                   | A2c_text _ | A2c_refusal _ | A2c_search_result _
@@ -12195,8 +12322,8 @@ let a2c_translate_request body model =
                              ]
                        | A2c_audio (url, _) ->
                            a2c_input_audio_block url
-                       | A2c_video (url, _) ->
-                           a2c_video_url_block url
+                       | A2c_video (url, _, metadata, _) ->
+                           a2c_video_url_block url metadata
                        | A2c_document (url, filename, _, _, _) ->
                            a2c_chat_file_block url filename
                        | A2c_search_result
@@ -13539,8 +13666,8 @@ let xp_emit_chat req =
                              [ ("url", Json.String url) ] ) ])
               | A2c_audio (url, _) ->
                   Some (a2c_input_audio_block url)
-              | A2c_video (url, _) ->
-                  Some (a2c_video_url_block url)
+              | A2c_video (url, _, metadata, _) ->
+                  Some (a2c_video_url_block url metadata)
               | A2c_document (url, filename, _, _, _) ->
                   Some (a2c_chat_file_block url filename)
               | A2c_text _ | A2c_refusal _ | A2c_search_result _
@@ -13594,8 +13721,8 @@ let xp_emit_chat req =
                                [ ("url", Json.String url) ] ) ]
                    | A2c_audio (url, _) ->
                        a2c_input_audio_block url
-                   | A2c_video (url, _) ->
-                       a2c_video_url_block url
+                   | A2c_video (url, _, metadata, _) ->
+                       a2c_video_url_block url metadata
                    | A2c_document (url, filename, _, _, _) ->
                        a2c_chat_file_block url filename
                    | A2c_search_result (source, title, _, nested) ->
@@ -13778,7 +13905,7 @@ let xp_emit_responses req =
                          ("detail", Json.String "high") ])
               | A2c_audio (url, _) ->
                   Some (a2c_input_audio_block url)
-              | A2c_video (url, _) ->
+              | A2c_video (url, _, _, _) ->
                   Some
                     (Json.Object
                        [ ("type", Json.String "input_text");
@@ -13865,7 +13992,7 @@ let xp_emit_responses req =
                              ("detail", Json.String "high") ] ]
                    | A2c_audio (url, _) ->
                        [ a2c_input_audio_block url ]
-                   | A2c_video (url, _) ->
+                   | A2c_video (url, _, _, _) ->
                        [ Json.Object
                            [ ("type", Json.String "input_text");
                              ( "text",
@@ -13939,7 +14066,7 @@ let xp_emit_responses req =
                                  ("image_url", Json.String url) ]
                          | A2c_audio (url, _) ->
                              a2c_input_audio_block url
-                         | A2c_video (url, _) ->
+                         | A2c_video (url, _, _, _) ->
                              Json.Object
                                [ ("type", Json.String text_type);
                                  ( "text",
@@ -14283,7 +14410,7 @@ let xp_emit_anthropic req =
                          [ ("type", Json.String "text");
                            ( "text",
                              Json.String "[Audio attached]" ) ]
-                   | A2c_video (url, _) ->
+                   | A2c_video (url, _, _, _) ->
                        Json.Object
                          [ ("type", Json.String "text");
                            ( "text",
@@ -14385,12 +14512,16 @@ let xp_emit_anthropic req =
                   Json.Object
                     [ ("type", Json.String "text");
                       ("text", Json.String "[Audio attached]") ]
-              | A2c_video (url, _) ->
+              | A2c_video (url, cache, _, _) ->
                   Json.Object
-                    [ ("type", Json.String "text");
-                      ( "text",
-                        Json.String (a2c_video_placeholder url) )
-                    ]
+                    ([ ("type", Json.String "text");
+                       ( "text",
+                         Json.String (a2c_video_placeholder url) )
+                     ]
+                    @
+                    match cache with
+                    | Some cache -> [ ("cache_control", cache) ]
+                    | None -> [])
               | A2c_document
                   (url, filename, cache, context, citations) ->
                   xp_anthropic_document_block url filename cache
@@ -14548,12 +14679,56 @@ let xp_gemini_audio_part url =
      else "audio/wav")
     "[Audio attached]" url
 
-let xp_gemini_video_part url =
-  xp_gemini_media_part
-    (if contains_sub url ".mov" then "video/quicktime"
-     else if contains_sub url ".webm" then "video/webm"
-     else "video/mp4")
-    "[Video attached]" url
+(* Gemini fileData needs the fixed IANA mime of the actual
+   video: an explicitly declared mime wins, otherwise the
+   URL path extension (query/fragment stripped, so a
+   redirect target named in the query cannot mislabel the
+   part) maps through Gemini's supported video types;
+   unknown extensions keep the mp4 default rather than
+   inventing a type *)
+let xp_gemini_video_mime url mime =
+  match mime with
+  | Some mime -> mime
+  | None ->
+      let path =
+        let cut =
+          List.fold_left
+            (fun acc mark ->
+              match String.index_opt url mark with
+              | Some index -> min acc index
+              | None -> acc)
+            (String.length url) [ '?'; '#' ]
+        in
+        String.lowercase_ascii (String.sub url 0 cut)
+      in
+      let has_suffix suffix =
+        let n = String.length suffix in
+        String.length path >= n
+        && String.sub path (String.length path - n) n = suffix
+      in
+      if has_suffix ".mov" then "video/quicktime"
+      else if has_suffix ".webm" then "video/webm"
+      else if has_suffix ".avi" then "video/avi"
+      else if has_suffix ".mpeg" then "video/mpeg"
+      else if has_suffix ".mpg" then "video/mpg"
+      else if has_suffix ".flv" then "video/x-flv"
+      else if has_suffix ".wmv" then "video/wmv"
+      else if has_suffix ".3gp" || has_suffix ".3gpp" then
+        "video/3gpp"
+      else if has_suffix ".mkv" then "video/x-matroska"
+      else "video/mp4"
+
+let xp_gemini_video_part url metadata mime =
+  let part =
+    xp_gemini_media_part (xp_gemini_video_mime url mime)
+      "[Video attached]" url
+  in
+  (* videoMetadata is a sibling of inlineData/fileData on
+     the Part, never nested inside either *)
+  match (part, metadata) with
+  | Json.Object fields, Some metadata ->
+      Json.Object (fields @ [ ("videoMetadata", metadata) ])
+  | _ -> part
 
 let xp_gemini_document_part url =
   xp_gemini_media_part "application/pdf" "[Document attached]"
@@ -14628,8 +14803,8 @@ let xp_emit_gemini req =
                   Some (xp_gemini_image_part url)
               | A2c_audio (url, _) ->
                   Some (xp_gemini_audio_part url)
-              | A2c_video (url, _) ->
-                  Some (xp_gemini_video_part url)
+              | A2c_video (url, _, metadata, mime) ->
+                  Some (xp_gemini_video_part url metadata mime)
               | A2c_document (url, _, _, _, _) ->
                   Some (xp_gemini_document_part url)
               | A2c_text _ | A2c_refusal _ | A2c_search_result _
@@ -14687,8 +14862,8 @@ let xp_emit_gemini req =
                   Some (xp_gemini_image_part url)
               | A2c_audio (url, _) ->
                   Some (xp_gemini_audio_part url)
-              | A2c_video (url, _) ->
-                  Some (xp_gemini_video_part url)
+              | A2c_video (url, _, metadata, mime) ->
+                  Some (xp_gemini_video_part url metadata mime)
               | A2c_document (url, _, _, _, _) ->
                   Some (xp_gemini_document_part url)
               | A2c_search_result (source, title, _, nested) ->

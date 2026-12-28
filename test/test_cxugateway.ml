@@ -1926,6 +1926,72 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
        && contains (a2c_capture ())
             "https://example.test/clip.mp4"
        && contains reply "hello text");
+    (* video processing metadata survives: chat video_url
+       fps + videoMetadata clipping -> gemini videoMetadata
+       sibling with the real avi mime, anthropic-compat
+       video source media_type/fps -> gemini, responses
+       input_video fps/offsets -> chat video_url fps +
+       videoMetadata sibling, tool-result video metadata
+       -> gemini, anthropic placeholder keeps cache_control;
+       string fps and non-video media_type are not rewritten *)
+    let reply =
+      post_path "xpgem1" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":[{"type":"text","text":"watch"},{"type":"video_url","video_url":{"url":"https://example.test/clip.avi?dl=1","fps":2.5},"videoMetadata":{"startOffset":"5s","endOffset":"9.5s"}}]}]}|}
+    in
+    check "xp chat video fps/clip -> gemini videoMetadata"
+      (contains (xp_capture ()) {|"mimeType": "video/avi"|}
+       && contains (xp_capture ()) {|"videoMetadata"|}
+       && contains (xp_capture ()) {|"startOffset": "5s"|}
+       && contains (xp_capture ()) {|"endOffset": "9.5s"|}
+       && contains (xp_capture ()) {|"fps": 2.5|}
+       && contains reply "gem hello");
+    let reply =
+      post_path "xpgem1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"messages":[{"role":"user","content":[{"type":"video","source":{"type":"url","url":"https://example.test/watch?v=abc","media_type":"video/webm","fps":0.5}}]}]}|}
+    in
+    check "xp anthropic video source -> gemini mime/fps"
+      (contains (xp_capture ()) {|"mimeType": "video/webm"|}
+       && contains (xp_capture ()) {|"fps": 0.5|}
+       && contains reply "gem hello");
+    let reply =
+      post_path "a2c1" "/v1/responses"
+        {|{"model":"m1","input":[{"role":"user","content":[{"type":"input_text","text":"watch"},{"type":"input_video","input_video":{"data":"AAAA","format":"mp4","fps":4},"video_metadata":{"start_offset":"1s","end_offset":"3s"}}]}]}|}
+    in
+    check "xp responses video fps/clip -> chat restore"
+      (contains (a2c_capture ()) {|"type": "video_url"|}
+       && contains (a2c_capture ()) {|"fps": 4|}
+       && contains (a2c_capture ()) {|"videoMetadata"|}
+       && contains (a2c_capture ()) {|"startOffset": "1s"|}
+       && contains (a2c_capture ()) {|"endOffset": "3s"|}
+       && contains reply "hello text");
+    let reply =
+      post_path "xpgem1" "/v1/responses"
+        {|{"model":"m1","input":[{"type":"function_call","call_id":"call_vid2","name":"rec","arguments":"{}"},{"type":"function_call_output","call_id":"call_vid2","output":[{"type":"input_text","text":"clip"},{"type":"video_url","video_url":{"url":"https://example.test/clip.mpeg","fps":1.5}}]}]}|}
+    in
+    check "xp tool video fps -> gemini videoMetadata"
+      (contains (xp_capture ()) {|"mimeType": "video/mpeg"|}
+       && contains (xp_capture ()) {|"fps": 1.5|}
+       && contains reply "gem hello");
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":[{"type":"video_url","video_url":{"url":"https://example.test/clip.mp4","fps":2.5},"cache_control":{"type":"ephemeral","ttl":"1h"}}]}]}|}
+    in
+    check "xp video placeholder keeps cache_control"
+      (contains (xp_capture ())
+         "[Video attached: https://example.test/clip.mp4]"
+       && contains (xp_capture ()) {|"cache_control"|}
+       && contains (xp_capture ()) {|"ttl": "1h"|}
+       && not (contains (xp_capture ()) "videoMetadata")
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpgem1" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":[{"type":"video_url","video_url":{"url":"https://example.test/clip.mp4?next=.mov","fps":"2.5","media_type":"image/png"}}]}]}|}
+    in
+    check "xp video string fps/non-video mime not rewritten"
+      (contains (xp_capture ()) {|"mimeType": "video/mp4"|}
+       && not (contains (xp_capture ()) "videoMetadata")
+       && not (contains (xp_capture ()) "image/png")
+       && contains reply "gem hello");
     (* refusal survives cross-protocol emit: chat assistant
        refusal -> responses refusal block, responses
        assistant refusal -> chat refusal block, chat ->
