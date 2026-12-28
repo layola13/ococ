@@ -7975,6 +7975,131 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
     check "xp tool search anthropic passthrough verbatim"
       (reply = anthropic_tool_search_regex);
 
+    (* Anthropic container_upload: officially not a tool
+       definition and not a server tool -- it is a content
+       block {type:container_upload, file_id,
+       cache_control?} referencing a Files API upload for
+       the code execution container's input directory, used
+       alongside the code_execution tool; no beta header is
+       required now that the Files API is GA (the legacy
+       files-api-2025-04-14 header remains a valid opt-in).
+       There is no server_tool_use / result block for it.
+       Flattening it away drops the file reference, so it
+       rides the canonical form: Anthropic emit restores it
+       natively (cache_control included), Chat/Responses
+       flatten to a visible line carrying the block
+       verbatim as an annotation, Gemini reads it out
+       visibly, and an annotation / tolerated block on
+       re-entry restores natively. A block without a
+       file_id is not the documented shape and is never
+       restored; a custom tool merely named
+       container_upload stays custom. The top-level
+       container request parameter is out of scope here *)
+    let cu_block =
+      {|{"type":"container_upload","file_id":"file_cu1","cache_control":{"type":"ephemeral","ttl":"1h"}}|}
+    in
+    let anthropic_cu =
+      {|{"model":"m1","max_tokens":64,"tools":[{"type":"code_execution_20250825","name":"code_execution"}],"messages":[{"role":"user","content":[{"type":"text","text":"analyse the data"},|}
+      ^ cu_block ^ {|]}]}|}
+    in
+    let reply = post_path "a2c1" "/v1/messages" anthropic_cu in
+    check "xp container_upload -> chat visible + annotation"
+      (contains (a2c_capture ()) "[Container upload: file_cu1]"
+       && contains (a2c_capture ()) {|"annotations": [|}
+       && contains (a2c_capture ())
+            {|"type": "container_upload"|}
+       && contains (a2c_capture ()) {|"file_id": "file_cu1"|}
+       && contains (a2c_capture ()) "analyse the data"
+       && contains reply "hello text");
+    let reply =
+      post_path "xpchatresp" "/v1/messages" anthropic_cu
+    in
+    check "xp container_upload -> responses visible + ann."
+      (contains (xp_capture ()) "[Container upload: file_cu1]"
+       && contains (xp_capture ()) {|"annotations": [|}
+       && contains (xp_capture ())
+            {|"type": "container_upload"|}
+       && contains (xp_capture ()) {|"file_id": "file_cu1"|}
+       && contains reply "resp hello");
+    let reply = post_path "xpgem1" "/v1/messages" anthropic_cu in
+    check "xp container_upload -> gemini visible"
+      (contains (xp_capture ()) "[Container upload: file_cu1]"
+       && not (contains (xp_capture ()) {|"annotations"|})
+       && contains reply "gem hello");
+    (* streaming request keeps the block on the chat wire *)
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        ({|{"model":"m1","max_tokens":64,"stream":true,"messages":[{"role":"user","content":[|}
+        ^ cu_block ^ {|]}]}|})
+    in
+    check "xp container_upload stream -> chat annotation"
+      (contains (a2c_capture ()) "[Container upload: file_cu1]"
+       && contains (a2c_capture ())
+            {|"type": "container_upload"|}
+       && contains reply "event: message_start");
+    (* annotation re-entry restores the native block,
+       cache_control included *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":[{"type":"text","text":"[Container upload: file_cu1]","annotations":[|}
+        ^ cu_block ^ {|]}]}]}|})
+    in
+    check "xp container_upload annotation -> anthropic native"
+      (contains (xp_capture ())
+         {|"type": "container_upload"|}
+       && contains (xp_capture ()) {|"file_id": "file_cu1"|}
+       && contains (xp_capture ()) {|"cache_control"|}
+       && contains (xp_capture ()) {|"ttl": "1h"|}
+       && not (contains (xp_capture ()) {|"annotations"|})
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpant1" "/v1/responses"
+        ({|{"model":"m1","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"[Container upload: file_cu1]","annotations":[|}
+        ^ cu_block ^ {|]}]}]}|})
+    in
+    check "xp container_upload resp ann. -> anthropic native"
+      (contains (xp_capture ())
+         {|"type": "container_upload"|}
+       && contains (xp_capture ()) {|"file_id": "file_cu1"|}
+       && contains reply "ant hello");
+    (* tolerated block on a Chat request restores natively *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":[|}
+        ^ cu_block
+        ^ {|,{"type":"text","text":"analyse"}]}]}|})
+    in
+    check "xp container_upload block -> anthropic native"
+      (contains (xp_capture ())
+         {|"type": "container_upload"|}
+       && contains (xp_capture ()) {|"file_id": "file_cu1"|}
+       && contains (xp_capture ()) {|"cache_control"|}
+       && contains reply "ant hello");
+    (* no file_id: not the documented shape, never restored *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":[{"type":"text","text":"hi","annotations":[{"type":"container_upload"}]}]}]}|}
+    in
+    check "xp container_upload w/o file_id -> not native"
+      (not
+         (contains (xp_capture ())
+            {|"type": "container_upload"|})
+       && contains reply "ant hello");
+    (* a custom tool merely named container_upload keeps
+       its own description/schema (no such tool type) *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"function","function":{"name":"container_upload","description":"custom upload","parameters":{"type":"object","properties":{"file_id":{"type":"string"}},"required":["file_id"]}}}],"messages":[{"role":"user","content":"upload it"}]}|}
+    in
+    check "xp custom container_upload tool -> custom"
+      (contains (xp_capture ()) "custom upload"
+       && contains (xp_capture ()) {|"input_schema"|}
+       && contains reply "ant hello");
+    (* same-protocol Anthropic passthrough is verbatim *)
+    let reply = post_messages "ant1" anthropic_cu in
+    check "xp container_upload anthropic passthrough verbatim"
+      (reply = anthropic_cu);
+
     (* keys add trim/dedup/empty, list effective, remove sync *)
      let reply = cli "keys relay good add ' sk-a ' sk-a '' sk-b" in
      check "keys add dedup trim" (contains reply "key pool now 3");
