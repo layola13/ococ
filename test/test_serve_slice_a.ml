@@ -340307,5 +340307,796 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap733\"}]}";
         "{\"model\":\"m733\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f733\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D734 Provider_gemini seventy-fourth deep
+     boundary remainder: rotation
+     D731 gemini seventy-third/D732 ai_core
+     seventy-fourth/D733 openai seventy-fourth;
+     answers muse103343 D733 booked continue
+     D734 and muse103347/103366/103377 routine.
+     explore measured Provider_gemini 1117 lines
+     with seventy-three prior faces still has a
+     full remainder (180/256 values differ from
+     D731 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     seventy-fourth is taken. Pins flipped
+     spellings/shapes (734/1468 numerics, gen734
+     flips 215/215 gen574 pairs backward b->a,
+     opposite D731 direction, same as D728):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D731 spellings.
+     codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M734 = struct
+   module G734 = Provider_gemini let js734 = Provider_openai.json_to_string let obj734 f734 = Message.Object f734
+   let str734 s734 = Message.String s734 let b734 = string_of_bool
+   let asset734 source734 media_type734 : Ai_core.Media.asset = { source = source734; media_type = media_type734 }
+   let url734 url media_type734 = asset734 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type734 let ref734 provider id media_type734 =
+   asset734 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type734 let b64_734 data media_type734 =
+   asset734 (Ai_core.Media.Base64 { data; media_type = media_type734 }) media_type734
+   let bytes734 data media_type734 = asset734 (Ai_core.Media.Bytes { data; media_type = media_type734 })
+   media_type734 let try734 f734 = try js734 (f734 ()) with Failure m734 -> "Failure: " ^ m734
+   let req734 ?(model734 = "gemini-3-pro") msgs734 =
+   G734.default_request ~provider:"google" ~model:model734 msgs734 let contents734 ?model734 msgs734 =
+   js734 (Message.Array (G734.lower_contents (req734 ?model734 msgs734))) let call734 id734 name734 ?signature734
+   ?(input734 = obj734 [ ("a", Message.Int 1) ]) () : G734.tool_call =
+   { id = id734; name = name734; input = input734; signature = signature734 }
+   let asst734 ?(text734 = "") ?text_signature734 ?reasoning734 ?reasoning_signature734 ?(tool_calls734 = []) () =
+   G734.Assistant { text = text734; text_signature = text_signature734;
+   reasoning = reasoning734; reasoning_signature = reasoning_signature734; tool_calls = tool_calls734 }
+   let mcp734 asset734 = Ai_core.Content_part.Media { asset = asset734; filename = None; native = None }
+   let tcp734 t734 = Ai_core.Content_part.Text t734 let tool734 name734 : G734.tool =
+   Provider_openai.make_tool ~name:name734 ~description:("d-" ^ name734)
+   ~input_schema:(obj734 [ ("type", str734 "object") ]) () let err734 (e734 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e734.problem e734.message
+   (match e734.status with None -> "-" | Some i734 -> string_of_int i734) (Option.value e734.code ~default:"-")
+   (Option.value e734.body ~default:"-") (Option.value e734.cause ~default:"-") let native734 = function
+   | None -> "None" | Some l734 -> String.concat "," (List.map (fun (k734, v734) -> k734 ^ "=" ^ js734 v734) l734)
+   let usage734 = function | None -> "None" | Some u734 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u734.Turn.inputTokens with
+   | None -> "-" | Some f734 -> string_of_float f734) (match u734.outputTokens with
+   | None -> "-" | Some f734 -> string_of_float f734) (match u734.nonCachedInputTokens with
+   | None -> "-" | Some f734 -> string_of_float f734) (match u734.cacheReadInputTokens with
+   | None -> "-" | Some f734 -> string_of_float f734) (match u734.reasoningTokens with
+   | None -> "-" | Some f734 -> string_of_float f734) (match u734.totalTokens with
+   | None -> "-" | Some f734 -> string_of_float f734) (match u734.cost_usd with
+   | None -> "-" | Some f734 -> string_of_float f734) (Option.value u734.cost_source ~default:"-")
+   let norm_id734 id734 = if String.length id734 > 5 && String.sub id734 0 5 = "tool_" then "tool_GEN" else id734
+   let ev734 = function | Turn.Text_start t734 -> "Text_start " ^ t734.id | Turn.Text_delta t734 ->
+   "Text_delta " ^ t734.id ^ " " ^ t734.text ^ " native=" ^ native734 t734.native
+   | Turn.Text_end t734 -> "Text_end " ^ t734.id ^ " native=" ^ native734 t734.native
+   | Turn.Reasoning_start t734 -> "Reasoning_start " ^ t734.id | Turn.Reasoning_delta t734 ->
+   "Reasoning_delta " ^ t734.id ^ " " ^ t734.text ^ " native=" ^ native734 t734.native | Turn.Reasoning_end t734 ->
+   "Reasoning_end " ^ t734.id ^ " native=" ^ native734 t734.native | Turn.Tool_call t734 ->
+   "Tool_call " ^ norm_id734 t734.id ^ " " ^ t734.name ^ " " ^ js734 t734.input
+   ^ " native=" ^ native734 t734.native | Turn.Finish t734 ->
+   "Finish " ^ Turn.finish_reason_to_string t734.finish.reason
+   ^ " raw=" ^ Option.value t734.finish.raw ~default:"-" ^ " usage=" ^ usage734 t734.usage
+   ^ " native=" ^ native734 t734.native | Turn.Raw r734 -> "Raw " ^ js734 r734 | _ -> "Other" let evs734 = function
+   | Error e734 -> "Error " ^ err734 e734 | Ok es734 -> Printf.sprintf "Ok[%d] %s" (List.length es734)
+   (String.concat " | " (List.map ev734 es734))
+   let step1_734 payload734 = evs734 (G734.step (G734.create_parser ()) payload734) let seq734 payloads734 =
+   let parser734 = G734.create_parser () in
+   let steps734 = List.map (fun p734 -> evs734 (G734.step parser734 p734)) payloads734 in
+   String.concat " ;; " steps734 ^ " ;; finish: " ^ evs734 (Ok (G734.finish_events parser734))
+   let seqnr734 items734 = let parser734 = G734.create_parser () in let steps734 = List.map (fun item734 ->
+   match item734 with | `S s734 -> evs734 (G734.step parser734 s734)
+   | `N -> "next:" ^ evs734 (Ok (G734.next_request parser734))) items734 in String.concat " ;; " steps734
+   ^ " ;; finish: " ^ evs734 (Ok (G734.finish_events parser734)) let cand734 parts734 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts734 let gen734 r734 =
+   js734 (Option.value (G734.generation_config r734) ~default:Message.Null)
+   let body734 r734 = js734 (G734.body r734) let contains734 needle734 hay734 =
+   let n734 = String.length needle734 and h734 = String.length hay734 in let rec go734 i734 = i734 + n734 <= h734
+   && (String.sub hay734 i734 n734 = needle734 || go734 (i734 + 1)) in go734 0 let collected734 = ref []
+   let p734 _label734 value734 = let buf734 = Buffer.create (String.length value734) in String.iter (function
+   | '\n' -> Buffer.add_string buf734 "\\n" | '\t' -> Buffer.add_string buf734 "\\t"
+   | '\r' -> Buffer.add_string buf734 "\\r" | c734 -> Buffer.add_char buf734 c734) value734;
+   collected734 := Buffer.contents buf734 :: !collected734
+   let () =
+   (* A path consts (8) *)
+   p734 "path slash" (G734.path "m734:x"); p734 "path paren" (G734.path "m734{y}");
+   p734 "path star" (G734.path "m734@x"); p734 "path dquote" (G734.path "m734~q");
+   p734 "path models nested" (G734.path "models/m734/");
+   p734 "consts base sentinel min" (G734.default_base_url ^ "@" ^ string_of_int (G734.min_thinking_budget - 734)
+   ^ "@" ^ G734.skip_thought_signature_validator);
+   p734 "native keys order" (String.concat "|" G734.native_keys);
+   p734 "lower starts edges" (G734.lower "734GeMiNi" ^ " " ^ b734 (G734.starts_with "gemini" "gemini-734")
+   ^ " " ^ b734 (G734.starts_with "g" "") ^ " " ^ b734 (G734.starts_with "g" "g734"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p734 ("routes " ^ m) (b734 (G734.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-734x"; "gemini-2.5-pro734x"; "gemini-2.5_flash-734"; "gemini-2.5@734";
+   "gemini-2.5#734"; "gemini-2.5$734"; "gemini-2.5*734"; "gemini-2.5!734";
+   "gemini-2.5.7340"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash734"; "gemini-734-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r734" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p734 ("omits " ^ m) (b734 (G734.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-734-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-734-flash"; "gemma-5"; "gemini-1468-pro"; " gemini-734";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash734"; "gemini-live-3-flash-734" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p734 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G734.fit_thinking_budget b m)))
+   [ (1468, Some 563); (734, Some 1145); (734, Some 573); (734, Some 563);
+   (16384, None); (16383, None); (-734, Some 1468); (4, Some 734);
+   (734, Some (-734)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p734 "escape quotes" (G734.escape_system_update_text "'734'&");
+   p734 "escape double amp" (G734.escape_system_update_text "&lt;734&gt;");
+   p734 "wrap space only" (String.escaped (G734.wrap_system_update "\t"));
+   p734 "wrap crlf" (String.escaped (G734.wrap_system_update "a734\tb734\t"));
+   p734 "text part sig empty" (js734 (G734.text_part ~signature:"\n" "v734"));
+   p734 "text part empty sig" (js734 (G734.text_part ~signature:"" "x734"));
+   p734 "lower tool schema string" (js734 (G734.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj734 [ ("n734", Message.Int 734) ]) ())));
+   p734 "lower tool schema null" (js734 (G734.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p734 "lower tool schema float" (js734 (G734.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-7.34)) ())));
+   p734 "tool config required" (js734 (G734.lower_tool_config (G734.Function "")));
+   p734 "tool config none" (js734 (G734.lower_tool_config G734.None_choice));
+   p734 "tool config function spaces" (js734 (G734.lower_tool_config G734.Required));
+   p734 "escape unicode lt" (G734.escape_system_update_text "734>\240\159\152\128");
+   p734 "wrap nested tags" (G734.wrap_system_update "</system-update>734<system-update>");
+   p734 "lower tool desc empty" (js734 (G734.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d734" ~input_schema:(obj734 [ ("type", str734 "734") ]) ())));
+   p734 "lower content part text" (js734 (G734.lower_content_part (tcp734 "x734")));
+   (* F media part (16) *)
+   p734 "media video Gs mixed" (try734 (fun () -> G734.media_part (url734 "gs://b734/v734.mov" "video/quicktime")));
+   p734 "media image https url" (try734 (fun () -> G734.media_part (url734 "https://h734/i734.png#734" "image/png")));
+   p734 "media pdf http url" (try734 (fun () -> G734.media_part (url734 "http://h734/a734.flac" "audio/flac")));
+   p734 "media data uri video" (try734 (fun () -> G734.media_part (url734 "data:video/mp4;base64,AA734" "video/mp4")));
+   p734 "media ref google video" (try734 (fun () -> G734.media_part (ref734 "google" "files/734" "video/mp4")));
+   p734 "media bytes wav" (try734 (fun () -> G734.media_part (bytes734 "GIF734" "image/gif")));
+   p734 "media b64 pdf" (try734 (fun () -> G734.media_part (b64_734 "BB734" "application/pdf")));
+   p734 "media url audio mp3" (try734 (fun () -> G734.media_part (url734 "gs://b734/a734.ogg" "audio/ogg")));
+   p734 "media type svg" (try734 (fun () -> G734.media_part (b64_734 "AA734" "image/svg+xml")));
+   p734 "media type empty" (try734 (fun () -> G734.media_part (b64_734 "" "image/png")));
+   p734 "media type slash only" (try734 (fun () -> G734.media_part (b64_734 "AA734" "image/")));
+   p734 "media bytes empty video" (try734 (fun () -> G734.media_part (bytes734 "x734" "audio/wav")));
+   p734 "media ref other provider" (try734 (fun () -> G734.media_part (ref734 "openai" "file-734" "image/png")));
+   p734 "media gs pdf url" (try734 (fun () -> G734.media_part (url734 "gs://b734/d734.txt" "text/plain")));
+   p734 "media b64 webp" (try734 (fun () -> G734.media_part (b64_734 "AA734" "image/webp")));
+   p734 "media video gs query" (try734 (fun () -> G734.media_part (url734 "gs://b734/v734.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p734 "contents system only" (contents734 [ G734.System "s734"; G734.User "u734"; G734.System "t734" ]);
+   p734 "contents user assistant" (contents734 [ G734.User "u734"; asst734 ~text734:"a734" () ]);
+   p734 "contents reasoning sig" (contents734 [ asst734 ~reasoning734:"r734" ~reasoning_signature734:"rs734" () ]);
+   p734 "contents text sig reasoning sig" (contents734 [ asst734 ~text734:"t734" ~text_signature734:"ts734" () ]);
+   p734 "contents user content media only" (contents734
+   [ G734.User_content [ tcp734 "x734"; mcp734 (b64_734 "AA734" "image/png") ] ]);
+   p734 "contents assistant content text only" ((try contents734 [ G734.Assistant_content [ tcp734 "a734"; mcp734 (b64_734 "AA734" "image/png") ] ] with Failure m734 -> "Failure: " ^ m734));
+   p734 "contents result then assistant" (contents734
+   [ G734.User "u734"; G734.Tool_result { id = "c734"; name = "f"; content = "r734" } ]);
+   p734 "contents system user system user" (contents734
+   [ asst734 ~text734:"a734" (); G734.System "s734"; G734.User "u734" ]);
+   p734 "contents reasoning sig only empty" (contents734 [ asst734 ~text734:"" ~reasoning734:"" () ]);
+   p734 "contents empty assistant" (contents734 [ asst734 () ]);
+   p734 "contents user spaces" (contents734 [ G734.User "   " ]);
+   p734 "contents system tab merge" (contents734 [ G734.System "\t734\r" ]);
+   p734 "contents two results diff" (contents734
+   [ G734.Tool_result { id = "c1"; name = "f"; content = "r734" };
+   G734.Tool_result { id = "c2"; name = "g734"; content = "s734" } ]);
+   p734 "contents user content empty" (contents734 [ G734.User_content [ tcp734 "" ] ]);
+   p734 "contents assistant content empty" (contents734 [ G734.Assistant_content [ tcp734 "" ] ]);
+   p734 "contents live3 call keep" (contents734 ~model734:"gemini-3-flash"
+   [ asst734 ~tool_calls734:[ call734 "id734" "f" () ] () ]);
+   p734 "contents gemini2 call omit" (contents734 ~model734:"gemini-2.5-flash"
+   [ asst734 ~tool_calls734:[ call734 "id734" "f" () ] () ]);
+   p734 "contents user emoji" (contents734 [ G734.User "\240\159\152\128734 <x>" ]);
+   p734 "contents system tags" (contents734 [ G734.System " 734 " ]);
+   p734 "contents assistant text spaces" (contents734 [ asst734 ~text734:"\t734\n" () ]);
+   (* H calls results tool content (24) *)
+   p734 "calls four unsigned" (contents734 [ asst734 ~tool_calls734:
+   [ call734 "c1" "a" (); call734 "c2" "b" (); call734 "c3" "c" (); call734 "c4" "d" () ] () ]);
+   p734 "calls signed first only" (contents734 [ asst734 ~tool_calls734:
+   [ call734 "c1" "a" ~signature734:"s734" (); call734 "c2" "b" (); call734 "c3" "c" () ] () ]);
+   p734 "calls signed last only" (contents734 [ asst734 ~tool_calls734:
+   [ call734 "c1" "a" ~signature734:"" (); call734 "c2" "b" ~signature734:"s734" () ] () ]);
+   p734 "call input string" (contents734 [ asst734 ~tool_calls734:[ call734 "c734" "f" ~input734:(str734 "") () ] () ]);
+   p734 "call input int" (contents734 [ asst734 ~tool_calls734:[ call734 "c734" "f" ~input734:(Message.Float 7.34) () ] () ]);
+   p734 "call input bool" (contents734 [ asst734 ~tool_calls734:[ call734 "c734" "f" ~input734:(Message.Bool false) () ] () ]);
+   p734 "call input nested array" (contents734 [ asst734 ~tool_calls734:[ call734 "c734" "f"
+   ~input734:(obj734 [ ("x734", Message.Array [ Message.Int 1468 ]) ]) () ] () ]);
+   p734 "result spaces content" (contents734 [ G734.Tool_result { id = "c734"; name = "f"; content = "" } ]);
+   p734 "result json like" (contents734 [ G734.Tool_result { id = "c734"; name = "f"; content = "[734]" } ]);
+   p734 "results same id diff name" (contents734
+   [ G734.Tool_result { id = "c734"; name = "f"; content = "r734" };
+   G734.Tool_result { id = "c734"; name = "f"; content = "s734" } ]);
+   p734 "tool content media only modern" (contents734 [ G734.Tool_result_content { id = "c734"; name = "f";
+   content = [ tcp734 ""; mcp734 (b64_734 "AA734" "image/png") ] } ]);
+   p734 "tool content legacy text only" (contents734 ~model734:"gemini-2.5-pro"
+   [ G734.Tool_result_content { id = "c734"; name = "f"; content = [ mcp734 (b64_734 "AA734" "image/png"); tcp734 "a734" ] } ]);
+   p734 "pending flush by user" ((try contents734 [ G734.Tool_result_content { id = "c734"; name = "f";
+   content = [ mcp734 (url734 "gs://b734/v734.mov" "video/quicktime") ] }; G734.User "next734" ] with Failure m734 -> "Failure: " ^ m734));
+   p734 "pending flush by result" (contents734 [ G734.Tool_result_content { id = "c734"; name = "f";
+   content = [ mcp734 (b64_734 "AA734" "image/png") ] };
+   G734.Tool_result { id = "c2"; name = "g"; content = "r734" } ]);
+   p734 "result omit gemini2" (contents734 ~model734:"gemini-2-flash"
+   [ G734.Tool_result { id = "c734"; name = "f"; content = "r734" } ]);
+   p734 "result keep gemini3" (contents734 ~model734:"gemini-3-pro"
+   [ G734.Tool_result { id = "c734"; name = "f"; content = "r734" } ]);
+   p734 "call name unicode" (contents734 [ asst734 ~tool_calls734:[ call734 "c734" "f734.g" () ] () ]);
+   p734 "call id spaces" (contents734 [ asst734 ~tool_calls734:[ call734 "" "f734" () ] () ]);
+   p734 "result name empty" (contents734 [ G734.Tool_result { id = ""; name = "f734"; content = "r734" } ]);
+   p734 "tool content three texts" (contents734 [ G734.Tool_result_content { id = "c734"; name = "f";
+   content = [ tcp734 "a734"; tcp734 "b734"; tcp734 "c734" ] } ]);
+   p734 "tool content media text media" (contents734 [ G734.Tool_result_content { id = "c734"; name = "f";
+   content = [ mcp734 (b64_734 "AA734" "image/png"); tcp734 "post734"; mcp734 (b64_734 "BB734" "image/jpeg") ] } ]);
+   p734 "tool content legacy bytes text" ((try contents734 ~model734:"gemini-2.5-flash"
+   [ G734.Tool_result_content { id = "c734"; name = "f"; content =
+   [ mcp734 (bytes734 "x734" "audio/wav"); tcp734 "tail734" ] } ] with Failure m734 -> "Failure: " ^ m734));
+   p734 "tool content modern ref inline" ((try contents734 [ G734.Tool_result_content { id = "c734"; name = "f";
+   content = [ tcp734 "cap734"; mcp734 (ref734 "google" "files/734" "image/png") ] } ] with Failure m734 -> "Failure: " ^ m734));
+   p734 "calls text reasoning calls" (contents734 [ asst734 ~text734:"t734" ~reasoning734:"r734"
+   ~tool_calls734:[ call734 "c1" "a" ~signature734:"s734" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req734 [ G734.User "hi734" ] in
+   p734 "gen temp zero" (gen734 { req0 with temperature = Some 2.734 });
+   p734 "gen temp negative" (gen734 { req0 with temperature = Some 0. });
+   p734 "gen top p one" (gen734 { req0 with top_p = Some 0.734 });
+   p734 "gen top k zero" (gen734 { req0 with top_k = Some 734 });
+   p734 "gen seed negative" (gen734 { req0 with seed = Some 1468 });
+   p734 "gen max zero" (gen734 { req0 with max_tokens = Some (-734) });
+   p734 "gen penalties zero" (gen734 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p734 "gen stop empty list" (gen734 { req0 with stop = Some [] });
+   p734 "gen stop one empty" (gen734 { req0 with stop = Some [ "734" ] });
+   p734 "gen budget zero" (gen734 { req0 with options = { G734.default_options with thinking_config =
+   Some { G734.thinking_budget = Some 734; include_thoughts = Some true; thinking_level = None } } });
+   p734 "gen budget negative" (gen734 { req0 with options = { G734.default_options with thinking_config =
+   Some { G734.thinking_budget = Some 1468; include_thoughts = None; thinking_level = Some "high" } } });
+   p734 "gen include false" (gen734 { req0 with options = { G734.default_options with thinking_config =
+   Some { G734.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium734" } } });
+   p734 "gen level high" (gen734 { req0 with options = { G734.default_options with thinking_config =
+   Some { G734.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH734" } } });
+   p734 "gen level High caps" (gen734 { req0 with options = { G734.default_options with thinking_config =
+   Some { G734.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p734 "gen level empty" (gen734 { req0 with options = { G734.default_options with thinking_config =
+   Some { G734.thinking_budget = None; include_thoughts = None; thinking_level = Some "734" } } });
+   p734 "body cached spaces" (body734 { req0 with options = { G734.default_options with cached_content = Some "" } });
+   p734 "body tier flex" (body734 { req0 with options = { G734.default_options with service_tier = Some "standard734" } });
+   p734 "body tier unknown" (body734 { req0 with options = { G734.default_options with service_tier = Some "" } });
+   p734 "body labels empty key val" (body734 { req0 with options = { G734.default_options with
+   labels = [ ("k734", "v734"); ("k734", "w734") ] } });
+   p734 "body safety array" (body734 { req0 with options = { G734.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 734 ]) } });
+   p734 "body safety null" (body734 { req0 with options = { G734.default_options with
+   safety_settings = Some (str734 "734") } });
+   p734 "body safety int" (body734 { req0 with options = { G734.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p734 "body system one empty" (body734 { req0 with system = [ "s734" ] });
+   p734 "body tools two" (body734 { req0 with tools = [ tool734 "f734" ] });
+   p734 "body choice required no tools" (body734 { req0 with tool_choice = Some G734.Required });
+   p734 "body choice auto tools" (body734 { req0 with tools = [ tool734 "f734"; tool734 "g734" ]; tool_choice = Some G734.None_choice });
+   p734 "body model legacy" (body734 (req734 ~model734:"gemini-734" [ G734.User "hi734" ]));
+   p734 "gen all fields" (gen734 { req0 with max_tokens = Some 734; temperature = Some 7.34;
+   top_p = Some (-0.734); top_k = Some 1468; seed = Some (-1468); stop = Some [ ""; "x734" ] });
+   (* J error of event (16) *)
+   let eoe s = err734 (G734.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p734 "err code 400 plain" (eoe {|{"error":{"message":"ia734","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p734 "err code 401" (eoe {|{"error":{"message":"ua734","code":401,"status":"PERMISSION_DENIED"}}|});
+   p734 "err code 403 plain" (eoe {|{"error":{"message":"pd734","code":403,"status":"PERMISSION_DENIED734"}}|});
+   p734 "err code 429 plain" (eoe {|{"error":{"message":"rl734","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p734 "err code 500 plain" (eoe {|{"error":{"message":"int734","code":501}}|});
+   p734 "err code 502" (eoe {|{"error":{"message":"bg734","code":503}}|});
+   p734 "err code 503 no status" (eoe {|{"error":{"message":"de734","code":504,"status":"UNAVAILABLE"}}|});
+   p734 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc734","code":404}}|});
+   p734 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p734 "err code string numeric" (eoe {|{"error":{"message":"m734","code":"400"}}|});
+   p734 "err code float" (eoe {|{"error":{"message":"m734","code":429.9}}|});
+   p734 "err null fields" (eoe {|{"error":true}|});
+   p734 "err empty object" (eoe {|{"error":null}|});
+   p734 "err details message" (eoe {|{"error":{"message":"m734","code":400,"details":{"x":734}}}|});
+   p734 "err status lowercase" (eoe {|{"error":{"message":"m734","code":400,"status":""}}|});
+   p734 "err top level string" (eoe {|734|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G734.map_finish_reason r tc) in
+   p734 "fin stop no tools" (fin (Some "STOP") true);
+   p734 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p734 "fin safety no tools" (fin (Some "SAFETY") false);
+   p734 "fin recitation" (fin (Some "RECITATION734") false);
+   p734 "fin blocklist" (fin (Some "blocklist") true);
+   p734 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p734 "fin spii" (fin (Some "SPII734") true);
+   p734 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p734 "fin image other" (fin (Some "IMAGE_OTHER734") false);
+   p734 "fin other" (fin (Some "") false);
+   p734 "fin unspecified no tools" (fin None true);
+   p734 "terminal stop" (match G734.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p734 "terminal max tokens" (match G734.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p734 "terminal other" (match G734.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p734 "terminal none" (match G734.terminal_finish_reason (Some "734") with None -> "none" | Some s -> s);
+   p734 "filtered recitation" (b734 (G734.content_filtered (Some "RECITATION")));
+   p734 "filtered blocklist" (b734 (G734.content_filtered (Some "PROHIBITED_CONTENT")));
+   p734 "filtered spii" (b734 (G734.content_filtered (Some "STOP")));
+   p734 "filtered none" (b734 (G734.content_filtered None));
+   p734 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G734.error_finish_reasons)
+   (List.length G734.recoverable_finish_reasons) (List.length G734.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage734 (G734.map_usage (Stream.Json.parse_opt s)) in
+   p734 "usage prompt only" (mu {|{"promptTokenCount":734}|});
+   p734 "usage candidates only" (mu {|{"candidatesTokenCount":734}|});
+   p734 "usage total only" (mu {|{"totalTokenCount":734}|});
+   p734 "usage thoughts only" (mu {|{"thoughtsTokenCount":734}|});
+   p734 "usage cached only" (mu {|{"cachedContentTokenCount":734}|});
+   p734 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":1468}|});
+   p734 "usage negative prompt" (mu {|{"promptTokenCount":-1468,"candidatesTokenCount":-734}|});
+   p734 "usage float counts" (mu {|{"promptTokenCount":734.5,"candidatesTokenCount":1468.5}|});
+   p734 "usage cost string" (mu {|{"cost":"734","promptTokenCount":734}|});
+   p734 "usage empty object" (mu {|{}|});
+   p734 "usage null json" (mu {|{"trafficType":"734","promptTokenCount":1468}|});
+   p734 "usage extra fields" (mu {|{"promptTokenCount":734,"candidatesTokenCount":734,"totalTokenCount":734,"cachedContentTokenCount":1468,"thoughtsTokenCount":1468,"toolUsePromptTokenCount":734,"cost":7.34}|});
+   let cont ss = usage734 (G734.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p734 "continued empty" (cont []);
+   p734 "continued single" (cont [ {|{"candidatesTokenCount":734,"cost":1.734}|} ]);
+   p734 "continued three cost" (cont
+   [ {|{"promptTokenCount":734,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1468,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":734,"candidatesTokenCount":7}|} ]);
+   p734 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":1468,"cachedContentTokenCount":734,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":734,"candidatesTokenCount":2}|} ]);
+   p734 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":1468,"totalTokenCount":734}|}; {|{"thoughtsTokenCount":734,"totalTokenCount":1468}|} ]);
+   p734 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":734,"cost":2.734}|}; {|{"promptTokenCount":1468,"cost":0.734}|} ]);
+   p734 "sum tokens empty" (match G734.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p734 "sum tokens single neg" (match G734.sum_tokens [ Some (-734.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p734 "step text finish same" (seq734
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi734"}]}}]}|} ]);
+   p734 "step call finish same" (seq734
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c734","name":"f","args":{"x":734}}},{"text":"post734"}]}}]}|} ]);
+   p734 "step reasoning only frame" (step1_734 (cand734 {|{"text":"t734","thoughtSignature":"ts734"}|}));
+   p734 "step two calls same frame" (step1_734 (cand734
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":734}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p734 "step thought sig only part" (step1_734 (cand734 {|{"text":"t734","thought":false,"thoughtSignature":"sig734"}|}));
+   p734 "step text empty no thought" (seq734 [ cand734 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p734 "step call args string" (step1_734 (cand734 {|{"functionCall":{"id":"c734","name":"f","args":734}}|}));
+   p734 "step call args int" (step1_734 (cand734 {|{"functionCall":{"id":"c734","name":"f","args":true}}|}));
+   p734 "step call args null" (step1_734 (cand734 {|{"functionCall":{"id":"c734","name":"f","args":"x734"}}|}));
+   p734 "step call args array" (step1_734 (cand734 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p734 "step call id numeric" (step1_734 (cand734 {|{"functionCall":{"id":"c734","args":{}}}|}));
+   p734 "step call name numeric" (step1_734 (cand734 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p734 "step executable code part" (step1_734 (cand734 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK734","output":"734"}}|}));
+   p734 "step inline missing mime" (step1_734 (cand734 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p734 "step inline missing data" (step1_734 (cand734 {|{"inlineData":{"mimeType":734,"data":"AA734"}}|}));
+   p734 "step file data part" (step1_734 (cand734 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b734/v734.mov"}}|}));
+   p734 "step candidate index" (step1_734
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p734 "step finish numeric" (seq734 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p734 "step usage only frame" (seq734 [ {|{"usageMetadata":{"promptTokenCount":734}}|} ]);
+   p734 "step feedback other" (seq734 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p734 "step error code string" (step1_734 {|{"error":{"message":"m734","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p734 "step candidates empty" (seq734 [ {|{"candidates":[]}|} ]);
+   p734 "step candidates null" (seq734 [ {|{"candidates":null}|} ]);
+   p734 "step top array" (step1_734 {|{}|});
+   p734 "step top number" (step1_734 {|"x734"|});
+   p734 "step role MODEL caps" (step1_734 {|{"candidates":[{"content":{"role":"MODEL734","parts":[{"text":"hi734"}]}}]}|});
+   p734 "step text thought false" (step1_734 (cand734 {|{"text":"hi734","thought":false}|}));
+   p734 "step text thought string" (step1_734 (cand734 {|{"functionCall":{"id":"c734","name":"f","args":{}},"thoughtSignature":"cs734"},{"text":"hi734"}|}));
+   (* N seq finish next sse (16) *)
+   p734 "seq text then error" (seq734 [ cand734 {|{"text":"hi734"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p734 "seq call finish max" (seq734 [ cand734 {|{"functionCall":{"id":"c734","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p734 "seq next before any" (seqnr734 [ `S {|{"text":"hi734"}|}; `N ]);
+   p734 "seq next after finish" (seqnr734 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p734 "sse crlf" (evs734 (G734.parse_sse ("data: " ^ cand734 {|{"text":"hi734"}|} ^ "\n")));
+   p734 "sse multiline data" (evs734 (G734.parse_sse ("id: 734\ndata: " ^ cand734 {|{"text":"hi734"}|} ^ "\n\n")));
+   p734 "sse done marker" (evs734 (G734.parse_sse "data: [DONE]\n\n"));
+   p734 "sse empty body" (evs734 (G734.parse_sse ""));
+   p734 "sse include raw error" (evs734 (G734.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m734\",\"code\":500}}\n\n"));
+   p734 "seq two finishes" (seq734 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p734 "seq feedback then finish" (seq734 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p734 "seq usage twice finish" (seq734
+   [ {|{"usageMetadata":{"promptTokenCount":1468,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":734,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p734 "sse custom route valid" (evs734 (G734.parse_sse ~route:"google/generate734"
+   ("data: " ^ cand734 {|{"text":"hi734"}|} ^ "\n\n")));
+   p734 "sse custom metadata key" (evs734 (G734.parse_sse ~metadata_key:"google734"
+   ("data: " ^ cand734 {|{"text":"hi734"}|} ^ "\n\n")));
+   p734 "seq reasoning call sig" (seq734 [ cand734 {|{"functionCall":{"id":"c734","name":"f","args":{}},"thoughtSignature":"cs734"}|};
+   cand734 {|{"text":"r734","thought":true,"thoughtSignature":"rs734"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p734 "finish events empty parser" (evs734 (Ok (G734.next_request (G734.create_parser ()))))
+   end in
+   let all734 = List.rev !M734.collected734 in
+   let slice734 a734 b734 =
+     List.filteri (fun i734 _ -> i734 >= a734 && i734 < b734) all734
+   in
+   check "D734 1 path consts"
+     (slice734 0 8 =
+      [
+        "/models/m734:x:streamGenerateContent?alt=sse";
+        "/models/m734{y}:streamGenerateContent?alt=sse";
+        "/models/m734@x:streamGenerateContent?alt=sse";
+        "/models/m734~q:streamGenerateContent?alt=sse";
+        "/models/models/m734/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-222@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "734gemini true false true" ])
+   ;
+   check "D734 2 legacy suffix punct"
+     (slice734 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D734 3 legacy version caps"
+     (slice734 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D734 4 omits majors"
+     (slice734 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D734 5 omits live gemma"
+     (slice734 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D734 6 fit escape wrap"
+     (slice734 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-734";
+        "4" ])
+   ;
+   check "D734 7 escape tool schema"
+     (slice734 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'734'&amp;";
+        "&amp;lt;734&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na734\\tb734\\t\\n</system-update>" ])
+   ;
+   check "D734 8 tool config media"
+     (slice734 56 64 =
+      [
+        "{\"text\":\"v734\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x734\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n734\":734}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-7.34}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D734 9 media ref bytes"
+     (slice734 64 72 =
+      [
+        "734&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;734&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d734\",\"parametersJsonSchema\":{\"type\":\"734\"}}";
+        "{\"text\":\"x734\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b734/v734.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D734 10 media types gs"
+     (slice734 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/734\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGNzM0\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB734\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA734\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA734\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDczNA==\"}}" ])
+   ;
+   check "D734 11 contents system sig"
+     (slice734 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA734\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b734/v734.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns734\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u734\"},{\"text\":\"<system-update>\\nt734\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u734\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a734\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r734\",\"thought\":true,\"thoughtSignature\":\"rs734\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t734\",\"thoughtSignature\":\"ts734\"}]}]" ])
+   ;
+   check "D734 12 contents empty lists"
+     (slice734 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x734\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA734\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a734\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA734\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u734\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c734\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r734\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a734\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns734\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u734\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t734\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D734 13 contents omit emoji"
+     (slice734 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r734\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g734\",\"response\":{\"name\":\"g734\",\"content\":\"s734\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id734\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\128734 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 734 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t734\\n\"}]}]" ])
+   ;
+   check "D734 14 calls signed inputs"
+     (slice734 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s734\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s734\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c734\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c734\",\"name\":\"f\",\"args\":7.34},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c734\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c734\",\"name\":\"f\",\"args\":{\"x734\":[1468]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c734\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D734 15 call inputs results"
+     (slice734 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c734\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[734]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c734\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r734\"}}},{\"functionResponse\":{\"id\":\"c734\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s734\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c734\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA734\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a734\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA734\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c734\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b734/v734.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next734\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c734\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA734\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r734\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r734\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c734\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r734\"}}}]}]" ])
+   ;
+   check "D734 16 tool content pending"
+     (slice734 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c734\",\"name\":\"f734.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f734\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f734\",\"response\":{\"name\":\"f734\",\"content\":\"r734\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c734\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a734\\nb734\\nc734\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c734\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post734\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA734\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB734\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail734\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDczNA==\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c734\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap734\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/734\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r734\",\"thought\":true},{\"text\":\"t734\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s734\"}]}]" ])
+   ;
+   check "D734 17 result omit keep"
+     (slice734 128 136 =
+      [
+        "{\"temperature\":2.734}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":0.734}";
+        "{\"topK\":734}";
+        "{\"seed\":1468}";
+        "{\"maxOutputTokens\":-734}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D734 18 tool content order"
+     (slice734 136 144 =
+      [
+        "{\"stopSequences\":[\"734\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":734,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1468,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium734\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH734\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"734\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi734\"}]}]}" ])
+   ;
+   check "D734 19 gen temp top seed"
+     (slice734 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi734\"}]}],\"serviceTier\":\"standard734\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi734\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi734\"}]}],\"labels\":{\"k734\":\"v734\",\"k734\":\"w734\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi734\"}]}],\"safetySettings\":[734]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi734\"}]}],\"safetySettings\":\"734\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi734\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi734\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s734\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi734\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f734\",\"description\":\"d-f734\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D734 20 gen budget level body"
+     (slice734 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi734\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi734\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f734\",\"description\":\"d-f734\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g734\",\"description\":\"d-g734\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi734\"}]}]}";
+        "{\"maxOutputTokens\":734,\"temperature\":7.34,\"topP\":-0.734,\"topK\":1468,\"seed\":-1468,\"stopSequences\":[\"\",\"x734\"]}";
+        "problem=invalid-request message=ia734 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia734\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua734 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua734\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd734 status=403 code=PERMISSION_DENIED734 body={\"error\":{\"message\":\"pd734\",\"code\":403,\"status\":\"PERMISSION_DENIED734\"}} cause=-";
+        "problem=rate-limit message=rl734 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl734\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D734 21 body tier labels safety"
+     (slice734 160 168 =
+      [
+        "problem=internal message=int734 status=501 code=- body={\"error\":{\"message\":\"int734\",\"code\":501}} cause=-";
+        "problem=internal message=bg734 status=503 code=- body={\"error\":{\"message\":\"bg734\",\"code\":503}} cause=-";
+        "problem=internal message=de734 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de734\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc734 status=404 code=- body={\"error\":{\"message\":\"cc734\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m734 status=- code=400 body={\"error\":{\"message\":\"m734\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m734 status=429 code=- body={\"error\":{\"message\":\"m734\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D734 22 body system tools choice"
+     (slice734 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m734 status=400 code=- body={\"error\":{\"message\":\"m734\",\"code\":400,\"details\":{\"x\":734}}} cause=-";
+        "problem=invalid-request message=m734 status=400 code= body={\"error\":{\"message\":\"m734\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=734 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D734 23 error codes status"
+     (slice734 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D734 24 error fields top"
+     (slice734 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "734";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D734 25 finish mapping terminal"
+     (slice734 192 200 =
+      [
+        "in=734. out=- noncached=734. cached=- reasoning=- total=734. cost=- src=-";
+        "in=- out=734. noncached=- cached=- reasoning=- total=734. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=734. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=734. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=734. reasoning=- total=- cost=- src=-";
+        "in=1468. out=- noncached=1468. cached=- reasoning=- total=1468. cost=- src=-";
+        "in=-1468. out=-734. noncached=-1468. cached=- reasoning=- total=-2202. cost=- src=-";
+        "in=734.5 out=1468.5 noncached=734.5 cached=- reasoning=- total=2203. cost=- src=-" ])
+   ;
+   check "D734 26 filtered usage single"
+     (slice734 200 208 =
+      [
+        "in=734. out=- noncached=734. cached=- reasoning=- total=734. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=1468. out=- noncached=1468. cached=- reasoning=- total=1468. cost=- src=-";
+        "in=1468. out=2202. noncached=0. cached=1468. reasoning=1468. total=734. cost=7.34 src=provider";
+        "None";
+        "in=- out=734. noncached=- cached=- reasoning=- total=734. cost=1.734 src=provider";
+        "in=734. out=18. noncached=734. cached=- reasoning=- total=752. cost=- src=-";
+        "in=1468. out=3. noncached=734. cached=734. reasoning=- total=1471. cost=- src=-" ])
+   ;
+   check "D734 27 usage combos continued"
+     (slice734 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=2202. total=- cost=- src=-";
+        "in=734. out=- noncached=734. cached=- reasoning=- total=734. cost=3.468 src=provider";
+        "none";
+        "-734.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi734 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c734 f {\"x\":734} native=None | Text_start text-0 | Text_delta text-0 post734 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t734 native=google={\"thoughtSignature\":\"ts734\"}";
+        "Ok[2] Tool_call c1 f {\"y\":734} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D734 28 continued sum parser"
+     (slice734 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t734 native=google={\"thoughtSignature\":\"sig734\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c734 f 734 native=None";
+        "Ok[1] Tool_call c734 f true native=None";
+        "Ok[1] Tool_call c734 f \"x734\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D734 29 parser calls args"
+     (slice734 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":734,\"data\":\"AA734\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=734. out=- noncached=734. cached=- reasoning=- total=734. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D734 30 parser parts candidates"
+     (slice734 232 240 =
+      [
+        "Error problem=rate-limit message=m734 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m734\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi734 native=None";
+        "Ok[3] Tool_call c734 f {} native=google={\"thoughtSignature\":\"cs734\"} | Text_start text-0 | Text_delta text-0 hi734 native=None" ])
+   ;
+   check "D734 31 seq next sse"
+     (slice734 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi734 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c734 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi734 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D734 32 sse seq text finish"
+     (slice734 248 256 =
+      [
+        "Error problem=internal message=m734 status=500 code=- body={\"error\":{\"message\":\"m734\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=734. out=1. noncached=734. cached=- reasoning=- total=735. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi734 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi734 native=None";
+        "Ok[1] Tool_call c734 f {} native=google={\"thoughtSignature\":\"cs734\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r734 native=google={\"thoughtSignature\":\"rs734\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs734\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
