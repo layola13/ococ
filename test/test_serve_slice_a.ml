@@ -426306,5 +426306,797 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap841\"}]}";
         "{\"model\":\"m841\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f841\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D842 Provider_gemini hundred-tenth deep
+     boundary remainder: rotation
+     D839 gemini hundred-ninth/D840 ai_core
+     hundred-tenth/D841 openai
+     hundred-tenth; self-take continuation,
+     D839-D841 delivered awaiting muse booking,
+     member msgs record-only.
+     explore measured Provider_gemini 1117 lines
+     with one hundred nine prior faces still has a
+     full remainder (180/256 values differ from
+     D839 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     hundred-tenth is taken. Pins flipped
+     spellings/shapes (842/1684 numerics, gen842
+     flips 215/215 gen574 pairs reverse b->a,
+     same as D836 direction, opposite D839):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D839 spellings.
+     codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M842 = struct
+   module G842 = Provider_gemini let js842 = Provider_openai.json_to_string let obj842 f842 = Message.Object f842
+   let str842 s842 = Message.String s842 let b842 = string_of_bool
+   let asset842 source842 media_type842 : Ai_core.Media.asset = { source = source842; media_type = media_type842 }
+   let url842 url media_type842 = asset842 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type842 let ref842 provider id media_type842 =
+   asset842 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type842 let b64_842 data media_type842 =
+   asset842 (Ai_core.Media.Base64 { data; media_type = media_type842 }) media_type842
+   let bytes842 data media_type842 = asset842 (Ai_core.Media.Bytes { data; media_type = media_type842 })
+   media_type842 let try842 f842 = try js842 (f842 ()) with Failure m842 -> "Failure: " ^ m842
+   let req842 ?(model842 = "gemini-3-pro") msgs842 =
+   G842.default_request ~provider:"google" ~model:model842 msgs842 let contents842 ?model842 msgs842 =
+   js842 (Message.Array (G842.lower_contents (req842 ?model842 msgs842))) let call842 id842 name842 ?signature842
+   ?(input842 = obj842 [ ("a", Message.Int 1) ]) () : G842.tool_call =
+   { id = id842; name = name842; input = input842; signature = signature842 }
+   let asst842 ?(text842 = "") ?text_signature842 ?reasoning842 ?reasoning_signature842 ?(tool_calls842 = []) () =
+   G842.Assistant { text = text842; text_signature = text_signature842;
+   reasoning = reasoning842; reasoning_signature = reasoning_signature842; tool_calls = tool_calls842 }
+   let mcp842 asset842 = Ai_core.Content_part.Media { asset = asset842; filename = None; native = None }
+   let tcp842 t842 = Ai_core.Content_part.Text t842 let tool842 name842 : G842.tool =
+   Provider_openai.make_tool ~name:name842 ~description:("d-" ^ name842)
+   ~input_schema:(obj842 [ ("type", str842 "object") ]) () let err842 (e842 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e842.problem e842.message
+   (match e842.status with None -> "-" | Some i842 -> string_of_int i842) (Option.value e842.code ~default:"-")
+   (Option.value e842.body ~default:"-") (Option.value e842.cause ~default:"-") let native842 = function
+   | None -> "None" | Some l842 -> String.concat "," (List.map (fun (k842, v842) -> k842 ^ "=" ^ js842 v842) l842)
+   let usage842 = function | None -> "None" | Some u842 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u842.Turn.inputTokens with
+   | None -> "-" | Some f842 -> string_of_float f842) (match u842.outputTokens with
+   | None -> "-" | Some f842 -> string_of_float f842) (match u842.nonCachedInputTokens with
+   | None -> "-" | Some f842 -> string_of_float f842) (match u842.cacheReadInputTokens with
+   | None -> "-" | Some f842 -> string_of_float f842) (match u842.reasoningTokens with
+   | None -> "-" | Some f842 -> string_of_float f842) (match u842.totalTokens with
+   | None -> "-" | Some f842 -> string_of_float f842) (match u842.cost_usd with
+   | None -> "-" | Some f842 -> string_of_float f842) (Option.value u842.cost_source ~default:"-")
+   let norm_id842 id842 = if String.length id842 > 5 && String.sub id842 0 5 = "tool_" then "tool_GEN" else id842
+   let ev842 = function | Turn.Text_start t842 -> "Text_start " ^ t842.id | Turn.Text_delta t842 ->
+   "Text_delta " ^ t842.id ^ " " ^ t842.text ^ " native=" ^ native842 t842.native
+   | Turn.Text_end t842 -> "Text_end " ^ t842.id ^ " native=" ^ native842 t842.native
+   | Turn.Reasoning_start t842 -> "Reasoning_start " ^ t842.id | Turn.Reasoning_delta t842 ->
+   "Reasoning_delta " ^ t842.id ^ " " ^ t842.text ^ " native=" ^ native842 t842.native | Turn.Reasoning_end t842 ->
+   "Reasoning_end " ^ t842.id ^ " native=" ^ native842 t842.native | Turn.Tool_call t842 ->
+   "Tool_call " ^ norm_id842 t842.id ^ " " ^ t842.name ^ " " ^ js842 t842.input
+   ^ " native=" ^ native842 t842.native | Turn.Finish t842 ->
+   "Finish " ^ Turn.finish_reason_to_string t842.finish.reason
+   ^ " raw=" ^ Option.value t842.finish.raw ~default:"-" ^ " usage=" ^ usage842 t842.usage
+   ^ " native=" ^ native842 t842.native | Turn.Raw r842 -> "Raw " ^ js842 r842 | _ -> "Other" let evs842 = function
+   | Error e842 -> "Error " ^ err842 e842 | Ok es842 -> Printf.sprintf "Ok[%d] %s" (List.length es842)
+   (String.concat " | " (List.map ev842 es842))
+   let step1_842 payload842 = evs842 (G842.step (G842.create_parser ()) payload842) let seq842 payloads842 =
+   let parser842 = G842.create_parser () in
+   let steps842 = List.map (fun p842 -> evs842 (G842.step parser842 p842)) payloads842 in
+   String.concat " ;; " steps842 ^ " ;; finish: " ^ evs842 (Ok (G842.finish_events parser842))
+   let seqnr842 items842 = let parser842 = G842.create_parser () in let steps842 = List.map (fun item842 ->
+   match item842 with | `S s842 -> evs842 (G842.step parser842 s842)
+   | `N -> "next:" ^ evs842 (Ok (G842.next_request parser842))) items842 in String.concat " ;; " steps842
+   ^ " ;; finish: " ^ evs842 (Ok (G842.finish_events parser842)) let cand842 parts842 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts842 let gen842 r842 =
+   js842 (Option.value (G842.generation_config r842) ~default:Message.Null)
+   let body842 r842 = js842 (G842.body r842) let contains842 needle842 hay842 =
+   let n842 = String.length needle842 and h842 = String.length hay842 in let rec go842 i842 = i842 + n842 <= h842
+   && (String.sub hay842 i842 n842 = needle842 || go842 (i842 + 1)) in go842 0 let collected842 = ref []
+   let p842 _label842 value842 = let buf842 = Buffer.create (String.length value842) in String.iter (function
+   | '\n' -> Buffer.add_string buf842 "\\n" | '\t' -> Buffer.add_string buf842 "\\t"
+   | '\r' -> Buffer.add_string buf842 "\\r" | c842 -> Buffer.add_char buf842 c842) value842;
+   collected842 := Buffer.contents buf842 :: !collected842
+   let () =
+   (* A path consts (8) *)
+   p842 "path slash" (G842.path "m842:x"); p842 "path paren" (G842.path "m842{y}");
+   p842 "path star" (G842.path "m842@x"); p842 "path dquote" (G842.path "m842~q");
+   p842 "path models nested" (G842.path "models/m842/");
+   p842 "consts base sentinel min" (G842.default_base_url ^ "@" ^ string_of_int (G842.min_thinking_budget - 842)
+   ^ "@" ^ G842.skip_thought_signature_validator);
+   p842 "native keys order" (String.concat "|" G842.native_keys);
+   p842 "lower starts edges" (G842.lower "842GeMiNi" ^ " " ^ b842 (G842.starts_with "gemini" "gemini-842")
+   ^ " " ^ b842 (G842.starts_with "g" "") ^ " " ^ b842 (G842.starts_with "g" "g842"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p842 ("routes " ^ m) (b842 (G842.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-842x"; "gemini-2.5-pro842x"; "gemini-2.5_flash-842"; "gemini-2.5@842";
+   "gemini-2.5#842"; "gemini-2.5$842"; "gemini-2.5*842"; "gemini-2.5!842";
+   "gemini-2.5.8420"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash842"; "gemini-842-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r842" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p842 ("omits " ^ m) (b842 (G842.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-842-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-842-flash"; "gemma-5"; "gemini-1684-pro"; " gemini-842";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash842"; "gemini-live-3-flash-842" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p842 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G842.fit_thinking_budget b m)))
+   [ (1684, Some 563); (842, Some 1145); (842, Some 573); (842, Some 563);
+   (16384, None); (16383, None); (-842, Some 1684); (4, Some 842);
+   (842, Some (-842)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p842 "escape quotes" (G842.escape_system_update_text "'842'&");
+   p842 "escape double amp" (G842.escape_system_update_text "&lt;842&gt;");
+   p842 "wrap space only" (String.escaped (G842.wrap_system_update "\t"));
+   p842 "wrap crlf" (String.escaped (G842.wrap_system_update "a842\tb842\t"));
+   p842 "text part sig empty" (js842 (G842.text_part ~signature:"\n" "v842"));
+   p842 "text part empty sig" (js842 (G842.text_part ~signature:"" "x842"));
+   p842 "lower tool schema string" (js842 (G842.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj842 [ ("n842", Message.Int 842) ]) ())));
+   p842 "lower tool schema null" (js842 (G842.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p842 "lower tool schema float" (js842 (G842.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-8.42)) ())));
+   p842 "tool config required" (js842 (G842.lower_tool_config (G842.Function "")));
+   p842 "tool config none" (js842 (G842.lower_tool_config G842.None_choice));
+   p842 "tool config function spaces" (js842 (G842.lower_tool_config G842.Required));
+   p842 "escape unicode lt" (G842.escape_system_update_text "842>\240\159\152\128");
+   p842 "wrap nested tags" (G842.wrap_system_update "</system-update>842<system-update>");
+   p842 "lower tool desc empty" (js842 (G842.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d842" ~input_schema:(obj842 [ ("type", str842 "842") ]) ())));
+   p842 "lower content part text" (js842 (G842.lower_content_part (tcp842 "x842")));
+   (* F media part (16) *)
+   p842 "media video Gs mixed" (try842 (fun () -> G842.media_part (url842 "gs://b842/v842.mov" "video/quicktime")));
+   p842 "media image https url" (try842 (fun () -> G842.media_part (url842 "https://h842/i842.png#842" "image/png")));
+   p842 "media pdf http url" (try842 (fun () -> G842.media_part (url842 "http://h842/a842.flac" "audio/flac")));
+   p842 "media data uri video" (try842 (fun () -> G842.media_part (url842 "data:video/mp4;base64,AA842" "video/mp4")));
+   p842 "media ref google video" (try842 (fun () -> G842.media_part (ref842 "google" "files/842" "video/mp4")));
+   p842 "media bytes wav" (try842 (fun () -> G842.media_part (bytes842 "GIF842" "image/gif")));
+   p842 "media b64 pdf" (try842 (fun () -> G842.media_part (b64_842 "BB842" "application/pdf")));
+   p842 "media url audio mp3" (try842 (fun () -> G842.media_part (url842 "gs://b842/a842.ogg" "audio/ogg")));
+   p842 "media type svg" (try842 (fun () -> G842.media_part (b64_842 "AA842" "image/svg+xml")));
+   p842 "media type empty" (try842 (fun () -> G842.media_part (b64_842 "" "image/png")));
+   p842 "media type slash only" (try842 (fun () -> G842.media_part (b64_842 "AA842" "image/")));
+   p842 "media bytes empty video" (try842 (fun () -> G842.media_part (bytes842 "x842" "audio/wav")));
+   p842 "media ref other provider" (try842 (fun () -> G842.media_part (ref842 "openai" "file-842" "image/png")));
+   p842 "media gs pdf url" (try842 (fun () -> G842.media_part (url842 "gs://b842/d842.txt" "text/plain")));
+   p842 "media b64 webp" (try842 (fun () -> G842.media_part (b64_842 "AA842" "image/webp")));
+   p842 "media video gs query" (try842 (fun () -> G842.media_part (url842 "gs://b842/v842.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p842 "contents system only" (contents842 [ G842.System "s842"; G842.User "u842"; G842.System "t842" ]);
+   p842 "contents user assistant" (contents842 [ G842.User "u842"; asst842 ~text842:"a842" () ]);
+   p842 "contents reasoning sig" (contents842 [ asst842 ~reasoning842:"r842" ~reasoning_signature842:"rs842" () ]);
+   p842 "contents text sig reasoning sig" (contents842 [ asst842 ~text842:"t842" ~text_signature842:"ts842" () ]);
+   p842 "contents user content media only" (contents842
+   [ G842.User_content [ tcp842 "x842"; mcp842 (b64_842 "AA842" "image/png") ] ]);
+   p842 "contents assistant content text only" ((try contents842 [ G842.Assistant_content [ tcp842 "a842"; mcp842 (b64_842 "AA842" "image/png") ] ] with Failure m842 -> "Failure: " ^ m842));
+   p842 "contents result then assistant" (contents842
+   [ G842.User "u842"; G842.Tool_result { id = "c842"; name = "f"; content = "r842" } ]);
+   p842 "contents system user system user" (contents842
+   [ asst842 ~text842:"a842" (); G842.System "s842"; G842.User "u842" ]);
+   p842 "contents reasoning sig only empty" (contents842 [ asst842 ~text842:"" ~reasoning842:"" () ]);
+   p842 "contents empty assistant" (contents842 [ asst842 () ]);
+   p842 "contents user spaces" (contents842 [ G842.User "   " ]);
+   p842 "contents system tab merge" (contents842 [ G842.System "\t842\r" ]);
+   p842 "contents two results diff" (contents842
+   [ G842.Tool_result { id = "c1"; name = "f"; content = "r842" };
+   G842.Tool_result { id = "c2"; name = "g842"; content = "s842" } ]);
+   p842 "contents user content empty" (contents842 [ G842.User_content [ tcp842 "" ] ]);
+   p842 "contents assistant content empty" (contents842 [ G842.Assistant_content [ tcp842 "" ] ]);
+   p842 "contents live3 call keep" (contents842 ~model842:"gemini-3-flash"
+   [ asst842 ~tool_calls842:[ call842 "id842" "f" () ] () ]);
+   p842 "contents gemini2 call omit" (contents842 ~model842:"gemini-2.5-flash"
+   [ asst842 ~tool_calls842:[ call842 "id842" "f" () ] () ]);
+   p842 "contents user emoji" (contents842 [ G842.User "\240\159\152\128842 <x>" ]);
+   p842 "contents system tags" (contents842 [ G842.System " 842 " ]);
+   p842 "contents assistant text spaces" (contents842 [ asst842 ~text842:"\t842\n" () ]);
+   (* H calls results tool content (24) *)
+   p842 "calls four unsigned" (contents842 [ asst842 ~tool_calls842:
+   [ call842 "c1" "a" (); call842 "c2" "b" (); call842 "c3" "c" (); call842 "c4" "d" () ] () ]);
+   p842 "calls signed first only" (contents842 [ asst842 ~tool_calls842:
+   [ call842 "c1" "a" ~signature842:"s842" (); call842 "c2" "b" (); call842 "c3" "c" () ] () ]);
+   p842 "calls signed last only" (contents842 [ asst842 ~tool_calls842:
+   [ call842 "c1" "a" ~signature842:"" (); call842 "c2" "b" ~signature842:"s842" () ] () ]);
+   p842 "call input string" (contents842 [ asst842 ~tool_calls842:[ call842 "c842" "f" ~input842:(str842 "") () ] () ]);
+   p842 "call input int" (contents842 [ asst842 ~tool_calls842:[ call842 "c842" "f" ~input842:(Message.Float 8.42) () ] () ]);
+   p842 "call input bool" (contents842 [ asst842 ~tool_calls842:[ call842 "c842" "f" ~input842:(Message.Bool false) () ] () ]);
+   p842 "call input nested array" (contents842 [ asst842 ~tool_calls842:[ call842 "c842" "f"
+   ~input842:(obj842 [ ("x842", Message.Array [ Message.Int 1684 ]) ]) () ] () ]);
+   p842 "result spaces content" (contents842 [ G842.Tool_result { id = "c842"; name = "f"; content = "" } ]);
+   p842 "result json like" (contents842 [ G842.Tool_result { id = "c842"; name = "f"; content = "[842]" } ]);
+   p842 "results same id diff name" (contents842
+   [ G842.Tool_result { id = "c842"; name = "f"; content = "r842" };
+   G842.Tool_result { id = "c842"; name = "f"; content = "s842" } ]);
+   p842 "tool content media only modern" (contents842 [ G842.Tool_result_content { id = "c842"; name = "f";
+   content = [ tcp842 ""; mcp842 (b64_842 "AA842" "image/png") ] } ]);
+   p842 "tool content legacy text only" (contents842 ~model842:"gemini-2.5-pro"
+   [ G842.Tool_result_content { id = "c842"; name = "f"; content = [ mcp842 (b64_842 "AA842" "image/png"); tcp842 "a842" ] } ]);
+   p842 "pending flush by user" ((try contents842 [ G842.Tool_result_content { id = "c842"; name = "f";
+   content = [ mcp842 (url842 "gs://b842/v842.mov" "video/quicktime") ] }; G842.User "next842" ] with Failure m842 -> "Failure: " ^ m842));
+   p842 "pending flush by result" (contents842 [ G842.Tool_result_content { id = "c842"; name = "f";
+   content = [ mcp842 (b64_842 "AA842" "image/png") ] };
+   G842.Tool_result { id = "c2"; name = "g"; content = "r842" } ]);
+   p842 "result omit gemini2" (contents842 ~model842:"gemini-2-flash"
+   [ G842.Tool_result { id = "c842"; name = "f"; content = "r842" } ]);
+   p842 "result keep gemini3" (contents842 ~model842:"gemini-3-pro"
+   [ G842.Tool_result { id = "c842"; name = "f"; content = "r842" } ]);
+   p842 "call name unicode" (contents842 [ asst842 ~tool_calls842:[ call842 "c842" "f842.g" () ] () ]);
+   p842 "call id spaces" (contents842 [ asst842 ~tool_calls842:[ call842 "" "f842" () ] () ]);
+   p842 "result name empty" (contents842 [ G842.Tool_result { id = ""; name = "f842"; content = "r842" } ]);
+   p842 "tool content three texts" (contents842 [ G842.Tool_result_content { id = "c842"; name = "f";
+   content = [ tcp842 "a842"; tcp842 "b842"; tcp842 "c842" ] } ]);
+   p842 "tool content media text media" (contents842 [ G842.Tool_result_content { id = "c842"; name = "f";
+   content = [ mcp842 (b64_842 "AA842" "image/png"); tcp842 "post842"; mcp842 (b64_842 "BB842" "image/jpeg") ] } ]);
+   p842 "tool content legacy bytes text" ((try contents842 ~model842:"gemini-2.5-flash"
+   [ G842.Tool_result_content { id = "c842"; name = "f"; content =
+   [ mcp842 (bytes842 "x842" "audio/wav"); tcp842 "tail842" ] } ] with Failure m842 -> "Failure: " ^ m842));
+   p842 "tool content modern ref inline" ((try contents842 [ G842.Tool_result_content { id = "c842"; name = "f";
+   content = [ tcp842 "cap842"; mcp842 (ref842 "google" "files/842" "image/png") ] } ] with Failure m842 -> "Failure: " ^ m842));
+   p842 "calls text reasoning calls" (contents842 [ asst842 ~text842:"t842" ~reasoning842:"r842"
+   ~tool_calls842:[ call842 "c1" "a" ~signature842:"s842" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req842 [ G842.User "hi842" ] in
+   p842 "gen temp zero" (gen842 { req0 with temperature = Some 2.842 });
+   p842 "gen temp negative" (gen842 { req0 with temperature = Some 0. });
+   p842 "gen top p one" (gen842 { req0 with top_p = Some 0.842 });
+   p842 "gen top k zero" (gen842 { req0 with top_k = Some 842 });
+   p842 "gen seed negative" (gen842 { req0 with seed = Some 1684 });
+   p842 "gen max zero" (gen842 { req0 with max_tokens = Some (-842) });
+   p842 "gen penalties zero" (gen842 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p842 "gen stop empty list" (gen842 { req0 with stop = Some [] });
+   p842 "gen stop one empty" (gen842 { req0 with stop = Some [ "842" ] });
+   p842 "gen budget zero" (gen842 { req0 with options = { G842.default_options with thinking_config =
+   Some { G842.thinking_budget = Some 842; include_thoughts = Some true; thinking_level = None } } });
+   p842 "gen budget negative" (gen842 { req0 with options = { G842.default_options with thinking_config =
+   Some { G842.thinking_budget = Some 1684; include_thoughts = None; thinking_level = Some "high" } } });
+   p842 "gen include false" (gen842 { req0 with options = { G842.default_options with thinking_config =
+   Some { G842.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium842" } } });
+   p842 "gen level high" (gen842 { req0 with options = { G842.default_options with thinking_config =
+   Some { G842.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH842" } } });
+   p842 "gen level High caps" (gen842 { req0 with options = { G842.default_options with thinking_config =
+   Some { G842.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p842 "gen level empty" (gen842 { req0 with options = { G842.default_options with thinking_config =
+   Some { G842.thinking_budget = None; include_thoughts = None; thinking_level = Some "842" } } });
+   p842 "body cached spaces" (body842 { req0 with options = { G842.default_options with cached_content = Some "" } });
+   p842 "body tier flex" (body842 { req0 with options = { G842.default_options with service_tier = Some "standard842" } });
+   p842 "body tier unknown" (body842 { req0 with options = { G842.default_options with service_tier = Some "" } });
+   p842 "body labels empty key val" (body842 { req0 with options = { G842.default_options with
+   labels = [ ("k842", "v842"); ("k842", "w842") ] } });
+   p842 "body safety array" (body842 { req0 with options = { G842.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 842 ]) } });
+   p842 "body safety null" (body842 { req0 with options = { G842.default_options with
+   safety_settings = Some (str842 "842") } });
+   p842 "body safety int" (body842 { req0 with options = { G842.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p842 "body system one empty" (body842 { req0 with system = [ "s842" ] });
+   p842 "body tools two" (body842 { req0 with tools = [ tool842 "f842" ] });
+   p842 "body choice required no tools" (body842 { req0 with tool_choice = Some G842.Required });
+   p842 "body choice auto tools" (body842 { req0 with tools = [ tool842 "f842"; tool842 "g842" ]; tool_choice = Some G842.None_choice });
+   p842 "body model legacy" (body842 (req842 ~model842:"gemini-842" [ G842.User "hi842" ]));
+   p842 "gen all fields" (gen842 { req0 with max_tokens = Some 842; temperature = Some 8.42;
+   top_p = Some (-0.842); top_k = Some 1684; seed = Some (-1684); stop = Some [ ""; "x842" ] });
+   (* J error of event (16) *)
+   let eoe s = err842 (G842.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p842 "err code 400 plain" (eoe {|{"error":{"message":"ia842","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p842 "err code 401" (eoe {|{"error":{"message":"ua842","code":401,"status":"PERMISSION_DENIED"}}|});
+   p842 "err code 403 plain" (eoe {|{"error":{"message":"pd842","code":403,"status":"PERMISSION_DENIED842"}}|});
+   p842 "err code 429 plain" (eoe {|{"error":{"message":"rl842","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p842 "err code 500 plain" (eoe {|{"error":{"message":"int842","code":501}}|});
+   p842 "err code 502" (eoe {|{"error":{"message":"bg842","code":503}}|});
+   p842 "err code 503 no status" (eoe {|{"error":{"message":"de842","code":504,"status":"UNAVAILABLE"}}|});
+   p842 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc842","code":404}}|});
+   p842 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p842 "err code string numeric" (eoe {|{"error":{"message":"m842","code":"400"}}|});
+   p842 "err code float" (eoe {|{"error":{"message":"m842","code":429.9}}|});
+   p842 "err null fields" (eoe {|{"error":true}|});
+   p842 "err empty object" (eoe {|{"error":null}|});
+   p842 "err details message" (eoe {|{"error":{"message":"m842","code":400,"details":{"x":842}}}|});
+   p842 "err status lowercase" (eoe {|{"error":{"message":"m842","code":400,"status":""}}|});
+   p842 "err top level string" (eoe {|842|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G842.map_finish_reason r tc) in
+   p842 "fin stop no tools" (fin (Some "STOP") true);
+   p842 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p842 "fin safety no tools" (fin (Some "SAFETY") false);
+   p842 "fin recitation" (fin (Some "RECITATION842") false);
+   p842 "fin blocklist" (fin (Some "blocklist") true);
+   p842 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p842 "fin spii" (fin (Some "SPII842") true);
+   p842 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p842 "fin image other" (fin (Some "IMAGE_OTHER842") false);
+   p842 "fin other" (fin (Some "") false);
+   p842 "fin unspecified no tools" (fin None true);
+   p842 "terminal stop" (match G842.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p842 "terminal max tokens" (match G842.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p842 "terminal other" (match G842.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p842 "terminal none" (match G842.terminal_finish_reason (Some "842") with None -> "none" | Some s -> s);
+   p842 "filtered recitation" (b842 (G842.content_filtered (Some "RECITATION")));
+   p842 "filtered blocklist" (b842 (G842.content_filtered (Some "PROHIBITED_CONTENT")));
+   p842 "filtered spii" (b842 (G842.content_filtered (Some "STOP")));
+   p842 "filtered none" (b842 (G842.content_filtered None));
+   p842 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G842.error_finish_reasons)
+   (List.length G842.recoverable_finish_reasons) (List.length G842.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage842 (G842.map_usage (Stream.Json.parse_opt s)) in
+   p842 "usage prompt only" (mu {|{"promptTokenCount":842}|});
+   p842 "usage candidates only" (mu {|{"candidatesTokenCount":842}|});
+   p842 "usage total only" (mu {|{"totalTokenCount":842}|});
+   p842 "usage thoughts only" (mu {|{"thoughtsTokenCount":842}|});
+   p842 "usage cached only" (mu {|{"cachedContentTokenCount":842}|});
+   p842 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":1684}|});
+   p842 "usage negative prompt" (mu {|{"promptTokenCount":-1684,"candidatesTokenCount":-842}|});
+   p842 "usage float counts" (mu {|{"promptTokenCount":842.5,"candidatesTokenCount":1684.5}|});
+   p842 "usage cost string" (mu {|{"cost":"842","promptTokenCount":842}|});
+   p842 "usage empty object" (mu {|{}|});
+   p842 "usage null json" (mu {|{"trafficType":"842","promptTokenCount":1684}|});
+   p842 "usage extra fields" (mu {|{"promptTokenCount":842,"candidatesTokenCount":842,"totalTokenCount":842,"cachedContentTokenCount":1684,"thoughtsTokenCount":1684,"toolUsePromptTokenCount":842,"cost":8.42}|});
+   let cont ss = usage842 (G842.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p842 "continued empty" (cont []);
+   p842 "continued single" (cont [ {|{"candidatesTokenCount":842,"cost":1.842}|} ]);
+   p842 "continued three cost" (cont
+   [ {|{"promptTokenCount":842,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1684,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":842,"candidatesTokenCount":7}|} ]);
+   p842 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":1684,"cachedContentTokenCount":842,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":842,"candidatesTokenCount":2}|} ]);
+   p842 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":1684,"totalTokenCount":842}|}; {|{"thoughtsTokenCount":842,"totalTokenCount":1684}|} ]);
+   p842 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":842,"cost":2.842}|}; {|{"promptTokenCount":1684,"cost":0.842}|} ]);
+   p842 "sum tokens empty" (match G842.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p842 "sum tokens single neg" (match G842.sum_tokens [ Some (-842.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p842 "step text finish same" (seq842
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi842"}]}}]}|} ]);
+   p842 "step call finish same" (seq842
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c842","name":"f","args":{"x":842}}},{"text":"post842"}]}}]}|} ]);
+   p842 "step reasoning only frame" (step1_842 (cand842 {|{"text":"t842","thoughtSignature":"ts842"}|}));
+   p842 "step two calls same frame" (step1_842 (cand842
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":842}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p842 "step thought sig only part" (step1_842 (cand842 {|{"text":"t842","thought":false,"thoughtSignature":"sig842"}|}));
+   p842 "step text empty no thought" (seq842 [ cand842 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p842 "step call args string" (step1_842 (cand842 {|{"functionCall":{"id":"c842","name":"f","args":842}}|}));
+   p842 "step call args int" (step1_842 (cand842 {|{"functionCall":{"id":"c842","name":"f","args":true}}|}));
+   p842 "step call args null" (step1_842 (cand842 {|{"functionCall":{"id":"c842","name":"f","args":"x842"}}|}));
+   p842 "step call args array" (step1_842 (cand842 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p842 "step call id numeric" (step1_842 (cand842 {|{"functionCall":{"id":"c842","args":{}}}|}));
+   p842 "step call name numeric" (step1_842 (cand842 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p842 "step executable code part" (step1_842 (cand842 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK842","output":"842"}}|}));
+   p842 "step inline missing mime" (step1_842 (cand842 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p842 "step inline missing data" (step1_842 (cand842 {|{"inlineData":{"mimeType":842,"data":"AA842"}}|}));
+   p842 "step file data part" (step1_842 (cand842 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b842/v842.mov"}}|}));
+   p842 "step candidate index" (step1_842
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p842 "step finish numeric" (seq842 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p842 "step usage only frame" (seq842 [ {|{"usageMetadata":{"promptTokenCount":842}}|} ]);
+   p842 "step feedback other" (seq842 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p842 "step error code string" (step1_842 {|{"error":{"message":"m842","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p842 "step candidates empty" (seq842 [ {|{"candidates":[]}|} ]);
+   p842 "step candidates null" (seq842 [ {|{"candidates":null}|} ]);
+   p842 "step top array" (step1_842 {|{}|});
+   p842 "step top number" (step1_842 {|"x842"|});
+   p842 "step role MODEL caps" (step1_842 {|{"candidates":[{"content":{"role":"MODEL842","parts":[{"text":"hi842"}]}}]}|});
+   p842 "step text thought false" (step1_842 (cand842 {|{"text":"hi842","thought":false}|}));
+   p842 "step text thought string" (step1_842 (cand842 {|{"functionCall":{"id":"c842","name":"f","args":{}},"thoughtSignature":"cs842"},{"text":"hi842"}|}));
+   (* N seq finish next sse (16) *)
+   p842 "seq text then error" (seq842 [ cand842 {|{"text":"hi842"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p842 "seq call finish max" (seq842 [ cand842 {|{"functionCall":{"id":"c842","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p842 "seq next before any" (seqnr842 [ `S {|{"text":"hi842"}|}; `N ]);
+   p842 "seq next after finish" (seqnr842 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p842 "sse crlf" (evs842 (G842.parse_sse ("data: " ^ cand842 {|{"text":"hi842"}|} ^ "\n")));
+   p842 "sse multiline data" (evs842 (G842.parse_sse ("id: 842\ndata: " ^ cand842 {|{"text":"hi842"}|} ^ "\n\n")));
+   p842 "sse done marker" (evs842 (G842.parse_sse "data: [DONE]\n\n"));
+   p842 "sse empty body" (evs842 (G842.parse_sse ""));
+   p842 "sse include raw error" (evs842 (G842.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m842\",\"code\":500}}\n\n"));
+   p842 "seq two finishes" (seq842 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p842 "seq feedback then finish" (seq842 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p842 "seq usage twice finish" (seq842
+   [ {|{"usageMetadata":{"promptTokenCount":1684,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":842,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p842 "sse custom route valid" (evs842 (G842.parse_sse ~route:"google/generate842"
+   ("data: " ^ cand842 {|{"text":"hi842"}|} ^ "\n\n")));
+   p842 "sse custom metadata key" (evs842 (G842.parse_sse ~metadata_key:"google842"
+   ("data: " ^ cand842 {|{"text":"hi842"}|} ^ "\n\n")));
+   p842 "seq reasoning call sig" (seq842 [ cand842 {|{"functionCall":{"id":"c842","name":"f","args":{}},"thoughtSignature":"cs842"}|};
+   cand842 {|{"text":"r842","thought":true,"thoughtSignature":"rs842"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p842 "finish events empty parser" (evs842 (Ok (G842.next_request (G842.create_parser ()))))
+   end in
+   let all842 = List.rev !M842.collected842 in
+   let slice842 a842 b842 =
+     List.filteri (fun i842 _ -> i842 >= a842 && i842 < b842) all842
+   in
+   check "D842 1 path consts"
+     (slice842 0 8 =
+      [
+        "/models/m842:x:streamGenerateContent?alt=sse";
+        "/models/m842{y}:streamGenerateContent?alt=sse";
+        "/models/m842@x:streamGenerateContent?alt=sse";
+        "/models/m842~q:streamGenerateContent?alt=sse";
+        "/models/models/m842/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-330@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "842gemini true false true" ])
+   ;
+   check "D842 2 legacy suffix punct"
+     (slice842 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D842 3 legacy version caps"
+     (slice842 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D842 4 omits majors"
+     (slice842 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D842 5 omits live gemma"
+     (slice842 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D842 6 fit escape wrap"
+     (slice842 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-842";
+        "4" ])
+   ;
+   check "D842 7 escape tool schema"
+     (slice842 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'842'&amp;";
+        "&amp;lt;842&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na842\\tb842\\t\\n</system-update>" ])
+   ;
+   check "D842 8 tool config media"
+     (slice842 56 64 =
+      [
+        "{\"text\":\"v842\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x842\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n842\":842}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-8.42}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D842 9 media ref bytes"
+     (slice842 64 72 =
+      [
+        "842&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;842&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d842\",\"parametersJsonSchema\":{\"type\":\"842\"}}";
+        "{\"text\":\"x842\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b842/v842.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D842 10 media types gs"
+     (slice842 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/842\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGODQy\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB842\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA842\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA842\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDg0Mg==\"}}" ])
+   ;
+   check "D842 11 contents system sig"
+     (slice842 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA842\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b842/v842.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns842\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u842\"},{\"text\":\"<system-update>\\nt842\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u842\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a842\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r842\",\"thought\":true,\"thoughtSignature\":\"rs842\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t842\",\"thoughtSignature\":\"ts842\"}]}]" ])
+   ;
+   check "D842 12 contents empty lists"
+     (slice842 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x842\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA842\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a842\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA842\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u842\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c842\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r842\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a842\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns842\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u842\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t842\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D842 13 contents omit emoji"
+     (slice842 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r842\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g842\",\"response\":{\"name\":\"g842\",\"content\":\"s842\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id842\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\128842 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 842 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t842\\n\"}]}]" ])
+   ;
+   check "D842 14 calls signed inputs"
+     (slice842 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s842\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s842\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c842\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c842\",\"name\":\"f\",\"args\":8.42},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c842\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c842\",\"name\":\"f\",\"args\":{\"x842\":[1684]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c842\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D842 15 call inputs results"
+     (slice842 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c842\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[842]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c842\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r842\"}}},{\"functionResponse\":{\"id\":\"c842\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s842\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c842\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA842\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a842\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA842\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c842\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b842/v842.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next842\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c842\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA842\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r842\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r842\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c842\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r842\"}}}]}]" ])
+   ;
+   check "D842 16 tool content pending"
+     (slice842 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c842\",\"name\":\"f842.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f842\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f842\",\"response\":{\"name\":\"f842\",\"content\":\"r842\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c842\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a842\\nb842\\nc842\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c842\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post842\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA842\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB842\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail842\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDg0Mg==\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c842\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap842\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/842\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r842\",\"thought\":true},{\"text\":\"t842\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s842\"}]}]" ])
+   ;
+   check "D842 17 result omit keep"
+     (slice842 128 136 =
+      [
+        "{\"temperature\":2.842}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":0.842}";
+        "{\"topK\":842}";
+        "{\"seed\":1684}";
+        "{\"maxOutputTokens\":-842}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D842 18 tool content order"
+     (slice842 136 144 =
+      [
+        "{\"stopSequences\":[\"842\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":842,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1684,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium842\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH842\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"842\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi842\"}]}]}" ])
+   ;
+   check "D842 19 gen temp top seed"
+     (slice842 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi842\"}]}],\"serviceTier\":\"standard842\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi842\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi842\"}]}],\"labels\":{\"k842\":\"v842\",\"k842\":\"w842\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi842\"}]}],\"safetySettings\":[842]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi842\"}]}],\"safetySettings\":\"842\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi842\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi842\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s842\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi842\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f842\",\"description\":\"d-f842\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D842 20 gen budget level body"
+     (slice842 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi842\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi842\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f842\",\"description\":\"d-f842\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g842\",\"description\":\"d-g842\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi842\"}]}]}";
+        "{\"maxOutputTokens\":842,\"temperature\":8.42,\"topP\":-0.842,\"topK\":1684,\"seed\":-1684,\"stopSequences\":[\"\",\"x842\"]}";
+        "problem=invalid-request message=ia842 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia842\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua842 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua842\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd842 status=403 code=PERMISSION_DENIED842 body={\"error\":{\"message\":\"pd842\",\"code\":403,\"status\":\"PERMISSION_DENIED842\"}} cause=-";
+        "problem=rate-limit message=rl842 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl842\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D842 21 body tier labels safety"
+     (slice842 160 168 =
+      [
+        "problem=internal message=int842 status=501 code=- body={\"error\":{\"message\":\"int842\",\"code\":501}} cause=-";
+        "problem=internal message=bg842 status=503 code=- body={\"error\":{\"message\":\"bg842\",\"code\":503}} cause=-";
+        "problem=internal message=de842 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de842\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc842 status=404 code=- body={\"error\":{\"message\":\"cc842\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m842 status=- code=400 body={\"error\":{\"message\":\"m842\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m842 status=429 code=- body={\"error\":{\"message\":\"m842\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D842 22 body system tools choice"
+     (slice842 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m842 status=400 code=- body={\"error\":{\"message\":\"m842\",\"code\":400,\"details\":{\"x\":842}}} cause=-";
+        "problem=invalid-request message=m842 status=400 code= body={\"error\":{\"message\":\"m842\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=842 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D842 23 error codes status"
+     (slice842 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D842 24 error fields top"
+     (slice842 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "842";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D842 25 finish mapping terminal"
+     (slice842 192 200 =
+      [
+        "in=842. out=- noncached=842. cached=- reasoning=- total=842. cost=- src=-";
+        "in=- out=842. noncached=- cached=- reasoning=- total=842. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=842. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=842. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=842. reasoning=- total=- cost=- src=-";
+        "in=1684. out=- noncached=1684. cached=- reasoning=- total=1684. cost=- src=-";
+        "in=-1684. out=-842. noncached=-1684. cached=- reasoning=- total=-2526. cost=- src=-";
+        "in=842.5 out=1684.5 noncached=842.5 cached=- reasoning=- total=2527. cost=- src=-" ])
+   ;
+   check "D842 26 filtered usage single"
+     (slice842 200 208 =
+      [
+        "in=842. out=- noncached=842. cached=- reasoning=- total=842. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=1684. out=- noncached=1684. cached=- reasoning=- total=1684. cost=- src=-";
+        "in=1684. out=2526. noncached=0. cached=1684. reasoning=1684. total=842. cost=8.42 src=provider";
+        "None";
+        "in=- out=842. noncached=- cached=- reasoning=- total=842. cost=1.842 src=provider";
+        "in=842. out=18. noncached=842. cached=- reasoning=- total=860. cost=- src=-";
+        "in=1684. out=3. noncached=842. cached=842. reasoning=- total=1687. cost=- src=-" ])
+   ;
+   check "D842 27 usage combos continued"
+     (slice842 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=2526. total=- cost=- src=-";
+        "in=842. out=- noncached=842. cached=- reasoning=- total=842. cost=3.684 src=provider";
+        "none";
+        "-842.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi842 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c842 f {\"x\":842} native=None | Text_start text-0 | Text_delta text-0 post842 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t842 native=google={\"thoughtSignature\":\"ts842\"}";
+        "Ok[2] Tool_call c1 f {\"y\":842} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D842 28 continued sum parser"
+     (slice842 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t842 native=google={\"thoughtSignature\":\"sig842\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c842 f 842 native=None";
+        "Ok[1] Tool_call c842 f true native=None";
+        "Ok[1] Tool_call c842 f \"x842\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D842 29 parser calls args"
+     (slice842 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":842,\"data\":\"AA842\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=842. out=- noncached=842. cached=- reasoning=- total=842. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D842 30 parser parts candidates"
+     (slice842 232 240 =
+      [
+        "Error problem=rate-limit message=m842 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m842\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi842 native=None";
+        "Ok[3] Tool_call c842 f {} native=google={\"thoughtSignature\":\"cs842\"} | Text_start text-0 | Text_delta text-0 hi842 native=None" ])
+   ;
+   check "D842 31 seq next sse"
+     (slice842 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi842 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c842 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi842 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D842 32 sse seq text finish"
+     (slice842 248 256 =
+      [
+        "Error problem=internal message=m842 status=500 code=- body={\"error\":{\"message\":\"m842\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=842. out=1. noncached=842. cached=- reasoning=- total=843. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi842 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi842 native=None";
+        "Ok[1] Tool_call c842 f {} native=google={\"thoughtSignature\":\"cs842\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r842 native=google={\"thoughtSignature\":\"rs842\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs842\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
