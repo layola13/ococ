@@ -2239,9 +2239,20 @@ let pack_header lo hi = lo lor (hi lsl 31)
 let header_lo w = w land pack_lo_mask
 let header_hi w = w lsr 31
 
+(* Phase 274: knob over the existing 4-int
+   fresh-cell buffer (the capacity
+   [posting_ensure_build] would grow an empty
+   buffer to for the common singleton entry),
+   added so the resolve-miss A/B can price the
+   preallocation; default keeps it. *)
+let cell_prealloc_enabled = ref true
+
 let new_posting_cell token =
-  { p_token = token; p_buf = Array.make 4 0; p_len = 0;
-    p_count = 0 }
+  { p_token = token;
+    p_buf =
+      (if !cell_prealloc_enabled then Array.make 4 0
+       else [||]);
+    p_len = 0; p_count = 0 }
 
 let posting_ensure cell extra =
   let need = cell.p_len + extra in
@@ -4566,10 +4577,14 @@ external sort_token_index_str :
   = "ocaml_duck_sort_token_index_str"
 
 external sort_token_pack :
-  string array -> int array -> int
+  string array -> int array -> int -> int
   = "ocaml_duck_sort_token_pack"
 
 let sort_pack_enabled = ref true
+
+(* Phase 274: 11-bit-digit pack radix (mode 1);
+   knob is the A/B / rollback switch. *)
+let sort_pack11_enabled = ref true
 
 (* Sorted order of [tokens] as an index array;
    order is [String.compare] exactly on every
@@ -4581,7 +4596,9 @@ let sort_token_order tokens =
   let order = Array.make n 0 in
   if n = 0 then order
   else if !sort_pack_enabled && n >= 4096 then begin
-    if sort_token_pack tokens order = 1 then order
+    if sort_token_pack tokens order
+         (if !sort_pack11_enabled then 1 else 0)
+       = 1 then order
     else begin
       let max_len = ref 0 in
       Array.iter
@@ -4643,6 +4660,19 @@ external encode_docs_c :
   = "ocaml_duck_encode_docs_bc" "ocaml_duck_encode_docs"
 
 let encode_docs_c_enabled = ref true
+
+(* Phase 274: fused token-section encode (see
+   duck_stubs.c); -1 resumes the OCaml loop at
+   the failing token, -2 grows and retries.
+   Lazy tokens keep the OCaml loop entirely.
+   The knob is the A/B / rollback switch. *)
+external encode_tokens_c :
+  string array -> posting_cell array -> int array ->
+  int -> Bytes.t -> int -> int -> int array -> int
+  = "ocaml_duck_encode_tokens_bc"
+    "ocaml_duck_encode_tokens"
+
+let encode_tokens_c_enabled = ref true
 
 let sort_token_array tokens =
   let n = Array.length tokens in
@@ -4927,7 +4957,8 @@ let encode_index_blob_gen idx =
   timing_log "encode-pre-tokens" t_enc_all;
   ensure 8;
   put_varint n_tokens;
-  for oi = 0 to n_tokens - 1 do
+  let run_ocaml_tokens from_oi =
+  for oi = from_oi to n_tokens - 1 do
     let ti = token_order.(oi) in
     let token = tok_str.(ti) in
     if tok_lazy_len.(ti) >= 0 then begin
@@ -5112,7 +5143,50 @@ let encode_index_blob_gen idx =
           put_varint entries_len;
           pos := saved
     end
-  done;
+  done
+  in
+  (* Phase 274: fused C token-section encode when
+     no lazy entries exist; [posting_trim] (which
+     allocates) runs as an OCaml pre-pass over
+     the same cells the loop would trim, so
+     resident capacity after encode is unchanged.
+     -1 resumes the OCaml loop at the failing
+     token from its frame start; -2 grows the
+     writer and retries the C call there.  Bytes
+     are the OCaml loop's exactly either way. *)
+  let tokens_done =
+    if
+      !encode_tokens_c_enabled && lazy_entries = []
+      && n_tokens > 0
+    then begin
+      Array.iter posting_trim tok_cell;
+      let scratch = Array.make 3 0 in
+      let rec attempt from_oi =
+        let r =
+          encode_tokens_c tok_str tok_cell token_order
+            from_oi !bytes !pos (Bytes.length !bytes)
+            scratch
+        in
+        if r >= 0 then begin
+          pos := r;
+          true
+        end
+        else if r = -2 then begin
+          pos := scratch.(1);
+          ensure (max 65536 scratch.(2));
+          attempt scratch.(0)
+        end
+        else begin
+          pos := scratch.(1);
+          run_ocaml_tokens scratch.(0);
+          true
+        end
+      in
+      attempt 0
+    end
+    else false
+  in
+  if not tokens_done then run_ocaml_tokens 0;
   w.bw_bytes <- !bytes;
   w.bw_pos <- !pos;
   (* phase 261: hand the writer buffer itself

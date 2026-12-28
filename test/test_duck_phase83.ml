@@ -215,9 +215,11 @@ let () =
   check "child + grandchild + parent hammer clean"
     (parent_errors = 0 && wait_child pid);
 
-  (* ---- 3) fork child appends; parent save is last-rename-wins,
-          file whole (phase-82 concurrent direct-writer bound:
-          the child's appended row is lost, never torn) ---- *)
+  (* ---- 3) fork child appends; parent save refuses
+          (phase-274 stale-base guard supersedes the
+          phase-82 last-rename-wins bound: the child's
+          acked appended row survives, the stale parent
+          save is refused classified, file whole) ---- *)
   let path = Filename.concat dir "append.duck" in
   copy_file (Filename.concat dir "fork.duck") path;
   let adb = die (D.load path) in
@@ -232,21 +234,23 @@ let () =
   check "fork child append save ok" (wait_child pid);
   die
     (D.insert adb "defs" [ D.Text (id_of 4002); D.Text (body_of 4002) ]);
-  check "parent save after child append: last rename wins"
-    (D.save adb path = Ok ());
+  check "parent save after child append refuses stale base"
+    (match D.save adb path with
+     | Error e -> contains e "replaced under us"
+     | Ok () -> false);
   (match D.load path with
    | Ok vdb ->
        check
-         "file whole: parent row in, child appended row lost           (documented bound, not corruption)"
-         (List.length
-            (die (D.lookup_by vdb "defs" "id" (D.Text (id_of 4002))))
-          = 1
-         && die (D.lookup_by vdb "defs" "id" (D.Text (id_of 4001)))
-            = []
+         "file whole: child row in, stale parent row absent"
+         (die (D.lookup_by vdb "defs" "id" (D.Text (id_of 4002)))
+          = []
+         && List.length
+              (die (D.lookup_by vdb "defs" "id" (D.Text (id_of 4001))))
+            = 1
          && List.length (die (D.select_all vdb "defs")) = 4001)
    | Error _ ->
        check
-         "file whole: parent row in, child appended row lost           (documented bound, not corruption)"
+         "file whole: child row in, stale parent row absent"
          false);
 
   (* ---- 4) fork child compacts; parent reads old snapshot,

@@ -480,7 +480,12 @@ static void duck_lane128(const unsigned char *p, long n,
 CAMLprim value ocaml_duck_lane128(value buf, value pos,
                                   value len) {
   CAMLparam3(buf, pos, len);
-  value out = caml_alloc_string(16);
+  /* Phase 274: root [out] (audit of the phase-273
+     stale-pointer class; no allocation followed,
+     but the unrooted form is one edit away from
+     the bug) */
+  CAMLlocal1(out);
+  out = caml_alloc_string(16);
   duck_lane128(
       (const unsigned char *)Bytes_val(buf) + Long_val(pos),
       Long_val(len), (unsigned char *)Bytes_val(out));
@@ -747,8 +752,11 @@ CAMLprim value ocaml_duck_zlib_uncompress(value src, value orig_len) {
   CAMLparam2(src, orig_len);
 #if DUCK_HAVE_CRYPTO
   if (!duck_crypto_load()) CAMLreturn(Val_none);
+  /* Phase 274: root [dst] -- [caml_alloc_some]
+     allocates and can move it (phase-273 class) */
+  CAMLlocal1(dst);
   uLong dst_len = (uLong)Long_val(orig_len);
-  value dst = caml_alloc_string(dst_len);
+  dst = caml_alloc_string(dst_len);
   uLong out_len = dst_len;
   int rc = uncompress((Bytef *)String_val(dst), &out_len,
                       (const Bytef *)String_val(src),
@@ -768,7 +776,9 @@ CAMLprim value ocaml_duck_random_bytes(value n) {
 #if DUCK_HAVE_CRYPTO
   if (!duck_crypto_load()) CAMLreturn(Val_none);
   long len = Long_val(n);
-  value out = caml_alloc_string(len);
+  /* Phase 274: root [out] across [caml_alloc_some] */
+  CAMLlocal1(out);
+  out = caml_alloc_string(len);
   if (RAND_bytes((unsigned char *)String_val(out), (int)len) != 1)
     CAMLreturn(Val_none);
   CAMLreturn(caml_alloc_some(out));
@@ -785,7 +795,9 @@ CAMLprim value ocaml_duck_pbkdf2(value password, value salt,
   CAMLparam3(password, salt, iters);
 #if DUCK_HAVE_CRYPTO
   if (!duck_crypto_load()) CAMLreturn(Val_none);
-  value out = caml_alloc_string(32);
+  /* Phase 274: root [out] across [caml_alloc_some] */
+  CAMLlocal1(out);
+  out = caml_alloc_string(32);
   int rc = PKCS5_PBKDF2_HMAC(
       String_val(password), (int)caml_string_length(password),
       (const unsigned char *)String_val(salt),
@@ -953,6 +965,13 @@ CAMLprim value ocaml_duck_md5_final(value v) {
   struct duck_md5 *m = (struct duck_md5 *)Data_custom_val(v);
   if (!m->ctx) CAMLreturn(Val_none);
   out = caml_alloc_string(16);
+  /* Phase 274: re-derive [m] after the allocation
+     -- a minor GC can move the custom block, and
+     the cached pointer then reads [ctx] from stale
+     bytes and nulls the stale copy, leaving the
+     moved block's [ctx] dangling for the finaliser
+     (double-free).  Phase-273 stale-pointer class. */
+  m = (struct duck_md5 *)Data_custom_val(v);
   unsigned int len = 0;
   int rc = EVP_DigestFinal_ex(
       m->ctx, (unsigned char *)String_val(out), &len);
@@ -1253,6 +1272,163 @@ CAMLprim value ocaml_duck_encode_entries_bc(value *argv,
   (void)argc;
   return ocaml_duck_encode_entries(argv[0], argv[1], argv[2],
                                    argv[3], argv[4], argv[5]);
+}
+
+/* Phase 274: fused token-section encode for the
+   sidecar blob.  The OCaml loop paid, per token
+   (20k on the bench shape, mostly singletons):
+   trim check, bound arithmetic, an [ensure]
+   closure call, two [put_varint] closure calls,
+   a token blit, an [encode_entries] C call, a
+   backpatch shift blit and a length-varint
+   rewrite -- about 2.9ms of the ~8ms encode on
+   top of the entry bytes themselves.  This walks
+   the sorted [order] over [tok_str]/[tok_cell]
+   in one call, writing token frame + reserved
+   length slot + entries + backpatch exactly as
+   the OCaml loop (reserve is [varint_len] of the
+   same [10 * p_len + 16] bound; the shift when
+   the true length varint is shorter is the same
+   memmove).  [posting_trim] stays on the OCaml
+   side (it allocates); the caller trims first.
+   Lazy tokens never reach here (the caller keeps
+   the OCaml loop when any lazy entry exists).
+   Returns the new position when every token is
+   written; -1 on a shape the OCaml loop must
+   handle (multi-column entry, negative delta,
+   malformed header -- the same checks as
+   [ocaml_duck_encode_entries]) and -2 when the
+   next token's bound would pass [limit]; both
+   leave [scratch] = [resume_oi; token_start;
+   need] and the caller resumes the OCaml loop
+   (for -1) or grows and retries this call from
+   [resume_oi] at [token_start] (for -2; the
+   token frame is rewritten from its start, so
+   partial bytes never survive).  No OCaml
+   allocation, so no rooting hazard beyond the
+   parameters.  Cell layout: p_token, p_buf,
+   p_len, p_count.  Portable C99. */
+static long duck_varint_len(long n) {
+  if (n < 128) return 1;
+  if (n < 16384) return 2;
+  if (n < 2097152) return 3;
+  if (n < 268435456) return 4;
+  return 5;
+}
+
+CAMLprim value ocaml_duck_encode_tokens(
+    value tok_str, value tok_cell, value order_v,
+    value start_oi_v, value out_v, value pos_v,
+    value limit_v, value scratch) {
+  CAMLparam5(tok_str, tok_cell, order_v, start_oi_v,
+             out_v);
+  CAMLxparam3(pos_v, limit_v, scratch);
+  long n = Wosize_val(order_v);
+  long pos = Long_val(pos_v);
+  long limit = Long_val(limit_v);
+  unsigned char *out = (unsigned char *)Bytes_val(out_v);
+  for (long oi = Long_val(start_oi_v); oi < n; oi++) {
+    long ti = Long_val(Field(order_v, oi));
+    value token = Field(tok_str, ti);
+    value cell = Field(tok_cell, ti);
+    long tlen = caml_string_length(token);
+    value buf = Field(cell, 1);
+    long p_len = Long_val(Field(cell, 2));
+    long p_count = Long_val(Field(cell, 3));
+    long token_start = pos;
+    /* Bound the token frame the way the OCaml
+       loop's estimate does (token + entry bytes
+       about [p_len + 4 * p_count]); the entry
+       loop below re-checks per entry against
+       [limit] with the widest varints, so a
+       bound underestimate resumes instead of
+       overflowing. */
+    long need = tlen + 24 + p_len + 4 * p_count;
+    if (pos + need > limit) {
+      Field(scratch, 0) = Val_long(oi);
+      Field(scratch, 1) = Val_long(token_start);
+      Field(scratch, 2) = Val_long(need);
+      CAMLreturn(Val_long(-2));
+    }
+    pos = duck_put_varint(out, pos, tlen);
+    memcpy(out + pos, Bytes_val(token), (size_t)tlen);
+    pos += tlen;
+    long reserve = duck_varint_len(10 * p_len + 16);
+    long len_at = pos;
+    pos += reserve;
+    long entries_at = pos;
+    if (pos + 8 > limit) {
+      Field(scratch, 0) = Val_long(oi);
+      Field(scratch, 1) = Val_long(token_start);
+      Field(scratch, 2) = Val_long(need + 64);
+      CAMLreturn(Val_long(-2));
+    }
+    pos = duck_put_varint(out, pos, p_count);
+    long at = 0;
+    int bad = 0;
+    while (at < p_len && !bad) {
+      long header = Long_val(Field(buf, at));
+      long entry_len = header >> 31;
+      if (entry_len < 2 || at + entry_len > p_len) {
+        bad = 1;
+        break;
+      }
+      long seg = Long_val(Field(buf, at + 1));
+      long n_pos = seg >> 31;
+      if ((seg & 0x7fffffffL) != 0 ||
+          entry_len != 2 + n_pos) {
+        bad = 1;
+        break;
+      }
+      if (pos + 16 + 5 * entry_len > limit) {
+        Field(scratch, 0) = Val_long(oi);
+        Field(scratch, 1) = Val_long(token_start);
+        Field(scratch, 2) =
+            Val_long(need + 16 + 5 * entry_len);
+        CAMLreturn(Val_long(-2));
+      }
+      pos = duck_put_varint(out, pos,
+                            header & 0x7fffffffL);
+      out[pos++] = 1;
+      out[pos++] = 0;
+      pos = duck_put_varint(out, pos, n_pos);
+      long prev = 0;
+      for (long i = 0; i < n_pos; i++) {
+        long p = Long_val(Field(buf, at + 2 + i));
+        long v = i == 0 ? p : p - prev;
+        if (v < 0) {
+          bad = 1;
+          break;
+        }
+        pos = duck_put_varint(out, pos, v);
+        prev = p;
+      }
+      at += entry_len;
+    }
+    if (bad) {
+      Field(scratch, 0) = Val_long(oi);
+      Field(scratch, 1) = Val_long(token_start);
+      Field(scratch, 2) = Val_long(0);
+      CAMLreturn(Val_long(-1));
+    }
+    long entries_len = pos - entries_at;
+    long len_size = duck_varint_len(entries_len);
+    if (len_size < reserve) {
+      memmove(out + len_at + len_size, out + entries_at,
+              (size_t)entries_len);
+      pos = len_at + len_size + entries_len;
+    }
+    duck_put_varint(out, len_at, entries_len);
+  }
+  CAMLreturn(Val_long(pos));
+}
+
+CAMLprim value ocaml_duck_encode_tokens_bc(value *argv,
+                                           int argc) {
+  (void)argc;
+  return ocaml_duck_encode_tokens(
+      argv[0], argv[1], argv[2], argv[3], argv[4],
+      argv[5], argv[6], argv[7]);
 }
 
 /* Phase 267: doc-section encode for the sidecar
@@ -1577,8 +1753,10 @@ struct duck_pack_pair {
 };
 
 CAMLprim value ocaml_duck_sort_token_pack(value tokens_v,
-                                          value order_v) {
-  CAMLparam2(tokens_v, order_v);
+                                          value order_v,
+                                          value mode_v) {
+  CAMLparam3(tokens_v, order_v, mode_v);
+  long mode = Long_val(mode_v);
   long n = Wosize_val(tokens_v);
   if (n == 0) CAMLreturn(Val_long(1));
   struct duck_pack_pair *src =
@@ -1605,6 +1783,34 @@ CAMLprim value ocaml_duck_sort_token_pack(value tokens_v,
     src[i].pack = pack;
     src[i].idx = i;
   }
+  /* Phase 274: mode 1 is 11-bit digits (6 passes
+     over the 64-bit pack instead of 8 byte
+     passes; counts stay cache-resident).  Order
+     and stability are the byte form's exactly
+     (LSD radix, same pack).  Mode 0 keeps the
+     phase-269 byte passes for A/B / rollback. */
+  if (mode == 1) {
+    long counts[2048];
+    for (int pass = 0; pass < 6; pass++) {
+      int shift = 11 * pass;
+      for (int b = 0; b < 2048; b++) counts[b] = 0;
+      for (long i = 0; i < n; i++)
+        counts[(src[i].pack >> shift) & 2047]++;
+      long offset = 0;
+      for (int b = 0; b < 2048; b++) {
+        long c = counts[b];
+        counts[b] = offset;
+        offset += c;
+      }
+      for (long i = 0; i < n; i++) {
+        long bucket = (src[i].pack >> shift) & 2047;
+        dst[counts[bucket]++] = src[i];
+      }
+      struct duck_pack_pair *tmp = src;
+      src = dst;
+      dst = tmp;
+    }
+  } else {
   long counts[256];
   for (int pass = 0; pass < 8; pass++) {
     for (int b = 0; b < 256; b++) counts[b] = 0;
@@ -1623,6 +1829,7 @@ CAMLprim value ocaml_duck_sort_token_pack(value tokens_v,
     struct duck_pack_pair *tmp = src;
     src = dst;
     dst = tmp;
+  }
   }
   for (long i = 0; i < n; i++)
     Field(order_v, i) = Val_long(src[i].idx);

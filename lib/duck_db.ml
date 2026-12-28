@@ -23153,11 +23153,56 @@ let appendable_base db path =
          || (db.base_torn && st.Unix.st_size > db.base_len))
   | None -> false
 
+(* Phase 274: a db value loaded from [path] whose
+   base file has since changed (another writer
+   appended or compacted: inode or size no longer
+   matches the loaded base) must not save.  The
+   append path already refused this shape, but
+   [appendable_base] returning false dropped the
+   save into the snapshot-rewrite branch, silently
+   clobbering the other writer's acked rows (lost
+   update, found by the phase-274 dimension
+   probe: two embedded writers, second save Ok,
+   first writer's row gone).  Refuse classified,
+   journal retained, reload and retry -- the
+   append guard's exact contract.  A torn tail
+   (size past [base_len] with [base_torn]) is the
+   loaded state itself, not a change.  Saving to
+   a different path, or a fresh db value with no
+   base, is unaffected. *)
+let stale_base db path =
+  db.base_path = Some path && db.base_format >= 3
+  &&
+  match
+    try Some (Unix.stat path)
+    with Unix.Unix_error _ -> None
+  with
+  | None -> false
+  | Some st ->
+      (* Size is the change signal: a concurrent
+         append or compaction moves it.  An inode
+         change at the same size keeps the
+         phase-150 semantics (an identical copy
+         renamed over the base; the snapshot
+         rewrite loses nothing) -- a same-size
+         different-content replacement is not
+         detected without a retained base digest,
+         a known bound recorded in the phase-274
+         docs section. *)
+      not
+        (st.Unix.st_size = db.base_len
+        || (db.base_torn
+           && st.Unix.st_size > db.base_len))
+
 let save_classified db path =
   match validate_write_path ~headroom:40 path with
   | Error _ as e -> e
   | Ok () ->
-  if !txn_in_progress = 0 && txn_recovery_pending path then
+  if stale_base db path then
+    Error
+      (classified Other_error
+         ("save: base file replaced under us (concurrent writer changed it); journal retained, reload and retry"))
+  else if !txn_in_progress = 0 && txn_recovery_pending path then
     Error
       (classified Other_error
          ("save: cross-file transaction recovery pending for "
