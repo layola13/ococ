@@ -904,6 +904,39 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
      in
      check "agy internal model maps to relay model"
        (contains reply "\"model\":\"m1\"");
+     (* follow-current route: bare relay on exports
+        @current/@current; switching the active group via
+        recent selection retargets catalog+inference with
+        no off/on (user 2026-12-28 bound-dead report) *)
+     ignore
+       (run_capture
+          ("mkdir -p "
+          ^ Filename.quote (home ^ "/.local/state/opencode")));
+     write_file
+       (home ^ "/.local/state/opencode/model.json")
+       "{\"recent\":[{\"providerID\":\"cxu-5-relay-good\",\"modelID\":\"m1\"}]}\n";
+     let reply =
+       curl
+         (Printf.sprintf
+            "-H 'Authorization: Bearer test-token' \
+             http://127.0.0.1:%d/api/relay-gateway/@current/@current/v1/models"
+            gateway_port)
+     in
+     check ("follow route catalog group A: " ^ reply)
+       (contains reply "\"id\":\"m1\""
+        && not (contains reply "unpriced"));
+     write_file
+       (home ^ "/.local/state/opencode/model.json")
+       "{\"recent\":[{\"providerID\":\"cxu-5-relay-polling1\",\"modelID\":\"unpriced\"}]}\n";
+     let reply =
+       curl
+         (Printf.sprintf
+            "-H 'Authorization: Bearer test-token' \
+             http://127.0.0.1:%d/api/relay-gateway/@current/@current/v1/models"
+            gateway_port)
+     in
+     check "follow route catalog group B after switch"
+       (contains reply "\"id\":\"unpriced\"");
      ignore
        (run_capture
           (Printf.sprintf
