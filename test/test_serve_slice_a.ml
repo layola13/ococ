@@ -382478,5 +382478,811 @@ finish") reqh with
         "ok 1";
         "ok parts=1" ]))
   ;
+  (* D787 Provider_openai ninety-second deep
+     boundary remainder: rotation D784 openai
+     ninety-first/D785 gemini ninety-first/
+     D786 ai_core ninety-second, next openai
+     ninety-second; self-take continuation,
+     D784/D785/D786 delivered awaiting muse
+     booking, member msgs record-only.
+     explore measured Provider_openai 2004
+     lines with ninety-one prior faces still
+     has a full remainder (159/256 values
+     differ from D784 after rotation numeric
+     normalization, generic-numeric 136/256),
+     so Provider_openai ninety-second is taken.
+     Pins flipped spellings/shapes with
+     787/1574 values (255/255 gen573 shapes
+     flipped forward a->b, same as D781
+     direction, opposite D784, no exceptions):
+     consts order and model body, json float,
+     message_of_json, json_of_message, opt/int
+     field, native header, audio, media,
+     lower_user_content, wrap, assistant,
+     tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body787.inc /
+     labels787.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P787 = Provider_openai in
+  let js787 = P787.json_to_string in
+  let obj787 f787 = Message.Object f787 in
+  let str787 s787 = Message.String s787 in
+  let so787 = function None -> "None" | Some s787 -> "Some " ^ s787 in
+  let fo787 = function
+    | None -> "None" | Some f787 -> "Some " ^ string_of_float f787 in
+  let io787 = function
+    | None -> "None" | Some i787 -> "Some " ^ string_of_int i787 in
+  let b787 = string_of_bool in
+  let req787 ?(provider787 = "openai") ?(base_url787 = "")
+      ?(model787 = "m787") msgs787 =
+    { (P787.default_request ~provider:provider787 ~model:model787 msgs787)
+      with P787.base_url = base_url787 } in
+  let err787 (e787 : P787.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e787.problem e787.message (io787 e787.status) (so787 e787.code)
+      (so787 e787.body)
+      (match e787.http with
+       | None -> "None"
+       | Some h787 ->
+           h787.Provider_error.url ^ "/" ^ string_of_int h787.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k787, v787) -> k787 ^ "=" ^ v787) h787.headers))
+      (io787 e787.retry_after_ms) (so787 e787.cause) in
+  let usage787 = function
+    | None -> "None"
+    | Some (u787 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo787 u787.inputTokens) (fo787 u787.outputTokens)
+          (fo787 u787.nonCachedInputTokens) (fo787 u787.cacheReadInputTokens)
+          (fo787 u787.cacheWriteInputTokens) (fo787 u787.reasoningTokens)
+          (fo787 u787.totalTokens) (fo787 u787.cost_usd)
+          (match u787.cost_source with None -> "-" | Some s787 -> s787) in
+  let ev787 = function
+    | Turn.Text_start t787 -> "Text_start " ^ t787.id
+    | Turn.Text_delta t787 -> "Text_delta " ^ t787.id ^ " " ^ t787.text
+    | Turn.Text_end t787 -> "Text_end " ^ t787.id
+    | Turn.Reasoning_start t787 -> "Reasoning_start " ^ t787.id
+    | Turn.Reasoning_delta t787 ->
+        "Reasoning_delta " ^ t787.id ^ " " ^ t787.text
+    | Turn.Reasoning_end t787 -> "Reasoning_end " ^ t787.id
+    | Turn.Tool_input_start t787 -> "Tool_input_start " ^ t787.id ^ " " ^ t787.name
+    | Turn.Tool_input_delta t787 ->
+        "Tool_input_delta " ^ t787.id ^ " " ^ t787.name ^ " " ^ t787.text
+    | Turn.Tool_input_end t787 -> "Tool_input_end " ^ t787.id ^ " " ^ t787.name
+    | Turn.Tool_input_error t787 ->
+        "Tool_input_error " ^ t787.id ^ " " ^ t787.name ^ " raw=" ^ t787.raw
+    | Turn.Tool_call t787 ->
+        "Tool_call " ^ t787.id ^ " " ^ t787.name ^ " " ^ js787 t787.input
+        ^ " pe=" ^ (match t787.providerExecuted with
+                    | None -> "-" | Some x787 -> b787 x787)
+        ^ " nat=" ^ (match t787.native with
+                     | None -> "-" | Some ns787 -> js787 (obj787 ns787))
+    | Turn.Finish t787 ->
+        "Finish " ^ Turn.finish_reason_to_string t787.finish.Turn.reason
+        ^ " raw=" ^ Option.value t787.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage787 t787.usage
+    | Turn.Raw r787 -> "Raw " ^ js787 r787
+    | _ -> "Other" in
+  let evs787 = function
+    | Ok es787 ->
+        "Ok[" ^ string_of_int (List.length es787) ^ "] "
+        ^ String.concat " | " (List.map ev787 es787)
+    | Error e787 -> "Error " ^ err787 e787 in
+  let seq787 ?(require787 = true) ?(raw787 = false) payloads787 =
+    let parser787 =
+      P787.create_parser ~require_finish_reason:require787
+        ~include_raw:raw787 () in
+    let steps787 =
+      List.map (fun p787 -> evs787 (P787.step parser787 p787)) payloads787 in
+    String.concat " ;; " steps787
+    ^ " ;; finish: " ^ evs787 (P787.finish_events parser787) in
+  let sse787 ?(require787 = true) ?(raw787 = false) body787 =
+    evs787
+      (P787.parse_sse ~require_finish_reason:require787 ~include_raw:raw787
+         body787) in
+  let expl787 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t787 ->
+        "targets[" ^ String.concat "," t787.targets ^ "]cap="
+        ^ io787 t787.max_breakpoints in
+  let asset787 source787 mt787 : Ai_core.Media.asset =
+    { source = source787; media_type = mt787 } in
+  let bytes787 mt787 data787 =
+    asset787 (Ai_core.Media.Bytes { data = data787; media_type = mt787 }) mt787 in
+  let b64_787 mt787 data787 =
+    asset787 (Ai_core.Media.Base64 { data = data787; media_type = mt787 }) mt787 in
+  let url787 mt787 u787 =
+    asset787
+      (Ai_core.Media.Url { url = u787; media_type = Some mt787; expires_at = None })
+      mt787 in
+  let ref787 mt787 =
+    asset787
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt787 })
+      mt787 in
+  let try787 f787 = try js787 (f787 ()) with Failure m787 -> "Failure:" ^ m787 in
+  let text787 t787 = Ai_core.Content_part.Text t787 in
+  let med787 ?filename787 a787 =
+    Ai_core.Content_part.Media { asset = a787; filename = filename787; native = None } in
+  let marker787 = Some (obj787 [ ("type", str787 "ephemeral") ]) in
+  let asst787 ?(text787 = "") ?reasoning787 ?(parts787 = []) ?(calls787 = []) () =
+    P787.Assistant
+      { text = text787; reasoning = reasoning787; reasoning_parts = parts787;
+        tool_calls = calls787 } in
+  let call787 id787 name787 input787 : P787.tool_call =
+    { id = id787; name = name787; input = input787; native = None } in
+  let tool787 name787 =
+    P787.make_tool ~name:name787 ~description:"d" ~input_schema:(obj787 []) () in
+  let body787 r787 = try787 (fun () -> P787.body r787) in
+  let schema787 =
+    obj787
+      [ ("type", str787 "object");
+        ("properties", obj787 [ ("input", obj787 [ ("type", str787 "string") ]) ]);
+        ("required", Message.Array [ str787 "input" ]) ] in
+  let ff787 name787 =
+    P787.make_tool ~name:name787 ~description:"d" ~input_schema:schema787
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl787 r787 = expl787 (P787.explicit_of_request r787) in
+  let fr787 r787 =
+    match P787.map_finish_reason r787 with
+    | Ok f787 -> Turn.finish_reason_to_string f787
+    | Error e787 -> "Error:" ^ e787.problem ^ ":" ^ e787.message in
+   let collected787 = ref [] in
+   let p787 _label787 value787 = collected787 := value787 :: !collected787 in
+  (
+  p787 "consts rev" (P787.path ^ "|" ^ P787.default_base_url ^ "|" ^ P787.adapter);
+  p787 "body empty model slash" (body787 (req787 ~model787:"787@Model:787;z=1574" []));
+  p787 "js float 0" (js787 (Message.Float (787.375)));
+  p787 "js float 1" (js787 (Message.Float (-0.787)));
+  p787 "js float 2" (js787 (Message.Float (7.87e11)));
+  p787 "js float 3" (js787 (Message.Float (-1.574e14)));
+  p787 "js float 4" (js787 (Message.Float (787.1574)));
+  p787 "js float 5" (js787 (Message.Float (2e-323)));
+  p787 "js float 6" (js787 (Message.Float (7.87e-308)));
+  p787 "js float 7" (js787 (Message.Float (2.2250738585072014e-308)));
+  p787 "mj '00'" (js787 (P787.message_of_json (Json.Number "78700")));
+  p787 "mj '-00'" (js787 (P787.message_of_json (Json.Number "+787.5")));
+  p787 "mj '+2'" (js787 (P787.message_of_json (Json.Number "787E3")));
+  p787 "mj '007'" (js787 (P787.message_of_json (Json.Number "787_000_787")));
+  p787 "mj '2.'" (js787 (P787.message_of_json (Json.Number "787.e2")));
+  p787 "mj '.25'" (js787 (P787.message_of_json (Json.Number "-.787")));
+  p787 "mj '2e'" (js787 (P787.message_of_json (Json.Number "787e")));
+  p787 "mj '2e-'" (js787 (P787.message_of_json (Json.Number "787e+")));
+  p787 "mj '0x1f'" (js787 (P787.message_of_json (Json.Number "0b101")));
+  p787 "mj '2_000'" (js787 (P787.message_of_json (Json.Number "787_")));
+  p787 "jom 0.2" (Json.to_string (P787.json_of_message (Message.Float (0.))));
+  p787 "jom 2e6" (Json.to_string (P787.json_of_message (Message.Float (-7.87e5))));
+  p787 "jom 2e7" (Json.to_string (P787.json_of_message (Message.Float (7.87e-7))));
+  p787 "jom -2e-7" (Json.to_string (P787.json_of_message (Message.Float (2.718281828459045))));
+  p787 "jom 5.491234787890123" (Json.to_string (P787.json_of_message (Message.Float (nan))));
+  p787 "jom nan" (Json.to_string (P787.json_of_message (Message.Float (neg_infinity))));
+  p787 "jom infinity" (Json.to_string (P787.json_of_message (Message.Float (787.787))));
+  p787 "jom neg_infinity" (Json.to_string (P787.json_of_message (Message.Float (-787787787787787787.))));
+  p787 "field shape" (js787 (obj787 (P787.opt_field "aa787" (Some Message.Null) [("bb787", Message.Int 787)])));
+  p787 "field shape" (io787 (P787.int_field "nn787" (obj787 [("nn787", Message.Bool false)])));
+  p787 "native header" ((match P787.native_header (Some [("a", obj787 [("header", Message.Array [])])]) with None -> "None" | Some j787 -> Json.to_string j787));
+  p787 "native header" ((match P787.native_header (Some [("a", str787 "header")]) with None -> "None" | Some j787 -> Json.to_string j787));
+  p787 "native header" ((match P787.native_header (Some [("a", obj787 [("header", Message.Int 1574)]); ("b", obj787 [("header", Message.Array [str787 "h787"])])]) with None -> "None" | Some j787 -> Json.to_string j787));
+  p787 "native header" ((match P787.native_header (Some [("a", obj787 [("Header", str787 "cap787")])]) with None -> "None" | Some j787 -> Json.to_string j787));
+  p787 "native header" ((match P787.native_header (Some [("a", obj787 [("header", obj787 [("z787", str787 "nested787")])])]) with None -> "None" | Some j787 -> Json.to_string j787));
+  p787 "native header" ((match P787.native_header (Some [("k787", obj787 [("header", obj787 [])])]) with None -> "None" | Some j787 -> Json.to_string j787));
+  p787 "native header" ((match P787.native_header (Some [("a", obj787 [("header", Message.Null); ("header", str787 "second787")])]) with None -> "None" | Some j787 -> Json.to_string j787));
+  p787 "native header" ((match P787.native_header (Some [("header", obj787 [("header", str787 "deep787")])]) with None -> "None" | Some j787 -> Json.to_string j787));
+  p787 "audio audio/aac787" (P787.audio_format "audio/opus787");
+  p787 "audio audio/x-aac787" (P787.audio_format "audio/x-opus787");
+  p787 "audio audio/xx-aac787" (P787.audio_format "audio/vnd.opus787");
+  p787 "audio audio/X-AAC787" (P787.audio_format "Audio/Opus787");
+  p787 "audio aac" (P787.audio_format "opus");
+  p787 "audio x-flac" (P787.audio_format "x-opus");
+  p787 "audio audio/vnd.wave;codecs=787" (P787.audio_format "audio/ogg; codecs=787");
+  p787 "audio audio/" (P787.audio_format "audio787");
+  p787 "audio /" (P787.audio_format "787/");
+  p787 "audio " (P787.audio_format " ");
+  p787 "media" (try787 (fun () -> P787.lower_media_part (bytes787 "image/jxl787" "zz787") None));
+  p787 "media" (try787 (fun () -> P787.lower_media_part (b64_787 "image/bmp787" "Qk0=") (Some "x787.bmp")));
+  p787 "media" (try787 (fun () -> P787.lower_media_part (url787 "video/webm787" "http://v787") None));
+  p787 "media" (try787 (fun () -> P787.lower_media_part (bytes787 "video/mov787" "zz787") None));
+  p787 "media" (try787 (fun () -> P787.lower_media_part (ref787 "audio/mpeg787") None));
+  p787 "media" (try787 (fun () -> P787.lower_media_part (ref787 "image/gif787") (Some "n787.gif")));
+  p787 "media" (try787 (fun () -> P787.lower_media_part (bytes787 "text/csv787" "a,787") None));
+  p787 "media" (try787 (fun () -> P787.lower_media_part (url787 "audio/mpeg" "http://j787") None));
+  p787 "media" (try787 (fun () -> P787.lower_media_part (bytes787 "audio/aac787" "zz787") (Some "a787.aac")));
+  p787 "media" (try787 (fun () -> P787.lower_media_part (b64_787 "audio/opus787" "T2dn") None));
+  p787 "luc" (try787 (fun () -> P787.lower_user_content None [text787 "a787"; text787 "b787"]));
+  p787 "luc" (try787 (fun () -> P787.lower_user_content marker787 [text787 "m787"; med787 (bytes787 "image/png" "zz")]));
+  p787 "luc" (try787 (fun () -> P787.lower_user_content None [med787 (url787 "image/png" "http://i"); med787 (url787 "image/jpeg" "http://j")]));
+  p787 "luc" (try787 (fun () -> P787.lower_user_content marker787 []));
+  p787 "luc" (try787 (fun () -> P787.lower_user_content None [text787 ""]));
+  p787 "luc" (try787 (fun () -> P787.lower_user_content None [med787 (url787 "image/png" "http://i"); text787 "after787"]));
+  p787 "luc" (try787 (fun () -> P787.lower_user_content marker787 [text787 "x787"]));
+  p787 "luc" (try787 (fun () -> P787.lower_user_content (Some (obj787 [("type", str787 "ephemeral"); ("ttl", str787 "787")])) [text787 "b787"]));
+  p787 "wrap lower" (P787.wrap_system_update "&787;");
+  p787 "wrap lower" (P787.wrap_system_update "\"787\" & 'x'");
+  p787 "wrap lower" (P787.wrap_system_update "&quot;787&quot;");
+  p787 "wrap lower" (try787 (fun () -> P787.lower_message (P787.System "\r787")));
+  p787 "wrap lower" (try787 (fun () -> P787.lower_message (P787.User "\t u787 \n")));
+  p787 "wrap lower" (try787 (fun () -> P787.lower_message (P787.System_update "  ")));
+  p787 "wrap lower" (try787 (fun () -> P787.lower_message ~groq:true (P787.System_update "x787")));
+  p787 "wrap lower" (try787 (fun () -> P787.lower_message (P787.User_content [])));
+  p787 "wrap lower" (try787 (fun () -> P787.lower_message (P787.User_content [text787 "h787"; text787 "i787"])));
+  p787 "wrap lower" (try787 (fun () -> P787.lower_message ~custom:(P787.custom_tools [ff787 "f787"] ["grammar787"]) (P787.User "u787")));
+  p787 "assistant" (try787 (fun () -> P787.lower_message (asst787 ~text787:"a787" ~reasoning787:"r787" ())));
+  p787 "assistant" (try787 (fun () -> P787.lower_message (asst787 ~reasoning787:"" ())));
+  p787 "assistant" (try787 (fun () -> P787.lower_message ~groq:true (asst787 ~reasoning787:"r787" ())));
+  p787 "assistant" (try787 (fun () -> P787.lower_message (asst787 ~calls787:[call787 "787" "f787" (Message.Array [Message.Int 787])] ())));
+  p787 "assistant" (try787 (fun () -> P787.lower_message (asst787 ~text787:"t" ~calls787:[call787 "1" "f" (obj787 [("n787", str787 "v787")])] ())));
+  p787 "assistant" (try787 (fun () -> P787.lower_message (asst787 ~calls787:[call787 "1" "f" (Message.Float 7.87); call787 "22" "g" (Message.Bool false)] ())));
+  p787 "assistant" (try787 (fun () -> P787.lower_message ~custom:(P787.custom_tools [ff787 "f787"] ["text"]) (asst787 ~calls787:[call787 "1" "f" (obj787 [("input", str787 "hi787")])] ())));
+  p787 "assistant" (try787 (fun () -> P787.lower_message ~custom:(P787.custom_tools [ff787 "f787"] ["text"]) (asst787 ~calls787:[call787 "1" "f" (obj787 [("input", Message.Null)])] ())));
+  p787 "assistant" (try787 (fun () -> P787.lower_message ~custom:(P787.custom_tools [ff787 "f787"] ["text"]) (asst787 ~calls787:[call787 "1" "g" (obj787 [("input", obj787 [])])] ())));
+  p787 "assistant" (try787 (fun () -> P787.lower_message (asst787 ~parts787:[("p787", None); ("q787", Some [("openai", obj787 [("k787", str787 "v787")])])] ~text787:"t787" ())));
+  p787 "toolcontent" (try787 (fun () -> P787.lower_message (P787.Tool_result {id="x787"; content="r787"})));
+  p787 "toolcontent" (try787 (fun () -> P787.lower_message (P787.Tool_result {id=" "; content=" "})));
+  p787 "toolcontent" (try787 (fun () -> P787.lower_message (P787.Tool_result_content {id="1"; content=[med787 (url787 "image/png" "http://i"); text787 "cap787 tail"]})));
+  p787 "toolcontent" (try787 (fun () -> P787.lower_message (P787.Tool_result_content {id="1"; content=[text787 "only787"]})));
+  p787 "toolcontent" (try787 (fun () -> P787.lower_message (P787.Assistant_content [])));
+  p787 "toolcontent" (try787 (fun () -> P787.lower_message (P787.Assistant_content [text787 "a787"; med787 (url787 "image/png" "http://i")])));
+  p787 "toolcontent" (try787 (fun () -> P787.lower_message (P787.Assistant_compaction {provider="r787"; id=None; encrypted=Some "e787"; text=None})));
+  p787 "toolcontent" (try787 (fun () -> P787.lower_message (P787.Effort_update (Some "low787"))));
+  p787 "cached" (try787 (fun () -> P787.lower_message_cached marker787 (P787.System "s787")));
+  p787 "cached" (try787 (fun () -> P787.lower_message_cached None (P787.User_content [text787 "c787"])));
+  p787 "cached" (try787 (fun () -> P787.lower_message_cached marker787 (P787.User "u787")));
+  p787 "cached" (try787 (fun () -> P787.lower_message_cached marker787 (P787.User_content [text787 "a787"; text787 "b787"])));
+  p787 "cached" (try787 (fun () -> P787.lower_message_cached marker787 (asst787 ~text787:"t787" ~reasoning787:"r787" ())));
+  p787 "cached" (try787 (fun () -> P787.lower_message_cached marker787 (P787.Tool_result {id="1"; content="r787"})));
+  p787 "cached" (js787 (Message.Array (P787.lower_messages_cached marker787 (P787.User "u787"))));
+  p787 "cached" (js787 (Message.Array (P787.lower_messages_cached None (P787.Tool_result_content {id="1"; content=[text787 "a787"; text787 "b787"]}))));
+  p787 "cached" (js787 (Message.Array (P787.lower_messages_cached None (P787.User_content [med787 (url787 "image/png" "http://i")]))));
+  p787 "cached" (try787 (fun () -> P787.lower_message_cached marker787 (P787.System_update "x787")));
+  p787 "has tool" (b787 (P787.has_tool_history [P787.Tool_result {id="1"; content="r787"}]));
+  p787 "has tool" (b787 (P787.has_tool_history [asst787 ~calls787:[call787 "1" "f787" (obj787 [])] ()]));
+  p787 "has tool" (b787 (P787.has_tool_history [P787.System_update "x787"]));
+  p787 "has tool" (b787 (P787.has_tool_history [P787.Assistant_content [med787 (url787 "image/png" "http://i")]]));
+  p787 "has tool" (b787 (P787.has_tool_history [asst787 ~parts787:[("p787", None)] ()]));
+  p787 "has tool" (b787 (P787.has_tool_history [P787.User "u787"; P787.Tool_result_content {id="1"; content=[text787 "r787"]}]));
+  p787 "contains" (b787 (P787.contains_sub "7875" "55"));
+  p787 "contains" (b787 (P787.contains_sub "abc" "c787"));
+  p787 "contains" (b787 (P787.contains_sub "" "787"));
+  p787 "detect" (P787.max_tokens_field (req787 ~provider787:"groq787" ~base_url787:"" []) ^ "/" ^ b787 (P787.supports_store (req787 ~provider787:"groq787" ~base_url787:"" [])) ^ "/" ^ b787 (P787.supports_strict_mode (req787 ~provider787:"groq787" ~base_url787:"" [])));
+  p787 "detect" (P787.max_tokens_field (req787 ~provider787:"openrouter787" ~base_url787:"" []) ^ "/" ^ b787 (P787.supports_store (req787 ~provider787:"openrouter787" ~base_url787:"" [])) ^ "/" ^ b787 (P787.supports_strict_mode (req787 ~provider787:"openrouter787" ~base_url787:"" [])));
+  p787 "detect" (P787.max_tokens_field (req787 ~provider787:"together787" ~base_url787:"" []) ^ "/" ^ b787 (P787.supports_store (req787 ~provider787:"together787" ~base_url787:"" [])) ^ "/" ^ b787 (P787.supports_strict_mode (req787 ~provider787:"together787" ~base_url787:"" [])));
+  p787 "detect" (P787.max_tokens_field (req787 ~provider787:"fireworks787" ~base_url787:"" []) ^ "/" ^ b787 (P787.supports_store (req787 ~provider787:"fireworks787" ~base_url787:"" [])) ^ "/" ^ b787 (P787.supports_strict_mode (req787 ~provider787:"fireworks787" ~base_url787:"" [])));
+  p787 "detect" (P787.max_tokens_field (req787 ~provider787:"cerebras787" ~base_url787:"" []) ^ "/" ^ b787 (P787.supports_store (req787 ~provider787:"cerebras787" ~base_url787:"" [])) ^ "/" ^ b787 (P787.supports_strict_mode (req787 ~provider787:"cerebras787" ~base_url787:"" [])));
+  p787 "detect" (P787.max_tokens_field (req787 ~provider787:"xai787" ~base_url787:"" []) ^ "/" ^ b787 (P787.supports_store (req787 ~provider787:"xai787" ~base_url787:"" [])) ^ "/" ^ b787 (P787.supports_strict_mode (req787 ~provider787:"xai787" ~base_url787:"" [])));
+  p787 "detect" (P787.max_tokens_field (req787 ~provider787:"perplexity787" ~base_url787:"" []) ^ "/" ^ b787 (P787.supports_store (req787 ~provider787:"perplexity787" ~base_url787:"" [])) ^ "/" ^ b787 (P787.supports_strict_mode (req787 ~provider787:"perplexity787" ~base_url787:"" [])));
+  p787 "detect" (P787.max_tokens_field (req787 ~provider787:"x" ~base_url787:"https://api.z.ai/api/paas/v4" []) ^ "/" ^ b787 (P787.supports_store (req787 ~provider787:"x" ~base_url787:"https://api.deepseek.com/v1" [])) ^ "/" ^ b787 (P787.supports_strict_mode (req787 ~provider787:"x" ~base_url787:"https://api.deepseek.com/v1" [])));
+  p787 "detect" (P787.max_tokens_field (req787 ~provider787:"x" ~base_url787:"https://api.moonshot.cn/v1" []) ^ "/" ^ b787 (P787.supports_store (req787 ~provider787:"x" ~base_url787:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b787 (P787.supports_strict_mode (req787 ~provider787:"x" ~base_url787:"https://api.z.ai/api/paas/v4" [])));
+  p787 "explicit" (show_expl787 (req787 ~provider787:"openai" ~base_url787:"" ~model787:"gpt-787" []));
+  p787 "explicit" (show_expl787 (req787 ~provider787:"digitalocean" ~base_url787:"" ~model787:"m787" []));
+  p787 "explicit" (show_expl787 (req787 ~provider787:"openrouter" ~base_url787:"" ~model787:"anthropic/claude-787" []));
+  p787 "explicit" (show_expl787 (req787 ~provider787:"openrouter" ~base_url787:"" ~model787:"openai/gpt-787-mini" []));
+  p787 "explicit" (show_expl787 (req787 ~provider787:"alibaba" ~base_url787:"" ~model787:"qwen3-787-max" []));
+  p787 "explicit" (show_expl787 (req787 ~provider787:"alibaba" ~base_url787:"" ~model787:"qwq-787" []));
+  p787 "explicit" (show_expl787 (req787 ~provider787:"alibaba" ~base_url787:"" ~model787:"glm-787" []));
+  p787 "explicit" (show_expl787 (req787 ~provider787:"x" ~base_url787:"https://openrouter.ai/api/v1" ~model787:"google/gemini-787" []));
+  p787 "explicit" (show_expl787 (req787 ~provider787:"x" ~base_url787:"https://inference.do-ai.run/v1" ~model787:"claude787" []));
+  p787 "split" ((let (s787,o787,r787)=P787.split_system [P787.System "a787"] in String.concat "+" s787 ^ "@" ^ string_of_int o787 ^ "/" ^ string_of_int (List.length r787)));
+  p787 "split" ((let (s787,o787,r787)=P787.split_system [P787.System_update "x787"; P787.System "a787"; P787.User "u"] in String.concat "+" s787 ^ "@" ^ string_of_int o787 ^ "/" ^ string_of_int (List.length r787)));
+  p787 "split" ((let (s787,o787,r787)=P787.split_system [P787.User "u"; P787.System_update "x787"] in String.concat "+" s787 ^ "@" ^ string_of_int o787 ^ "/" ^ string_of_int (List.length r787)));
+  p787 "split" ((let (s787,o787,r787)=P787.split_system [P787.System ""; P787.User "u"; P787.System "d787"] in String.concat "+" s787 ^ "@" ^ string_of_int o787 ^ "/" ^ string_of_int (List.length r787)));
+  p787 "abstract" ((let a787=P787.abstract_message (P787.System "s787") in a787.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt787 -> pt787.Ai_core.Cache_policy.kind) a787.content)));
+  p787 "abstract" ((let a787=P787.abstract_message (P787.User "u787") in a787.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt787 -> pt787.Ai_core.Cache_policy.kind) a787.content)));
+  p787 "abstract" ((let a787=P787.abstract_message (P787.Tool_result {id="1"; content="r787"}) in a787.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt787 -> pt787.Ai_core.Cache_policy.kind) a787.content)));
+  p787 "abstract" ((let a787=P787.abstract_message (P787.Assistant_content [text787 "a787"]) in a787.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt787 -> pt787.Ai_core.Cache_policy.kind) a787.content)));
+  p787 "abstract" ((let a787=P787.abstract_message (P787.Effort_update None) in a787.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt787 -> pt787.Ai_core.Cache_policy.kind) a787.content)));
+  p787 "cache" ((let (mm787,tm787)=P787.cache_markers (req787 [P787.User "u787"]) in string_of_int (List.length mm787) ^ "/" ^ string_of_int (List.length tm787)));
+  p787 "cache" ((let (mm787,tm787)=P787.cache_markers { (req787 ~provider787:"openrouter" [P787.System "s"; P787.User "u"]) with P787.tools=[tool787 "f787"] } in String.concat "," (List.map (fun (i787,m787)->string_of_int i787 ^ "=" ^ (match m787 with None->"-"|Some v787->js787 v787)) mm787) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v787->js787 v787) tm787)));
+  p787 "cache" ((let p787=P787.cache_placement { (req787 ~provider787:"digitalocean" [P787.System "s"; P787.User "u"]) with P787.tools=[tool787 "f787"; tool787 "g787"] } in string_of_int (List.length p787.system_hints) ^ "/" ^ string_of_int (List.length p787.message_hints) ^ "/" ^ string_of_int (List.length p787.tool_hints)));
+  p787 "cache" (body787 { (req787 ~provider787:"openrouter" [P787.System "s"; P787.User "u"]) with P787.tools=[tool787 "f787"] });
+  p787 "cache" (body787 { (req787 [P787.System "s"; P787.User "u"]) with P787.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some true });
+  p787 "cache" (body787 { (req787 [P787.System "s"; P787.User "u"]) with P787.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=None });
+  p787 "body opts" (body787 { (req787 [P787.User "u"]) with P787.max_tokens=Some 787 });
+  p787 "body opts" (body787 { (req787 [P787.User "u"]) with P787.temperature=Some 0.787 });
+  p787 "body opts" (body787 { (req787 [P787.User "u"]) with P787.top_p=Some 0.787; frequency_penalty=Some 0.787; presence_penalty=Some (-0.787) });
+  p787 "body opts" (body787 { (req787 [P787.User "u"]) with P787.seed=Some 787; stop=Some ["b787"] });
+  p787 "body opts" (body787 { (req787 [P787.User "u"]) with P787.reasoning_effort=Some "low787" });
+  p787 "body opts" (body787 { (req787 [P787.User "u"]) with P787.store=Some true });
+  p787 "body opts" (body787 { (req787 [P787.User "u"]) with P787.parallel_tool_calls=Some false });
+  p787 "body opts" (body787 { (req787 [P787.User "u"]) with P787.metadata=Some [("k787","v787")]; safety_identifier=Some "s787"; prompt_cache_key=Some "k787"; service_tier=Some "default787"; verbosity=Some "low787" });
+  p787 "body opts" (body787 { (req787 [P787.User "u"]) with P787.stream_usage=true });
+  p787 "body tools" (body787 { (req787 [P787.User "u"]) with P787.tools=[tool787 "f787"] });
+  p787 "body tools" (body787 { (req787 [P787.User "u"]) with P787.tools=[tool787 "f787"; tool787 "g787"]; tool_choice=Some P787.Auto });
+  p787 "body tools" (body787 { (req787 [P787.User "u"]) with P787.tools=[tool787 "f787"; tool787 "g787"]; tool_choice=Some P787.Required });
+  p787 "body tools" (body787 { (req787 [P787.User "u"]) with P787.tools=[tool787 "f787"]; tool_choice=Some P787.None_choice });
+  p787 "body tools" (body787 { (req787 [P787.User "u"]) with P787.tools=[tool787 "f787"]; tool_choice=Some (P787.Function "g787") });
+  p787 "body tools" (body787 { (req787 [P787.User "u"]) with P787.tool_choice=Some P787.Auto });
+  p787 "body tools" (body787 { (req787 [P787.User "u"]) with P787.tool_choice=Some P787.None_choice });
+  p787 "body tools" (body787 { (req787 [P787.User "u"]) with P787.tools=[P787.make_tool ~name:"" ~description:"" ~input_schema:Message.Null ()] });
+  p787 "body tools" (body787 { (req787 ~provider787:"groq" [P787.User "u"]) with P787.groq=true; tools=[tool787 "f787"] });
+  p787 "body msgs" (body787 (req787 [P787.System "s787"; P787.User "u787"; asst787 ~text787:"a787" (); P787.User "v787"]));
+  p787 "body msgs" (body787 (req787 [P787.User "u"; P787.System_update "x787"; P787.User "v787"]));
+  p787 "body msgs" (body787 (req787 [P787.System "s787"; P787.System_update "x787"; P787.User "u"]));
+  p787 "body msgs" (body787 (req787 [P787.System ""; P787.System "s787"; P787.User "u"]));
+  p787 "body msgs" (body787 { (req787 [P787.User "u"]) with P787.groq=true; reasoning_format=Some "raw"; include_reasoning=Some false; user=Some "u787" });
+  p787 "body msgs" (body787 { (req787 ~model787:"gpt-oss-787b" [P787.User "u"]) with P787.groq=true });
+  p787 "body msgs" (body787 { (req787 [asst787 ~text787:"t787" ~reasoning787:"r787" ()]) with P787.groq=true });
+  p787 "body msgs" (body787 (req787 [P787.Tool_result {id="1"; content="r787"}; P787.User "u787"]));
+  p787 "classify" (err787 (P787.classify ~message:"m787" ()));
+  p787 "classify" (err787 (P787.classify ~message:"" ~status:787 ()));
+  p787 "classify" (err787 (P787.classify ~message:"Rate limit exceeded787" ()));
+  p787 "classify" (err787 (P787.classify ~message:"insufficient quota787" ~status:402 ()));
+  p787 "classify" (err787 (P787.classify ~message:"m" ~status:787 ~code:"invalid api key787" ()));
+  p787 "classify" (err787 (P787.classify ~message:"m" ~status:787 ~code:"model not found787" ()));
+  p787 "classify" (err787 (P787.classify ~message:"m" ~status:787 ~retry_after_ms:787 ()));
+  p787 "classify" (err787 (P787.classify ~message:"m" ~status:787 ~headers:[("retry-after","787")] ~url:"https://api.openai.com/v787" ()));
+  p787 "classify" (err787 (P787.classify ~message:"Context length exceeded787" ~status:787 ()));
+  p787 "http ci" (err787 (P787.with_http (P787.classify ~message:"m787" ()) ~url:"https://c787" ~status:787 ~headers:[]));
+  p787 "http ci" (err787 (P787.with_http (P787.classify ~message:"m787b" ~status:787 ()) ~url:"https://d787" ~status:(-787) ~headers:[("Z787","w")]));
+  p787 "http ci" (b787 (P787.contains_ci "World787" "ORL"));
+  p787 "http ci" (b787 (P787.contains_ci "World787" "orld787 "));
+  p787 "http ci" (b787 (P787.contains_ci "" "a"));
+  p787 "http ci" (b787 (P787.contains_ci "xyz787" ""));
+  p787 "finish stop" (fr787 "STOP");
+  p787 "finish length" (fr787 "Length");
+  p787 "finish tool_calls" (fr787 "tool-calls");
+  p787 "finish content_filter" (fr787 "content-filter");
+  p787 "finish function_call" (fr787 "function-call");
+  p787 "finish eos" (fr787 "EOS");
+  p787 "finish end_turn" (fr787 "end-turn");
+  p787 "finish max_tokens" (fr787 "max-tokens");
+  p787 "finish refusal" (fr787 "Refusal");
+  p787 "usage" (fo787 (P787.sum_tokens [Some 787.; Some 7.87]));
+  p787 "usage" (fo787 (P787.sum_tokens [Some (-787.); Some 787.]));
+  p787 "usage" (usage787 (P787.map_usage None));
+  p787 "usage" (usage787 (P787.map_usage (Some (obj787 []))));
+  p787 "usage" (usage787 (P787.map_usage (Some (obj787 [("prompt_tokens",Message.Int 787);("completion_tokens",Message.Int 787);("total_tokens",Message.Int 1574)]))));
+  p787 "usage" (usage787 (P787.map_usage (Some (obj787 [("prompt_tokens",Message.Int 787);("prompt_tokens_details",obj787 [("cached_tokens",Message.Int 787)])]))));
+  p787 "usage" (usage787 (P787.map_usage (Some (obj787 [("completion_tokens",Message.Int 787);("completion_tokens_details",obj787 [("reasoning_tokens",Message.Int 787)])]))));
+  p787 "usage" (usage787 (P787.map_usage (Some (obj787 [("prompt_tokens",Message.Float 787.9);("completion_tokens",str787 "787")]))));
+  p787 "usage" (usage787 (P787.map_usage (Some (obj787 [("cost",Message.Float 0.787)]))));
+  p787 "reasoning" ((match P787.reasoning_delta (obj787 [("reasoning_content",str787 "r787")]) with None->"None"|Some (k787,t787)->k787^"="^t787));
+  p787 "reasoning" ((match P787.reasoning_delta (obj787 [("reasoning",str787 "r787")]) with None->"None"|Some (k787,t787)->k787^"="^t787));
+  p787 "reasoning" ((match P787.reasoning_delta (obj787 [("reasoning_text",str787 "r787b");("reasoning",str787 "r787")]) with None->"None"|Some (k787,t787)->k787^"="^t787));
+  p787 "reasoning" ((match P787.reasoning_delta (obj787 []) with None->"None"|Some (k787,t787)->k787^"="^t787));
+  p787 "reasoning" (so787 (P787.reasoning_detail_text (obj787 [("reasoning_details",Message.Array [obj787 [("type",str787 "reasoning.text");("text",str787 "T787")]])]) ~hide_summary:false));
+  p787 "reasoning" (so787 (P787.reasoning_detail_text (obj787 [("reasoning_details",Message.Array [obj787 [("type",str787 "summary");("summary",str787 "S787")]])]) ~hide_summary:true));
+  p787 "reasoning" (so787 (P787.reasoning_detail_text (obj787 [("reasoning_details",str787 "x787")]) ~hide_summary:false));
+  p787 "reasoning" (so787 (P787.reasoning_detail_text (obj787 [("reasoning_details",Message.Array [obj787 [("type",str787 "other787")]])]) ~hide_summary:false));
+  p787 "step" (seq787 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"e787\",\"function\":{\"name\":\"g787\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p787 "step" (seq787 ["{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p787 "step" (seq787 ["{\"choices\":[{\"delta\":{\"refusal\":\"no787\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p787 "step" (seq787 ["{\"error\":{\"message\":\"boom787\",\"code\":\"c787\"}}"]);
+  p787 "step" (seq787 ["garbage787"; "{\"choices\":[{\"delta\":{\"content\":\"a787\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p787 "step" (seq787 ["{\"choices\":[{\"delta\":{\"content\":787},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p787 "step" (seq787 ["{\"choices\":null}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p787 "step" (seq787 ["{\"choices\":[{\"delta\":null,\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p787 "step" (seq787 ["{\"choices\":[{\"delta\":{\"content\":\"a787\",\"reasoning_content\":\"r787\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p787 "step usage" (seq787 ["{\"usage\":{\"prompt_tokens\":787,\"prompt_tokens_details\":{\"cached_tokens\":787}}}"; "[DONE]"]);
+  p787 "step usage" (seq787 ["{\"choices\":[{\"delta\":{\"content\":\"a787\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":1574}}"; "[DONE]"]);
+  p787 "step usage" (seq787 ~raw787:true ["{\"choices\":[{\"delta\":{\"content\":\"a787\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p787 "step usage" (seq787 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r787\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p787 "step usage" (seq787 ["{\"choices\":[{\"delta\":{\"content\":\"x787\"},\"finish_reason\":\"eos787\"}]}"; "[DONE]"]);
+  p787 "step usage" (seq787 ["{\"choices\":[{\"delta\":{\"content\":\"a787\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":7.87}}"; "[DONE]"]);
+  p787 "step tools" (seq787 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":1,\"id\":\"d787\",\"function\":{\"name\":\"g787\",\"arguments\":\"{\\\"y\\\":787}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p787 "step tools" (seq787 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c787\",\"function\":{\"name\":\"f787\",\"arguments\":\"{\\\"x787\\\":\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"787\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p787 "step tools" (seq787 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c787\",\"function\":{\"name\":\"f787\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c787\",\"function\":{\"name\":\"f787\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p787 "step tools" (seq787 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c787\",\"function\":{\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p787 "step tools" (seq787 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":787,\"function\":{\"name\":\"f787\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p787 "step tools" (seq787 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c787\",\"function\":{\"name\":\"f787\",\"arguments\":\"not json787\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p787 "sse" (sse787 "id: 787\ndata: {\"choices\":[{\"delta\":{\"content\":\"a787\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p787 "sse" (sse787 "retry: 787\ndata: {\"choices\":[{\"delta\":{\"content\":\"b787\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p787 "sse" (sse787 "data: [DONE] \n\n");
+  p787 "sse" (sse787 "");
+  p787 "sse" (sse787 ~require787:false "data: {\"choices\":[{\"delta\":{\"content\":\"a787\"},\"finish_reason\":\"length\"}]}\n\n");
+  p787 "sse" (sse787 "event: error787\ndata: {\"error\":{\"message\":\"boom787\"}}\n\n");
+  p787 "sse" (sse787 "data: {\"choices\":[{\"delta\":{\"content\":\"a787\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]");
+  p787 "sse" (sse787 "data: {\"choices\":[{\"delta\":{\"content\":\"a787\"}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p787 "custom" (String.concat "," (List.map fst (P787.custom_tools [ff787 "f787"] ["text"; "grammar787"])));
+  p787 "custom" (String.concat "," (List.map fst (P787.custom_tools [ff787 "f787"; ff787 "g787"] ["text"])));
+  p787 "custom" (String.concat "," (List.map fst (P787.custom_tools [ff787 "f787"] [])));
+  p787 "custom" (body787 { (req787 [P787.User "u"]) with P787.tools=[ff787 "f787"]; freeform_formats=["grammar787"; "text"] });
+  p787 "custom" (body787 { (req787 [P787.User "u"]) with P787.tools=[tool787 "g787"; ff787 "f787"]; freeform_formats=["text"] });
+  p787 "custom" (body787 { (req787 [P787.User "u"; asst787 ~calls787:[call787 "c1" "f787" (obj787 [("input",str787 "hi787")])] ()]) with P787.tools=[ff787 "f787"]; freeform_formats=["text"] });
+  p787 "tail" (body787 (req787 ~provider787:"openrouter" ~base_url787:"https://example.org/v787" ~model787:"org787/m787" [P787.User "u"]));
+  p787 "tail" (js787 (Message.Array [Message.Array [Message.Int 787]; Message.Null; str787 "y787"]));
+  p787 "tail" (seq787 ["{\"choices\":[{\"delta\":{\"content\":\"a787\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late787\"}}"]);
+  p787 "tail" (usage787 (P787.map_usage (Some (obj787 [("cost",Message.Float 0.787);("prompt_tokens",Message.Int 1574)]))));
+  p787 "tail" (fr787 "length787");
+  p787 "tail" (P787.audio_format "audio/ogg; codecs=opus787");
+  p787 "tail" (try787 (fun () -> P787.lower_message (P787.User_content [med787 (url787 "image/png" "http://i"); text787 "cap787"])));
+  p787 "tail" (body787 { (req787 [P787.User "u"]) with P787.tools=[tool787 "f787"]; parallel_tool_calls=Some false; tool_choice=Some P787.None_choice })
+   );
+   let all787 = List.rev !collected787 in
+   let slice787 a787 b787 =
+     List.filteri (fun i787 _ -> i787 >= a787 && i787 < b787) all787
+   in
+   check "D787 1 consts rev"
+     (slice787 0 8 =
+      [
+        "/chat/completions|https://api.openai.com/v1|openai-chat";
+        "{\"model\":\"787@Model:787;z=1574\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "787.375";
+        "-0.787";
+        "787000000000.0";
+        "-157400000000000.0";
+        "787.157";
+        "1.97626e-323" ])
+   ;
+   check "D787 2 js float 6"
+     (slice787 8 16 =
+      [
+        "7.87e-308";
+        "2.22507e-308";
+        "78700";
+        "787.5";
+        "787000.0";
+        "787000787";
+        "78700.0";
+        "-0.787" ])
+   ;
+   check "D787 3 mj '2e'"
+     (slice787 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "5";
+        "787";
+        "0";
+        "-787000";
+        "7.87e-07";
+        "2.71828" ])
+   ;
+   check "D787 4 jom 5.491234787890123"
+     (slice787 24 32 =
+      [
+        "nan";
+        "-inf";
+        "787.787";
+        "-7.87788e+17";
+        "{\"bb787\":787,\"aa787\":null}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D787 5 native header"
+     (slice787 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"deep787\"";
+        "opus787";
+        "opus787" ])
+   ;
+   check "D787 6 audio audio/xx-aac787"
+     (slice787 40 48 =
+      [
+        "vnd.opus787";
+        "Opus787";
+        "opus";
+        "opus";
+        "ogg; codecs=787";
+        "audio787";
+        "";
+        " " ])
+   ;
+   check "D787 7 media"
+     (slice787 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/jxl787;base64,eno3ODc=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/bmp787;base64,Qk0=\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v787\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/mov787;base64,eno3ODc=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/csv787";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D787 8 media"
+     (slice787 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno3ODc=\",\"format\":\"aac787\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"T2dn\",\"format\":\"opus787\"}}";
+        "\"a787b787\"";
+        "[{\"type\":\"text\",\"text\":\"m787\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}}]";
+        "[]";
+        "\"\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"after787\"}]" ])
+   ;
+   check "D787 9 luc"
+     (slice787 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"x787\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"text\",\"text\":\"b787\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"787\"}}]";
+        "<system-update>\010&amp;787;\010</system-update>";
+        "<system-update>\010\"787\" &amp; 'x'\010</system-update>";
+        "<system-update>\010&amp;quot;787&amp;quot;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\r787\"}";
+        "{\"role\":\"user\",\"content\":\"\\t u787 \\n\"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n  \\n</system-update>\"}" ])
+   ;
+   check "D787 10 wrap lower"
+     (slice787 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx787\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h787i787\"}";
+        "{\"role\":\"user\",\"content\":\"u787\"}";
+        "{\"role\":\"assistant\",\"content\":\"a787\",\"reasoning_content\":\"r787\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r787\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"787\",\"type\":\"function\",\"function\":{\"name\":\"f787\",\"arguments\":\"[787]\"}}]}" ])
+   ;
+   check "D787 11 assistant"
+     (slice787 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"n787\\\":\\\"v787\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"7.87\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"false\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"hi787\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":null}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":{}}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t787\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"x787\",\"content\":\"r787\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\" \",\"content\":\" \"}" ])
+   ;
+   check "D787 12 toolcontent"
+     (slice787 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap787 tail\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only787\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"s787\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":\"c787\"}" ])
+   ;
+   check "D787 13 cached"
+     (slice787 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u787\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"a787\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"b787\"}]}";
+        "{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"t787\",\"cache_control\":{\"type\":\"ephemeral\"}}],\"reasoning_content\":\"r787\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"r787\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u787\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"a787\\nb787\"}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"<system-update>\\nx787\\n</system-update>\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D787 14 has tool"
+     (slice787 104 112 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false" ])
+   ;
+   check "D787 15 contains"
+     (slice787 112 120 =
+      [
+        "false";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D787 16 detect"
+     (slice787 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_completion_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D787 17 explicit"
+     (slice787 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a787@1/0";
+        "@0/3";
+        "@0/2";
+        "@1/2";
+        "system:text" ])
+   ;
+   check "D787 18 abstract"
+     (slice787 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-";
+        "1/1/1";
+        "{\"model\":\"m787\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f787\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D787 19 cache"
+     (slice787 144 152 =
+      [
+        "{\"model\":\"m787\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m787\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m787\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":787,\"store\":false}";
+        "{\"model\":\"m787\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":0.787,\"store\":false}";
+        "{\"model\":\"m787\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":0.787,\"frequency_penalty\":0.787,\"presence_penalty\":-0.787,\"store\":false}";
+        "{\"model\":\"m787\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":787,\"stop\":[\"b787\"],\"store\":false}";
+        "{\"model\":\"m787\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"low787\",\"store\":false}";
+        "{\"model\":\"m787\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":true}" ])
+   ;
+   check "D787 20 body opts"
+     (slice787 152 160 =
+      [
+        "{\"model\":\"m787\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m787\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"prompt_cache_key\":\"k787\",\"verbosity\":\"low787\",\"service_tier\":\"default787\",\"metadata\":{\"k787\":\"v787\"},\"safety_identifier\":\"s787\"}";
+        "{\"model\":\"m787\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m787\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f787\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m787\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f787\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g787\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m787\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f787\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g787\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m787\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f787\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"g787\", which is not one of the request's tools" ])
+   ;
+   check "D787 21 body tools"
+     (slice787 160 168 =
+      [
+        "{\"model\":\"m787\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m787\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m787\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"\",\"description\":\"\",\"parameters\":null,\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m787\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f787\",\"description\":\"d\",\"parameters\":{}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m787\",\"messages\":[{\"role\":\"system\",\"content\":\"s787\"},{\"role\":\"user\",\"content\":\"u787\"},{\"role\":\"assistant\",\"content\":\"a787\"},{\"role\":\"user\",\"content\":\"v787\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m787\",\"messages\":[{\"role\":\"user\",\"content\":\"u\\n<system-update>\\nx787\\n</system-update>\"},{\"role\":\"user\",\"content\":\"v787\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m787\",\"messages\":[{\"role\":\"system\",\"content\":\"s787\"},{\"role\":\"user\",\"content\":\"<system-update>\\nx787\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m787\",\"messages\":[{\"role\":\"system\",\"content\":\"\"},{\"role\":\"system\",\"content\":\"s787\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D787 22 body msgs"
+     (slice787 168 176 =
+      [
+        "{\"model\":\"m787\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"raw\",\"include_reasoning\":false,\"user\":\"u787\"}";
+        "{\"model\":\"gpt-oss-787b\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m787\",\"messages\":[{\"role\":\"assistant\",\"content\":\"t787\",\"reasoning\":\"r787\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m787\",\"messages\":[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r787\"},{\"role\":\"user\",\"content\":\"u787\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg=m787 status=None code=None body=None http=None retry=None cause=None";
+        "problem=internal msg= status=Some 787 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=Rate limit exceeded787 status=None code=None body=None http=None retry=None cause=None";
+        "problem=quota msg=insufficient quota787 status=Some 402 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D787 23 classify"
+     (slice787 176 184 =
+      [
+        "problem=internal msg=m status=Some 787 code=Some invalid api key787 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 787 code=Some model not found787 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 787 code=None body=None http=None retry=Some 787 cause=None";
+        "problem=internal msg=m status=Some 787 code=None body=None http=https://api.openai.com/v787/787/retry-after=787 retry=None cause=None";
+        "problem=internal msg=Context length exceeded787 status=Some 787 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m787 status=Some 787 code=None body=None http=https://c787/787/ retry=None cause=None";
+        "problem=internal msg=m787b status=Some 787 code=None body=None http=https://d787/-787/z787=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D787 24 http ci"
+     (slice787 184 192 =
+      [
+        "false";
+        "false";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D787 25 finish eos"
+     (slice787 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 794.87";
+        "Some 0.";
+        "None";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-" ])
+   ;
+   check "D787 26 usage"
+     (slice787 200 208 =
+      [
+        "in=Some 787. out=Some 787. nonc=Some 787. cr=None cw=None rs=None tot=Some 1574. cost=None src=-";
+        "in=Some 787. out=None nonc=Some 0. cr=Some 787. cw=None rs=None tot=Some 787. cost=None src=-";
+        "in=None out=Some 787. nonc=None cr=None cw=None rs=Some 787. tot=Some 787. cost=None src=-";
+        "in=Some 787.9 out=None nonc=Some 787.9 cr=None cw=None rs=None tot=Some 787.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.787 src=provider";
+        "reasoning_content=r787";
+        "reasoning=r787";
+        "reasoning=r787" ])
+   ;
+   check "D787 27 reasoning"
+     (slice787 208 216 =
+      [
+        "None";
+        "Some T787";
+        "None";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start e787 g787 | Tool_input_delta e787 g787 {} ;; Ok[3] Tool_input_end e787 g787 | Tool_call e787 g787 {} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 no787 ;; Ok[2] Text_end text-0 | Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D787 28 step"
+     (slice787 216 224 =
+      [
+        "Error problem=unknown msg=boom787 status=None code=Some c787 body=Some {\"error\":{\"message\":\"boom787\",\"code\":\"c787\"}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a787 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r787 | Text_start text-0 | Text_delta text-0 a787 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a787 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1574. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1574. cost=None src=-" ])
+   ;
+   check "D787 29 step usage"
+     (slice787 224 232 =
+      [
+        "Ok[3] Raw {\"choices\":[{\"delta\":{\"content\":\"a787\"},\"finish_reason\":\"stop\"}]} | Text_start text-0 | Text_delta text-0 a787 ;; Ok[3] Raw \"[DONE]\" | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r787 ;; Ok[2] Reasoning_end reasoning-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x787 ;; Ok[2] Text_end text-0 | Finish unknown raw=eos787 usage=None ;; finish: Ok[1] Finish unknown raw=eos787 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a787 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 7.87 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 7.87 src=provider";
+        "Ok[2] Tool_input_start d787 g787 | Tool_input_delta d787 g787 {\"y\":787} ;; Ok[3] Tool_input_end d787 g787 | Tool_call d787 g787 {\"y\":787} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c787 f787 | Tool_input_delta c787 f787 {} | Tool_input_delta c787 f787 {} ;; Ok[3] Tool_input_end c787 f787 | Tool_input_error c787 f787 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D787 30 step tools"
+     (slice787 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c787 f787 | Tool_input_delta c787 f787 not json787 ;; Ok[3] Tool_input_end c787 f787 | Tool_input_error c787 f787 raw=not json787 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a787 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b787 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a787 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom787 status=None code=None body=Some {\"error\":{\"message\":\"boom787\"}} http=None retry=None cause=None" ])
+   ;
+   check "D787 31 sse"
+     (slice787 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a787 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a787 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f787";
+        "f787,g787";
+        "";
+        "{\"model\":\"m787\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f787\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m787\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g787\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"custom\",\"custom\":{\"name\":\"f787\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m787\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f787\",\"input\":\"hi787\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f787\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D787 32 tail"
+     (slice787 248 256 =
+      [
+        "{\"model\":\"org787/m787\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[[787],null,\"y787\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a787 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late787 status=None code=None body=Some {\"error\":{\"message\":\"late787\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=Some 1574. out=None nonc=Some 1574. cr=None cw=None rs=None tot=Some 1574. cost=Some 0.787 src=provider";
+        "unknown";
+        "ogg; codecs=opus787";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap787\"}]}";
+        "{\"model\":\"m787\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f787\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
