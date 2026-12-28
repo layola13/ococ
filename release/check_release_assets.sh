@@ -185,7 +185,7 @@ android_slots() {
     add_slot "android-termux-musl-arm64 lite16m|opencode-android-termux-musl-arm64-lite16m.tar.gz|opencode-fast-android-termux-musl-arm64-lite16m.tar.gz|special-opencode-fast-android-termux-musl-arm64-lite16m.tar.gz"
     add_slot "android-termux-musl-arm64 lite10m|opencode-android-termux-musl-arm64-lite10m.tar.gz|opencode-fast-android-termux-musl-arm64-lite10m.tar.gz|special-opencode-fast-android-termux-musl-arm64-lite10m.tar.gz"
 }
-PLUGIN_NAMES="cxu cxu-savmtool swarm savm-safe priten-rule"
+PLUGIN_NAMES="cxu cxu-savmtool swarm savm-safe priten-rule openairouter"
 plugin_slots() {
     for p in $PLUGIN_NAMES; do
         add_slot "plugin $p|$p-plugin-$VERSION-linux-x64.tgz"
