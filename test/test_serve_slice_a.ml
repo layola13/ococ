@@ -364187,5 +364187,796 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap763\"}]}";
         "{\"model\":\"m763\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f763\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D764 Provider_gemini eighty-fourth deep
+     boundary remainder: rotation
+     D761 gemini eighty-third/D762 ai_core
+     eighty-fourth/D763 openai eighty-fourth;
+     self-take continuation, member msgs
+     record-only.
+     explore measured Provider_gemini 1117 lines
+     with eighty-three prior faces still has a
+     full remainder (180/256 values differ from
+     D761 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     eighty-fourth is taken. Pins flipped
+     spellings/shapes (764/1528 numerics, gen764
+     flips 215/215 gen574 pairs backward b->a,
+     same as D758 direction, opposite D761):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D761 spellings.
+     codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M764 = struct
+   module G764 = Provider_gemini let js764 = Provider_openai.json_to_string let obj764 f764 = Message.Object f764
+   let str764 s764 = Message.String s764 let b764 = string_of_bool
+   let asset764 source764 media_type764 : Ai_core.Media.asset = { source = source764; media_type = media_type764 }
+   let url764 url media_type764 = asset764 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type764 let ref764 provider id media_type764 =
+   asset764 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type764 let b64_764 data media_type764 =
+   asset764 (Ai_core.Media.Base64 { data; media_type = media_type764 }) media_type764
+   let bytes764 data media_type764 = asset764 (Ai_core.Media.Bytes { data; media_type = media_type764 })
+   media_type764 let try764 f764 = try js764 (f764 ()) with Failure m764 -> "Failure: " ^ m764
+   let req764 ?(model764 = "gemini-3-pro") msgs764 =
+   G764.default_request ~provider:"google" ~model:model764 msgs764 let contents764 ?model764 msgs764 =
+   js764 (Message.Array (G764.lower_contents (req764 ?model764 msgs764))) let call764 id764 name764 ?signature764
+   ?(input764 = obj764 [ ("a", Message.Int 1) ]) () : G764.tool_call =
+   { id = id764; name = name764; input = input764; signature = signature764 }
+   let asst764 ?(text764 = "") ?text_signature764 ?reasoning764 ?reasoning_signature764 ?(tool_calls764 = []) () =
+   G764.Assistant { text = text764; text_signature = text_signature764;
+   reasoning = reasoning764; reasoning_signature = reasoning_signature764; tool_calls = tool_calls764 }
+   let mcp764 asset764 = Ai_core.Content_part.Media { asset = asset764; filename = None; native = None }
+   let tcp764 t764 = Ai_core.Content_part.Text t764 let tool764 name764 : G764.tool =
+   Provider_openai.make_tool ~name:name764 ~description:("d-" ^ name764)
+   ~input_schema:(obj764 [ ("type", str764 "object") ]) () let err764 (e764 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e764.problem e764.message
+   (match e764.status with None -> "-" | Some i764 -> string_of_int i764) (Option.value e764.code ~default:"-")
+   (Option.value e764.body ~default:"-") (Option.value e764.cause ~default:"-") let native764 = function
+   | None -> "None" | Some l764 -> String.concat "," (List.map (fun (k764, v764) -> k764 ^ "=" ^ js764 v764) l764)
+   let usage764 = function | None -> "None" | Some u764 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u764.Turn.inputTokens with
+   | None -> "-" | Some f764 -> string_of_float f764) (match u764.outputTokens with
+   | None -> "-" | Some f764 -> string_of_float f764) (match u764.nonCachedInputTokens with
+   | None -> "-" | Some f764 -> string_of_float f764) (match u764.cacheReadInputTokens with
+   | None -> "-" | Some f764 -> string_of_float f764) (match u764.reasoningTokens with
+   | None -> "-" | Some f764 -> string_of_float f764) (match u764.totalTokens with
+   | None -> "-" | Some f764 -> string_of_float f764) (match u764.cost_usd with
+   | None -> "-" | Some f764 -> string_of_float f764) (Option.value u764.cost_source ~default:"-")
+   let norm_id764 id764 = if String.length id764 > 5 && String.sub id764 0 5 = "tool_" then "tool_GEN" else id764
+   let ev764 = function | Turn.Text_start t764 -> "Text_start " ^ t764.id | Turn.Text_delta t764 ->
+   "Text_delta " ^ t764.id ^ " " ^ t764.text ^ " native=" ^ native764 t764.native
+   | Turn.Text_end t764 -> "Text_end " ^ t764.id ^ " native=" ^ native764 t764.native
+   | Turn.Reasoning_start t764 -> "Reasoning_start " ^ t764.id | Turn.Reasoning_delta t764 ->
+   "Reasoning_delta " ^ t764.id ^ " " ^ t764.text ^ " native=" ^ native764 t764.native | Turn.Reasoning_end t764 ->
+   "Reasoning_end " ^ t764.id ^ " native=" ^ native764 t764.native | Turn.Tool_call t764 ->
+   "Tool_call " ^ norm_id764 t764.id ^ " " ^ t764.name ^ " " ^ js764 t764.input
+   ^ " native=" ^ native764 t764.native | Turn.Finish t764 ->
+   "Finish " ^ Turn.finish_reason_to_string t764.finish.reason
+   ^ " raw=" ^ Option.value t764.finish.raw ~default:"-" ^ " usage=" ^ usage764 t764.usage
+   ^ " native=" ^ native764 t764.native | Turn.Raw r764 -> "Raw " ^ js764 r764 | _ -> "Other" let evs764 = function
+   | Error e764 -> "Error " ^ err764 e764 | Ok es764 -> Printf.sprintf "Ok[%d] %s" (List.length es764)
+   (String.concat " | " (List.map ev764 es764))
+   let step1_764 payload764 = evs764 (G764.step (G764.create_parser ()) payload764) let seq764 payloads764 =
+   let parser764 = G764.create_parser () in
+   let steps764 = List.map (fun p764 -> evs764 (G764.step parser764 p764)) payloads764 in
+   String.concat " ;; " steps764 ^ " ;; finish: " ^ evs764 (Ok (G764.finish_events parser764))
+   let seqnr764 items764 = let parser764 = G764.create_parser () in let steps764 = List.map (fun item764 ->
+   match item764 with | `S s764 -> evs764 (G764.step parser764 s764)
+   | `N -> "next:" ^ evs764 (Ok (G764.next_request parser764))) items764 in String.concat " ;; " steps764
+   ^ " ;; finish: " ^ evs764 (Ok (G764.finish_events parser764)) let cand764 parts764 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts764 let gen764 r764 =
+   js764 (Option.value (G764.generation_config r764) ~default:Message.Null)
+   let body764 r764 = js764 (G764.body r764) let contains764 needle764 hay764 =
+   let n764 = String.length needle764 and h764 = String.length hay764 in let rec go764 i764 = i764 + n764 <= h764
+   && (String.sub hay764 i764 n764 = needle764 || go764 (i764 + 1)) in go764 0 let collected764 = ref []
+   let p764 _label764 value764 = let buf764 = Buffer.create (String.length value764) in String.iter (function
+   | '\n' -> Buffer.add_string buf764 "\\n" | '\t' -> Buffer.add_string buf764 "\\t"
+   | '\r' -> Buffer.add_string buf764 "\\r" | c764 -> Buffer.add_char buf764 c764) value764;
+   collected764 := Buffer.contents buf764 :: !collected764
+   let () =
+   (* A path consts (8) *)
+   p764 "path slash" (G764.path "m764:x"); p764 "path paren" (G764.path "m764{y}");
+   p764 "path star" (G764.path "m764@x"); p764 "path dquote" (G764.path "m764~q");
+   p764 "path models nested" (G764.path "models/m764/");
+   p764 "consts base sentinel min" (G764.default_base_url ^ "@" ^ string_of_int (G764.min_thinking_budget - 764)
+   ^ "@" ^ G764.skip_thought_signature_validator);
+   p764 "native keys order" (String.concat "|" G764.native_keys);
+   p764 "lower starts edges" (G764.lower "764GeMiNi" ^ " " ^ b764 (G764.starts_with "gemini" "gemini-764")
+   ^ " " ^ b764 (G764.starts_with "g" "") ^ " " ^ b764 (G764.starts_with "g" "g764"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p764 ("routes " ^ m) (b764 (G764.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-764x"; "gemini-2.5-pro764x"; "gemini-2.5_flash-764"; "gemini-2.5@764";
+   "gemini-2.5#764"; "gemini-2.5$764"; "gemini-2.5*764"; "gemini-2.5!764";
+   "gemini-2.5.7640"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash764"; "gemini-764-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r764" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p764 ("omits " ^ m) (b764 (G764.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-764-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-764-flash"; "gemma-5"; "gemini-1528-pro"; " gemini-764";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash764"; "gemini-live-3-flash-764" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p764 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G764.fit_thinking_budget b m)))
+   [ (1528, Some 563); (764, Some 1145); (764, Some 573); (764, Some 563);
+   (16384, None); (16383, None); (-764, Some 1528); (4, Some 764);
+   (764, Some (-764)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p764 "escape quotes" (G764.escape_system_update_text "'764'&");
+   p764 "escape double amp" (G764.escape_system_update_text "&lt;764&gt;");
+   p764 "wrap space only" (String.escaped (G764.wrap_system_update "\t"));
+   p764 "wrap crlf" (String.escaped (G764.wrap_system_update "a764\tb764\t"));
+   p764 "text part sig empty" (js764 (G764.text_part ~signature:"\n" "v764"));
+   p764 "text part empty sig" (js764 (G764.text_part ~signature:"" "x764"));
+   p764 "lower tool schema string" (js764 (G764.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj764 [ ("n764", Message.Int 764) ]) ())));
+   p764 "lower tool schema null" (js764 (G764.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p764 "lower tool schema float" (js764 (G764.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-7.64)) ())));
+   p764 "tool config required" (js764 (G764.lower_tool_config (G764.Function "")));
+   p764 "tool config none" (js764 (G764.lower_tool_config G764.None_choice));
+   p764 "tool config function spaces" (js764 (G764.lower_tool_config G764.Required));
+   p764 "escape unicode lt" (G764.escape_system_update_text "764>\240\159\152\128");
+   p764 "wrap nested tags" (G764.wrap_system_update "</system-update>764<system-update>");
+   p764 "lower tool desc empty" (js764 (G764.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d764" ~input_schema:(obj764 [ ("type", str764 "764") ]) ())));
+   p764 "lower content part text" (js764 (G764.lower_content_part (tcp764 "x764")));
+   (* F media part (16) *)
+   p764 "media video Gs mixed" (try764 (fun () -> G764.media_part (url764 "gs://b764/v764.mov" "video/quicktime")));
+   p764 "media image https url" (try764 (fun () -> G764.media_part (url764 "https://h764/i764.png#764" "image/png")));
+   p764 "media pdf http url" (try764 (fun () -> G764.media_part (url764 "http://h764/a764.flac" "audio/flac")));
+   p764 "media data uri video" (try764 (fun () -> G764.media_part (url764 "data:video/mp4;base64,AA764" "video/mp4")));
+   p764 "media ref google video" (try764 (fun () -> G764.media_part (ref764 "google" "files/764" "video/mp4")));
+   p764 "media bytes wav" (try764 (fun () -> G764.media_part (bytes764 "GIF764" "image/gif")));
+   p764 "media b64 pdf" (try764 (fun () -> G764.media_part (b64_764 "BB764" "application/pdf")));
+   p764 "media url audio mp3" (try764 (fun () -> G764.media_part (url764 "gs://b764/a764.ogg" "audio/ogg")));
+   p764 "media type svg" (try764 (fun () -> G764.media_part (b64_764 "AA764" "image/svg+xml")));
+   p764 "media type empty" (try764 (fun () -> G764.media_part (b64_764 "" "image/png")));
+   p764 "media type slash only" (try764 (fun () -> G764.media_part (b64_764 "AA764" "image/")));
+   p764 "media bytes empty video" (try764 (fun () -> G764.media_part (bytes764 "x764" "audio/wav")));
+   p764 "media ref other provider" (try764 (fun () -> G764.media_part (ref764 "openai" "file-764" "image/png")));
+   p764 "media gs pdf url" (try764 (fun () -> G764.media_part (url764 "gs://b764/d764.txt" "text/plain")));
+   p764 "media b64 webp" (try764 (fun () -> G764.media_part (b64_764 "AA764" "image/webp")));
+   p764 "media video gs query" (try764 (fun () -> G764.media_part (url764 "gs://b764/v764.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p764 "contents system only" (contents764 [ G764.System "s764"; G764.User "u764"; G764.System "t764" ]);
+   p764 "contents user assistant" (contents764 [ G764.User "u764"; asst764 ~text764:"a764" () ]);
+   p764 "contents reasoning sig" (contents764 [ asst764 ~reasoning764:"r764" ~reasoning_signature764:"rs764" () ]);
+   p764 "contents text sig reasoning sig" (contents764 [ asst764 ~text764:"t764" ~text_signature764:"ts764" () ]);
+   p764 "contents user content media only" (contents764
+   [ G764.User_content [ tcp764 "x764"; mcp764 (b64_764 "AA764" "image/png") ] ]);
+   p764 "contents assistant content text only" ((try contents764 [ G764.Assistant_content [ tcp764 "a764"; mcp764 (b64_764 "AA764" "image/png") ] ] with Failure m764 -> "Failure: " ^ m764));
+   p764 "contents result then assistant" (contents764
+   [ G764.User "u764"; G764.Tool_result { id = "c764"; name = "f"; content = "r764" } ]);
+   p764 "contents system user system user" (contents764
+   [ asst764 ~text764:"a764" (); G764.System "s764"; G764.User "u764" ]);
+   p764 "contents reasoning sig only empty" (contents764 [ asst764 ~text764:"" ~reasoning764:"" () ]);
+   p764 "contents empty assistant" (contents764 [ asst764 () ]);
+   p764 "contents user spaces" (contents764 [ G764.User "   " ]);
+   p764 "contents system tab merge" (contents764 [ G764.System "\t764\r" ]);
+   p764 "contents two results diff" (contents764
+   [ G764.Tool_result { id = "c1"; name = "f"; content = "r764" };
+   G764.Tool_result { id = "c2"; name = "g764"; content = "s764" } ]);
+   p764 "contents user content empty" (contents764 [ G764.User_content [ tcp764 "" ] ]);
+   p764 "contents assistant content empty" (contents764 [ G764.Assistant_content [ tcp764 "" ] ]);
+   p764 "contents live3 call keep" (contents764 ~model764:"gemini-3-flash"
+   [ asst764 ~tool_calls764:[ call764 "id764" "f" () ] () ]);
+   p764 "contents gemini2 call omit" (contents764 ~model764:"gemini-2.5-flash"
+   [ asst764 ~tool_calls764:[ call764 "id764" "f" () ] () ]);
+   p764 "contents user emoji" (contents764 [ G764.User "\240\159\152\128764 <x>" ]);
+   p764 "contents system tags" (contents764 [ G764.System " 764 " ]);
+   p764 "contents assistant text spaces" (contents764 [ asst764 ~text764:"\t764\n" () ]);
+   (* H calls results tool content (24) *)
+   p764 "calls four unsigned" (contents764 [ asst764 ~tool_calls764:
+   [ call764 "c1" "a" (); call764 "c2" "b" (); call764 "c3" "c" (); call764 "c4" "d" () ] () ]);
+   p764 "calls signed first only" (contents764 [ asst764 ~tool_calls764:
+   [ call764 "c1" "a" ~signature764:"s764" (); call764 "c2" "b" (); call764 "c3" "c" () ] () ]);
+   p764 "calls signed last only" (contents764 [ asst764 ~tool_calls764:
+   [ call764 "c1" "a" ~signature764:"" (); call764 "c2" "b" ~signature764:"s764" () ] () ]);
+   p764 "call input string" (contents764 [ asst764 ~tool_calls764:[ call764 "c764" "f" ~input764:(str764 "") () ] () ]);
+   p764 "call input int" (contents764 [ asst764 ~tool_calls764:[ call764 "c764" "f" ~input764:(Message.Float 7.64) () ] () ]);
+   p764 "call input bool" (contents764 [ asst764 ~tool_calls764:[ call764 "c764" "f" ~input764:(Message.Bool false) () ] () ]);
+   p764 "call input nested array" (contents764 [ asst764 ~tool_calls764:[ call764 "c764" "f"
+   ~input764:(obj764 [ ("x764", Message.Array [ Message.Int 1528 ]) ]) () ] () ]);
+   p764 "result spaces content" (contents764 [ G764.Tool_result { id = "c764"; name = "f"; content = "" } ]);
+   p764 "result json like" (contents764 [ G764.Tool_result { id = "c764"; name = "f"; content = "[764]" } ]);
+   p764 "results same id diff name" (contents764
+   [ G764.Tool_result { id = "c764"; name = "f"; content = "r764" };
+   G764.Tool_result { id = "c764"; name = "f"; content = "s764" } ]);
+   p764 "tool content media only modern" (contents764 [ G764.Tool_result_content { id = "c764"; name = "f";
+   content = [ tcp764 ""; mcp764 (b64_764 "AA764" "image/png") ] } ]);
+   p764 "tool content legacy text only" (contents764 ~model764:"gemini-2.5-pro"
+   [ G764.Tool_result_content { id = "c764"; name = "f"; content = [ mcp764 (b64_764 "AA764" "image/png"); tcp764 "a764" ] } ]);
+   p764 "pending flush by user" ((try contents764 [ G764.Tool_result_content { id = "c764"; name = "f";
+   content = [ mcp764 (url764 "gs://b764/v764.mov" "video/quicktime") ] }; G764.User "next764" ] with Failure m764 -> "Failure: " ^ m764));
+   p764 "pending flush by result" (contents764 [ G764.Tool_result_content { id = "c764"; name = "f";
+   content = [ mcp764 (b64_764 "AA764" "image/png") ] };
+   G764.Tool_result { id = "c2"; name = "g"; content = "r764" } ]);
+   p764 "result omit gemini2" (contents764 ~model764:"gemini-2-flash"
+   [ G764.Tool_result { id = "c764"; name = "f"; content = "r764" } ]);
+   p764 "result keep gemini3" (contents764 ~model764:"gemini-3-pro"
+   [ G764.Tool_result { id = "c764"; name = "f"; content = "r764" } ]);
+   p764 "call name unicode" (contents764 [ asst764 ~tool_calls764:[ call764 "c764" "f764.g" () ] () ]);
+   p764 "call id spaces" (contents764 [ asst764 ~tool_calls764:[ call764 "" "f764" () ] () ]);
+   p764 "result name empty" (contents764 [ G764.Tool_result { id = ""; name = "f764"; content = "r764" } ]);
+   p764 "tool content three texts" (contents764 [ G764.Tool_result_content { id = "c764"; name = "f";
+   content = [ tcp764 "a764"; tcp764 "b764"; tcp764 "c764" ] } ]);
+   p764 "tool content media text media" (contents764 [ G764.Tool_result_content { id = "c764"; name = "f";
+   content = [ mcp764 (b64_764 "AA764" "image/png"); tcp764 "post764"; mcp764 (b64_764 "BB764" "image/jpeg") ] } ]);
+   p764 "tool content legacy bytes text" ((try contents764 ~model764:"gemini-2.5-flash"
+   [ G764.Tool_result_content { id = "c764"; name = "f"; content =
+   [ mcp764 (bytes764 "x764" "audio/wav"); tcp764 "tail764" ] } ] with Failure m764 -> "Failure: " ^ m764));
+   p764 "tool content modern ref inline" ((try contents764 [ G764.Tool_result_content { id = "c764"; name = "f";
+   content = [ tcp764 "cap764"; mcp764 (ref764 "google" "files/764" "image/png") ] } ] with Failure m764 -> "Failure: " ^ m764));
+   p764 "calls text reasoning calls" (contents764 [ asst764 ~text764:"t764" ~reasoning764:"r764"
+   ~tool_calls764:[ call764 "c1" "a" ~signature764:"s764" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req764 [ G764.User "hi764" ] in
+   p764 "gen temp zero" (gen764 { req0 with temperature = Some 2.764 });
+   p764 "gen temp negative" (gen764 { req0 with temperature = Some 0. });
+   p764 "gen top p one" (gen764 { req0 with top_p = Some 0.764 });
+   p764 "gen top k zero" (gen764 { req0 with top_k = Some 764 });
+   p764 "gen seed negative" (gen764 { req0 with seed = Some 1528 });
+   p764 "gen max zero" (gen764 { req0 with max_tokens = Some (-764) });
+   p764 "gen penalties zero" (gen764 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p764 "gen stop empty list" (gen764 { req0 with stop = Some [] });
+   p764 "gen stop one empty" (gen764 { req0 with stop = Some [ "764" ] });
+   p764 "gen budget zero" (gen764 { req0 with options = { G764.default_options with thinking_config =
+   Some { G764.thinking_budget = Some 764; include_thoughts = Some true; thinking_level = None } } });
+   p764 "gen budget negative" (gen764 { req0 with options = { G764.default_options with thinking_config =
+   Some { G764.thinking_budget = Some 1528; include_thoughts = None; thinking_level = Some "high" } } });
+   p764 "gen include false" (gen764 { req0 with options = { G764.default_options with thinking_config =
+   Some { G764.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium764" } } });
+   p764 "gen level high" (gen764 { req0 with options = { G764.default_options with thinking_config =
+   Some { G764.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH764" } } });
+   p764 "gen level High caps" (gen764 { req0 with options = { G764.default_options with thinking_config =
+   Some { G764.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p764 "gen level empty" (gen764 { req0 with options = { G764.default_options with thinking_config =
+   Some { G764.thinking_budget = None; include_thoughts = None; thinking_level = Some "764" } } });
+   p764 "body cached spaces" (body764 { req0 with options = { G764.default_options with cached_content = Some "" } });
+   p764 "body tier flex" (body764 { req0 with options = { G764.default_options with service_tier = Some "standard764" } });
+   p764 "body tier unknown" (body764 { req0 with options = { G764.default_options with service_tier = Some "" } });
+   p764 "body labels empty key val" (body764 { req0 with options = { G764.default_options with
+   labels = [ ("k764", "v764"); ("k764", "w764") ] } });
+   p764 "body safety array" (body764 { req0 with options = { G764.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 764 ]) } });
+   p764 "body safety null" (body764 { req0 with options = { G764.default_options with
+   safety_settings = Some (str764 "764") } });
+   p764 "body safety int" (body764 { req0 with options = { G764.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p764 "body system one empty" (body764 { req0 with system = [ "s764" ] });
+   p764 "body tools two" (body764 { req0 with tools = [ tool764 "f764" ] });
+   p764 "body choice required no tools" (body764 { req0 with tool_choice = Some G764.Required });
+   p764 "body choice auto tools" (body764 { req0 with tools = [ tool764 "f764"; tool764 "g764" ]; tool_choice = Some G764.None_choice });
+   p764 "body model legacy" (body764 (req764 ~model764:"gemini-764" [ G764.User "hi764" ]));
+   p764 "gen all fields" (gen764 { req0 with max_tokens = Some 764; temperature = Some 7.64;
+   top_p = Some (-0.764); top_k = Some 1528; seed = Some (-1528); stop = Some [ ""; "x764" ] });
+   (* J error of event (16) *)
+   let eoe s = err764 (G764.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p764 "err code 400 plain" (eoe {|{"error":{"message":"ia764","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p764 "err code 401" (eoe {|{"error":{"message":"ua764","code":401,"status":"PERMISSION_DENIED"}}|});
+   p764 "err code 403 plain" (eoe {|{"error":{"message":"pd764","code":403,"status":"PERMISSION_DENIED764"}}|});
+   p764 "err code 429 plain" (eoe {|{"error":{"message":"rl764","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p764 "err code 500 plain" (eoe {|{"error":{"message":"int764","code":501}}|});
+   p764 "err code 502" (eoe {|{"error":{"message":"bg764","code":503}}|});
+   p764 "err code 503 no status" (eoe {|{"error":{"message":"de764","code":504,"status":"UNAVAILABLE"}}|});
+   p764 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc764","code":404}}|});
+   p764 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p764 "err code string numeric" (eoe {|{"error":{"message":"m764","code":"400"}}|});
+   p764 "err code float" (eoe {|{"error":{"message":"m764","code":429.9}}|});
+   p764 "err null fields" (eoe {|{"error":true}|});
+   p764 "err empty object" (eoe {|{"error":null}|});
+   p764 "err details message" (eoe {|{"error":{"message":"m764","code":400,"details":{"x":764}}}|});
+   p764 "err status lowercase" (eoe {|{"error":{"message":"m764","code":400,"status":""}}|});
+   p764 "err top level string" (eoe {|764|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G764.map_finish_reason r tc) in
+   p764 "fin stop no tools" (fin (Some "STOP") true);
+   p764 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p764 "fin safety no tools" (fin (Some "SAFETY") false);
+   p764 "fin recitation" (fin (Some "RECITATION764") false);
+   p764 "fin blocklist" (fin (Some "blocklist") true);
+   p764 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p764 "fin spii" (fin (Some "SPII764") true);
+   p764 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p764 "fin image other" (fin (Some "IMAGE_OTHER764") false);
+   p764 "fin other" (fin (Some "") false);
+   p764 "fin unspecified no tools" (fin None true);
+   p764 "terminal stop" (match G764.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p764 "terminal max tokens" (match G764.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p764 "terminal other" (match G764.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p764 "terminal none" (match G764.terminal_finish_reason (Some "764") with None -> "none" | Some s -> s);
+   p764 "filtered recitation" (b764 (G764.content_filtered (Some "RECITATION")));
+   p764 "filtered blocklist" (b764 (G764.content_filtered (Some "PROHIBITED_CONTENT")));
+   p764 "filtered spii" (b764 (G764.content_filtered (Some "STOP")));
+   p764 "filtered none" (b764 (G764.content_filtered None));
+   p764 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G764.error_finish_reasons)
+   (List.length G764.recoverable_finish_reasons) (List.length G764.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage764 (G764.map_usage (Stream.Json.parse_opt s)) in
+   p764 "usage prompt only" (mu {|{"promptTokenCount":764}|});
+   p764 "usage candidates only" (mu {|{"candidatesTokenCount":764}|});
+   p764 "usage total only" (mu {|{"totalTokenCount":764}|});
+   p764 "usage thoughts only" (mu {|{"thoughtsTokenCount":764}|});
+   p764 "usage cached only" (mu {|{"cachedContentTokenCount":764}|});
+   p764 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":1528}|});
+   p764 "usage negative prompt" (mu {|{"promptTokenCount":-1528,"candidatesTokenCount":-764}|});
+   p764 "usage float counts" (mu {|{"promptTokenCount":764.5,"candidatesTokenCount":1528.5}|});
+   p764 "usage cost string" (mu {|{"cost":"764","promptTokenCount":764}|});
+   p764 "usage empty object" (mu {|{}|});
+   p764 "usage null json" (mu {|{"trafficType":"764","promptTokenCount":1528}|});
+   p764 "usage extra fields" (mu {|{"promptTokenCount":764,"candidatesTokenCount":764,"totalTokenCount":764,"cachedContentTokenCount":1528,"thoughtsTokenCount":1528,"toolUsePromptTokenCount":764,"cost":7.64}|});
+   let cont ss = usage764 (G764.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p764 "continued empty" (cont []);
+   p764 "continued single" (cont [ {|{"candidatesTokenCount":764,"cost":1.764}|} ]);
+   p764 "continued three cost" (cont
+   [ {|{"promptTokenCount":764,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1528,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":764,"candidatesTokenCount":7}|} ]);
+   p764 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":1528,"cachedContentTokenCount":764,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":764,"candidatesTokenCount":2}|} ]);
+   p764 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":1528,"totalTokenCount":764}|}; {|{"thoughtsTokenCount":764,"totalTokenCount":1528}|} ]);
+   p764 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":764,"cost":2.764}|}; {|{"promptTokenCount":1528,"cost":0.764}|} ]);
+   p764 "sum tokens empty" (match G764.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p764 "sum tokens single neg" (match G764.sum_tokens [ Some (-764.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p764 "step text finish same" (seq764
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi764"}]}}]}|} ]);
+   p764 "step call finish same" (seq764
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c764","name":"f","args":{"x":764}}},{"text":"post764"}]}}]}|} ]);
+   p764 "step reasoning only frame" (step1_764 (cand764 {|{"text":"t764","thoughtSignature":"ts764"}|}));
+   p764 "step two calls same frame" (step1_764 (cand764
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":764}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p764 "step thought sig only part" (step1_764 (cand764 {|{"text":"t764","thought":false,"thoughtSignature":"sig764"}|}));
+   p764 "step text empty no thought" (seq764 [ cand764 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p764 "step call args string" (step1_764 (cand764 {|{"functionCall":{"id":"c764","name":"f","args":764}}|}));
+   p764 "step call args int" (step1_764 (cand764 {|{"functionCall":{"id":"c764","name":"f","args":true}}|}));
+   p764 "step call args null" (step1_764 (cand764 {|{"functionCall":{"id":"c764","name":"f","args":"x764"}}|}));
+   p764 "step call args array" (step1_764 (cand764 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p764 "step call id numeric" (step1_764 (cand764 {|{"functionCall":{"id":"c764","args":{}}}|}));
+   p764 "step call name numeric" (step1_764 (cand764 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p764 "step executable code part" (step1_764 (cand764 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK764","output":"764"}}|}));
+   p764 "step inline missing mime" (step1_764 (cand764 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p764 "step inline missing data" (step1_764 (cand764 {|{"inlineData":{"mimeType":764,"data":"AA764"}}|}));
+   p764 "step file data part" (step1_764 (cand764 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b764/v764.mov"}}|}));
+   p764 "step candidate index" (step1_764
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p764 "step finish numeric" (seq764 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p764 "step usage only frame" (seq764 [ {|{"usageMetadata":{"promptTokenCount":764}}|} ]);
+   p764 "step feedback other" (seq764 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p764 "step error code string" (step1_764 {|{"error":{"message":"m764","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p764 "step candidates empty" (seq764 [ {|{"candidates":[]}|} ]);
+   p764 "step candidates null" (seq764 [ {|{"candidates":null}|} ]);
+   p764 "step top array" (step1_764 {|{}|});
+   p764 "step top number" (step1_764 {|"x764"|});
+   p764 "step role MODEL caps" (step1_764 {|{"candidates":[{"content":{"role":"MODEL764","parts":[{"text":"hi764"}]}}]}|});
+   p764 "step text thought false" (step1_764 (cand764 {|{"text":"hi764","thought":false}|}));
+   p764 "step text thought string" (step1_764 (cand764 {|{"functionCall":{"id":"c764","name":"f","args":{}},"thoughtSignature":"cs764"},{"text":"hi764"}|}));
+   (* N seq finish next sse (16) *)
+   p764 "seq text then error" (seq764 [ cand764 {|{"text":"hi764"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p764 "seq call finish max" (seq764 [ cand764 {|{"functionCall":{"id":"c764","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p764 "seq next before any" (seqnr764 [ `S {|{"text":"hi764"}|}; `N ]);
+   p764 "seq next after finish" (seqnr764 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p764 "sse crlf" (evs764 (G764.parse_sse ("data: " ^ cand764 {|{"text":"hi764"}|} ^ "\n")));
+   p764 "sse multiline data" (evs764 (G764.parse_sse ("id: 764\ndata: " ^ cand764 {|{"text":"hi764"}|} ^ "\n\n")));
+   p764 "sse done marker" (evs764 (G764.parse_sse "data: [DONE]\n\n"));
+   p764 "sse empty body" (evs764 (G764.parse_sse ""));
+   p764 "sse include raw error" (evs764 (G764.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m764\",\"code\":500}}\n\n"));
+   p764 "seq two finishes" (seq764 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p764 "seq feedback then finish" (seq764 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p764 "seq usage twice finish" (seq764
+   [ {|{"usageMetadata":{"promptTokenCount":1528,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":764,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p764 "sse custom route valid" (evs764 (G764.parse_sse ~route:"google/generate764"
+   ("data: " ^ cand764 {|{"text":"hi764"}|} ^ "\n\n")));
+   p764 "sse custom metadata key" (evs764 (G764.parse_sse ~metadata_key:"google764"
+   ("data: " ^ cand764 {|{"text":"hi764"}|} ^ "\n\n")));
+   p764 "seq reasoning call sig" (seq764 [ cand764 {|{"functionCall":{"id":"c764","name":"f","args":{}},"thoughtSignature":"cs764"}|};
+   cand764 {|{"text":"r764","thought":true,"thoughtSignature":"rs764"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p764 "finish events empty parser" (evs764 (Ok (G764.next_request (G764.create_parser ()))))
+   end in
+   let all764 = List.rev !M764.collected764 in
+   let slice764 a764 b764 =
+     List.filteri (fun i764 _ -> i764 >= a764 && i764 < b764) all764
+   in
+   check "D764 1 path consts"
+     (slice764 0 8 =
+      [
+        "/models/m764:x:streamGenerateContent?alt=sse";
+        "/models/m764{y}:streamGenerateContent?alt=sse";
+        "/models/m764@x:streamGenerateContent?alt=sse";
+        "/models/m764~q:streamGenerateContent?alt=sse";
+        "/models/models/m764/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-252@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "764gemini true false true" ])
+   ;
+   check "D764 2 legacy suffix punct"
+     (slice764 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D764 3 legacy version caps"
+     (slice764 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D764 4 omits majors"
+     (slice764 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D764 5 omits live gemma"
+     (slice764 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D764 6 fit escape wrap"
+     (slice764 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-764";
+        "4" ])
+   ;
+   check "D764 7 escape tool schema"
+     (slice764 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'764'&amp;";
+        "&amp;lt;764&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na764\\tb764\\t\\n</system-update>" ])
+   ;
+   check "D764 8 tool config media"
+     (slice764 56 64 =
+      [
+        "{\"text\":\"v764\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x764\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n764\":764}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-7.64}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D764 9 media ref bytes"
+     (slice764 64 72 =
+      [
+        "764&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;764&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d764\",\"parametersJsonSchema\":{\"type\":\"764\"}}";
+        "{\"text\":\"x764\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b764/v764.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D764 10 media types gs"
+     (slice764 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/764\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGNzY0\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB764\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA764\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA764\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDc2NA==\"}}" ])
+   ;
+   check "D764 11 contents system sig"
+     (slice764 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA764\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b764/v764.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns764\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u764\"},{\"text\":\"<system-update>\\nt764\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u764\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a764\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r764\",\"thought\":true,\"thoughtSignature\":\"rs764\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t764\",\"thoughtSignature\":\"ts764\"}]}]" ])
+   ;
+   check "D764 12 contents empty lists"
+     (slice764 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x764\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA764\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a764\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA764\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u764\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c764\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r764\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a764\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns764\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u764\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t764\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D764 13 contents omit emoji"
+     (slice764 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r764\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g764\",\"response\":{\"name\":\"g764\",\"content\":\"s764\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id764\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\128764 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 764 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t764\\n\"}]}]" ])
+   ;
+   check "D764 14 calls signed inputs"
+     (slice764 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s764\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s764\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c764\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c764\",\"name\":\"f\",\"args\":7.64},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c764\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c764\",\"name\":\"f\",\"args\":{\"x764\":[1528]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c764\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D764 15 call inputs results"
+     (slice764 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c764\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[764]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c764\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r764\"}}},{\"functionResponse\":{\"id\":\"c764\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s764\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c764\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA764\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a764\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA764\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c764\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b764/v764.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next764\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c764\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA764\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r764\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r764\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c764\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r764\"}}}]}]" ])
+   ;
+   check "D764 16 tool content pending"
+     (slice764 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c764\",\"name\":\"f764.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f764\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f764\",\"response\":{\"name\":\"f764\",\"content\":\"r764\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c764\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a764\\nb764\\nc764\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c764\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post764\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA764\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB764\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail764\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDc2NA==\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c764\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap764\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/764\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r764\",\"thought\":true},{\"text\":\"t764\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s764\"}]}]" ])
+   ;
+   check "D764 17 result omit keep"
+     (slice764 128 136 =
+      [
+        "{\"temperature\":2.764}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":0.764}";
+        "{\"topK\":764}";
+        "{\"seed\":1528}";
+        "{\"maxOutputTokens\":-764}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D764 18 tool content order"
+     (slice764 136 144 =
+      [
+        "{\"stopSequences\":[\"764\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":764,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1528,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium764\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH764\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"764\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi764\"}]}]}" ])
+   ;
+   check "D764 19 gen temp top seed"
+     (slice764 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi764\"}]}],\"serviceTier\":\"standard764\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi764\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi764\"}]}],\"labels\":{\"k764\":\"v764\",\"k764\":\"w764\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi764\"}]}],\"safetySettings\":[764]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi764\"}]}],\"safetySettings\":\"764\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi764\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi764\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s764\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi764\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f764\",\"description\":\"d-f764\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D764 20 gen budget level body"
+     (slice764 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi764\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi764\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f764\",\"description\":\"d-f764\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g764\",\"description\":\"d-g764\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi764\"}]}]}";
+        "{\"maxOutputTokens\":764,\"temperature\":7.64,\"topP\":-0.764,\"topK\":1528,\"seed\":-1528,\"stopSequences\":[\"\",\"x764\"]}";
+        "problem=invalid-request message=ia764 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia764\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua764 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua764\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd764 status=403 code=PERMISSION_DENIED764 body={\"error\":{\"message\":\"pd764\",\"code\":403,\"status\":\"PERMISSION_DENIED764\"}} cause=-";
+        "problem=rate-limit message=rl764 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl764\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D764 21 body tier labels safety"
+     (slice764 160 168 =
+      [
+        "problem=internal message=int764 status=501 code=- body={\"error\":{\"message\":\"int764\",\"code\":501}} cause=-";
+        "problem=internal message=bg764 status=503 code=- body={\"error\":{\"message\":\"bg764\",\"code\":503}} cause=-";
+        "problem=internal message=de764 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de764\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc764 status=404 code=- body={\"error\":{\"message\":\"cc764\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m764 status=- code=400 body={\"error\":{\"message\":\"m764\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m764 status=429 code=- body={\"error\":{\"message\":\"m764\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D764 22 body system tools choice"
+     (slice764 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m764 status=400 code=- body={\"error\":{\"message\":\"m764\",\"code\":400,\"details\":{\"x\":764}}} cause=-";
+        "problem=invalid-request message=m764 status=400 code= body={\"error\":{\"message\":\"m764\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=764 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D764 23 error codes status"
+     (slice764 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D764 24 error fields top"
+     (slice764 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "764";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D764 25 finish mapping terminal"
+     (slice764 192 200 =
+      [
+        "in=764. out=- noncached=764. cached=- reasoning=- total=764. cost=- src=-";
+        "in=- out=764. noncached=- cached=- reasoning=- total=764. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=764. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=764. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=764. reasoning=- total=- cost=- src=-";
+        "in=1528. out=- noncached=1528. cached=- reasoning=- total=1528. cost=- src=-";
+        "in=-1528. out=-764. noncached=-1528. cached=- reasoning=- total=-2292. cost=- src=-";
+        "in=764.5 out=1528.5 noncached=764.5 cached=- reasoning=- total=2293. cost=- src=-" ])
+   ;
+   check "D764 26 filtered usage single"
+     (slice764 200 208 =
+      [
+        "in=764. out=- noncached=764. cached=- reasoning=- total=764. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=1528. out=- noncached=1528. cached=- reasoning=- total=1528. cost=- src=-";
+        "in=1528. out=2292. noncached=0. cached=1528. reasoning=1528. total=764. cost=7.64 src=provider";
+        "None";
+        "in=- out=764. noncached=- cached=- reasoning=- total=764. cost=1.764 src=provider";
+        "in=764. out=18. noncached=764. cached=- reasoning=- total=782. cost=- src=-";
+        "in=1528. out=3. noncached=764. cached=764. reasoning=- total=1531. cost=- src=-" ])
+   ;
+   check "D764 27 usage combos continued"
+     (slice764 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=2292. total=- cost=- src=-";
+        "in=764. out=- noncached=764. cached=- reasoning=- total=764. cost=3.528 src=provider";
+        "none";
+        "-764.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi764 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c764 f {\"x\":764} native=None | Text_start text-0 | Text_delta text-0 post764 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t764 native=google={\"thoughtSignature\":\"ts764\"}";
+        "Ok[2] Tool_call c1 f {\"y\":764} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D764 28 continued sum parser"
+     (slice764 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t764 native=google={\"thoughtSignature\":\"sig764\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c764 f 764 native=None";
+        "Ok[1] Tool_call c764 f true native=None";
+        "Ok[1] Tool_call c764 f \"x764\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D764 29 parser calls args"
+     (slice764 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":764,\"data\":\"AA764\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=764. out=- noncached=764. cached=- reasoning=- total=764. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D764 30 parser parts candidates"
+     (slice764 232 240 =
+      [
+        "Error problem=rate-limit message=m764 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m764\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi764 native=None";
+        "Ok[3] Tool_call c764 f {} native=google={\"thoughtSignature\":\"cs764\"} | Text_start text-0 | Text_delta text-0 hi764 native=None" ])
+   ;
+   check "D764 31 seq next sse"
+     (slice764 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi764 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c764 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi764 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D764 32 sse seq text finish"
+     (slice764 248 256 =
+      [
+        "Error problem=internal message=m764 status=500 code=- body={\"error\":{\"message\":\"m764\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=764. out=1. noncached=764. cached=- reasoning=- total=765. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi764 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi764 native=None";
+        "Ok[1] Tool_call c764 f {} native=google={\"thoughtSignature\":\"cs764\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r764 native=google={\"thoughtSignature\":\"rs764\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs764\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
