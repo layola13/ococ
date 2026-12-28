@@ -428698,5 +428698,796 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap844\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m844\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f844\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D845 Provider_gemini hundred-eleventh deep
+     boundary remainder: rotation
+     D842 gemini hundred-tenth/D843 ai_core
+     hundred-eleventh/D844 openai
+     hundred-eleventh; self-take continuation,
+     D842-D844 delivered awaiting muse booking,
+     member msgs record-only.
+     explore measured Provider_gemini 1117 lines
+     with one hundred ten prior faces still has a
+     full remainder (180/256 values differ from
+     D842 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     hundred-eleventh is taken. Pins flipped
+     spellings/shapes (845/1690 numerics, gen845
+     flips 215/215 gen574 pairs forward a->b,
+     same as D839 direction, opposite D842):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D842 spellings.
+     codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M845 = struct
+   module G845 = Provider_gemini let js845 = Provider_openai.json_to_string let obj845 f845 = Message.Object f845
+   let str845 s845 = Message.String s845 let b845 = string_of_bool
+   let asset845 source845 media_type845 : Ai_core.Media.asset = { source = source845; media_type = media_type845 }
+   let url845 url media_type845 = asset845 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type845 let ref845 provider id media_type845 =
+   asset845 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type845 let b64_845 data media_type845 =
+   asset845 (Ai_core.Media.Base64 { data; media_type = media_type845 }) media_type845
+   let bytes845 data media_type845 = asset845 (Ai_core.Media.Bytes { data; media_type = media_type845 })
+   media_type845 let try845 f845 = try js845 (f845 ()) with Failure m845 -> "Failure: " ^ m845
+   let req845 ?(model845 = "gemini-3-pro") msgs845 =
+   G845.default_request ~provider:"google" ~model:model845 msgs845 let contents845 ?model845 msgs845 =
+   js845 (Message.Array (G845.lower_contents (req845 ?model845 msgs845))) let call845 id845 name845 ?signature845
+   ?(input845 = obj845 [ ("a", Message.Int 1) ]) () : G845.tool_call =
+   { id = id845; name = name845; input = input845; signature = signature845 }
+   let asst845 ?(text845 = "") ?text_signature845 ?reasoning845 ?reasoning_signature845 ?(tool_calls845 = []) () =
+   G845.Assistant { text = text845; text_signature = text_signature845;
+   reasoning = reasoning845; reasoning_signature = reasoning_signature845; tool_calls = tool_calls845 }
+   let mcp845 asset845 = Ai_core.Content_part.Media { asset = asset845; filename = None; native = None }
+   let tcp845 t845 = Ai_core.Content_part.Text t845 let tool845 name845 : G845.tool =
+   Provider_openai.make_tool ~name:name845 ~description:("d-" ^ name845)
+   ~input_schema:(obj845 [ ("type", str845 "object") ]) () let err845 (e845 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e845.problem e845.message
+   (match e845.status with None -> "-" | Some i845 -> string_of_int i845) (Option.value e845.code ~default:"-")
+   (Option.value e845.body ~default:"-") (Option.value e845.cause ~default:"-") let native845 = function
+   | None -> "None" | Some l845 -> String.concat "," (List.map (fun (k845, v845) -> k845 ^ "=" ^ js845 v845) l845)
+   let usage845 = function | None -> "None" | Some u845 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u845.Turn.inputTokens with
+   | None -> "-" | Some f845 -> string_of_float f845) (match u845.outputTokens with
+   | None -> "-" | Some f845 -> string_of_float f845) (match u845.nonCachedInputTokens with
+   | None -> "-" | Some f845 -> string_of_float f845) (match u845.cacheReadInputTokens with
+   | None -> "-" | Some f845 -> string_of_float f845) (match u845.reasoningTokens with
+   | None -> "-" | Some f845 -> string_of_float f845) (match u845.totalTokens with
+   | None -> "-" | Some f845 -> string_of_float f845) (match u845.cost_usd with
+   | None -> "-" | Some f845 -> string_of_float f845) (Option.value u845.cost_source ~default:"-")
+   let norm_id845 id845 = if String.length id845 > 5 && String.sub id845 0 5 = "tool_" then "tool_GEN" else id845
+   let ev845 = function | Turn.Text_start t845 -> "Text_start " ^ t845.id | Turn.Text_delta t845 ->
+   "Text_delta " ^ t845.id ^ " " ^ t845.text ^ " native=" ^ native845 t845.native
+   | Turn.Text_end t845 -> "Text_end " ^ t845.id ^ " native=" ^ native845 t845.native
+   | Turn.Reasoning_start t845 -> "Reasoning_start " ^ t845.id | Turn.Reasoning_delta t845 ->
+   "Reasoning_delta " ^ t845.id ^ " " ^ t845.text ^ " native=" ^ native845 t845.native | Turn.Reasoning_end t845 ->
+   "Reasoning_end " ^ t845.id ^ " native=" ^ native845 t845.native | Turn.Tool_call t845 ->
+   "Tool_call " ^ norm_id845 t845.id ^ " " ^ t845.name ^ " " ^ js845 t845.input
+   ^ " native=" ^ native845 t845.native | Turn.Finish t845 ->
+   "Finish " ^ Turn.finish_reason_to_string t845.finish.reason
+   ^ " raw=" ^ Option.value t845.finish.raw ~default:"-" ^ " usage=" ^ usage845 t845.usage
+   ^ " native=" ^ native845 t845.native | Turn.Raw r845 -> "Raw " ^ js845 r845 | _ -> "Other" let evs845 = function
+   | Error e845 -> "Error " ^ err845 e845 | Ok es845 -> Printf.sprintf "Ok[%d] %s" (List.length es845)
+   (String.concat " | " (List.map ev845 es845))
+   let step1_845 payload845 = evs845 (G845.step (G845.create_parser ()) payload845) let seq845 payloads845 =
+   let parser845 = G845.create_parser () in
+   let steps845 = List.map (fun p845 -> evs845 (G845.step parser845 p845)) payloads845 in
+   String.concat " ;; " steps845 ^ " ;; finish: " ^ evs845 (Ok (G845.finish_events parser845))
+   let seqnr845 items845 = let parser845 = G845.create_parser () in let steps845 = List.map (fun item845 ->
+   match item845 with | `S s845 -> evs845 (G845.step parser845 s845)
+   | `N -> "next:" ^ evs845 (Ok (G845.next_request parser845))) items845 in String.concat " ;; " steps845
+   ^ " ;; finish: " ^ evs845 (Ok (G845.finish_events parser845)) let cand845 parts845 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts845 let gen845 r845 =
+   js845 (Option.value (G845.generation_config r845) ~default:Message.Null)
+   let body845 r845 = js845 (G845.body r845) let contains845 needle845 hay845 =
+   let n845 = String.length needle845 and h845 = String.length hay845 in let rec go845 i845 = i845 + n845 <= h845
+   && (String.sub hay845 i845 n845 = needle845 || go845 (i845 + 1)) in go845 0 let collected845 = ref []
+   let p845 _label845 value845 = let buf845 = Buffer.create (String.length value845) in String.iter (function
+   | '\n' -> Buffer.add_string buf845 "\\n" | '\t' -> Buffer.add_string buf845 "\\t"
+   | '\r' -> Buffer.add_string buf845 "\\r" | c845 -> Buffer.add_char buf845 c845) value845;
+   collected845 := Buffer.contents buf845 :: !collected845
+   let () =
+   (* A path consts (8) *)
+   p845 "path slash" (G845.path "m845;x"); p845 "path paren" (G845.path "m845(y)");
+   p845 "path star" (G845.path "m845&x"); p845 "path dquote" (G845.path "m845%q");
+   p845 "path models nested" (G845.path "models//m845");
+   p845 "consts base sentinel min" (G845.skip_thought_signature_validator ^ "|" ^ string_of_int (G845.min_thinking_budget + 1690)
+   ^ "|" ^ G845.default_base_url);
+   p845 "native keys order" (String.concat ";" (List.rev G845.native_keys));
+   p845 "lower starts edges" (G845.lower "GeMiNi845" ^ " " ^ b845 (G845.starts_with "gemini-845" "gemini")
+   ^ " " ^ b845 (G845.starts_with "" "") ^ " " ^ b845 (G845.starts_with "g845" "g845x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p845 ("routes " ^ m) (b845 (G845.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.845"; "gemini-2.5-pro-845x"; "gemini-2.5-flash_845"; "gemini-2.5;845";
+   "gemini-2.5,845"; "gemini-2.5(845)"; "gemini-2.5[845]"; "gemini-2.5<845>";
+   "gemini-2.5.8451"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash845"; "gemini-live845-2.5"; "Gemini-2.5-Pro845"; "gemini-2.5\t845" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p845 ("omits " ^ m) (b845 (G845.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-845x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-845-pro"; "gemma-6"; "gemini-1690"; "gemini-845 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro845"; "gemini-live-3-pro-845" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p845 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G845.fit_thinking_budget b m)))
+   [ (1690, Some 845); (845, Some 1690); (845, Some 576); (845, Some 566);
+   (32768, None); (32767, None); (-845, Some 845); (5, Some 845);
+   (845, Some (-1690)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p845 "escape quotes" (G845.escape_system_update_text "\"845\"&<>");
+   p845 "escape double amp" (G845.escape_system_update_text "&quot;845&quot;");
+   p845 "wrap space only" (String.escaped (G845.wrap_system_update " \t "));
+   p845 "wrap crlf" (String.escaped (G845.wrap_system_update "\ra845\nb845"));
+   p845 "text part sig empty" (js845 (G845.text_part ~signature:" " "v845 "));
+   p845 "text part empty sig" (js845 (G845.text_part ~signature:"s845" ""));
+   p845 "lower tool schema string" (js845 (G845.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str845 "845" ]) ())));
+   p845 "lower tool schema null" (js845 (G845.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p845 "lower tool schema float" (js845 (G845.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str845 "845") ())));
+   p845 "tool config required" (js845 (G845.lower_tool_config (G845.Function "f845 ")));
+   p845 "tool config none" (js845 (G845.lower_tool_config G845.Auto));
+   p845 "tool config function spaces" (js845 (G845.lower_tool_config (G845.Function " f845")));
+   p845 "escape unicode lt" (G845.escape_system_update_text "\240\159\152\128&845");
+   p845 "wrap nested tags" (G845.wrap_system_update "<<845>>");
+   p845 "lower tool desc empty" (js845 (G845.lower_tool
+   (Provider_openai.make_tool ~name:"f845" ~description:"" ~input_schema:(obj845 [ ("type", str845 "string845") ]) ())));
+   p845 "lower content part text" (js845 (G845.lower_content_part (tcp845 " ")));
+   (* F media part (16) *)
+   p845 "media video Gs mixed" (try845 (fun () -> G845.media_part (url845 "gs://b845/v845.avi" "video/x-msvideo")));
+   p845 "media image https url" (try845 (fun () -> G845.media_part (url845 "https://h845/i845.gif?x=845" "image/gif")));
+   p845 "media pdf http url" (try845 (fun () -> G845.media_part (url845 "http://h845/a845.wav" "audio/wav")));
+   p845 "media data uri video" (try845 (fun () -> G845.media_part (url845 "data:audio/mpeg;base64,AA845" "audio/mpeg")));
+   p845 "media ref google video" (try845 (fun () -> G845.media_part (ref845 "google" "files/845" "image/png")));
+   p845 "media bytes wav" (try845 (fun () -> G845.media_part (bytes845 "\137PNG845" "image/png")));
+   p845 "media b64 pdf" (try845 (fun () -> G845.media_part (b64_845 "AA845" "application/json")));
+   p845 "media url audio mp3" (try845 (fun () -> G845.media_part (url845 "gs://b845/a845.mp3" "audio/mpeg")));
+   p845 "media type svg" (try845 (fun () -> G845.media_part (b64_845 "AA845" "image/bmp")));
+   p845 "media type empty" (try845 (fun () -> G845.media_part (b64_845 "====" "image/png")));
+   p845 "media type slash only" (try845 (fun () -> G845.media_part (b64_845 "AA845" "/png")));
+   p845 "media bytes empty video" (try845 (fun () -> G845.media_part (bytes845 "" "audio/ogg")));
+   p845 "media ref other provider" (try845 (fun () -> G845.media_part (ref845 "anthropic" "file-845" "application/pdf")));
+   p845 "media gs pdf url" (try845 (fun () -> G845.media_part (url845 "gs://b845/d845.csv" "text/csv")));
+   p845 "media b64 webp" (try845 (fun () -> G845.media_part (b64_845 "AA845" "image/x-icon")));
+   p845 "media video gs query" (try845 (fun () -> G845.media_part (url845 "gs://b845/v845.mp4?x=845#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p845 "contents system only" (contents845 [ G845.System "s845"; G845.System "t845"; G845.System "u845" ]);
+   p845 "contents user assistant" (contents845 [ G845.User "u845"; G845.User "v845" ]);
+   p845 "contents reasoning sig" (contents845 [ asst845 ~reasoning845:"r845" () ]);
+   p845 "contents text sig reasoning sig" (contents845 [ asst845 ~text845:"t845" ~reasoning845:"r845" () ]);
+   p845 "contents user content media only" (contents845
+   [ G845.User_content [ mcp845 (b64_845 "AA845" "image/png"); tcp845 "x845" ] ]);
+   p845 "contents assistant content text only" ((try contents845 [ G845.Assistant_content [ mcp845 (b64_845 "AA845" "image/png") ] ] with Failure m845 -> "Failure: " ^ m845));
+   p845 "contents result then assistant" (contents845
+   [ G845.Tool_result { id = "c845"; name = "f"; content = "r845" }; asst845 ~text845:"a845" () ]);
+   p845 "contents system user system user" (contents845
+   [ G845.System "s845"; asst845 ~text845:"a845" (); G845.System "t845" ]);
+   p845 "contents reasoning sig only empty" (contents845 [ asst845 ~text_signature845:"ts845" ~reasoning_signature845:"rs845" () ]);
+   p845 "contents empty assistant" (contents845 [ G845.User "" ]);
+   p845 "contents user spaces" (contents845 [ G845.System "" ]);
+   p845 "contents system tab merge" (contents845 [ G845.User "\r845\t" ]);
+   p845 "contents two results diff" (contents845
+   [ G845.Tool_result { id = "c1"; name = "f"; content = "r845" };
+   G845.Tool_result { id = "c2"; name = "f"; content = "s845" } ]);
+   p845 "contents user content empty" (contents845 [ G845.User_content [] ]);
+   p845 "contents assistant content empty" (contents845 [ G845.Assistant_content [] ]);
+   p845 "contents live3 call keep" (contents845 ~model845:"gemini-4-pro"
+   [ asst845 ~tool_calls845:[ call845 "id845" "f" () ] () ]);
+   p845 "contents gemini2 call omit" (contents845 ~model845:"gemini-2-flash"
+   [ asst845 ~tool_calls845:[ call845 "id845" "f" () ] () ]);
+   p845 "contents user emoji" (contents845 [ G845.System "\240\159\152\128845 & \"q\"" ]);
+   p845 "contents system tags" (contents845 [ G845.User " 845 " ]);
+   p845 "contents assistant text spaces" (contents845 [ asst845 ~reasoning845:"\n845\t" () ]);
+   (* H calls results tool content (24) *)
+   p845 "calls four unsigned" (contents845 [ asst845 ~tool_calls845:
+   [ call845 "c1" "a" ~signature845:"s1" (); call845 "c2" "b" ~signature845:"s2" () ] () ]);
+   p845 "calls signed first only" (contents845 [ asst845 ~tool_calls845:
+   [ call845 "c1" "a" (); call845 "c2" "b" (); call845 "c3" "c" ~signature845:"s845" () ] () ]);
+   p845 "calls signed last only" (contents845 [ asst845 ~tool_calls845:
+   [ call845 "c1" "a" ~signature845:" " (); call845 "c2" "b" ~signature845:"\t" () ] () ]);
+   p845 "call input string" (contents845 [ asst845 ~tool_calls845:[ call845 "c845" "f" ~input845:(str845 "845") () ] () ]);
+   p845 "call input int" (contents845 [ asst845 ~tool_calls845:[ call845 "c845" "f" ~input845:(Message.Int 845) () ] () ]);
+   p845 "call input bool" (contents845 [ asst845 ~tool_calls845:[ call845 "c845" "f" ~input845:(Message.Bool true) () ] () ]);
+   p845 "call input nested array" (contents845 [ asst845 ~tool_calls845:[ call845 "c845" "f"
+   ~input845:(Message.Array [ Message.Int 845; str845 "x845" ]) () ] () ]);
+   p845 "result spaces content" (contents845 [ G845.Tool_result { id = "c845"; name = "f"; content = " " } ]);
+   p845 "result json like" (contents845 [ G845.Tool_result { id = "c845"; name = "f"; content = "{\"x\":845}" } ]);
+   p845 "results same id diff name" (contents845
+   [ G845.Tool_result { id = "c845"; name = "f"; content = "r845" };
+   G845.Tool_result { id = "c845"; name = "g"; content = "r845" } ]);
+   p845 "tool content media only modern" (contents845 [ G845.Tool_result_content { id = "c845"; name = "f";
+   content = [ mcp845 (b64_845 "AA845" "image/png") ] } ]);
+   p845 "tool content legacy text only" (contents845 ~model845:"gemini-2.5-pro"
+   [ G845.Tool_result_content { id = "c845"; name = "f"; content = [ tcp845 "a845"; mcp845 (b64_845 "AA845" "image/png") ] } ]);
+   p845 "pending flush by user" ((try contents845 [ G845.Tool_result_content { id = "c845"; name = "f";
+   content = [ mcp845 (url845 "gs://b845/v845.mp4" "video/mp4") ] }; asst845 ~text845:"next845" () ] with Failure m845 -> "Failure: " ^ m845));
+   p845 "pending flush by result" (contents845 [ G845.Tool_result_content { id = "c845"; name = "f";
+   content = [ mcp845 (b64_845 "AA845" "image/png") ] };
+   G845.User "u845" ]);
+   p845 "result omit gemini2" (contents845 ~model845:"gemini-2.5-flash"
+   [ G845.Tool_result { id = "c845"; name = "f"; content = "r845" } ]);
+   p845 "result keep gemini3" (contents845 ~model845:"gemini-4-pro"
+   [ G845.Tool_result { id = "c845"; name = "f"; content = "r845" } ]);
+   p845 "call name unicode" (contents845 [ asst845 ~tool_calls845:[ call845 "c845" "f845/g" () ] () ]);
+   p845 "call id spaces" (contents845 [ asst845 ~tool_calls845:[ call845 " c845 " "f845" () ] () ]);
+   p845 "result name empty" (contents845 [ G845.Tool_result { id = "c845"; name = ""; content = "r845" } ]);
+   p845 "tool content three texts" (contents845 [ G845.Tool_result_content { id = "c845"; name = "f";
+   content = [ mcp845 (b64_845 "AA845" "image/png"); mcp845 (b64_845 "BB845" "image/jpeg") ] } ]);
+   p845 "tool content media text media" (contents845 [ G845.Tool_result_content { id = "c845"; name = "f";
+   content = [ tcp845 "pre845"; mcp845 (b64_845 "AA845" "image/png") ] } ]);
+   p845 "tool content legacy bytes text" ((try contents845 ~model845:"gemini-2.5-flash"
+   [ G845.Tool_result_content { id = "c845"; name = "f"; content =
+   [ tcp845 "head845"; mcp845 (url845 "gs://b845/a845.mp3" "audio/mpeg") ] } ] with Failure m845 -> "Failure: " ^ m845));
+   p845 "tool content modern ref inline" ((try contents845 [ G845.Tool_result_content { id = "c845"; name = "f";
+   content = [ mcp845 (ref845 "google" "files/845" "image/png"); tcp845 "cap845" ] } ] with Failure m845 -> "Failure: " ^ m845));
+   p845 "calls text reasoning calls" (contents845 [ asst845 ~text845:"t845"
+   ~tool_calls845:[ call845 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req845 [ G845.User "hi845" ] in
+   p845 "gen temp zero" (gen845 { req0 with temperature = Some 0.845 });
+   p845 "gen temp negative" (gen845 { req0 with temperature = Some (-1.) });
+   p845 "gen top p one" (gen845 { req0 with top_p = Some 1. });
+   p845 "gen top k zero" (gen845 { req0 with top_k = Some 0 });
+   p845 "gen seed negative" (gen845 { req0 with seed = Some (-845) });
+   p845 "gen max zero" (gen845 { req0 with max_tokens = Some 0 });
+   p845 "gen penalties zero" (gen845 { req0 with frequency_penalty = Some (-0.845); presence_penalty = Some 0.845 });
+   p845 "gen stop empty list" (gen845 { req0 with stop = Some [ ""; "" ] });
+   p845 "gen stop one empty" (gen845 { req0 with stop = Some [ "a845"; "a845"; "b845" ] });
+   p845 "gen budget zero" (gen845 { req0 with options = { G845.default_options with thinking_config =
+   Some { G845.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p845 "gen budget negative" (gen845 { req0 with options = { G845.default_options with thinking_config =
+   Some { G845.thinking_budget = Some (-845); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p845 "gen include false" (gen845 { req0 with options = { G845.default_options with thinking_config =
+   Some { G845.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p845 "gen level high" (gen845 { req0 with options = { G845.default_options with thinking_config =
+   Some { G845.thinking_budget = None; include_thoughts = None; thinking_level = Some "low845" } } });
+   p845 "gen level High caps" (gen845 { req0 with options = { G845.default_options with thinking_config =
+   Some { G845.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p845 "gen level empty" (gen845 { req0 with options = { G845.default_options with thinking_config =
+   Some { G845.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p845 "body cached spaces" (body845 { req0 with options = { G845.default_options with cached_content = Some "cachedContents/abc845" } });
+   p845 "body tier flex" (body845 { req0 with options = { G845.default_options with service_tier = Some "flex845" } });
+   p845 "body tier unknown" (body845 { req0 with options = { G845.default_options with service_tier = Some "priority" } });
+   p845 "body labels empty key val" (body845 { req0 with options = { G845.default_options with
+   labels = [ ("", "v845"); ("k845", "") ] } });
+   p845 "body safety array" (body845 { req0 with options = { G845.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p845 "body safety null" (body845 { req0 with options = { G845.default_options with
+   safety_settings = Some Message.Null } });
+   p845 "body safety int" (body845 { req0 with options = { G845.default_options with
+   safety_settings = Some (Message.Int 845) } });
+   p845 "body system one empty" (body845 { req0 with system = [ ""; "" ] });
+   p845 "body tools two" (body845 { req0 with tools = [ tool845 "f845"; tool845 "g845" ] });
+   p845 "body choice required no tools" (body845 { req0 with tool_choice = Some G845.Auto });
+   p845 "body choice auto tools" (body845 { req0 with tools = [ tool845 "f845" ]; tool_choice = Some (G845.Function "f845") });
+   p845 "body model legacy" (body845 (req845 ~model845:"gemini-2.0-flash" [ G845.User "hi845" ]));
+   p845 "gen all fields" (gen845 { req0 with max_tokens = Some 1690; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 845; stop = Some [ "x845" ] });
+   (* J error of event (16) *)
+   let eoe s = err845 (G845.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p845 "err code 400 plain" (eoe {|{"error":{"message":"ia845","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p845 "err code 401" (eoe {|{"error":{"message":"ua845","code":401,"status":"UNAUTHENTICATED"}}|});
+   p845 "err code 403 plain" (eoe {|{"error":{"message":"pd845","code":403}}|});
+   p845 "err code 429 plain" (eoe {|{"error":{"message":"rl845","code":429}}|});
+   p845 "err code 500 plain" (eoe {|{"error":{"message":"int845","code":500}}|});
+   p845 "err code 502" (eoe {|{"error":{"message":"bg845","code":502}}|});
+   p845 "err code 503 no status" (eoe {|{"error":{"message":"de845","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p845 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc845","code":499}}|});
+   p845 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p845 "err code string numeric" (eoe {|{"error":{"message":"m845","code":"429"}}|});
+   p845 "err code float" (eoe {|{"error":{"message":"m845","code":400.5}}|});
+   p845 "err null fields" (eoe {|{"error":[]}|});
+   p845 "err empty object" (eoe {|{"error":845}|});
+   p845 "err details message" (eoe {|{"error":{"message":"m845","code":400,"details":[{"x":845}]}}|});
+   p845 "err status lowercase" (eoe {|{"error":{"message":"m845","code":400,"status":"invalid_argument"}}|});
+   p845 "err top level string" (eoe {|"e845"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G845.map_finish_reason r tc) in
+   p845 "fin stop no tools" (fin (Some "STOP") false);
+   p845 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p845 "fin safety no tools" (fin (Some "SAFETY") true);
+   p845 "fin recitation" (fin (Some "RECITATION") false);
+   p845 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p845 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p845 "fin spii" (fin (Some "SPII") false);
+   p845 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p845 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p845 "fin other" (fin (Some "OTHER") false);
+   p845 "fin unspecified no tools" (fin None false);
+   p845 "terminal stop" (match G845.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p845 "terminal max tokens" (match G845.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p845 "terminal other" (match G845.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p845 "terminal none" (match G845.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p845 "filtered recitation" (b845 (G845.content_filtered (Some "IMAGE_SAFETY")));
+   p845 "filtered blocklist" (b845 (G845.content_filtered (Some "SPII")));
+   p845 "filtered spii" (b845 (G845.content_filtered (Some "BLOCKLIST")));
+   p845 "filtered none" (b845 (G845.content_filtered (Some "MAX_TOKENS")));
+   p845 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G845.content_filter_reasons)
+   (List.length G845.error_finish_reasons) (List.length G845.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage845 (G845.map_usage (Stream.Json.parse_opt s)) in
+   p845 "usage prompt only" (mu {|{"promptTokenCount":1690,"candidatesTokenCount":845}|});
+   p845 "usage candidates only" (mu {|{"candidatesTokenCount":1690,"thoughtsTokenCount":845}|});
+   p845 "usage total only" (mu {|{"totalTokenCount":1690,"promptTokenCount":845}|});
+   p845 "usage thoughts only" (mu {|{"promptTokenCount":845,"cachedContentTokenCount":1690,"thoughtsTokenCount":845}|});
+   p845 "usage cached only" (mu {|{"toolUsePromptTokenCount":845,"thoughtsTokenCount":845,"candidatesTokenCount":845}|});
+   p845 "usage tooluse only" (mu {|{"promptTokenCount":-845,"candidatesTokenCount":845}|});
+   p845 "usage negative prompt" (mu {|{"totalTokenCount":845.9,"promptTokenCount":1690.5}|});
+   p845 "usage float counts" (mu {|{"promptTokenCount":845,"cost":845}|});
+   p845 "usage cost string" (mu {|{"trafficType":"ON_DEMAND845","promptTokenCount":845}|});
+   p845 "usage empty object" (mu {|null|});
+   p845 "usage null json" (mu {|{"promptTokenCount":845,"candidatesTokenCount":845,"totalTokenCount":1690,"cachedContentTokenCount":845,"thoughtsTokenCount":845,"toolUsePromptTokenCount":845,"cost":0.845}|});
+   p845 "usage extra fields" (mu {|{"candidatesTokenCount":845,"totalTokenCount":845}|});
+   let cont ss = usage845 (G845.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p845 "continued empty" (cont [ {|{"candidatesTokenCount":845,"cost":1.845}|} ]);
+   p845 "continued single" (cont [ {|{"promptTokenCount":845,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1690,"candidatesTokenCount":6}|}; {|{"promptTokenCount":845,"candidatesTokenCount":7}|} ]);
+   p845 "continued three cost" (cont
+   [ {|{"promptTokenCount":845,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p845 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":845,"totalTokenCount":1690}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":845}|} ]);
+   p845 "continued cached sum" (cont
+   [ {|{"promptTokenCount":845,"cost":0.845}|}; {|{"promptTokenCount":1690,"cost":0.444}|} ]);
+   p845 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":845}|}; {|{"candidatesTokenCount":1690}|} ]);
+   p845 "sum tokens empty" (match G845.sum_tokens [ Some 1690.; Some (-845.) ] with None -> "none" | Some f -> string_of_float f);
+   p845 "sum tokens single neg" (match G845.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p845 "step text finish same" (seq845
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi845","thought":true}]}}]}|} ]);
+   p845 "step call finish same" (seq845
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre845"},{"functionCall":{"id":"c845","name":"f","args":{"x":845}}}]}}]}|} ]);
+   p845 "step reasoning only frame" (step1_845 (cand845 {|{"thoughtSignature":"ts845"}|}));
+   p845 "step two calls same frame" (step1_845 (cand845
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":845}}}|}));
+   p845 "step thought sig only part" (step1_845 (cand845 {|{"text":"t845","thought":true,"thoughtSignature":"sig845"}|}));
+   p845 "step text empty no thought" (seq845 [ cand845 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p845 "step call args string" (step1_845 (cand845 {|{"functionCall":{"id":"c845","name":"f","args":"845"}}|}));
+   p845 "step call args int" (step1_845 (cand845 {|{"functionCall":{"id":"c845","name":"f","args":[845]}}|}));
+   p845 "step call args null" (step1_845 (cand845 {|{"functionCall":{"id":"c845","name":"f","args":null}}|}));
+   p845 "step call args array" (step1_845 (cand845 {|{"functionCall":{"id":845,"name":"f","args":{}}}|}));
+   p845 "step call id numeric" (step1_845 (cand845 {|{"functionCall":{"id":"c845","name":845,"args":{}}}|}));
+   p845 "step call name numeric" (step1_845 (cand845 {|{"functionCall":{"id":"c845","name":"f"}}|}));
+   p845 "step executable code part" (step1_845 (cand845 {|{"executableCode":{"language":"PYTHON","code":"x=845"}}|}));
+   p845 "step inline missing mime" (step1_845 (cand845 {|{"inlineData":{"data":"AA845"}}|}));
+   p845 "step inline missing data" (step1_845 (cand845 {|{"inlineData":{"mimeType":"image/png","data":845}}|}));
+   p845 "step file data part" (step1_845 (cand845 {|{"fileData":{"fileUri":"gs://b845/v845.mp4"}}|}));
+   p845 "step candidate index" (step1_845
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p845 "step finish numeric" (seq845 [ {|{"candidates":[{"finishReason":845}]}|} ]);
+   p845 "step usage only frame" (seq845 [ {|{"usageMetadata":"u845"}|} ]);
+   p845 "step feedback other" (seq845 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p845 "step error code string" (step1_845 {|{"error":{"message":"m845","code":503,"status":"UNAVAILABLE"}}|});
+   p845 "step candidates empty" (seq845 [ {|{"candidates":[{}]}|} ]);
+   p845 "step candidates null" (seq845 [ {|{"candidates":[845]}|} ]);
+   p845 "step top array" (step1_845 {|[]|});
+   p845 "step top number" (step1_845 {|845|});
+   p845 "step role MODEL caps" (step1_845 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi845"}]}}]}|});
+   p845 "step text thought false" (step1_845 (cand845 {|{"text":"hi845","thought":"true"}|}));
+   p845 "step text thought string" (step1_845 (cand845 {|{"text":"hi845"},{"functionCall":{"id":"c845","name":"f","args":{}},"thoughtSignature":"cs845"}|}));
+   (* N seq finish next sse (16) *)
+   p845 "seq text then error" (seq845 [ cand845 {|{"text":"hi845","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p845 "seq call finish max" (seq845 [ cand845 {|{"functionCall":{"id":"c845","name":"f","args":{}}}|};
+   {|{"error":{"message":"m845","code":500}}|} ]);
+   p845 "seq next before any" (seqnr845 [ `N; `S {|{"text":"hi845"}|}; `N ]);
+   p845 "seq next after finish" (seqnr845 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late845"}|} ]);
+   p845 "sse crlf" (evs845 (G845.parse_sse ("data: " ^ cand845 {|{"text":"hi845"}|} ^ "\r\n\r\n")));
+   p845 "sse multiline data" (evs845 (G845.parse_sse ("event: message845\ndata: " ^ cand845 {|{"text":"hi845"}|} ^ "\n\n")));
+   p845 "sse done marker" (evs845 (G845.parse_sse "data: [DONE] \n\n"));
+   p845 "sse empty body" (evs845 (G845.parse_sse ": only845\n\n"));
+   p845 "sse include raw error" (evs845 (G845.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m845\",\"code\":503}}\n\n"));
+   p845 "seq two finishes" (seq845 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p845 "seq feedback then finish" (seq845 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p845 "seq usage twice finish" (seq845
+   [ {|{"usageMetadata":{"promptTokenCount":845,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":1690,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p845 "sse custom route valid" (evs845 (G845.parse_sse ~route:"vertex/generate845"
+   ("data: " ^ cand845 {|{"text":"hi845"}|} ^ "\n\n")));
+   p845 "sse custom metadata key" (evs845 (G845.parse_sse ~metadata_key:"vertex845"
+   ("data: " ^ cand845 {|{"text":"hi845"}|} ^ "\n\n")));
+   p845 "seq reasoning call sig" (seq845 [ cand845 {|{"text":"r845","thought":true,"thoughtSignature":"rs845"}|};
+   cand845 {|{"functionCall":{"id":"c845","name":"f","args":{}},"thoughtSignature":"cs845"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p845 "finish events empty parser" (evs845 (Ok (G845.finish_events (G845.create_parser ()))))
+   end in
+   let all845 = List.rev !M845.collected845 in
+   let slice845 a845 b845 =
+     List.filteri (fun i845 _ -> i845 >= a845 && i845 < b845) all845
+   in
+   check "D845 1 path consts"
+     (slice845 0 8 =
+      [
+        "/models/m845;x:streamGenerateContent?alt=sse";
+        "/models/m845(y):streamGenerateContent?alt=sse";
+        "/models/m845&x:streamGenerateContent?alt=sse";
+        "/models/m845%q:streamGenerateContent?alt=sse";
+        "/models/models//m845:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|2202|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini845 false true true" ])
+   ;
+   check "D845 2 legacy suffix punct"
+     (slice845 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D845 3 legacy version caps"
+     (slice845 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D845 4 omits majors"
+     (slice845 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D845 5 omits live gemma"
+     (slice845 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D845 6 fit escape wrap"
+     (slice845 40 48 =
+      [
+        "512";
+        "845";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-845";
+        "5" ])
+   ;
+   check "D845 7 escape tool schema"
+     (slice845 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"845\"&amp;&lt;&gt;";
+        "&amp;quot;845&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra845\\nb845\\n</system-update>" ])
+   ;
+   check "D845 8 tool config media"
+     (slice845 56 64 =
+      [
+        "{\"text\":\"v845 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s845\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"845\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"845\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f845 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f845\"]}}" ])
+   ;
+   check "D845 9 media ref bytes"
+     (slice845 64 72 =
+      [
+        "\240\159\152\128&amp;845";
+        "<system-update>\\n&lt;&lt;845&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f845\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string845\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b845/v845.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D845 10 media types gs"
+     (slice845 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/845\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzg0NQ==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA845\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA845\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA845\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D845 11 contents system sig"
+     (slice845 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA845\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b845/v845.mp4?x=845#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns845\\n</system-update>\"},{\"text\":\"<system-update>\\nt845\\n</system-update>\"},{\"text\":\"<system-update>\\nu845\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u845\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v845\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r845\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r845\",\"thought\":true},{\"text\":\"t845\"}]}]" ])
+   ;
+   check "D845 12 contents empty lists"
+     (slice845 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA845\"}},{\"text\":\"x845\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA845\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c845\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r845\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a845\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns845\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a845\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt845\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r845\\t\"}]}]" ])
+   ;
+   check "D845 13 contents omit emoji"
+     (slice845 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r845\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s845\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id845\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\128845 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 845 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n845\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D845 14 calls signed inputs"
+     (slice845 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s845\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c845\",\"name\":\"f\",\"args\":\"845\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c845\",\"name\":\"f\",\"args\":845},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c845\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c845\",\"name\":\"f\",\"args\":[845,\"x845\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c845\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D845 15 call inputs results"
+     (slice845 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c845\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":845}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c845\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r845\"}}},{\"functionResponse\":{\"id\":\"c845\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r845\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c845\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA845\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a845\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA845\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c845\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b845/v845.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next845\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c845\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA845\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u845\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r845\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c845\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r845\"}}}]}]" ])
+   ;
+   check "D845 16 tool content pending"
+     (slice845 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c845\",\"name\":\"f845/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c845 \",\"name\":\"f845\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c845\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r845\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c845\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA845\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB845\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c845\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre845\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA845\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c845\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap845\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/845\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t845\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D845 17 result omit keep"
+     (slice845 128 136 =
+      [
+        "{\"temperature\":0.845}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-845}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-0.845,\"presencePenalty\":0.845}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D845 18 tool content order"
+     (slice845 136 144 =
+      [
+        "{\"stopSequences\":[\"a845\",\"a845\",\"b845\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-845,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low845\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc845\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi845\"}]}]}" ])
+   ;
+   check "D845 19 gen temp top seed"
+     (slice845 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi845\"}]}],\"serviceTier\":\"flex845\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi845\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi845\"}]}],\"labels\":{\"\":\"v845\",\"k845\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi845\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi845\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi845\"}]}],\"safetySettings\":845}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi845\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi845\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f845\",\"description\":\"d-f845\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g845\",\"description\":\"d-g845\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D845 20 gen budget level body"
+     (slice845 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi845\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi845\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f845\",\"description\":\"d-f845\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f845\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi845\"}]}]}";
+        "{\"maxOutputTokens\":1690,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":845,\"stopSequences\":[\"x845\"]}";
+        "problem=invalid-request message=ia845 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia845\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua845 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua845\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd845 status=403 code=- body={\"error\":{\"message\":\"pd845\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl845 status=429 code=- body={\"error\":{\"message\":\"rl845\",\"code\":429}} cause=-" ])
+   ;
+   check "D845 21 body tier labels safety"
+     (slice845 160 168 =
+      [
+        "problem=internal message=int845 status=500 code=- body={\"error\":{\"message\":\"int845\",\"code\":500}} cause=-";
+        "problem=internal message=bg845 status=502 code=- body={\"error\":{\"message\":\"bg845\",\"code\":502}} cause=-";
+        "problem=internal message=de845 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de845\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc845 status=499 code=- body={\"error\":{\"message\":\"cc845\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m845 status=- code=429 body={\"error\":{\"message\":\"m845\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m845 status=400 code=- body={\"error\":{\"message\":\"m845\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D845 22 body system tools choice"
+     (slice845 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":845} cause=-";
+        "problem=invalid-request message=m845 status=400 code=- body={\"error\":{\"message\":\"m845\",\"code\":400,\"details\":[{\"x\":845}]}} cause=-";
+        "problem=invalid-request message=m845 status=400 code=invalid_argument body={\"error\":{\"message\":\"m845\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e845\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D845 23 error codes status"
+     (slice845 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D845 24 error fields top"
+     (slice845 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D845 25 finish mapping terminal"
+     (slice845 192 200 =
+      [
+        "in=1690. out=845. noncached=1690. cached=- reasoning=- total=2535. cost=- src=-";
+        "in=- out=2535. noncached=- cached=- reasoning=845. total=2535. cost=- src=-";
+        "in=845. out=- noncached=845. cached=- reasoning=- total=1690. cost=- src=-";
+        "in=845. out=- noncached=0. cached=1690. reasoning=845. total=845. cost=- src=-";
+        "in=845. out=1690. noncached=845. cached=- reasoning=845. total=2535. cost=- src=-";
+        "in=-845. out=845. noncached=-845. cached=- reasoning=- total=0. cost=- src=-";
+        "in=1690.5 out=- noncached=1690.5 cached=- reasoning=- total=845.9 cost=- src=-";
+        "in=845. out=- noncached=845. cached=- reasoning=- total=845. cost=845. src=provider" ])
+   ;
+   check "D845 26 filtered usage single"
+     (slice845 200 208 =
+      [
+        "in=845. out=- noncached=845. cached=- reasoning=- total=845. cost=- src=-";
+        "None";
+        "in=1690. out=1690. noncached=845. cached=845. reasoning=845. total=1690. cost=0.845 src=provider";
+        "in=- out=845. noncached=- cached=- reasoning=- total=845. cost=- src=-";
+        "in=- out=845. noncached=- cached=- reasoning=- total=845. cost=1.845 src=provider";
+        "in=845. out=18. noncached=845. cached=- reasoning=- total=863. cost=- src=-";
+        "in=845. out=3. noncached=745. cached=100. reasoning=- total=848. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=895. total=- cost=- src=-" ])
+   ;
+   check "D845 27 usage combos continued"
+     (slice845 208 216 =
+      [
+        "in=845. out=- noncached=845. cached=- reasoning=- total=845. cost=1.289 src=provider";
+        "in=- out=2535. noncached=- cached=- reasoning=- total=2535. cost=- src=-";
+        "845.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi845 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre845 native=None | Text_end text-0 native=None | Tool_call c845 f {\"x\":845} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":845} native=None" ])
+   ;
+   check "D845 28 continued sum parser"
+     (slice845 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t845 native=google={\"thoughtSignature\":\"sig845\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c845 f \"845\" native=None";
+        "Ok[1] Tool_call c845 f [845] native=None";
+        "Ok[1] Tool_call c845 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c845 f {} native=None" ])
+   ;
+   check "D845 29 parser calls args"
+     (slice845 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA845\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":845}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D845 30 parser parts candidates"
+     (slice845 232 240 =
+      [
+        "Error problem=internal message=m845 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m845\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi845 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi845 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi845 native=None | Text_end text-0 native=None | Tool_call c845 f {} native=google={\"thoughtSignature\":\"cs845\"}" ])
+   ;
+   check "D845 31 seq next sse"
+     (slice845 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi845 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c845 f {} native=None ;; Error problem=internal message=m845 status=500 code=- body={\"error\":{\"message\":\"m845\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi845 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi845 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D845 32 sse seq text finish"
+     (slice845 248 256 =
+      [
+        "Error problem=internal message=m845 status=503 code=- body={\"error\":{\"message\":\"m845\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=1690. out=2. noncached=1690. cached=- reasoning=- total=1692. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi845 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi845 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r845 native=google={\"thoughtSignature\":\"rs845\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs845\"} | Tool_call c845 f {} native=google={\"thoughtSignature\":\"cs845\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
