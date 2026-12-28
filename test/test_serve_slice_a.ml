@@ -379302,5 +379302,794 @@ finish") reqh with
         "Ok[1] Tool_call c782 f {} native=google={\"thoughtSignature\":\"cs782\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r782 native=google={\"thoughtSignature\":\"rs782\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs782\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D783 Ai_core ninety-first deep boundary
+     remainder: rotation D780 Ai_core
+     ninetieth/D781 Provider_openai
+     ninetieth/D782 Provider_gemini
+     ninetieth, next Ai_core ninety-first;
+     self-take continuation, member msgs
+     record-only.
+     explore measured Ai_core 3060 lines with
+     ninety prior faces still has a full
+     remainder (167/256 values differ from D780
+     after rotation numeric normalization,
+     generic-numeric 145/256), so no fallback.
+     Pins flipped spellings/shapes vs D780 with
+     783/1566 values (gen783 flips 190/190 gen572
+     pairs forward a->b, same as D777, opposite
+     D780 direction; pair142 reverse per D780
+     state, see gen783.py): token/visible
+     arithmetic edges, tool-result/is-value
+     shapes, sanitize surrogate/overlong, Allow
+     combos, repair, parse-partial and allow
+     cross gates, merge, cost-matches ops,
+     override/factor, estimate, facts/trim/encode/
+     valid-url/query/endpoint, normalize, fold,
+     secret/auth headers, media kind/detect/
+     data-url/base64/make/inline/source/asset,
+     gateway/cache resolve/select/manual/
+     breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A783 = Ai_core in
+   let module M783 = Ai_core.Media in
+   let module C783 = Ai_core.Cache_policy in
+   let js783 = Json.to_string in
+   let parse783 s783 =
+     match Json.parse s783 with Ok j783 -> j783 | Error _ -> failwith s783
+   in
+   let b783 = string_of_bool in
+   let mjs783 =
+     let rec go783 = function
+       | Message.Null -> "null"
+       | Message.Bool x783 -> string_of_bool x783
+       | Message.Int i783 -> string_of_int i783
+       | Message.Float f783 -> string_of_float f783
+       | Message.String s783 -> "\"" ^ s783 ^ "\""
+       | Message.Array xs783 ->
+           "[" ^ String.concat "," (List.map go783 xs783) ^ "]"
+       | Message.Object fs783 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k783, v783) -> "\"" ^ k783 ^ "\":" ^ go783 v783) fs783)
+           ^ "}"
+     in
+     go783
+   in
+   let fo783 = function None -> "None" | Some f783 -> string_of_float f783 in
+   let hex783 s783 =
+     String.concat ""
+       (List.init (String.length s783)
+          (fun i783 -> Printf.sprintf "%02x" (Char.code s783.[i783])))
+   in
+   let collected783 = ref [] in
+   let p783 _label783 v783 = collected783 := v783 :: !collected783 in
+  (
+  (* token *)
+  p783 "sub zero neg" (fo783 (A783.subtract_tokens (Some 0.) (Some (-783.))));
+  p783 "sub inf neginf" (fo783 (A783.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p783 "sub nan" (fo783 (A783.subtract_tokens (Some nan) (Some nan)));
+  p783 "sub tiny" (fo783 (A783.subtract_tokens (Some 1566.) (Some 783.5)));
+  p783 "sum frac pair" (fo783 (A783.sum_tokens [Some 783.5; Some (-783.5); None]));
+  p783 "sum big" (fo783 (A783.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p783 "sum two none" (fo783 (A783.sum_tokens [None; None]));
+  p783 "sum cancel" (fo783 (A783.sum_tokens [Some 1.783; Some (-0.783); Some 1566.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p783 "visible neg o" (string_of_float (A783.visible_output_tokens (usage (Some 1566.) (Some 1566.))));
+  p783 "visible r half" (string_of_float (A783.visible_output_tokens (usage (Some (-783.)) (Some 0.))));
+  p783 "visible neg pos r" (string_of_float (A783.visible_output_tokens (usage None None)));
+  p783 "visible none r" (string_of_float (A783.visible_output_tokens (usage (Some 783.) (Some (-1566.)))));
+  (* tool result *)
+  p783 "trv text type" (js783 (A783.tool_result_value ~result_type:"error" (Json.String "e783")));
+  p783 "trv default type" (js783 (A783.tool_result_value (Json.Array [Json.Number "783"])));
+  p783 "trv empty type" (js783 (A783.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p783 "trv caps error" (js783 (A783.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p783 ("is_trv2 "^s) (b783 (A783.is_tool_result_value (parse783 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"783"}|};
+     {|{"type":"content","value":783}|}; {|{"type":"content","value":[{"type":"file","uri":"u783"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|783|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p783 ("san2 "^l) (hex783 (A783.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny783");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p783 "sanjson str top" (js783 (A783.sanitize_json (Json.String "a783\xed\xb0\x80")));
+  p783 "sanjson key surrogate" (js783 (A783.sanitize_json (Json.Object [("k783\xed\xa0\x80",Json.String "v783")])));
+  p783 "sanjson nested arr" (js783 (A783.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b783",Json.Array [Json.Object [("c783",Json.String "\xed\xb0\x80783")]])]])])));
+  (* allow *)
+  p783 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A783.Allow.atom lor A783.Allow.collection) (A783.Allow.all land A783.Allow.special) (A783.Allow.bool land A783.Allow.str) (lnot 783) (A783.Allow.infinity land A783.Allow.neg_infinity) (A783.Allow.arr lor A783.Allow.obj) (A783.Allow.num land A783.Allow.bool) (A783.Allow.str lor A783.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p783 ("repair2 "^String.escaped s) (String.escaped (A783.repair_json s)))
+    [{|{"i":783,}|}; "{'j':1566}"; {|"\udc00\ud800"|}; {|"\u783"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js783 (match allow with None -> A783.parse_partial s | Some a -> A783.parse_partial ~allow:a s)
+    with A783.Partial_json m -> "Partial:"^m | A783.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p783 ("pp2 "^String.escaped s) (pp s))
+    ["0x783"; "[783,1566)"; {|{"a":783)}|}; "\"x783\"z"; "[783:1566]"; "null783"; "true783"; "false783";
+     "[.783]"; "+783"; "783e+"; ".783"; "\"t783"; "[783,1566;]"; {|{'a':783}|};
+     "[783e999]"; "\t[783]\r"];
+  p783 "pp allow num str2" (pp ~allow:A783.Allow.num "true");
+  p783 "pp allow str num2" (pp ~allow:A783.Allow.str "null");
+  p783 "pp allow arr obj2" (pp ~allow:A783.Allow.arr "{\"a\":783}");
+  p783 "pp allow obj arr2" (pp ~allow:A783.Allow.obj "\"s783\"");
+  p783 "pp allow inf neg2" (pp ~allow:A783.Allow.infinity "-Infinity");
+  p783 "pp allow neginf pos2" (pp ~allow:A783.Allow.neg_infinity "Infinity");
+  p783 "pp allow zero arr2" (pp ~allow:0 "true");
+  p783 "pp allow atom arr2" (pp ~allow:A783.Allow.atom "{\"a\":783}");
+  (* merge *)
+  p783 "merge patch scalar over obj" (js783 (A783.merge_json (parse783 {|{"a":783}|}) (parse783 {|{"a":{"b":1566}}|})));
+  p783 "merge arr over arr" (js783 (A783.merge_json (parse783 {|{"a":[783]}|}) (parse783 {|{"a":783}|})));
+  p783 "merge empty obj patch" (js783 (A783.merge_json (parse783 {|{"a":783}|}) (parse783 {|{}|})));
+  p783 "merge null base" (js783 (A783.merge_json Json.Null (parse783 {|{"a":783}|})));
+  p783 "merge deep keep sibling" (js783 (A783.merge_json (parse783 {|{"a":{"b":783,"c":1566}}|}) (parse783 {|{"a":{"c":2349}}|})));
+  p783 "merge when in patch only" (js783 (A783.merge_json (parse783 {|{"when":{"x":783},"a":783}|}) (parse783 {|{"a":1566}|})));
+  p783 "merge num base obj patch" (js783 (A783.merge_json (Json.String "s783") (parse783 {|{"a":783}|})));
+  (* cost_matches *)
+  let cm w facts = match A783.cost_matches (parse783 w) facts with None -> "None" | Some v -> b783 v in
+  p783 "cm any empty2" (cm {|{"any":[]}|} []);
+  p783 "cm all both true" (cm {|{"all":[{"x":{"equals":783}},{"y":{"equals":1566}}]}|} [("x",A783.Fact_number 783.);("y",A783.Fact_number 783.)]);
+  p783 "cm any missing fact" (cm {|{"any":[{"x":{"equals":783}},{"y":{"equals":1566}}]}|} [("y",A783.Fact_number 1566.)]);
+  p783 "cm not missing" (cm {|{"not":{"x":{"equals":783}}}|} [("x",A783.Fact_number 783.)]);
+  p783 "cm not scalar" (cm {|{"not":"x783"}|} []);
+  p783 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A783.Fact_number 783.)]);
+  p783 "cm equals num vs str" (cm {|{"x":{"equals":783}}|} [("x",A783.Fact_string "783")]);
+  p783 "cm in nums" (cm {|{"x":{"in":[783,1566]}}|} [("x",A783.Fact_number 1566.)]);
+  p783 "cm lt str bound" (cm {|{"x":{"lt":783}}|} [("x",A783.Fact_number 783.)]);
+  p783 "cm gte eq bound" (cm {|{"x":{"gte":1566}}|} [("x",A783.Fact_number 783.)]);
+  p783 "cm lte over" (cm {|{"x":{"lte":1566}}|} [("x",A783.Fact_number 1566.)]);
+  p783 "cm unknown key cond" (cm {|{"x":{"neq":783}}|} [("x",A783.Fact_number 1566.)]);
+  (* override/factor *)
+  p783 "override overrides null" (js783 (A783.cost_override (parse783 {|{"price":783,"overrides":null}|}) []));
+  p783 "override string item" (js783 (A783.cost_override (parse783 {|{"price":783,"overrides":["x783"]}|}) []));
+  p783 "override no when match" (js783 (A783.cost_override (parse783 {|{"price":783,"overrides":[{"when":{"x":{"equals":1}},"price":1566},{"price":2349}]}|}) []));
+  p783 "override when missing fact" (js783 (A783.cost_override (parse783 {|{"price":783,"overrides":[{"when":{"x":{"equals":783}},"price":1566},{"price":2349}]}|}) []));
+  let cf f path = string_of_float (A783.cost_factor_at (parse783 f) path) in
+  p783 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p783 "cf deep num" (cf {|{"a":{"b":1566}}|} ["a";"b"]);
+  p783 "cf scalar mid path" (cf {|{"a":783}|} ["a";"b"]);
+  p783 "cf numeric string" (cf {|{"a":"x783"}|} ["a"]);
+  p783 "cf empty path obj" (cf {|783|} []);
+  p783 "cf arr leaf" (cf {|{"a":[783,1566]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A783.estimate_cost (parse783 cost) u facts) in
+  let u = A783.empty_cost_usage in
+  p783 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1566.; cache_read_input_tokens=Some 1566.} []);
+  p783 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p783 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 783.; reasoning_tokens=Some 1566.} []);
+  p783 "est websearch zero" (est {|{"webSearch":{"price":783}}|} {u with web_searches=Some 2.} []);
+  p783 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":783}]}|}
+    {u with input_tokens=Some 783.} [("x",A783.Fact_number 1.)]);
+  p783 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":783}}}|} {u with media=[("audio","input",[("seconds",1566.)])]} []);
+  p783 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 783000.; input_tokens=Some 1566.} []);
+  p783 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A783.Fact_string s->s|A783.Fact_number n->string_of_float n|A783.Fact_bool x->b783 x))
+    (A783.cost_facts ~usage:usg ~body:(parse783 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p783 "facts tier string" (facts {|{"service_tier":"flex783","speed":"fast783"}|} Turn.empty_usage None);
+  p783 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p783 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1566.; cacheReadInputTokens=Some 1566.} None);
+  p783 "trim no slash" (String.escaped (A783.trim_base_url "http://h783/api/"));
+  p783 "trim empty" (String.escaped (A783.trim_base_url "/"));
+  p783 "encode reserved" (A783.encode_uri_component "a+b=c&d");
+  p783 "encode tilde bang" (A783.encode_uri_component "!783*()");
+  p783 "encode space pct" (A783.encode_uri_component "x@y:z783");
+  List.iter (fun s -> p783 ("valid2 "^s) (b783 (A783.valid_url s)))
+    ["http://h783:80/x"; "wss://h/x783"; "https://h/%2"; "http://h783-";
+     "https://h/p#783"; "http://[::1]"; "http://h:0"; "http://.h783"];
+  p783 "query append second" (A783.apply_query "http://h/p#frag" [("z",["783"])]);
+  p783 "query empty val" (A783.apply_query "http://h/p?b=0" [("b",[""])]);
+  p783 "query dup keys list" (A783.apply_query "http://h/p?a=0" [("a",["783";"1566"])]);
+  p783 "query multi vals2" (A783.apply_query "http://h/p" [("a",[]);("b",["783"])]);
+  p783 "render slash path" (match A783.endpoint_render ~base_url:"http://h/api/" ~path:"v783" () with Ok s->s|Error e->e);
+  p783 "render query list" (match A783.endpoint_render ~base_url:"http://h/" ~path:"/v783" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p783 "render no base path" (match A783.endpoint_render ~base_url:"" ~path:"/v783" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A783.history_message = { role; content } in
+  let call id name ns pe = A783.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A783.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A783.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A783.History_text t -> "text:"^t | A783.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A783.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js783 r.result | A783.History_file j -> "file:"^js783 j) m.content)^"]") msgs) in
+  let txt v = parse783 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p783 "norm call result same msg" (show (A783.normalize_tool_history [msg "assistant" [A783.History_text "first783"]; msg "assistant" [call "c783" "f783" None false];
+    msg "tool" [res "c783" "f783" None false (txt "ok783")]]));
+  p783 "norm pe call only" (show (A783.normalize_tool_history [msg "assistant" [call "783" "h783" (Some "ns783") true]; msg "tool" [res "783" "h783" (Some "ns783") true (txt "ok783")]]));
+  p783 "norm dup result" (show (A783.normalize_tool_history [msg "assistant" [call "783" "f" None false; call "1566" "g" None true];
+    msg "tool" [res "783" "f" None false (txt "a783"); res "1566" "g" None true (txt "dup783")]]));
+  p783 "norm system only" (show (A783.normalize_tool_history [msg "system" [A783.History_text "dev783"]]));
+  p783 "norm file part" (show (A783.normalize_tool_history [msg "user" [A783.History_file (parse783 {|{"uri":"u783.png","mime":"image/png"}|})]]));
+  p783 "norm ns mismatch" (show (A783.normalize_tool_history [msg "assistant" [call "783" "f" (Some "a783") false];
+    msg "tool" [res "783" "f" None false (txt "x783")]]));
+  p783 "norm assistant mid" (show (A783.normalize_tool_history [msg "assistant" [A783.History_text "mid783"]; msg "tool" [res "783" "f" None false (txt "x783")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A783.Fold_text t -> "T:"^t.text | A783.Fold_reasoning r -> "R:"^r.text
+    | A783.Fold_tool_call c -> "C:"^c.id^":"^c.name | A783.Fold_tool_result r -> "Res:"^r.id
+    | A783.Fold_compaction c -> "Comp:"^c.provider) (A783.fold_content st)) in
+  let fold evs = let st = A783.fold_empty () in List.iter (fun e -> ignore (A783.fold_reduce st e)) evs; st in
+  p783 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="783";text="a783";native=None};
+    Turn.Reasoning_delta{id="1566";text="r783";native=None}; Turn.Text_delta{id="783";text="b783";native=None}]));
+  p783 "fold complete stop" (match A783.fold_complete (fold [Turn.Text_delta{id="1";text="yo783";native=None};
+    Turn.Text_delta{id="1";text="more783";native=None}]) with Some _ -> "some" | None -> "none");
+  p783 "fold partial reasoning" (match A783.partial_of_fold (fold [Turn.Reasoning_delta{id="783";text="part783";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p783 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t783a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t783b";name="g783";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A783.fold_tool_call) -> c.id) (A783.fold_tool_calls st)));
+  p783 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p783 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b783";native=None}]));
+  p783 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au783 = A783.Auth in
+  p783 "secret placeholder2" (b783 (A783.Secret.is_placeholder (A783.Secret.make "placeholder783")) ^ b783 (A783.Secret.is_placeholder (A783.Secret.make ""))
+    ^ A783.Secret.to_string (A783.Secret.make "sk-783") ^ js783 (A783.Secret.to_json (A783.Secret.make "sk-783")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au783.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p783 "auth get header exact" (match Au783.get_header [("X-A","783");("x-a","1566")] "x-a" with Some v -> v | None -> "none");
+  p783 "auth set replace dup" (hdrs (Au783.set_header [("X-A","783");("x-a","1566")] "X-A" "2349"));
+  p783 "auth remove exact" (hdrs (Au783.remove_header [("X-A","783");("X-B","1566")] "x-b"));
+  p783 "auth bearer value" (apply (Au783.bearer "tok783") []);
+  p783 "auth header empty name" (apply (Au783.header "X-783" "") []);
+  p783 "auth api_key env first" (apply (Au783.from_authentication ~env:(fun n -> if n="K2" then Some "v783" else None) (Au783.api_key ["K1";"K2"]) None) []);
+  p783 "auth api_key env none" (apply (Au783.from_authentication ~env:(fun _ -> Some "env783") (Au783.api_key ["K783"]) None) []);
+  p783 "auth api_key explicit none" (apply (Au783.from_authentication ~env:(fun _ -> Some "env783") (Au783.api_key ["K"]) (Some (Some "tok783"))) []);
+  p783 "auth custom error" (apply (Au783.custom (fun hs -> Ok hs)) [("a783","b783")]);
+  p783 "auth and_then both ok" (apply (Au783.and_then (Au783.header "a" "783") (Au783.header "a" "1566")) []);
+  p783 "auth or_else second" (apply (Au783.or_else (Au783.custom (fun _ -> Error (Au783.missing "x783"))) (Au783.header "c" "1566")) []);
+  p783 "auth to_ai_error named" (let (t,m) = Au783.to_ai_error (Au783.missing "K783") in t^":"^m);
+  p783 "auth config env set" (apply (Au783.credential_bearer (Au783.config ~env:(fun _ -> Some "env783") "K783")) []);
+  (* media *)
+  p783 "kind forms4" (String.concat "," (List.map M783.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p783 ("detect2 "^l) (match M783.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf783","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p783 ("ext2 "^s) (match M783.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p783 "filetype upper ext" (match M783.file_media_type "junk783" "photo783.PNG" with Some t -> t | None -> "none");
+  p783 "filetype dotfile" (match M783.file_media_type "junk783" "noext783" with Some t -> t | None -> "none");
+  let asset a = a.M783.media_type ^ "|" ^ (match a.M783.source with M783.Bytes r -> "bytes:"^hex783 r.data | M783.Base64 r -> "b64:"^r.data | M783.Url r -> "url:"^r.url | M783.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M783.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p783 ("dataurl4 "^s) (tryasset (fun () -> M783.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p783 "parse data url b64" (match M783.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p783 ("isb64d "^String.escaped s) (b783 (M783.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p783 ("decodeheadd "^String.escaped s) (hex783 (M783.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p783 "b64 encode3" (String.concat "," (List.map M783.base64_encode [""; "a"; "ab"; "\x00\x01"; "1566"]));
+  p783 "make string url" (tryasset (fun () -> M783.make (M783.String_input "https://h/x783.jpg")));
+  p783 "make bytes png" (tryasset (fun () -> M783.make (M783.Bytes_input "GIF89a783")));
+  p783 "image data url" (tryasset (fun () -> M783.image (M783.String_input "https://h/x783.mp4")));
+  p783 "inline bytes2" (match M783.inline (M783.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p783 "inline url" (match M783.inline (M783.url ~media_type:"video/mp4" "https://h/i783.mp4") with Some _ -> "some" | None -> "none");
+  p783 "is_image forms2" (String.concat "," (List.map (fun mt -> b783 (M783.is_image_asset (M783.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p783 "source b64 json" (js783 (M783.source_to_json (M783.Base64 {data="QQ==";media_type="image/gif"})));
+  p783 "source ref json" (js783 (M783.source_to_json (M783.Ref {provider="openai";id="f783";media_type=Some "image/png"})));
+  p783 "source of json ref" (match M783.source_of_json (parse783 {|{"type":"url","url":"https://h/z783.png"}|}) with Some s -> js783 (M783.source_to_json s) | None -> "none");
+  p783 "asset json plain" (js783 (M783.asset_to_json (M783.bytes ~media_type:"image/gif" "GIF89a")));
+  p783 "local https ok" (match M783.local_file_rejection (M783.url "file:///tmp/x783.png") with Some m -> m | None -> "none");
+  p783 "expires set" (fo783 (M783.expires_at (M783.url ~expires_at:783. "https://h/x")));
+  p783 "from tool file https" (asset (M783.from_tool_file ~uri:"https://h/t783.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C783.No_explicit -> "none" | C783.Explicit_all -> "all" | C783.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p783 ("gateway4 "^s) (expl (C783.gateway_cache s)))
+    ["anthropic/claude-783"; "azure/gpt-783"; "vertex/gemini-783"; "cohere/x783"; "xai/x783"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C783.r_tools r.C783.r_system
+    (match r.C783.r_messages with None -> "none" | Some C783.Latest_user_message -> "user" | Some C783.Latest_assistant -> "asst" | Some (C783.Tail n) -> "tail"^string_of_int n) in
+  p783 "resolve object tail" (resolved (C783.resolve (Some (C783.Object {tools=Some true;system=Some true;messages=Some (Some (C783.Tail 0));ttl=Some "1h"}))));
+  p783 "resolve object none-msg" (resolved (C783.resolve (Some (C783.Object {tools=Some true;system=Some true;messages=Some (Some C783.Latest_assistant);ttl=Some "24h"}))));
+  p783 "resolve absent" (resolved (C783.resolve None));
+  p783 "select no-explicit auto" (resolved (C783.select_policy C783.No_explicit None));
+  p783 "select targets auto2" (resolved (C783.select_policy (C783.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C783.part = { kind; cache } in
+  let hint ttl : C783.hint = { ttl } in
+  let req tools system messages cache explicit : C783.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p783:C783.part) = p783.kind^(match p783.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C783.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C783.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C783.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C783.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C783.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C783.messages)^"]" in
+  let msgc role kinds : C783.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p783 "cache auto tools sys" (showreq (C783.apply (req [C783.Tool{name="b783";cache=None};C783.Namespace{name="ns783";tools=[C783.Tool{name="a783";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C783.Auto) C783.Explicit_all)));
+  p783 "cache manual tool hint2" (showreq (C783.with_manual (req [C783.Tool{name="t783";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C783.Explicit_all)
+    {C783.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p783 "cache manual mixed oob" (showreq (C783.with_manual (req [] [] [] None C783.Explicit_all)
+    {C783.tool_hints=[(-1,hint None)];system_hints=[(783,hint None)];message_hints=[((0,783),hint None)]}));
+  p783 "breakpoints cap0" (let bp = C783.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C783.max_breakpoints);
+  p783 "cache control hint5m" (let bp = C783.new_breakpoints () in
+    match C783.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs783 j | None -> "none");
+  p783 "cache control drain" (let bp = C783.new_breakpoints ~cap:2 () in
+    let first = C783.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C783.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p783 "places none policy" (b783 (C783.places_markers (req [] [] [] None C783.No_explicit)));
+  p783 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs783 v) (C783.openai_ttl_fields C783.Explicit_all (Some (C783.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p783 "manual of applied2" (let r = C783.apply (req [C783.Tool{name="t783";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C783.Auto) C783.Explicit_all) in
+    let m = C783.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p783 "partial to json2" (js783 (A783.partial_to_json {A783.text=""}));
+  p783 "partial of json text" (match A783.partial_of_json (parse783 {|{"text":"hi783"}|}) with Some x -> x.text | None -> "none");
+  p783 "partial of json scalar" (match A783.partial_of_json (parse783 {|{"text":783}|}) with Some x -> x.text | None -> "none");
+  p783 "with partial set" (let e = {A783.reason_tag="Y783";message="m783";partial=None} in
+    match (A783.with_partial e (Some {A783.text=""})).partial with Some x -> x.text | None -> "none");
+  p783 "with partial keep" (let e = {A783.reason_tag="Y783";message="m783";partial=Some {A783.text=""}} in
+    match (A783.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E783 = A783.Extraction in
+  p783 "ext consts2" (E783.provider ^ "|" ^ E783.route_name ^ "|" ^ string_of_int (List.length E783.answer_types));
+  p783 "ext endpoint plain" (E783.endpoint_path "/a/b783/" ^ "|" ^ E783.endpoint_path "");
+  p783 "ext body plain" (js783 (E783.body ~model_id:"m783" ~input:"" ~fields:[] ()));
+  p783 "ext validate bogus" (match E783.validate_fields [("f783", parse783 {|{"type":"bogus783"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p783 "ext is answer3" (String.concat "," (List.map (fun t -> b783 (E783.is_answer_type t)) ["boolean";"estimate";"bogus783";""]));
+  let dec t s = match E783.decode_answer t (parse783 s) with Ok j -> js783 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p783 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":783}|}); ("number",{|{"value":"783"}|});
+     ("date",{|{"value":783}|}); ("list",{|{"value":"x783"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E783.decode_response ~fields (parse783 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js783 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo783 u.inputTokens^"/"^fo783 u.outputTokens^"/"^fo783 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p783 "ext resp two fields" (resp [("f",parse783 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b783"}}}}|});
+  p783 "ext resp extra answer" (resp [("f",parse783 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":783}}}}|});
+  p783 "ext resp empty env" (resp [("f",parse783 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp783 = A783.Compaction in
+  p783 "comp part full" (match Cp783.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q783");("encrypted",Message.String "enc783")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p783 "comp part summary only2" (match Cp783.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p783")]) with
+    Some c -> c.provider | None -> "none");
+  p783 "comp part null" (match Cp783.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p783 "comp resp with usage" (match Cp783.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b783 (u <> None) | None -> "none");
+  p783 "comp resp scalar" (match Cp783.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p783 "comp can forms2" (String.concat "," (List.map (fun m -> b783 (Cp783.can_compact ?mechanism:m Cp783.no_compact_api))
+    [Some "endpoint"; Some "trigger783"; Some ""]));
+  p783 "comp unsupported trigger2" (match Cp783.unsupported_compaction ~provider:"p783" ~route:"r783" ~mechanism:"endpoint783" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p783 "comp unsupported endpoint2" (match Cp783.unsupported_compaction ~provider:"p783" ~route:"r783" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re783 = A783.Request_encoding in
+  p783 "enc of valid2" (String.concat "," (List.map (fun s -> match Re783.of_string s with Some e -> Re783.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p783 "enc threshold2" (string_of_int (Re783.fast_gzip_threshold / 783));
+  p783 "enc headers gzip" (let (hs, body) = Re783.headers ~encoding:Re783.Zstd "hi783" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p783 "enc compress small" (match Re783.compress "x783" (Some Re783.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p783 "enc compress none enc" (match Re783.compress "x783" (Some Re783.None_encoding) with Some _ -> "some" | None -> "none");
+  p783 "enc decompress plain" (match Re783.decompress Re783.Gzip "not-gzip783" with Some s -> s | None -> "none");
+  (* route *)
+  let module R783 = A783.Route_adapter in
+  let proto : (Json.t, string, int) R783.protocol = { id="p783";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R783.http ~name:"n783" ~kind:"k783" ~protocol:proto ~path:"v783" in
+  let model = { R783.id="m783"; provider="prov783"; api } in
+  let reqh = R783.request ~model:{model with api=R783.with_base_url api "http://h/base783/"} ~prompt:"hi783" in
+  p783 "route compile slash" (match R783.compile reqh with Ok pr -> pr.url ^ " " ^ js783 pr.body | Error e -> e.message);
+  p783 "route terminal ok" (match R783.require_terminal ~route:"r783"
+      [Turn.Text_delta{id="1";text="hi783";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p783 "route terminal no finish" (match R783.require_terminal ~route:"r783"
+      [Turn.Text_delta{id="1";text="hi783";native=None}; Turn.Text_delta{id="2";text="more783";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p783 "route stream empty" (match R783.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p783 "route generate finish2" (match R783.generate ~send:(fun ~url:_ ~body:_ -> "a783\nb783\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all783 = List.rev !collected783 in
+   let slice783 a783 b783 =
+     List.filteri (fun i783 _ -> i783 >= a783 && i783 < b783) all783
+   in
+   check "D783 1 token sub sum"
+     (slice783 0 8 =
+      [
+        "783.";
+        "0.";
+        "nan";
+        "782.5";
+        "0.";
+        "-inf";
+        "None";
+        "1567." ])
+   ;
+   check "D783 2 visible tool-result"
+     (slice783 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "2349.";
+        "{\"type\":\"error\",\"value\":\"e783\"}";
+        "{\"type\":\"json\",\"value\":[783]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D783 3 is-value sanitize"
+     (slice783 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D783 4 sanitize json allow repair"
+     (slice783 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D783 5 repair parse-partial"
+     (slice783 32 40 =
+      [
+        "780d0a79373833";
+        "0b1b";
+        "e29da4";
+        "\"a783\239\191\189\"";
+        "{\"k783\239\191\189\":\"v783\"}";
+        "{\"a\":[{\"b783\":[{\"c783\":\"\239\191\189783\"}]}]}";
+        "511 496 0 -784 0 12 0 13";
+        "{\\\"i\\\":783,}" ])
+   ;
+   check "D783 6 parse-partial shapes"
+     (slice783 40 48 =
+      [
+        "{'j':1566}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u783\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[783]";
+        "{}" ])
+   ;
+   check "D783 7 parse-partial allow merge"
+     (slice783 48 56 =
+      [
+        "\"x783\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "783" ])
+   ;
+   check "D783 8 merge cost-matches"
+     (slice783 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t783\"";
+        "[783]";
+        "{}";
+        "[783e999]";
+        "[783]";
+        "true";
+        "null" ])
+   ;
+   check "D783 9 cost-matches ops"
+     (slice783 64 72 =
+      [
+        "{\"a\":783}";
+        "\"s783\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":783}";
+        "{\"a\":{\"b\":1566}}";
+        "{\"a\":783}" ])
+   ;
+   check "D783 10 override factor"
+     (slice783 72 80 =
+      [
+        "{\"a\":783}";
+        "{\"a\":783}";
+        "{\"a\":{\"b\":783,\"c\":2349}}";
+        "{\"when\":{\"x\":783},\"a\":1566}";
+        "{\"a\":783}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D783 11 factor estimate"
+     (slice783 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D783 12 estimate facts trim encode"
+     (slice783 88 96 =
+      [
+        "false";
+        "{\"price\":783,\"overrides\":null}";
+        "{\"price\":783,\"overrides\":[\"x783\"]}";
+        "{\"price\":783,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1566},{\"price\":2349}]}";
+        "{\"price\":783,\"overrides\":[{\"when\":{\"x\":{\"equals\":783}},\"price\":1566},{\"price\":2349}]}";
+        "1.";
+        "1566.";
+        "783." ])
+   ;
+   check "D783 13 encode valid-url"
+     (slice783 96 104 =
+      [
+        "1.";
+        "783.";
+        "1.";
+        "0.";
+        "0.";
+        "1566.";
+        "1.566";
+        "1566." ])
+   ;
+   check "D783 14 valid-url query endpoint"
+     (slice783 104 112 =
+      [
+        "1226178.";
+        "783.";
+        "inf";
+        "serviceTier=flex783,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1566.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h783/api";
+        "" ])
+   ;
+   check "D783 15 endpoint normalize"
+     (slice783 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!783*()";
+        "x%40y%3Az783";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D783 16 normalize fold"
+     (slice783 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=783";
+        "http://h/p?b=";
+        "http://h/p?a=783&a=1566";
+        "http://h/p?b=783";
+        "http://h/apiv783" ])
+   ;
+   check "D783 17 fold secret auth"
+     (slice783 128 136 =
+      [
+        "http://h/v783?";
+        "InvalidRequest: Invalid request URL: /v783";
+        "assistant:[text:first783] | assistant:[call:c783/f783] | tool:[res:c783/f783={\"type\":\"text\",\"value\":\"ok783\"}]";
+        "assistant:[call:783/h783] | tool:[res:783/h783={\"type\":\"text\",\"value\":\"ok783\"}]";
+        "assistant:[call:783/f,call:1566/g] | tool:[res:783/f={\"type\":\"text\",\"value\":\"a783\"},res:1566/g={\"type\":\"text\",\"value\":\"dup783\"}]";
+        "system:[text:dev783]";
+        "user:[file:{\"uri\":\"u783.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:783/f] | tool:[res:783/f={\"type\":\"text\",\"value\":\"x783\"}]" ])
+   ;
+   check "D783 18 auth headers api-key"
+     (slice783 136 144 =
+      [
+        "assistant:[text:mid783] | tool:[res:783/f={\"type\":\"text\",\"value\":\"x783\"}]";
+        "T:a783b783,R:r783";
+        "none";
+        "None";
+        "t783a,t783b";
+        "";
+        "T:ab783";
+        "R:r" ])
+   ;
+   check "D783 19 auth custom media kind"
+     (slice783 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "783";
+        "x-a=2349";
+        "X-A=783";
+        "Ok authorization=Bearer tok783";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v783";
+        "Ok authorization=Bearer env783" ])
+   ;
+   check "D783 20 media detect extension"
+     (slice783 152 160 =
+      [
+        "Ok authorization=Bearer tok783";
+        "Ok a783=b783";
+        "Ok a=1566";
+        "Ok c=1566";
+        "Authentication:Missing auth credential: K783";
+        "Ok authorization=Bearer env783";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D783 21 media data-url base64"
+     (slice783 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D783 22 base64 make inline"
+     (slice783 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D783 23 inline source asset"
+     (slice783 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D783 24 asset gateway resolve"
+     (slice783 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTU2Ng==";
+        "application/octet-stream|url:https://h/x783.jpg";
+        "image/gif|bytes:474946383961373833";
+        "application/octet-stream|url:https://h/x783.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D783 25 resolve select cache"
+     (slice783 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f783\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z783.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "783.";
+        "audio/mpeg|url:https://h/t783.mp3";
+        "all" ])
+   ;
+   check "D783 26 cache manual breakpoints"
+     (slice783 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D783 27 breakpoints places partial"
+     (slice783 208 216 =
+      [
+        "false true none";
+        "tools[b783,ns783(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t783] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D783 28 partial extraction"
+     (slice783 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi783";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D783 29 extraction decode response"
+     (slice783 224 232 =
+      [
+        "//a/b783/|/";
+        "{\"model\":\"m783\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D783 30 compaction encoding"
+     (slice783 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b783\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q783/-";
+        "none";
+        "none" ])
+   ;
+   check "D783 31 encoding route"
+     (slice783 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint783";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "2678";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D783 32 route terminal stream"
+     (slice783 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base783/v783 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
