@@ -321256,5 +321256,795 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap709\"}]}";
         "{\"model\":\"m709\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f709\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D710 Provider_gemini sixty-sixth deep
+     boundary remainder: rotation
+     D707 gemini sixty-fifth/D708 ai_core
+     sixty-sixth/D709 openai sixty-sixth;
+     D709 delivered sent102947.
+     explore measured Provider_gemini 1117 lines
+     with sixty-five prior faces still has a
+     full remainder (180/256 values differ from
+     D707 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     sixty-sixth is taken. Pins flipped
+     spellings/shapes (710/1420 numerics, gen710
+     flips 215/215 gen574 pairs reverse b->a,
+     opposite D707 direction, same as D704):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D707 spellings.
+     codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M710 = struct
+   module G710 = Provider_gemini let js710 = Provider_openai.json_to_string let obj710 f710 = Message.Object f710
+   let str710 s710 = Message.String s710 let b710 = string_of_bool
+   let asset710 source710 media_type710 : Ai_core.Media.asset = { source = source710; media_type = media_type710 }
+   let url710 url media_type710 = asset710 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type710 let ref710 provider id media_type710 =
+   asset710 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type710 let b64_710 data media_type710 =
+   asset710 (Ai_core.Media.Base64 { data; media_type = media_type710 }) media_type710
+   let bytes710 data media_type710 = asset710 (Ai_core.Media.Bytes { data; media_type = media_type710 })
+   media_type710 let try710 f710 = try js710 (f710 ()) with Failure m710 -> "Failure: " ^ m710
+   let req710 ?(model710 = "gemini-3-pro") msgs710 =
+   G710.default_request ~provider:"google" ~model:model710 msgs710 let contents710 ?model710 msgs710 =
+   js710 (Message.Array (G710.lower_contents (req710 ?model710 msgs710))) let call710 id710 name710 ?signature710
+   ?(input710 = obj710 [ ("a", Message.Int 1) ]) () : G710.tool_call =
+   { id = id710; name = name710; input = input710; signature = signature710 }
+   let asst710 ?(text710 = "") ?text_signature710 ?reasoning710 ?reasoning_signature710 ?(tool_calls710 = []) () =
+   G710.Assistant { text = text710; text_signature = text_signature710;
+   reasoning = reasoning710; reasoning_signature = reasoning_signature710; tool_calls = tool_calls710 }
+   let mcp710 asset710 = Ai_core.Content_part.Media { asset = asset710; filename = None; native = None }
+   let tcp710 t710 = Ai_core.Content_part.Text t710 let tool710 name710 : G710.tool =
+   Provider_openai.make_tool ~name:name710 ~description:("d-" ^ name710)
+   ~input_schema:(obj710 [ ("type", str710 "object") ]) () let err710 (e710 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e710.problem e710.message
+   (match e710.status with None -> "-" | Some i710 -> string_of_int i710) (Option.value e710.code ~default:"-")
+   (Option.value e710.body ~default:"-") (Option.value e710.cause ~default:"-") let native710 = function
+   | None -> "None" | Some l710 -> String.concat "," (List.map (fun (k710, v710) -> k710 ^ "=" ^ js710 v710) l710)
+   let usage710 = function | None -> "None" | Some u710 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u710.Turn.inputTokens with
+   | None -> "-" | Some f710 -> string_of_float f710) (match u710.outputTokens with
+   | None -> "-" | Some f710 -> string_of_float f710) (match u710.nonCachedInputTokens with
+   | None -> "-" | Some f710 -> string_of_float f710) (match u710.cacheReadInputTokens with
+   | None -> "-" | Some f710 -> string_of_float f710) (match u710.reasoningTokens with
+   | None -> "-" | Some f710 -> string_of_float f710) (match u710.totalTokens with
+   | None -> "-" | Some f710 -> string_of_float f710) (match u710.cost_usd with
+   | None -> "-" | Some f710 -> string_of_float f710) (Option.value u710.cost_source ~default:"-")
+   let norm_id710 id710 = if String.length id710 > 5 && String.sub id710 0 5 = "tool_" then "tool_GEN" else id710
+   let ev710 = function | Turn.Text_start t710 -> "Text_start " ^ t710.id | Turn.Text_delta t710 ->
+   "Text_delta " ^ t710.id ^ " " ^ t710.text ^ " native=" ^ native710 t710.native
+   | Turn.Text_end t710 -> "Text_end " ^ t710.id ^ " native=" ^ native710 t710.native
+   | Turn.Reasoning_start t710 -> "Reasoning_start " ^ t710.id | Turn.Reasoning_delta t710 ->
+   "Reasoning_delta " ^ t710.id ^ " " ^ t710.text ^ " native=" ^ native710 t710.native | Turn.Reasoning_end t710 ->
+   "Reasoning_end " ^ t710.id ^ " native=" ^ native710 t710.native | Turn.Tool_call t710 ->
+   "Tool_call " ^ norm_id710 t710.id ^ " " ^ t710.name ^ " " ^ js710 t710.input
+   ^ " native=" ^ native710 t710.native | Turn.Finish t710 ->
+   "Finish " ^ Turn.finish_reason_to_string t710.finish.reason
+   ^ " raw=" ^ Option.value t710.finish.raw ~default:"-" ^ " usage=" ^ usage710 t710.usage
+   ^ " native=" ^ native710 t710.native | Turn.Raw r710 -> "Raw " ^ js710 r710 | _ -> "Other" let evs710 = function
+   | Error e710 -> "Error " ^ err710 e710 | Ok es710 -> Printf.sprintf "Ok[%d] %s" (List.length es710)
+   (String.concat " | " (List.map ev710 es710))
+   let step1_710 payload710 = evs710 (G710.step (G710.create_parser ()) payload710) let seq710 payloads710 =
+   let parser710 = G710.create_parser () in
+   let steps710 = List.map (fun p710 -> evs710 (G710.step parser710 p710)) payloads710 in
+   String.concat " ;; " steps710 ^ " ;; finish: " ^ evs710 (Ok (G710.finish_events parser710))
+   let seqnr710 items710 = let parser710 = G710.create_parser () in let steps710 = List.map (fun item710 ->
+   match item710 with | `S s710 -> evs710 (G710.step parser710 s710)
+   | `N -> "next:" ^ evs710 (Ok (G710.next_request parser710))) items710 in String.concat " ;; " steps710
+   ^ " ;; finish: " ^ evs710 (Ok (G710.finish_events parser710)) let cand710 parts710 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts710 let gen710 r710 =
+   js710 (Option.value (G710.generation_config r710) ~default:Message.Null)
+   let body710 r710 = js710 (G710.body r710) let contains710 needle710 hay710 =
+   let n710 = String.length needle710 and h710 = String.length hay710 in let rec go710 i710 = i710 + n710 <= h710
+   && (String.sub hay710 i710 n710 = needle710 || go710 (i710 + 1)) in go710 0 let collected710 = ref []
+   let p710 _label710 value710 = let buf710 = Buffer.create (String.length value710) in String.iter (function
+   | '\n' -> Buffer.add_string buf710 "\\n" | '\t' -> Buffer.add_string buf710 "\\t"
+   | '\r' -> Buffer.add_string buf710 "\\r" | c710 -> Buffer.add_char buf710 c710) value710;
+   collected710 := Buffer.contents buf710 :: !collected710
+   let () =
+   (* A path consts (8) *)
+   p710 "path slash" (G710.path "m710:x"); p710 "path paren" (G710.path "m710{y}");
+   p710 "path star" (G710.path "m710@x"); p710 "path dquote" (G710.path "m710~q");
+   p710 "path models nested" (G710.path "models/m710/");
+   p710 "consts base sentinel min" (G710.default_base_url ^ "@" ^ string_of_int (G710.min_thinking_budget - 710)
+   ^ "@" ^ G710.skip_thought_signature_validator);
+   p710 "native keys order" (String.concat "|" G710.native_keys);
+   p710 "lower starts edges" (G710.lower "710GeMiNi" ^ " " ^ b710 (G710.starts_with "gemini" "gemini-710")
+   ^ " " ^ b710 (G710.starts_with "g" "") ^ " " ^ b710 (G710.starts_with "g" "g710"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p710 ("routes " ^ m) (b710 (G710.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-710x"; "gemini-2.5-pro710x"; "gemini-2.5_flash-710"; "gemini-2.5@710";
+   "gemini-2.5#710"; "gemini-2.5$710"; "gemini-2.5*710"; "gemini-2.5!710";
+   "gemini-2.5.7100"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash710"; "gemini-710-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r710" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p710 ("omits " ^ m) (b710 (G710.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-710-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-710-flash"; "gemma-5"; "gemini-1420-pro"; " gemini-710";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash710"; "gemini-live-3-flash-710" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p710 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G710.fit_thinking_budget b m)))
+   [ (1420, Some 563); (710, Some 1145); (710, Some 573); (710, Some 563);
+   (16384, None); (16383, None); (-710, Some 1420); (4, Some 710);
+   (710, Some (-710)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p710 "escape quotes" (G710.escape_system_update_text "'710'&");
+   p710 "escape double amp" (G710.escape_system_update_text "&lt;710&gt;");
+   p710 "wrap space only" (String.escaped (G710.wrap_system_update "\t"));
+   p710 "wrap crlf" (String.escaped (G710.wrap_system_update "a710\tb710\t"));
+   p710 "text part sig empty" (js710 (G710.text_part ~signature:"\n" "v710"));
+   p710 "text part empty sig" (js710 (G710.text_part ~signature:"" "x710"));
+   p710 "lower tool schema string" (js710 (G710.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj710 [ ("n710", Message.Int 710) ]) ())));
+   p710 "lower tool schema null" (js710 (G710.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p710 "lower tool schema float" (js710 (G710.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-7.10)) ())));
+   p710 "tool config required" (js710 (G710.lower_tool_config (G710.Function "")));
+   p710 "tool config none" (js710 (G710.lower_tool_config G710.None_choice));
+   p710 "tool config function spaces" (js710 (G710.lower_tool_config G710.Required));
+   p710 "escape unicode lt" (G710.escape_system_update_text "710>\240\159\152\128");
+   p710 "wrap nested tags" (G710.wrap_system_update "</system-update>710<system-update>");
+   p710 "lower tool desc empty" (js710 (G710.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d710" ~input_schema:(obj710 [ ("type", str710 "710") ]) ())));
+   p710 "lower content part text" (js710 (G710.lower_content_part (tcp710 "x710")));
+   (* F media part (16) *)
+   p710 "media video Gs mixed" (try710 (fun () -> G710.media_part (url710 "gs://b710/v710.mov" "video/quicktime")));
+   p710 "media image https url" (try710 (fun () -> G710.media_part (url710 "https://h710/i710.png#710" "image/png")));
+   p710 "media pdf http url" (try710 (fun () -> G710.media_part (url710 "http://h710/a710.flac" "audio/flac")));
+   p710 "media data uri video" (try710 (fun () -> G710.media_part (url710 "data:video/mp4;base64,AA710" "video/mp4")));
+   p710 "media ref google video" (try710 (fun () -> G710.media_part (ref710 "google" "files/710" "video/mp4")));
+   p710 "media bytes wav" (try710 (fun () -> G710.media_part (bytes710 "GIF710" "image/gif")));
+   p710 "media b64 pdf" (try710 (fun () -> G710.media_part (b64_710 "BB710" "application/pdf")));
+   p710 "media url audio mp3" (try710 (fun () -> G710.media_part (url710 "gs://b710/a710.ogg" "audio/ogg")));
+   p710 "media type svg" (try710 (fun () -> G710.media_part (b64_710 "AA710" "image/svg+xml")));
+   p710 "media type empty" (try710 (fun () -> G710.media_part (b64_710 "" "image/png")));
+   p710 "media type slash only" (try710 (fun () -> G710.media_part (b64_710 "AA710" "image/")));
+   p710 "media bytes empty video" (try710 (fun () -> G710.media_part (bytes710 "x710" "audio/wav")));
+   p710 "media ref other provider" (try710 (fun () -> G710.media_part (ref710 "openai" "file-710" "image/png")));
+   p710 "media gs pdf url" (try710 (fun () -> G710.media_part (url710 "gs://b710/d710.txt" "text/plain")));
+   p710 "media b64 webp" (try710 (fun () -> G710.media_part (b64_710 "AA710" "image/webp")));
+   p710 "media video gs query" (try710 (fun () -> G710.media_part (url710 "gs://b710/v710.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p710 "contents system only" (contents710 [ G710.System "s710"; G710.User "u710"; G710.System "t710" ]);
+   p710 "contents user assistant" (contents710 [ G710.User "u710"; asst710 ~text710:"a710" () ]);
+   p710 "contents reasoning sig" (contents710 [ asst710 ~reasoning710:"r710" ~reasoning_signature710:"rs710" () ]);
+   p710 "contents text sig reasoning sig" (contents710 [ asst710 ~text710:"t710" ~text_signature710:"ts710" () ]);
+   p710 "contents user content media only" (contents710
+   [ G710.User_content [ tcp710 "x710"; mcp710 (b64_710 "AA710" "image/png") ] ]);
+   p710 "contents assistant content text only" ((try contents710 [ G710.Assistant_content [ tcp710 "a710"; mcp710 (b64_710 "AA710" "image/png") ] ] with Failure m710 -> "Failure: " ^ m710));
+   p710 "contents result then assistant" (contents710
+   [ G710.User "u710"; G710.Tool_result { id = "c710"; name = "f"; content = "r710" } ]);
+   p710 "contents system user system user" (contents710
+   [ asst710 ~text710:"a710" (); G710.System "s710"; G710.User "u710" ]);
+   p710 "contents reasoning sig only empty" (contents710 [ asst710 ~text710:"" ~reasoning710:"" () ]);
+   p710 "contents empty assistant" (contents710 [ asst710 () ]);
+   p710 "contents user spaces" (contents710 [ G710.User "   " ]);
+   p710 "contents system tab merge" (contents710 [ G710.System "\t710\r" ]);
+   p710 "contents two results diff" (contents710
+   [ G710.Tool_result { id = "c1"; name = "f"; content = "r710" };
+   G710.Tool_result { id = "c2"; name = "g710"; content = "s710" } ]);
+   p710 "contents user content empty" (contents710 [ G710.User_content [ tcp710 "" ] ]);
+   p710 "contents assistant content empty" (contents710 [ G710.Assistant_content [ tcp710 "" ] ]);
+   p710 "contents live3 call keep" (contents710 ~model710:"gemini-3-flash"
+   [ asst710 ~tool_calls710:[ call710 "id710" "f" () ] () ]);
+   p710 "contents gemini2 call omit" (contents710 ~model710:"gemini-2.5-flash"
+   [ asst710 ~tool_calls710:[ call710 "id710" "f" () ] () ]);
+   p710 "contents user emoji" (contents710 [ G710.User "\240\159\152\128710 <x>" ]);
+   p710 "contents system tags" (contents710 [ G710.System " 710 " ]);
+   p710 "contents assistant text spaces" (contents710 [ asst710 ~text710:"\t710\n" () ]);
+   (* H calls results tool content (24) *)
+   p710 "calls four unsigned" (contents710 [ asst710 ~tool_calls710:
+   [ call710 "c1" "a" (); call710 "c2" "b" (); call710 "c3" "c" (); call710 "c4" "d" () ] () ]);
+   p710 "calls signed first only" (contents710 [ asst710 ~tool_calls710:
+   [ call710 "c1" "a" ~signature710:"s710" (); call710 "c2" "b" (); call710 "c3" "c" () ] () ]);
+   p710 "calls signed last only" (contents710 [ asst710 ~tool_calls710:
+   [ call710 "c1" "a" ~signature710:"" (); call710 "c2" "b" ~signature710:"s710" () ] () ]);
+   p710 "call input string" (contents710 [ asst710 ~tool_calls710:[ call710 "c710" "f" ~input710:(str710 "") () ] () ]);
+   p710 "call input int" (contents710 [ asst710 ~tool_calls710:[ call710 "c710" "f" ~input710:(Message.Float 7.10) () ] () ]);
+   p710 "call input bool" (contents710 [ asst710 ~tool_calls710:[ call710 "c710" "f" ~input710:(Message.Bool false) () ] () ]);
+   p710 "call input nested array" (contents710 [ asst710 ~tool_calls710:[ call710 "c710" "f"
+   ~input710:(obj710 [ ("x710", Message.Array [ Message.Int 1420 ]) ]) () ] () ]);
+   p710 "result spaces content" (contents710 [ G710.Tool_result { id = "c710"; name = "f"; content = "" } ]);
+   p710 "result json like" (contents710 [ G710.Tool_result { id = "c710"; name = "f"; content = "[710]" } ]);
+   p710 "results same id diff name" (contents710
+   [ G710.Tool_result { id = "c710"; name = "f"; content = "r710" };
+   G710.Tool_result { id = "c710"; name = "f"; content = "s710" } ]);
+   p710 "tool content media only modern" (contents710 [ G710.Tool_result_content { id = "c710"; name = "f";
+   content = [ tcp710 ""; mcp710 (b64_710 "AA710" "image/png") ] } ]);
+   p710 "tool content legacy text only" (contents710 ~model710:"gemini-2.5-pro"
+   [ G710.Tool_result_content { id = "c710"; name = "f"; content = [ mcp710 (b64_710 "AA710" "image/png"); tcp710 "a710" ] } ]);
+   p710 "pending flush by user" ((try contents710 [ G710.Tool_result_content { id = "c710"; name = "f";
+   content = [ mcp710 (url710 "gs://b710/v710.mov" "video/quicktime") ] }; G710.User "next710" ] with Failure m710 -> "Failure: " ^ m710));
+   p710 "pending flush by result" (contents710 [ G710.Tool_result_content { id = "c710"; name = "f";
+   content = [ mcp710 (b64_710 "AA710" "image/png") ] };
+   G710.Tool_result { id = "c2"; name = "g"; content = "r710" } ]);
+   p710 "result omit gemini2" (contents710 ~model710:"gemini-2-flash"
+   [ G710.Tool_result { id = "c710"; name = "f"; content = "r710" } ]);
+   p710 "result keep gemini3" (contents710 ~model710:"gemini-3-pro"
+   [ G710.Tool_result { id = "c710"; name = "f"; content = "r710" } ]);
+   p710 "call name unicode" (contents710 [ asst710 ~tool_calls710:[ call710 "c710" "f710.g" () ] () ]);
+   p710 "call id spaces" (contents710 [ asst710 ~tool_calls710:[ call710 "" "f710" () ] () ]);
+   p710 "result name empty" (contents710 [ G710.Tool_result { id = ""; name = "f710"; content = "r710" } ]);
+   p710 "tool content three texts" (contents710 [ G710.Tool_result_content { id = "c710"; name = "f";
+   content = [ tcp710 "a710"; tcp710 "b710"; tcp710 "c710" ] } ]);
+   p710 "tool content media text media" (contents710 [ G710.Tool_result_content { id = "c710"; name = "f";
+   content = [ mcp710 (b64_710 "AA710" "image/png"); tcp710 "post710"; mcp710 (b64_710 "BB710" "image/jpeg") ] } ]);
+   p710 "tool content legacy bytes text" ((try contents710 ~model710:"gemini-2.5-flash"
+   [ G710.Tool_result_content { id = "c710"; name = "f"; content =
+   [ mcp710 (bytes710 "x710" "audio/wav"); tcp710 "tail710" ] } ] with Failure m710 -> "Failure: " ^ m710));
+   p710 "tool content modern ref inline" ((try contents710 [ G710.Tool_result_content { id = "c710"; name = "f";
+   content = [ tcp710 "cap710"; mcp710 (ref710 "google" "files/710" "image/png") ] } ] with Failure m710 -> "Failure: " ^ m710));
+   p710 "calls text reasoning calls" (contents710 [ asst710 ~text710:"t710" ~reasoning710:"r710"
+   ~tool_calls710:[ call710 "c1" "a" ~signature710:"s710" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req710 [ G710.User "hi710" ] in
+   p710 "gen temp zero" (gen710 { req0 with temperature = Some 2.710 });
+   p710 "gen temp negative" (gen710 { req0 with temperature = Some 0. });
+   p710 "gen top p one" (gen710 { req0 with top_p = Some 0.710 });
+   p710 "gen top k zero" (gen710 { req0 with top_k = Some 710 });
+   p710 "gen seed negative" (gen710 { req0 with seed = Some 1420 });
+   p710 "gen max zero" (gen710 { req0 with max_tokens = Some (-710) });
+   p710 "gen penalties zero" (gen710 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p710 "gen stop empty list" (gen710 { req0 with stop = Some [] });
+   p710 "gen stop one empty" (gen710 { req0 with stop = Some [ "710" ] });
+   p710 "gen budget zero" (gen710 { req0 with options = { G710.default_options with thinking_config =
+   Some { G710.thinking_budget = Some 710; include_thoughts = Some true; thinking_level = None } } });
+   p710 "gen budget negative" (gen710 { req0 with options = { G710.default_options with thinking_config =
+   Some { G710.thinking_budget = Some 1420; include_thoughts = None; thinking_level = Some "high" } } });
+   p710 "gen include false" (gen710 { req0 with options = { G710.default_options with thinking_config =
+   Some { G710.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium710" } } });
+   p710 "gen level high" (gen710 { req0 with options = { G710.default_options with thinking_config =
+   Some { G710.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH710" } } });
+   p710 "gen level High caps" (gen710 { req0 with options = { G710.default_options with thinking_config =
+   Some { G710.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p710 "gen level empty" (gen710 { req0 with options = { G710.default_options with thinking_config =
+   Some { G710.thinking_budget = None; include_thoughts = None; thinking_level = Some "710" } } });
+   p710 "body cached spaces" (body710 { req0 with options = { G710.default_options with cached_content = Some "" } });
+   p710 "body tier flex" (body710 { req0 with options = { G710.default_options with service_tier = Some "standard710" } });
+   p710 "body tier unknown" (body710 { req0 with options = { G710.default_options with service_tier = Some "" } });
+   p710 "body labels empty key val" (body710 { req0 with options = { G710.default_options with
+   labels = [ ("k710", "v710"); ("k710", "w710") ] } });
+   p710 "body safety array" (body710 { req0 with options = { G710.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 710 ]) } });
+   p710 "body safety null" (body710 { req0 with options = { G710.default_options with
+   safety_settings = Some (str710 "710") } });
+   p710 "body safety int" (body710 { req0 with options = { G710.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p710 "body system one empty" (body710 { req0 with system = [ "s710" ] });
+   p710 "body tools two" (body710 { req0 with tools = [ tool710 "f710" ] });
+   p710 "body choice required no tools" (body710 { req0 with tool_choice = Some G710.Required });
+   p710 "body choice auto tools" (body710 { req0 with tools = [ tool710 "f710"; tool710 "g710" ]; tool_choice = Some G710.None_choice });
+   p710 "body model legacy" (body710 (req710 ~model710:"gemini-710" [ G710.User "hi710" ]));
+   p710 "gen all fields" (gen710 { req0 with max_tokens = Some 710; temperature = Some 7.10;
+   top_p = Some (-0.710); top_k = Some 1420; seed = Some (-1420); stop = Some [ ""; "x710" ] });
+   (* J error of event (16) *)
+   let eoe s = err710 (G710.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p710 "err code 400 plain" (eoe {|{"error":{"message":"ia710","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p710 "err code 401" (eoe {|{"error":{"message":"ua710","code":401,"status":"PERMISSION_DENIED"}}|});
+   p710 "err code 403 plain" (eoe {|{"error":{"message":"pd710","code":403,"status":"PERMISSION_DENIED710"}}|});
+   p710 "err code 429 plain" (eoe {|{"error":{"message":"rl710","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p710 "err code 500 plain" (eoe {|{"error":{"message":"int710","code":501}}|});
+   p710 "err code 502" (eoe {|{"error":{"message":"bg710","code":503}}|});
+   p710 "err code 503 no status" (eoe {|{"error":{"message":"de710","code":504,"status":"UNAVAILABLE"}}|});
+   p710 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc710","code":404}}|});
+   p710 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p710 "err code string numeric" (eoe {|{"error":{"message":"m710","code":"400"}}|});
+   p710 "err code float" (eoe {|{"error":{"message":"m710","code":429.9}}|});
+   p710 "err null fields" (eoe {|{"error":true}|});
+   p710 "err empty object" (eoe {|{"error":null}|});
+   p710 "err details message" (eoe {|{"error":{"message":"m710","code":400,"details":{"x":710}}}|});
+   p710 "err status lowercase" (eoe {|{"error":{"message":"m710","code":400,"status":""}}|});
+   p710 "err top level string" (eoe {|710|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G710.map_finish_reason r tc) in
+   p710 "fin stop no tools" (fin (Some "STOP") true);
+   p710 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p710 "fin safety no tools" (fin (Some "SAFETY") false);
+   p710 "fin recitation" (fin (Some "RECITATION710") false);
+   p710 "fin blocklist" (fin (Some "blocklist") true);
+   p710 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p710 "fin spii" (fin (Some "SPII710") true);
+   p710 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p710 "fin image other" (fin (Some "IMAGE_OTHER710") false);
+   p710 "fin other" (fin (Some "") false);
+   p710 "fin unspecified no tools" (fin None true);
+   p710 "terminal stop" (match G710.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p710 "terminal max tokens" (match G710.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p710 "terminal other" (match G710.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p710 "terminal none" (match G710.terminal_finish_reason (Some "710") with None -> "none" | Some s -> s);
+   p710 "filtered recitation" (b710 (G710.content_filtered (Some "RECITATION")));
+   p710 "filtered blocklist" (b710 (G710.content_filtered (Some "PROHIBITED_CONTENT")));
+   p710 "filtered spii" (b710 (G710.content_filtered (Some "STOP")));
+   p710 "filtered none" (b710 (G710.content_filtered None));
+   p710 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G710.error_finish_reasons)
+   (List.length G710.recoverable_finish_reasons) (List.length G710.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage710 (G710.map_usage (Stream.Json.parse_opt s)) in
+   p710 "usage prompt only" (mu {|{"promptTokenCount":710}|});
+   p710 "usage candidates only" (mu {|{"candidatesTokenCount":710}|});
+   p710 "usage total only" (mu {|{"totalTokenCount":710}|});
+   p710 "usage thoughts only" (mu {|{"thoughtsTokenCount":710}|});
+   p710 "usage cached only" (mu {|{"cachedContentTokenCount":710}|});
+   p710 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":1420}|});
+   p710 "usage negative prompt" (mu {|{"promptTokenCount":-1420,"candidatesTokenCount":-710}|});
+   p710 "usage float counts" (mu {|{"promptTokenCount":710.5,"candidatesTokenCount":1420.5}|});
+   p710 "usage cost string" (mu {|{"cost":"710","promptTokenCount":710}|});
+   p710 "usage empty object" (mu {|{}|});
+   p710 "usage null json" (mu {|{"trafficType":"710","promptTokenCount":1420}|});
+   p710 "usage extra fields" (mu {|{"promptTokenCount":710,"candidatesTokenCount":710,"totalTokenCount":710,"cachedContentTokenCount":1420,"thoughtsTokenCount":1420,"toolUsePromptTokenCount":710,"cost":7.10}|});
+   let cont ss = usage710 (G710.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p710 "continued empty" (cont []);
+   p710 "continued single" (cont [ {|{"candidatesTokenCount":710,"cost":1.710}|} ]);
+   p710 "continued three cost" (cont
+   [ {|{"promptTokenCount":710,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1420,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":710,"candidatesTokenCount":7}|} ]);
+   p710 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":1420,"cachedContentTokenCount":710,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":710,"candidatesTokenCount":2}|} ]);
+   p710 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":1420,"totalTokenCount":710}|}; {|{"thoughtsTokenCount":710,"totalTokenCount":1420}|} ]);
+   p710 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":710,"cost":2.710}|}; {|{"promptTokenCount":1420,"cost":0.710}|} ]);
+   p710 "sum tokens empty" (match G710.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p710 "sum tokens single neg" (match G710.sum_tokens [ Some (-710.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p710 "step text finish same" (seq710
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi710"}]}}]}|} ]);
+   p710 "step call finish same" (seq710
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c710","name":"f","args":{"x":710}}},{"text":"post710"}]}}]}|} ]);
+   p710 "step reasoning only frame" (step1_710 (cand710 {|{"text":"t710","thoughtSignature":"ts710"}|}));
+   p710 "step two calls same frame" (step1_710 (cand710
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":710}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p710 "step thought sig only part" (step1_710 (cand710 {|{"text":"t710","thought":false,"thoughtSignature":"sig710"}|}));
+   p710 "step text empty no thought" (seq710 [ cand710 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p710 "step call args string" (step1_710 (cand710 {|{"functionCall":{"id":"c710","name":"f","args":710}}|}));
+   p710 "step call args int" (step1_710 (cand710 {|{"functionCall":{"id":"c710","name":"f","args":true}}|}));
+   p710 "step call args null" (step1_710 (cand710 {|{"functionCall":{"id":"c710","name":"f","args":"x710"}}|}));
+   p710 "step call args array" (step1_710 (cand710 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p710 "step call id numeric" (step1_710 (cand710 {|{"functionCall":{"id":"c710","args":{}}}|}));
+   p710 "step call name numeric" (step1_710 (cand710 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p710 "step executable code part" (step1_710 (cand710 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK710","output":"710"}}|}));
+   p710 "step inline missing mime" (step1_710 (cand710 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p710 "step inline missing data" (step1_710 (cand710 {|{"inlineData":{"mimeType":710,"data":"AA710"}}|}));
+   p710 "step file data part" (step1_710 (cand710 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b710/v710.mov"}}|}));
+   p710 "step candidate index" (step1_710
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p710 "step finish numeric" (seq710 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p710 "step usage only frame" (seq710 [ {|{"usageMetadata":{"promptTokenCount":710}}|} ]);
+   p710 "step feedback other" (seq710 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p710 "step error code string" (step1_710 {|{"error":{"message":"m710","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p710 "step candidates empty" (seq710 [ {|{"candidates":[]}|} ]);
+   p710 "step candidates null" (seq710 [ {|{"candidates":null}|} ]);
+   p710 "step top array" (step1_710 {|{}|});
+   p710 "step top number" (step1_710 {|"x710"|});
+   p710 "step role MODEL caps" (step1_710 {|{"candidates":[{"content":{"role":"MODEL710","parts":[{"text":"hi710"}]}}]}|});
+   p710 "step text thought false" (step1_710 (cand710 {|{"text":"hi710","thought":false}|}));
+   p710 "step text thought string" (step1_710 (cand710 {|{"functionCall":{"id":"c710","name":"f","args":{}},"thoughtSignature":"cs710"},{"text":"hi710"}|}));
+   (* N seq finish next sse (16) *)
+   p710 "seq text then error" (seq710 [ cand710 {|{"text":"hi710"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p710 "seq call finish max" (seq710 [ cand710 {|{"functionCall":{"id":"c710","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p710 "seq next before any" (seqnr710 [ `S {|{"text":"hi710"}|}; `N ]);
+   p710 "seq next after finish" (seqnr710 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p710 "sse crlf" (evs710 (G710.parse_sse ("data: " ^ cand710 {|{"text":"hi710"}|} ^ "\n")));
+   p710 "sse multiline data" (evs710 (G710.parse_sse ("id: 710\ndata: " ^ cand710 {|{"text":"hi710"}|} ^ "\n\n")));
+   p710 "sse done marker" (evs710 (G710.parse_sse "data: [DONE]\n\n"));
+   p710 "sse empty body" (evs710 (G710.parse_sse ""));
+   p710 "sse include raw error" (evs710 (G710.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m710\",\"code\":500}}\n\n"));
+   p710 "seq two finishes" (seq710 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p710 "seq feedback then finish" (seq710 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p710 "seq usage twice finish" (seq710
+   [ {|{"usageMetadata":{"promptTokenCount":1420,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":710,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p710 "sse custom route valid" (evs710 (G710.parse_sse ~route:"google/generate710"
+   ("data: " ^ cand710 {|{"text":"hi710"}|} ^ "\n\n")));
+   p710 "sse custom metadata key" (evs710 (G710.parse_sse ~metadata_key:"google710"
+   ("data: " ^ cand710 {|{"text":"hi710"}|} ^ "\n\n")));
+   p710 "seq reasoning call sig" (seq710 [ cand710 {|{"functionCall":{"id":"c710","name":"f","args":{}},"thoughtSignature":"cs710"}|};
+   cand710 {|{"text":"r710","thought":true,"thoughtSignature":"rs710"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p710 "finish events empty parser" (evs710 (Ok (G710.next_request (G710.create_parser ()))))
+   end in
+   let all710 = List.rev !M710.collected710 in
+   let slice710 a710 b710 =
+     List.filteri (fun i710 _ -> i710 >= a710 && i710 < b710) all710
+   in
+   check "D710 1 path consts"
+     (slice710 0 8 =
+      [
+        "/models/m710:x:streamGenerateContent?alt=sse";
+        "/models/m710{y}:streamGenerateContent?alt=sse";
+        "/models/m710@x:streamGenerateContent?alt=sse";
+        "/models/m710~q:streamGenerateContent?alt=sse";
+        "/models/models/m710/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-198@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "710gemini true false true" ])
+   ;
+   check "D710 2 legacy suffix punct"
+     (slice710 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D710 3 legacy version caps"
+     (slice710 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D710 4 omits majors"
+     (slice710 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D710 5 omits live gemma"
+     (slice710 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D710 6 fit escape wrap"
+     (slice710 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-710";
+        "4" ])
+   ;
+   check "D710 7 escape tool schema"
+     (slice710 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'710'&amp;";
+        "&amp;lt;710&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na710\\tb710\\t\\n</system-update>" ])
+   ;
+   check "D710 8 tool config media"
+     (slice710 56 64 =
+      [
+        "{\"text\":\"v710\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x710\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n710\":710}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-7.1}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D710 9 media ref bytes"
+     (slice710 64 72 =
+      [
+        "710&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;710&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d710\",\"parametersJsonSchema\":{\"type\":\"710\"}}";
+        "{\"text\":\"x710\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b710/v710.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D710 10 media types gs"
+     (slice710 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/710\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGNzEw\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB710\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA710\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA710\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDcxMA==\"}}" ])
+   ;
+   check "D710 11 contents system sig"
+     (slice710 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA710\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b710/v710.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns710\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u710\"},{\"text\":\"<system-update>\\nt710\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u710\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a710\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r710\",\"thought\":true,\"thoughtSignature\":\"rs710\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t710\",\"thoughtSignature\":\"ts710\"}]}]" ])
+   ;
+   check "D710 12 contents empty lists"
+     (slice710 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x710\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA710\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a710\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA710\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u710\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c710\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r710\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a710\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns710\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u710\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t710\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D710 13 contents omit emoji"
+     (slice710 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r710\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g710\",\"response\":{\"name\":\"g710\",\"content\":\"s710\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id710\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\128710 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 710 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t710\\n\"}]}]" ])
+   ;
+   check "D710 14 calls signed inputs"
+     (slice710 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s710\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s710\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c710\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c710\",\"name\":\"f\",\"args\":7.1},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c710\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c710\",\"name\":\"f\",\"args\":{\"x710\":[1420]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c710\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D710 15 call inputs results"
+     (slice710 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c710\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[710]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c710\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r710\"}}},{\"functionResponse\":{\"id\":\"c710\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s710\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c710\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA710\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a710\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA710\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c710\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b710/v710.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next710\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c710\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA710\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r710\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r710\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c710\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r710\"}}}]}]" ])
+   ;
+   check "D710 16 tool content pending"
+     (slice710 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c710\",\"name\":\"f710.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f710\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f710\",\"response\":{\"name\":\"f710\",\"content\":\"r710\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c710\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a710\\nb710\\nc710\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c710\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post710\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA710\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB710\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail710\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDcxMA==\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c710\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap710\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/710\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r710\",\"thought\":true},{\"text\":\"t710\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s710\"}]}]" ])
+   ;
+   check "D710 17 result omit keep"
+     (slice710 128 136 =
+      [
+        "{\"temperature\":2.71}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":0.71}";
+        "{\"topK\":710}";
+        "{\"seed\":1420}";
+        "{\"maxOutputTokens\":-710}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D710 18 tool content order"
+     (slice710 136 144 =
+      [
+        "{\"stopSequences\":[\"710\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":710,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1420,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium710\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH710\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"710\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi710\"}]}]}" ])
+   ;
+   check "D710 19 gen temp top seed"
+     (slice710 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi710\"}]}],\"serviceTier\":\"standard710\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi710\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi710\"}]}],\"labels\":{\"k710\":\"v710\",\"k710\":\"w710\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi710\"}]}],\"safetySettings\":[710]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi710\"}]}],\"safetySettings\":\"710\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi710\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi710\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s710\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi710\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f710\",\"description\":\"d-f710\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D710 20 gen budget level body"
+     (slice710 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi710\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi710\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f710\",\"description\":\"d-f710\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g710\",\"description\":\"d-g710\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi710\"}]}]}";
+        "{\"maxOutputTokens\":710,\"temperature\":7.1,\"topP\":-0.71,\"topK\":1420,\"seed\":-1420,\"stopSequences\":[\"\",\"x710\"]}";
+        "problem=invalid-request message=ia710 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia710\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua710 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua710\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd710 status=403 code=PERMISSION_DENIED710 body={\"error\":{\"message\":\"pd710\",\"code\":403,\"status\":\"PERMISSION_DENIED710\"}} cause=-";
+        "problem=rate-limit message=rl710 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl710\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D710 21 body tier labels safety"
+     (slice710 160 168 =
+      [
+        "problem=internal message=int710 status=501 code=- body={\"error\":{\"message\":\"int710\",\"code\":501}} cause=-";
+        "problem=internal message=bg710 status=503 code=- body={\"error\":{\"message\":\"bg710\",\"code\":503}} cause=-";
+        "problem=internal message=de710 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de710\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc710 status=404 code=- body={\"error\":{\"message\":\"cc710\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m710 status=- code=400 body={\"error\":{\"message\":\"m710\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m710 status=429 code=- body={\"error\":{\"message\":\"m710\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D710 22 body system tools choice"
+     (slice710 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m710 status=400 code=- body={\"error\":{\"message\":\"m710\",\"code\":400,\"details\":{\"x\":710}}} cause=-";
+        "problem=invalid-request message=m710 status=400 code= body={\"error\":{\"message\":\"m710\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=710 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D710 23 error codes status"
+     (slice710 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D710 24 error fields top"
+     (slice710 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "710";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D710 25 finish mapping terminal"
+     (slice710 192 200 =
+      [
+        "in=710. out=- noncached=710. cached=- reasoning=- total=710. cost=- src=-";
+        "in=- out=710. noncached=- cached=- reasoning=- total=710. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=710. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=710. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=710. reasoning=- total=- cost=- src=-";
+        "in=1420. out=- noncached=1420. cached=- reasoning=- total=1420. cost=- src=-";
+        "in=-1420. out=-710. noncached=-1420. cached=- reasoning=- total=-2130. cost=- src=-";
+        "in=710.5 out=1420.5 noncached=710.5 cached=- reasoning=- total=2131. cost=- src=-" ])
+   ;
+   check "D710 26 filtered usage single"
+     (slice710 200 208 =
+      [
+        "in=710. out=- noncached=710. cached=- reasoning=- total=710. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=1420. out=- noncached=1420. cached=- reasoning=- total=1420. cost=- src=-";
+        "in=1420. out=2130. noncached=0. cached=1420. reasoning=1420. total=710. cost=7.1 src=provider";
+        "None";
+        "in=- out=710. noncached=- cached=- reasoning=- total=710. cost=1.71 src=provider";
+        "in=710. out=18. noncached=710. cached=- reasoning=- total=728. cost=- src=-";
+        "in=1420. out=3. noncached=710. cached=710. reasoning=- total=1423. cost=- src=-" ])
+   ;
+   check "D710 27 usage combos continued"
+     (slice710 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=2130. total=- cost=- src=-";
+        "in=710. out=- noncached=710. cached=- reasoning=- total=710. cost=3.42 src=provider";
+        "none";
+        "-710.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi710 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c710 f {\"x\":710} native=None | Text_start text-0 | Text_delta text-0 post710 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t710 native=google={\"thoughtSignature\":\"ts710\"}";
+        "Ok[2] Tool_call c1 f {\"y\":710} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D710 28 continued sum parser"
+     (slice710 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t710 native=google={\"thoughtSignature\":\"sig710\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c710 f 710 native=None";
+        "Ok[1] Tool_call c710 f true native=None";
+        "Ok[1] Tool_call c710 f \"x710\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D710 29 parser calls args"
+     (slice710 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":710,\"data\":\"AA710\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=710. out=- noncached=710. cached=- reasoning=- total=710. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D710 30 parser parts candidates"
+     (slice710 232 240 =
+      [
+        "Error problem=rate-limit message=m710 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m710\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi710 native=None";
+        "Ok[3] Tool_call c710 f {} native=google={\"thoughtSignature\":\"cs710\"} | Text_start text-0 | Text_delta text-0 hi710 native=None" ])
+   ;
+   check "D710 31 seq next sse"
+     (slice710 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi710 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c710 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi710 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D710 32 sse seq text finish"
+     (slice710 248 256 =
+      [
+        "Error problem=internal message=m710 status=500 code=- body={\"error\":{\"message\":\"m710\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=710. out=1. noncached=710. cached=- reasoning=- total=711. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi710 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi710 native=None";
+        "Ok[1] Tool_call c710 f {} native=google={\"thoughtSignature\":\"cs710\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r710 native=google={\"thoughtSignature\":\"rs710\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs710\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
