@@ -324425,5 +324425,792 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r713 native=google={\"thoughtSignature\":\"rs713\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs713\"} | Tool_call c713 f {} native=google={\"thoughtSignature\":\"cs713\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D714 Ai_core sixty-eighth deep boundary
+     remainder (self-select): rotation D711 Ai_core
+     sixty-seventh/D712 Provider_openai sixty-seventh/
+     D713 Provider_gemini sixty-seventh, next Ai_core
+     sixty-eighth; D713 delivered.
+     explore measured Ai_core 3060
+     lines with sixty-seven prior faces still has
+     a full remainder (167/256 values differ from D711
+     after rotation numeric normalization, generic-
+     numeric 149/256), so no fallback. Pins flipped
+     spellings/shapes vs D711 with 714/1428 values
+     (gen714 flips 190/190 gen572 pairs reverse b->a,
+     opposite D711 direction, same as D708; pair142
+     forward per D711 state, see gen714.py):
+     token/visible arithmetic edges, tool-result/
+     is-value shapes, sanitize surrogate/overlong,
+     Allow combos, repair, parse-partial and allow
+     cross gates, merge, cost-matches ops,
+     override/factor, estimate, facts/trim/encode/
+     valid-url/query/endpoint, normalize, fold,
+     secret/auth headers, media kind/detect/
+     data-url/base64/make/inline/source/asset,
+     gateway/cache resolve/select/manual/
+     breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A714 = Ai_core in
+   let module M714 = Ai_core.Media in
+   let module C714 = Ai_core.Cache_policy in
+   let js714 = Json.to_string in
+   let parse714 s714 =
+     match Json.parse s714 with Ok j714 -> j714 | Error _ -> failwith s714
+   in
+   let b714 = string_of_bool in
+   let mjs714 =
+     let rec go714 = function
+       | Message.Null -> "null"
+       | Message.Bool x714 -> string_of_bool x714
+       | Message.Int i714 -> string_of_int i714
+       | Message.Float f714 -> string_of_float f714
+       | Message.String s714 -> "\"" ^ s714 ^ "\""
+       | Message.Array xs714 ->
+           "[" ^ String.concat "," (List.map go714 xs714) ^ "]"
+       | Message.Object fs714 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k714, v714) -> "\"" ^ k714 ^ "\":" ^ go714 v714) fs714)
+           ^ "}"
+     in
+     go714
+   in
+   let fo714 = function None -> "None" | Some f714 -> string_of_float f714 in
+   let hex714 s714 =
+     String.concat ""
+       (List.init (String.length s714)
+          (fun i714 -> Printf.sprintf "%02x" (Char.code s714.[i714])))
+   in
+   let collected714 = ref [] in
+   let p714 _label714 v714 = collected714 := v714 :: !collected714 in
+  (
+  (* token *)
+  p714 "sub zero neg" (fo714 (A714.subtract_tokens (Some (-714.)) (Some 714.)));
+  p714 "sub inf neginf" (fo714 (A714.subtract_tokens (Some infinity) (Some infinity)));
+  p714 "sub nan" (fo714 (A714.subtract_tokens (Some 714.) (Some nan)));
+  p714 "sub tiny" (fo714 (A714.subtract_tokens (Some 714.5) (Some 1428.)));
+  p714 "sum frac pair" (fo714 (A714.sum_tokens [Some 0.714; Some 0.431; Some (-1.)]));
+  p714 "sum big" (fo714 (A714.sum_tokens [Some 1e308; Some (-1e308)]));
+  p714 "sum two none" (fo714 (A714.sum_tokens [None; Some 714.; None]));
+  p714 "sum cancel" (fo714 (A714.sum_tokens [Some (-714.); Some 714.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p714 "visible neg o" (string_of_float (A714.visible_output_tokens (usage (Some 2142.) (Some 714.))));
+  p714 "visible r half" (string_of_float (A714.visible_output_tokens (usage (Some 0.) (Some (-714.)))));
+  p714 "visible neg pos r" (string_of_float (A714.visible_output_tokens (usage None (Some 714.))));
+  p714 "visible none r" (string_of_float (A714.visible_output_tokens (usage (Some (-1428.)) (Some (-714.)))));
+  (* tool result *)
+  p714 "trv text type" (js714 (A714.tool_result_value ~result_type:"json" (Json.Array [])));
+  p714 "trv default type" (js714 (A714.tool_result_value (Json.Object [("a714", Json.Bool true)])));
+  p714 "trv empty type" (js714 (A714.tool_result_value ~result_type:"content" (Json.String "x714")));
+  p714 "trv caps error" (js714 (A714.tool_result_value ~result_type:"Error" (Json.Number "714")));
+  List.iter (fun s -> p714 ("is_trv2 "^s) (b714 (A714.is_tool_result_value (parse714 s))))
+    [{|{"type":"error","value":714}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"714"}|}; {|{"type":"content","value":[{"type":"file","id":"f714"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":714}]}|};
+     {|{"type":714,"value":"x"}|};
+     {|[]|}; {|"x714"|}; {|{"value":714}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p714 ("san2 "^l) (hex714 (A714.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y714\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p714 "sanjson str top" (js714 (A714.sanitize_json (Json.String "\xed\xa0\x80b714")));
+  p714 "sanjson key surrogate" (js714 (A714.sanitize_json (Json.Object [("\xed\xb0\x80k714",Json.Number "1428")])));
+  p714 "sanjson nested arr" (js714 (A714.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b714",Json.Array [Json.Object [("c714",Json.String "714\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p714 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A714.Allow.all land lnot A714.Allow.atom) (A714.Allow.atom land A714.Allow.collection) (A714.Allow.special lor A714.Allow.bool) 714 (A714.Allow.neg_infinity lor A714.Allow.infinity) (A714.Allow.obj land A714.Allow.arr) (A714.Allow.str land A714.Allow.bool) (A714.Allow.num lor A714.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p714 ("repair2 "^String.escaped s) (String.escaped (A714.repair_json s)))
+    [{|{"j":[714,],}|}; "{'k':1428}"; {|"\ud800\udc00"|}; {|"\u714x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js714 (match allow with None -> A714.parse_partial s | Some a -> A714.parse_partial ~allow:a s)
+    with A714.Partial_json m -> "Partial:"^m | A714.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p714 ("pp2 "^String.escaped s) (pp s))
+    ["0b714"; "[714,1428}"; {|{"a":714]|}; "\"x714\"y"; "[714;1428]"; "nul714"; "tru714"; "fals714";
+     "[714.]"; "-.714"; "714e-"; "714."; "\"s714"; "[714,1428,]"; {|{a:714}|};
+     "[714e-999]"; "\n [ 714 ] \n"];
+  p714 "pp allow num str2" (pp ~allow:A714.Allow.num "\"s714\"");
+  p714 "pp allow str num2" (pp ~allow:A714.Allow.str "714");
+  p714 "pp allow arr obj2" (pp ~allow:A714.Allow.arr "true");
+  p714 "pp allow obj arr2" (pp ~allow:A714.Allow.obj "[714]");
+  p714 "pp allow inf neg2" (pp ~allow:A714.Allow.infinity "Infinity");
+  p714 "pp allow neginf pos2" (pp ~allow:A714.Allow.neg_infinity "-Infinity");
+  p714 "pp allow zero arr2" (pp ~allow:0 "714");
+  p714 "pp allow atom arr2" (pp ~allow:A714.Allow.atom "[714]");
+  (* merge *)
+  p714 "merge patch scalar over obj" (js714 (A714.merge_json (parse714 {|{"a":{"b":714,"c":1428}}|}) (parse714 {|{"a":1428}|})));
+  p714 "merge arr over arr" (js714 (A714.merge_json (parse714 {|{"a":[714,1428]}|}) (parse714 {|{"a":[1428]}|})));
+  p714 "merge empty obj patch" (js714 (A714.merge_json (parse714 {|{"a":714,"b":1428}|}) (parse714 {|{"c":2142}|})));
+  p714 "merge null base" (js714 (A714.merge_json (Json.Array [Json.Number "714"]) (parse714 {|{"a":714}|})));
+  p714 "merge deep keep sibling" (js714 (A714.merge_json (parse714 {|{"a":{"b":{"d":714},"c":1428}}|}) (parse714 {|{"a":{"b":{"d":1428}}}|})));
+  p714 "merge when in patch only" (js714 (A714.merge_json (parse714 {|{"a":714}|}) (parse714 {|{"when":{"x":714},"a":1428}|})));
+  p714 "merge num base obj patch" (js714 (A714.merge_json (Json.Number "714") (parse714 {|{"a":714}|})));
+  (* cost_matches *)
+  let cm w facts = match A714.cost_matches (parse714 w) facts with None -> "None" | Some v -> b714 v in
+  p714 "cm any empty2" (cm {|{"all":[]}|} []);
+  p714 "cm all both true" (cm {|{"all":[{"x":{"equals":714}},{"y":{"equals":1428}}]}|} [("x",A714.Fact_number 714.);("y",A714.Fact_number 1428.)]);
+  p714 "cm any missing fact" (cm {|{"any":[{"x":{"equals":714}},{"y":{"equals":1428}}]}|} [("x",A714.Fact_number 714.)]);
+  p714 "cm not missing" (cm {|{"not":{"x":{"equals":714}}}|} []);
+  p714 "cm not scalar" (cm {|{"not":714}|} []);
+  p714 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A714.Fact_number 714.)]);
+  p714 "cm equals num vs str" (cm {|{"x":{"equals":"s714"}}|} [("x",A714.Fact_number 714.)]);
+  p714 "cm in nums" (cm {|{"x":{"in":["a714","b714"]}}|} [("x",A714.Fact_string "c714")]);
+  p714 "cm lt str bound" (cm {|{"x":{"lt":"1428"}}|} [("x",A714.Fact_number 714.)]);
+  p714 "cm gte eq bound" (cm {|{"x":{"gte":1428}}|} [("x",A714.Fact_number 1428.)]);
+  p714 "cm lte over" (cm {|{"x":{"lte":714}}|} [("x",A714.Fact_number 1428.)]);
+  p714 "cm unknown key cond" (cm {|{"x":{"between":714}}|} [("x",A714.Fact_number 1428.)]);
+  (* override/factor *)
+  p714 "override overrides null" (js714 (A714.cost_override (parse714 {|{"price":714,"overrides":"x714"}|}) []));
+  p714 "override string item" (js714 (A714.cost_override (parse714 {|{"price":714,"overrides":[714]}|}) []));
+  p714 "override no when match" (js714 (A714.cost_override (parse714 {|{"price":714,"overrides":[{"price":1428},{"when":{},"price":2142}]}|}) []));
+  p714 "override when missing fact" (js714 (A714.cost_override (parse714 {|{"price":714,"overrides":[{"when":{"x":{"equals":714}},"price":1428},{"price":2142}]}|}) [("x",A714.Fact_number 714.)]));
+  let cf f path = string_of_float (A714.cost_factor_at (parse714 f) path) in
+  p714 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p714 "cf deep num" (cf {|{"a":{"b":1428}}|} ["a";"b";"c"]);
+  p714 "cf scalar mid path" (cf {|{"a":[714]}|} ["a";"b"]);
+  p714 "cf numeric string" (cf {|{"a":"714.5x"}|} ["a"]);
+  p714 "cf empty path obj" (cf {|{"a":714}|} []);
+  p714 "cf arr leaf" (cf {|{"a":[714,1428]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A714.estimate_cost (parse714 cost) u facts) in
+  let u = A714.empty_cost_usage in
+  p714 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1428.; cache_read_input_tokens=Some 714.} []);
+  p714 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-714.)} []);
+  p714 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1428.; reasoning_tokens=Some 714.} []);
+  p714 "est websearch zero" (est {|{"webSearch":{"price":714}}|} {u with web_searches=Some 0.} []);
+  p714 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":714}]}|}
+    {u with input_tokens=Some 714.} [("x",A714.Fact_number 2.)]);
+  p714 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":714}}}|} {u with media=[("audio","input",[("minutes",1428.)])]} []);
+  p714 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1428000.; input_tokens=Some 1428.} []);
+  p714 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A714.Fact_string s->s|A714.Fact_number n->string_of_float n|A714.Fact_bool x->b714 x))
+    (A714.cost_facts ~usage:usg ~body:(parse714 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p714 "facts tier string" (facts {|{"service_tier":"priority714","speed":"slow714"}|} Turn.empty_usage None);
+  p714 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "714h"));
+  p714 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1428.; cacheReadInputTokens=Some 714.} None);
+  p714 "trim no slash" (String.escaped (A714.trim_base_url "http://h714/api"));
+  p714 "trim empty" (String.escaped (A714.trim_base_url ""));
+  p714 "encode reserved" (A714.encode_uri_component "a/b?c#d");
+  p714 "encode tilde bang" (A714.encode_uri_component "~714._-");
+  p714 "encode space pct" (A714.encode_uri_component "x y%z714");
+  List.iter (fun s -> p714 ("valid2 "^s) (b714 (A714.valid_url s)))
+    ["https://h714:443/x"; "ws://h/x714"; "http://h/%zz"; "http://-h714";
+     "https://h/p?714"; "http://[::1]:714"; "http://h:714x"; "http://h..714"];
+  p714 "query append second" (A714.apply_query "http://h/p?x=714#frag" [("z",[""])]);
+  p714 "query empty val" (A714.apply_query "http://h/p" [("b",["v714"])]);
+  p714 "query dup keys list" (A714.apply_query "http://h/p?a=0&a=1" [("a",["714"]);("b",["1428"])]);
+  p714 "query multi vals2" (A714.apply_query "http://h/p" [("a",["714";"1428"]);("b",[])]);
+  p714 "render slash path" (match A714.endpoint_render ~base_url:"http://h/api" ~path:"/v714" () with Ok s->s|Error e->e);
+  p714 "render query list" (match A714.endpoint_render ~base_url:"http://h" ~path:"/v714/" ~query:[("a",["714";"1428"])] () with Ok s->s|Error e->e);
+  p714 "render no base path" (match A714.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A714.history_message = { role; content } in
+  let call id name ns pe = A714.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A714.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A714.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A714.History_text t -> "text:"^t | A714.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A714.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js714 r.result | A714.History_file j -> "file:"^js714 j) m.content)^"]") msgs) in
+  let txt v = parse714 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p714 "norm call result same msg" (show (A714.normalize_tool_history [msg "user" [A714.History_text "first714"]; msg "assistant" [call "c714" "f714" None false];
+    msg "tool" [res "c714" "f714" None false (txt "ok714")]]));
+  p714 "norm pe call only" (show (A714.normalize_tool_history [msg "assistant" [call "714" "h714" None true]; msg "tool" [res "714" "h714" None true (txt "ok714")]]));
+  p714 "norm dup result" (show (A714.normalize_tool_history [msg "assistant" [call "714" "f" None false; call "1428" "g" None false];
+    msg "tool" [res "714" "f" None false (txt "a714"); res "1428" "g" None false (txt "dup714")]]));
+  p714 "norm system only" (show (A714.normalize_tool_history [msg "developer" [A714.History_text "dev714"]]));
+  p714 "norm file part" (show (A714.normalize_tool_history [msg "user" [A714.History_file (parse714 {|{"uri":"u714.pdf","mime":"application/pdf"}|})]]));
+  p714 "norm ns mismatch" (show (A714.normalize_tool_history [msg "assistant" [call "714" "f" (Some "a714") false];
+    msg "tool" [res "714" "f" (Some "b714") false (txt "x714")]]));
+  p714 "norm assistant mid" (show (A714.normalize_tool_history [msg "user" [A714.History_text "mid714"]; msg "tool" [res "714" "f" None false (txt "x714")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A714.Fold_text t -> "T:"^t.text | A714.Fold_reasoning r -> "R:"^r.text
+    | A714.Fold_tool_call c -> "C:"^c.id^":"^c.name | A714.Fold_tool_result r -> "Res:"^r.id
+    | A714.Fold_compaction c -> "Comp:"^c.provider) (A714.fold_content st)) in
+  let fold evs = let st = A714.fold_empty () in List.iter (fun e -> ignore (A714.fold_reduce st e)) evs; st in
+  p714 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="714";text="a714";native=None};
+    Turn.Reasoning_delta{id="714";text="r714";native=None}; Turn.Text_delta{id="714";text="b714";native=None}]));
+  p714 "fold complete stop" (match A714.fold_complete (fold [Turn.Text_delta{id="1";text="yo714";native=None};
+    Turn.Text_delta{id="2";text="more714";native=None}]) with Some _ -> "some" | None -> "none");
+  p714 "fold partial reasoning" (match A714.partial_of_fold (fold [Turn.Text_delta{id="714";text="part714";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p714 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t714a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t714a";name="g714";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A714.fold_tool_call) -> c.id) (A714.fold_tool_calls st)));
+  p714 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost714";native=None}]));
+  p714 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin714";native=None}; Turn.Text_delta{id="1";text="b714";native=None}]));
+  p714 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r714";native=None}]));
+  (* secret/auth *)
+  let module Au714 = A714.Auth in
+  p714 "secret placeholder2" (b714 (A714.Secret.is_placeholder (A714.Secret.make "changeme714")) ^ b714 (A714.Secret.is_placeholder (A714.Secret.make "714"))
+    ^ A714.Secret.to_string (A714.Secret.make "sk-real") ^ js714 (A714.Secret.to_json (A714.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au714.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p714 "auth get header exact" (match Au714.get_header [("X-A","714");("x-a","1428")] "X-A" with Some v -> v | None -> "none");
+  p714 "auth set replace dup" (hdrs (Au714.set_header [("X-A","714");("x-a","1428")] "X-C" "2142"));
+  p714 "auth remove exact" (hdrs (Au714.remove_header [("X-A","714");("X-B","1428")] "X-A"));
+  p714 "auth bearer value" (apply (Au714.bearer " ") []);
+  p714 "auth header empty name" (apply (Au714.header "" "v714") []);
+  p714 "auth api_key env first" (apply (Au714.from_authentication ~env:(fun n -> if n="K1" then Some "v714" else None) (Au714.api_key ["K1";"K2"]) None) []);
+  p714 "auth api_key env none" (apply (Au714.from_authentication ~env:(fun _ -> Some "env714") (Au714.api_key ["K714"]) (Some None)) []);
+  p714 "auth api_key explicit none" (apply (Au714.from_authentication ~env:(fun _ -> Some "env714") (Au714.api_key ["K"]) (Some (Some ""))) []);
+  p714 "auth custom error" (apply (Au714.custom (fun _ -> Error (Au714.missing ""))) [("a714","b714")]);
+  p714 "auth and_then both ok" (apply (Au714.and_then (Au714.header "a" "714") (Au714.header "b" "1428")) []);
+  p714 "auth or_else second" (apply (Au714.or_else (Au714.header "b" "714") (Au714.header "c" "1428")) []);
+  p714 "auth to_ai_error named" (let (t,m) = Au714.to_ai_error (Au714.missing "") in t^":"^m);
+  p714 "auth config env set" (apply (Au714.credential_bearer (Au714.config ~env:(fun _ -> None) "K714")) []);
+  (* media *)
+  p714 "kind forms4" (String.concat "," (List.map M714.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p714 ("detect2 "^l) (match M714.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf714","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p714 ("ext2 "^s) (match M714.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p714 "filetype upper ext" (match M714.file_media_type "junk714" "photo714.JPG" with Some t -> t | None -> "none");
+  p714 "filetype dotfile" (match M714.file_media_type "junk714" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M714.media_type ^ "|" ^ (match a.M714.source with M714.Bytes r -> "bytes:"^hex714 r.data | M714.Base64 r -> "b64:"^r.data | M714.Url r -> "url:"^r.url | M714.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M714.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p714 ("dataurl4 "^s) (tryasset (fun () -> M714.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/714"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi714"];
+  p714 "parse data url b64" (match M714.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p714 ("isb64d "^String.escaped s) (b714 (M714.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p714 ("decodeheadd "^String.escaped s) (hex714 (M714.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p714 "b64 encode3" (String.concat "," (List.map M714.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "714"]));
+  p714 "make string url" (tryasset (fun () -> M714.make (M714.String_input "https://h/x714.png")));
+  p714 "make bytes png" (tryasset (fun () -> M714.make (M714.Bytes_input "\x89PNG714")));
+  p714 "image data url" (tryasset (fun () -> M714.image (M714.String_input "https://h/x714.gif")));
+  p714 "inline bytes2" (match M714.inline (M714.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p714 "inline url" (match M714.inline (M714.url ~media_type:"image/png" "https://h/i714.png") with Some _ -> "some" | None -> "none");
+  p714 "is_image forms2" (String.concat "," (List.map (fun mt -> b714 (M714.is_image_asset (M714.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p714 "source b64 json" (js714 (M714.source_to_json (M714.Bytes {data="";media_type="image/png"})));
+  p714 "source ref json" (js714 (M714.source_to_json (M714.Url {url="https://h/y714.png";media_type=None;expires_at=None})));
+  p714 "source of json ref" (match M714.source_of_json (parse714 {|{"type":"ref","provider":"google","id":"f714"}|}) with Some s -> js714 (M714.source_to_json s) | None -> "none");
+  p714 "asset json plain" (js714 (M714.asset_to_json (M714.url ~media_type:"image/png" "https://h/a714.png")));
+  p714 "local https ok" (match M714.local_file_rejection (M714.url "https://h/x714.png") with Some m -> m | None -> "none");
+  p714 "expires set" (fo714 (M714.expires_at (M714.url "https://h/x")));
+  p714 "from tool file https" (asset (M714.from_tool_file ~uri:"https://h/t714.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C714.No_explicit -> "none" | C714.Explicit_all -> "all" | C714.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p714 ("gateway4 "^s) (expl (C714.gateway_cache s)))
+    ["anthropic/claude-714"; "openai/gpt-714"; "google/gemini-714"; "mistral/x714"; "groq/x714"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C714.r_tools r.C714.r_system
+    (match r.C714.r_messages with None -> "none" | Some C714.Latest_user_message -> "user" | Some C714.Latest_assistant -> "asst" | Some (C714.Tail n) -> "tail"^string_of_int n) in
+  p714 "resolve object tail" (resolved (C714.resolve (Some (C714.Object {tools=Some true;system=Some true;messages=Some (Some (C714.Tail 3));ttl=Some "5m"}))));
+  p714 "resolve object none-msg" (resolved (C714.resolve (Some (C714.Object {tools=Some true;system=Some true;messages=Some (Some C714.Latest_user_message);ttl=Some "1h"}))));
+  p714 "resolve absent" (resolved (C714.resolve (Some (C714.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p714 "select no-explicit auto" (resolved (C714.select_policy C714.Explicit_all None));
+  p714 "select targets auto2" (resolved (C714.select_policy (C714.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C714.part = { kind; cache } in
+  let hint ttl : C714.hint = { ttl } in
+  let req tools system messages cache explicit : C714.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p714:C714.part) = p714.kind^(match p714.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C714.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C714.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C714.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C714.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C714.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C714.messages)^"]" in
+  let msgc role kinds : C714.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p714 "cache auto tools sys" (showreq (C714.apply (req [C714.Namespace{name="ns714";tools=[C714.Tool{name="a714";cache=None}]};C714.Tool{name="b714";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C714.Auto) C714.Explicit_all)));
+  p714 "cache manual tool hint2" (showreq (C714.with_manual (req [C714.Tool{name="t714";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C714.Explicit_all)
+    {C714.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p714 "cache manual mixed oob" (showreq (C714.with_manual (req [] [] [] None C714.Explicit_all)
+    {C714.tool_hints=[(714,hint None)];system_hints=[(-1,hint None)];message_hints=[((714,0),hint None)]}));
+  p714 "breakpoints cap0" (let bp = C714.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C714.max_breakpoints);
+  p714 "cache control hint5m" (let bp = C714.new_breakpoints () in
+    match C714.cache_control bp (Some (hint None)) with Some j -> mjs714 j | None -> "none");
+  p714 "cache control drain" (let bp = C714.new_breakpoints ~cap:1 () in
+    let first = C714.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C714.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p714 "places none policy" (b714 (C714.places_markers (req [] [] [] (Some C714.Auto) C714.Explicit_all)));
+  p714 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs714 v) (C714.openai_ttl_fields C714.Explicit_all (Some (C714.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p714 "manual of applied2" (let r = C714.apply (req [C714.Tool{name="t714";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C714.Auto) C714.Explicit_all) in
+    let m = C714.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p714 "partial to json2" (js714 (A714.partial_to_json {A714.text="hi714"}));
+  p714 "partial of json text" (match A714.partial_of_json (parse714 {|{"text":"","extra":714}|}) with Some x -> x.text | None -> "none");
+  p714 "partial of json scalar" (match A714.partial_of_json (parse714 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p714 "with partial set" (let e = {A714.reason_tag="Y714";message="m714";partial=None} in
+    match (A714.with_partial e (Some {A714.text="new714"})).partial with Some x -> x.text | None -> "none");
+  p714 "with partial keep" (let e = {A714.reason_tag="Y714";message="m714";partial=Some {A714.text="old714"}} in
+    match (A714.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E714 = A714.Extraction in
+  p714 "ext consts2" (E714.provider ^ "|" ^ E714.route_name ^ "|" ^ string_of_int (List.length E714.answer_types));
+  p714 "ext endpoint plain" (E714.endpoint_path "a/b/c714" ^ "|" ^ E714.endpoint_path "/");
+  p714 "ext body plain" (js714 (E714.body ~model_id:"m714" ~input:"input714" ~fields:[("h714", parse714 {|{"type":"text"}|});("i714", parse714 {|{"type":"list"}|})] ()));
+  p714 "ext validate bogus" (match E714.validate_fields [("f714", parse714 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p714 "ext is answer3" (String.concat "," (List.map (fun t -> b714 (E714.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E714.decode_answer t (parse714 s) with Ok j -> js714 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p714 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x714"}|}); ("number",{|{"value":714.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[714]}|});
+     ("estimate",{|{"value":714}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E714.decode_response ~fields (parse714 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js714 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo714 u.inputTokens^"/"^fo714 u.outputTokens^"/"^fo714 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p714 "ext resp two fields" (resp [("f",parse714 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b714"}},"usage":{"inputTokens":714,"outputTokens":1428,"totalTokens":2142}}}|});
+  p714 "ext resp extra answer" (resp [("f",parse714 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x714"}}}}|});
+  p714 "ext resp empty env" (resp [("f",parse714 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp714 = A714.Compaction in
+  p714 "comp part full" (match Cp714.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q714");("id",Message.String "i714");("encrypted",Message.String "enc714")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p714 "comp part summary only2" (match Cp714.part_of_json (Message.Object [("provider",Message.String "p714")]) with
+    Some c -> c.provider | None -> "none");
+  p714 "comp part null" (match Cp714.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p714 "comp resp with usage" (match Cp714.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 1428)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b714 (u <> None) | None -> "none");
+  p714 "comp resp scalar" (match Cp714.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p714 "comp can forms2" (String.concat "," (List.map (fun m -> b714 (Cp714.can_compact ?mechanism:m Cp714.no_compact_api))
+    [Some "trigger"; Some "auto714"; None]));
+  p714 "comp unsupported trigger2" (match Cp714.unsupported_compaction ~provider:"p714" ~route:"r714" ~mechanism:"trigger714" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p714 "comp unsupported endpoint2" (match Cp714.unsupported_compaction ~provider:"p714" ~route:"r714" ~mechanism:"auto714" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re714 = A714.Request_encoding in
+  p714 "enc of valid2" (String.concat "," (List.map (fun s -> match Re714.of_string s with Some e -> Re714.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none714"]));
+  p714 "enc threshold2" (string_of_int (Re714.fast_gzip_threshold mod 714));
+  p714 "enc headers gzip" (let (hs, body) = Re714.headers ~encoding:Re714.Gzip "hi714" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p714 "enc compress small" (match Re714.compress "x714" (Some Re714.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p714 "enc compress none enc" (match Re714.compress "" (Some Re714.None_encoding) with Some _ -> "some" | None -> "none");
+  p714 "enc decompress plain" (match Re714.decompress Re714.Zstd "not-zstd714" with Some s -> s | None -> "none");
+  (* route *)
+  let module R714 = A714.Route_adapter in
+  let proto : (Json.t, string, int) R714.protocol = { id="p1428";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R714.http ~name:"n714" ~kind:"k714" ~protocol:proto ~path:"/v714/" in
+  let model = { R714.id="m714"; provider="prov714"; api } in
+  let reqh = R714.request ~model:{model with api=R714.with_base_url api "http://h"} ~prompt:"yo714" in
+  p714 "route compile slash" (match R714.compile reqh with Ok pr -> pr.url ^ " " ^ js714 pr.body | Error e -> e.message);
+  p714 "route terminal ok" (match R714.require_terminal ~route:"r714"
+      [Turn.Text_delta{id="1";text="only714";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p714 "route terminal no finish" (match R714.require_terminal ~route:"r714"
+      [Turn.Text_delta{id="1";text="hi714";native=None}; Turn.Text_delta{id="2";text="more714";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p714 "route stream empty" (match R714.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p714 "route generate finish2" (match R714.generate ~send:(fun ~url:_ ~body:_ -> "x714\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all714 = List.rev !collected714 in
+   let slice714 a714 b714 =
+     List.filteri (fun i714 _ -> i714 >= a714 && i714 < b714) all714
+   in
+   check "D714 1 token sub sum"
+     (slice714 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.145";
+        "0.";
+        "714.";
+        "0.5" ])
+   ;
+   check "D714 2 visible tool-result"
+     (slice714 8 16 =
+      [
+        "1428.";
+        "714.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a714\":true}}";
+        "{\"type\":\"content\",\"value\":\"x714\"}";
+        "{\"type\":\"Error\",\"value\":714}" ])
+   ;
+   check "D714 3 is-value sanitize"
+     (slice714 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D714 4 sanitize json allow repair"
+     (slice714 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D714 5 repair parse-partial"
+     (slice714 32 40 =
+      [
+        "79373134090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b714\"";
+        "{\"\239\191\189k714\":1428}";
+        "{\"a\":[{\"b714\":[{\"c714\":\"714\239\191\189\"}]}]}";
+        "12 0 496 714 384 0 0 10";
+        "{\\\"j\\\":[714,],}" ])
+   ;
+   check "D714 6 parse-partial shapes"
+     (slice714 40 48 =
+      [
+        "{'k':1428}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u714x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[714,1428]";
+        "{\"a\":714}" ])
+   ;
+   check "D714 7 parse-partial allow merge"
+     (slice714 48 56 =
+      [
+        "\"x714\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "714" ])
+   ;
+   check "D714 8 merge cost-matches"
+     (slice714 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s714\"";
+        "[714,1428]";
+        "{}";
+        "[714e-999]";
+        "[714]";
+        "\"s714\"";
+        "714" ])
+   ;
+   check "D714 9 cost-matches ops"
+     (slice714 64 72 =
+      [
+        "true";
+        "[714]";
+        "Infinity";
+        "-Infinity";
+        "714";
+        "[714]";
+        "{\"a\":1428}";
+        "{\"a\":[1428]}" ])
+   ;
+   check "D714 10 override factor"
+     (slice714 72 80 =
+      [
+        "{\"a\":714,\"b\":1428,\"c\":2142}";
+        "{\"a\":714}";
+        "{\"a\":{\"b\":{\"d\":1428},\"c\":1428}}";
+        "{\"a\":1428,\"when\":{\"x\":714}}";
+        "{\"a\":714}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D714 11 factor estimate"
+     (slice714 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D714 12 estimate facts trim encode"
+     (slice714 88 96 =
+      [
+        "false";
+        "{\"price\":714,\"overrides\":\"x714\"}";
+        "{\"price\":714,\"overrides\":[714]}";
+        "{\"price\":2142,\"overrides\":[{\"price\":1428},{\"when\":{},\"price\":2142}],\"when\":{}}";
+        "{\"price\":1428,\"overrides\":[{\"when\":{\"x\":{\"equals\":714}},\"price\":1428},{\"price\":2142}],\"when\":{\"x\":{\"equals\":714}}}";
+        "1.";
+        "1428.";
+        "1." ])
+   ;
+   check "D714 13 encode valid-url"
+     (slice714 96 104 =
+      [
+        "1.";
+        "714.";
+        "1.";
+        "714.";
+        "0.";
+        "1428.";
+        "0.";
+        "714." ])
+   ;
+   check "D714 14 valid-url query endpoint"
+     (slice714 104 112 =
+      [
+        "0.";
+        "1428.";
+        "nan";
+        "serviceTier=priority714,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=714h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1428.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h714/api";
+        "" ])
+   ;
+   check "D714 15 endpoint normalize"
+     (slice714 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~714._-";
+        "x%20y%25z714";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D714 16 normalize fold"
+     (slice714 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=714#frag&z=";
+        "http://h/p?b=v714";
+        "http://h/p?a=714&b=1428";
+        "http://h/p?a=714&a=1428";
+        "http://h/api/v714" ])
+   ;
+   check "D714 17 fold secret auth"
+     (slice714 128 136 =
+      [
+        "http://h/v714/?a=714&a=1428";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first714] | assistant:[call:c714/f714] | tool:[res:c714/f714={\"type\":\"text\",\"value\":\"ok714\"}]";
+        "assistant:[call:714/h714] | tool:[res:714/h714={\"type\":\"text\",\"value\":\"ok714\"}]";
+        "assistant:[call:714/f,call:1428/g] | tool:[res:714/f={\"type\":\"text\",\"value\":\"a714\"},res:1428/g={\"type\":\"text\",\"value\":\"dup714\"}]";
+        "developer:[text:dev714]";
+        "user:[file:{\"uri\":\"u714.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:714/f] | tool:[res:714/f={\"type\":\"text\",\"value\":\"x714\"}]" ])
+   ;
+   check "D714 18 auth headers api-key"
+     (slice714 136 144 =
+      [
+        "user:[text:mid714] | tool:[res:714/f={\"type\":\"text\",\"value\":\"x714\"}]";
+        "T:a714b714,R:r714";
+        "none";
+        "Some:part714";
+        "t714a,t714a";
+        "T:ghost714";
+        "T:fin714b714";
+        "R:r714" ])
+   ;
+   check "D714 19 auth custom media kind"
+     (slice714 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "714";
+        "X-A=714,x-a=1428,x-c=2142";
+        "X-B=1428";
+        "Ok authorization=Bearer  ";
+        "Ok =v714";
+        "Ok authorization=Bearer v714";
+        "Ok " ])
+   ;
+   check "D714 20 media detect extension"
+     (slice714 152 160 =
+      [
+        "Ok authorization=Bearer env714";
+        "Err :Missing auth credential: ";
+        "Ok a=714,b=1428";
+        "Ok b=714";
+        "Authentication:Missing auth credential: ";
+        "Err K714:K714 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D714 21 media data-url base64"
+     (slice714 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D714 22 base64 make inline"
+     (slice714 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/714";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D714 23 inline source asset"
+     (slice714 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D714 24 asset gateway resolve"
+     (slice714 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,NzE0";
+        "application/octet-stream|url:https://h/x714.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x714.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D714 25 resolve select cache"
+     (slice714 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y714.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f714\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a714.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t714.png";
+        "all" ])
+   ;
+   check "D714 26 cache manual breakpoints"
+     (slice714 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D714 27 breakpoints places partial"
+     (slice714 208 216 =
+      [
+        "true false none";
+        "tools[ns714(1),b714*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t714*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D714 28 partial extraction"
+     (slice714 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi714\"}";
+        "";
+        "none";
+        "new714";
+        "old714";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D714 29 extraction decode response"
+     (slice714 224 232 =
+      [
+        "/a/b/c714|//";
+        "{\"model\":\"m714\",\"state\":\"input714\",\"fields\":{\"h714\":{\"type\":\"text\"},\"i714\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x714\"}";
+        "{\"value\":714.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[714]}" ])
+   ;
+   check "D714 30 compaction encoding"
+     (slice714 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b714\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q714/i714";
+        "none";
+        "none" ])
+   ;
+   check "D714 31 encoding route"
+     (slice714 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger714";
+        "Unknown compaction mechanism: auto714";
+        "gzip,zstd,none,none";
+        "134";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D714 32 route terminal stream"
+     (slice714 248 256 =
+      [
+        "17";
+        "none";
+        "none";
+        "http://h/v714/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
