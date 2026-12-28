@@ -2142,7 +2142,11 @@ and db = {
      fingerprint proves the hashed bytes are still
      there.  A mismatch (including a metadata-only
      touch or an atime-driven ctime move) falls back
-     to the digest compare. *)
+     to the digest compare.  Phase 284: the skip is
+     trusted only once both timestamps are at least
+     2s old (coarse-timestamp filesystems can stamp a
+     same-tick flip identically); younger fingerprints
+     fall back to the digest compare. *)
   mutable base_stat : (int * int * float * float) option;
   (* phase 165: ATTACHed schemas (name as given, file
      path, read-only flag, the attached db value), in
@@ -4016,6 +4020,63 @@ let record_base_digest ?append_from db path =
      | Some b, Some a when b = a -> Some a
      | _ -> None)
 
+(* Phase 284: a matching stat fingerprint only proves
+   the hashed / verified bytes are still there if a
+   later write must move at least one timestamp.  On a
+   coarse-timestamp filesystem (FAT-style 2s
+   granularity, HFS+/ext3 1s, some network mounts) an
+   in-place flip inside the same tick as the recording
+   leaves inode, size, mtime and ctime all equal, so
+   the phase-282 skip would not even read the digest.
+   Trust rule: the fingerprint is trusted when both
+   timestamps are at least [fp_trust_age] old (a flip
+   after that stamps at or after the flip and cannot
+   round back to the recorded values), or when either
+   timestamp carries sub-millisecond residue, which
+   proves that timestamp's tick is finer than 1ms and
+   a flip stamps it afresh.  A young, millisecond-
+   aligned fingerprint -- exactly the coarse-fs shape
+   -- falls through to the digest compare (or, for
+   [verified_base], to the verification read) until
+   it ages past the threshold, then the skip resumes
+   with no re-recording.  Future timestamps (clock
+   skew) with aligned values are never trusted; the
+   stated residual bound is a flip inside the same
+   sub-millisecond tick as the recording on a fine-
+   grained filesystem, and a flip through a shared
+   mmap that is never msynced (no timestamp moves
+   until writeback), as before.  The cost on coarse
+   filesystems is bounded: saves against a just-
+   written base pay one digest compare (about
+   0.75ms per 4MiB) until the base ages; on fine-
+   grained filesystems (ext4/overlay ns timestamps)
+   the skip and its phase-140/147-149/157 budgets
+   are unchanged.
+   [OPENCODE_DUCK_FP_TRUST_AGE_S] overrides the age
+   in seconds and disables the residue shortcut, so
+   0 restores the phase-282 skip and a large value
+   forces the compare, for A/B; invalid or out-of-
+   range values keep the default rule. *)
+let fp_trust_age () =
+  match Sys.getenv_opt "OPENCODE_DUCK_FP_TRUST_AGE_S" with
+  | Some s -> (
+      match float_of_string_opt s with
+      | Some v when v >= 0.0 && v <= 3600.0 -> Some v
+      | _ -> None)
+  | None -> None
+
+let fp_sub_ms_residue t =
+  let ms = (t -. floor t) *. 1000.0 in
+  abs_float (ms -. floor (ms +. 0.5)) > 0.001
+
+let fingerprint_trusted mtime ctime =
+  match fp_trust_age () with
+  | Some age -> Unix.gettimeofday () -. max mtime ctime >= age
+  | None ->
+      Unix.gettimeofday () -. max mtime ctime >= 2.0
+      || fp_sub_ms_residue mtime
+      || fp_sub_ms_residue ctime
+
 let base_digest_matches db path st =
   match db.base_digest with
   | None -> true
@@ -4025,6 +4086,7 @@ let base_digest_matches db path st =
            st.Unix.st_ino = ino && st.Unix.st_size = size
            && st.Unix.st_mtime = mtime
            && st.Unix.st_ctime = ctime
+           && fingerprint_trusted mtime ctime
        | None -> false)
       || base_region_digest db path db.base_len = Some digest
 
@@ -21200,6 +21262,11 @@ let reuse_candidates db path =
                 && fsize = db.base_len
                 && fmtime = st.Unix.st_mtime
                 && fctime = st.Unix.st_ctime
+                (* phase 284: same young-timestamp bound
+                   as the digest skip -- a same-tick flip
+                   on a coarse-timestamp filesystem must
+                   not skip the verification read *)
+                && fingerprint_trusted fmtime fctime
             | None -> false
           in
           Some (fd, old_dir_len, reuse, verify_skippable,

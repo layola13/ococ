@@ -30101,7 +30101,13 @@ fsync 语义未改。
   拒绝只防静默覆盖，不做多机协调）；
   same-size 不同内容替换 phase283 起任意
   大小 base 分段全区摘要检出并拒绝（中段
-  与原窗间隙在内，append 增量记录）。
+  与原窗间隙在内，append 增量记录）；
+  phase284 起年轻毫秒对齐指纹回退摘要
+  比对（粗粒度时间戳同 tick 翻转界清掉，
+  亚毫秒同 tick 与未 msync mmap 为明列界）；
+  compact 系入口翻转走 checksum 拒绝/
+  resident fallback 修复（设计语义，phase284
+  亲测钉死）。
 
 ### 正确性维度（本阶段亲测）
 
@@ -31532,3 +31538,161 @@ phase275 首跑 70/71（embedded barrier
 phase275 embedded barrier 竞态（四并行负载
 下；隔离复跑两轮 71/71，见上），不冒充
 单次全量全过。TMPDIR 钉 .tmp283 并清理。
+
+## 第二百八十四阶段（2026-12-29，挂着项继续清：年轻指纹信任界清掉（粗粒度时间戳同 tick 翻转）、verified_base 同规则；热峰/checkpoint/CJK/fts_create/大 base load 复测守成；保持 PIE）
+
+用户定调：继续完成 Linux 版本，全面超越
+sqlite；落后如实列，不声称全面超越。两真
+阻塞（真实 opencode.db 本体差分、Win/mac
+CI 实跑）执行等用户裁定，本阶段不触发 CI、
+不碰真实库/真实密钥，主库 ack 前 fsync
+语义未改。合成小形 20000 行（base
+4086095B）与大形（base 20797240B），预热
+2 + 测 5 中位。
+
+一、年轻指纹信任界清掉（粒度感知）。
+
+phase282 起 stat 指纹（inode/size/mtime/
+ctime）未变即免读摘要。粗粒度时间戳文件
+系统（FAT 2s、HFS+/ext3 1s、部分网络挂载）
+上，记录同一 tick 内的原地翻转四元组全等，
+跳过连摘要都不读——phase282「指纹未变证明
+哈希字节仍在」在此形不成立。本阶段信任
+规则改粒度感知：两时间戳均 ≥2s 旧（其后
+翻转必盖新戳、不能舍入回记录值），或任一
+时间戳带亚毫秒余数（证明该戳 tick 细于
+1ms、翻转必盖新戳），才信任跳过；年轻且
+毫秒对齐的指纹——正是粗粒度形——回退
+摘要比对，老化过阈值后跳过自恢复、无需
+重记录。未来时间戳（时钟偏移）的对齐形
+永不信任。同一规则门 phase140 verified_
+base 的 verification read 跳过。
+OPENCODE_DUCK_FP_TRUST_AGE_S 覆盖年龄并
+关余数捷径（0 回 phase282 跳过、大值强制
+比对，A/B 用）；无效值回默认规则。残余界
+明列：细粒度 fs 上与记录同一亚毫秒 tick
+内的翻转、未 msync 的共享 mmap 翻转（写回
+前不盖戳），同前。代价：粗粒度 fs 上刚写
+的 base 在老化前每次 save 付一遍摘要比对
+（约 0.75ms/4MiB）；细粒度 fs（ext4/overlay
+ns 时间戳）跳过与 phase140/147-149/157
+预算门不变（亲测全绿，见验证）。
+
+亲测：年轻指纹即时翻转拒绝、文件不动
+（本机 ns 时间戳，stat_same=false，ctime
+亦动）；年轻 chmod 元数据触碰经摘要比对
+放行 exact；老化 2.2s 后 load 无触碰 save
+exact、翻转拒绝、恢复重试落地；未来
+mtime save exact、翻转拒绝；旋钮 0/3600/
+无效值三臂翻转全拒绝；daemon 在年轻 base
+上空闲翻转不 ack。代价 A/B（大形 append
+save，交替 reps，预热 2+测 5 中位）：
+trust-age 0（跳过）43.86ms 对强制年龄 2
+（每 save 全区比对 20MiB）49.49ms，差约
++5.6ms 在 fsync 方差内量级、如实列；默认
+规则在本机走余数捷径、不付此价。
+
+二、compact/vacuum/checkpoint/evict 入口
+stale 守卫补齐。
+
+探针发现 compact_classified（vacuum/
+checkpoint fold 经此）与 save_checkpoint_
+evict_classified（daemon checkpoint 入口）
+在 appendable_base 时直达 save_snapshot、
+不经 save_classified 的 stale_base：同尺寸
+翻转此前只靠 frame checksum verification
+read 抓（corrupt 分类、且只覆盖 reuse plan
+验证的帧），与 save 的 replaced-under-us
+契约不一致。本阶段两入口补同一守卫
+（evict 形回落 save_classified 拒绝）。
+亲测四入口（compact/vacuum/checkpoint
+restart/evict）翻转全 replaced-under-us
+拒绝、文件逐字不动。旧期望同步更新：
+phase140 两处 corrupt-compact 改认新分类；
+phase147/148/149 corrupt-directory 由
+「fallback 全重写成功」改「拒绝、文件不动、
+恢复 acked 字节后同 db 值 compact 成功、
+数据存活」（streamed-verify fallback 路径
+本身未删，经外部翻转已不可达，如实记）。
+
+三、其余挂着项复测守成（只量不攻）。
+
+热态树 Pss 中位 31087KiB（约 30.4MiB，
+Pss 随页共享漂移），create 中位 131.6ms、
+first 约 5.5ms，幅度仍高于 sqlite 进程口
+径，未清，守成门 <40MiB 粗回归界。
+fts_create 委托中位 131.6ms 对 sqlite
+external-content FTS5 rebuild 中位 133.2ms
+（WAL+synchronous=FULL 含 commit fsync，
+预热 2+测 5）：本轮基本打平，历轮波动
+大、不报反超，口径差异明记，挂着不摘。
+checkpoint 尾界默认倍数单 rep：8x50 写
+p50/p95/max 31.1/74.9/191.4ms、checkpoints
+15、file 4498071B、reload 1.9ms，默认 16
+不变（phase278 A/B 有据）。
+CJK 小样本同 phase279-283：含 CJK 叶查询
+duck 21,7,19,22,17,20 为 sqlite 22,17,7,20
+超集，database 序两侧一致，偏离未清
+（CJK 子串层为 phase202 有意设计，清掉
+即删功能，维护模式不动）。
+大 base load 全区哈希：load 中位 off
+0.28ms / on 5.50ms（20MiB 一次性约
++5.2ms），append save off 35.11 / on
+42.16ms（增量记录、fsync 方差内）；小形
+load off 0.26 / on 1.09ms，append save
+off 34.27 / on 33.58ms。指纹失配比对
+O(base) 界不变。
+
+收尾清单状态更新（phase275 三档，清单
+正文同步更新）：真阻塞两项不变（本体
+差分脚本待裁定运行、CI 草案待裁定
+触发）；挂着清单中 same-size 检出一项
+补「年轻对齐指纹回退比对、compact 系
+入口翻转语义钉死」；热态峰幅度、checkpoint
+16x、含 CJK 叶查询超集、fts_create/build
+口径仍挂；其余挂着项（resolve miss 双
+hash、encode estimate、persist write、
+daemon 单独 RSS、churn reload、混合 p95、
+geopoly 无 oracle、真断电、多机）状态
+不变。
+
+仍落后项（不掩盖）：热态树 Pss 幅度未清
+（本轮约 30.4MiB）；checkpoint 尾界 16x
+不变；含 CJK 叶查询超集偏离在；
+fts_create/build 口径未摘挂（本轮打平、
+历轮波动不报反超）；大 base load 全区
+哈希约 +5.2ms/20MiB、指纹失配比对
+O(base)；粗粒度 fs 年轻 base 每 save 一遍
+比对、亚毫秒同 tick 与未 msync mmap 翻转
+为明列界；identical rename over lazy-loaded
+base 分类拒绝须 reload；其余挂着项同
+phase275 清单。真阻塞仍在，先于性能。
+
+未验证/诚实界：真实 opencode.db 本体
+差分未运行；FTS 真实语料同序未验；
+Windows/macOS 真机与 CI 实跑未清；
+粗粒度时间戳 fs 真机未验（本机 ns 时间戳，
+对齐形以旋钮强制比对臂与代码规则钉，
+未在 FAT/HFS+ 上亲测）；真断电耐久未验
+（kill-9 亲测，ack 前 fsync 未改）；
+geopoly 无 oracle；全量 runtest 未跑
+（本地只跑 test_duck_*）；多机共享同一
+库文件不支持；不声称 lion 合并门槛
+满足，不声称全面超越 sqlite。
+
+验证：新增 test_duck_phase284 54/54
+（docs/PIE、compact 系四入口 checksum 拒绝、
+年轻翻转/chmod/老化/未来 mtime/旋钮三臂/
+daemon 年轻 base、年轻 save 代价 A/B、小形
+中段与大形分段摘要复钉、热峰/fts_create
+对照/checkpoint/CJK 守成）；相关 phase137
+21/21、140 20/20、147 12/12、150/157/229/
+254/274/281/282/283 全绿（148/149 在全量
+内绿）。全量 test_duck_* 267 文件亲跑
+（OPENCODE_DUCK_DAEMON=off，四并行披露，
+中途运行时重启后补跑未完成 116 文件，
+不冒充单次顺序全量）：266 pass，1 fail 为
+phase192 daemon respawn 项（四并行负载下），
+隔离复跑两轮 30/30。最终二进制为全量 +
+隔离复跑组合证据，不冒充单次全量全过。
+TMPDIR 钉 .tmp284 并清理。
