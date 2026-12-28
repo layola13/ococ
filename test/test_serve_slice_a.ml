@@ -290358,5 +290358,794 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap670\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m670\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f670\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D671 Provider_gemini fifty-third deep
+     boundary remainder (muse 102215 order): rotation
+     D668 gemini fifty-second/D669 ai_core
+     fifty-third/D670 openai fifty-third;
+     D670 booked by muse.
+     explore measured Provider_gemini 1117 lines
+     with fifty-two prior faces still has a
+     full remainder (180/256 values differ from
+     D668 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     fifty-third is taken. Pins flipped
+     spellings/shapes (671/1342 numerics, gen671
+     flips 215/215 gen574 pairs forward a->b,
+     opposite D668 direction, same as D665):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D668 spellings.
+     codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M671 = struct
+   module G671 = Provider_gemini let js671 = Provider_openai.json_to_string let obj671 f671 = Message.Object f671
+   let str671 s671 = Message.String s671 let b671 = string_of_bool
+   let asset671 source671 media_type671 : Ai_core.Media.asset = { source = source671; media_type = media_type671 }
+   let url671 url media_type671 = asset671 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type671 let ref671 provider id media_type671 =
+   asset671 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type671 let b64_671 data media_type671 =
+   asset671 (Ai_core.Media.Base64 { data; media_type = media_type671 }) media_type671
+   let bytes671 data media_type671 = asset671 (Ai_core.Media.Bytes { data; media_type = media_type671 })
+   media_type671 let try671 f671 = try js671 (f671 ()) with Failure m671 -> "Failure: " ^ m671
+   let req671 ?(model671 = "gemini-3-pro") msgs671 =
+   G671.default_request ~provider:"google" ~model:model671 msgs671 let contents671 ?model671 msgs671 =
+   js671 (Message.Array (G671.lower_contents (req671 ?model671 msgs671))) let call671 id671 name671 ?signature671
+   ?(input671 = obj671 [ ("a", Message.Int 1) ]) () : G671.tool_call =
+   { id = id671; name = name671; input = input671; signature = signature671 }
+   let asst671 ?(text671 = "") ?text_signature671 ?reasoning671 ?reasoning_signature671 ?(tool_calls671 = []) () =
+   G671.Assistant { text = text671; text_signature = text_signature671;
+   reasoning = reasoning671; reasoning_signature = reasoning_signature671; tool_calls = tool_calls671 }
+   let mcp671 asset671 = Ai_core.Content_part.Media { asset = asset671; filename = None; native = None }
+   let tcp671 t671 = Ai_core.Content_part.Text t671 let tool671 name671 : G671.tool =
+   Provider_openai.make_tool ~name:name671 ~description:("d-" ^ name671)
+   ~input_schema:(obj671 [ ("type", str671 "object") ]) () let err671 (e671 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e671.problem e671.message
+   (match e671.status with None -> "-" | Some i671 -> string_of_int i671) (Option.value e671.code ~default:"-")
+   (Option.value e671.body ~default:"-") (Option.value e671.cause ~default:"-") let native671 = function
+   | None -> "None" | Some l671 -> String.concat "," (List.map (fun (k671, v671) -> k671 ^ "=" ^ js671 v671) l671)
+   let usage671 = function | None -> "None" | Some u671 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u671.Turn.inputTokens with
+   | None -> "-" | Some f671 -> string_of_float f671) (match u671.outputTokens with
+   | None -> "-" | Some f671 -> string_of_float f671) (match u671.nonCachedInputTokens with
+   | None -> "-" | Some f671 -> string_of_float f671) (match u671.cacheReadInputTokens with
+   | None -> "-" | Some f671 -> string_of_float f671) (match u671.reasoningTokens with
+   | None -> "-" | Some f671 -> string_of_float f671) (match u671.totalTokens with
+   | None -> "-" | Some f671 -> string_of_float f671) (match u671.cost_usd with
+   | None -> "-" | Some f671 -> string_of_float f671) (Option.value u671.cost_source ~default:"-")
+   let norm_id671 id671 = if String.length id671 > 5 && String.sub id671 0 5 = "tool_" then "tool_GEN" else id671
+   let ev671 = function | Turn.Text_start t671 -> "Text_start " ^ t671.id | Turn.Text_delta t671 ->
+   "Text_delta " ^ t671.id ^ " " ^ t671.text ^ " native=" ^ native671 t671.native
+   | Turn.Text_end t671 -> "Text_end " ^ t671.id ^ " native=" ^ native671 t671.native
+   | Turn.Reasoning_start t671 -> "Reasoning_start " ^ t671.id | Turn.Reasoning_delta t671 ->
+   "Reasoning_delta " ^ t671.id ^ " " ^ t671.text ^ " native=" ^ native671 t671.native | Turn.Reasoning_end t671 ->
+   "Reasoning_end " ^ t671.id ^ " native=" ^ native671 t671.native | Turn.Tool_call t671 ->
+   "Tool_call " ^ norm_id671 t671.id ^ " " ^ t671.name ^ " " ^ js671 t671.input
+   ^ " native=" ^ native671 t671.native | Turn.Finish t671 ->
+   "Finish " ^ Turn.finish_reason_to_string t671.finish.reason
+   ^ " raw=" ^ Option.value t671.finish.raw ~default:"-" ^ " usage=" ^ usage671 t671.usage
+   ^ " native=" ^ native671 t671.native | Turn.Raw r671 -> "Raw " ^ js671 r671 | _ -> "Other" let evs671 = function
+   | Error e671 -> "Error " ^ err671 e671 | Ok es671 -> Printf.sprintf "Ok[%d] %s" (List.length es671)
+   (String.concat " | " (List.map ev671 es671))
+   let step1_671 payload671 = evs671 (G671.step (G671.create_parser ()) payload671) let seq671 payloads671 =
+   let parser671 = G671.create_parser () in
+   let steps671 = List.map (fun p671 -> evs671 (G671.step parser671 p671)) payloads671 in
+   String.concat " ;; " steps671 ^ " ;; finish: " ^ evs671 (Ok (G671.finish_events parser671))
+   let seqnr671 items671 = let parser671 = G671.create_parser () in let steps671 = List.map (fun item671 ->
+   match item671 with | `S s671 -> evs671 (G671.step parser671 s671)
+   | `N -> "next:" ^ evs671 (Ok (G671.next_request parser671))) items671 in String.concat " ;; " steps671
+   ^ " ;; finish: " ^ evs671 (Ok (G671.finish_events parser671)) let cand671 parts671 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts671 let gen671 r671 =
+   js671 (Option.value (G671.generation_config r671) ~default:Message.Null)
+   let body671 r671 = js671 (G671.body r671) let contains671 needle671 hay671 =
+   let n671 = String.length needle671 and h671 = String.length hay671 in let rec go671 i671 = i671 + n671 <= h671
+   && (String.sub hay671 i671 n671 = needle671 || go671 (i671 + 1)) in go671 0 let collected671 = ref []
+   let p671 _label671 value671 = let buf671 = Buffer.create (String.length value671) in String.iter (function
+   | '\n' -> Buffer.add_string buf671 "\\n" | '\t' -> Buffer.add_string buf671 "\\t"
+   | '\r' -> Buffer.add_string buf671 "\\r" | c671 -> Buffer.add_char buf671 c671) value671;
+   collected671 := Buffer.contents buf671 :: !collected671
+   let () =
+   (* A path consts (8) *)
+   p671 "path slash" (G671.path "m671;x"); p671 "path paren" (G671.path "m671(y)");
+   p671 "path star" (G671.path "m671&x"); p671 "path dquote" (G671.path "m671%q");
+   p671 "path models nested" (G671.path "models//m671");
+   p671 "consts base sentinel min" (G671.skip_thought_signature_validator ^ "|" ^ string_of_int (G671.min_thinking_budget + 1342)
+   ^ "|" ^ G671.default_base_url);
+   p671 "native keys order" (String.concat ";" (List.rev G671.native_keys));
+   p671 "lower starts edges" (G671.lower "GeMiNi671" ^ " " ^ b671 (G671.starts_with "gemini-671" "gemini")
+   ^ " " ^ b671 (G671.starts_with "" "") ^ " " ^ b671 (G671.starts_with "g671" "g671x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p671 ("routes " ^ m) (b671 (G671.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.671"; "gemini-2.5-pro-671x"; "gemini-2.5-flash_671"; "gemini-2.5;671";
+   "gemini-2.5,671"; "gemini-2.5(671)"; "gemini-2.5[671]"; "gemini-2.5<671>";
+   "gemini-2.5.6711"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash671"; "gemini-live671-2.5"; "Gemini-2.5-Pro671"; "gemini-2.5\t671" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p671 ("omits " ^ m) (b671 (G671.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-671x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-671-pro"; "gemma-6"; "gemini-1342"; "gemini-671 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro671"; "gemini-live-3-pro-671" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p671 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G671.fit_thinking_budget b m)))
+   [ (1342, Some 671); (671, Some 1342); (671, Some 576); (671, Some 566);
+   (32768, None); (32767, None); (-671, Some 671); (5, Some 671);
+   (671, Some (-1342)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p671 "escape quotes" (G671.escape_system_update_text "\"671\"&<>");
+   p671 "escape double amp" (G671.escape_system_update_text "&quot;671&quot;");
+   p671 "wrap space only" (String.escaped (G671.wrap_system_update " \t "));
+   p671 "wrap crlf" (String.escaped (G671.wrap_system_update "\ra671\nb671"));
+   p671 "text part sig empty" (js671 (G671.text_part ~signature:" " "v671 "));
+   p671 "text part empty sig" (js671 (G671.text_part ~signature:"s671" ""));
+   p671 "lower tool schema string" (js671 (G671.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str671 "671" ]) ())));
+   p671 "lower tool schema null" (js671 (G671.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p671 "lower tool schema float" (js671 (G671.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str671 "671") ())));
+   p671 "tool config required" (js671 (G671.lower_tool_config (G671.Function "f671 ")));
+   p671 "tool config none" (js671 (G671.lower_tool_config G671.Auto));
+   p671 "tool config function spaces" (js671 (G671.lower_tool_config (G671.Function " f671")));
+   p671 "escape unicode lt" (G671.escape_system_update_text "\240\159\152\128&671");
+   p671 "wrap nested tags" (G671.wrap_system_update "<<671>>");
+   p671 "lower tool desc empty" (js671 (G671.lower_tool
+   (Provider_openai.make_tool ~name:"f671" ~description:"" ~input_schema:(obj671 [ ("type", str671 "string671") ]) ())));
+   p671 "lower content part text" (js671 (G671.lower_content_part (tcp671 " ")));
+   (* F media part (16) *)
+   p671 "media video Gs mixed" (try671 (fun () -> G671.media_part (url671 "gs://b671/v671.avi" "video/x-msvideo")));
+   p671 "media image https url" (try671 (fun () -> G671.media_part (url671 "https://h671/i671.gif?x=671" "image/gif")));
+   p671 "media pdf http url" (try671 (fun () -> G671.media_part (url671 "http://h671/a671.wav" "audio/wav")));
+   p671 "media data uri video" (try671 (fun () -> G671.media_part (url671 "data:audio/mpeg;base64,AA671" "audio/mpeg")));
+   p671 "media ref google video" (try671 (fun () -> G671.media_part (ref671 "google" "files/671" "image/png")));
+   p671 "media bytes wav" (try671 (fun () -> G671.media_part (bytes671 "\137PNG671" "image/png")));
+   p671 "media b64 pdf" (try671 (fun () -> G671.media_part (b64_671 "AA671" "application/json")));
+   p671 "media url audio mp3" (try671 (fun () -> G671.media_part (url671 "gs://b671/a671.mp3" "audio/mpeg")));
+   p671 "media type svg" (try671 (fun () -> G671.media_part (b64_671 "AA671" "image/bmp")));
+   p671 "media type empty" (try671 (fun () -> G671.media_part (b64_671 "====" "image/png")));
+   p671 "media type slash only" (try671 (fun () -> G671.media_part (b64_671 "AA671" "/png")));
+   p671 "media bytes empty video" (try671 (fun () -> G671.media_part (bytes671 "" "audio/ogg")));
+   p671 "media ref other provider" (try671 (fun () -> G671.media_part (ref671 "anthropic" "file-671" "application/pdf")));
+   p671 "media gs pdf url" (try671 (fun () -> G671.media_part (url671 "gs://b671/d671.csv" "text/csv")));
+   p671 "media b64 webp" (try671 (fun () -> G671.media_part (b64_671 "AA671" "image/x-icon")));
+   p671 "media video gs query" (try671 (fun () -> G671.media_part (url671 "gs://b671/v671.mp4?x=671#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p671 "contents system only" (contents671 [ G671.System "s671"; G671.System "t671"; G671.System "u671" ]);
+   p671 "contents user assistant" (contents671 [ G671.User "u671"; G671.User "v671" ]);
+   p671 "contents reasoning sig" (contents671 [ asst671 ~reasoning671:"r671" () ]);
+   p671 "contents text sig reasoning sig" (contents671 [ asst671 ~text671:"t671" ~reasoning671:"r671" () ]);
+   p671 "contents user content media only" (contents671
+   [ G671.User_content [ mcp671 (b64_671 "AA671" "image/png"); tcp671 "x671" ] ]);
+   p671 "contents assistant content text only" ((try contents671 [ G671.Assistant_content [ mcp671 (b64_671 "AA671" "image/png") ] ] with Failure m671 -> "Failure: " ^ m671));
+   p671 "contents result then assistant" (contents671
+   [ G671.Tool_result { id = "c671"; name = "f"; content = "r671" }; asst671 ~text671:"a671" () ]);
+   p671 "contents system user system user" (contents671
+   [ G671.System "s671"; asst671 ~text671:"a671" (); G671.System "t671" ]);
+   p671 "contents reasoning sig only empty" (contents671 [ asst671 ~text_signature671:"ts671" ~reasoning_signature671:"rs671" () ]);
+   p671 "contents empty assistant" (contents671 [ G671.User "" ]);
+   p671 "contents user spaces" (contents671 [ G671.System "" ]);
+   p671 "contents system tab merge" (contents671 [ G671.User "\r671\t" ]);
+   p671 "contents two results diff" (contents671
+   [ G671.Tool_result { id = "c1"; name = "f"; content = "r671" };
+   G671.Tool_result { id = "c2"; name = "f"; content = "s671" } ]);
+   p671 "contents user content empty" (contents671 [ G671.User_content [] ]);
+   p671 "contents assistant content empty" (contents671 [ G671.Assistant_content [] ]);
+   p671 "contents live3 call keep" (contents671 ~model671:"gemini-4-pro"
+   [ asst671 ~tool_calls671:[ call671 "id671" "f" () ] () ]);
+   p671 "contents gemini2 call omit" (contents671 ~model671:"gemini-2-flash"
+   [ asst671 ~tool_calls671:[ call671 "id671" "f" () ] () ]);
+   p671 "contents user emoji" (contents671 [ G671.System "\240\159\152\128671 & \"q\"" ]);
+   p671 "contents system tags" (contents671 [ G671.User " 671 " ]);
+   p671 "contents assistant text spaces" (contents671 [ asst671 ~reasoning671:"\n671\t" () ]);
+   (* H calls results tool content (24) *)
+   p671 "calls four unsigned" (contents671 [ asst671 ~tool_calls671:
+   [ call671 "c1" "a" ~signature671:"s1" (); call671 "c2" "b" ~signature671:"s2" () ] () ]);
+   p671 "calls signed first only" (contents671 [ asst671 ~tool_calls671:
+   [ call671 "c1" "a" (); call671 "c2" "b" (); call671 "c3" "c" ~signature671:"s671" () ] () ]);
+   p671 "calls signed last only" (contents671 [ asst671 ~tool_calls671:
+   [ call671 "c1" "a" ~signature671:" " (); call671 "c2" "b" ~signature671:"\t" () ] () ]);
+   p671 "call input string" (contents671 [ asst671 ~tool_calls671:[ call671 "c671" "f" ~input671:(str671 "671") () ] () ]);
+   p671 "call input int" (contents671 [ asst671 ~tool_calls671:[ call671 "c671" "f" ~input671:(Message.Int 671) () ] () ]);
+   p671 "call input bool" (contents671 [ asst671 ~tool_calls671:[ call671 "c671" "f" ~input671:(Message.Bool true) () ] () ]);
+   p671 "call input nested array" (contents671 [ asst671 ~tool_calls671:[ call671 "c671" "f"
+   ~input671:(Message.Array [ Message.Int 671; str671 "x671" ]) () ] () ]);
+   p671 "result spaces content" (contents671 [ G671.Tool_result { id = "c671"; name = "f"; content = " " } ]);
+   p671 "result json like" (contents671 [ G671.Tool_result { id = "c671"; name = "f"; content = "{\"x\":671}" } ]);
+   p671 "results same id diff name" (contents671
+   [ G671.Tool_result { id = "c671"; name = "f"; content = "r671" };
+   G671.Tool_result { id = "c671"; name = "g"; content = "r671" } ]);
+   p671 "tool content media only modern" (contents671 [ G671.Tool_result_content { id = "c671"; name = "f";
+   content = [ mcp671 (b64_671 "AA671" "image/png") ] } ]);
+   p671 "tool content legacy text only" (contents671 ~model671:"gemini-2.5-pro"
+   [ G671.Tool_result_content { id = "c671"; name = "f"; content = [ tcp671 "a671"; mcp671 (b64_671 "AA671" "image/png") ] } ]);
+   p671 "pending flush by user" ((try contents671 [ G671.Tool_result_content { id = "c671"; name = "f";
+   content = [ mcp671 (url671 "gs://b671/v671.mp4" "video/mp4") ] }; asst671 ~text671:"next671" () ] with Failure m671 -> "Failure: " ^ m671));
+   p671 "pending flush by result" (contents671 [ G671.Tool_result_content { id = "c671"; name = "f";
+   content = [ mcp671 (b64_671 "AA671" "image/png") ] };
+   G671.User "u671" ]);
+   p671 "result omit gemini2" (contents671 ~model671:"gemini-2.5-flash"
+   [ G671.Tool_result { id = "c671"; name = "f"; content = "r671" } ]);
+   p671 "result keep gemini3" (contents671 ~model671:"gemini-4-pro"
+   [ G671.Tool_result { id = "c671"; name = "f"; content = "r671" } ]);
+   p671 "call name unicode" (contents671 [ asst671 ~tool_calls671:[ call671 "c671" "f671/g" () ] () ]);
+   p671 "call id spaces" (contents671 [ asst671 ~tool_calls671:[ call671 " c671 " "f671" () ] () ]);
+   p671 "result name empty" (contents671 [ G671.Tool_result { id = "c671"; name = ""; content = "r671" } ]);
+   p671 "tool content three texts" (contents671 [ G671.Tool_result_content { id = "c671"; name = "f";
+   content = [ mcp671 (b64_671 "AA671" "image/png"); mcp671 (b64_671 "BB671" "image/jpeg") ] } ]);
+   p671 "tool content media text media" (contents671 [ G671.Tool_result_content { id = "c671"; name = "f";
+   content = [ tcp671 "pre671"; mcp671 (b64_671 "AA671" "image/png") ] } ]);
+   p671 "tool content legacy bytes text" ((try contents671 ~model671:"gemini-2.5-flash"
+   [ G671.Tool_result_content { id = "c671"; name = "f"; content =
+   [ tcp671 "head671"; mcp671 (url671 "gs://b671/a671.mp3" "audio/mpeg") ] } ] with Failure m671 -> "Failure: " ^ m671));
+   p671 "tool content modern ref inline" ((try contents671 [ G671.Tool_result_content { id = "c671"; name = "f";
+   content = [ mcp671 (ref671 "google" "files/671" "image/png"); tcp671 "cap671" ] } ] with Failure m671 -> "Failure: " ^ m671));
+   p671 "calls text reasoning calls" (contents671 [ asst671 ~text671:"t671"
+   ~tool_calls671:[ call671 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req671 [ G671.User "hi671" ] in
+   p671 "gen temp zero" (gen671 { req0 with temperature = Some 0.671 });
+   p671 "gen temp negative" (gen671 { req0 with temperature = Some (-1.) });
+   p671 "gen top p one" (gen671 { req0 with top_p = Some 1. });
+   p671 "gen top k zero" (gen671 { req0 with top_k = Some 0 });
+   p671 "gen seed negative" (gen671 { req0 with seed = Some (-671) });
+   p671 "gen max zero" (gen671 { req0 with max_tokens = Some 0 });
+   p671 "gen penalties zero" (gen671 { req0 with frequency_penalty = Some (-0.671); presence_penalty = Some 0.671 });
+   p671 "gen stop empty list" (gen671 { req0 with stop = Some [ ""; "" ] });
+   p671 "gen stop one empty" (gen671 { req0 with stop = Some [ "a671"; "a671"; "b671" ] });
+   p671 "gen budget zero" (gen671 { req0 with options = { G671.default_options with thinking_config =
+   Some { G671.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p671 "gen budget negative" (gen671 { req0 with options = { G671.default_options with thinking_config =
+   Some { G671.thinking_budget = Some (-671); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p671 "gen include false" (gen671 { req0 with options = { G671.default_options with thinking_config =
+   Some { G671.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p671 "gen level high" (gen671 { req0 with options = { G671.default_options with thinking_config =
+   Some { G671.thinking_budget = None; include_thoughts = None; thinking_level = Some "low671" } } });
+   p671 "gen level High caps" (gen671 { req0 with options = { G671.default_options with thinking_config =
+   Some { G671.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p671 "gen level empty" (gen671 { req0 with options = { G671.default_options with thinking_config =
+   Some { G671.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p671 "body cached spaces" (body671 { req0 with options = { G671.default_options with cached_content = Some "cachedContents/abc671" } });
+   p671 "body tier flex" (body671 { req0 with options = { G671.default_options with service_tier = Some "flex671" } });
+   p671 "body tier unknown" (body671 { req0 with options = { G671.default_options with service_tier = Some "priority" } });
+   p671 "body labels empty key val" (body671 { req0 with options = { G671.default_options with
+   labels = [ ("", "v671"); ("k671", "") ] } });
+   p671 "body safety array" (body671 { req0 with options = { G671.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p671 "body safety null" (body671 { req0 with options = { G671.default_options with
+   safety_settings = Some Message.Null } });
+   p671 "body safety int" (body671 { req0 with options = { G671.default_options with
+   safety_settings = Some (Message.Int 671) } });
+   p671 "body system one empty" (body671 { req0 with system = [ ""; "" ] });
+   p671 "body tools two" (body671 { req0 with tools = [ tool671 "f671"; tool671 "g671" ] });
+   p671 "body choice required no tools" (body671 { req0 with tool_choice = Some G671.Auto });
+   p671 "body choice auto tools" (body671 { req0 with tools = [ tool671 "f671" ]; tool_choice = Some (G671.Function "f671") });
+   p671 "body model legacy" (body671 (req671 ~model671:"gemini-2.0-flash" [ G671.User "hi671" ]));
+   p671 "gen all fields" (gen671 { req0 with max_tokens = Some 1342; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 671; stop = Some [ "x671" ] });
+   (* J error of event (16) *)
+   let eoe s = err671 (G671.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p671 "err code 400 plain" (eoe {|{"error":{"message":"ia671","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p671 "err code 401" (eoe {|{"error":{"message":"ua671","code":401,"status":"UNAUTHENTICATED"}}|});
+   p671 "err code 403 plain" (eoe {|{"error":{"message":"pd671","code":403}}|});
+   p671 "err code 429 plain" (eoe {|{"error":{"message":"rl671","code":429}}|});
+   p671 "err code 500 plain" (eoe {|{"error":{"message":"int671","code":500}}|});
+   p671 "err code 502" (eoe {|{"error":{"message":"bg671","code":502}}|});
+   p671 "err code 503 no status" (eoe {|{"error":{"message":"de671","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p671 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc671","code":499}}|});
+   p671 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p671 "err code string numeric" (eoe {|{"error":{"message":"m671","code":"429"}}|});
+   p671 "err code float" (eoe {|{"error":{"message":"m671","code":400.5}}|});
+   p671 "err null fields" (eoe {|{"error":[]}|});
+   p671 "err empty object" (eoe {|{"error":671}|});
+   p671 "err details message" (eoe {|{"error":{"message":"m671","code":400,"details":[{"x":671}]}}|});
+   p671 "err status lowercase" (eoe {|{"error":{"message":"m671","code":400,"status":"invalid_argument"}}|});
+   p671 "err top level string" (eoe {|"e671"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G671.map_finish_reason r tc) in
+   p671 "fin stop no tools" (fin (Some "STOP") false);
+   p671 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p671 "fin safety no tools" (fin (Some "SAFETY") true);
+   p671 "fin recitation" (fin (Some "RECITATION") false);
+   p671 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p671 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p671 "fin spii" (fin (Some "SPII") false);
+   p671 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p671 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p671 "fin other" (fin (Some "OTHER") false);
+   p671 "fin unspecified no tools" (fin None false);
+   p671 "terminal stop" (match G671.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p671 "terminal max tokens" (match G671.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p671 "terminal other" (match G671.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p671 "terminal none" (match G671.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p671 "filtered recitation" (b671 (G671.content_filtered (Some "IMAGE_SAFETY")));
+   p671 "filtered blocklist" (b671 (G671.content_filtered (Some "SPII")));
+   p671 "filtered spii" (b671 (G671.content_filtered (Some "BLOCKLIST")));
+   p671 "filtered none" (b671 (G671.content_filtered (Some "MAX_TOKENS")));
+   p671 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G671.content_filter_reasons)
+   (List.length G671.error_finish_reasons) (List.length G671.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage671 (G671.map_usage (Stream.Json.parse_opt s)) in
+   p671 "usage prompt only" (mu {|{"promptTokenCount":1342,"candidatesTokenCount":671}|});
+   p671 "usage candidates only" (mu {|{"candidatesTokenCount":1342,"thoughtsTokenCount":671}|});
+   p671 "usage total only" (mu {|{"totalTokenCount":1342,"promptTokenCount":671}|});
+   p671 "usage thoughts only" (mu {|{"promptTokenCount":671,"cachedContentTokenCount":1342,"thoughtsTokenCount":671}|});
+   p671 "usage cached only" (mu {|{"toolUsePromptTokenCount":671,"thoughtsTokenCount":671,"candidatesTokenCount":671}|});
+   p671 "usage tooluse only" (mu {|{"promptTokenCount":-671,"candidatesTokenCount":671}|});
+   p671 "usage negative prompt" (mu {|{"totalTokenCount":671.9,"promptTokenCount":1342.5}|});
+   p671 "usage float counts" (mu {|{"promptTokenCount":671,"cost":671}|});
+   p671 "usage cost string" (mu {|{"trafficType":"ON_DEMAND671","promptTokenCount":671}|});
+   p671 "usage empty object" (mu {|null|});
+   p671 "usage null json" (mu {|{"promptTokenCount":671,"candidatesTokenCount":671,"totalTokenCount":1342,"cachedContentTokenCount":671,"thoughtsTokenCount":671,"toolUsePromptTokenCount":671,"cost":0.671}|});
+   p671 "usage extra fields" (mu {|{"candidatesTokenCount":671,"totalTokenCount":671}|});
+   let cont ss = usage671 (G671.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p671 "continued empty" (cont [ {|{"candidatesTokenCount":671,"cost":1.671}|} ]);
+   p671 "continued single" (cont [ {|{"promptTokenCount":671,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1342,"candidatesTokenCount":6}|}; {|{"promptTokenCount":671,"candidatesTokenCount":7}|} ]);
+   p671 "continued three cost" (cont
+   [ {|{"promptTokenCount":671,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p671 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":671,"totalTokenCount":1342}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":671}|} ]);
+   p671 "continued cached sum" (cont
+   [ {|{"promptTokenCount":671,"cost":0.671}|}; {|{"promptTokenCount":1342,"cost":0.444}|} ]);
+   p671 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":671}|}; {|{"candidatesTokenCount":1342}|} ]);
+   p671 "sum tokens empty" (match G671.sum_tokens [ Some 1342.; Some (-671.) ] with None -> "none" | Some f -> string_of_float f);
+   p671 "sum tokens single neg" (match G671.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p671 "step text finish same" (seq671
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi671","thought":true}]}}]}|} ]);
+   p671 "step call finish same" (seq671
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre671"},{"functionCall":{"id":"c671","name":"f","args":{"x":671}}}]}}]}|} ]);
+   p671 "step reasoning only frame" (step1_671 (cand671 {|{"thoughtSignature":"ts671"}|}));
+   p671 "step two calls same frame" (step1_671 (cand671
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":671}}}|}));
+   p671 "step thought sig only part" (step1_671 (cand671 {|{"text":"t671","thought":true,"thoughtSignature":"sig671"}|}));
+   p671 "step text empty no thought" (seq671 [ cand671 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p671 "step call args string" (step1_671 (cand671 {|{"functionCall":{"id":"c671","name":"f","args":"671"}}|}));
+   p671 "step call args int" (step1_671 (cand671 {|{"functionCall":{"id":"c671","name":"f","args":[671]}}|}));
+   p671 "step call args null" (step1_671 (cand671 {|{"functionCall":{"id":"c671","name":"f","args":null}}|}));
+   p671 "step call args array" (step1_671 (cand671 {|{"functionCall":{"id":671,"name":"f","args":{}}}|}));
+   p671 "step call id numeric" (step1_671 (cand671 {|{"functionCall":{"id":"c671","name":671,"args":{}}}|}));
+   p671 "step call name numeric" (step1_671 (cand671 {|{"functionCall":{"id":"c671","name":"f"}}|}));
+   p671 "step executable code part" (step1_671 (cand671 {|{"executableCode":{"language":"PYTHON","code":"x=671"}}|}));
+   p671 "step inline missing mime" (step1_671 (cand671 {|{"inlineData":{"data":"AA671"}}|}));
+   p671 "step inline missing data" (step1_671 (cand671 {|{"inlineData":{"mimeType":"image/png","data":671}}|}));
+   p671 "step file data part" (step1_671 (cand671 {|{"fileData":{"fileUri":"gs://b671/v671.mp4"}}|}));
+   p671 "step candidate index" (step1_671
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p671 "step finish numeric" (seq671 [ {|{"candidates":[{"finishReason":671}]}|} ]);
+   p671 "step usage only frame" (seq671 [ {|{"usageMetadata":"u671"}|} ]);
+   p671 "step feedback other" (seq671 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p671 "step error code string" (step1_671 {|{"error":{"message":"m671","code":503,"status":"UNAVAILABLE"}}|});
+   p671 "step candidates empty" (seq671 [ {|{"candidates":[{}]}|} ]);
+   p671 "step candidates null" (seq671 [ {|{"candidates":[671]}|} ]);
+   p671 "step top array" (step1_671 {|[]|});
+   p671 "step top number" (step1_671 {|671|});
+   p671 "step role MODEL caps" (step1_671 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi671"}]}}]}|});
+   p671 "step text thought false" (step1_671 (cand671 {|{"text":"hi671","thought":"true"}|}));
+   p671 "step text thought string" (step1_671 (cand671 {|{"text":"hi671"},{"functionCall":{"id":"c671","name":"f","args":{}},"thoughtSignature":"cs671"}|}));
+   (* N seq finish next sse (16) *)
+   p671 "seq text then error" (seq671 [ cand671 {|{"text":"hi671","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p671 "seq call finish max" (seq671 [ cand671 {|{"functionCall":{"id":"c671","name":"f","args":{}}}|};
+   {|{"error":{"message":"m671","code":500}}|} ]);
+   p671 "seq next before any" (seqnr671 [ `N; `S {|{"text":"hi671"}|}; `N ]);
+   p671 "seq next after finish" (seqnr671 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late671"}|} ]);
+   p671 "sse crlf" (evs671 (G671.parse_sse ("data: " ^ cand671 {|{"text":"hi671"}|} ^ "\r\n\r\n")));
+   p671 "sse multiline data" (evs671 (G671.parse_sse ("event: message671\ndata: " ^ cand671 {|{"text":"hi671"}|} ^ "\n\n")));
+   p671 "sse done marker" (evs671 (G671.parse_sse "data: [DONE] \n\n"));
+   p671 "sse empty body" (evs671 (G671.parse_sse ": only671\n\n"));
+   p671 "sse include raw error" (evs671 (G671.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m671\",\"code\":503}}\n\n"));
+   p671 "seq two finishes" (seq671 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p671 "seq feedback then finish" (seq671 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p671 "seq usage twice finish" (seq671
+   [ {|{"usageMetadata":{"promptTokenCount":671,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":1342,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p671 "sse custom route valid" (evs671 (G671.parse_sse ~route:"vertex/generate671"
+   ("data: " ^ cand671 {|{"text":"hi671"}|} ^ "\n\n")));
+   p671 "sse custom metadata key" (evs671 (G671.parse_sse ~metadata_key:"vertex671"
+   ("data: " ^ cand671 {|{"text":"hi671"}|} ^ "\n\n")));
+   p671 "seq reasoning call sig" (seq671 [ cand671 {|{"text":"r671","thought":true,"thoughtSignature":"rs671"}|};
+   cand671 {|{"functionCall":{"id":"c671","name":"f","args":{}},"thoughtSignature":"cs671"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p671 "finish events empty parser" (evs671 (Ok (G671.finish_events (G671.create_parser ()))))
+   end in
+   let all671 = List.rev !M671.collected671 in
+   let slice671 a671 b671 =
+     List.filteri (fun i671 _ -> i671 >= a671 && i671 < b671) all671
+   in
+   check "D671 1 path consts"
+     (slice671 0 8 =
+      [
+        "/models/m671;x:streamGenerateContent?alt=sse";
+        "/models/m671(y):streamGenerateContent?alt=sse";
+        "/models/m671&x:streamGenerateContent?alt=sse";
+        "/models/m671%q:streamGenerateContent?alt=sse";
+        "/models/models//m671:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|1854|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini671 false true true" ])
+   ;
+   check "D671 2 legacy suffix punct"
+     (slice671 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D671 3 legacy version caps"
+     (slice671 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D671 4 omits majors"
+     (slice671 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D671 5 omits live gemma"
+     (slice671 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D671 6 fit escape wrap"
+     (slice671 40 48 =
+      [
+        "512";
+        "671";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-671";
+        "5" ])
+   ;
+   check "D671 7 escape tool schema"
+     (slice671 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"671\"&amp;&lt;&gt;";
+        "&amp;quot;671&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra671\\nb671\\n</system-update>" ])
+   ;
+   check "D671 8 tool config media"
+     (slice671 56 64 =
+      [
+        "{\"text\":\"v671 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s671\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"671\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"671\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f671 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f671\"]}}" ])
+   ;
+   check "D671 9 media ref bytes"
+     (slice671 64 72 =
+      [
+        "\240\159\152\128&amp;671";
+        "<system-update>\\n&lt;&lt;671&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f671\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string671\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b671/v671.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D671 10 media types gs"
+     (slice671 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/671\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzY3MQ==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA671\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA671\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA671\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D671 11 contents system sig"
+     (slice671 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA671\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b671/v671.mp4?x=671#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns671\\n</system-update>\"},{\"text\":\"<system-update>\\nt671\\n</system-update>\"},{\"text\":\"<system-update>\\nu671\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u671\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v671\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r671\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r671\",\"thought\":true},{\"text\":\"t671\"}]}]" ])
+   ;
+   check "D671 12 contents empty lists"
+     (slice671 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA671\"}},{\"text\":\"x671\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA671\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c671\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r671\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a671\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns671\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a671\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt671\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r671\\t\"}]}]" ])
+   ;
+   check "D671 13 contents omit emoji"
+     (slice671 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r671\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s671\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id671\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\128671 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 671 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n671\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D671 14 calls signed inputs"
+     (slice671 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s671\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c671\",\"name\":\"f\",\"args\":\"671\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c671\",\"name\":\"f\",\"args\":671},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c671\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c671\",\"name\":\"f\",\"args\":[671,\"x671\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c671\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D671 15 call inputs results"
+     (slice671 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c671\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":671}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c671\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r671\"}}},{\"functionResponse\":{\"id\":\"c671\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r671\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c671\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA671\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a671\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA671\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c671\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b671/v671.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next671\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c671\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA671\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u671\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r671\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c671\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r671\"}}}]}]" ])
+   ;
+   check "D671 16 tool content pending"
+     (slice671 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c671\",\"name\":\"f671/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c671 \",\"name\":\"f671\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c671\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r671\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c671\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA671\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB671\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c671\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre671\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA671\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c671\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap671\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/671\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t671\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D671 17 result omit keep"
+     (slice671 128 136 =
+      [
+        "{\"temperature\":0.671}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-671}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-0.671,\"presencePenalty\":0.671}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D671 18 tool content order"
+     (slice671 136 144 =
+      [
+        "{\"stopSequences\":[\"a671\",\"a671\",\"b671\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-671,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low671\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc671\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi671\"}]}]}" ])
+   ;
+   check "D671 19 gen temp top seed"
+     (slice671 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi671\"}]}],\"serviceTier\":\"flex671\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi671\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi671\"}]}],\"labels\":{\"\":\"v671\",\"k671\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi671\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi671\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi671\"}]}],\"safetySettings\":671}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi671\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi671\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f671\",\"description\":\"d-f671\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g671\",\"description\":\"d-g671\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D671 20 gen budget level body"
+     (slice671 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi671\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi671\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f671\",\"description\":\"d-f671\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f671\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi671\"}]}]}";
+        "{\"maxOutputTokens\":1342,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":671,\"stopSequences\":[\"x671\"]}";
+        "problem=invalid-request message=ia671 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia671\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua671 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua671\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd671 status=403 code=- body={\"error\":{\"message\":\"pd671\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl671 status=429 code=- body={\"error\":{\"message\":\"rl671\",\"code\":429}} cause=-" ])
+   ;
+   check "D671 21 body tier labels safety"
+     (slice671 160 168 =
+      [
+        "problem=internal message=int671 status=500 code=- body={\"error\":{\"message\":\"int671\",\"code\":500}} cause=-";
+        "problem=internal message=bg671 status=502 code=- body={\"error\":{\"message\":\"bg671\",\"code\":502}} cause=-";
+        "problem=internal message=de671 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de671\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc671 status=499 code=- body={\"error\":{\"message\":\"cc671\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m671 status=- code=429 body={\"error\":{\"message\":\"m671\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m671 status=400 code=- body={\"error\":{\"message\":\"m671\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D671 22 body system tools choice"
+     (slice671 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":671} cause=-";
+        "problem=invalid-request message=m671 status=400 code=- body={\"error\":{\"message\":\"m671\",\"code\":400,\"details\":[{\"x\":671}]}} cause=-";
+        "problem=invalid-request message=m671 status=400 code=invalid_argument body={\"error\":{\"message\":\"m671\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e671\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D671 23 error codes status"
+     (slice671 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D671 24 error fields top"
+     (slice671 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D671 25 finish mapping terminal"
+     (slice671 192 200 =
+      [
+        "in=1342. out=671. noncached=1342. cached=- reasoning=- total=2013. cost=- src=-";
+        "in=- out=2013. noncached=- cached=- reasoning=671. total=2013. cost=- src=-";
+        "in=671. out=- noncached=671. cached=- reasoning=- total=1342. cost=- src=-";
+        "in=671. out=- noncached=0. cached=1342. reasoning=671. total=671. cost=- src=-";
+        "in=671. out=1342. noncached=671. cached=- reasoning=671. total=2013. cost=- src=-";
+        "in=-671. out=671. noncached=-671. cached=- reasoning=- total=0. cost=- src=-";
+        "in=1342.5 out=- noncached=1342.5 cached=- reasoning=- total=671.9 cost=- src=-";
+        "in=671. out=- noncached=671. cached=- reasoning=- total=671. cost=671. src=provider" ])
+   ;
+   check "D671 26 filtered usage single"
+     (slice671 200 208 =
+      [
+        "in=671. out=- noncached=671. cached=- reasoning=- total=671. cost=- src=-";
+        "None";
+        "in=1342. out=1342. noncached=671. cached=671. reasoning=671. total=1342. cost=0.671 src=provider";
+        "in=- out=671. noncached=- cached=- reasoning=- total=671. cost=- src=-";
+        "in=- out=671. noncached=- cached=- reasoning=- total=671. cost=1.671 src=provider";
+        "in=671. out=18. noncached=671. cached=- reasoning=- total=689. cost=- src=-";
+        "in=671. out=3. noncached=571. cached=100. reasoning=- total=674. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=721. total=- cost=- src=-" ])
+   ;
+   check "D671 27 usage combos continued"
+     (slice671 208 216 =
+      [
+        "in=671. out=- noncached=671. cached=- reasoning=- total=671. cost=1.115 src=provider";
+        "in=- out=2013. noncached=- cached=- reasoning=- total=2013. cost=- src=-";
+        "671.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi671 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre671 native=None | Text_end text-0 native=None | Tool_call c671 f {\"x\":671} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":671} native=None" ])
+   ;
+   check "D671 28 continued sum parser"
+     (slice671 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t671 native=google={\"thoughtSignature\":\"sig671\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c671 f \"671\" native=None";
+        "Ok[1] Tool_call c671 f [671] native=None";
+        "Ok[1] Tool_call c671 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c671 f {} native=None" ])
+   ;
+   check "D671 29 parser calls args"
+     (slice671 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA671\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":671}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D671 30 parser parts candidates"
+     (slice671 232 240 =
+      [
+        "Error problem=internal message=m671 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m671\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi671 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi671 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi671 native=None | Text_end text-0 native=None | Tool_call c671 f {} native=google={\"thoughtSignature\":\"cs671\"}" ])
+   ;
+   check "D671 31 seq next sse"
+     (slice671 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi671 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c671 f {} native=None ;; Error problem=internal message=m671 status=500 code=- body={\"error\":{\"message\":\"m671\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi671 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi671 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D671 32 sse seq text finish"
+     (slice671 248 256 =
+      [
+        "Error problem=internal message=m671 status=503 code=- body={\"error\":{\"message\":\"m671\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=1342. out=2. noncached=1342. cached=- reasoning=- total=1344. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi671 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi671 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r671 native=google={\"thoughtSignature\":\"rs671\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs671\"} | Tool_call c671 f {} native=google={\"thoughtSignature\":\"cs671\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
