@@ -404,6 +404,13 @@ let () =
   let db = die (Duck_db.load p) in
   let other = at "other.duck" in
   seed other;
+  (* phase 288: an identical-copy rename now rebinds
+     (phase 287/288), so the replaced-base refusal
+     pin uses different content: same size, middle
+     byte flipped *)
+  let other_data = read_file other in
+  write_file other
+    (flip other_data (String.length other_data / 2));
   Unix.rename other p;
   check "replaced base project_get = other"
     (kind_of (Duck_domain.project_get_classified db "prj00042")

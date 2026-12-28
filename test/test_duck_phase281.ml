@@ -406,11 +406,11 @@ let () =
   let idem_err = save_err idem_db idem_file in
   Printf.printf "bench281 idem lazy err=%s\n%!"
     (Option.value idem_err ~default:"-");
-  (* the digest passes an identical copy (stale_base
-     does not refuse it as different-content); a lazy
-     loaded db then meets the pre-281 segment inode
-     guard on rewrite and refuses classified, file
-     untouched, reload+retry lands *)
+  (* phase 287/288: the digest passes an identical
+     copy and the lazy descriptors rebind to the
+     proven new inode, so the save lands on the same
+     db value (pre-287 the segment inode guard
+     refused and reload was required) *)
   let idem_retry =
     match D.load_classified idem_file with
     | Ok db2 ->
@@ -418,14 +418,11 @@ let () =
           (D.insert_classified db2 "s"
              [ D.Text "idem-281"; D.Text "identical copy" ]);
         save_err db2 idem_file = None
-        && D.table_row_count db2 "s" = 4
+        && D.table_row_count db2 "s" = 5
     | Error _ -> false
   in
-  check "identical copy: digest passes, lazy guard refuses, retry lands"
-    ((match idem_err with
-      | Some m -> contains m "expected inode"
-      | None -> false)
-    && idem_retry);
+  check "identical copy: digest passes, rebinds, save lands"
+    (idem_err = None && idem_retry);
   (* resident db (created+saves by this value): the
      phase-150 identical-copy save lands directly *)
   let res_file = Filename.concat dir "resident.duck" in

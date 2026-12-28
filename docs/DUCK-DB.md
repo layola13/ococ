@@ -30120,8 +30120,12 @@ fsync 语义未改。
   checkpoint/vacuum 与 db 感知读入口同 db 值
   落地、不再须 reload；不同内容 rename、
   外部 append、torn tail、FULL_DIGEST=off
-  仍拒绝，表级内部 fold 未经 db 感知入口
-  时仍拒、为明列界）。
+  仍拒绝；phase288 补齐其余 db 感知入口
+  （fold/streaming fold、rows_at_ordinals、
+  lookup_many/meta/many_meta 无索引扫描、
+  delete_where、map_rows_journal，qualified
+  委托随之覆盖），表级内部 fold 未经任何
+  db 感知入口时仍拒、为明列界）。
 
 ### 正确性维度（本阶段亲测）
 
@@ -32155,3 +32159,141 @@ fts_create 对照/checkpoint/CJK 守成）；
 （OPENCODE_DUCK_DAEMON=off，四并行披露，
 不冒充单次顺序全量）。TMPDIR 钉 .tmp287
 并清理。
+
+## 第二百八十八阶段（2026-12-29，挂着项继续清：identical rename 重绑定补齐其余 db 感知入口——fold/ordinals/lookup_many/meta/delete_where/map_rows；热峰/checkpoint/CJK/fts_create/大 base load 复测守成；保持 PIE）
+
+用户定调：继续完成 Linux 版本，全面超越
+sqlite；落后如实列，不声称全面超越。两真
+阻塞（真实 opencode.db 本体差分、Win/mac
+CI 实跑）执行等用户裁定，本阶段不触发 CI、
+不碰真实库/真实密钥，主库 ack 前 fsync
+语义未改。合成 20000 行小形与大形，预热
+2 + 测 5 中位。
+
+一、identical rename 重绑定入口全扫。
+
+phase287 明列界：表级内部 fold 未经 db
+感知入口时仍按 phase82 拒绝。本阶段探针
+亲测发现一批 db 感知公开入口确实直达表级
+fold/扫描而不经 base_fd/stale_base，identical
+rename 后首触即 refused、须 reload：fold_rows、
+fold_rows_streaming、rows_at_ordinals、
+lookup_many_by/lookup_meta_by（无索引扫描路；
+带索引路经 base_fd 已重绑定，探针 Ok）、
+delete_where。现八入口入口处补
+maybe_rebind_base（fold_rows、fold_rows_streaming、
+rows_at_ordinals、lookup_many_by、lookup_meta_by、
+lookup_many_meta_by、delete_where、
+map_rows_journal；qualified fold/delete 委托
+随之覆盖，attached 亲测），与 phase287 同
+语义：inode 已动、尺寸恰 base_len、全区摘要
+经 fd 证明吻合才重绑定；不同内容 rename
+（同尺寸中段翻转）、rename+外部 append
+（尺寸已动）、FULL_DIGEST=off 仍拒绝且文件
+不动。代价同 phase287：同 inode 快路每入口
+多一次 stat，rename 后首触付一遍全区哈希。
+表级内部 fold 未经任何 db 感知入口仍拒，
+为剩余明列界（无 db 句柄可证明摘要）。
+
+亲测：八入口 identical rename 首触 exact
+（fold 计数+n 校验和、streaming 计数、
+ordinals 三行逐格、lookup_many/meta/many_meta
+精确、delete_where 删 1 行后 save 落地、
+map_rows_journal 改行后 save 落地、attached
+qualified fold 计数）；fold 重绑定后 save
+落地、再翻转 save 拒绝、恢复落地；大形
+（20MiB）fold 首触重绑定 exact；四入口
+不同内容 rename 拒绝不动、rename+append
+fold 拒绝、off 臂 fold 拒绝（界钉）；
+phase287 save 首触重绑定复钉。代价 A/B
+（小形 fold，交替 reps，预热 2+测 5 中位）：
+plain 中位 6.88ms 对 identical-rename 首触
+中位 8.17ms（差约 1.3ms 为 4MiB 全区哈希
+量级）。
+
+二、其余挂着项复测守成（只量不攻）。
+
+热态树 Pss 中位 25668KiB（约 25.1MiB），
+create 中位 126.9ms、first 约 5.8ms，幅度
+仍高于 sqlite 进程口径，未清，守成门
+<40MiB 粗回归界（Pss 共享敏感，历轮
+25-31MiB 波动）。
+fts_create 委托中位 126.9ms 对 sqlite
+external-content FTS5 rebuild 中位 109.6ms
+（WAL+synchronous=FULL 含 commit fsync，
+预热 2+测 5）：本轮落后，sqlite 侧同日两轮
+175.4/109.6 波动大，不报
+反超，口径差异明记，挂着不摘。
+checkpoint 尾界默认倍数单 rep：8x50 写
+p50/p95/max 17.7/49.2/110.5ms、checkpoints
+13、file 4497012B、reload 2.0ms，默认 16
+不变（phase278 A/B 有据）。
+CJK 小样本同 phase279-287：含 CJK 叶查询
+duck 21,7,19,22,17,20 为 sqlite 22,17,7,20
+超集，database 序两侧一致（17,19,20,0），
+偏离未清（CJK 子串层为 phase202 有意设计，
+清掉即删功能，维护模式不动）。
+大 base load 全区哈希：load 中位 off
+0.29ms / on 4.38ms（20MiB 一次性约
++4.1ms），append save off 42.46 / on
+41.61ms（增量记录、fsync 方差内）。指纹
+失配比对 O(base) 界不变。
+
+收尾清单状态更新（phase275 三档，清单
+正文同步更新）：真阻塞两项不变（本体
+差分脚本待裁定运行、CI 草案待裁定
+触发）；identical rename 重绑定入口界
+清至表级内部 fold 一项（phase288 八入口
+补齐）；热态峰幅度、checkpoint 16x、含
+CJK 叶查询超集、fts_create/build 口径仍
+挂；其余挂着项（resolve miss 双 hash、
+encode estimate、persist write、daemon
+单独 RSS、churn reload、混合 p95、
+geopoly 无 oracle、真断电、多机）状态
+不变。
+
+仍落后项（不掩盖）：热态树 Pss 幅度未清
+（本轮约 25.1MiB、历轮至约 30.4MiB）；
+checkpoint 尾界 16x 不变；含 CJK 叶查询
+超集偏离在；fts_create/build 口径未摘挂
+（本轮 126.9 对 109.6 落后、波动不报反超）；
+大 base load 全区哈希约 +4.1ms/20MiB、
+指纹失配比对 O(base)；粗粒度 fs 年轻
+base 每 save 一遍比对、亚毫秒同 tick 与
+未 msync mmap 翻转、sealed 同尺寸原地
+翻转（unseal 认证拒绝）为明列界；
+identical rename 重绑定界（off 臂/torn/
+表级内部 fold 未经入口）明列；其余挂着
+项同 phase275 清单。真阻塞仍在，先于
+性能。
+
+未验证/诚实界：真实 opencode.db 本体
+差分未运行；FTS 真实语料同序未验；
+Windows/macOS 真机与 CI 实跑未清；
+粗粒度时间戳 fs 真机未验（本机 ns 时间戳）；
+真断电耐久未验（kill-9 亲测，ack 前
+fsync 未改）；geopoly 无 oracle；全量
+runtest 未跑（本地只跑 test_duck_*）；
+多机共享同一库文件不支持；不声称 lion
+合并门槛满足，不声称全面超越 sqlite。
+
+验证：新增 test_duck_phase288 30/30
+（docs/PIE、八入口 identical rename 首触
+exact、attached qualified fold、fold 后
+save/翻转/恢复、大形 fold 首触、四入口
+不同内容拒绝、rename+append/off 臂界、
+phase287 复钉、fold 代价 A/B、大 base
+load A/B、热峰/fts_create 对照/checkpoint/
+CJK 守成）；相关 phase283 41/41、284
+54/54、285 63/63、286 76/76、287 86/86、
+218 30/30、255 53/53、221 40/40、24
+126/126 全绿。旧期望同步：phase85-105
+replaced-base 钉原以同种子 identical 替换
+期望拒绝，phase287/288 重绑定语义下改
+不同内容（同尺寸中段翻转）替换、拒绝断言
+不变；phase281 identical 期望改重绑定落地。
+全量 test_duck_* 271 文件亲跑首轮 249 pass、
+22 fail（即上述旧期望），修复后 22 文件
+隔离复跑全 pass（OPENCODE_DUCK_DAEMON=off，
+四并行披露，不冒充单次顺序全量）。
+TMPDIR 钉 .tmp288 并清理。

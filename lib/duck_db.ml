@@ -4212,7 +4212,17 @@ let rebind_identical_base db path st =
    path is set; the hash runs only on an inode move.
    Table-only internal folds reached without a
    db-aware entry keep the phase-82 refusal until an
-   entry point rebinds -- stated bound. *)
+   entry point rebinds -- stated bound.  Phase 288
+   wires the remaining db-aware entries that reach
+   lazy descriptors without passing [base_fd] /
+   [stale_base]: fold_rows / fold_rows_streaming
+   (qualified fold delegates), rows_at_ordinals,
+   lookup_many_by / lookup_meta_by /
+   lookup_many_meta_by (their no-index scan paths;
+   indexed paths already rebound via [base_fd]),
+   delete_where (qualified delegates) and
+   map_rows_journal.  Each pays the same one stat;
+   the hash runs only on an inode move. *)
 let maybe_rebind_base db =
   match db.base_path with
   | Some path -> (
@@ -5057,6 +5067,7 @@ let raw_map_rows db t pairs =
    form is a wrapper returning the historical message
    byte-identically. *)
 let map_rows_journal_classified db t f =
+  maybe_rebind_base db;
   match materialize_classified t with
   | Error _ as e -> e
   | Ok () ->
@@ -5418,6 +5429,7 @@ let materialize_streamed_bytes db name =
    removed rows (see [fk_cascade]).  The count is rows removed
    from [name] itself, not cascaded child rows. *)
 let delete_where_classified db name pred =
+  maybe_rebind_base db;
   match find_table db name with
   | None -> Error (classified Other_error ("no such table: " ^ name))
   | Some t -> (
@@ -16517,6 +16529,7 @@ let fold_matching_rows t col matcher init f =
           !acc)
 
 let fold_rows_classified db table init f =
+  maybe_rebind_base db;
   match find_table db table with
   | None ->
       Error (classified Other_error ("no such table: " ^ table))
@@ -16526,6 +16539,7 @@ let fold_rows_classified db table init f =
    streaming sync (see [fold_table_rows_gen]);
    [f] must not fold the same table re-entrantly. *)
 let fold_rows_streaming_classified db table init f =
+  maybe_rebind_base db;
   match find_table db table with
   | None ->
       Error (classified Other_error ("no such table: " ^ table))
@@ -16547,6 +16561,7 @@ let fold_rows_streaming_classified db table init f =
    result; the caller decides whether that is an
    error.  Result is sorted by ordinal. *)
 let rows_at_ordinals_classified db table ords =
+  maybe_rebind_base db;
   match find_table db table with
   | None ->
       Error (classified Other_error ("no such table: " ^ table))
@@ -17034,6 +17049,7 @@ let lookup_meta_entries db t table col ki key =
     (lookup_meta_entries_classified db t table col ki key)
 
 let lookup_meta_by_classified db table column key =
+  maybe_rebind_base db;
   match find_table db table with
   | None -> Error (classified Other_error ("no such table: " ^ table))
   | Some t -> (
@@ -17153,6 +17169,7 @@ let fetch_order offs count =
   order
 
 let lookup_many_meta_by_classified db table column keys =
+  maybe_rebind_base db;
   match find_table db table with
   | None -> Error (classified Other_error ("no such table: " ^ table))
   | Some t -> (
@@ -17341,6 +17358,7 @@ let batch_fetch_buf_push buf ki ei offset len checksum =
   buf.fb_len <- i + 1
 
 let lookup_many_by_classified db table column keys =
+  maybe_rebind_base db;
   match find_table db table with
   | None -> Error (classified Other_error ("no such table: " ^ table))
   | Some t -> (

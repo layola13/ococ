@@ -383,6 +383,12 @@ let () =
   let db = die (Duck_db.load p) in
   let other = at "other.duck" in
   seed ~indexes:true other;
+  (* phase 288: identical-copy rename rebinds
+     (phase 287/288); refusal pin uses different
+     content, same size, middle byte flipped *)
+  let other_data = read_file other in
+  write_file other
+    (flip other_data (String.length other_data / 2));
   Unix.rename other p;
   check "replaced base append/insert_classified = other"
     (kind_of (append db "msg00201") = Some Duck_db.Other_error
