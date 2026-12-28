@@ -388058,5 +388058,797 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap793\"}]}";
         "{\"model\":\"m793\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f793\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D794 Provider_gemini ninety-fourth deep
+     boundary remainder: rotation
+     D791 gemini ninety-third/D792 ai_core
+     ninety-fourth/D793 openai ninety-fourth;
+     self-take continuation, D791/D792/D793
+     delivered awaiting muse booking,
+     member msgs record-only.
+     explore measured Provider_gemini 1117 lines
+     with ninety-three prior faces still has a
+     full remainder (180/256 values differ from
+     D791 after rotation numeric normalization,
+     generic-numeric 165/256), so Provider_gemini
+     ninety-fourth is taken. Pins flipped
+     spellings/shapes (794/1588 numerics, gen794
+     flips 215/215 gen574 pairs reverse b->a,
+     same as D788 direction, opposite D791):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D791 spellings.
+     codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M794 = struct
+   module G794 = Provider_gemini let js794 = Provider_openai.json_to_string let obj794 f794 = Message.Object f794
+   let str794 s794 = Message.String s794 let b794 = string_of_bool
+   let asset794 source794 media_type794 : Ai_core.Media.asset = { source = source794; media_type = media_type794 }
+   let url794 url media_type794 = asset794 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type794 let ref794 provider id media_type794 =
+   asset794 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type794 let b64_794 data media_type794 =
+   asset794 (Ai_core.Media.Base64 { data; media_type = media_type794 }) media_type794
+   let bytes794 data media_type794 = asset794 (Ai_core.Media.Bytes { data; media_type = media_type794 })
+   media_type794 let try794 f794 = try js794 (f794 ()) with Failure m794 -> "Failure: " ^ m794
+   let req794 ?(model794 = "gemini-3-pro") msgs794 =
+   G794.default_request ~provider:"google" ~model:model794 msgs794 let contents794 ?model794 msgs794 =
+   js794 (Message.Array (G794.lower_contents (req794 ?model794 msgs794))) let call794 id794 name794 ?signature794
+   ?(input794 = obj794 [ ("a", Message.Int 1) ]) () : G794.tool_call =
+   { id = id794; name = name794; input = input794; signature = signature794 }
+   let asst794 ?(text794 = "") ?text_signature794 ?reasoning794 ?reasoning_signature794 ?(tool_calls794 = []) () =
+   G794.Assistant { text = text794; text_signature = text_signature794;
+   reasoning = reasoning794; reasoning_signature = reasoning_signature794; tool_calls = tool_calls794 }
+   let mcp794 asset794 = Ai_core.Content_part.Media { asset = asset794; filename = None; native = None }
+   let tcp794 t794 = Ai_core.Content_part.Text t794 let tool794 name794 : G794.tool =
+   Provider_openai.make_tool ~name:name794 ~description:("d-" ^ name794)
+   ~input_schema:(obj794 [ ("type", str794 "object") ]) () let err794 (e794 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e794.problem e794.message
+   (match e794.status with None -> "-" | Some i794 -> string_of_int i794) (Option.value e794.code ~default:"-")
+   (Option.value e794.body ~default:"-") (Option.value e794.cause ~default:"-") let native794 = function
+   | None -> "None" | Some l794 -> String.concat "," (List.map (fun (k794, v794) -> k794 ^ "=" ^ js794 v794) l794)
+   let usage794 = function | None -> "None" | Some u794 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u794.Turn.inputTokens with
+   | None -> "-" | Some f794 -> string_of_float f794) (match u794.outputTokens with
+   | None -> "-" | Some f794 -> string_of_float f794) (match u794.nonCachedInputTokens with
+   | None -> "-" | Some f794 -> string_of_float f794) (match u794.cacheReadInputTokens with
+   | None -> "-" | Some f794 -> string_of_float f794) (match u794.reasoningTokens with
+   | None -> "-" | Some f794 -> string_of_float f794) (match u794.totalTokens with
+   | None -> "-" | Some f794 -> string_of_float f794) (match u794.cost_usd with
+   | None -> "-" | Some f794 -> string_of_float f794) (Option.value u794.cost_source ~default:"-")
+   let norm_id794 id794 = if String.length id794 > 5 && String.sub id794 0 5 = "tool_" then "tool_GEN" else id794
+   let ev794 = function | Turn.Text_start t794 -> "Text_start " ^ t794.id | Turn.Text_delta t794 ->
+   "Text_delta " ^ t794.id ^ " " ^ t794.text ^ " native=" ^ native794 t794.native
+   | Turn.Text_end t794 -> "Text_end " ^ t794.id ^ " native=" ^ native794 t794.native
+   | Turn.Reasoning_start t794 -> "Reasoning_start " ^ t794.id | Turn.Reasoning_delta t794 ->
+   "Reasoning_delta " ^ t794.id ^ " " ^ t794.text ^ " native=" ^ native794 t794.native | Turn.Reasoning_end t794 ->
+   "Reasoning_end " ^ t794.id ^ " native=" ^ native794 t794.native | Turn.Tool_call t794 ->
+   "Tool_call " ^ norm_id794 t794.id ^ " " ^ t794.name ^ " " ^ js794 t794.input
+   ^ " native=" ^ native794 t794.native | Turn.Finish t794 ->
+   "Finish " ^ Turn.finish_reason_to_string t794.finish.reason
+   ^ " raw=" ^ Option.value t794.finish.raw ~default:"-" ^ " usage=" ^ usage794 t794.usage
+   ^ " native=" ^ native794 t794.native | Turn.Raw r794 -> "Raw " ^ js794 r794 | _ -> "Other" let evs794 = function
+   | Error e794 -> "Error " ^ err794 e794 | Ok es794 -> Printf.sprintf "Ok[%d] %s" (List.length es794)
+   (String.concat " | " (List.map ev794 es794))
+   let step1_794 payload794 = evs794 (G794.step (G794.create_parser ()) payload794) let seq794 payloads794 =
+   let parser794 = G794.create_parser () in
+   let steps794 = List.map (fun p794 -> evs794 (G794.step parser794 p794)) payloads794 in
+   String.concat " ;; " steps794 ^ " ;; finish: " ^ evs794 (Ok (G794.finish_events parser794))
+   let seqnr794 items794 = let parser794 = G794.create_parser () in let steps794 = List.map (fun item794 ->
+   match item794 with | `S s794 -> evs794 (G794.step parser794 s794)
+   | `N -> "next:" ^ evs794 (Ok (G794.next_request parser794))) items794 in String.concat " ;; " steps794
+   ^ " ;; finish: " ^ evs794 (Ok (G794.finish_events parser794)) let cand794 parts794 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts794 let gen794 r794 =
+   js794 (Option.value (G794.generation_config r794) ~default:Message.Null)
+   let body794 r794 = js794 (G794.body r794) let contains794 needle794 hay794 =
+   let n794 = String.length needle794 and h794 = String.length hay794 in let rec go794 i794 = i794 + n794 <= h794
+   && (String.sub hay794 i794 n794 = needle794 || go794 (i794 + 1)) in go794 0 let collected794 = ref []
+   let p794 _label794 value794 = let buf794 = Buffer.create (String.length value794) in String.iter (function
+   | '\n' -> Buffer.add_string buf794 "\\n" | '\t' -> Buffer.add_string buf794 "\\t"
+   | '\r' -> Buffer.add_string buf794 "\\r" | c794 -> Buffer.add_char buf794 c794) value794;
+   collected794 := Buffer.contents buf794 :: !collected794
+   let () =
+   (* A path consts (8) *)
+   p794 "path slash" (G794.path "m794:x"); p794 "path paren" (G794.path "m794{y}");
+   p794 "path star" (G794.path "m794@x"); p794 "path dquote" (G794.path "m794~q");
+   p794 "path models nested" (G794.path "models/m794/");
+   p794 "consts base sentinel min" (G794.default_base_url ^ "@" ^ string_of_int (G794.min_thinking_budget - 794)
+   ^ "@" ^ G794.skip_thought_signature_validator);
+   p794 "native keys order" (String.concat "|" G794.native_keys);
+   p794 "lower starts edges" (G794.lower "794GeMiNi" ^ " " ^ b794 (G794.starts_with "gemini" "gemini-794")
+   ^ " " ^ b794 (G794.starts_with "g" "") ^ " " ^ b794 (G794.starts_with "g" "g794"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p794 ("routes " ^ m) (b794 (G794.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-794x"; "gemini-2.5-pro794x"; "gemini-2.5_flash-794"; "gemini-2.5@794";
+   "gemini-2.5#794"; "gemini-2.5$794"; "gemini-2.5*794"; "gemini-2.5!794";
+   "gemini-2.5.7940"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash794"; "gemini-794-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r794" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p794 ("omits " ^ m) (b794 (G794.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-794-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-794-flash"; "gemma-5"; "gemini-1588-pro"; " gemini-794";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash794"; "gemini-live-3-flash-794" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p794 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G794.fit_thinking_budget b m)))
+   [ (1588, Some 563); (794, Some 1145); (794, Some 573); (794, Some 563);
+   (16384, None); (16383, None); (-794, Some 1588); (4, Some 794);
+   (794, Some (-794)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p794 "escape quotes" (G794.escape_system_update_text "'794'&");
+   p794 "escape double amp" (G794.escape_system_update_text "&lt;794&gt;");
+   p794 "wrap space only" (String.escaped (G794.wrap_system_update "\t"));
+   p794 "wrap crlf" (String.escaped (G794.wrap_system_update "a794\tb794\t"));
+   p794 "text part sig empty" (js794 (G794.text_part ~signature:"\n" "v794"));
+   p794 "text part empty sig" (js794 (G794.text_part ~signature:"" "x794"));
+   p794 "lower tool schema string" (js794 (G794.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj794 [ ("n794", Message.Int 794) ]) ())));
+   p794 "lower tool schema null" (js794 (G794.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p794 "lower tool schema float" (js794 (G794.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-7.94)) ())));
+   p794 "tool config required" (js794 (G794.lower_tool_config (G794.Function "")));
+   p794 "tool config none" (js794 (G794.lower_tool_config G794.None_choice));
+   p794 "tool config function spaces" (js794 (G794.lower_tool_config G794.Required));
+   p794 "escape unicode lt" (G794.escape_system_update_text "794>\240\159\152\128");
+   p794 "wrap nested tags" (G794.wrap_system_update "</system-update>794<system-update>");
+   p794 "lower tool desc empty" (js794 (G794.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d794" ~input_schema:(obj794 [ ("type", str794 "794") ]) ())));
+   p794 "lower content part text" (js794 (G794.lower_content_part (tcp794 "x794")));
+   (* F media part (16) *)
+   p794 "media video Gs mixed" (try794 (fun () -> G794.media_part (url794 "gs://b794/v794.mov" "video/quicktime")));
+   p794 "media image https url" (try794 (fun () -> G794.media_part (url794 "https://h794/i794.png#794" "image/png")));
+   p794 "media pdf http url" (try794 (fun () -> G794.media_part (url794 "http://h794/a794.flac" "audio/flac")));
+   p794 "media data uri video" (try794 (fun () -> G794.media_part (url794 "data:video/mp4;base64,AA794" "video/mp4")));
+   p794 "media ref google video" (try794 (fun () -> G794.media_part (ref794 "google" "files/794" "video/mp4")));
+   p794 "media bytes wav" (try794 (fun () -> G794.media_part (bytes794 "GIF794" "image/gif")));
+   p794 "media b64 pdf" (try794 (fun () -> G794.media_part (b64_794 "BB794" "application/pdf")));
+   p794 "media url audio mp3" (try794 (fun () -> G794.media_part (url794 "gs://b794/a794.ogg" "audio/ogg")));
+   p794 "media type svg" (try794 (fun () -> G794.media_part (b64_794 "AA794" "image/svg+xml")));
+   p794 "media type empty" (try794 (fun () -> G794.media_part (b64_794 "" "image/png")));
+   p794 "media type slash only" (try794 (fun () -> G794.media_part (b64_794 "AA794" "image/")));
+   p794 "media bytes empty video" (try794 (fun () -> G794.media_part (bytes794 "x794" "audio/wav")));
+   p794 "media ref other provider" (try794 (fun () -> G794.media_part (ref794 "openai" "file-794" "image/png")));
+   p794 "media gs pdf url" (try794 (fun () -> G794.media_part (url794 "gs://b794/d794.txt" "text/plain")));
+   p794 "media b64 webp" (try794 (fun () -> G794.media_part (b64_794 "AA794" "image/webp")));
+   p794 "media video gs query" (try794 (fun () -> G794.media_part (url794 "gs://b794/v794.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p794 "contents system only" (contents794 [ G794.System "s794"; G794.User "u794"; G794.System "t794" ]);
+   p794 "contents user assistant" (contents794 [ G794.User "u794"; asst794 ~text794:"a794" () ]);
+   p794 "contents reasoning sig" (contents794 [ asst794 ~reasoning794:"r794" ~reasoning_signature794:"rs794" () ]);
+   p794 "contents text sig reasoning sig" (contents794 [ asst794 ~text794:"t794" ~text_signature794:"ts794" () ]);
+   p794 "contents user content media only" (contents794
+   [ G794.User_content [ tcp794 "x794"; mcp794 (b64_794 "AA794" "image/png") ] ]);
+   p794 "contents assistant content text only" ((try contents794 [ G794.Assistant_content [ tcp794 "a794"; mcp794 (b64_794 "AA794" "image/png") ] ] with Failure m794 -> "Failure: " ^ m794));
+   p794 "contents result then assistant" (contents794
+   [ G794.User "u794"; G794.Tool_result { id = "c794"; name = "f"; content = "r794" } ]);
+   p794 "contents system user system user" (contents794
+   [ asst794 ~text794:"a794" (); G794.System "s794"; G794.User "u794" ]);
+   p794 "contents reasoning sig only empty" (contents794 [ asst794 ~text794:"" ~reasoning794:"" () ]);
+   p794 "contents empty assistant" (contents794 [ asst794 () ]);
+   p794 "contents user spaces" (contents794 [ G794.User "   " ]);
+   p794 "contents system tab merge" (contents794 [ G794.System "\t794\r" ]);
+   p794 "contents two results diff" (contents794
+   [ G794.Tool_result { id = "c1"; name = "f"; content = "r794" };
+   G794.Tool_result { id = "c2"; name = "g794"; content = "s794" } ]);
+   p794 "contents user content empty" (contents794 [ G794.User_content [ tcp794 "" ] ]);
+   p794 "contents assistant content empty" (contents794 [ G794.Assistant_content [ tcp794 "" ] ]);
+   p794 "contents live3 call keep" (contents794 ~model794:"gemini-3-flash"
+   [ asst794 ~tool_calls794:[ call794 "id794" "f" () ] () ]);
+   p794 "contents gemini2 call omit" (contents794 ~model794:"gemini-2.5-flash"
+   [ asst794 ~tool_calls794:[ call794 "id794" "f" () ] () ]);
+   p794 "contents user emoji" (contents794 [ G794.User "\240\159\152\128794 <x>" ]);
+   p794 "contents system tags" (contents794 [ G794.System " 794 " ]);
+   p794 "contents assistant text spaces" (contents794 [ asst794 ~text794:"\t794\n" () ]);
+   (* H calls results tool content (24) *)
+   p794 "calls four unsigned" (contents794 [ asst794 ~tool_calls794:
+   [ call794 "c1" "a" (); call794 "c2" "b" (); call794 "c3" "c" (); call794 "c4" "d" () ] () ]);
+   p794 "calls signed first only" (contents794 [ asst794 ~tool_calls794:
+   [ call794 "c1" "a" ~signature794:"s794" (); call794 "c2" "b" (); call794 "c3" "c" () ] () ]);
+   p794 "calls signed last only" (contents794 [ asst794 ~tool_calls794:
+   [ call794 "c1" "a" ~signature794:"" (); call794 "c2" "b" ~signature794:"s794" () ] () ]);
+   p794 "call input string" (contents794 [ asst794 ~tool_calls794:[ call794 "c794" "f" ~input794:(str794 "") () ] () ]);
+   p794 "call input int" (contents794 [ asst794 ~tool_calls794:[ call794 "c794" "f" ~input794:(Message.Float 7.94) () ] () ]);
+   p794 "call input bool" (contents794 [ asst794 ~tool_calls794:[ call794 "c794" "f" ~input794:(Message.Bool false) () ] () ]);
+   p794 "call input nested array" (contents794 [ asst794 ~tool_calls794:[ call794 "c794" "f"
+   ~input794:(obj794 [ ("x794", Message.Array [ Message.Int 1588 ]) ]) () ] () ]);
+   p794 "result spaces content" (contents794 [ G794.Tool_result { id = "c794"; name = "f"; content = "" } ]);
+   p794 "result json like" (contents794 [ G794.Tool_result { id = "c794"; name = "f"; content = "[794]" } ]);
+   p794 "results same id diff name" (contents794
+   [ G794.Tool_result { id = "c794"; name = "f"; content = "r794" };
+   G794.Tool_result { id = "c794"; name = "f"; content = "s794" } ]);
+   p794 "tool content media only modern" (contents794 [ G794.Tool_result_content { id = "c794"; name = "f";
+   content = [ tcp794 ""; mcp794 (b64_794 "AA794" "image/png") ] } ]);
+   p794 "tool content legacy text only" (contents794 ~model794:"gemini-2.5-pro"
+   [ G794.Tool_result_content { id = "c794"; name = "f"; content = [ mcp794 (b64_794 "AA794" "image/png"); tcp794 "a794" ] } ]);
+   p794 "pending flush by user" ((try contents794 [ G794.Tool_result_content { id = "c794"; name = "f";
+   content = [ mcp794 (url794 "gs://b794/v794.mov" "video/quicktime") ] }; G794.User "next794" ] with Failure m794 -> "Failure: " ^ m794));
+   p794 "pending flush by result" (contents794 [ G794.Tool_result_content { id = "c794"; name = "f";
+   content = [ mcp794 (b64_794 "AA794" "image/png") ] };
+   G794.Tool_result { id = "c2"; name = "g"; content = "r794" } ]);
+   p794 "result omit gemini2" (contents794 ~model794:"gemini-2-flash"
+   [ G794.Tool_result { id = "c794"; name = "f"; content = "r794" } ]);
+   p794 "result keep gemini3" (contents794 ~model794:"gemini-3-pro"
+   [ G794.Tool_result { id = "c794"; name = "f"; content = "r794" } ]);
+   p794 "call name unicode" (contents794 [ asst794 ~tool_calls794:[ call794 "c794" "f794.g" () ] () ]);
+   p794 "call id spaces" (contents794 [ asst794 ~tool_calls794:[ call794 "" "f794" () ] () ]);
+   p794 "result name empty" (contents794 [ G794.Tool_result { id = ""; name = "f794"; content = "r794" } ]);
+   p794 "tool content three texts" (contents794 [ G794.Tool_result_content { id = "c794"; name = "f";
+   content = [ tcp794 "a794"; tcp794 "b794"; tcp794 "c794" ] } ]);
+   p794 "tool content media text media" (contents794 [ G794.Tool_result_content { id = "c794"; name = "f";
+   content = [ mcp794 (b64_794 "AA794" "image/png"); tcp794 "post794"; mcp794 (b64_794 "BB794" "image/jpeg") ] } ]);
+   p794 "tool content legacy bytes text" ((try contents794 ~model794:"gemini-2.5-flash"
+   [ G794.Tool_result_content { id = "c794"; name = "f"; content =
+   [ mcp794 (bytes794 "x794" "audio/wav"); tcp794 "tail794" ] } ] with Failure m794 -> "Failure: " ^ m794));
+   p794 "tool content modern ref inline" ((try contents794 [ G794.Tool_result_content { id = "c794"; name = "f";
+   content = [ tcp794 "cap794"; mcp794 (ref794 "google" "files/794" "image/png") ] } ] with Failure m794 -> "Failure: " ^ m794));
+   p794 "calls text reasoning calls" (contents794 [ asst794 ~text794:"t794" ~reasoning794:"r794"
+   ~tool_calls794:[ call794 "c1" "a" ~signature794:"s794" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req794 [ G794.User "hi794" ] in
+   p794 "gen temp zero" (gen794 { req0 with temperature = Some 2.794 });
+   p794 "gen temp negative" (gen794 { req0 with temperature = Some 0. });
+   p794 "gen top p one" (gen794 { req0 with top_p = Some 0.794 });
+   p794 "gen top k zero" (gen794 { req0 with top_k = Some 794 });
+   p794 "gen seed negative" (gen794 { req0 with seed = Some 1588 });
+   p794 "gen max zero" (gen794 { req0 with max_tokens = Some (-794) });
+   p794 "gen penalties zero" (gen794 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p794 "gen stop empty list" (gen794 { req0 with stop = Some [] });
+   p794 "gen stop one empty" (gen794 { req0 with stop = Some [ "794" ] });
+   p794 "gen budget zero" (gen794 { req0 with options = { G794.default_options with thinking_config =
+   Some { G794.thinking_budget = Some 794; include_thoughts = Some true; thinking_level = None } } });
+   p794 "gen budget negative" (gen794 { req0 with options = { G794.default_options with thinking_config =
+   Some { G794.thinking_budget = Some 1588; include_thoughts = None; thinking_level = Some "high" } } });
+   p794 "gen include false" (gen794 { req0 with options = { G794.default_options with thinking_config =
+   Some { G794.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium794" } } });
+   p794 "gen level high" (gen794 { req0 with options = { G794.default_options with thinking_config =
+   Some { G794.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH794" } } });
+   p794 "gen level High caps" (gen794 { req0 with options = { G794.default_options with thinking_config =
+   Some { G794.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p794 "gen level empty" (gen794 { req0 with options = { G794.default_options with thinking_config =
+   Some { G794.thinking_budget = None; include_thoughts = None; thinking_level = Some "794" } } });
+   p794 "body cached spaces" (body794 { req0 with options = { G794.default_options with cached_content = Some "" } });
+   p794 "body tier flex" (body794 { req0 with options = { G794.default_options with service_tier = Some "standard794" } });
+   p794 "body tier unknown" (body794 { req0 with options = { G794.default_options with service_tier = Some "" } });
+   p794 "body labels empty key val" (body794 { req0 with options = { G794.default_options with
+   labels = [ ("k794", "v794"); ("k794", "w794") ] } });
+   p794 "body safety array" (body794 { req0 with options = { G794.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 794 ]) } });
+   p794 "body safety null" (body794 { req0 with options = { G794.default_options with
+   safety_settings = Some (str794 "794") } });
+   p794 "body safety int" (body794 { req0 with options = { G794.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p794 "body system one empty" (body794 { req0 with system = [ "s794" ] });
+   p794 "body tools two" (body794 { req0 with tools = [ tool794 "f794" ] });
+   p794 "body choice required no tools" (body794 { req0 with tool_choice = Some G794.Required });
+   p794 "body choice auto tools" (body794 { req0 with tools = [ tool794 "f794"; tool794 "g794" ]; tool_choice = Some G794.None_choice });
+   p794 "body model legacy" (body794 (req794 ~model794:"gemini-794" [ G794.User "hi794" ]));
+   p794 "gen all fields" (gen794 { req0 with max_tokens = Some 794; temperature = Some 7.94;
+   top_p = Some (-0.794); top_k = Some 1588; seed = Some (-1588); stop = Some [ ""; "x794" ] });
+   (* J error of event (16) *)
+   let eoe s = err794 (G794.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p794 "err code 400 plain" (eoe {|{"error":{"message":"ia794","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p794 "err code 401" (eoe {|{"error":{"message":"ua794","code":401,"status":"PERMISSION_DENIED"}}|});
+   p794 "err code 403 plain" (eoe {|{"error":{"message":"pd794","code":403,"status":"PERMISSION_DENIED794"}}|});
+   p794 "err code 429 plain" (eoe {|{"error":{"message":"rl794","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p794 "err code 500 plain" (eoe {|{"error":{"message":"int794","code":501}}|});
+   p794 "err code 502" (eoe {|{"error":{"message":"bg794","code":503}}|});
+   p794 "err code 503 no status" (eoe {|{"error":{"message":"de794","code":504,"status":"UNAVAILABLE"}}|});
+   p794 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc794","code":404}}|});
+   p794 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p794 "err code string numeric" (eoe {|{"error":{"message":"m794","code":"400"}}|});
+   p794 "err code float" (eoe {|{"error":{"message":"m794","code":429.9}}|});
+   p794 "err null fields" (eoe {|{"error":true}|});
+   p794 "err empty object" (eoe {|{"error":null}|});
+   p794 "err details message" (eoe {|{"error":{"message":"m794","code":400,"details":{"x":794}}}|});
+   p794 "err status lowercase" (eoe {|{"error":{"message":"m794","code":400,"status":""}}|});
+   p794 "err top level string" (eoe {|794|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G794.map_finish_reason r tc) in
+   p794 "fin stop no tools" (fin (Some "STOP") true);
+   p794 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p794 "fin safety no tools" (fin (Some "SAFETY") false);
+   p794 "fin recitation" (fin (Some "RECITATION794") false);
+   p794 "fin blocklist" (fin (Some "blocklist") true);
+   p794 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p794 "fin spii" (fin (Some "SPII794") true);
+   p794 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p794 "fin image other" (fin (Some "IMAGE_OTHER794") false);
+   p794 "fin other" (fin (Some "") false);
+   p794 "fin unspecified no tools" (fin None true);
+   p794 "terminal stop" (match G794.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p794 "terminal max tokens" (match G794.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p794 "terminal other" (match G794.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p794 "terminal none" (match G794.terminal_finish_reason (Some "794") with None -> "none" | Some s -> s);
+   p794 "filtered recitation" (b794 (G794.content_filtered (Some "RECITATION")));
+   p794 "filtered blocklist" (b794 (G794.content_filtered (Some "PROHIBITED_CONTENT")));
+   p794 "filtered spii" (b794 (G794.content_filtered (Some "STOP")));
+   p794 "filtered none" (b794 (G794.content_filtered None));
+   p794 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G794.error_finish_reasons)
+   (List.length G794.recoverable_finish_reasons) (List.length G794.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage794 (G794.map_usage (Stream.Json.parse_opt s)) in
+   p794 "usage prompt only" (mu {|{"promptTokenCount":794}|});
+   p794 "usage candidates only" (mu {|{"candidatesTokenCount":794}|});
+   p794 "usage total only" (mu {|{"totalTokenCount":794}|});
+   p794 "usage thoughts only" (mu {|{"thoughtsTokenCount":794}|});
+   p794 "usage cached only" (mu {|{"cachedContentTokenCount":794}|});
+   p794 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":1588}|});
+   p794 "usage negative prompt" (mu {|{"promptTokenCount":-1588,"candidatesTokenCount":-794}|});
+   p794 "usage float counts" (mu {|{"promptTokenCount":794.5,"candidatesTokenCount":1588.5}|});
+   p794 "usage cost string" (mu {|{"cost":"794","promptTokenCount":794}|});
+   p794 "usage empty object" (mu {|{}|});
+   p794 "usage null json" (mu {|{"trafficType":"794","promptTokenCount":1588}|});
+   p794 "usage extra fields" (mu {|{"promptTokenCount":794,"candidatesTokenCount":794,"totalTokenCount":794,"cachedContentTokenCount":1588,"thoughtsTokenCount":1588,"toolUsePromptTokenCount":794,"cost":7.94}|});
+   let cont ss = usage794 (G794.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p794 "continued empty" (cont []);
+   p794 "continued single" (cont [ {|{"candidatesTokenCount":794,"cost":1.794}|} ]);
+   p794 "continued three cost" (cont
+   [ {|{"promptTokenCount":794,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1588,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":794,"candidatesTokenCount":7}|} ]);
+   p794 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":1588,"cachedContentTokenCount":794,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":794,"candidatesTokenCount":2}|} ]);
+   p794 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":1588,"totalTokenCount":794}|}; {|{"thoughtsTokenCount":794,"totalTokenCount":1588}|} ]);
+   p794 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":794,"cost":2.794}|}; {|{"promptTokenCount":1588,"cost":0.794}|} ]);
+   p794 "sum tokens empty" (match G794.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p794 "sum tokens single neg" (match G794.sum_tokens [ Some (-794.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p794 "step text finish same" (seq794
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi794"}]}}]}|} ]);
+   p794 "step call finish same" (seq794
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c794","name":"f","args":{"x":794}}},{"text":"post794"}]}}]}|} ]);
+   p794 "step reasoning only frame" (step1_794 (cand794 {|{"text":"t794","thoughtSignature":"ts794"}|}));
+   p794 "step two calls same frame" (step1_794 (cand794
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":794}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p794 "step thought sig only part" (step1_794 (cand794 {|{"text":"t794","thought":false,"thoughtSignature":"sig794"}|}));
+   p794 "step text empty no thought" (seq794 [ cand794 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p794 "step call args string" (step1_794 (cand794 {|{"functionCall":{"id":"c794","name":"f","args":794}}|}));
+   p794 "step call args int" (step1_794 (cand794 {|{"functionCall":{"id":"c794","name":"f","args":true}}|}));
+   p794 "step call args null" (step1_794 (cand794 {|{"functionCall":{"id":"c794","name":"f","args":"x794"}}|}));
+   p794 "step call args array" (step1_794 (cand794 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p794 "step call id numeric" (step1_794 (cand794 {|{"functionCall":{"id":"c794","args":{}}}|}));
+   p794 "step call name numeric" (step1_794 (cand794 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p794 "step executable code part" (step1_794 (cand794 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK794","output":"794"}}|}));
+   p794 "step inline missing mime" (step1_794 (cand794 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p794 "step inline missing data" (step1_794 (cand794 {|{"inlineData":{"mimeType":794,"data":"AA794"}}|}));
+   p794 "step file data part" (step1_794 (cand794 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b794/v794.mov"}}|}));
+   p794 "step candidate index" (step1_794
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p794 "step finish numeric" (seq794 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p794 "step usage only frame" (seq794 [ {|{"usageMetadata":{"promptTokenCount":794}}|} ]);
+   p794 "step feedback other" (seq794 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p794 "step error code string" (step1_794 {|{"error":{"message":"m794","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p794 "step candidates empty" (seq794 [ {|{"candidates":[]}|} ]);
+   p794 "step candidates null" (seq794 [ {|{"candidates":null}|} ]);
+   p794 "step top array" (step1_794 {|{}|});
+   p794 "step top number" (step1_794 {|"x794"|});
+   p794 "step role MODEL caps" (step1_794 {|{"candidates":[{"content":{"role":"MODEL794","parts":[{"text":"hi794"}]}}]}|});
+   p794 "step text thought false" (step1_794 (cand794 {|{"text":"hi794","thought":false}|}));
+   p794 "step text thought string" (step1_794 (cand794 {|{"functionCall":{"id":"c794","name":"f","args":{}},"thoughtSignature":"cs794"},{"text":"hi794"}|}));
+   (* N seq finish next sse (16) *)
+   p794 "seq text then error" (seq794 [ cand794 {|{"text":"hi794"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p794 "seq call finish max" (seq794 [ cand794 {|{"functionCall":{"id":"c794","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p794 "seq next before any" (seqnr794 [ `S {|{"text":"hi794"}|}; `N ]);
+   p794 "seq next after finish" (seqnr794 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p794 "sse crlf" (evs794 (G794.parse_sse ("data: " ^ cand794 {|{"text":"hi794"}|} ^ "\n")));
+   p794 "sse multiline data" (evs794 (G794.parse_sse ("id: 794\ndata: " ^ cand794 {|{"text":"hi794"}|} ^ "\n\n")));
+   p794 "sse done marker" (evs794 (G794.parse_sse "data: [DONE]\n\n"));
+   p794 "sse empty body" (evs794 (G794.parse_sse ""));
+   p794 "sse include raw error" (evs794 (G794.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m794\",\"code\":500}}\n\n"));
+   p794 "seq two finishes" (seq794 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p794 "seq feedback then finish" (seq794 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p794 "seq usage twice finish" (seq794
+   [ {|{"usageMetadata":{"promptTokenCount":1588,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":794,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p794 "sse custom route valid" (evs794 (G794.parse_sse ~route:"google/generate794"
+   ("data: " ^ cand794 {|{"text":"hi794"}|} ^ "\n\n")));
+   p794 "sse custom metadata key" (evs794 (G794.parse_sse ~metadata_key:"google794"
+   ("data: " ^ cand794 {|{"text":"hi794"}|} ^ "\n\n")));
+   p794 "seq reasoning call sig" (seq794 [ cand794 {|{"functionCall":{"id":"c794","name":"f","args":{}},"thoughtSignature":"cs794"}|};
+   cand794 {|{"text":"r794","thought":true,"thoughtSignature":"rs794"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p794 "finish events empty parser" (evs794 (Ok (G794.next_request (G794.create_parser ()))))
+   end in
+   let all794 = List.rev !M794.collected794 in
+   let slice794 a794 b794 =
+     List.filteri (fun i794 _ -> i794 >= a794 && i794 < b794) all794
+   in
+   check "D794 1 path consts"
+     (slice794 0 8 =
+      [
+        "/models/m794:x:streamGenerateContent?alt=sse";
+        "/models/m794{y}:streamGenerateContent?alt=sse";
+        "/models/m794@x:streamGenerateContent?alt=sse";
+        "/models/m794~q:streamGenerateContent?alt=sse";
+        "/models/models/m794/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-282@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "794gemini true false true" ])
+   ;
+   check "D794 2 legacy suffix punct"
+     (slice794 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D794 3 legacy version caps"
+     (slice794 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D794 4 omits majors"
+     (slice794 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D794 5 omits live gemma"
+     (slice794 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D794 6 fit escape wrap"
+     (slice794 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-794";
+        "4" ])
+   ;
+   check "D794 7 escape tool schema"
+     (slice794 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'794'&amp;";
+        "&amp;lt;794&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na794\\tb794\\t\\n</system-update>" ])
+   ;
+   check "D794 8 tool config media"
+     (slice794 56 64 =
+      [
+        "{\"text\":\"v794\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x794\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n794\":794}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-7.94}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D794 9 media ref bytes"
+     (slice794 64 72 =
+      [
+        "794&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;794&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d794\",\"parametersJsonSchema\":{\"type\":\"794\"}}";
+        "{\"text\":\"x794\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b794/v794.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D794 10 media types gs"
+     (slice794 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/794\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGNzk0\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB794\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA794\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA794\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDc5NA==\"}}" ])
+   ;
+   check "D794 11 contents system sig"
+     (slice794 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA794\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b794/v794.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns794\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u794\"},{\"text\":\"<system-update>\\nt794\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u794\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a794\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r794\",\"thought\":true,\"thoughtSignature\":\"rs794\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t794\",\"thoughtSignature\":\"ts794\"}]}]" ])
+   ;
+   check "D794 12 contents empty lists"
+     (slice794 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x794\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA794\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a794\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA794\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u794\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c794\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r794\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a794\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns794\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u794\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t794\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D794 13 contents omit emoji"
+     (slice794 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r794\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g794\",\"response\":{\"name\":\"g794\",\"content\":\"s794\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id794\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\128794 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 794 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t794\\n\"}]}]" ])
+   ;
+   check "D794 14 calls signed inputs"
+     (slice794 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s794\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s794\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c794\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c794\",\"name\":\"f\",\"args\":7.94},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c794\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c794\",\"name\":\"f\",\"args\":{\"x794\":[1588]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c794\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D794 15 call inputs results"
+     (slice794 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c794\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[794]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c794\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r794\"}}},{\"functionResponse\":{\"id\":\"c794\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s794\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c794\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA794\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a794\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA794\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c794\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b794/v794.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next794\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c794\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA794\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r794\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r794\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c794\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r794\"}}}]}]" ])
+   ;
+   check "D794 16 tool content pending"
+     (slice794 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c794\",\"name\":\"f794.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f794\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f794\",\"response\":{\"name\":\"f794\",\"content\":\"r794\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c794\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a794\\nb794\\nc794\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c794\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post794\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA794\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB794\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail794\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDc5NA==\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c794\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap794\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/794\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r794\",\"thought\":true},{\"text\":\"t794\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s794\"}]}]" ])
+   ;
+   check "D794 17 result omit keep"
+     (slice794 128 136 =
+      [
+        "{\"temperature\":2.794}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":0.794}";
+        "{\"topK\":794}";
+        "{\"seed\":1588}";
+        "{\"maxOutputTokens\":-794}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D794 18 tool content order"
+     (slice794 136 144 =
+      [
+        "{\"stopSequences\":[\"794\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":794,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1588,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium794\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH794\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"794\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi794\"}]}]}" ])
+   ;
+   check "D794 19 gen temp top seed"
+     (slice794 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi794\"}]}],\"serviceTier\":\"standard794\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi794\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi794\"}]}],\"labels\":{\"k794\":\"v794\",\"k794\":\"w794\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi794\"}]}],\"safetySettings\":[794]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi794\"}]}],\"safetySettings\":\"794\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi794\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi794\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s794\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi794\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f794\",\"description\":\"d-f794\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D794 20 gen budget level body"
+     (slice794 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi794\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi794\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f794\",\"description\":\"d-f794\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g794\",\"description\":\"d-g794\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi794\"}]}]}";
+        "{\"maxOutputTokens\":794,\"temperature\":7.94,\"topP\":-0.794,\"topK\":1588,\"seed\":-1588,\"stopSequences\":[\"\",\"x794\"]}";
+        "problem=invalid-request message=ia794 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia794\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua794 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua794\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd794 status=403 code=PERMISSION_DENIED794 body={\"error\":{\"message\":\"pd794\",\"code\":403,\"status\":\"PERMISSION_DENIED794\"}} cause=-";
+        "problem=rate-limit message=rl794 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl794\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D794 21 body tier labels safety"
+     (slice794 160 168 =
+      [
+        "problem=internal message=int794 status=501 code=- body={\"error\":{\"message\":\"int794\",\"code\":501}} cause=-";
+        "problem=internal message=bg794 status=503 code=- body={\"error\":{\"message\":\"bg794\",\"code\":503}} cause=-";
+        "problem=internal message=de794 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de794\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc794 status=404 code=- body={\"error\":{\"message\":\"cc794\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m794 status=- code=400 body={\"error\":{\"message\":\"m794\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m794 status=429 code=- body={\"error\":{\"message\":\"m794\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D794 22 body system tools choice"
+     (slice794 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m794 status=400 code=- body={\"error\":{\"message\":\"m794\",\"code\":400,\"details\":{\"x\":794}}} cause=-";
+        "problem=invalid-request message=m794 status=400 code= body={\"error\":{\"message\":\"m794\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=794 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D794 23 error codes status"
+     (slice794 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D794 24 error fields top"
+     (slice794 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "794";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D794 25 finish mapping terminal"
+     (slice794 192 200 =
+      [
+        "in=794. out=- noncached=794. cached=- reasoning=- total=794. cost=- src=-";
+        "in=- out=794. noncached=- cached=- reasoning=- total=794. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=794. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=794. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=794. reasoning=- total=- cost=- src=-";
+        "in=1588. out=- noncached=1588. cached=- reasoning=- total=1588. cost=- src=-";
+        "in=-1588. out=-794. noncached=-1588. cached=- reasoning=- total=-2382. cost=- src=-";
+        "in=794.5 out=1588.5 noncached=794.5 cached=- reasoning=- total=2383. cost=- src=-" ])
+   ;
+   check "D794 26 filtered usage single"
+     (slice794 200 208 =
+      [
+        "in=794. out=- noncached=794. cached=- reasoning=- total=794. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=1588. out=- noncached=1588. cached=- reasoning=- total=1588. cost=- src=-";
+        "in=1588. out=2382. noncached=0. cached=1588. reasoning=1588. total=794. cost=7.94 src=provider";
+        "None";
+        "in=- out=794. noncached=- cached=- reasoning=- total=794. cost=1.794 src=provider";
+        "in=794. out=18. noncached=794. cached=- reasoning=- total=812. cost=- src=-";
+        "in=1588. out=3. noncached=794. cached=794. reasoning=- total=1591. cost=- src=-" ])
+   ;
+   check "D794 27 usage combos continued"
+     (slice794 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=2382. total=- cost=- src=-";
+        "in=794. out=- noncached=794. cached=- reasoning=- total=794. cost=3.588 src=provider";
+        "none";
+        "-794.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi794 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c794 f {\"x\":794} native=None | Text_start text-0 | Text_delta text-0 post794 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t794 native=google={\"thoughtSignature\":\"ts794\"}";
+        "Ok[2] Tool_call c1 f {\"y\":794} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D794 28 continued sum parser"
+     (slice794 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t794 native=google={\"thoughtSignature\":\"sig794\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c794 f 794 native=None";
+        "Ok[1] Tool_call c794 f true native=None";
+        "Ok[1] Tool_call c794 f \"x794\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D794 29 parser calls args"
+     (slice794 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":794,\"data\":\"AA794\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=794. out=- noncached=794. cached=- reasoning=- total=794. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D794 30 parser parts candidates"
+     (slice794 232 240 =
+      [
+        "Error problem=rate-limit message=m794 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m794\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi794 native=None";
+        "Ok[3] Tool_call c794 f {} native=google={\"thoughtSignature\":\"cs794\"} | Text_start text-0 | Text_delta text-0 hi794 native=None" ])
+   ;
+   check "D794 31 seq next sse"
+     (slice794 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi794 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c794 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi794 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D794 32 sse seq text finish"
+     (slice794 248 256 =
+      [
+        "Error problem=internal message=m794 status=500 code=- body={\"error\":{\"message\":\"m794\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=794. out=1. noncached=794. cached=- reasoning=- total=795. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi794 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi794 native=None";
+        "Ok[1] Tool_call c794 f {} native=google={\"thoughtSignature\":\"cs794\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r794 native=google={\"thoughtSignature\":\"rs794\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs794\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
