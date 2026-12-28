@@ -21845,6 +21845,28 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                        Publish alias entries mapped to the active
                        relay model on the external route and the
                        Code Assist shape. *)
+                    (* @current route: the active model leads
+                       the catalog and aliases map to it (not
+                       merely the group's first synced model),
+                       so agy's planner lookup hits a budgeted
+                       entry after a group switch *)
+                    let models =
+                      if follow_current && current_model <> "" then
+                        match groups with
+                        | group :: _ ->
+                            let current =
+                              fst
+                                (split_context_variant
+                                   current_model)
+                            in
+                            (group, current, None)
+                            :: List.filter
+                                 (fun (_, id, _) ->
+                                   id <> current)
+                                 models
+                        | [] -> models
+                      else models
+                    in
                     let models =
                       match models with
                       | (group, active, _) :: _
@@ -21876,7 +21898,11 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                     let model_json (group, model, mapped_to) =
                       let caps =
                         match get "modelCapabilities" group with
-                        | Some caps -> get model caps
+                        | Some caps ->
+                            get
+                              (Option.value mapped_to
+                                 ~default:model)
+                              caps
                         | None -> None
                       in
                       let cap field =
@@ -21916,15 +21942,20 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                           ("maxMessageTokens", num_int context);
                           ( "max_input_tokens",
                             num_int (context - output) );
+                          ( "maxInputTokens",
+                            num_int (context - output) );
                           ("contextWindow", num_int context);
                           ("context_length", num_int context);
                           ("max_context_tokens", num_int context);
-                          (* maxTokens is the output cap in
-                             OpenAI/pi catalog semantics; setting
-                             it to the context made agy's
-                             summarization budget
-                             context-maxTokens = 0 *)
-                          ("maxTokens", num_int output);
+                          (* maxTokens is the context total in
+                             agy/Gemini catalog semantics: its
+                             summarization budget is
+                             maxTokens-maxOutputTokens-prompt
+                             (binary strings + 1.6.4 field
+                             experiment 2026-12-28); output
+                             semantics made that negative on
+                             any path that reads the catalog *)
+                          ("maxTokens", num_int context);
                           ("maxOutputTokens", num_int output);
                           ("max_tokens", num_int output);
                           ( "capabilities",
@@ -22032,10 +22063,14 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                            maxTokens/maxOutputTokens positive
                            (template 1048576/65536), group
                            caps/contextWindow win *)
-                        let entry (group, model, _mapped_to) =
+                        let entry (group, model, mapped_to) =
                           let caps =
                             match get "modelCapabilities" group with
-                            | Some caps -> get model caps
+                            | Some caps ->
+                                get
+                                  (Option.value mapped_to
+                                     ~default:model)
+                                  caps
                             | None -> None
                           in
                           let cap field =
@@ -24245,8 +24280,13 @@ let save_relay_client_state client_id entry =
     | Some entry -> set_field client_id entry state
     | None -> remove_field client_id state
   in
-  write_file ~perm:0o600 (relay_clients_state_path ())
-    (Json.to_string_pretty state ^ "\n")
+  if state = Json.Object [] then
+    (* off leaves no binding record behind at all *)
+    try Sys.remove (relay_clients_state_path ())
+    with Sys_error _ -> ()
+  else
+    write_file ~perm:0o600 (relay_clients_state_path ())
+      (Json.to_string_pretty state ^ "\n")
 
 (* ensure gateway + token, pin the port so exported configs
    survive gateway restarts *)
@@ -25378,8 +25418,8 @@ let relay_profile_path () =
             Some (Filename.concat home ".profile")
         | _ -> None)
 
-let relay_wrapper_content client ~path ~base ~token ~model
-    ~models ~protocol ~provider_id ~group_id =
+let relay_wrapper_content ?(follow = false) client ~path ~base
+    ~token ~model ~models ~protocol ~provider_id ~group_id =
   let bin = relay_bin client in
   let args, noargs, guards, skips =
     relay_launch_args client ~base ~model ~models ~provider_id
@@ -25408,12 +25448,36 @@ let relay_wrapper_content client ~path ~base ~token ~model
           ^ (if args = [] then "%*" else " %*") ])
     ^ "\r\n"
   else
+    (* follow mode: the model arg and model env (agy
+       MODELS/TIER_*, claude slots, ...) resolve at launch
+       time from the cxu active group, so switching group
+       in opencode retargets this CLI with no off/on and
+       no stale pinned planner model missing from the
+       @current catalog (user 2026-12-28 swarm budget) *)
+    let launch = relay_launch_model ~model ~models in
+    let quote_arg arg =
+      if not follow || launch = "" then shell_quote arg
+      else if arg = launch then "\"$CXU_RELAY_MODEL\""
+      else if
+        String.length arg > String.length launch
+        && String.sub arg
+             (String.length arg - String.length launch)
+             (String.length launch)
+           = launch
+        && arg.[String.length arg - String.length launch - 1]
+           = '/'
+      then
+        "\""
+        ^ String.sub arg 0
+            (String.length arg - String.length launch)
+        ^ "$CXU_RELAY_MODEL\""
+      else shell_quote arg
+    in
     let quoted_args =
-      String.concat " " (List.map shell_quote args)
+      String.concat " " (List.map quote_arg args)
     in
     let quoted_noargs =
-      String.concat " "
-        (List.map shell_quote (args @ noargs))
+      String.concat " " (List.map quote_arg (args @ noargs))
     in
     let guard_case =
       match guards with
@@ -25455,7 +25519,15 @@ let relay_wrapper_content client ~path ~base ~token ~model
           pairs
       @ [ "# restart a stale/dead gateway after plugin upgrade";
           shell_quote (gateway_sibling ())
-          ^ " gateway-ensure >/dev/null 2>&1 || true";
+          ^ " gateway-ensure >/dev/null 2>&1 || true" ]
+      @ (if follow then
+           [ "# follow cxu active group at launch time";
+             "CXU_RELAY_MODEL=" ^ shell_quote launch;
+             "eval \"$(" ^ shell_quote (gateway_sibling ())
+             ^ " relay-current-env " ^ client.rc_id
+             ^ " 2>/dev/null)\"" ]
+         else [])
+      @ [
           "real_bin=$(command -v " ^ bin ^ " 2>/dev/null || true)";
           "if [ -z \"$real_bin\" ]; then";
           "  echo \"cxu: " ^ bin
@@ -25489,16 +25561,17 @@ let relay_client_env_names client =
 (* write launcher + profile alias; returns (lines, state
    fields). Never fails the whole on: a profile problem
    degrades to the explicit launch command. *)
-let relay_install_launch client ~path ~base ~token ~model
-    ~models ~protocol ~provider_id ~group_id ~previous =
+let relay_install_launch ?(follow = false) client ~path ~base
+    ~token ~model ~models ~protocol ~provider_id ~group_id
+    ~previous =
   let wrapper = relay_wrapper_path client in
   let bin = relay_bin client in
   let lines = ref [] in
   let fields = ref [ ("wrapper", Json.String wrapper) ] in
   (try
      write_file ~perm:0o700 wrapper
-       (relay_wrapper_content client ~path ~base ~token ~model
-          ~models ~protocol ~provider_id ~group_id);
+       (relay_wrapper_content ~follow client ~path ~base ~token
+          ~model ~models ~protocol ~provider_id ~group_id);
      (try Unix.chmod wrapper 0o700 with Unix.Unix_error _ -> ());
      lines :=
        [ "launch: " ^ wrapper ^ "  (or: "
@@ -25623,21 +25696,54 @@ let relay_remove_launch client ~state =
          !lines
          @ [ "WARNING: could not remove launcher " ^ wrapper
              ^ ": " ^ Printexc.to_string exn ]);
-  let profile =
-    match state with
-    | Some state -> (
-        match get_string "profile" state with
-        | Some profile -> Some profile
-        | None -> relay_profile_path ())
-    | None -> relay_profile_path ()
+  (* clean every profile a past on may have written (the
+     recorded one plus bash/zsh/sh candidates): off under
+     a different SHELL than on must not strand the block
+     in the other profile (user 2026-12-28 off residue) *)
+  let profiles =
+    let recorded =
+      match state with
+      | Some state -> (
+          match get_string "profile" state with
+          | Some profile -> [ profile ]
+          | None -> [])
+      | None -> []
+    in
+    let candidates =
+      match home_dir () with
+      | Some home ->
+          List.map (Filename.concat home)
+            [ ".bashrc"; ".zshrc"; ".profile" ]
+      | None -> []
+    in
+    dedup_strings
+      (recorded
+       @ (match relay_profile_path () with
+          | Some profile -> [ profile ]
+          | None -> [])
+       @ candidates)
   in
-  (match profile with
-   | None -> ()
-   | Some profile -> (
+  List.iter
+    (fun profile ->
        try
+         begin
          let target = resolve_symlink profile in
          if Sys.file_exists target then begin
            let current = read_file target in
+           if
+             (not
+                (contains_sub current
+                   (relay_profile_marker_begin client)))
+             && (not (contains_sub current "# >>> cxu-relay-"))
+             && Sys.file_exists (target ^ ".cxu-bak")
+           then begin
+             (try Sys.remove (target ^ ".cxu-bak")
+              with Sys_error _ -> ());
+             lines :=
+               !lines
+               @ [ "removed stale profile backup " ^ target
+                   ^ ".cxu-bak" ]
+           end;
            if
              contains_sub current
                (relay_profile_marker_begin client)
@@ -25664,28 +25770,32 @@ let relay_remove_launch client ~state =
                      ^ " (new shells run bare "
                      ^ relay_bin client ^ " again)" ]
              end;
-             (* backup has served its purpose once no cxu
-                block remains and the profile matches it *)
-             if backup_exists then
-               if
-                 contains_sub stripped "# >>> cxu-relay-"
-               then ()
-               else if
-                 (not (Sys.file_exists target))
-                 || read_file backup = stripped
-               then try Sys.remove backup with Sys_error _ -> ()
-               else
+             (* backup is our generated file: once no cxu
+                block remains in this profile it goes too,
+                even if the user edited the profile since
+                on (their edits stay in the profile) *)
+             if
+               backup_exists
+               && not (contains_sub stripped "# >>> cxu-relay-")
+             then begin
+               try
+                 Sys.remove backup;
                  lines :=
-                   !lines
-                   @ [ "profile backup kept: " ^ backup
-                       ^ " (profile differs from it; your edits kept)" ]
+                   !lines @ [ "removed profile backup " ^ backup ]
+               with Sys_error _ -> ()
+             end
            end
+         end
          end
        with exn ->
          lines :=
            !lines
-           @ [ "WARNING: could not clean shell profile: "
-               ^ Printexc.to_string exn ]));
+           @ [ ("WARNING: could not clean shell profile "
+                ^ profile ^ ": " ^ Printexc.to_string exn) ])
+    profiles;
+  (* generated export dir goes too once empty *)
+  (try Unix.rmdir (relay_export_dir ())
+   with Unix.Unix_error _ -> ());
   (* a plugin process cannot unalias/unset in the user's
      already-open shell; the profile function above falls
      through to the real CLI once the launcher is gone,
@@ -25931,8 +26041,8 @@ let relay_client_on store client provider_group =
                       ^ " models)" ] )
           in
           let launch_lines, launch_fields =
-            relay_install_launch client ~path ~base ~token ~model
-              ~models ~protocol
+            relay_install_launch ~follow client ~path ~base
+              ~token ~model ~models ~protocol
               ~provider_id:(provider_id provider)
               ~group_id:(group_id group) ~previous
           in
@@ -26005,6 +26115,8 @@ let relay_client_off_config client =
           if had_original then
             if Sys.file_exists (path ^ ".bak") then begin
               write_file ~perm:0o600 path (read_file (path ^ ".bak"));
+              (try Sys.remove (path ^ ".bak")
+               with Sys_error _ -> ());
               save_relay_client_state client.rc_id None;
               Ok
                 [ client.rc_icon ^ " " ^ client.rc_label
@@ -26050,6 +26162,8 @@ let relay_remove_codex_catalog ~state =
             if Sys.file_exists (catalog_path ^ ".bak") then begin
               write_file ~perm:0o600 catalog_path
                 (read_file (catalog_path ^ ".bak"));
+              (try Sys.remove (catalog_path ^ ".bak")
+               with Sys_error _ -> ());
               [ "restored " ^ catalog_path ^ " from "
                 ^ catalog_path ^ ".bak" ]
             end
@@ -26072,17 +26186,47 @@ let relay_remove_codex_catalog ~state =
                 ^ " changed since on; left as-is" ])
   | None -> []
 
+(* off also retires a stale (pre-upgrade) gateway: it
+   would keep serving the old catalog to any shell still
+   holding gateway env. A fresh gateway is shared with
+   opencode cxu routing and stays. Dead state file goes. *)
+let relay_off_gateway_cleanup () =
+  if gateway_stale () then begin
+    stop_stale_gateway ();
+    [ "stopped stale pre-upgrade gateway (old catalog);        next on/start restarts it" ]
+  end
+  else
+    match gateway_state () with
+    | Some state
+      when (match get_int "pid" state with
+            | Some pid -> pid <= 0
+            | None -> true)
+           || gateway_alive () = None ->
+        (try Sys.remove (gateway_state_path ())
+         with Sys_error _ -> ());
+        [ "removed dead gateway state file" ]
+    | _ -> []
+
 let relay_client_off client =
   let state = relay_client_state client.rc_id in
   match relay_client_off_config client with
   | Error message ->
+      (* binding/icon clear even when config restore needs
+         manual work; record retained (on=false) for retry *)
+      (match state with
+       | Some state ->
+           save_relay_client_state client.rc_id
+             (Some (set_field "on" (Json.Bool false) state))
+       | None -> ());
       Ok
         (("WARNING: " ^ message)
-         :: relay_remove_launch client ~state)
+         :: relay_remove_launch client ~state
+         @ relay_off_gateway_cleanup ())
   | Ok lines ->
       Ok
         (lines @ relay_remove_codex_catalog ~state
-       @ relay_remove_launch client ~state)
+       @ relay_remove_launch client ~state
+       @ relay_off_gateway_cleanup ())
 
 let relay_client_status client =
   match relay_client_state client.rc_id with
@@ -26176,6 +26320,54 @@ let relay_client_command store client_id action provider_group =
           Error
             ("usage: /cxu-relay-" ^ client_id
            ^ " on|off|status [provider group]"))
+
+(* launcher follow mode: print shell lines resolving the
+   model env + CXU_RELAY_MODEL from the cxu active group
+   at launch time (eval'd by the generated launcher).
+   Empty output on any failure: the launcher keeps its
+   on-time values. *)
+let relay_current_env_cli client_id =
+  match relay_client_of_id client_id with
+  | None -> 1
+  | Some client -> (
+      let store = load_store () in
+      match current_relay store with
+      | Error _ -> 1
+      | Ok (provider, group, model, _note) -> (
+          match relay_gateway_base ~follow:true store provider group with
+          | Error _ -> 1
+          | Ok (base, token, _port) -> (
+              match relay_client_path client with
+              | Error _ -> 1
+              | Ok path ->
+                  let models =
+                    let all = sync_models group in
+                    if model <> "" && not (List.mem model all)
+                    then model :: all
+                    else all
+                  in
+                  let unsets, pairs =
+                    relay_launch_env client ~path ~base ~token
+                      ~model ~models
+                      ~protocol:(group_protocol group)
+                  in
+                  (match unsets with
+                   | [] -> ()
+                   | _ ->
+                       print_endline
+                         ("unset "
+                          ^ String.concat " " unsets));
+                  List.iter
+                    (fun (name, value) ->
+                      print_endline
+                        ("export " ^ name ^ "="
+                         ^ shell_quote value))
+                    pairs;
+                  print_endline
+                    ("CXU_RELAY_MODEL="
+                     ^ shell_quote
+                         (relay_launch_model ~model ~models));
+                  0)))
 
 (* /cxu-relay-setall on|off|status (user 2026-12-26):
    one shot over every named CLI the original cxu
@@ -26294,6 +26486,119 @@ let relay_setall_command store action provider_group =
               results)
   | _ ->
       Error "usage: /cxu-relay-setall on|off|status [provider group]"
+
+(* /cxu-relay-restart (user 2026-12-28): kill the gateway
+   process (stale or not), clear its state, restart it,
+   rebind every relay client that is on (follow clients
+   to the current active group, pinned clients to their
+   pin; launcher/env/config rewritten), then self-check
+   the @current catalog budgets are positive. *)
+let relay_restart_command store =
+  let on_clients =
+    List.filter_map
+      (fun client ->
+        match relay_client_state client.rc_id with
+        | Some state when get_bool "on" state = Some true ->
+            Some (client, state)
+        | _ -> None)
+      relay_setall_clients
+  in
+  let lines = ref [] in
+  let add line = lines := !lines @ [ line ] in
+  (match gateway_state () with
+   | Some state ->
+       add
+         (Printf.sprintf
+            "gateway: stopping pid %s on port %s%s"
+            (match get_int "pid" state with
+             | Some pid -> string_of_int pid
+             | None -> "?")
+            (match get_int "port" state with
+             | Some port -> string_of_int port
+             | None -> "?")
+            (if gateway_stale () then " (stale pre-upgrade)"
+             else ""));
+       stop_stale_gateway ();
+       (try Sys.remove (gateway_state_path ())
+        with Sys_error _ -> ())
+   | None -> add "gateway: no state file (not running)");
+  match ensure_gateway () with
+  | Error message -> Error message
+  | Ok port ->
+      add
+        (Printf.sprintf "gateway: restarted on 127.0.0.1:%d"
+           port);
+      let store = load_store () in
+      List.iter
+        (fun (client, state) ->
+          let follow = get_bool "follow" state = Some true in
+          let provider_group =
+            if follow then None
+            else
+              Some
+                ( get_string_default "provider" "" state,
+                  get_string_default "group" "" state )
+          in
+          match
+            (try relay_client_on store client provider_group
+             with exn -> Error (Printexc.to_string exn))
+          with
+          | Ok (first :: _) -> add ("rebound: " ^ first)
+          | Ok [] -> add ("rebound: " ^ client.rc_id)
+          | Error message ->
+              add
+                ("WARNING: rebind " ^ client.rc_id ^ " failed: "
+                 ^ message))
+        on_clients;
+      if on_clients = [] then
+        add "no relay clients on; gateway restarted only";
+      (* catalog budget self-check on the follow route *)
+      let reply =
+        http_get_local ~store port
+          "/api/relay-gateway/@current/@current/v1/models"
+      in
+      let budget key =
+        let needle = "\"" ^ key ^ "\":" in
+        match
+          let rec find i =
+            if i + String.length needle > String.length reply
+            then None
+            else if
+              String.sub reply i (String.length needle)
+              = needle
+            then Some (i + String.length needle)
+            else find (i + 1)
+          in
+          find 0
+        with
+        | None -> None
+        | Some start ->
+            let rec digits i =
+              if
+                i < String.length reply
+                && reply.[i] >= '0' && reply.[i] <= '9'
+              then digits (i + 1)
+              else i
+            in
+            int_of_string_opt
+              (String.sub reply start (digits start - start))
+      in
+      (match
+         ( budget "maxMessageTokens", budget "maxInputTokens",
+           budget "maxOutputTokens" )
+       with
+       | Some message, Some input, Some output
+         when message > 0 && input > 0 && output > 0 ->
+           add
+             (Printf.sprintf
+ "catalog self-check: maxMessageTokens=%d maxInputTokens=%d maxOutputTokens=%d (positive)"
+                message input output)
+       | _ ->
+           add
+ "WARNING: catalog self-check failed (no positive budget in @current /v1/models; check active group in /cxu-replay)");
+      add
+ "current shell: open a new shell, or source your profile (e.g. source ~/.bashrc) so the launcher function and env are the rebound ones; stale env cleanup: unalias agy 2>/dev/null; unset -f agy 2>/dev/null; unset AGY_LLM_GATEWAY_URL AGY_LLM_GATEWAY_API_KEY AGY_LLM_GATEWAY_WIRE_PROTOCOL AGY_LLM_GATEWAY_MODELS AGY_LLM_GATEWAY_TIER_PRO AGY_LLM_GATEWAY_TIER_FLASH AGY_LLM_GATEWAY_TIER_FLASH_LITE AGY_LLM_GATEWAY_EXTRA_MODELS CLOUD_CODE_URL GOOGLE_GEMINI_BASE_URL GEMINI_API_KEY; hash -r";
+      Ok !lines
 
 (* info-bar icons for clients currently on; capped so all 14
    clients on cannot crowd out the memory/savmtool/savm-safe/
@@ -28389,6 +28694,8 @@ let exec_args_unlocked name args =
                      "cxu: imported %d providers (%s)"
                      (List.length imported) schema)
                  :: warnings))
+    | "cxu-relay-client", [ "restart" ] ->
+        relay_restart_command store
     | "cxu-relay-client", client_id :: action :: rest -> (
         let provider_group =
           match rest with

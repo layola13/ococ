@@ -52,7 +52,7 @@ let root_help =
   String.concat "\n"
     [
       "DESCRIPTION";
-      "  OpenCode command line interface (opencode-fast 0.1.210)";
+      "  OpenCode command line interface (opencode-fast 0.1.211)";
       "";
       "USAGE";
       "  opencode <subcommand> [flags] [<directory>]";
@@ -14794,13 +14794,23 @@ let () = goal_hook := Some build_goal
 (* Configured providers from config, plus every provider with a
    stored credential or a present known env var. No default
    provider/model is invented. *)
+(* Every provider Provider_env knows an env credential for, by
+   its catalog id, so an env-only connection is listed before
+   the catalog loads; keep in sync with known_env_names. *)
 let known_provider_ids =
   [
     "opencode"; "anthropic"; "openai"; "google"; "google-vertex";
     "github-copilot"; "azure"; "amazon-bedrock"; "openrouter"; "groq";
-    "mistral"; "xai"; "deepseek"; "bifrost"; "kong"; "litellm";
+    "mistral"; "xai"; "meta"; "deepseek"; "bifrost"; "kong"; "litellm";
     "portkey"; "databricks"; "neon"; "cloudflare-workers-ai";
-    "snowflake-cortex";
+    "cloudflare-ai-gateway"; "snowflake-cortex"; "alibaba";
+    "digitalocean"; "moonshotai"; "togetherai"; "vercel"; "zai";
+    "fireworks-ai"; "minimax"; "baseten"; "cerebras"; "deepinfra";
+    "typesafe-ai"; "deepgram"; "cartesia"; "assemblyai"; "elevenlabs";
+    "byteplus"; "cohere"; "venice"; "volcengine"; "modal"; "gitlab";
+    "sap-ai-core"; "poe"; "alibaba-cn"; "moonshotai-cn"; "minimax-cn";
+    "minimax-coding-plan"; "minimax-cn-coding-plan"; "zai-coding-plan";
+    "zhipuai"; "zhipuai-coding-plan";
   ]
 
 let configured_providers ctx =

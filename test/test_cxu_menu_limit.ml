@@ -34,26 +34,28 @@ let cxu_commands =
        "cxu-tips";
      ]
     @ List.map (fun id -> "cxu-relay-" ^ id) relay_ids
-    @ [ "cxu-relay-setall" ])
+    @ [ "cxu-relay-setall"; "cxu-relay-restart" ])
 
 let () =
-  (* /cxu: the whole family (11 + 14 relay + setall = 26),
+  (* /cxu: the whole family (11 + 14 relay + setall + restart = 27),
      savmtool-config included, nothing truncated *)
   let options = Tui_input.filter_options Tui_input.Command "cxu" cxu_commands in
-  check "cxu family complete" (List.length options = 26);
+  check "cxu family complete" (List.length options = 27);
   check "savmtool-config present"
     (List.mem "cxu-savmtool-config" (values options));
   check "all cxu options are prefix matches"
     (List.for_all
        (fun v -> String.length v >= 3 && String.sub v 0 3 = "cxu")
        (values options));
-  (* /cxu-relay: 14 clients + setall, not just pi *)
+  (* /cxu-relay: 14 clients + setall + restart, not just pi *)
   let options =
     Tui_input.filter_options Tui_input.Command "cxu-relay" cxu_commands
   in
-  check "relay family complete" (List.length options = 15);
+  check "relay family complete" (List.length options = 16);
   check "relay setall present"
     (List.mem "cxu-relay-setall" (values options));
+  check "relay restart present"
+    (List.mem "cxu-relay-restart" (values options));
   check "relay pi present" (List.mem "cxu-relay-pi" (values options));
   (* through refresh_autocomplete (the take-10 site): same list *)
   let candidates =
@@ -64,7 +66,7 @@ let () =
   in
   (match state.autocomplete with
    | Some ac ->
-       check "refresh cxu complete" (List.length ac.options = 26);
+       check "refresh cxu complete" (List.length ac.options = 27);
        check "refresh savmtool-config present"
          (List.mem "cxu-savmtool-config" (values ac.options))
    | None -> check "refresh cxu open" false);
@@ -73,7 +75,7 @@ let () =
       candidates
   in
   (match state.autocomplete with
-   | Some ac -> check "refresh relay complete" (List.length ac.options = 15)
+   | Some ac -> check "refresh relay complete" (List.length ac.options = 16)
    | None -> check "refresh relay open" false);
   (* prefix matches rank before a description-only fuzzy match,
      and fuzzy matches only fill up to 10 total *)
@@ -85,7 +87,7 @@ let () =
       (described :: cxu_commands)
   in
   check "prefix family excludes fill beyond cap"
-    (List.length options = 26
+    (List.length options = 27
     && not (List.mem "zzz" (values options)));
   let few =
     [ command "cxu-git"; command "cxu-lang" ]

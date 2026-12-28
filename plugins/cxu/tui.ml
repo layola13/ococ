@@ -223,6 +223,44 @@ let relay_setall_command () =
           Ok []);
   }
 
+(* /cxu-relay-restart (user 2026-12-28): kill the gateway
+   process, clear state, restart, rebind every on relay
+   to the current active group (pinned keep their pin),
+   self-check catalog budgets. *)
+let relay_restart_command () =
+  let slash = "cxu-relay-restart" in
+  {
+    (default_tui_command ~key:slash) with
+    id = Some slash;
+    title = Some "cxu relay restart (gateway + rebind)";
+    description =
+      Some
+        "Restart cxu gateway and rebind on relays to the active group";
+    slash_name = Some slash;
+    slash_arguments = true;
+    run =
+      (fun _input ->
+        try
+          (match
+             dialog_loading ~title:("/" ^ slash) (fun () ->
+                 Cxu_common.exec_args "cxu-relay-client"
+                   [ "restart" ])
+           with
+           | Some (Ok lines) ->
+               dialog_alert ~title:"cxu relay restart"
+                 ~message:(String.concat "\n" lines) ()
+           | Some (Error message) ->
+               if not (relay_guide message) then
+                 dialog_alert ~title:"cxu relay restart"
+                   ~message ()
+           | None -> ());
+          Ok []
+        with exn ->
+          dialog_alert ~title:(slash ^ " failed")
+            ~message:(Printexc.to_string exn) ();
+          Ok []);
+  }
+
 (* /cxu-logo on|off|status|set TEXT|diy TEXT (user
    2026-12-26): home first-screen wordmark. on = OPENFAST
    (or the DIY text when set), off = opencode, set/diy TEXT
@@ -480,7 +518,7 @@ let panel_commands () =
   ]
   @ [ logo_command (); tips_command (); share_command_entry () ]
   @ relay_client_commands ()
-  @ [ relay_setall_command () ]
+  @ [ relay_setall_command (); relay_restart_command () ]
   @ split_context_menu ()
 
 (* slot_render polls this per render (80-125ms while the
@@ -651,7 +689,20 @@ let () =
               command = "/cxu-relay-" ^ client.Cxu_common.rc_id ^ " on|off";
               state = (if on then "on" else "off");
             })
-          Cxu_common.relay_clients);
+          Cxu_common.relay_clients
+      @ [
+          {
+            icon = "⟳";
+            name = "relay restart";
+            meaning =
+              "Restart cxu gateway and rebind on relays to the active group";
+            command = "/cxu-relay-restart";
+            state =
+              (match Cxu_common.gateway_alive () with
+               | Some _ -> "gateway running"
+               | None -> "gateway off");
+          };
+        ]);
   set_commands_provider panel_commands;
   serve_tui
     {

@@ -151,6 +151,10 @@ let () =
   check "claude off" ok;
   check "claude restored"
     (read_file (home ^ "/.claude/settings.json") = claude_orig);
+  check "off removes config backups"
+    (not (Sys.file_exists (home ^ "/.codex/config.toml.bak"))
+     && not
+          (Sys.file_exists (home ^ "/.claude/settings.json.bak")));
   (* env client: agy gateway mode (original cxu): four env
      vars + launcher + shell alias, so a new shell's bare
      agy authenticates via the gateway instead of Google
@@ -222,8 +226,18 @@ let () =
   check ("agy status: " ^ out)
     (ok && contains out "launch:" && contains out "models: m1"
      && contains out "alias");
+  (* off under bash must also clean a block stranded in
+     .zshrc by an earlier on under zsh *)
+  write_file (home ^ "/.zshrc")
+    "# user zshrc\n# >>> cxu-relay-agy (generated; /cxu-relay-agy off removes) >>>\nagy() { stale; }\n# <<< cxu-relay-agy <<<\n";
   let out, ok = run "relay-client agy off" in
   check ("agy off: " ^ out) ok;
+  check "off cleans other profiles too"
+    (read_file (home ^ "/.zshrc") = "# user zshrc\n");
+  check "off leaves no binding state file"
+    (not
+       (Sys.file_exists
+          (home ^ "/.config/opencode/cxu-relay-clients.json")));
   check "agy env removed"
     (not
        (Sys.file_exists
@@ -455,6 +469,34 @@ let () =
   let out, ok = run "relay-client agy status" in
   check ("agy status follows B after switch: " ^ out)
     (ok && contains out "other/default model m2");
+  (* launcher resolves model env/args at launch time:
+     after the switch the same launcher runs m2, not the
+     on-time m1 (stale planner model missing from the
+     @current catalog broke agy swarm budgeting) *)
+  let out, ok =
+    run_capture
+      ("HOME=" ^ Filename.quote home ^ " PATH="
+      ^ Filename.quote fake_bin ^ ":$PATH "
+      ^ Filename.quote wrapper ^ " hello")
+  in
+  check ("agy launcher follows B: " ^ out)
+    (ok && contains out "ARGS: --model m2 hello"
+     && contains out "MODELS=m2,gemini-3-pro-high");
+  (* /cxu-relay-restart: old gateway pid dies, gateway
+     restarts, on relays rebind, catalog budget positive *)
+  let gateway_state =
+    read_file (home ^ "/.config/opencode/cxu-gateway.json")
+  in
+  let out, ok = run "relay-client restart" in
+  check ("relay restart: " ^ out)
+    (ok && contains out "gateway: restarted"
+     && contains out "rebound:"
+     && contains out "other/default"
+     && contains out "catalog self-check"
+     && contains out "maxInputTokens=256000");
+  check "restart replaced gateway process"
+    (read_file (home ^ "/.config/opencode/cxu-gateway.json")
+     <> gateway_state);
   let _, ok = run "relay-client agy off" in
   check "agy follow off" ok;
   let out, ok = run "relay-client agy on" in

@@ -793,8 +793,9 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
        (contains reply "\"maxMessageTokens\":272000"
         && contains reply "\"context_window\":272000"
         && contains reply "\"contextWindow\":272000"
-        && contains reply "\"maxTokens\":16000"
+        && contains reply "\"maxTokens\":272000"
         && contains reply "\"max_input_tokens\":256000"
+        && contains reply "\"maxInputTokens\":256000"
         && contains reply "\"maxOutputTokens\":16000"
         && contains reply "\"max_output_tokens\":16000");
      (* single-model + Code Assist fixture shapes agy may
@@ -861,8 +862,9 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
      (* agy /swarm summarization: internal model names must
         exist in the catalog with a usable budget and map to
         the active relay model at inference; maxTokens is the
-        output cap (pi/OpenAI semantics), so a summarization
-        budget of context-maxTokens must stay positive *)
+        context total (agy/Gemini semantics), so the
+        summarization budget maxTokens-maxOutputTokens-prompt
+        stays positive *)
      ignore
        (run_capture
           (Printf.sprintf
