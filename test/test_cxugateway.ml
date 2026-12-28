@@ -362,6 +362,9 @@ class H(http.server.BaseHTTPRequestHandler):
             if 'streamGenerateContent' in self.path:
                 cand1={'content':{'parts':[{'text':'gem think','thought':True},{'text':'gem hello'}]+([vr_block] if vr_probe else [])}}
                 cand2={'content':{'parts':[{'functionCall':{'id':'call_g','name':'read','args':{'path':'g.txt'}}}]},'finishReason':'STOP'}
+                if 'tsig-stream-probe' in raw_text:
+                    cand1['content']['parts'][0]['thoughtSignature']='c2lnLXN0cmVhbS10aG91Z2h0'
+                    cand2={'content':{'parts':[{'functionCall':{'id':'call_gs','name':'read','args':{'path':'s.txt'}},'thoughtSignature':'c2lnLXN0cmVhbQ=='}]},'finishReason':'STOP'}
                 if 'cite-probe' in raw_text:
                     cand1['citationMetadata']={'citationSources':[gem_src]}
                     cand2['citationMetadata']={'citationSources':[gem_src,gem_src2]}
@@ -373,6 +376,9 @@ class H(http.server.BaseHTTPRequestHandler):
                 self.send_response(200); self.send_header('Content-Type','text/event-stream'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
             else:
                 cand={'content':{'parts':[{'text':'gem think','thought':True},{'text':'gem hello'}]+([vr_block] if vr_probe else [])+[{'functionCall':{'id':'call_g','name':'read','args':{'path':'g.txt'}}}]},'finishReason':'STOP'}
+                if 'tsig-probe' in raw_text:
+                    cand['content']['parts'][0]['thoughtSignature']='c2lnLXRob3VnaHQ='
+                    cand['content']['parts'][-1]['thoughtSignature']='c2lnLWZ1bmM='
                 if 'cite-probe' in raw_text:
                     cand['citationMetadata']={'citationSources':[gem_src,gem_src2]}
                 elif 'cite-empty' in raw_text:
@@ -1755,6 +1761,91 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
        (contains reply "chat.completion.chunk"
         && contains reply "gem hello"
         && contains reply "[DONE]");
+     (* Gemini thoughtSignature registry: a functionCall /
+        thought part signature from the Gemini upstream is
+        lost on the anthropic/chat/responses wire, so the
+        gateway registers it and restores it verbatim on
+        the next turn's Gemini emit (Gemini 400s without
+        it); wrong id+args never borrows a signature and
+        an unregistered call never gains a fabricated one *)
+     let reply =
+       post_messages "xpgem1"
+         {|{"model":"m1","max_tokens":50,"messages":[{"role":"user","content":"tsig-probe read it"}],"tools":[{"name":"read","description":"Read","input_schema":{"type":"object"}}]}|}
+     in
+     check "xp gemini tsig turn1 tool_use"
+       (contains reply {|"id":"call_g"|});
+     let _reply =
+       post_messages "xpgem1"
+         {|{"model":"m1","max_tokens":50,"messages":[{"role":"user","content":"read it"},{"role":"assistant","content":[{"type":"thinking","thinking":"gem think","signature":"relay"},{"type":"tool_use","id":"call_g","name":"read","input":{"path":"g.txt"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"call_g","content":"body"}]}],"tools":[{"name":"read","description":"Read","input_schema":{"type":"object"}}]}|}
+     in
+     check "xp gemini tsig restored anthropic history"
+       (contains (xp_capture ()) {|"thoughtSignature": "c2lnLWZ1bmM="|}
+        && contains (xp_capture ())
+             {|"thoughtSignature": "c2lnLXRob3VnaHQ="|}
+        && contains (xp_capture ()) {|"thought": true|});
+     let _reply =
+       post_path "xpgem1" "/v1/chat/completions"
+         {|{"model":"m1","messages":[{"role":"user","content":"read it"},{"role":"assistant","content":null,"tool_calls":[{"id":"call_g","type":"function","function":{"name":"read","arguments":"{\"path\":\"g.txt\"}"}}]},{"role":"tool","tool_call_id":"call_g","content":"body"}]}|}
+     in
+     check "xp gemini tsig restored chat history"
+       (contains (xp_capture ()) {|"thoughtSignature": "c2lnLWZ1bmM="|});
+     let _reply =
+       post_path "xpgem1" "/v1/responses"
+         {|{"model":"m1","input":[{"role":"user","content":[{"type":"input_text","text":"read it"}]},{"type":"function_call","call_id":"call_g","name":"read","arguments":"{\"path\":\"g.txt\"}"},{"type":"function_call_output","call_id":"call_g","output":"body"}]}|}
+     in
+     check "xp gemini tsig restored responses history"
+       (contains (xp_capture ()) {|"thoughtSignature": "c2lnLWZ1bmM="|});
+     (* name+args fallback when the client rewrote the id *)
+     let _reply =
+       post_messages "xpgem1"
+         {|{"model":"m1","max_tokens":50,"messages":[{"role":"user","content":"read it"},{"role":"assistant","content":[{"type":"tool_use","id":"toolu_rewritten","name":"read","input":{"path":"g.txt"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_rewritten","content":"body"}]}]}|}
+     in
+     check "xp gemini tsig name+args fallback"
+       (contains (xp_capture ()) {|"thoughtSignature": "c2lnLWZ1bmM="|});
+     (* negative: wrong id and different args borrows nothing *)
+     let _reply =
+       post_messages "xpgem1"
+         {|{"model":"m1","max_tokens":50,"messages":[{"role":"user","content":"read other"},{"role":"assistant","content":[{"type":"tool_use","id":"call_nope","name":"read","input":{"path":"other.txt"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"call_nope","content":"body"}]}]}|}
+     in
+     check "xp gemini tsig wrong id+args no borrow"
+       (not (contains (xp_capture ()) "thoughtSignature"));
+     (* negative: never-registered call gains no signature *)
+     let _reply =
+       post_messages "xpgem1"
+         {|{"model":"m1","max_tokens":50,"messages":[{"role":"user","content":"write it"},{"role":"assistant","content":[{"type":"tool_use","id":"call_fresh","name":"write","input":{"path":"new.txt"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"call_fresh","content":"ok"}]}]}|}
+     in
+     check "xp gemini tsig unregistered not fabricated"
+       (not (contains (xp_capture ()) "thoughtSignature"));
+     (* streamed Gemini upstream registers too *)
+     let reply =
+       post_messages "xpgem1"
+         {|{"model":"m1","max_tokens":50,"stream":true,"messages":[{"role":"user","content":"tsig-stream-probe read it"}]}|}
+     in
+     check "xp gemini tsig stream turn1 tool_use"
+       (contains reply {|"id":"call_gs"|});
+     let _reply =
+       post_messages "xpgem1"
+         {|{"model":"m1","max_tokens":50,"messages":[{"role":"user","content":"read it"},{"role":"assistant","content":[{"type":"tool_use","id":"call_gs","name":"read","input":{"path":"s.txt"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"call_gs","content":"body"}]}]}|}
+     in
+     check "xp gemini tsig restored after stream"
+       (contains (xp_capture ())
+          {|"thoughtSignature": "c2lnLXN0cmVhbQ=="|});
+     (* gemini inbound carrying its own signature passes
+        through verbatim and is registered for a later
+        cross-protocol turn *)
+     let _reply =
+       post_path "xpgem1" "/v1beta/models/m1:generateContent"
+         {|{"contents":[{"role":"user","parts":[{"text":"read it"}]},{"role":"model","parts":[{"functionCall":{"id":"call_gem","name":"read","args":{"path":"gem.txt"}},"thoughtSignature":"c2lnLWdlbWluaQ=="}]},{"role":"user","parts":[{"functionResponse":{"name":"read","response":{"output":"body"}}}]}]}|}
+     in
+     check "xp gemini inbound tsig passthrough"
+       (contains (xp_capture ()) {|"thoughtSignature": "c2lnLWdlbWluaQ=="|});
+     let _reply =
+       post_messages "xpgem1"
+         {|{"model":"m1","max_tokens":50,"messages":[{"role":"user","content":"read it"},{"role":"assistant","content":[{"type":"tool_use","id":"call_gem","name":"read","input":{"path":"gem.txt"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"call_gem","content":"body"}]}]}|}
+     in
+     check "xp gemini inbound tsig registered"
+       (contains (xp_capture ())
+          {|"thoughtSignature": "c2lnLWdlbWluaQ=="|});
      let reply =
        post_path "xpchatresp" "/v1/chat/completions"
          {|{"model":"m1","messages":[{"role":"user","content":"hi"}]}|}
