@@ -1,0 +1,295 @@
+# CXU-WEB — cxu web 全功能面搬入 ococ：盘点 + 架构
+
+状态：盘点/架构文档（2026-12-28）。实现未开始；本文是分阶段勾选的依据，
+未完成项明列，不宣称完成。
+
+## 0. 口径（用户令）
+
+- 新增独立插件 `/cxu-web`，把 cxu web（codex-react-ui）全前后端功能面搬入 ococ。
+- 已有后端直接用 ococ 现有 serve API，**不要 Bun**（前端自制、无运行时下载、
+  无第三方资产字节/代码复制；只抄功能语义，文案/样式/图标自制）。
+- 后端基本完成，重心在前端；后端只补**真缺口**（§3），且补在插件内 OCaml，
+  不进核心、不改原版协议面（`lib/protocol.ml` 217 条路由不动）。
+- 插件规矩照旧：独立包、懒加载不挡首帧、lite 无插件宿主、slash 在 TUI 内完成、
+  全部原 slash 保留；关掉插件后原版行为零残留。
+
+参考实读范围（只读盘点，未复制资产/代码）：
+`apps/web/src`（app/components/composer/history/mobile/onboarding/settings/
+shell/state/theme/waterfall/locales 等）、`apps/server/src`（约 110 个模块）、
+`frontends/`（14+ 个 CLI 前端 + relay-config）。ococ 侧核对：
+`lib/web_bundle.ml` 头部契约（源 `web/assets/app.js`）、`lib/protocol.ml`
+路由表、`lib/server_handlers.ml` 分发、`lib/http_server.ml` web 路由、
+`lib/server_auth.ml`、`lib/image_web_preview.ml`、`plugins/cxu/*`、
+`plugins/swarm/*`。
+
+图例：**有** = ococ 已有后端，前端直连；**部分** = 路由/数据在但形状或
+覆盖需联调核对/小补；**缺口** = §3 插件内补端点；**不搬/后置** = 与
+ococ 定位冲突或依赖外部运行时，列明理由等用户裁定，不默默丢。
+
+## 1. 功能面清单 + 后端映射（逐项）
+
+### A. 对话 / 会话（核心面）
+
+| # | cxu web 功能 | ococ 映射 | 状态 |
+|---|---|---|---|
+| F01 | 线程列表：分组/置顶/归档/搜索/懒加载历史、状态点、未读 | `GET /api/session?parentID=&archived=&order=desc&limit=`、`/api/session/active`；置顶/分组是前端偏好（localStorage/插件偏好端点 G09） | 有（置顶见 G09） |
+| F02 | 新建会话：选工作区/模型/agent、危险模式确认、新会话策略 | `POST /api/session {title,agent,model}`、`GET /api/model`、`/api/model/default`、`/api/agent`、`/api/project`、`/api/location` | 有 |
+| F03 | 对话瀑布流：虚拟滚动、楼层导航、行内搜索、消息选择/复制、上下文用量条 | `GET /api/session/:id/message`（游标分页，web bundle 已用）、`/api/experimental/session/:id/context/usage`、`/api/session/:id/context` | 有 |
+| F04 | 流式回合：文本/reasoning/tool 增量、任务计划面板、子任务行 | `GET /api/event` SSE（先订阅后发）、`session.text.delta` 等事件（web bundle 契约） | 有 |
+| F05 | Composer：多行输入、slash 命令补全、@文件提及、附件/图片粘贴拖放、排队/steer | `POST /api/session/:id/prompt`（files[] data:/file:）、`/api/command`、`GET /api/fs/find` | 有 |
+| F06 | 模型/agent/variant 切换、推理强度、容量重试提示 | `POST /api/session/:id/model`、`/agent`；variant 随 model ref（web bundle 已带） | 有 |
+| F07 | 中断/后台化/压缩（手动+省钱自动压缩策略） | `POST …/interrupt`、`/background`、`/compact`；自动策略是前端偏好+到阈值调 compact | 有 |
+| F08 | 权限审批卡、question/form 卡、diff 预览审批 | `GET/POST /api/session/:id/permission[/:id/reply]`、`/form[/:id/reply]`、`GET …/diff`（web bundle 已用） | 有 |
+| F09 | 会话操作：改名/归档/删除/fork/回退 stage-commit/导出导入/移动工作区 | `PATCH/DELETE /api/session/:id`、`/fork`、`/revert/*`、`/api/experimental/session/:id/export`、`/import`、`/move` | 有 |
+| F10 | 历史搜索/导出（全文检索、导出文件） | 导出有（F09）；全文检索无端点 → G06 | 缺口 |
+| F11 | SideChat / 群聊（CommandCenter、项目群聊、@成员） | 底层是多 session + swarm board；群聊编排无现成 API → G07（后置阶段） | 缺口 |
+| F12 | Goal 目标：设定/续跑/完成判定、plan 续跑 | ococ `/goal` 在 TUI/会话层；web 读写目标状态无端点 → G08 | 缺口 |
+| F13 | 通知：回合完成提醒、任务 tab、标题徽标 | 前端 Notification API + `/api/event`；push 订阅有 `/api/experimental/push/*` | 有 |
+
+### B. Relay 中转 / Provider（cxu 本体）
+
+| # | 功能 | 映射 | 状态 |
+|---|---|---|---|
+| F14 | Relay 列表/快速创建/编辑/删除、分组（group）全字段、key 轮询池（多行） | cxu 插件 store `~/.config/opencode/cxu.json`（0600）+ sync 热加载进 `/model`；web 需读写端点 → G01 | 缺口（数据/逻辑有，缺 web 端点） |
+| F15 | 拉模型、测连接、模型目录/能力、provider 详情 | cxu 插件已有 fetch/test 逻辑（TUI 面板在用）；web 端点 → G01 | 缺口（同上） |
+| F16 | 加密分享导入/导出（与原版 cxu 互通）、relay 备份导入/导出、目录导入 | cxu-share 已实现（AES-256-GCM/PBKDF2 互通）；web 端点 → G01 | 缺口（同上） |
+| F17 | Gateway 统计：请求日志、用量/账单、图表、健康、重置 | cxu gateway + `/cxu-stats`、`/cxu-requests` 数据在插件内；web 聚合端点 → G02 | 缺口 |
+| F18 | 外部 CLI relay 开关（14 CLI on/off/status、setall、restart） | cxu-relay 已实现（TUI）；web 端点 → G01 | 缺口（同上） |
+| F19 | Free 模型/免费额度、freebuff 会话、省钱模式 | ococ free 模型走核心 provider；额度查询 `/api/experimental/usage/limits` | 部分（形状联调核对） |
+| F20 | Egress 出口/订阅、launch adapters（启动适配/安装/测模型） | 无对应；egress 属 cxu 服务端特性 → G10 后置；launch 安装类不搬（见 §5） | 后置/不搬 |
+
+### C. 工作区：explorer / git / 编辑器
+
+| # | 功能 | 映射 | 状态 |
+|---|---|---|---|
+| F21 | 文件浏览器：树/列表、面包屑、最近工作区、工作区选择 | `GET /api/fs/list?path=`、`/api/project`、`/api/location`、`/api/worktree` | 有 |
+| F22 | 文件查看/编辑保存、新建/重命名/删除/移动、上传下载、图片/PDF 预览 | 读 `GET /api/fs/read/*`、写 `POST /api/experimental/fs/write`；删/移/建目录无端点 → G03；二进制预览走 file ticket（`server_auth`） | 部分 |
+| F23 | 代码编辑器（Monaco 级：高亮/多 tab/脏标记） | 自制轻量编辑器（textarea+自制高亮），不引入 Monaco 资产；保存走 F22 | 有（前端自制，能力降级明列） |
+| F24 | Git 面板：status/diff/stage/unstage/commit/branch/checkout/pull/push/fetch/stash/history/show | 读面 `GET /api/vcs`、`/vcs/status`、`/vcs/branch`、`/vcs/diff`、`/vcs/base`；写操作无端点，cxu-git 逻辑在插件内 → G04 | 部分 |
+| F25 | Diff 审查视图（回合 diff、文件 diff、行级批注 review turn） | `GET /api/session/:id/diff`、`/api/vcs/diff`；批注回送走 prompt | 有 |
+| F26 | Web 预览（dev server 探测、内嵌预览） | `lib/image_web_preview.ml` 容器探测 + serve 同端口；dev-server 探测 → G05 | 部分 |
+
+### D. Terminal / PTY / TUI 嵌入
+
+| # | 功能 | 映射 | 状态 |
+|---|---|---|---|
+| F27 | 终端面板：多 tab PTY、resize、剪贴板、图片粘贴、文件拖放、主题 | `POST /api/pty`、`/connect-token`（ticket）、WS `/api/pty/:id/connect`、`PUT/DELETE /api/pty/:id`（web bundle 已用） | 有 |
+| F28 | 线程 TUI 视图（把 CLI TUI 嵌进网页、工具栏、回复定位） | PTY 跑 ococ 自身 TUI 即可（F27）；外部 CLI TUI 依赖 cxu-relay 配置 | 部分 |
+| F29 | SplitView 分屏（多 pane 会话/终端/文件） | 纯前端布局，pane 内容复用 F03/F21/F27；与 TUI `/cxu-splitview` 偏好是否共享 → G09 | 有（前端） |
+
+### E. Swarm / Agents / Skills
+
+| # | 功能 | 映射 | 状态 |
+|---|---|---|---|
+| F30 | Swarm 看板：roster/posts/claim/review/wakeup、池管理、land | swarm 插件 board/pool 逻辑在插件内（TUI 已用）；web 端点 → G07 | 缺口 |
+| F31 | Agent 名册编辑、readiness、子 agent 总览网格 | `GET /api/agent[/:id]`；名册编辑写 config `PATCH /api/experimental/config` | 部分（形状联调） |
+| F32 | Skills 浏览/作用域/启停、skill 文件查看 | `GET /api/skill`、`/api/experimental/skill/:id/file/*`、`POST /api/experimental/session/:id/skill` | 有 |
+| F33 | 插件管理（列表/安装/启停/更新）、app 插件 | `GET /api/plugin`、`/api/plugin/check`、`/update`、`/gui` | 部分（形状联调） |
+| F34 | MCP / integration / connector 连接卡与设置 | `/api/mcp`、`/api/integration/*`（key/oauth/external/command 连接流）；cxu connector 目录/网关 → G10 后置 | 部分 |
+
+### F. Settings / Theme / Lang
+
+| # | 功能 | 映射 | 状态 |
+|---|---|---|---|
+| F35 | 设置抽屉 20 区（assistant/codex/appearance/layout/notifications/workspace/session/relay/egress/apiTokens/launch/skills/plugins/appplugins/pet/members/gateway/connectors/security/privacy/about） | 逐区映射：config 类 `GET /api/config` + `PATCH /api/experimental/config`；relay/gateway 见 F14/F17；members/security 见 F40/F41；pet/egress/launch 后置或不搬（§5） | 部分 |
+| F36 | Theme：主题列表/切换/导入导出/背景媒体、ChatGPT 壳外观 | cxu-theme 逻辑在插件内 + 前端 CSS 变量自制主题；web 端点 → G09 | 缺口（小） |
+| F37 | Lang：全局 i18n（参考 12 语种）、语言切换 | cxu 插件 locales 已有 10 语种文案源；web 前端自备文案表，复用 cxu-lang 偏好 → G09 | 部分 |
+| F38 | 偏好同步（布局/字号/密度/通知等跨端） | 无端点 → G09（插件偏好 store） | 缺口（小） |
+| F39 | Onboarding 引导、setup-guide、CLI 前置检查屏 | 前端自制引导；前置检查读 `/api/info`、`/api/provider` | 有（前端） |
+
+### G. Usage / 观测
+
+| # | 功能 | 映射 | 状态 |
+|---|---|---|---|
+| F40 | 用量账单面板、token 日统计、线程用量、定价 | `/api/experimental/usage/limits`、`/api/pricing`、session stats `/api/experimental/session/stats`；gateway 侧见 F17/G02 | 部分 |
+| F41 | 系统指标（CPU/内存顶栏徽标）、运行时性能报告 | 无端点 → G11（小，只读采样） | 缺口（小） |
+| F42 | 审计日志 | 无端点 → G11（与 F41 同批，只读） | 缺口（小） |
+
+### H. Auth / Security / 多用户
+
+| # | 功能 | 映射 | 状态 |
+|---|---|---|---|
+| F43 | 登录/注册/验证码/2FA TOTP/改密/API tokens | ococ 是单机 serve：`server_auth` Basic `opencode:<password>` + session token + `/auth/connect/:code` 配对 + `/api/pair`；多用户注册/TOTP 不搬（§5），API token 即 serve password/token | 部分（单机口径） |
+| F44 | 成员与权限（members/permissions、权限预设） | 权限预设 `/cxu-access` 四档映射 config permission；成员管理不搬（单机） | 部分 |
+| F45 | Security 设置：命令黑名单、网络白名单、auto-ban | cxu store 字段已有（group 级）；web 编辑走 G01；savm-safe 独立插件不并入 | 部分 |
+| F46 | Legal 同意屏、privacy 设置 | 前端自制静态页（文案自写，不抄原文） | 有（前端） |
+
+### I. PWA / Mobile
+
+| # | 功能 | 映射 | 状态 |
+|---|---|---|---|
+| F47 | PWA：manifest、service worker、安装提示、离线壳 | ococ `web/` 已有 manifest/sw.js 先例；cxu-web 自带一份（scope `/cxu-web/`） | 有（前端） |
+| F48 | Mobile 布局：顶栏/抽屉/触控、窄屏分屏降级 | 纯前端响应式；与 F29 共用布局状态 | 有（前端） |
+| F49 | 远程访问：SSH 工作区/远程线程/系统指标、web 容器代理 URL | SSH 全家桶不搬（§5）；容器代理 URL 复用 `image_web_preview.preview_url`（Cloud Shell/Codespaces 探测） | 部分 |
+
+### J. 其它参考面（逐项交代，不默默丢）
+
+| # | 功能 | 处置 |
+|---|---|---|
+| F50 | 图片生成/编辑、图片历史 | `/api/experimental/generate/image` 有路由；历史库无 → 后置，形状联调后定 |
+| F51 | 语音（voice session/models） | 路由有（`/api/experimental/voice/*`）；后置 |
+| F52 | 自动化/定时任务（automation、taskScheduler） | 路由有（`/api/experimental/automation/*`）；后置，形状联调 |
+| F53 | Artifacts/blob/space 同步 | 路由有（experimental）；后置 |
+| F54 | Jev 决策、setting-assistant（设置助手对话） | jev 不抄（用户既定，核心 classify 已有）；设置助手 = 普通 session + 前端入口，可做（前端） |
+| F55 | Pet 宠物/Three 背景场景 | 不搬（装饰性、资产依赖）；主题背景用 CSS 自制（F36） |
+| F56 | 官方账号登录（OfficialOpenAiLogin）、CLI 版本切换/更新、codex 桌面注入 | 不搬（外部 CLI/账号体系）；ococ 自身版本信息读 `/api/info` |
+| F57 | SA VM 工具状态/技能页 | savmtool 独立插件；web 只读状态后置（G10 同批评估） |
+
+合计 **57 项**：有 20、部分 15、缺口 13（F10/F11/F12/F14–F18/F30/F36/F38/
+F41/F42，归并为 §3 的 G01–G11）、后置/不搬 9（F20、F50–F57；另 F43
+多用户部分、F44 成员部分、F49 SSH 部分在「部分」内明列不搬）。
+
+## 2. 既有后端契约（前端直连面，勿重造）
+
+- 会话全家：`/api/session` CRUD + message 分页 + prompt/interrupt/compact/
+  fork/revert/diff/model/agent/permission/form（`web/assets/app.js` 头部契约
+  已实证子集，`lib/web_bundle.ml` 为其嵌入版）。
+- 实时：`GET /api/event` SSE，先订阅后 prompt，回合以
+  `session.execution.succeeded|failed|interrupted` 收尾再读回历史。
+- 目录：`/api/model`、`/api/model/default`、`/api/agent`、`/api/command`、
+  `/api/skill`、`/api/provider`、`/api/project`、`/api/location`、`/api/info`。
+- 文件：`/api/fs/list|find|read/*`、写 `/api/experimental/fs/write`。
+- 终端：`/api/pty` + connect-token ticket + WS connect（帧格式见 web bundle）。
+- 配置：`GET /api/config`（entry 数组）、`PATCH /api/experimental/config`、
+  `/api/config/shell`；凭据 `/api/credential`、连接 `/api/integration/*`。
+- VCS 读面：`/api/vcs[/status|/branch|/diff|/base]`、`/api/worktree`。
+- 鉴权：Basic `opencode:<password>`、session token（HMAC，`server_auth.ml`）、
+  `#pair=` → `GET /auth/connect/:code`、file ticket（路径作用域，1h）。
+- cxu 插件既有：store `cxu.json`（0600、flock、key 只显 masked）、sync 热加载、
+  gateway（跨协议翻译 + 统计数据）、cxu-git/explorer/theme/lang/access/relay
+  全部逻辑在插件 OCaml 内——web 只是给它们开 HTTP 面，不重写逻辑。
+- swarm 插件既有：pool/board/wakeup/claim/land 逻辑与 TUI 看板——同上。
+
+注意：`lib/protocol.ml` 是路由表（217 条），不等于每条 handler 形状都已
+web 联调实证；§4 每阶段联调时逐项验形状，形状不符按真缺口登记，不在前端
+打补丁绕。
+
+## 3. 真缺口端点（插件内 OCaml 补，全部挂 `/cxu-web/api/*`）
+
+原则：只补 ococ 没有的；能复用 cxu/swarm 插件逻辑的直接调其 common 模块
+或同 store，不复制逻辑；key 永不回显明文（masked，照 cxu 既有口径）；
+写操作走既有 flock/store 路径。
+
+| # | 端点组 | 内容 | 复用 |
+|---|---|---|---|
+| G01 | `relay/*` | provider/group CRUD、key 池、fetch-models、test、share 导入导出、backup、relay-cli 开关 | `plugins/cxu/cxu_common.ml` store/sync/share/relay 逻辑 |
+| G02 | `gateway/*` | 统计聚合、请求日志分页、健康、重置 | cxu gateway 既有数据 |
+| G03 | `fs/*` | 建目录/重命名/删除/移动、上传（分片或单发上限明示） | 路径校验照 `/api/fs/*` 口径（工作区内、拒绝逃逸） |
+| G04 | `git/*` | stage/unstage/commit/branch/checkout/pull/push/fetch/stash/history/show | `plugins/cxu/cxu_git_common.ml` |
+| G05 | `preview/*` | dev-server 端口探测、预览 URL 生成 | `image_web_preview.preview_url` + 本地端口探测 |
+| G06 | `search/*` | 会话全文检索（标题+消息，分页） | 读 session 存储只读查询 |
+| G07 | `swarm/*` + `groupchat/*` | 看板读写、池操作、群聊编排 | `plugins/swarm/swarm_common.ml` |
+| G08 | `goal/*` | 目标读写/续跑状态 | 与 TUI `/goal` 同一份状态 |
+| G09 | `prefs/*` | 主题/lang/布局/置顶分组等偏好 store（与 cxu-theme/lang 同源） | `cxu_theme_common`/`cxu_lang_common` |
+| G10 | 后置组 | connector 目录、egress、savm 状态只读 | 评估后定，不进核心阶段 |
+| G11 | `sys/*` | 系统指标采样、审计日志只读 | 只读、无常驻采样线程（请求时采样） |
+
+## 4. 架构
+
+```
+plugins/cxu-web/                 独立插件包（照 cxu/swarm 包形态）
+  README.md                      安装/激活/禁用/卸载
+  build.sh / package.sh          Actions 构建，产物随插件包
+  tui.ml                         /cxu-web on|off|status|url（TUI 内面板）
+  server.ml                      插件 server 段：注册路由 + 缺口端点
+  cxu_web_common.ml              偏好 store、token、URL 生成
+  frontend/                      自制前端源码（单文件构建产物内嵌）
+    index.html                   单文件（HTML+CSS+JS 内联，无外链）
+    manifest.webmanifest / sw.js PWA（scope /cxu-web/）
+```
+
+- **命令面**：`/cxu-web on|off|status|url`。`on` 启用路由并在面板显示 URL
+  （含配对方式）；`off` 注销路由、撤销 token，serve 其余行为零变化；
+  `status` 显示开关/端口/容器代理 URL；`url` 只回显当前 URL。
+- **路由**：serve 同端口挂 `/cxu-web/`（静态单文件）与 `/cxu-web/api/*`
+  （§3 缺口端点）。不新开端口、不起第二服务；原版 Web UI（`/`）与
+  `/api/*` 完全不动。挂载点照 `http_server.web_ui_response` 既有分发
+  （`/image-preview/` 先例），插件未启用时该路径 404。
+- **前端**：自制单文件，无框架运行时下载、无第三方资产；状态走
+  `/api/event` SSE + REST，与既有 web bundle 同契约。体积目标与既有
+  bundle 同量级（数十 KB 级，功能面大则分包懒加载面板代码，仍同源内嵌）。
+  Monaco/Three 等重资产不引入（F23/F55 降级明列）。
+- **鉴权**：默认 loopback（serve 既有 `127.0.0.1` 绑定口径）；非 loopback
+  必须带 serve password（Basic/session token，复用 `server_auth`）或
+  `/cxu-web on` 生成的一次性配对码（照 `#pair=` → `/auth/connect/:code`
+  形态，token 只存 hash、可撤销、off 即失效）。缺口端点与静态资源同鉴权，
+  不开匿名面。key 类数据 masked（G01）。
+- **容器代理 URL**：复用 `lib/image_web_preview.ml` 探测
+  （Cloud Shell `https://<port>-<WEB_HOST>`、Codespaces
+  `https://<name>-<port>.<domain>`；端口 2000–65000 约束照旧），
+  `/cxu-web url` 与面板直接给出可点 URL；Gitpod/未知容器回退 loopback
+  并明示。
+- **懒加载**：插件 server 段在首帧后加载（照既有插件规矩），`on` 之前
+  不注册路由、不采样、不起线程；lite 无插件宿主即无此功能（明示）。
+- **i18n/theme**：文案表自备、语种对齐 cxu locales 已有 10 种起步；
+  主题 CSS 变量自制，与 cxu-theme 偏好同源（G09），不废系统 `/theme`。
+
+## 5. 不搬 / 后置（明列，等用户裁定可改）
+
+- 多用户注册/验证码/TOTP/成员管理（F43/F44）：ococ 单机 serve 口径，
+  用 password+配对替代；要多用户须用户另令。
+- SSH 工作区/远程线程全家桶（F49）、egress（F20）、connector 目录（F34
+  后半）、launch 安装类（F20/F56）、官方账号登录/CLI 更新（F56）：
+  依赖外部运行时或与定位冲突，后置评估（G10）。
+- Pet/Three 装饰（F55）、Monaco 本体（F23）：资产不复制，自制降级。
+- 图片历史/语音/自动化/artifacts（F50–F53）：路由在、形状未联调，后置阶段。
+
+## 6. 分阶段勾选表（核心面先行）
+
+### 阶段 0：骨架
+- [ ] `plugins/cxu-web` 包形态 + `/cxu-web on|off|status|url` TUI 面板
+- [ ] serve 同端口 `/cxu-web/` 路由挂载（off 时 404、原版面零变化）
+- [ ] loopback/token/配对鉴权 + 容器代理 URL 显示
+- [ ] 前端单文件壳：布局/主题变量/i18n 骨架/PWA manifest+sw
+- [ ] 真流程 pty 验：on→开 URL→off→404、旧 HOME、首帧不被拖慢
+
+### 阶段 1：核心对话面（F01–F09、F13、F29、F48）
+- [ ] 会话列表/新建/切换/改名/归档/删除/fork/回退/导出
+- [ ] 瀑布流 + SSE 流式 + 工具/reasoning 行 + 上下文用量
+- [ ] Composer：slash/@提及/附件/排队、模型/agent/variant 切换
+- [ ] 权限/form 审批卡、中断/压缩、通知、移动布局、分屏
+- [ ] 真流程：建会话→真推理一回合→工具调用→审批→中断→重启续聊
+
+### 阶段 2：工作区面（F21–F28）
+- [ ] explorer + 文件查看/编辑（G03）+ 图片/PDF 预览
+- [ ] git 读面 + 写面（G04）、diff 审查
+- [ ] terminal 多 tab PTY、线程 TUI 嵌入、web 预览（G05）
+
+### 阶段 3：cxu 本体面（F14–F19、F35–F38、F40、F45）
+- [ ] relay/provider/group/key 全表单（G01）+ fetch/test + 分享/备份
+- [ ] gateway 统计/请求日志（G02）、外部 CLI relay 开关
+- [ ] settings 抽屉逐区、theme/lang/偏好（G09）、用量面板
+- [ ] 真流程：建 relay→加分组→加 key→拉模型→网页选模型真推理→编辑→重启
+
+### 阶段 4：协作面（F10–F12、F30–F34、F41–F42）
+- [ ] 历史全文检索（G06）、goal（G08）
+- [ ] swarm 看板/池操作、群聊（G07）
+- [ ] agents/skills/plugins/MCP 面板形状联调、系统指标/审计（G11）
+
+### 阶段 5：后置评估（F20、F34 后半、F50–F53、F57、G10）
+- [ ] connector/egress/savm 只读、图片/语音/自动化/artifacts 形状联调后逐项定去留
+- [ ] 不搬清单（§5）复核，等用户裁定
+
+每阶段完成标准照既有规矩：真流程走完（含空/异常状态）、未对齐明列、
+不宣称完成；发包走 Actions、Linux x64 小包口径照旧。
+
+## 7. 范围裁剪（用户 2026-12-28 20:17 CST）
+
+「暂时去掉多余的功能，我们后端没有实现的功能」——前端只搬 ococ
+后端已实现的功能面；后端没有的 cxu web 功能暂时去掉，不做假按钮/
+占位，后端补齐后再加。首版前端实际调用面仅：/api/session（列表/
+新建/历史/prompt/interrupt/compact/model/agent）、/api/model、
+/api/agent、/api/event、/api/fs/list|find|read、/api/config、
+/api/info，以及本节已落地的真缺口端点 /cxu-web/api/relay（只读、
+key 已剥离）、/cxu-web/api/git/status|diff（只读）、
+/cxu-web/api/settings、/cxu-web/api/status。
+
+暂时去掉（后端未实现，前端无入口）：relay 写操作（建/改/删分组、
+key 池、fetch/test、分享导入导出、外部 CLI 开关）、gateway 统计/
+请求日志、fs 写操作（建/删/移/上传/编辑保存）、git 写面
+（stage/commit/push/pull/branch）、dev 预览探测、历史全文检索、
+swarm 看板/群聊网页面、goal 网页面、connector/egress/savm 网页面、
+系统指标/审计、多用户/TOTP/成员、SSH、Pet/Three/Monaco 本体、
+terminal PTY 网页面（后端 /api/pty 已有，前端面未做，属前端待补
+而非后端缺口）。§3 的 G01–G11 除已落地的只读子集外全部后置，
+等后端逐项实现后再恢复前端入口。

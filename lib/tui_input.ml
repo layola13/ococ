@@ -2086,6 +2086,7 @@ let known_plugin_slash name =
       "savm-safe";
       "savm-safe-config";
       "priten-rule";
+      "cxu-web";
     ]
   || prefix "cxu-relay-"
 
@@ -2094,6 +2095,7 @@ let plugin_slash_package name =
   else if name = "savm-safe" || name = "savm-safe-config" then
     "savm-safe"
   else if name = "priten-rule" then "priten-rule"
+  else if name = "cxu-web" then "cxu-web"
   else if name = "cxu-savmtool" || name = "cxu-savmtool-config"
   then "cxu-savmtool"
   else "cxu"
