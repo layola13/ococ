@@ -145,6 +145,10 @@ pre.fileview{margin:0;background:var(--code);border:1px solid var(--divider);bor
 .switch::after{content:"";position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:var(--muted);transition:.15s}
 .switch[aria-checked=true]{background:var(--primary);border-color:var(--primary)}
 .switch[aria-checked=true]::after{left:22px;background:#fff}
+.term-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.term-bar .hint{flex:1;min-width:140px}
+pre.term{margin:0;background:#0b0e14;color:#e6e6e6;border:1px solid var(--divider);border-radius:10px;padding:10px 12px;overflow:auto;height:52vh;min-height:240px;font:12px/1.45 var(--mono);white-space:pre;cursor:text}
+pre.term:focus{outline:none;border-color:var(--primary)}
 details.raw summary{cursor:pointer;color:var(--muted);font-size:12.5px}
 details.raw pre{background:var(--code);border:1px solid var(--divider);border-radius:10px;padding:10px;overflow:auto;max-height:380px;font:11.5px/1.5 var(--mono)}
 /* toast / lightbox */

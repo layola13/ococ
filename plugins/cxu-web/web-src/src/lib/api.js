@@ -10,7 +10,7 @@ function authHeaders() {
 export async function api(path, opts = {}) {
   let res;
   try {
-    res = await fetch(path, { headers: { "Content-Type": "application/json", ...authHeaders(), ...(opts.headers || {}) }, ...opts });
+    res = await fetch(path, { ...opts, headers: { "Content-Type": "application/json", ...authHeaders(), ...(opts.headers || {}) } });
   } catch (e) { throw new Error(path + " → " + errText(e)); }
   const text = await res.text();
   let body = null;

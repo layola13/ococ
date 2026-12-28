@@ -2,11 +2,13 @@ import React, { useEffect, useState } from "react";
 import { api, asArray, errText, pick, unwrap } from "../lib/api.js";
 import { diffLines } from "../lib/markdown.js";
 import { normRelay } from "../lib/normalize.js";
+import { createTerm, feedTerm, termLines, styleCss, keyToPty, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize } from "../lib/terminal.js";
 
 // Mirrors cxu RightWorkspacePanel retained tabs: relay
 // (read-only), Git review (read-only), workspace explorer,
-// settings. Write surfaces whose backend is unimplemented
-// stay removed, no placeholder buttons.
+// terminal (PTY, backend /api/pty implemented), settings.
+// Write surfaces whose backend is unimplemented stay
+// removed, no placeholder buttons.
 const Raw = ({ data }) => (
   <details className="raw"><summary>JSON</summary>
     <pre>{JSON.stringify(data, null, 2).slice(0, 20000)}</pre></details>
@@ -206,9 +208,145 @@ function SettingsTab({ t, theme, themes, setTheme, lang, setLang, split, setSpli
   );
 }
 
+
+// Terminal tab: real PTY over the ococ serve contract (same
+// flow as web/assets/app.js): POST /api/pty {size}, POST
+// /api/pty/:id/connect-token (x-opencode-ticket: 1), WS
+// /api/pty/:id/connect?ticket=&cursor=, PUT resize, DELETE.
+// The session lives in a module holder so switching right-
+// panel tabs does not kill the shell; output keeps buffering.
+const termHolder = { id: null, ws: null, term: null, status: "idle", error: null,
+  cursor: 0, size: null, intentional: false, listeners: new Set(), raf: 0 };
+function termNotify() {
+  if (termHolder.raf) return;
+  const fire = () => { termHolder.raf = 0; termHolder.listeners.forEach((fn) => fn()); };
+  termHolder.raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame(fire) : setTimeout(fire, 16);
+}
+async function termStart(t, size) {
+  const h = termHolder;
+  if (h.status === "starting" || h.status === "connected") return;
+  h.status = "starting"; h.error = null; h.intentional = false; h.term = createTerm(); termNotify();
+  try {
+    const created = unwrap(await api("/api/pty", { method: "POST", body: JSON.stringify({ size }) }));
+    const id = created && created.id;
+    if (!id) throw new Error(t("termNoId"));
+    const token = unwrap(await api(`/api/pty/${encodeURIComponent(id)}/connect-token`,
+      { method: "POST", headers: { "x-opencode-ticket": "1" }, body: "{}" }));
+    if (!token || !token.ticket) throw new Error(t("termNoId"));
+    const ws = new WebSocket(ptyConnectUrl(location, id, token.ticket, 0));
+    ws.binaryType = "arraybuffer";
+    h.id = id; h.ws = ws; h.size = size; h.cursor = 0;
+    ws.onopen = () => { h.status = "connected"; termNotify(); };
+    ws.onmessage = (msg) => {
+      const frame = parsePtyFrame(msg.data);
+      if (frame.kind === "meta") { if (frame.cursor != null) h.cursor = frame.cursor; return; }
+      feedTerm(h.term, frame.text); termNotify();
+    };
+    ws.onerror = () => { if (h.status !== "closed") { h.error = t("termClosed"); } termNotify(); };
+    ws.onclose = () => {
+      if (h.ws === ws) { h.ws = null; h.id = null; }
+      h.status = "closed"; termNotify();
+    };
+  } catch (e) {
+    h.status = "error"; h.error = errText(e); h.id = null; h.ws = null; termNotify();
+  }
+}
+function termStop() {
+  const h = termHolder;
+  h.intentional = true;
+  const { id, ws } = h;
+  h.id = null; h.ws = null; h.status = "idle"; h.error = null;
+  try { ws && ws.close(); } catch { /* already closed */ }
+  if (id) api(`/api/pty/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {});
+  termNotify();
+}
+function measureTerm(el) {
+  if (!el) return clampSize(80, 24);
+  let charPx = 7.23, linePx = 17.4;
+  try {
+    const cs = getComputedStyle(el);
+    const canvas = measureTerm.canvas || (measureTerm.canvas = document.createElement("canvas"));
+    const ctx = canvas.getContext("2d");
+    ctx.font = cs.font;
+    charPx = ctx.measureText("M").width || charPx;
+    linePx = parseFloat(cs.lineHeight) || linePx;
+  } catch { /* fallback metrics */ }
+  return estimateSize(el.clientWidth - 24, el.clientHeight - 20, charPx, linePx);
+}
+function TerminalTab({ t }) {
+  const [, setTick] = useState(0);
+  const preRef = React.useRef(null);
+  const stickRef = React.useRef(true);
+  const h = termHolder;
+  useEffect(() => {
+    const fn = () => setTick((n) => n + 1);
+    h.listeners.add(fn);
+    return () => h.listeners.delete(fn);
+  }, [h]);
+  useEffect(() => {
+    const el = preRef.current;
+    if (el && stickRef.current) el.scrollTop = el.scrollHeight;
+  });
+  useEffect(() => {
+    const el = preRef.current;
+    if (!el || typeof ResizeObserver !== "function") return undefined;
+    let timer = 0;
+    const ro = new ResizeObserver(() => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (!h.id || h.status !== "connected") return;
+        const size = measureTerm(el);
+        if (h.size && size.cols === h.size.cols && size.rows === h.size.rows) return;
+        h.size = size;
+        api(`/api/pty/${encodeURIComponent(h.id)}`,
+          { method: "PUT", body: JSON.stringify({ size }) }).catch(() => {});
+      }, 180);
+    });
+    ro.observe(el);
+    return () => { clearTimeout(timer); ro.disconnect(); };
+  }, [h]);
+  const start = async () => { await termStart(t, measureTerm(preRef.current)); preRef.current && preRef.current.focus(); };
+  const live = h.status === "connected" || h.status === "starting";
+  const statusText = h.status === "starting" ? t("termStarting")
+    : h.status === "connected" ? t("termConnected")
+    : h.status === "closed" ? t("termClosed")
+    : h.status === "error" ? t("termFailed") : "";
+  const lines = h.term ? termLines(h.term) : [];
+  return (
+    <TabShell t={t} title={t("terminal")}>
+      <div className="term-bar">
+        {live
+          ? <button onClick={termStop}>{t("closeTerminal")}</button>
+          : <button className="primary" onClick={start}>{t("newTerminal")}</button>}
+        {statusText && <span className={"pill " + (h.status === "connected" ? "ok" : h.status === "starting" ? "warn" : "bad")}>{statusText}</span>}
+        {h.size && live && <span className="pill">{h.size.cols}×{h.size.rows}</span>}
+        <span className="hint">{t("termHint")}</span>
+      </div>
+      {h.error && <div className="errbox"><span className="err">{h.error}</span>
+        {!live && <button onClick={start}>{t("retry")}</button>}</div>}
+      {!h.term && h.status === "idle"
+        ? <div className="empty">{t("termEmpty")}</div>
+        : <pre ref={preRef} className="term" tabIndex={0} aria-label={t("terminal")}
+            onScroll={(e) => { const el = e.currentTarget; stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}
+            onClick={() => preRef.current && preRef.current.focus()}
+            onPaste={(e) => {
+              const text = e.clipboardData && e.clipboardData.getData("text");
+              if (text && h.ws && h.ws.readyState === WebSocket.OPEN) { e.preventDefault(); h.ws.send(text); }
+            }}
+            onKeyDown={(e) => {
+              if (!h.ws || h.ws.readyState !== WebSocket.OPEN) return;
+              const data = keyToPty(e);
+              if (data !== null) { e.preventDefault(); h.ws.send(data); }
+            }}>{lines.map((spans, li) => (
+              <span key={li}>{spans.map((s, si) => <span key={si} style={styleCss(s.style)}>{s.text}</span>)}{"\n"}</span>
+            ))}</pre>}
+    </TabShell>
+  );
+}
+
 export default function RightWorkspacePanel(props) {
   const { t, tab, setTab, onClose } = props;
-  const tabs = [["relay", t("relay")], ["git", "Git"], ["explorer", t("explorer")], ["settings", t("settings")]];
+  const tabs = [["relay", t("relay")], ["git", "Git"], ["explorer", t("explorer")], ["terminal", t("terminal")], ["settings", t("settings")]];
   return (
     <aside className="right">
       <nav className="tabs">
@@ -222,6 +360,7 @@ export default function RightWorkspacePanel(props) {
         {tab === "relay" ? <RelayTab t={t} />
           : tab === "git" ? <GitTab t={t} />
           : tab === "explorer" ? <ExplorerTab t={t} toast={props.toast} />
+          : tab === "terminal" ? <TerminalTab t={t} />
           : <SettingsTab {...props} />}
       </section>
     </aside>

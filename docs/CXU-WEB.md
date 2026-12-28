@@ -279,7 +279,8 @@ plugins/cxu-web/                 独立插件包（照 cxu/swarm 包形态）
 后端已实现的功能面；后端没有的 cxu web 功能暂时去掉，不做假按钮/
 占位，后端补齐后再加。首版前端实际调用面仅：/api/session（列表/
 新建/历史/prompt/interrupt/compact/model/agent）、/api/model、
-/api/agent、/api/event、/api/fs/list|find|read、/api/config、
+/api/agent、/api/event、/api/fs/list|find|read、/api/pty（终端，
+见下）、/api/config、
 /api/info，以及本节已落地的真缺口端点 /cxu-web/api/relay（只读、
 key 已剥离）、/cxu-web/api/git/status|diff（只读）、
 /cxu-web/api/settings、/cxu-web/api/status。
@@ -289,10 +290,17 @@ key 池、fetch/test、分享导入导出、外部 CLI 开关）、gateway 统�
 请求日志、fs 写操作（建/删/移/上传/编辑保存）、git 写面
 （stage/commit/push/pull/branch）、dev 预览探测、历史全文检索、
 swarm 看板/群聊网页面、goal 网页面、connector/egress/savm 网页面、
-系统指标/审计、多用户/TOTP/成员、SSH、Pet/Three/Monaco 本体、
-terminal PTY 网页面（后端 /api/pty 已有，前端面未做，属前端待补
-而非后端缺口）。§3 的 G01–G11 除已落地的只读子集外全部后置，
+系统指标/审计、多用户/TOTP/成员、SSH、Pet/Three/Monaco 本体。
+§3 的 G01–G11 除已落地的只读子集外全部后置，
 等后端逐项实现后再恢复前端入口。
+
+terminal PTY 网页面已补（2026-12-28，后端 /api/pty 本已实现）：
+右侧工作区「终端」tab 真功能——新建 PTY、connect-token ticket +
+WS 连接、ANSI SGR 颜色/清屏/擦行/CR 覆写渲染、键盘（含方向/
+功能键/Ctrl/Alt/Shift+Tab）与粘贴输入、容器 resize 同步 PUT、
+关闭 DELETE、断线/错误/空状态明示；切 tab 不杀 shell（模块级
+会话保持）。单会话（cxu 多 tab 终端未做）、无 alt-screen 全屏
+模拟（vim 等全屏程序降级）、图片粘贴/文件拖放未做，明列 §8。
 
 ## 8. React 前端 1:1 对照（用户 2026-12-28 20:23 CST）
 
@@ -304,7 +312,9 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
 - 源码 `plugins/cxu-web/web-src/`：React 19.2.0 + ReactDOM 19.2.0
   （与 cxu `apps/web/package.json` 同版），esbuild 0.25.0 预编译
   bundle 内联进 `assets/index.html` 单文件；构建期工具不进包、
-  运行时零 Bun/Node。产物 258,095B，gzip 81,216B（vanilla 版
+  运行时零 Bun/Node。产物 270,566B（build 打印 269,484 字符、
+  gzipSync 85,510B；终端 tab 前 259,054B/gzip -c 80,916B，
+  终端增量 +11,512B/gzip +4,265B；vanilla 版
   69,156B/gzip 约 21KB，增量为 React+ReactDOM 运行时，如实报）。
   注：仓库 AGENTS.md「不加新 JS」为核心口径，本插件前端是用户
   点名的 React 例外，核心仍零 JS。
@@ -319,7 +329,7 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   模型/agent 选择、附件、@文件提及、发送/停止、placeholder 与
   快捷键文案照 composer.* locales）；`RightWorkspacePanel`↔
   `components/RightWorkspacePanel.tsx`（42px tabs：中转/Git/
-  文件浏览器/设置）；split 双栏 36px pane 头照
+  文件浏览器/终端/设置）；split 双栏 36px pane 头照
   `shell/SplitPaneView.tsx`；主题 12 套 palette 值照
   `theme/theme-config.ts`+`theme/core/palette.ts`（official-light/
   codex/codex-light/codex-dark/official-black/violet-night/
@@ -330,15 +340,23 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   模型/agent 切换、附件 data URI+画廊 lightbox、@提及、splitview
   双栏独立会话、theme/lang、explorer、relay 只读（key 剥离）、
   git 只读、settings+密码 Basic、移动端抽屉，全部保留。
-- 验证：web-src 纯逻辑单测 25 项（markdown/diff/归一化/SSE
-  classify/主题迁移）；bundle JS 语法检查；serve 真起 curl
-  127.0.0.1：shell 200（258,095B、React root、中文文案）、
-  /cxu-web/api/* 与 /api/* 未授权 401、授权 200、注入假 key
-  不泄漏、off 后 shell/api 均 404。浏览器真机未验（无 headless）。
+- 验证：web-src 纯逻辑单测 49 项（markdown/diff/归一化/SSE
+  classify/主题迁移 + 终端 ANSI 解析/SGR/清屏/擦行/退格/256 色/
+  真彩/OSC/分片转义/按键映射/帧编解码/尺寸）；bundle JS 语法
+  检查；serve 真起 curl 127.0.0.1：shell 200（270,566B、含
+  「新建终端」/「No terminal session」文案）、/api/pty 与
+  /cxu-web/api/* 未授权 401、授权 status 200；node 全局
+  WebSocket 按前端同一契约真连 PTY：POST 建会话 200、
+  connect-token（x-opencode-ticket: 1）200、WS open、PUT
+  resize 200、发 printf 彩色 echo 收到输出（含 \0{cursor}
+  meta 帧）、DELETE 204 清理。浏览器真机未验（无 headless），
+  终端 tab 的浏览器内点击/输入/渲染未亲验。
 - 未对齐明列：MUI 组件库未引入（cxu 用 MUI 7，本前端用同布局/
   同尺寸/同文案的自制 CSS 实现，视觉细节非像素级）；cxu 顶栏的
   immersive/Discord/会话统计/CLI 切换/系统指标、历史侧栏后端/
   日期/视图过滤、settings 抽屉 20 区、relay 写面等后端未实现面
   按 §7 去掉；主题背景媒体/Pet/Three/Monaco 不搬；语言仅
   简体中文/English（cxu 10 语种，其余语种文案未搬）；虚拟滚动、
-  楼层导航、行内搜索未做。
+  楼层导航、行内搜索未做；终端单会话（cxu 多 tab 未做）、
+  alt-screen/全屏程序（vim 等）无完整模拟、宽字符按近似宽度、
+  终端图片粘贴/文件拖放未做。
