@@ -5,7 +5,7 @@ import { markdown, diffLines, esc } from "./src/lib/markdown.js";
 import { classifyEvent, normModels, normRelay, normSession, msgParts, toolSummary } from "./src/lib/normalize.js";
 import { asArray, unwrap } from "./src/lib/api.js";
 import { themeById, THEMES } from "./src/lib/theme.js";
-import { createTerm, feedTerm, termText, termLines, keyToPty, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, color256, charWidth, resizeTerm, createTermTabs, addTermTab, setTabSession, setTabStatus, feedTab, tabFrame, selectTermTab, closeTermTab, activeTermTab, termTabTitle, failTermTab, restartTermTab, isTabLive, planTermReconnect, planTermRetry, markTabConnected, reconnectDelay, TERM_RECONNECT_MAX, takeTermReplies, pasteText, focusEvent, setTermCellSize, TERM_FG, TERM_BG, TERM_UPLOAD_MAX, shellQuotePath, termUploadInsert, termPasteFiles, termDropFiles, uploadTermFiles } from "./src/lib/terminal.js";
+import { createTerm, feedTerm, termText, termLines, keyToPty, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, color256, charWidth, resizeTerm, createTermTabs, addTermTab, setTabSession, setTabStatus, feedTab, tabFrame, selectTermTab, closeTermTab, activeTermTab, termTabTitle, failTermTab, restartTermTab, isTabLive, planTermReconnect, planTermRetry, markTabConnected, reconnectDelay, TERM_RECONNECT_MAX, takeTermReplies, takeTermClipboard, writeClipboardTexts, OSC52_MAX_B64, pasteText, focusEvent, setTermCellSize, TERM_FG, TERM_BG, TERM_UPLOAD_MAX, shellQuotePath, termUploadInsert, termPasteFiles, termDropFiles, uploadTermFiles } from "./src/lib/terminal.js";
 
 let n = 0;
 const ok = (cond, name) => { assert(cond, name); n++; };
@@ -1591,4 +1591,138 @@ ok(dq(dtA.term, "m") === "\x1bP1$r0;31m\x1b\\"
   && dq(dtA.term, "r") === "\x1bP1$r2;4r\x1b\\"
   && dq(dtB.term, "r") === "\x1bP1$r1;6r\x1b\\",
   "DECRQSS per-tab SGR/region isolated");
+// --- OSC 52 clipboard write (red probe first: the write
+// was swallowed, no queue/callback existed; the query
+// form stays unanswered by design) ---
+const clipTerm = () => createTerm(80, 24);
+const clip = (t, seq) => { feedTerm(t, seq); return takeTermClipboard(t); };
+const b64 = (s) => Buffer.from(s, "utf8").toString("base64");
+ok(clip(clipTerm(), `\x1b]52;c;${b64("hello")}\x07`)[0] === "hello",
+  "OSC52: basic write, BEL terminator");
+ok(clip(clipTerm(), `\x1b]52;c;${b64("hello")}\x1b\\`)[0] === "hello",
+  "OSC52: basic write, ST terminator");
+ok(clip(clipTerm(), `\x1b]52;c;${b64("你好🙂\nline2")}\x07`)[0] === "你好🙂\nline2",
+  "OSC52: UTF-8 multibyte + newline decoded");
+ok(clip(clipTerm(), "\x1b]52;c;YQ==\x07")[0] === "a"
+  && clip(clipTerm(), "\x1b]52;c;YWI=\x07")[0] === "ab"
+  && clip(clipTerm(), "\x1b]52;c;YWI\x07")[0] === "ab",
+  "OSC52: padded and unpadded base64");
+ok(clip(clipTerm(), "\x1b]52;c;/w==\x07")[0] === "�",
+  "OSC52: invalid UTF-8 byte becomes U+FFFD");
+// Pc selection mapping: browser has one clipboard
+for (const pc of ["", "c", "p", "q", "s", "cp", "c0", "0c", "cx", "spq"])
+  ok(clip(clipTerm(), `\x1b]52;${pc};${b64("x")}\x07`)[0] === "x",
+    `OSC52: Pc ${JSON.stringify(pc)} writes clipboard`);
+for (const pc of ["0", "07", "7", "x", "8"])
+  ok(clip(clipTerm(), `\x1b]52;${pc};${b64("x")}\x07`).length === 0,
+    `OSC52: Pc ${JSON.stringify(pc)} (cut-buffer/unknown only) writes nothing`);
+// query: never answered, never writes, clipboard never read
+const cq = clipTerm();
+ok(clip(cq, "\x1b]52;c;?\x07").length === 0 && takeTermReplies(cq) === "",
+  "OSC52: ? query unanswered (BEL)");
+ok(clip(cq, "\x1b]52;p;?\x1b\\").length === 0 && takeTermReplies(cq) === "",
+  "OSC52: ? query unanswered (ST, primary)");
+// ctlseqs: Pd neither base64 nor ? clears; empty Pd clears
+for (const pd of ["", "!!!", "aGk*", "aGk-", "YQ=", "Y===", "Y", "aGk=;x", "a Gk="])
+  ok(JSON.stringify(clip(clipTerm(), `\x1b]52;c;${pd}\x07`)) === '[""]',
+    `OSC52: Pd ${JSON.stringify(pd)} clears selection`);
+ok(clip(clipTerm(), "\x1b]52;c\x07").length === 0
+  && clip(clipTerm(), "\x1b]52\x07").length === 0,
+  "OSC52: missing Pc;Pd form ignored, no clear");
+// order + drain
+const co = clipTerm();
+feedTerm(co, `\x1b]52;c;${b64("one")}\x07\x1b]52;c;\x07\x1b]52;c;${b64("two")}\x07`);
+ok(JSON.stringify(takeTermClipboard(co)) === '["one","","two"]'
+  && takeTermClipboard(co).length === 0,
+  "OSC52: writes queue in order, take drains");
+// split at every chunk boundary (incl. inside ST)
+const csplitSrc = `\x1b]52;c;${b64("hello")}\x1b\\`;
+let csplitOk = true;
+for (let cut = 1; cut < csplitSrc.length; cut++) {
+  const t = clipTerm();
+  feedTerm(t, csplitSrc.slice(0, cut));
+  if (takeTermClipboard(t).length) csplitOk = false;
+  feedTerm(t, csplitSrc.slice(cut));
+  if (JSON.stringify(takeTermClipboard(t)) !== '["hello"]') csplitOk = false;
+}
+ok(csplitOk, "OSC52: split at every chunk boundary");
+// screen / cursor / wrap-pending / style untouched
+const ckeep = createTerm(10, 4);
+feedTerm(ckeep, "\x1b[31m0123456789");
+ok(clip(ckeep, `\x1b]52;c;${b64("copy")}\x07`)[0] === "copy"
+  && termText(ckeep) === "0123456789" && ckeep.wrapPending
+  && ckeep.row === 0 && ckeep.col === 10,
+  "OSC52: screen/cursor/wrap-pending unchanged");
+feedTerm(ckeep, "X");
+ok(termText(ckeep) === "0123456789\nX" && termLines(ckeep)[1][0].style.fg,
+  "OSC52: wrap + SGR style still apply after");
+// payload cap: at cap writes, over cap dropped whole
+// (not partially written, not a clear)
+const ccap = clipTerm();
+const atCap = clip(ccap, `\x1b]52;c;${"QUJD".repeat(OSC52_MAX_B64 / 4)}\x07`);
+ok(atCap.length === 1 && atCap[0].length === OSC52_MAX_B64 / 4 * 3,
+  "OSC52: Pd exactly at cap writes");
+ok(clip(ccap, `\x1b]52;c;${"A".repeat(OSC52_MAX_B64 + 4)}\x07`).length === 0,
+  "OSC52: Pd over cap dropped whole, no clear");
+// over-cap split across chunks: discarded through the
+// terminator, payload never prints, following text clean
+const cover = clipTerm();
+feedTerm(cover, `\x1b]52;c;${"A".repeat(600000)}`);
+feedTerm(cover, "A".repeat(600000));
+feedTerm(cover, "still payload\x07after");
+ok(takeTermClipboard(cover).length === 0 && termText(cover) === "after",
+  "OSC52: over-cap split payload discarded, not printed");
+const coverSt = clipTerm();
+feedTerm(coverSt, `\x1b]52;c;${"A".repeat(OSC52_MAX_B64 + 100)}\x1b`);
+feedTerm(coverSt, "\\done");
+ok(takeTermClipboard(coverSt).length === 0 && termText(coverSt) === "done",
+  "OSC52: over-cap discard ends on split ST");
+// queue cap under spam; clear still queues
+const cspam = clipTerm();
+feedTerm(cspam, `\x1b]52;c;${"QUJD".repeat(OSC52_MAX_B64 / 4)}\x07`.repeat(6)
+  + "\x1b]52;c;\x07");
+const cspamQ = takeTermClipboard(cspam);
+ok(cspamQ.length === 6 && cspamQ[5] === ""
+  && cspamQ.reduce((a, s) => a + s.length, 0) <= 4194304,
+  "OSC52: queue capped under spam, clear still queues");
+// other OSC unaffected; OSC52 sets no title
+const cother = clipTerm();
+feedTerm(cother, `\x1b]0;My Title\x07\x1b]52;c;${b64("x")}\x07\x1b]10;?\x07`);
+ok(cother.title === "My Title" && takeTermClipboard(cother)[0] === "x"
+  && takeTermReplies(cother) === `\x1b]10;rgb:e6e6/e6e6/e6e6\x07`,
+  "OSC52: title set + OSC10 query still work around it");
+// RIS keeps the queued write (component drains after frame)
+const cris = clipTerm();
+feedTerm(cris, `junk\x1b]52;c;${b64("keep")}\x07\x1bc`);
+ok(JSON.stringify(takeTermClipboard(cris)) === '["keep"]'
+  && termText(cris) === "", "OSC52: RIS keeps queued clipboard write");
+// overlong non-52 string split: payload discarded too
+const cbig = clipTerm();
+feedTerm(cbig, `\x1b]0;${"A".repeat(70000)}`);
+feedTerm(cbig, "TITLE\x07hi");
+ok(termText(cbig) === "hi" && cbig.title === "",
+  "OSC: overlong split string discarded, payload not printed");
+// writeClipboardTexts drain helper
+const cwrote = [];
+await writeClipboardTexts(["a", "", "b"], {
+  writeText: async (s) => { await new Promise((r) => setTimeout(r, s === "a" ? 5 : 0)); cwrote.push(s); },
+});
+ok(JSON.stringify(cwrote) === '["a","","b"]',
+  "clipboard drain: sequential order despite async latency");
+const cwrote2 = [];
+await writeClipboardTexts(["a", "b", "c"], {
+  writeText: (s) => { if (s === "b") return Promise.reject(new Error("denied")); cwrote2.push(s); },
+});
+ok(JSON.stringify(cwrote2) === '["a","c"]',
+  "clipboard drain: rejection swallowed, later writes continue");
+const cwrote3 = [];
+await writeClipboardTexts(["a", "b"], {
+  writeText: (s) => { if (s === "a") throw new Error("sync"); cwrote3.push(s); },
+});
+ok(JSON.stringify(cwrote3) === '["b"]',
+  "clipboard drain: sync throw swallowed");
+await writeClipboardTexts(["a"], null);
+await writeClipboardTexts(["a"], {});
+await writeClipboardTexts([], { writeText: () => { throw new Error("unused"); } });
+ok(true, "clipboard drain: missing API / empty queue is a no-op");
 console.log(`cxu-web web-src tests: ${n} passed`);

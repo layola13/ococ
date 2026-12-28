@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { api, asArray, errText, pick, unwrap, uploadTermFile } from "../lib/api.js";
 import { diffLines } from "../lib/markdown.js";
 import { normRelay } from "../lib/normalize.js";
-import { termLines, styleCss, keyToPty, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, createTermTabs, addTermTab, findTermTab, activeTermTab, isTabLive, setTabSession, failTermTab, restartTermTab, tabFrame, planTermReconnect, planTermRetry, markTabConnected, selectTermTab, closeTermTab, termTabTitle, resizeTerm, takeTermReplies, setTermCellSize, pasteText, focusEvent, termPasteFiles, termDropFiles, uploadTermFiles } from "../lib/terminal.js";
+import { termLines, styleCss, keyToPty, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, createTermTabs, addTermTab, findTermTab, activeTermTab, isTabLive, setTabSession, failTermTab, restartTermTab, tabFrame, planTermReconnect, planTermRetry, markTabConnected, selectTermTab, closeTermTab, termTabTitle, resizeTerm, takeTermReplies, takeTermClipboard, writeClipboardTexts, setTermCellSize, pasteText, focusEvent, termPasteFiles, termDropFiles, uploadTermFiles } from "../lib/terminal.js";
 
 // Mirrors cxu RightWorkspacePanel retained tabs: relay
 // (read-only), Git review (read-only), workspace explorer,
@@ -308,6 +308,13 @@ async function termAttach(t, key, gen) {
       // socket, the same channel keyboard input uses.
       const replies = takeTermReplies(tabNow.term);
       if (replies && ws.readyState === WebSocket.OPEN) ws.send(replies);
+      // OSC 52 clipboard writes from this tab, in order;
+      // async and failure-silent (permission/focus gated,
+      // absent on insecure contexts) so it never blocks
+      // rendering or input.
+      const clips = takeTermClipboard(tabNow.term);
+      if (clips.length) writeClipboardTexts(clips,
+        typeof navigator !== "undefined" ? navigator.clipboard : null);
       termNotify();
     }
   };

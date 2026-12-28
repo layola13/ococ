@@ -211,6 +211,15 @@ export function createTerm(cols, screenRows) {
     // here; the component drains them onto the same PTY
     // websocket that keyboard input uses, per tab.
     replies: "",
+    // OSC 52 clipboard writes queue here in order ("" is a
+    // clear); the component drains them to the browser
+    // clipboard per tab. clipboardChars bounds the queue.
+    clipboard: [], clipboardChars: 0,
+    // Set while an overlong OSC/DCS/... string is being
+    // discarded through its terminator, so its payload
+    // never reaches the screen: { osc, esc } where esc
+    // means the last chunk ended on ESC (split ST).
+    stringDiscard: null,
     // Origin mode (DECOM ?6), per buffer like the scroll
     // region: stashed/restored with main/alt on switch.
     originMode: false,
@@ -258,6 +267,41 @@ export function takeTermReplies(term) {
   const r = term.replies || "";
   term.replies = "";
   return r;
+}
+// OSC 52 clipboard writes: bounded queue, drained by the
+// component after every frame. A single Pd is capped at
+// OSC52_MAX_B64 base64 characters (~768 KiB decoded);
+// longer payloads are dropped whole, never partially
+// written and never treated as a clear. The queue cap
+// drops further writes from a spamming program in one
+// chunk; a clear ("") always queues.
+export const OSC52_MAX_B64 = 1048576;
+const MAX_CLIPBOARD_QUEUE = 4194304;
+function queueClipboard(term, text) {
+  if (!term.clipboard) { term.clipboard = []; term.clipboardChars = 0; }
+  if (term.clipboardChars + text.length > MAX_CLIPBOARD_QUEUE) return;
+  term.clipboard.push(text);
+  term.clipboardChars += text.length;
+}
+export function takeTermClipboard(term) {
+  const c = term.clipboard || [];
+  term.clipboard = [];
+  term.clipboardChars = 0;
+  return c;
+}
+// Drain helper for the component: write each queued text
+// to the browser clipboard in order (a later write/clear
+// must not be overtaken by an earlier async one). The
+// clipboard API is permission- and focus-dependent and
+// may be absent (insecure context); every failure is
+// swallowed so rendering/input never block or crash.
+export function writeClipboardTexts(texts, clip) {
+  if (!texts || !texts.length || !clip
+      || typeof clip.writeText !== "function") return Promise.resolve();
+  let chain = Promise.resolve();
+  for (const text of texts)
+    chain = chain.then(() => clip.writeText(text)).catch(() => {});
+  return chain;
 }
 // Cursor position for CPR, 1-based and screen-relative:
 // in the main buffer the visible screen is the last
@@ -1545,16 +1589,61 @@ function parseColorSpec(spec) {
 }
 const colorReply = (hex) => "rgb:" + [1, 3, 5]
   .map((k) => hex.slice(k, k + 2).repeat(2)).join("/");
+// Strict RFC 4648 base64 (standard alphabet; padding
+// optional, as many senders omit it) decoded as UTF-8.
+// Invalid UTF-8 bytes become U+FFFD: selection data is
+// bytes in xterm, but the browser clipboard holds text.
+// Returns null when Pd is not base64 at all.
+function decodeOsc52(pd) {
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(pd)) return null;
+  const pad = pd.endsWith("==") ? 2 : pd.endsWith("=") ? 1 : 0;
+  const core = pd.length - pad;
+  if (pad ? pd.length % 4 !== 0 || core % 4 !== (pad === 1 ? 3 : 2)
+      : core % 4 === 1) return null;
+  try {
+    const bin = atob(pd + "=".repeat((4 - pd.length % 4) % 4));
+    const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    return new TextDecoder("utf-8").decode(bytes);
+  } catch { return null; }
+}
 // term is any object with fg/bg/cursorColor/palette/title;
-// replies queue on term. Unknown OSC codes (52 clipboard
-// query included: the browser clipboard cannot be read
-// synchronously) are deliberately not answered.
+// replies and clipboard writes queue on term. Unknown OSC
+// codes are deliberately not answered.
 function applyOsc(term, body, termSeq) {
   const semi = body.indexOf(";");
   const code = semi === -1 ? body : body.slice(0, semi);
   const rest = semi === -1 ? "" : body.slice(semi + 1);
   if (code === "0" || code === "2") term.title = rest;
   if (code === "0" || code === "1") term.iconLabel = rest;
+  if (code === "52") {
+    // OSC 52 ; Pc ; Pd (xterm ctlseqs, Manipulate
+    // Selection Data). Pc lists selections: c clipboard,
+    // p primary, q secondary, s select, 0-7 cut buffers;
+    // empty Pc is cs0 in current ctlseqs (the configurable
+    // primary/clipboard selection plus cut-buffer 0). The
+    // browser has exactly one clipboard, so empty Pc or
+    // any of c/p/q/s writes it (p/q/s collapse onto it);
+    // a Pc naming only cut buffers, or no known selection
+    // at all, writes nothing -- cut buffers do not exist
+    // here and are not silently redirected. Unknown Pc
+    // characters are ignored, as xterm ignores them.
+    const semi2 = rest.indexOf(";");
+    if (semi2 === -1) return; // no Pc;Pd form: malformed, ignore
+    const pc = rest.slice(0, semi2), pd = rest.slice(semi2 + 1);
+    if (pc !== "" && !/[cpqs]/.test(pc)) return;
+    // Pd "?" is a query: never answered and the clipboard
+    // is never read back to the PTY -- the browser API is
+    // async and permission-gated, and echoing clipboard
+    // contents to whatever program asked is exactly the
+    // leak OSC 52 queries are notorious for.
+    if (pd === "?") return;
+    if (pd.length > OSC52_MAX_B64) return; // dropped whole
+    // ctlseqs: Pd that is neither base64 nor "?" clears
+    // the selection; empty Pd is base64 for "" and clears
+    // too. Both queue a clear.
+    queueClipboard(term, decodeOsc52(pd) ?? "");
+    return;
+  }
   if (code === "4") {
     const parts = rest.split(";");
     for (let i = 0; i + 1 < parts.length; i += 2) {
@@ -1652,8 +1741,11 @@ function sgrReport(term) {
 // colors and truecolor SGR are really rendered (RGB is
 // the ncurses direct-color value, bits per channel; Tc
 // is its boolean form, empty value). Nothing else is
-// claimed: no Ms (OSC 52 clipboard query unanswered),
-// no Smulx/Setulc (underline styles/color unimplemented),
+// claimed: no Ms (OSC 52 writes are best-effort through
+// the permission/focus-gated async browser clipboard and
+// the query form is never answered, so the capability
+// cannot be promised consistently), no Smulx/Setulc
+// (underline styles/color unimplemented),
 // no Sync (2026 permanently reset in DECRQM), no pairs
 // (fg/bg combos are not pair-limited here), no key or
 // size capabilities (outside the ctlseqs XTGETTCAP scope;
@@ -1705,12 +1797,39 @@ function applyDcs(term, body) {
   // graphics...) is swallowed exactly as before.
 }
 
+// Consume a discarded overlong string: returns the index
+// just past its terminator (BEL for OSC, ST otherwise), or
+// -1 when this chunk is all payload. A trailing ESC is
+// remembered so an ST split across chunks still ends it.
+function scanStringDiscard(term, s) {
+  const d = term.stringDiscard;
+  let i = 0;
+  if (d.esc) {
+    if (s.startsWith("\\")) return 1;
+    if (s.length) d.esc = false;
+  }
+  while (i < s.length) {
+    if (d.osc && s[i] === "\x07") return i + 1;
+    if (s[i] === "\x1b") {
+      if (i === s.length - 1) { d.esc = true; return -1; }
+      if (s[i + 1] === "\\") return i + 2;
+    }
+    i++;
+  }
+  return -1;
+}
 // Feed one output chunk; incomplete escape sequences (and a
 // split surrogate pair) at the chunk tail are held in
 // term.pending for the next chunk.
 export function feedTerm(term, chunk) {
-  const s = term.pending + String(chunk ?? "");
+  let s = term.pending + String(chunk ?? "");
   term.pending = "";
+  if (term.stringDiscard) {
+    const past = scanStringDiscard(term, s);
+    if (past === -1) return term;
+    term.stringDiscard = null;
+    s = s.slice(past);
+  }
   let i = 0;
   while (i < s.length) {
     const ch = s[i];
@@ -1734,8 +1853,20 @@ export function feedTerm(term, chunk) {
       if (kind === "]" || kind === "P" || kind === "X" || kind === "^" || kind === "_") {
         // OSC / DCS / SOS / PM / APC strings: title, hyperlink,
         // graphics payloads; ends BEL (OSC only) or ST.
+        // OSC 52 may carry up to OSC52_MAX_B64 of base64, so
+        // its pending cap is that plus framing slack; other
+        // strings keep the 64 KiB cap. An overlong string is
+        // discarded through its terminator (stringDiscard)
+        // instead of dropping just this chunk, so payload
+        // arriving in later chunks never prints as text.
         const end = kind === "]" ? rest.search(/\x07|\x1b\\/) : rest.search(/\x1b\\/);
-        if (end === -1) { if (rest.length < 65536) { term.pending = rest; break; } i = s.length; continue; }
+        if (end === -1) {
+          const cap = kind === "]" && rest.startsWith("\x1b]52;")
+            ? OSC52_MAX_B64 + 64 : 65536;
+          if (rest.length < cap) { term.pending = rest; break; }
+          term.stringDiscard = { osc: kind === "]", esc: rest.endsWith("\x1b") };
+          i = s.length; continue;
+        }
         if (kind === "]") {
           // OSC title/color/palette queries; reply uses the
           // same terminator the query used (BEL or ST).
@@ -1762,10 +1893,11 @@ export function feedTerm(term, chunk) {
       else if (kind === "E") { term.col = carriageCol(term); lineFeed(term); } // NEL
       else if (kind === "M") reverseIndex(term); // RI
       else if (kind === "Z") reply(term, "\x1b[?62;22c"); // DECID = DA1
-      else if (kind === "c") { // RIS full reset, geometry/replies kept
-        const { cols, screenRows, replies, cellPx } = term;
+      else if (kind === "c") { // RIS full reset, geometry/queues kept
+        const { cols, screenRows, replies, cellPx, clipboard, clipboardChars } = term;
         Object.assign(term, createTerm(cols, screenRows));
         term.replies = replies; term.cellPx = cellPx;
+        term.clipboard = clipboard; term.clipboardChars = clipboardChars;
       }
       i += 2; continue;
     }

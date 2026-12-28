@@ -452,7 +452,8 @@ SGR 真渲染；DA1 仍只声明 ?62;22 ANSI 色不虚报），混合
 查询只回真支持项、全不支持/空/畸形 hex 答 DCS 0 + r
 ST，名字大小写敏感（co 是列数不答），单名/名数有界
 （≤64 名、每名 ≤64 字符，畸形条目跳过）；不报 Ms
-（OSC 52 查询未答）、Smulx/Setulc（下划线样式/颜色未
+（OSC 52 写入为异步权限/焦点门控的尽力而为、查询未答，
+见下段）、Smulx/Setulc（下划线样式/颜色未
 实现）、Sync（2026 DECRQM 答 4）、pairs（fg/bg 组合
 无 pair 上限）、键/尺寸能力（不在 ctlseqs XTGETTCAP
 范围，尺寸走 XTWINOPS 18t）。web-src 测试 602 项
@@ -462,7 +463,43 @@ ST，名字大小写敏感（co 是列数不答），单名/名数有界
 bundle 字节一致、/cxu-web/api/status 与 /api/pty 无
 token 401、basic status 200、PTY create running、
 DELETE 204。残留：DECSCA/DECSCL 等上列 Pt 答无效、
-OSC 52/kitty 键盘/鼠标仍未答（§8）、浏览器真机未验。
+OSC 52 查询/kitty 键盘/鼠标仍未答（§8，OSC 52 写入
+已补见下段）、浏览器真机未验。
+终端 OSC 52 剪贴板写入已补（2026-12-29，红探针先行：
+写入被吞、无队列/回调）：xterm ctlseqs 语义
+OSC 52 ; Pc ; Pd ST/BEL。Pc 选择参数 c 剪贴板/p 主/
+q 次/s select/0-7 cut buffer，空 Pc 现行 ctlseqs 为
+cs0（可配置主/剪贴板选择+cut-buffer 0）；浏览器只有
+一个剪贴板，空 Pc 或含任一 c/p/q/s 写系统剪贴板
+（p/q/s 塌缩到它），只命名 cut buffer 或无已知选择
+不写（cut buffer 不存在、不静默重定向），未知 Pc
+字符照 xterm 忽略。Pd 为严格 RFC4648 base64（标准
+字母表、padding 可省）解码 UTF-8（无效字节 U+FFFD）
+入有界队列，组件按序 navigator.clipboard.writeText
+异步写入，失败静默 catch 不崩不阻塞渲染，clipboard
+API 不存在（非安全上下文）降级无操作；Pd 为 ? 是
+查询，绝不答、绝不读剪贴板回传 PTY（浏览器 API
+异步且权限门控，回传剪贴板内容正是 OSC 52 查询
+的泄漏面）；Pd 空或非 base64 照 ctlseqs 清空选择
+（入队空写），无 Pc;Pd 形态的畸形序忽略不清空。
+Pd 上限 1,048,576 base64 字符（约 768KiB 解码），
+超限整条丢弃不部分写、不当清空；队列上限 4Mi 字符
+防单 chunk 刷屏（清空恒入队）。跨 chunk 分割（含 ST
+分割、任意切分点）正确，超长字符串（OSC 52 超上限
+或其他字符串超 64KiB）丢弃到终止符为止，payload
+不上屏（此前只丢当 chunk、后续 payload 会打印，
+一并修）；不影响屏幕/光标/wrap-pending/SGR，RIS
+保留已入队写入，其他 OSC 不回归。XTGETTCAP 仍不报
+Ms：写入经权限/焦点门控的异步浏览器剪贴板、尽力
+而为且查询不答，能力无法一致兑现，不虚报。
+web-src 测试 650 项（+48），bundle 314,292B 重建
+两次字节一致（sha256 24e761d4…），serve 真起
+（127.0.0.1:4245、隔离 HOME、密码鉴权）shell 与
+bundle 字节一致、/cxu-web/api/status 与 /api/pty 无
+token 401、basic status 200、PTY create running、
+DELETE 204。残留：OSC 52 查询仍不答（理由如上）、
+浏览器真机剪贴板权限/焦点未验、kitty 键盘/鼠标
+仍未答（§8）。
 终端 PTY 同会话重连已补（2026-12-28，划掉连通性扫描残留
 「PTY 无同会话重连」）：后端 meta cursor 不再只回放后发一
 次——replay 前发 replay_start、每 replay/live chunk 后发
@@ -659,10 +696,14 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   残留小项：Ambiguous
   宽度按 1 列；查询未答
   明列：XTWINOPS 13t 窗口位置/15t 屏幕像素/14;2t 窗口像素
-  （浏览器内无真值，不编造）、OSC 52 剪贴板查询（浏览器
-  剪贴板不可同步读）、kitty 键盘协议 CSI ?u、鼠标模式
+  （浏览器内无真值，不编造）、OSC 52 剪贴板查询（写入
+  已做见 §7；查询绝不答、绝不读剪贴板回传 PTY——
+  浏览器 API 异步权限门控且回传即泄漏面）、kitty
+  键盘协议 CSI ?u、鼠标模式
   （DECRQM 答 4）；DECRQSS/XTGETTCAP 已答（见 §7），其中
   DECRQSS 的 DECSCA/DECSCL/DECSLPP/DECSCPP/DECSASD/
   DECSSDT/DECSTGLT/DECSACE/DECSNLS 无真状态答无效，
-  XTGETTCAP 的 Ms/Smulx/Setulc/Sync/pairs 等未实现能力
-  不报（答无效）。
+  XTGETTCAP 的 Ms（OSC 52 写入尽力而为、查询不答，
+  无法一致兑现）/Smulx/Setulc/Sync/pairs 等未实现
+  能力不报（答无效）；OSC 52 浏览器真机剪贴板权限
+  未验。
