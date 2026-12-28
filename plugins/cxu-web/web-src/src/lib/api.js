@@ -10,7 +10,7 @@ function authHeaders() {
 export async function api(path, opts = {}) {
   let res;
   try {
-    res = await fetch(path, { ...opts, headers: { "Content-Type": "application/json", ...authHeaders(), ...(opts.headers || {}) } });
+    res = await fetch(path, { ...opts, headers: { ...(opts.raw ? {} : { "Content-Type": "application/json" }), ...authHeaders(), ...(opts.headers || {}) } });
   } catch (e) { throw new Error(path + " → " + errText(e)); }
   const text = await res.text();
   let body = null;
@@ -24,6 +24,16 @@ export async function api(path, opts = {}) {
   return body;
 }
 export const post = (p, b) => api(p, { method: "POST", body: JSON.stringify(b ?? {}) });
+// Terminal paste/drop upload: raw bytes to the authed
+// cxu-web route (same Basic/session gate as every api
+// call); resolves to the stored server path.
+export async function uploadTermFile(file) {
+  const data = unwrap(await api(
+    "/cxu-web/api/terminal/upload?name=" + encodeURIComponent(file.name || "file"),
+    { method: "POST", raw: true, body: file,
+      headers: { "Content-Type": file.type || "application/octet-stream" } }));
+  return data && data.path;
+}
 export const unwrap = (v) => (v && typeof v === "object" && !Array.isArray(v) && "data" in v ? v.data : v);
 export function asArray(v, keys = []) {
   v = unwrap(v);

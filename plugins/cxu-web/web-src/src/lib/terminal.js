@@ -1192,6 +1192,57 @@ export function pasteText(term, text) {
   return "\x1b[200~" + s.replace(/\x1b\[20[01]~/g, "") + "\x1b[201~";
 }
 // DECSET 1004 focus reporting; null when not enabled.
+// Terminal image paste / file drop (cxu web F27): files go
+// through the authed cxu-web upload route into a controlled
+// server directory; the returned real paths are inserted
+// into the active PTY shell-quoted, space-separated, with a
+// trailing space and NO newline (never auto-enter). Cap
+// matches the server and the composer attachment cap.
+export const TERM_UPLOAD_MAX = 12 * 1024 * 1024;
+// POSIX single-quote: everything literal except ' itself,
+// which closes, escapes, and reopens ('\'').
+export const shellQuotePath = (p) =>
+  "'" + String(p).replace(/'/g, "'\\''") + "'";
+export const termUploadInsert = (paths) =>
+  paths.length ? paths.map(shellQuotePath).join(" ") + " " : "";
+// Files from a paste event: clipboardData.files first, then
+// items (some browsers expose pasted images only there).
+export function termPasteFiles(cd) {
+  if (!cd) return [];
+  const files = [...(cd.files || [])].filter(Boolean);
+  if (files.length) return files;
+  return [...(cd.items || [])]
+    .filter((it) => it && it.kind === "file" && it.getAsFile)
+    .map((it) => it.getAsFile())
+    .filter(Boolean);
+}
+export const termDropFiles = (dt) =>
+  dt ? [...(dt.files || [])].filter(Boolean) : [];
+// Upload sequentially via uploadOne(file) -> server path.
+// All-or-nothing: sizes are checked before any upload, and
+// any failure returns insert "" so no partial path list is
+// ever typed into the shell.
+export async function uploadTermFiles(files, uploadOne) {
+  const list = [...(files || [])];
+  if (!list.length) return { insert: "", paths: [], error: null };
+  const big = list.find((f) => f && f.size > TERM_UPLOAD_MAX);
+  if (big)
+    return { insert: "", paths: [],
+      error: "too large (max 12MB): " + (big.name || "file") };
+  const paths = [];
+  for (const f of list) {
+    try {
+      const path = await uploadOne(f);
+      if (!path) throw new Error("server returned no path");
+      paths.push(path);
+    } catch (e) {
+      return { insert: "", paths: [],
+        error: ((f && f.name) || "file") + ": "
+          + (e && e.message ? e.message : String(e)) };
+    }
+  }
+  return { insert: termUploadInsert(paths), paths, error: null };
+}
 export function focusEvent(term, focused) {
   if (!term || !term.modes || !term.modes.focus) return null;
   return focused ? "\x1b[I" : "\x1b[O";

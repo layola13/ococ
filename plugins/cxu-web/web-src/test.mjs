@@ -5,7 +5,7 @@ import { markdown, diffLines, esc } from "./src/lib/markdown.js";
 import { classifyEvent, normModels, normRelay, normSession, msgParts, toolSummary } from "./src/lib/normalize.js";
 import { asArray, unwrap } from "./src/lib/api.js";
 import { themeById, THEMES } from "./src/lib/theme.js";
-import { createTerm, feedTerm, termText, termLines, keyToPty, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, color256, charWidth, resizeTerm, createTermTabs, addTermTab, setTabSession, setTabStatus, feedTab, tabFrame, selectTermTab, closeTermTab, activeTermTab, termTabTitle, failTermTab, restartTermTab, isTabLive, planTermReconnect, planTermRetry, markTabConnected, reconnectDelay, TERM_RECONNECT_MAX, takeTermReplies, pasteText, focusEvent, setTermCellSize, TERM_FG, TERM_BG } from "./src/lib/terminal.js";
+import { createTerm, feedTerm, termText, termLines, keyToPty, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, color256, charWidth, resizeTerm, createTermTabs, addTermTab, setTabSession, setTabStatus, feedTab, tabFrame, selectTermTab, closeTermTab, activeTermTab, termTabTitle, failTermTab, restartTermTab, isTabLive, planTermReconnect, planTermRetry, markTabConnected, reconnectDelay, TERM_RECONNECT_MAX, takeTermReplies, pasteText, focusEvent, setTermCellSize, TERM_FG, TERM_BG, TERM_UPLOAD_MAX, shellQuotePath, termUploadInsert, termPasteFiles, termDropFiles, uploadTermFiles } from "./src/lib/terminal.js";
 
 let n = 0;
 const ok = (cond, name) => { assert(cond, name); n++; };
@@ -654,4 +654,39 @@ ok(removedRd.id === "pty-rd" && planTermReconnect(rs, rd.key, 1006).action === "
   "reconnect: close during reconnecting returns id for DELETE, late plan gone");
 ok(planTermReconnect(rs, rt.key, undefined).action === "reconnect",
   "reconnect: missing close code treated transient");
+
+// --- terminal image paste / file drop upload ---
+ok(TERM_UPLOAD_MAX === 12 * 1024 * 1024, "upload: cap 12MiB stated");
+ok(shellQuotePath("/tmp/a b.png") === "'/tmp/a b.png'", "upload: quote spaces");
+ok(shellQuotePath("/tmp/it's $(x)`y`.png") === "'/tmp/it'\\''s $(x)`y`.png'", "upload: quote single-quote/dollar/backtick");
+ok(termUploadInsert(["/tmp/a.png", "/tmp/b c.txt"]) === "'/tmp/a.png' '/tmp/b c.txt' ", "upload: multi paths space-separated, trailing space");
+ok(!termUploadInsert(["/tmp/a.png"]).includes("\n"), "upload: insert has no newline (no auto-enter)");
+ok(termUploadInsert([]) === "", "upload: empty insert empty");
+const fakeFile = (name, size) => ({ name, size });
+ok(termPasteFiles({ files: [fakeFile("a.png", 3)] }).length === 1, "upload: paste files from clipboardData.files");
+ok(termPasteFiles({ files: [], items: [{ kind: "file", getAsFile: () => fakeFile("b.png", 3) }, { kind: "string", getAsFile: () => null }] }).length === 1,
+  "upload: paste files from clipboard items fallback");
+ok(termPasteFiles({ files: [], getData: () => "hello" }).length === 0, "upload: text-only paste yields no files");
+ok(termPasteFiles(null).length === 0 && termDropFiles(null).length === 0, "upload: null paste/drop safe");
+ok(termDropFiles({ files: [fakeFile("a", 1), fakeFile("b", 2)] }).length === 2, "upload: drop files");
+{
+  const sent = [];
+  const up = async (f) => { sent.push(f.name); return "/up/" + f.name; };
+  const r = await uploadTermFiles([fakeFile("a.png", 1), fakeFile("b c.txt", 2)], up);
+  ok(r.error === null && r.insert === "'/up/a.png' '/up/b c.txt' " && sent.join() === "a.png,b c.txt",
+    "upload: sequential upload then quoted insert");
+  const r2 = await uploadTermFiles([fakeFile("a.png", TERM_UPLOAD_MAX)], up);
+  ok(r2.error === null, "upload: exactly-at-cap accepted");
+  sent.length = 0;
+  const r3 = await uploadTermFiles([fakeFile("ok.png", 1), fakeFile("big.bin", TERM_UPLOAD_MAX + 1)], up);
+  ok(r3.error && r3.insert === "" && sent.length === 0, "upload: oversize rejected before any upload, nothing inserted");
+  let calls = 0;
+  const flaky = async (f) => { calls++; if (calls === 2) throw new Error("HTTP 413 too large"); return "/up/" + f.name; };
+  const r4 = await uploadTermFiles([fakeFile("a.png", 1), fakeFile("b.png", 1)], flaky);
+  ok(r4.error && r4.error.includes("413") && r4.insert === "", "upload: mid-batch failure inserts no partial paths");
+  const r5 = await uploadTermFiles([], up);
+  ok(r5.error === null && r5.insert === "", "upload: no files no-op");
+  const r6 = await uploadTermFiles([fakeFile("a.png", 1)], async () => "");
+  ok(r6.error && r6.insert === "", "upload: missing server path is an error, not inserted");
+}
 console.log(`cxu-web web-src tests: ${n} passed`);

@@ -200,9 +200,141 @@ let save_settings body =
   with exn ->
     Json.Object [ ("error", Json.String (Printexc.to_string exn)) ]
 
+(* Terminal image-paste / file-drop upload (cxu web F27).
+   The existing /api/experimental/fs/write is not reusable
+   here: it takes a client-chosen path (absolute allowed),
+   has no size cap and no name sanitization, and would drop
+   pasted files into the workspace. This route instead
+   stores into a controlled per-user directory under the
+   config dir (0700, files 0600), sanitizes the client name
+   to a basename, caps the body, and returns the real path
+   for the front-end to insert into the PTY. It rides the
+   same gate as every /cxu-web/api/* route: plugin enabled
+   plus serve auth checked by the caller; nothing is
+   loosened. Cap matches the composer attachment cap. *)
+let upload_max_bytes = 12 * 1024 * 1024
+
+let upload_dir () =
+  Filename.concat (config_dir ()) "cxu-web-uploads"
+
+let sanitize_upload_name raw =
+  (* basename across both separators, then keep only
+     shell- and filesystem-safe bytes (UTF-8 bytes pass);
+     anything else becomes '_'. Leading dots are dropped
+     so uploads are never hidden dotfiles. *)
+  let base =
+    let rec last_sep i =
+      if i < 0 then -1
+      else if raw.[i] = '/' || raw.[i] = '\\' then i
+      else last_sep (i - 1)
+    in
+    let i = last_sep (String.length raw - 1) in
+    if i < 0 then raw
+    else String.sub raw (i + 1) (String.length raw - i - 1)
+  in
+  let buf = Buffer.create (String.length base) in
+  String.iter
+    (fun c ->
+      if
+        (c >= 'a' && c <= 'z')
+        || (c >= 'A' && c <= 'Z')
+        || (c >= '0' && c <= '9')
+        || c = '.' || c = '-' || c = '_'
+        || Char.code c >= 0x80
+      then Buffer.add_char buf c
+      else Buffer.add_char buf '_')
+    base;
+  let name = Buffer.contents buf in
+  let rec strip_dots i =
+    if i < String.length name && name.[i] = '.' then strip_dots (i + 1)
+    else i
+  in
+  let start = strip_dots 0 in
+  let name =
+    String.sub name start (String.length name - start)
+  in
+  let name = if name = "" then "file" else name in
+  if String.length name <= 100 then name
+  else
+    (* cap length, keep a short extension when present *)
+    let ext =
+      match String.rindex_opt name '.' with
+      | Some i when String.length name - i <= 11 ->
+          String.sub name i (String.length name - i)
+      | _ -> ""
+    in
+    String.sub name 0 (100 - String.length ext) ^ ext
+
+let upload_counter = ref 0
+
+let store_upload ~name ~body =
+  if String.length body > upload_max_bytes then
+    Error
+      ( 413,
+        Printf.sprintf "upload too large (max %d bytes)"
+          upload_max_bytes )
+  else
+    try
+      let dir = upload_dir () in
+      (try Unix.mkdir (config_dir ()) 0o755 with _ -> ());
+      (try Unix.mkdir dir 0o700 with _ -> ());
+      let clean = sanitize_upload_name name in
+      let rec attempt tries =
+        incr upload_counter;
+        let stamp =
+          Printf.sprintf "%d-%d-%d"
+            (int_of_float (Unix.gettimeofday () *. 1000.))
+            (Unix.getpid ()) !upload_counter
+        in
+        let path =
+          Filename.concat dir (stamp ^ "-" ^ clean)
+        in
+        match
+          Unix.openfile path
+            [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL ]
+            0o600
+        with
+        | fd ->
+            let bytes = Bytes.of_string body in
+            let rec write_all off =
+              if off < Bytes.length bytes then
+                let n =
+                  Unix.write fd bytes off (Bytes.length bytes - off)
+                in
+                write_all (off + n)
+            in
+            (try write_all 0
+             with exn ->
+               Unix.close fd;
+               (try Sys.remove path with _ -> ());
+               raise exn);
+            Unix.close fd;
+            Ok path
+        | exception Unix.Unix_error (Unix.EEXIST, _, _) ->
+            if tries > 0 then attempt (tries - 1)
+            else Error (500, "upload name collision")
+      in
+      attempt 8
+    with exn -> Error (500, Printexc.to_string exn)
+
+let upload_json ~query ~body =
+  let name =
+    Option.value (List.assoc_opt "name" query) ~default:"file"
+  in
+  match store_upload ~name ~body with
+  | Ok path ->
+      ( 200,
+        Json.Object
+          [ ("path", Json.String path);
+            ("name", Json.String (Filename.basename path));
+            ("size", Json.Number (string_of_int (String.length body)))
+          ] )
+  | Error (status, msg) ->
+      (status, Json.Object [ ("error", Json.String msg) ])
+
 (* Returns (status, content_type, body). Caller checks serve
    auth for api paths before calling. *)
-let handle ~method_ ~path ~body =
+let handle ~method_ ~path ~query ~body =
   if not (enabled ()) then None
   else if path = "/cxu-web" || path = "/cxu-web/" then
     match read_file (asset_path ()) with
@@ -225,6 +357,10 @@ let handle ~method_ ~path ~body =
   else if path = "/cxu-web/api/settings" && method_ = "POST" then
     Some
       (200, "application/json", Json.to_string (save_settings body))
+  else if path = "/cxu-web/api/terminal/upload" && method_ = "POST"
+  then
+    let status, json = upload_json ~query ~body in
+    Some (status, "application/json", Json.to_string json)
   else if path = "/cxu-web/api/status" && method_ = "GET" then
     Some
       ( 200,

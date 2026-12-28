@@ -1224,7 +1224,7 @@ let web_ui_response ?password request =
     else
       match
         Cxu_web.handle ~method_:request.method_ ~path:normalized
-          ~body:request.body
+          ~query:request.query ~body:request.body
       with
       | Some (status, content_type, body) ->
           Some

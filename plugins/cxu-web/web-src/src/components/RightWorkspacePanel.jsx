@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from "react";
-import { api, asArray, errText, pick, unwrap } from "../lib/api.js";
+import { api, asArray, errText, pick, unwrap, uploadTermFile } from "../lib/api.js";
 import { diffLines } from "../lib/markdown.js";
 import { normRelay } from "../lib/normalize.js";
-import { termLines, styleCss, keyToPty, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, createTermTabs, addTermTab, findTermTab, activeTermTab, isTabLive, setTabSession, failTermTab, restartTermTab, tabFrame, planTermReconnect, planTermRetry, markTabConnected, selectTermTab, closeTermTab, termTabTitle, resizeTerm, takeTermReplies, setTermCellSize, pasteText, focusEvent } from "../lib/terminal.js";
+import { termLines, styleCss, keyToPty, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, createTermTabs, addTermTab, findTermTab, activeTermTab, isTabLive, setTabSession, failTermTab, restartTermTab, tabFrame, planTermReconnect, planTermRetry, markTabConnected, selectTermTab, closeTermTab, termTabTitle, resizeTerm, takeTermReplies, setTermCellSize, pasteText, focusEvent, termPasteFiles, termDropFiles, uploadTermFiles } from "../lib/terminal.js";
 
 // Mirrors cxu RightWorkspacePanel retained tabs: relay
 // (read-only), Git review (read-only), workspace explorer,
@@ -226,7 +226,8 @@ function SettingsTab({ t, theme, themes, setTheme, lang, setLang, split, setSpli
 // retry, so shells never leak. Closing a tab cancels its
 // timer, closes only its socket and DELETEs only its session.
 const termHolder = { state: createTermTabs(), sockets: new Map(),
-  timers: new Map(), gens: new Map(), listeners: new Set(), raf: 0 };
+  timers: new Map(), gens: new Map(), listeners: new Set(), raf: 0,
+  upload: null }; // {key, busy, error} paste/drop upload status
 function termNotify() {
   if (termHolder.raf) return;
   const fire = () => { termHolder.raf = 0; termHolder.listeners.forEach((fn) => fn()); };
@@ -384,6 +385,32 @@ function termClose(key) {
   termDelete(removed.id);
   termNotify();
 }
+// Paste/drop files: upload through the authed route, then
+// insert the quoted server paths into the tab the paste
+// started on (no newline). Any failure is shown in the
+// terminal area and inserts nothing (no partial paths).
+async function termUpload(t, key, files) {
+  const h = termHolder;
+  if (!files.length || (h.upload && h.upload.busy)) return;
+  h.upload = { key, busy: true, error: null };
+  termNotify();
+  const r = await uploadTermFiles(files, uploadTermFile);
+  if (r.error) {
+    h.upload = { key, busy: false, error: t("termUploadFailed") + ": " + r.error };
+    termNotify();
+    return;
+  }
+  const tab = findTermTab(h.state, key);
+  const ws = h.sockets.get(key);
+  if (!tab || !ws || ws.readyState !== WebSocket.OPEN) {
+    h.upload = { key, busy: false, error: t("termUploadFailed") + ": " + t("termClosed") };
+    termNotify();
+    return;
+  }
+  ws.send(pasteText(tab.term, r.insert));
+  h.upload = null;
+  termNotify();
+}
 function measureTermPx(el) {
   let charPx = 7.23, linePx = 17.4;
   try {
@@ -515,6 +542,10 @@ function TerminalTab({ t }) {
           {active.status === "closed" && !active.error && <div className="errbox">
             <span className="err">{t("termClosed")}</span>
             <button onClick={() => termRetry(t, active.key, measureTerm(preRef.current))}>{t("retry")}</button></div>}
+          {h.upload && h.upload.key === active.key && (h.upload.busy
+            ? <div className="term-bar"><span className="pill warn">{t("termUploading")}</span></div>
+            : h.upload.error && <div className="errbox"><span className="err">{h.upload.error}</span>
+                <button onClick={() => { h.upload = null; termNotify(); }}>{t("close")}</button></div>)}
           <pre key={active.key} ref={preRef} className="term" tabIndex={0}
             aria-label={termTabTitle(active, t("terminal"))}
             onScroll={(e) => {
@@ -529,8 +560,18 @@ function TerminalTab({ t }) {
               ? { background: active.term.fg, color: active.term.bg }
               : { background: active.term.bg, color: active.term.fg }}
             onPaste={(e) => {
+              const files = termPasteFiles(e.clipboardData);
+              if (files.length) { e.preventDefault(); termUpload(t, active.key, files); return; }
               const text = e.clipboardData && e.clipboardData.getData("text");
               if (text && sendActive(pasteText(active.term, text))) e.preventDefault();
+            }}
+            onDragOver={(e) => { e.preventDefault(); e.currentTarget.classList.add("drag"); }}
+            onDragLeave={(e) => e.currentTarget.classList.remove("drag")}
+            onDrop={(e) => {
+              e.preventDefault();
+              e.currentTarget.classList.remove("drag");
+              const files = termDropFiles(e.dataTransfer);
+              if (files.length) termUpload(t, active.key, files);
             }}
             onKeyDown={(e) => {
               const data = keyToPty(e, active.term);

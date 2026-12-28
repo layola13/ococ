@@ -368,8 +368,25 @@ socket 帧丢弃，关标签取消 timer 并 DELETE 自己会话。
 dead，手动 retry 先同会话重连、dead 才 DELETE 旧会话
 再新建（旧 retry 无条件新建且旧会话不 DELETE 泄漏已
 修）；重连耗尽停 closed 保留 id/cursor 供手动 retry
-同会话再试。仍残留：图片粘贴/文件拖放未做、浏览器真机
-未验，明列 §8。
+同会话再试。
+终端图片粘贴/文件拖放已补（2026-12-29，划掉残留「图片
+粘贴/文件拖放未做」）：粘贴优先取 clipboardData.files
+（items 兜底），拖放取 dataTransfer.files，文本粘贴行为
+不变；文件经既有鉴权通道（serve auth + 插件 enabled 门，
+同 /cxu-web/api/*）POST 原始字节到新最小路由
+/cxu-web/api/terminal/upload?name=（既有 fs/write 不可复
+用：客户端自选路径、无上限、无消毒、落工作区），服务端
+消毒文件名（双分隔符 basename、去前导点、非安全字节换
+_、100 字符封顶保扩展名）后存 config 目录下
+cxu-web-uploads/（0700、文件 0600、毫秒-pid-计数唯一名
+O_EXCL 不覆盖），上限 12MiB 与 composer 附件一致（前端
+预检+服务端 413 明示）；返回真实路径后以 POSIX 单引号
+转义插入粘贴起始标签的 PTY、空格分隔、尾随空格、不自
+动回车（bracketed paste 开时同文本粘贴包裹）；多文件顺
+序上传、全有或全无——任一失败（超限/HTTP/无路径/PTY
+已断）终端区可见报错且不插入半截路径，上传中状态条可
+见。仍残留：浏览器真机未验（粘贴/拖放手势与渲染未亲
+验），明列 §8。
 
 ## 8. React 前端 1:1 对照（用户 2026-12-28 20:23 CST）
 
@@ -381,8 +398,9 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
 - 源码 `plugins/cxu-web/web-src/`：React 19.2.0 + ReactDOM 19.2.0
   （与 cxu `apps/web/package.json` 同版），esbuild 0.25.0 预编译
   bundle 内联进 `assets/index.html` 单文件；构建期工具不进包、
-  运行时零 Bun/Node。产物 300,690B（build 打印 299,575 字符、
-  gzipSync 96,352B、gzip -c 95,596B；同会话重连前 298,677B，
+  运行时零 Bun/Node。产物 303,238B（build 打印 302,041 字符、
+  gzipSync 97,089B、gzip -c 96,354B；图片粘贴/拖放前
+  300,690B，增量 +2,548B 为上传接线/状态/文案；同会话重连前 298,677B，
   增量 +2,013B 为重连计划/接线/文案；reflow 时 294,201B，
   reflow 前 291,655B，增量
   +2,546B 为 wrapped 标记+reflow 逻辑；DSR/DA 前 284,360B，
@@ -416,7 +434,7 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   模型/agent 切换、附件 data URI+画廊 lightbox、@提及、splitview
   双栏独立会话、theme/lang、explorer、relay 只读（key 剥离）、
   git 只读、settings+密码 Basic、移动端抽屉，全部保留。
-- 验证：web-src 纯逻辑单测 263 项（markdown/diff/归一化/SSE
+- 验证：web-src 纯逻辑单测 280 项（markdown/diff/归一化/SSE
   classify/主题迁移 + 终端 ANSI 解析/SGR/清屏/擦行/退格/256 色/
   真彩/OSC/分片转义/按键映射/帧编解码/尺寸 + 多标签状态机
   22 项：缓冲/cursor 隔离、切换后台缓冲、关非活动/关活动左右
@@ -440,7 +458,15 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   重定基、瞬断同 id/cursor/缓冲保留、退避翻倍封顶、耗尽
   停 closed 不丢会话、手动 retry 同会话优先、4404/1000
   dead 后 recreate+DELETE 旧 id、多标签隔离、重连中关
-  标签返回 id 且迟到计划 gone）；后端 test_pty 增 live
+  标签返回 id 且迟到计划 gone + 图片粘贴/拖放 17 项：
+  12MiB 上限明示、单引号转义（空格/引号/$/反引号）、多
+  路径空格分隔尾随空格无换行、paste files/items 兜底、
+  文本粘贴无文件、drop 取文件、顺序上传、恰达上限、超
+  限预检零上传、批中失败不插入半截、无路径报错）；后端
+  test_cxu_web_upload（消毒穿越/点文件/控制符/长名、落
+  盘字节往返、0600、同名不覆盖、空文件、超限 413、禁用
+  路由缺席、启用路由返回消毒路径、GET 不答）+ test_pty
+  增 live
   cursor=attach cursor+已收字节、断开期间输出只补发
   未显示段；bundle JS 语法
   检查；serve 真起 curl 127.0.0.1：shell 200（270,566B、含
@@ -481,7 +507,12 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   补齐恰一次、已显示 BEFORE 不重复、另一标签未受
   影响且仍连接，重连后 live 正常；exit 后 close 1000
   判 dead、retry DELETE 旧会话 204 再新建新 id 可用，
-  双标签 DELETE 清理后 /api/pty 列表空（无泄漏）。
+  双标签 DELETE 清理后 /api/pty 列表空（无泄漏）。图片
+  粘贴/拖放轮（2026-12-29）serve 真起（127.0.0.1:4237、
+  临时 HOME、密码鉴权）：shell 200、无 token 上传 401、
+  带 token 上传 ../../etc/shot 1.png 返回 200 且落盘
+  cxu-web-uploads/…-shot_1.png（字节一致、0600、无穿
+  越）、超 12MiB 413、GET 上传路由 404。
   浏览器真机
   未验（无 headless），
   终端 tab 的浏览器内点击/输入/渲染未亲验。
@@ -493,9 +524,9 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   简体中文/English（cxu 10 语种，其余语种文案未搬）；虚拟滚动、
   楼层导航、行内搜索未做；终端多标签、alt-screen、宽字符
   已做（见 §7），终端主缓冲 resize reflow 已做（见 §7），
-  终端 PTY 同会话重连已做（见 §7），
-  但终端图片粘贴/文件拖放未做、浏览器真机
-  未验；终端残留小项：origin mode 未模拟（DECRQM ?6 答 4）、
+  终端 PTY 同会话重连已做（见 §7），终端图片粘贴/文件
+  拖放已做（见 §7），但浏览器真机未验（粘贴/拖放手势、
+  上传状态条与插入渲染未亲验）；终端残留小项：origin mode 未模拟（DECRQM ?6 答 4）、
   Ambiguous 宽度按 1 列；查询未答
   明列：XTWINOPS 13t 窗口位置/15t 屏幕像素/14;2t 窗口像素
   （浏览器内无真值，不编造）、OSC 52 剪贴板查询（浏览器
