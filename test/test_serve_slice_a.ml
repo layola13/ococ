@@ -403189,5 +403189,795 @@ finish") reqh with
         "Ok[1] Tool_call c812 f {} native=google={\"thoughtSignature\":\"cs812\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r812 native=google={\"thoughtSignature\":\"rs812\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs812\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D813 Ai_core hundred-first deep
+     boundary remainder: rotation D810 Ai_core
+     hundredth/D811 Provider_openai
+     hundredth/D812 Provider_gemini
+     hundredth, next Ai_core hundred-first;
+     self-take continuation, D810-D812
+     delivered awaiting muse booking, member
+     msgs record-only. explore measured Ai_core
+     3060 lines with one hundred prior faces
+     still has a full remainder (167/256 values
+     differ from D810 after rotation numeric
+     normalization, generic-numeric 149/256),
+     so no fallback. Pins flipped spellings/
+     shapes vs D810 with 813/1626 values
+     (gen813 flips 190/190 gen572 pairs forward
+     a->b, same as D807, opposite D810 direction;
+     pair142 reverse per D810 state, see
+     gen813.py): token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see
+     report.md. *)
+  (let module A813 = Ai_core in
+   let module M813 = Ai_core.Media in
+   let module C813 = Ai_core.Cache_policy in
+   let js813 = Json.to_string in
+   let parse813 s813 =
+     match Json.parse s813 with Ok j813 -> j813 | Error _ -> failwith s813
+   in
+   let b813 = string_of_bool in
+   let mjs813 =
+     let rec go813 = function
+       | Message.Null -> "null"
+       | Message.Bool x813 -> string_of_bool x813
+       | Message.Int i813 -> string_of_int i813
+       | Message.Float f813 -> string_of_float f813
+       | Message.String s813 -> "\"" ^ s813 ^ "\""
+       | Message.Array xs813 ->
+           "[" ^ String.concat "," (List.map go813 xs813) ^ "]"
+       | Message.Object fs813 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k813, v813) -> "\"" ^ k813 ^ "\":" ^ go813 v813) fs813)
+           ^ "}"
+     in
+     go813
+   in
+   let fo813 = function None -> "None" | Some f813 -> string_of_float f813 in
+   let hex813 s813 =
+     String.concat ""
+       (List.init (String.length s813)
+          (fun i813 -> Printf.sprintf "%02x" (Char.code s813.[i813])))
+   in
+   let collected813 = ref [] in
+   let p813 _label813 v813 = collected813 := v813 :: !collected813 in
+  (
+  (* token *)
+  p813 "sub zero neg" (fo813 (A813.subtract_tokens (Some 0.) (Some (-813.))));
+  p813 "sub inf neginf" (fo813 (A813.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p813 "sub nan" (fo813 (A813.subtract_tokens (Some nan) (Some nan)));
+  p813 "sub tiny" (fo813 (A813.subtract_tokens (Some 1626.) (Some 813.5)));
+  p813 "sum frac pair" (fo813 (A813.sum_tokens [Some 813.5; Some (-813.5); None]));
+  p813 "sum big" (fo813 (A813.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p813 "sum two none" (fo813 (A813.sum_tokens [None; None]));
+  p813 "sum cancel" (fo813 (A813.sum_tokens [Some 1.813; Some (-0.813); Some 1626.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p813 "visible neg o" (string_of_float (A813.visible_output_tokens (usage (Some 1626.) (Some 1626.))));
+  p813 "visible r half" (string_of_float (A813.visible_output_tokens (usage (Some (-813.)) (Some 0.))));
+  p813 "visible neg pos r" (string_of_float (A813.visible_output_tokens (usage None None)));
+  p813 "visible none r" (string_of_float (A813.visible_output_tokens (usage (Some 813.) (Some (-1626.)))));
+  (* tool result *)
+  p813 "trv text type" (js813 (A813.tool_result_value ~result_type:"error" (Json.String "e813")));
+  p813 "trv default type" (js813 (A813.tool_result_value (Json.Array [Json.Number "813"])));
+  p813 "trv empty type" (js813 (A813.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p813 "trv caps error" (js813 (A813.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p813 ("is_trv2 "^s) (b813 (A813.is_tool_result_value (parse813 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"813"}|};
+     {|{"type":"content","value":813}|}; {|{"type":"content","value":[{"type":"file","uri":"u813"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|813|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p813 ("san2 "^l) (hex813 (A813.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny813");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p813 "sanjson str top" (js813 (A813.sanitize_json (Json.String "a813\xed\xb0\x80")));
+  p813 "sanjson key surrogate" (js813 (A813.sanitize_json (Json.Object [("k813\xed\xa0\x80",Json.String "v813")])));
+  p813 "sanjson nested arr" (js813 (A813.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b813",Json.Array [Json.Object [("c813",Json.String "\xed\xb0\x80813")]])]])])));
+  (* allow *)
+  p813 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A813.Allow.atom lor A813.Allow.collection) (A813.Allow.all land A813.Allow.special) (A813.Allow.bool land A813.Allow.str) (lnot 813) (A813.Allow.infinity land A813.Allow.neg_infinity) (A813.Allow.arr lor A813.Allow.obj) (A813.Allow.num land A813.Allow.bool) (A813.Allow.str lor A813.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p813 ("repair2 "^String.escaped s) (String.escaped (A813.repair_json s)))
+    [{|{"i":813,}|}; "{'j':1626}"; {|"\udc00\ud800"|}; {|"\u813"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js813 (match allow with None -> A813.parse_partial s | Some a -> A813.parse_partial ~allow:a s)
+    with A813.Partial_json m -> "Partial:"^m | A813.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p813 ("pp2 "^String.escaped s) (pp s))
+    ["0x813"; "[813,1626)"; {|{"a":813)}|}; "\"x813\"z"; "[813:1626]"; "null813"; "true813"; "false813";
+     "[.813]"; "+813"; "813e+"; ".813"; "\"t813"; "[813,1626;]"; {|{'a':813}|};
+     "[813e999]"; "\t[813]\r"];
+  p813 "pp allow num str2" (pp ~allow:A813.Allow.num "true");
+  p813 "pp allow str num2" (pp ~allow:A813.Allow.str "null");
+  p813 "pp allow arr obj2" (pp ~allow:A813.Allow.arr "{\"a\":813}");
+  p813 "pp allow obj arr2" (pp ~allow:A813.Allow.obj "\"s813\"");
+  p813 "pp allow inf neg2" (pp ~allow:A813.Allow.infinity "-Infinity");
+  p813 "pp allow neginf pos2" (pp ~allow:A813.Allow.neg_infinity "Infinity");
+  p813 "pp allow zero arr2" (pp ~allow:0 "true");
+  p813 "pp allow atom arr2" (pp ~allow:A813.Allow.atom "{\"a\":813}");
+  (* merge *)
+  p813 "merge patch scalar over obj" (js813 (A813.merge_json (parse813 {|{"a":813}|}) (parse813 {|{"a":{"b":1626}}|})));
+  p813 "merge arr over arr" (js813 (A813.merge_json (parse813 {|{"a":[813]}|}) (parse813 {|{"a":813}|})));
+  p813 "merge empty obj patch" (js813 (A813.merge_json (parse813 {|{"a":813}|}) (parse813 {|{}|})));
+  p813 "merge null base" (js813 (A813.merge_json Json.Null (parse813 {|{"a":813}|})));
+  p813 "merge deep keep sibling" (js813 (A813.merge_json (parse813 {|{"a":{"b":813,"c":1626}}|}) (parse813 {|{"a":{"c":2439}}|})));
+  p813 "merge when in patch only" (js813 (A813.merge_json (parse813 {|{"when":{"x":813},"a":813}|}) (parse813 {|{"a":1626}|})));
+  p813 "merge num base obj patch" (js813 (A813.merge_json (Json.String "s813") (parse813 {|{"a":813}|})));
+  (* cost_matches *)
+  let cm w facts = match A813.cost_matches (parse813 w) facts with None -> "None" | Some v -> b813 v in
+  p813 "cm any empty2" (cm {|{"any":[]}|} []);
+  p813 "cm all both true" (cm {|{"all":[{"x":{"equals":813}},{"y":{"equals":1626}}]}|} [("x",A813.Fact_number 813.);("y",A813.Fact_number 813.)]);
+  p813 "cm any missing fact" (cm {|{"any":[{"x":{"equals":813}},{"y":{"equals":1626}}]}|} [("y",A813.Fact_number 1626.)]);
+  p813 "cm not missing" (cm {|{"not":{"x":{"equals":813}}}|} [("x",A813.Fact_number 813.)]);
+  p813 "cm not scalar" (cm {|{"not":"x813"}|} []);
+  p813 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A813.Fact_number 813.)]);
+  p813 "cm equals num vs str" (cm {|{"x":{"equals":813}}|} [("x",A813.Fact_string "813")]);
+  p813 "cm in nums" (cm {|{"x":{"in":[813,1626]}}|} [("x",A813.Fact_number 1626.)]);
+  p813 "cm lt str bound" (cm {|{"x":{"lt":813}}|} [("x",A813.Fact_number 813.)]);
+  p813 "cm gte eq bound" (cm {|{"x":{"gte":1626}}|} [("x",A813.Fact_number 813.)]);
+  p813 "cm lte over" (cm {|{"x":{"lte":1626}}|} [("x",A813.Fact_number 1626.)]);
+  p813 "cm unknown key cond" (cm {|{"x":{"neq":813}}|} [("x",A813.Fact_number 1626.)]);
+  (* override/factor *)
+  p813 "override overrides null" (js813 (A813.cost_override (parse813 {|{"price":813,"overrides":null}|}) []));
+  p813 "override string item" (js813 (A813.cost_override (parse813 {|{"price":813,"overrides":["x813"]}|}) []));
+  p813 "override no when match" (js813 (A813.cost_override (parse813 {|{"price":813,"overrides":[{"when":{"x":{"equals":1}},"price":1626},{"price":2439}]}|}) []));
+  p813 "override when missing fact" (js813 (A813.cost_override (parse813 {|{"price":813,"overrides":[{"when":{"x":{"equals":813}},"price":1626},{"price":2439}]}|}) []));
+  let cf f path = string_of_float (A813.cost_factor_at (parse813 f) path) in
+  p813 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p813 "cf deep num" (cf {|{"a":{"b":1626}}|} ["a";"b"]);
+  p813 "cf scalar mid path" (cf {|{"a":813}|} ["a";"b"]);
+  p813 "cf numeric string" (cf {|{"a":"x813"}|} ["a"]);
+  p813 "cf empty path obj" (cf {|813|} []);
+  p813 "cf arr leaf" (cf {|{"a":[813,1626]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A813.estimate_cost (parse813 cost) u facts) in
+  let u = A813.empty_cost_usage in
+  p813 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1626.; cache_read_input_tokens=Some 1626.} []);
+  p813 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p813 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 813.; reasoning_tokens=Some 1626.} []);
+  p813 "est websearch zero" (est {|{"webSearch":{"price":813}}|} {u with web_searches=Some 2.} []);
+  p813 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":813}]}|}
+    {u with input_tokens=Some 813.} [("x",A813.Fact_number 1.)]);
+  p813 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":813}}}|} {u with media=[("audio","input",[("seconds",1626.)])]} []);
+  p813 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 813000.; input_tokens=Some 1626.} []);
+  p813 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A813.Fact_string s->s|A813.Fact_number n->string_of_float n|A813.Fact_bool x->b813 x))
+    (A813.cost_facts ~usage:usg ~body:(parse813 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p813 "facts tier string" (facts {|{"service_tier":"flex813","speed":"fast813"}|} Turn.empty_usage None);
+  p813 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p813 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1626.; cacheReadInputTokens=Some 1626.} None);
+  p813 "trim no slash" (String.escaped (A813.trim_base_url "http://h813/api/"));
+  p813 "trim empty" (String.escaped (A813.trim_base_url "/"));
+  p813 "encode reserved" (A813.encode_uri_component "a+b=c&d");
+  p813 "encode tilde bang" (A813.encode_uri_component "!813*()");
+  p813 "encode space pct" (A813.encode_uri_component "x@y:z813");
+  List.iter (fun s -> p813 ("valid2 "^s) (b813 (A813.valid_url s)))
+    ["http://h813:80/x"; "wss://h/x813"; "https://h/%2"; "http://h813-";
+     "https://h/p#813"; "http://[::1]"; "http://h:0"; "http://.h813"];
+  p813 "query append second" (A813.apply_query "http://h/p#frag" [("z",["813"])]);
+  p813 "query empty val" (A813.apply_query "http://h/p?b=0" [("b",[""])]);
+  p813 "query dup keys list" (A813.apply_query "http://h/p?a=0" [("a",["813";"1626"])]);
+  p813 "query multi vals2" (A813.apply_query "http://h/p" [("a",[]);("b",["813"])]);
+  p813 "render slash path" (match A813.endpoint_render ~base_url:"http://h/api/" ~path:"v813" () with Ok s->s|Error e->e);
+  p813 "render query list" (match A813.endpoint_render ~base_url:"http://h/" ~path:"/v813" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p813 "render no base path" (match A813.endpoint_render ~base_url:"" ~path:"/v813" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A813.history_message = { role; content } in
+  let call id name ns pe = A813.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A813.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A813.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A813.History_text t -> "text:"^t | A813.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A813.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js813 r.result | A813.History_file j -> "file:"^js813 j) m.content)^"]") msgs) in
+  let txt v = parse813 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p813 "norm call result same msg" (show (A813.normalize_tool_history [msg "assistant" [A813.History_text "first813"]; msg "assistant" [call "c813" "f813" None false];
+    msg "tool" [res "c813" "f813" None false (txt "ok813")]]));
+  p813 "norm pe call only" (show (A813.normalize_tool_history [msg "assistant" [call "813" "h813" (Some "ns813") true]; msg "tool" [res "813" "h813" (Some "ns813") true (txt "ok813")]]));
+  p813 "norm dup result" (show (A813.normalize_tool_history [msg "assistant" [call "813" "f" None false; call "1626" "g" None true];
+    msg "tool" [res "813" "f" None false (txt "a813"); res "1626" "g" None true (txt "dup813")]]));
+  p813 "norm system only" (show (A813.normalize_tool_history [msg "system" [A813.History_text "dev813"]]));
+  p813 "norm file part" (show (A813.normalize_tool_history [msg "user" [A813.History_file (parse813 {|{"uri":"u813.png","mime":"image/png"}|})]]));
+  p813 "norm ns mismatch" (show (A813.normalize_tool_history [msg "assistant" [call "813" "f" (Some "a813") false];
+    msg "tool" [res "813" "f" None false (txt "x813")]]));
+  p813 "norm assistant mid" (show (A813.normalize_tool_history [msg "assistant" [A813.History_text "mid813"]; msg "tool" [res "813" "f" None false (txt "x813")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A813.Fold_text t -> "T:"^t.text | A813.Fold_reasoning r -> "R:"^r.text
+    | A813.Fold_tool_call c -> "C:"^c.id^":"^c.name | A813.Fold_tool_result r -> "Res:"^r.id
+    | A813.Fold_compaction c -> "Comp:"^c.provider) (A813.fold_content st)) in
+  let fold evs = let st = A813.fold_empty () in List.iter (fun e -> ignore (A813.fold_reduce st e)) evs; st in
+  p813 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="813";text="a813";native=None};
+    Turn.Reasoning_delta{id="1626";text="r813";native=None}; Turn.Text_delta{id="813";text="b813";native=None}]));
+  p813 "fold complete stop" (match A813.fold_complete (fold [Turn.Text_delta{id="1";text="yo813";native=None};
+    Turn.Text_delta{id="1";text="more813";native=None}]) with Some _ -> "some" | None -> "none");
+  p813 "fold partial reasoning" (match A813.partial_of_fold (fold [Turn.Reasoning_delta{id="813";text="part813";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p813 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t813a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t813b";name="g813";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A813.fold_tool_call) -> c.id) (A813.fold_tool_calls st)));
+  p813 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p813 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b813";native=None}]));
+  p813 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au813 = A813.Auth in
+  p813 "secret placeholder2" (b813 (A813.Secret.is_placeholder (A813.Secret.make "placeholder813")) ^ b813 (A813.Secret.is_placeholder (A813.Secret.make ""))
+    ^ A813.Secret.to_string (A813.Secret.make "sk-813") ^ js813 (A813.Secret.to_json (A813.Secret.make "sk-813")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au813.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p813 "auth get header exact" (match Au813.get_header [("X-A","813");("x-a","1626")] "x-a" with Some v -> v | None -> "none");
+  p813 "auth set replace dup" (hdrs (Au813.set_header [("X-A","813");("x-a","1626")] "X-A" "2439"));
+  p813 "auth remove exact" (hdrs (Au813.remove_header [("X-A","813");("X-B","1626")] "x-b"));
+  p813 "auth bearer value" (apply (Au813.bearer "tok813") []);
+  p813 "auth header empty name" (apply (Au813.header "X-813" "") []);
+  p813 "auth api_key env first" (apply (Au813.from_authentication ~env:(fun n -> if n="K2" then Some "v813" else None) (Au813.api_key ["K1";"K2"]) None) []);
+  p813 "auth api_key env none" (apply (Au813.from_authentication ~env:(fun _ -> Some "env813") (Au813.api_key ["K813"]) None) []);
+  p813 "auth api_key explicit none" (apply (Au813.from_authentication ~env:(fun _ -> Some "env813") (Au813.api_key ["K"]) (Some (Some "tok813"))) []);
+  p813 "auth custom error" (apply (Au813.custom (fun hs -> Ok hs)) [("a813","b813")]);
+  p813 "auth and_then both ok" (apply (Au813.and_then (Au813.header "a" "813") (Au813.header "a" "1626")) []);
+  p813 "auth or_else second" (apply (Au813.or_else (Au813.custom (fun _ -> Error (Au813.missing "x813"))) (Au813.header "c" "1626")) []);
+  p813 "auth to_ai_error named" (let (t,m) = Au813.to_ai_error (Au813.missing "K813") in t^":"^m);
+  p813 "auth config env set" (apply (Au813.credential_bearer (Au813.config ~env:(fun _ -> Some "env813") "K813")) []);
+  (* media *)
+  p813 "kind forms4" (String.concat "," (List.map M813.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p813 ("detect2 "^l) (match M813.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf813","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p813 ("ext2 "^s) (match M813.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p813 "filetype upper ext" (match M813.file_media_type "junk813" "photo813.PNG" with Some t -> t | None -> "none");
+  p813 "filetype dotfile" (match M813.file_media_type "junk813" "noext813" with Some t -> t | None -> "none");
+  let asset a = a.M813.media_type ^ "|" ^ (match a.M813.source with M813.Bytes r -> "bytes:"^hex813 r.data | M813.Base64 r -> "b64:"^r.data | M813.Url r -> "url:"^r.url | M813.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M813.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p813 ("dataurl4 "^s) (tryasset (fun () -> M813.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p813 "parse data url b64" (match M813.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p813 ("isb64d "^String.escaped s) (b813 (M813.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p813 ("decodeheadd "^String.escaped s) (hex813 (M813.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p813 "b64 encode3" (String.concat "," (List.map M813.base64_encode [""; "a"; "ab"; "\x00\x01"; "1626"]));
+  p813 "make string url" (tryasset (fun () -> M813.make (M813.String_input "https://h/x813.jpg")));
+  p813 "make bytes png" (tryasset (fun () -> M813.make (M813.Bytes_input "GIF89a813")));
+  p813 "image data url" (tryasset (fun () -> M813.image (M813.String_input "https://h/x813.mp4")));
+  p813 "inline bytes2" (match M813.inline (M813.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p813 "inline url" (match M813.inline (M813.url ~media_type:"video/mp4" "https://h/i813.mp4") with Some _ -> "some" | None -> "none");
+  p813 "is_image forms2" (String.concat "," (List.map (fun mt -> b813 (M813.is_image_asset (M813.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p813 "source b64 json" (js813 (M813.source_to_json (M813.Base64 {data="QQ==";media_type="image/gif"})));
+  p813 "source ref json" (js813 (M813.source_to_json (M813.Ref {provider="openai";id="f813";media_type=Some "image/png"})));
+  p813 "source of json ref" (match M813.source_of_json (parse813 {|{"type":"url","url":"https://h/z813.png"}|}) with Some s -> js813 (M813.source_to_json s) | None -> "none");
+  p813 "asset json plain" (js813 (M813.asset_to_json (M813.bytes ~media_type:"image/gif" "GIF89a")));
+  p813 "local https ok" (match M813.local_file_rejection (M813.url "file:///tmp/x813.png") with Some m -> m | None -> "none");
+  p813 "expires set" (fo813 (M813.expires_at (M813.url ~expires_at:813. "https://h/x")));
+  p813 "from tool file https" (asset (M813.from_tool_file ~uri:"https://h/t813.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C813.No_explicit -> "none" | C813.Explicit_all -> "all" | C813.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p813 ("gateway4 "^s) (expl (C813.gateway_cache s)))
+    ["anthropic/claude-813"; "azure/gpt-813"; "vertex/gemini-813"; "cohere/x813"; "xai/x813"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C813.r_tools r.C813.r_system
+    (match r.C813.r_messages with None -> "none" | Some C813.Latest_user_message -> "user" | Some C813.Latest_assistant -> "asst" | Some (C813.Tail n) -> "tail"^string_of_int n) in
+  p813 "resolve object tail" (resolved (C813.resolve (Some (C813.Object {tools=Some true;system=Some true;messages=Some (Some (C813.Tail 0));ttl=Some "1h"}))));
+  p813 "resolve object none-msg" (resolved (C813.resolve (Some (C813.Object {tools=Some true;system=Some true;messages=Some (Some C813.Latest_assistant);ttl=Some "24h"}))));
+  p813 "resolve absent" (resolved (C813.resolve None));
+  p813 "select no-explicit auto" (resolved (C813.select_policy C813.No_explicit None));
+  p813 "select targets auto2" (resolved (C813.select_policy (C813.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C813.part = { kind; cache } in
+  let hint ttl : C813.hint = { ttl } in
+  let req tools system messages cache explicit : C813.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p813:C813.part) = p813.kind^(match p813.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C813.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C813.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C813.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C813.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C813.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C813.messages)^"]" in
+  let msgc role kinds : C813.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p813 "cache auto tools sys" (showreq (C813.apply (req [C813.Tool{name="b813";cache=None};C813.Namespace{name="ns813";tools=[C813.Tool{name="a813";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C813.Auto) C813.Explicit_all)));
+  p813 "cache manual tool hint2" (showreq (C813.with_manual (req [C813.Tool{name="t813";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C813.Explicit_all)
+    {C813.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p813 "cache manual mixed oob" (showreq (C813.with_manual (req [] [] [] None C813.Explicit_all)
+    {C813.tool_hints=[(-1,hint None)];system_hints=[(813,hint None)];message_hints=[((0,813),hint None)]}));
+  p813 "breakpoints cap0" (let bp = C813.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C813.max_breakpoints);
+  p813 "cache control hint5m" (let bp = C813.new_breakpoints () in
+    match C813.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs813 j | None -> "none");
+  p813 "cache control drain" (let bp = C813.new_breakpoints ~cap:2 () in
+    let first = C813.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C813.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p813 "places none policy" (b813 (C813.places_markers (req [] [] [] None C813.No_explicit)));
+  p813 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs813 v) (C813.openai_ttl_fields C813.Explicit_all (Some (C813.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p813 "manual of applied2" (let r = C813.apply (req [C813.Tool{name="t813";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C813.Auto) C813.Explicit_all) in
+    let m = C813.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p813 "partial to json2" (js813 (A813.partial_to_json {A813.text=""}));
+  p813 "partial of json text" (match A813.partial_of_json (parse813 {|{"text":"hi813"}|}) with Some x -> x.text | None -> "none");
+  p813 "partial of json scalar" (match A813.partial_of_json (parse813 {|{"text":813}|}) with Some x -> x.text | None -> "none");
+  p813 "with partial set" (let e = {A813.reason_tag="Y813";message="m813";partial=None} in
+    match (A813.with_partial e (Some {A813.text=""})).partial with Some x -> x.text | None -> "none");
+  p813 "with partial keep" (let e = {A813.reason_tag="Y813";message="m813";partial=Some {A813.text=""}} in
+    match (A813.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E813 = A813.Extraction in
+  p813 "ext consts2" (E813.provider ^ "|" ^ E813.route_name ^ "|" ^ string_of_int (List.length E813.answer_types));
+  p813 "ext endpoint plain" (E813.endpoint_path "/a/b813/" ^ "|" ^ E813.endpoint_path "");
+  p813 "ext body plain" (js813 (E813.body ~model_id:"m813" ~input:"" ~fields:[] ()));
+  p813 "ext validate bogus" (match E813.validate_fields [("f813", parse813 {|{"type":"bogus813"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p813 "ext is answer3" (String.concat "," (List.map (fun t -> b813 (E813.is_answer_type t)) ["boolean";"estimate";"bogus813";""]));
+  let dec t s = match E813.decode_answer t (parse813 s) with Ok j -> js813 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p813 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":813}|}); ("number",{|{"value":"813"}|});
+     ("date",{|{"value":813}|}); ("list",{|{"value":"x813"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E813.decode_response ~fields (parse813 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js813 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo813 u.inputTokens^"/"^fo813 u.outputTokens^"/"^fo813 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p813 "ext resp two fields" (resp [("f",parse813 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b813"}}}}|});
+  p813 "ext resp extra answer" (resp [("f",parse813 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":813}}}}|});
+  p813 "ext resp empty env" (resp [("f",parse813 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp813 = A813.Compaction in
+  p813 "comp part full" (match Cp813.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q813");("encrypted",Message.String "enc813")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p813 "comp part summary only2" (match Cp813.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p813")]) with
+    Some c -> c.provider | None -> "none");
+  p813 "comp part null" (match Cp813.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p813 "comp resp with usage" (match Cp813.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b813 (u <> None) | None -> "none");
+  p813 "comp resp scalar" (match Cp813.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p813 "comp can forms2" (String.concat "," (List.map (fun m -> b813 (Cp813.can_compact ?mechanism:m Cp813.no_compact_api))
+    [Some "endpoint"; Some "trigger813"; Some ""]));
+  p813 "comp unsupported trigger2" (match Cp813.unsupported_compaction ~provider:"p813" ~route:"r813" ~mechanism:"endpoint813" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p813 "comp unsupported endpoint2" (match Cp813.unsupported_compaction ~provider:"p813" ~route:"r813" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re813 = A813.Request_encoding in
+  p813 "enc of valid2" (String.concat "," (List.map (fun s -> match Re813.of_string s with Some e -> Re813.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p813 "enc threshold2" (string_of_int (Re813.fast_gzip_threshold / 813));
+  p813 "enc headers gzip" (let (hs, body) = Re813.headers ~encoding:Re813.Zstd "hi813" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p813 "enc compress small" (match Re813.compress "x813" (Some Re813.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p813 "enc compress none enc" (match Re813.compress "x813" (Some Re813.None_encoding) with Some _ -> "some" | None -> "none");
+  p813 "enc decompress plain" (match Re813.decompress Re813.Gzip "not-gzip813" with Some s -> s | None -> "none");
+  (* route *)
+  let module R813 = A813.Route_adapter in
+  let proto : (Json.t, string, int) R813.protocol = { id="p813";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R813.http ~name:"n813" ~kind:"k813" ~protocol:proto ~path:"v813" in
+  let model = { R813.id="m813"; provider="prov813"; api } in
+  let reqh = R813.request ~model:{model with api=R813.with_base_url api "http://h/base813/"} ~prompt:"hi813" in
+  p813 "route compile slash" (match R813.compile reqh with Ok pr -> pr.url ^ " " ^ js813 pr.body | Error e -> e.message);
+  p813 "route terminal ok" (match R813.require_terminal ~route:"r813"
+      [Turn.Text_delta{id="1";text="hi813";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p813 "route terminal no finish" (match R813.require_terminal ~route:"r813"
+      [Turn.Text_delta{id="1";text="hi813";native=None}; Turn.Text_delta{id="2";text="more813";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p813 "route stream empty" (match R813.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p813 "route generate finish2" (match R813.generate ~send:(fun ~url:_ ~body:_ -> "a813\nb813\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all813 = List.rev !collected813 in
+   let slice813 a813 b813 =
+     List.filteri (fun i813 _ -> i813 >= a813 && i813 < b813) all813
+   in
+   check "D813 1 token sub sum"
+     (slice813 0 8 =
+      [
+        "813.";
+        "0.";
+        "nan";
+        "812.5";
+        "0.";
+        "-inf";
+        "None";
+        "1627." ])
+   ;
+   check "D813 2 visible tool-result"
+     (slice813 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "2439.";
+        "{\"type\":\"error\",\"value\":\"e813\"}";
+        "{\"type\":\"json\",\"value\":[813]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D813 3 is-value sanitize"
+     (slice813 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D813 4 sanitize json allow repair"
+     (slice813 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D813 5 repair parse-partial"
+     (slice813 32 40 =
+      [
+        "780d0a79383133";
+        "0b1b";
+        "e29da4";
+        "\"a813\239\191\189\"";
+        "{\"k813\239\191\189\":\"v813\"}";
+        "{\"a\":[{\"b813\":[{\"c813\":\"\239\191\189813\"}]}]}";
+        "511 496 0 -814 0 12 0 13";
+        "{\\\"i\\\":813,}" ])
+   ;
+   check "D813 6 parse-partial shapes"
+     (slice813 40 48 =
+      [
+        "{'j':1626}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u813\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[813]";
+        "{}" ])
+   ;
+   check "D813 7 parse-partial allow merge"
+     (slice813 48 56 =
+      [
+        "\"x813\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "813" ])
+   ;
+   check "D813 8 merge cost-matches"
+     (slice813 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t813\"";
+        "[813]";
+        "{}";
+        "[813e999]";
+        "[813]";
+        "true";
+        "null" ])
+   ;
+   check "D813 9 cost-matches ops"
+     (slice813 64 72 =
+      [
+        "{\"a\":813}";
+        "\"s813\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":813}";
+        "{\"a\":{\"b\":1626}}";
+        "{\"a\":813}" ])
+   ;
+   check "D813 10 override factor"
+     (slice813 72 80 =
+      [
+        "{\"a\":813}";
+        "{\"a\":813}";
+        "{\"a\":{\"b\":813,\"c\":2439}}";
+        "{\"when\":{\"x\":813},\"a\":1626}";
+        "{\"a\":813}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D813 11 factor estimate"
+     (slice813 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D813 12 estimate facts trim encode"
+     (slice813 88 96 =
+      [
+        "false";
+        "{\"price\":813,\"overrides\":null}";
+        "{\"price\":813,\"overrides\":[\"x813\"]}";
+        "{\"price\":813,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1626},{\"price\":2439}]}";
+        "{\"price\":813,\"overrides\":[{\"when\":{\"x\":{\"equals\":813}},\"price\":1626},{\"price\":2439}]}";
+        "1.";
+        "1626.";
+        "813." ])
+   ;
+   check "D813 13 encode valid-url"
+     (slice813 96 104 =
+      [
+        "1.";
+        "813.";
+        "1.";
+        "0.";
+        "0.";
+        "1626.";
+        "1.626";
+        "1626." ])
+   ;
+   check "D813 14 valid-url query endpoint"
+     (slice813 104 112 =
+      [
+        "1321938.";
+        "813.";
+        "inf";
+        "serviceTier=flex813,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1626.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h813/api";
+        "" ])
+   ;
+   check "D813 15 endpoint normalize"
+     (slice813 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!813*()";
+        "x%40y%3Az813";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D813 16 normalize fold"
+     (slice813 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=813";
+        "http://h/p?b=";
+        "http://h/p?a=813&a=1626";
+        "http://h/p?b=813";
+        "http://h/apiv813" ])
+   ;
+   check "D813 17 fold secret auth"
+     (slice813 128 136 =
+      [
+        "http://h/v813?";
+        "InvalidRequest: Invalid request URL: /v813";
+        "assistant:[text:first813] | assistant:[call:c813/f813] | tool:[res:c813/f813={\"type\":\"text\",\"value\":\"ok813\"}]";
+        "assistant:[call:813/h813] | tool:[res:813/h813={\"type\":\"text\",\"value\":\"ok813\"}]";
+        "assistant:[call:813/f,call:1626/g] | tool:[res:813/f={\"type\":\"text\",\"value\":\"a813\"},res:1626/g={\"type\":\"text\",\"value\":\"dup813\"}]";
+        "system:[text:dev813]";
+        "user:[file:{\"uri\":\"u813.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:813/f] | tool:[res:813/f={\"type\":\"text\",\"value\":\"x813\"}]" ])
+   ;
+   check "D813 18 auth headers api-key"
+     (slice813 136 144 =
+      [
+        "assistant:[text:mid813] | tool:[res:813/f={\"type\":\"text\",\"value\":\"x813\"}]";
+        "T:a813b813,R:r813";
+        "none";
+        "None";
+        "t813a,t813b";
+        "";
+        "T:ab813";
+        "R:r" ])
+   ;
+   check "D813 19 auth custom media kind"
+     (slice813 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "813";
+        "x-a=2439";
+        "X-A=813";
+        "Ok authorization=Bearer tok813";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v813";
+        "Ok authorization=Bearer env813" ])
+   ;
+   check "D813 20 media detect extension"
+     (slice813 152 160 =
+      [
+        "Ok authorization=Bearer tok813";
+        "Ok a813=b813";
+        "Ok a=1626";
+        "Ok c=1626";
+        "Authentication:Missing auth credential: K813";
+        "Ok authorization=Bearer env813";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D813 21 media data-url base64"
+     (slice813 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D813 22 base64 make inline"
+     (slice813 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D813 23 inline source asset"
+     (slice813 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D813 24 asset gateway resolve"
+     (slice813 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTYyNg==";
+        "application/octet-stream|url:https://h/x813.jpg";
+        "image/gif|bytes:474946383961383133";
+        "application/octet-stream|url:https://h/x813.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D813 25 resolve select cache"
+     (slice813 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f813\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z813.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "813.";
+        "audio/mpeg|url:https://h/t813.mp3";
+        "all" ])
+   ;
+   check "D813 26 cache manual breakpoints"
+     (slice813 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D813 27 breakpoints places partial"
+     (slice813 208 216 =
+      [
+        "false true none";
+        "tools[b813,ns813(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t813] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D813 28 partial extraction"
+     (slice813 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi813";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D813 29 extraction decode response"
+     (slice813 224 232 =
+      [
+        "//a/b813/|/";
+        "{\"model\":\"m813\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D813 30 compaction encoding"
+     (slice813 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b813\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q813/-";
+        "none";
+        "none" ])
+   ;
+   check "D813 31 encoding route"
+     (slice813 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint813";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "2579";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D813 32 route terminal stream"
+     (slice813 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base813/v813 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
