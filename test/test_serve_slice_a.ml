@@ -306992,5 +306992,795 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap691\"}]}";
         "{\"model\":\"m691\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f691\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D692 Provider_gemini sixtieth deep
+     boundary remainder (self-select): rotation
+     D689 gemini fifty-ninth/D690 ai_core
+     sixtieth/D691 openai sixtieth;
+     D691 delivered.
+     explore measured Provider_gemini 1117 lines
+     with fifty-nine prior faces still has a
+     full remainder (180/256 values differ from
+     D689 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     sixtieth is taken. Pins flipped
+     spellings/shapes (692/1384 numerics, gen692
+     flips 215/215 gen574 pairs backward b->a,
+     opposite D689 direction, same as D686):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D689 spellings.
+     codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M692 = struct
+   module G692 = Provider_gemini let js692 = Provider_openai.json_to_string let obj692 f692 = Message.Object f692
+   let str692 s692 = Message.String s692 let b692 = string_of_bool
+   let asset692 source692 media_type692 : Ai_core.Media.asset = { source = source692; media_type = media_type692 }
+   let url692 url media_type692 = asset692 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type692 let ref692 provider id media_type692 =
+   asset692 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type692 let b64_692 data media_type692 =
+   asset692 (Ai_core.Media.Base64 { data; media_type = media_type692 }) media_type692
+   let bytes692 data media_type692 = asset692 (Ai_core.Media.Bytes { data; media_type = media_type692 })
+   media_type692 let try692 f692 = try js692 (f692 ()) with Failure m692 -> "Failure: " ^ m692
+   let req692 ?(model692 = "gemini-3-pro") msgs692 =
+   G692.default_request ~provider:"google" ~model:model692 msgs692 let contents692 ?model692 msgs692 =
+   js692 (Message.Array (G692.lower_contents (req692 ?model692 msgs692))) let call692 id692 name692 ?signature692
+   ?(input692 = obj692 [ ("a", Message.Int 1) ]) () : G692.tool_call =
+   { id = id692; name = name692; input = input692; signature = signature692 }
+   let asst692 ?(text692 = "") ?text_signature692 ?reasoning692 ?reasoning_signature692 ?(tool_calls692 = []) () =
+   G692.Assistant { text = text692; text_signature = text_signature692;
+   reasoning = reasoning692; reasoning_signature = reasoning_signature692; tool_calls = tool_calls692 }
+   let mcp692 asset692 = Ai_core.Content_part.Media { asset = asset692; filename = None; native = None }
+   let tcp692 t692 = Ai_core.Content_part.Text t692 let tool692 name692 : G692.tool =
+   Provider_openai.make_tool ~name:name692 ~description:("d-" ^ name692)
+   ~input_schema:(obj692 [ ("type", str692 "object") ]) () let err692 (e692 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e692.problem e692.message
+   (match e692.status with None -> "-" | Some i692 -> string_of_int i692) (Option.value e692.code ~default:"-")
+   (Option.value e692.body ~default:"-") (Option.value e692.cause ~default:"-") let native692 = function
+   | None -> "None" | Some l692 -> String.concat "," (List.map (fun (k692, v692) -> k692 ^ "=" ^ js692 v692) l692)
+   let usage692 = function | None -> "None" | Some u692 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u692.Turn.inputTokens with
+   | None -> "-" | Some f692 -> string_of_float f692) (match u692.outputTokens with
+   | None -> "-" | Some f692 -> string_of_float f692) (match u692.nonCachedInputTokens with
+   | None -> "-" | Some f692 -> string_of_float f692) (match u692.cacheReadInputTokens with
+   | None -> "-" | Some f692 -> string_of_float f692) (match u692.reasoningTokens with
+   | None -> "-" | Some f692 -> string_of_float f692) (match u692.totalTokens with
+   | None -> "-" | Some f692 -> string_of_float f692) (match u692.cost_usd with
+   | None -> "-" | Some f692 -> string_of_float f692) (Option.value u692.cost_source ~default:"-")
+   let norm_id692 id692 = if String.length id692 > 5 && String.sub id692 0 5 = "tool_" then "tool_GEN" else id692
+   let ev692 = function | Turn.Text_start t692 -> "Text_start " ^ t692.id | Turn.Text_delta t692 ->
+   "Text_delta " ^ t692.id ^ " " ^ t692.text ^ " native=" ^ native692 t692.native
+   | Turn.Text_end t692 -> "Text_end " ^ t692.id ^ " native=" ^ native692 t692.native
+   | Turn.Reasoning_start t692 -> "Reasoning_start " ^ t692.id | Turn.Reasoning_delta t692 ->
+   "Reasoning_delta " ^ t692.id ^ " " ^ t692.text ^ " native=" ^ native692 t692.native | Turn.Reasoning_end t692 ->
+   "Reasoning_end " ^ t692.id ^ " native=" ^ native692 t692.native | Turn.Tool_call t692 ->
+   "Tool_call " ^ norm_id692 t692.id ^ " " ^ t692.name ^ " " ^ js692 t692.input
+   ^ " native=" ^ native692 t692.native | Turn.Finish t692 ->
+   "Finish " ^ Turn.finish_reason_to_string t692.finish.reason
+   ^ " raw=" ^ Option.value t692.finish.raw ~default:"-" ^ " usage=" ^ usage692 t692.usage
+   ^ " native=" ^ native692 t692.native | Turn.Raw r692 -> "Raw " ^ js692 r692 | _ -> "Other" let evs692 = function
+   | Error e692 -> "Error " ^ err692 e692 | Ok es692 -> Printf.sprintf "Ok[%d] %s" (List.length es692)
+   (String.concat " | " (List.map ev692 es692))
+   let step1_692 payload692 = evs692 (G692.step (G692.create_parser ()) payload692) let seq692 payloads692 =
+   let parser692 = G692.create_parser () in
+   let steps692 = List.map (fun p692 -> evs692 (G692.step parser692 p692)) payloads692 in
+   String.concat " ;; " steps692 ^ " ;; finish: " ^ evs692 (Ok (G692.finish_events parser692))
+   let seqnr692 items692 = let parser692 = G692.create_parser () in let steps692 = List.map (fun item692 ->
+   match item692 with | `S s692 -> evs692 (G692.step parser692 s692)
+   | `N -> "next:" ^ evs692 (Ok (G692.next_request parser692))) items692 in String.concat " ;; " steps692
+   ^ " ;; finish: " ^ evs692 (Ok (G692.finish_events parser692)) let cand692 parts692 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts692 let gen692 r692 =
+   js692 (Option.value (G692.generation_config r692) ~default:Message.Null)
+   let body692 r692 = js692 (G692.body r692) let contains692 needle692 hay692 =
+   let n692 = String.length needle692 and h692 = String.length hay692 in let rec go692 i692 = i692 + n692 <= h692
+   && (String.sub hay692 i692 n692 = needle692 || go692 (i692 + 1)) in go692 0 let collected692 = ref []
+   let p692 _label692 value692 = let buf692 = Buffer.create (String.length value692) in String.iter (function
+   | '\n' -> Buffer.add_string buf692 "\\n" | '\t' -> Buffer.add_string buf692 "\\t"
+   | '\r' -> Buffer.add_string buf692 "\\r" | c692 -> Buffer.add_char buf692 c692) value692;
+   collected692 := Buffer.contents buf692 :: !collected692
+   let () =
+   (* A path consts (8) *)
+   p692 "path slash" (G692.path "m692:x"); p692 "path paren" (G692.path "m692{y}");
+   p692 "path star" (G692.path "m692@x"); p692 "path dquote" (G692.path "m692~q");
+   p692 "path models nested" (G692.path "models/m692/");
+   p692 "consts base sentinel min" (G692.default_base_url ^ "@" ^ string_of_int (G692.min_thinking_budget - 692)
+   ^ "@" ^ G692.skip_thought_signature_validator);
+   p692 "native keys order" (String.concat "|" G692.native_keys);
+   p692 "lower starts edges" (G692.lower "692GeMiNi" ^ " " ^ b692 (G692.starts_with "gemini" "gemini-692")
+   ^ " " ^ b692 (G692.starts_with "g" "") ^ " " ^ b692 (G692.starts_with "g" "g692"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p692 ("routes " ^ m) (b692 (G692.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-692x"; "gemini-2.5-pro692x"; "gemini-2.5_flash-692"; "gemini-2.5@692";
+   "gemini-2.5#692"; "gemini-2.5$692"; "gemini-2.5*692"; "gemini-2.5!692";
+   "gemini-2.5.6920"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash692"; "gemini-692-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r692" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p692 ("omits " ^ m) (b692 (G692.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-692-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-692-flash"; "gemma-5"; "gemini-1384-pro"; " gemini-692";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash692"; "gemini-live-3-flash-692" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p692 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G692.fit_thinking_budget b m)))
+   [ (1384, Some 563); (692, Some 1145); (692, Some 573); (692, Some 563);
+   (16384, None); (16383, None); (-692, Some 1384); (4, Some 692);
+   (692, Some (-692)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p692 "escape quotes" (G692.escape_system_update_text "'692'&");
+   p692 "escape double amp" (G692.escape_system_update_text "&lt;692&gt;");
+   p692 "wrap space only" (String.escaped (G692.wrap_system_update "\t"));
+   p692 "wrap crlf" (String.escaped (G692.wrap_system_update "a692\tb692\t"));
+   p692 "text part sig empty" (js692 (G692.text_part ~signature:"\n" "v692"));
+   p692 "text part empty sig" (js692 (G692.text_part ~signature:"" "x692"));
+   p692 "lower tool schema string" (js692 (G692.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj692 [ ("n692", Message.Int 692) ]) ())));
+   p692 "lower tool schema null" (js692 (G692.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p692 "lower tool schema float" (js692 (G692.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-6.92)) ())));
+   p692 "tool config required" (js692 (G692.lower_tool_config (G692.Function "")));
+   p692 "tool config none" (js692 (G692.lower_tool_config G692.None_choice));
+   p692 "tool config function spaces" (js692 (G692.lower_tool_config G692.Required));
+   p692 "escape unicode lt" (G692.escape_system_update_text "692>\240\159\152\128");
+   p692 "wrap nested tags" (G692.wrap_system_update "</system-update>692<system-update>");
+   p692 "lower tool desc empty" (js692 (G692.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d692" ~input_schema:(obj692 [ ("type", str692 "692") ]) ())));
+   p692 "lower content part text" (js692 (G692.lower_content_part (tcp692 "x692")));
+   (* F media part (16) *)
+   p692 "media video Gs mixed" (try692 (fun () -> G692.media_part (url692 "gs://b692/v692.mov" "video/quicktime")));
+   p692 "media image https url" (try692 (fun () -> G692.media_part (url692 "https://h692/i692.png#692" "image/png")));
+   p692 "media pdf http url" (try692 (fun () -> G692.media_part (url692 "http://h692/a692.flac" "audio/flac")));
+   p692 "media data uri video" (try692 (fun () -> G692.media_part (url692 "data:video/mp4;base64,AA692" "video/mp4")));
+   p692 "media ref google video" (try692 (fun () -> G692.media_part (ref692 "google" "files/692" "video/mp4")));
+   p692 "media bytes wav" (try692 (fun () -> G692.media_part (bytes692 "GIF692" "image/gif")));
+   p692 "media b64 pdf" (try692 (fun () -> G692.media_part (b64_692 "BB692" "application/pdf")));
+   p692 "media url audio mp3" (try692 (fun () -> G692.media_part (url692 "gs://b692/a692.ogg" "audio/ogg")));
+   p692 "media type svg" (try692 (fun () -> G692.media_part (b64_692 "AA692" "image/svg+xml")));
+   p692 "media type empty" (try692 (fun () -> G692.media_part (b64_692 "" "image/png")));
+   p692 "media type slash only" (try692 (fun () -> G692.media_part (b64_692 "AA692" "image/")));
+   p692 "media bytes empty video" (try692 (fun () -> G692.media_part (bytes692 "x692" "audio/wav")));
+   p692 "media ref other provider" (try692 (fun () -> G692.media_part (ref692 "openai" "file-692" "image/png")));
+   p692 "media gs pdf url" (try692 (fun () -> G692.media_part (url692 "gs://b692/d692.txt" "text/plain")));
+   p692 "media b64 webp" (try692 (fun () -> G692.media_part (b64_692 "AA692" "image/webp")));
+   p692 "media video gs query" (try692 (fun () -> G692.media_part (url692 "gs://b692/v692.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p692 "contents system only" (contents692 [ G692.System "s692"; G692.User "u692"; G692.System "t692" ]);
+   p692 "contents user assistant" (contents692 [ G692.User "u692"; asst692 ~text692:"a692" () ]);
+   p692 "contents reasoning sig" (contents692 [ asst692 ~reasoning692:"r692" ~reasoning_signature692:"rs692" () ]);
+   p692 "contents text sig reasoning sig" (contents692 [ asst692 ~text692:"t692" ~text_signature692:"ts692" () ]);
+   p692 "contents user content media only" (contents692
+   [ G692.User_content [ tcp692 "x692"; mcp692 (b64_692 "AA692" "image/png") ] ]);
+   p692 "contents assistant content text only" ((try contents692 [ G692.Assistant_content [ tcp692 "a692"; mcp692 (b64_692 "AA692" "image/png") ] ] with Failure m692 -> "Failure: " ^ m692));
+   p692 "contents result then assistant" (contents692
+   [ G692.User "u692"; G692.Tool_result { id = "c692"; name = "f"; content = "r692" } ]);
+   p692 "contents system user system user" (contents692
+   [ asst692 ~text692:"a692" (); G692.System "s692"; G692.User "u692" ]);
+   p692 "contents reasoning sig only empty" (contents692 [ asst692 ~text692:"" ~reasoning692:"" () ]);
+   p692 "contents empty assistant" (contents692 [ asst692 () ]);
+   p692 "contents user spaces" (contents692 [ G692.User "   " ]);
+   p692 "contents system tab merge" (contents692 [ G692.System "\t692\r" ]);
+   p692 "contents two results diff" (contents692
+   [ G692.Tool_result { id = "c1"; name = "f"; content = "r692" };
+   G692.Tool_result { id = "c2"; name = "g692"; content = "s692" } ]);
+   p692 "contents user content empty" (contents692 [ G692.User_content [ tcp692 "" ] ]);
+   p692 "contents assistant content empty" (contents692 [ G692.Assistant_content [ tcp692 "" ] ]);
+   p692 "contents live3 call keep" (contents692 ~model692:"gemini-3-flash"
+   [ asst692 ~tool_calls692:[ call692 "id692" "f" () ] () ]);
+   p692 "contents gemini2 call omit" (contents692 ~model692:"gemini-2.5-flash"
+   [ asst692 ~tool_calls692:[ call692 "id692" "f" () ] () ]);
+   p692 "contents user emoji" (contents692 [ G692.User "\240\159\152\128692 <x>" ]);
+   p692 "contents system tags" (contents692 [ G692.System " 692 " ]);
+   p692 "contents assistant text spaces" (contents692 [ asst692 ~text692:"\t692\n" () ]);
+   (* H calls results tool content (24) *)
+   p692 "calls four unsigned" (contents692 [ asst692 ~tool_calls692:
+   [ call692 "c1" "a" (); call692 "c2" "b" (); call692 "c3" "c" (); call692 "c4" "d" () ] () ]);
+   p692 "calls signed first only" (contents692 [ asst692 ~tool_calls692:
+   [ call692 "c1" "a" ~signature692:"s692" (); call692 "c2" "b" (); call692 "c3" "c" () ] () ]);
+   p692 "calls signed last only" (contents692 [ asst692 ~tool_calls692:
+   [ call692 "c1" "a" ~signature692:"" (); call692 "c2" "b" ~signature692:"s692" () ] () ]);
+   p692 "call input string" (contents692 [ asst692 ~tool_calls692:[ call692 "c692" "f" ~input692:(str692 "") () ] () ]);
+   p692 "call input int" (contents692 [ asst692 ~tool_calls692:[ call692 "c692" "f" ~input692:(Message.Float 6.92) () ] () ]);
+   p692 "call input bool" (contents692 [ asst692 ~tool_calls692:[ call692 "c692" "f" ~input692:(Message.Bool false) () ] () ]);
+   p692 "call input nested array" (contents692 [ asst692 ~tool_calls692:[ call692 "c692" "f"
+   ~input692:(obj692 [ ("x692", Message.Array [ Message.Int 1384 ]) ]) () ] () ]);
+   p692 "result spaces content" (contents692 [ G692.Tool_result { id = "c692"; name = "f"; content = "" } ]);
+   p692 "result json like" (contents692 [ G692.Tool_result { id = "c692"; name = "f"; content = "[692]" } ]);
+   p692 "results same id diff name" (contents692
+   [ G692.Tool_result { id = "c692"; name = "f"; content = "r692" };
+   G692.Tool_result { id = "c692"; name = "f"; content = "s692" } ]);
+   p692 "tool content media only modern" (contents692 [ G692.Tool_result_content { id = "c692"; name = "f";
+   content = [ tcp692 ""; mcp692 (b64_692 "AA692" "image/png") ] } ]);
+   p692 "tool content legacy text only" (contents692 ~model692:"gemini-2.5-pro"
+   [ G692.Tool_result_content { id = "c692"; name = "f"; content = [ mcp692 (b64_692 "AA692" "image/png"); tcp692 "a692" ] } ]);
+   p692 "pending flush by user" ((try contents692 [ G692.Tool_result_content { id = "c692"; name = "f";
+   content = [ mcp692 (url692 "gs://b692/v692.mov" "video/quicktime") ] }; G692.User "next692" ] with Failure m692 -> "Failure: " ^ m692));
+   p692 "pending flush by result" (contents692 [ G692.Tool_result_content { id = "c692"; name = "f";
+   content = [ mcp692 (b64_692 "AA692" "image/png") ] };
+   G692.Tool_result { id = "c2"; name = "g"; content = "r692" } ]);
+   p692 "result omit gemini2" (contents692 ~model692:"gemini-2-flash"
+   [ G692.Tool_result { id = "c692"; name = "f"; content = "r692" } ]);
+   p692 "result keep gemini3" (contents692 ~model692:"gemini-3-pro"
+   [ G692.Tool_result { id = "c692"; name = "f"; content = "r692" } ]);
+   p692 "call name unicode" (contents692 [ asst692 ~tool_calls692:[ call692 "c692" "f692.g" () ] () ]);
+   p692 "call id spaces" (contents692 [ asst692 ~tool_calls692:[ call692 "" "f692" () ] () ]);
+   p692 "result name empty" (contents692 [ G692.Tool_result { id = ""; name = "f692"; content = "r692" } ]);
+   p692 "tool content three texts" (contents692 [ G692.Tool_result_content { id = "c692"; name = "f";
+   content = [ tcp692 "a692"; tcp692 "b692"; tcp692 "c692" ] } ]);
+   p692 "tool content media text media" (contents692 [ G692.Tool_result_content { id = "c692"; name = "f";
+   content = [ mcp692 (b64_692 "AA692" "image/png"); tcp692 "post692"; mcp692 (b64_692 "BB692" "image/jpeg") ] } ]);
+   p692 "tool content legacy bytes text" ((try contents692 ~model692:"gemini-2.5-flash"
+   [ G692.Tool_result_content { id = "c692"; name = "f"; content =
+   [ mcp692 (bytes692 "x692" "audio/wav"); tcp692 "tail692" ] } ] with Failure m692 -> "Failure: " ^ m692));
+   p692 "tool content modern ref inline" ((try contents692 [ G692.Tool_result_content { id = "c692"; name = "f";
+   content = [ tcp692 "cap692"; mcp692 (ref692 "google" "files/692" "image/png") ] } ] with Failure m692 -> "Failure: " ^ m692));
+   p692 "calls text reasoning calls" (contents692 [ asst692 ~text692:"t692" ~reasoning692:"r692"
+   ~tool_calls692:[ call692 "c1" "a" ~signature692:"s692" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req692 [ G692.User "hi692" ] in
+   p692 "gen temp zero" (gen692 { req0 with temperature = Some 2.692 });
+   p692 "gen temp negative" (gen692 { req0 with temperature = Some 0. });
+   p692 "gen top p one" (gen692 { req0 with top_p = Some 0.692 });
+   p692 "gen top k zero" (gen692 { req0 with top_k = Some 692 });
+   p692 "gen seed negative" (gen692 { req0 with seed = Some 1384 });
+   p692 "gen max zero" (gen692 { req0 with max_tokens = Some (-692) });
+   p692 "gen penalties zero" (gen692 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p692 "gen stop empty list" (gen692 { req0 with stop = Some [] });
+   p692 "gen stop one empty" (gen692 { req0 with stop = Some [ "692" ] });
+   p692 "gen budget zero" (gen692 { req0 with options = { G692.default_options with thinking_config =
+   Some { G692.thinking_budget = Some 692; include_thoughts = Some true; thinking_level = None } } });
+   p692 "gen budget negative" (gen692 { req0 with options = { G692.default_options with thinking_config =
+   Some { G692.thinking_budget = Some 1384; include_thoughts = None; thinking_level = Some "high" } } });
+   p692 "gen include false" (gen692 { req0 with options = { G692.default_options with thinking_config =
+   Some { G692.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium692" } } });
+   p692 "gen level high" (gen692 { req0 with options = { G692.default_options with thinking_config =
+   Some { G692.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH692" } } });
+   p692 "gen level High caps" (gen692 { req0 with options = { G692.default_options with thinking_config =
+   Some { G692.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p692 "gen level empty" (gen692 { req0 with options = { G692.default_options with thinking_config =
+   Some { G692.thinking_budget = None; include_thoughts = None; thinking_level = Some "692" } } });
+   p692 "body cached spaces" (body692 { req0 with options = { G692.default_options with cached_content = Some "" } });
+   p692 "body tier flex" (body692 { req0 with options = { G692.default_options with service_tier = Some "standard692" } });
+   p692 "body tier unknown" (body692 { req0 with options = { G692.default_options with service_tier = Some "" } });
+   p692 "body labels empty key val" (body692 { req0 with options = { G692.default_options with
+   labels = [ ("k692", "v692"); ("k692", "w692") ] } });
+   p692 "body safety array" (body692 { req0 with options = { G692.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 692 ]) } });
+   p692 "body safety null" (body692 { req0 with options = { G692.default_options with
+   safety_settings = Some (str692 "692") } });
+   p692 "body safety int" (body692 { req0 with options = { G692.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p692 "body system one empty" (body692 { req0 with system = [ "s692" ] });
+   p692 "body tools two" (body692 { req0 with tools = [ tool692 "f692" ] });
+   p692 "body choice required no tools" (body692 { req0 with tool_choice = Some G692.Required });
+   p692 "body choice auto tools" (body692 { req0 with tools = [ tool692 "f692"; tool692 "g692" ]; tool_choice = Some G692.None_choice });
+   p692 "body model legacy" (body692 (req692 ~model692:"gemini-692" [ G692.User "hi692" ]));
+   p692 "gen all fields" (gen692 { req0 with max_tokens = Some 692; temperature = Some 6.92;
+   top_p = Some (-0.692); top_k = Some 1384; seed = Some (-1384); stop = Some [ ""; "x692" ] });
+   (* J error of event (16) *)
+   let eoe s = err692 (G692.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p692 "err code 400 plain" (eoe {|{"error":{"message":"ia692","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p692 "err code 401" (eoe {|{"error":{"message":"ua692","code":401,"status":"PERMISSION_DENIED"}}|});
+   p692 "err code 403 plain" (eoe {|{"error":{"message":"pd692","code":403,"status":"PERMISSION_DENIED692"}}|});
+   p692 "err code 429 plain" (eoe {|{"error":{"message":"rl692","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p692 "err code 500 plain" (eoe {|{"error":{"message":"int692","code":501}}|});
+   p692 "err code 502" (eoe {|{"error":{"message":"bg692","code":503}}|});
+   p692 "err code 503 no status" (eoe {|{"error":{"message":"de692","code":504,"status":"UNAVAILABLE"}}|});
+   p692 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc692","code":404}}|});
+   p692 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p692 "err code string numeric" (eoe {|{"error":{"message":"m692","code":"400"}}|});
+   p692 "err code float" (eoe {|{"error":{"message":"m692","code":429.9}}|});
+   p692 "err null fields" (eoe {|{"error":true}|});
+   p692 "err empty object" (eoe {|{"error":null}|});
+   p692 "err details message" (eoe {|{"error":{"message":"m692","code":400,"details":{"x":692}}}|});
+   p692 "err status lowercase" (eoe {|{"error":{"message":"m692","code":400,"status":""}}|});
+   p692 "err top level string" (eoe {|692|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G692.map_finish_reason r tc) in
+   p692 "fin stop no tools" (fin (Some "STOP") true);
+   p692 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p692 "fin safety no tools" (fin (Some "SAFETY") false);
+   p692 "fin recitation" (fin (Some "RECITATION692") false);
+   p692 "fin blocklist" (fin (Some "blocklist") true);
+   p692 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p692 "fin spii" (fin (Some "SPII692") true);
+   p692 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p692 "fin image other" (fin (Some "IMAGE_OTHER692") false);
+   p692 "fin other" (fin (Some "") false);
+   p692 "fin unspecified no tools" (fin None true);
+   p692 "terminal stop" (match G692.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p692 "terminal max tokens" (match G692.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p692 "terminal other" (match G692.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p692 "terminal none" (match G692.terminal_finish_reason (Some "692") with None -> "none" | Some s -> s);
+   p692 "filtered recitation" (b692 (G692.content_filtered (Some "RECITATION")));
+   p692 "filtered blocklist" (b692 (G692.content_filtered (Some "PROHIBITED_CONTENT")));
+   p692 "filtered spii" (b692 (G692.content_filtered (Some "STOP")));
+   p692 "filtered none" (b692 (G692.content_filtered None));
+   p692 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G692.error_finish_reasons)
+   (List.length G692.recoverable_finish_reasons) (List.length G692.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage692 (G692.map_usage (Stream.Json.parse_opt s)) in
+   p692 "usage prompt only" (mu {|{"promptTokenCount":692}|});
+   p692 "usage candidates only" (mu {|{"candidatesTokenCount":692}|});
+   p692 "usage total only" (mu {|{"totalTokenCount":692}|});
+   p692 "usage thoughts only" (mu {|{"thoughtsTokenCount":692}|});
+   p692 "usage cached only" (mu {|{"cachedContentTokenCount":692}|});
+   p692 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":1384}|});
+   p692 "usage negative prompt" (mu {|{"promptTokenCount":-1384,"candidatesTokenCount":-692}|});
+   p692 "usage float counts" (mu {|{"promptTokenCount":692.5,"candidatesTokenCount":1384.5}|});
+   p692 "usage cost string" (mu {|{"cost":"692","promptTokenCount":692}|});
+   p692 "usage empty object" (mu {|{}|});
+   p692 "usage null json" (mu {|{"trafficType":"692","promptTokenCount":1384}|});
+   p692 "usage extra fields" (mu {|{"promptTokenCount":692,"candidatesTokenCount":692,"totalTokenCount":692,"cachedContentTokenCount":1384,"thoughtsTokenCount":1384,"toolUsePromptTokenCount":692,"cost":6.92}|});
+   let cont ss = usage692 (G692.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p692 "continued empty" (cont []);
+   p692 "continued single" (cont [ {|{"candidatesTokenCount":692,"cost":1.692}|} ]);
+   p692 "continued three cost" (cont
+   [ {|{"promptTokenCount":692,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1384,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":692,"candidatesTokenCount":7}|} ]);
+   p692 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":1384,"cachedContentTokenCount":692,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":692,"candidatesTokenCount":2}|} ]);
+   p692 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":1384,"totalTokenCount":692}|}; {|{"thoughtsTokenCount":692,"totalTokenCount":1384}|} ]);
+   p692 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":692,"cost":2.692}|}; {|{"promptTokenCount":1384,"cost":0.692}|} ]);
+   p692 "sum tokens empty" (match G692.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p692 "sum tokens single neg" (match G692.sum_tokens [ Some (-692.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p692 "step text finish same" (seq692
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi692"}]}}]}|} ]);
+   p692 "step call finish same" (seq692
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c692","name":"f","args":{"x":692}}},{"text":"post692"}]}}]}|} ]);
+   p692 "step reasoning only frame" (step1_692 (cand692 {|{"text":"t692","thoughtSignature":"ts692"}|}));
+   p692 "step two calls same frame" (step1_692 (cand692
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":692}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p692 "step thought sig only part" (step1_692 (cand692 {|{"text":"t692","thought":false,"thoughtSignature":"sig692"}|}));
+   p692 "step text empty no thought" (seq692 [ cand692 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p692 "step call args string" (step1_692 (cand692 {|{"functionCall":{"id":"c692","name":"f","args":692}}|}));
+   p692 "step call args int" (step1_692 (cand692 {|{"functionCall":{"id":"c692","name":"f","args":true}}|}));
+   p692 "step call args null" (step1_692 (cand692 {|{"functionCall":{"id":"c692","name":"f","args":"x692"}}|}));
+   p692 "step call args array" (step1_692 (cand692 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p692 "step call id numeric" (step1_692 (cand692 {|{"functionCall":{"id":"c692","args":{}}}|}));
+   p692 "step call name numeric" (step1_692 (cand692 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p692 "step executable code part" (step1_692 (cand692 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK692","output":"692"}}|}));
+   p692 "step inline missing mime" (step1_692 (cand692 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p692 "step inline missing data" (step1_692 (cand692 {|{"inlineData":{"mimeType":692,"data":"AA692"}}|}));
+   p692 "step file data part" (step1_692 (cand692 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b692/v692.mov"}}|}));
+   p692 "step candidate index" (step1_692
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p692 "step finish numeric" (seq692 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p692 "step usage only frame" (seq692 [ {|{"usageMetadata":{"promptTokenCount":692}}|} ]);
+   p692 "step feedback other" (seq692 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p692 "step error code string" (step1_692 {|{"error":{"message":"m692","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p692 "step candidates empty" (seq692 [ {|{"candidates":[]}|} ]);
+   p692 "step candidates null" (seq692 [ {|{"candidates":null}|} ]);
+   p692 "step top array" (step1_692 {|{}|});
+   p692 "step top number" (step1_692 {|"x692"|});
+   p692 "step role MODEL caps" (step1_692 {|{"candidates":[{"content":{"role":"MODEL692","parts":[{"text":"hi692"}]}}]}|});
+   p692 "step text thought false" (step1_692 (cand692 {|{"text":"hi692","thought":false}|}));
+   p692 "step text thought string" (step1_692 (cand692 {|{"functionCall":{"id":"c692","name":"f","args":{}},"thoughtSignature":"cs692"},{"text":"hi692"}|}));
+   (* N seq finish next sse (16) *)
+   p692 "seq text then error" (seq692 [ cand692 {|{"text":"hi692"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p692 "seq call finish max" (seq692 [ cand692 {|{"functionCall":{"id":"c692","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p692 "seq next before any" (seqnr692 [ `S {|{"text":"hi692"}|}; `N ]);
+   p692 "seq next after finish" (seqnr692 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p692 "sse crlf" (evs692 (G692.parse_sse ("data: " ^ cand692 {|{"text":"hi692"}|} ^ "\n")));
+   p692 "sse multiline data" (evs692 (G692.parse_sse ("id: 692\ndata: " ^ cand692 {|{"text":"hi692"}|} ^ "\n\n")));
+   p692 "sse done marker" (evs692 (G692.parse_sse "data: [DONE]\n\n"));
+   p692 "sse empty body" (evs692 (G692.parse_sse ""));
+   p692 "sse include raw error" (evs692 (G692.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m692\",\"code\":500}}\n\n"));
+   p692 "seq two finishes" (seq692 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p692 "seq feedback then finish" (seq692 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p692 "seq usage twice finish" (seq692
+   [ {|{"usageMetadata":{"promptTokenCount":1384,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":692,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p692 "sse custom route valid" (evs692 (G692.parse_sse ~route:"google/generate692"
+   ("data: " ^ cand692 {|{"text":"hi692"}|} ^ "\n\n")));
+   p692 "sse custom metadata key" (evs692 (G692.parse_sse ~metadata_key:"google692"
+   ("data: " ^ cand692 {|{"text":"hi692"}|} ^ "\n\n")));
+   p692 "seq reasoning call sig" (seq692 [ cand692 {|{"functionCall":{"id":"c692","name":"f","args":{}},"thoughtSignature":"cs692"}|};
+   cand692 {|{"text":"r692","thought":true,"thoughtSignature":"rs692"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p692 "finish events empty parser" (evs692 (Ok (G692.next_request (G692.create_parser ()))))
+   end in
+   let all692 = List.rev !M692.collected692 in
+   let slice692 a692 b692 =
+     List.filteri (fun i692 _ -> i692 >= a692 && i692 < b692) all692
+   in
+   check "D692 1 path consts"
+     (slice692 0 8 =
+      [
+        "/models/m692:x:streamGenerateContent?alt=sse";
+        "/models/m692{y}:streamGenerateContent?alt=sse";
+        "/models/m692@x:streamGenerateContent?alt=sse";
+        "/models/m692~q:streamGenerateContent?alt=sse";
+        "/models/models/m692/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-180@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "692gemini true false true" ])
+   ;
+   check "D692 2 legacy suffix punct"
+     (slice692 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D692 3 legacy version caps"
+     (slice692 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D692 4 omits majors"
+     (slice692 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D692 5 omits live gemma"
+     (slice692 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D692 6 fit escape wrap"
+     (slice692 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-692";
+        "4" ])
+   ;
+   check "D692 7 escape tool schema"
+     (slice692 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'692'&amp;";
+        "&amp;lt;692&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na692\\tb692\\t\\n</system-update>" ])
+   ;
+   check "D692 8 tool config media"
+     (slice692 56 64 =
+      [
+        "{\"text\":\"v692\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x692\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n692\":692}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-6.92}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D692 9 media ref bytes"
+     (slice692 64 72 =
+      [
+        "692&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;692&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d692\",\"parametersJsonSchema\":{\"type\":\"692\"}}";
+        "{\"text\":\"x692\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b692/v692.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D692 10 media types gs"
+     (slice692 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/692\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGNjky\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB692\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA692\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA692\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDY5Mg==\"}}" ])
+   ;
+   check "D692 11 contents system sig"
+     (slice692 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA692\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b692/v692.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns692\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u692\"},{\"text\":\"<system-update>\\nt692\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u692\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a692\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r692\",\"thought\":true,\"thoughtSignature\":\"rs692\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t692\",\"thoughtSignature\":\"ts692\"}]}]" ])
+   ;
+   check "D692 12 contents empty lists"
+     (slice692 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x692\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA692\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a692\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA692\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u692\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c692\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r692\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a692\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns692\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u692\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t692\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D692 13 contents omit emoji"
+     (slice692 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r692\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g692\",\"response\":{\"name\":\"g692\",\"content\":\"s692\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id692\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\128692 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 692 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t692\\n\"}]}]" ])
+   ;
+   check "D692 14 calls signed inputs"
+     (slice692 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s692\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s692\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c692\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c692\",\"name\":\"f\",\"args\":6.92},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c692\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c692\",\"name\":\"f\",\"args\":{\"x692\":[1384]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c692\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D692 15 call inputs results"
+     (slice692 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c692\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[692]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c692\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r692\"}}},{\"functionResponse\":{\"id\":\"c692\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s692\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c692\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA692\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a692\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA692\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c692\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b692/v692.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next692\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c692\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA692\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r692\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r692\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c692\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r692\"}}}]}]" ])
+   ;
+   check "D692 16 tool content pending"
+     (slice692 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c692\",\"name\":\"f692.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f692\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f692\",\"response\":{\"name\":\"f692\",\"content\":\"r692\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c692\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a692\\nb692\\nc692\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c692\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post692\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA692\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB692\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail692\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDY5Mg==\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c692\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap692\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/692\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r692\",\"thought\":true},{\"text\":\"t692\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s692\"}]}]" ])
+   ;
+   check "D692 17 result omit keep"
+     (slice692 128 136 =
+      [
+        "{\"temperature\":2.692}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":0.692}";
+        "{\"topK\":692}";
+        "{\"seed\":1384}";
+        "{\"maxOutputTokens\":-692}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D692 18 tool content order"
+     (slice692 136 144 =
+      [
+        "{\"stopSequences\":[\"692\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":692,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1384,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium692\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH692\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"692\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi692\"}]}]}" ])
+   ;
+   check "D692 19 gen temp top seed"
+     (slice692 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi692\"}]}],\"serviceTier\":\"standard692\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi692\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi692\"}]}],\"labels\":{\"k692\":\"v692\",\"k692\":\"w692\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi692\"}]}],\"safetySettings\":[692]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi692\"}]}],\"safetySettings\":\"692\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi692\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi692\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s692\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi692\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f692\",\"description\":\"d-f692\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D692 20 gen budget level body"
+     (slice692 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi692\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi692\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f692\",\"description\":\"d-f692\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g692\",\"description\":\"d-g692\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi692\"}]}]}";
+        "{\"maxOutputTokens\":692,\"temperature\":6.92,\"topP\":-0.692,\"topK\":1384,\"seed\":-1384,\"stopSequences\":[\"\",\"x692\"]}";
+        "problem=invalid-request message=ia692 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia692\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua692 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua692\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd692 status=403 code=PERMISSION_DENIED692 body={\"error\":{\"message\":\"pd692\",\"code\":403,\"status\":\"PERMISSION_DENIED692\"}} cause=-";
+        "problem=rate-limit message=rl692 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl692\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D692 21 body tier labels safety"
+     (slice692 160 168 =
+      [
+        "problem=internal message=int692 status=501 code=- body={\"error\":{\"message\":\"int692\",\"code\":501}} cause=-";
+        "problem=internal message=bg692 status=503 code=- body={\"error\":{\"message\":\"bg692\",\"code\":503}} cause=-";
+        "problem=internal message=de692 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de692\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc692 status=404 code=- body={\"error\":{\"message\":\"cc692\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m692 status=- code=400 body={\"error\":{\"message\":\"m692\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m692 status=429 code=- body={\"error\":{\"message\":\"m692\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D692 22 body system tools choice"
+     (slice692 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m692 status=400 code=- body={\"error\":{\"message\":\"m692\",\"code\":400,\"details\":{\"x\":692}}} cause=-";
+        "problem=invalid-request message=m692 status=400 code= body={\"error\":{\"message\":\"m692\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=692 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D692 23 error codes status"
+     (slice692 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D692 24 error fields top"
+     (slice692 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "692";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D692 25 finish mapping terminal"
+     (slice692 192 200 =
+      [
+        "in=692. out=- noncached=692. cached=- reasoning=- total=692. cost=- src=-";
+        "in=- out=692. noncached=- cached=- reasoning=- total=692. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=692. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=692. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=692. reasoning=- total=- cost=- src=-";
+        "in=1384. out=- noncached=1384. cached=- reasoning=- total=1384. cost=- src=-";
+        "in=-1384. out=-692. noncached=-1384. cached=- reasoning=- total=-2076. cost=- src=-";
+        "in=692.5 out=1384.5 noncached=692.5 cached=- reasoning=- total=2077. cost=- src=-" ])
+   ;
+   check "D692 26 filtered usage single"
+     (slice692 200 208 =
+      [
+        "in=692. out=- noncached=692. cached=- reasoning=- total=692. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=1384. out=- noncached=1384. cached=- reasoning=- total=1384. cost=- src=-";
+        "in=1384. out=2076. noncached=0. cached=1384. reasoning=1384. total=692. cost=6.92 src=provider";
+        "None";
+        "in=- out=692. noncached=- cached=- reasoning=- total=692. cost=1.692 src=provider";
+        "in=692. out=18. noncached=692. cached=- reasoning=- total=710. cost=- src=-";
+        "in=1384. out=3. noncached=692. cached=692. reasoning=- total=1387. cost=- src=-" ])
+   ;
+   check "D692 27 usage combos continued"
+     (slice692 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=2076. total=- cost=- src=-";
+        "in=692. out=- noncached=692. cached=- reasoning=- total=692. cost=3.384 src=provider";
+        "none";
+        "-692.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi692 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c692 f {\"x\":692} native=None | Text_start text-0 | Text_delta text-0 post692 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t692 native=google={\"thoughtSignature\":\"ts692\"}";
+        "Ok[2] Tool_call c1 f {\"y\":692} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D692 28 continued sum parser"
+     (slice692 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t692 native=google={\"thoughtSignature\":\"sig692\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c692 f 692 native=None";
+        "Ok[1] Tool_call c692 f true native=None";
+        "Ok[1] Tool_call c692 f \"x692\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D692 29 parser calls args"
+     (slice692 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":692,\"data\":\"AA692\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=692. out=- noncached=692. cached=- reasoning=- total=692. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D692 30 parser parts candidates"
+     (slice692 232 240 =
+      [
+        "Error problem=rate-limit message=m692 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m692\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi692 native=None";
+        "Ok[3] Tool_call c692 f {} native=google={\"thoughtSignature\":\"cs692\"} | Text_start text-0 | Text_delta text-0 hi692 native=None" ])
+   ;
+   check "D692 31 seq next sse"
+     (slice692 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi692 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c692 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi692 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D692 32 sse seq text finish"
+     (slice692 248 256 =
+      [
+        "Error problem=internal message=m692 status=500 code=- body={\"error\":{\"message\":\"m692\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=692. out=1. noncached=692. cached=- reasoning=- total=693. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi692 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi692 native=None";
+        "Ok[1] Tool_call c692 f {} native=google={\"thoughtSignature\":\"cs692\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r692 native=google={\"thoughtSignature\":\"rs692\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs692\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
