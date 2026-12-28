@@ -6052,6 +6052,249 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
     check "xp web fetch anthropic passthrough verbatim"
       (reply = anthropic_web_fetch);
 
+    (* Anthropic code execution tool (types
+       code_execution_20250522 legacy Python-only,
+       code_execution_20250825 Bash + file operations,
+       code_execution_20260120 REPL persistence +
+       programmatic tool calling, code_execution_20260521
+       same runtime with the 90-second cell limit in the
+       description, name code_execution): a server tool
+       needing no beta header upstream on the current
+       versions (the legacy code-execution-2025-05-22 /
+       code-execution-2025-08-25 headers remain valid
+       opt-ins). The definition requires no additional
+       parameters -- both fields are fixed -- beyond the
+       generic cache_control / defer_loading / strict /
+       allowed_callers; there is no description or
+       input_schema. Current versions emit server_tool_use
+       blocks named bash_code_execution (input {command})
+       and text_editor_code_execution (input {command:
+       view|create|str_replace, path, view_range?,
+       file_text / old_str / new_str}), answered by
+       bash_code_execution_tool_result /
+       text_editor_code_execution_tool_result; the legacy
+       version emits a server_tool_use named
+       code_execution with input {code}, answered by
+       code_execution_tool_result (covered above).
+       Flattening the definition to a bare function named
+       code_execution drops the version, so it rides the
+       canonical form: verbatim definition kept,
+       Chat/Responses/Gemini get a function declaration
+       whose sub_tool property (legacy: code) carries the
+       exact version in its description and whose
+       remaining properties are the real call input, and
+       a function declaration matching that schema
+       exactly is recognised on re-entry and restored
+       natively. A custom tool merely named
+       code_execution and near-miss schemas are never
+       rewritten *)
+    let ce_schema type_ =
+      {|{"type":"object","properties":{"sub_tool":{"type":"string","description":"Sub-tool to run (Anthropic |}
+      ^ type_
+      ^ {|)","enum":["bash_code_execution","text_editor_code_execution"]},"command":{"type":"string","description":"Shell command for bash_code_execution; view, create or str_replace for text_editor_code_execution"},"path":{"type":"string","description":"File or directory path for text_editor_code_execution"},"view_range":{"type":"array","items":{"type":"integer"},"description":"[start_line, end_line] for view; 1-indexed, end_line -1 means to end of file"},"file_text":{"type":"string","description":"File contents for create"},"old_str":{"type":"string","description":"Exact text to replace for str_replace"},"new_str":{"type":"string","description":"Replacement text for str_replace"}},"required":["sub_tool","command"]}|}
+    in
+    let anthropic_code_execution =
+      {|{"model":"m1","max_tokens":64,"tools":[{"type":"code_execution_20260521","name":"code_execution","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":"analyse data.csv"},{"role":"assistant","content":[{"type":"server_tool_use","id":"srvtoolu_ce","name":"bash_code_execution","input":{"command":"ls -la"}},{"type":"bash_code_execution_tool_result","tool_use_id":"srvtoolu_ce","content":{"type":"bash_code_execution_result","stdout":"data.csv config.json","stderr":"","return_code":0}}]},{"role":"user","content":"continue"}]}|}
+    in
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        anthropic_code_execution
+    in
+    check "xp code execution tool -> chat declaration"
+      (contains (a2c_capture ()) {|"name": "code_execution"|}
+       && contains (a2c_capture ()) "Code execution tool"
+       && contains (a2c_capture ())
+            "Sub-tool to run (Anthropic \
+             code_execution_20260521)"
+       && contains (a2c_capture ())
+            {|"bash_code_execution"|}
+       && contains (a2c_capture ())
+            {|"text_editor_code_execution"|}
+       && contains (a2c_capture ()) {|"sub_tool"|}
+       && contains (a2c_capture ()) {|"view_range"|}
+       && contains (a2c_capture ()) {|"file_text"|}
+       && contains (a2c_capture ()) {|"old_str"|}
+       && contains (a2c_capture ()) {|"required": [|}
+       && not
+            (contains (a2c_capture ())
+               {|"type": "code_execution_20260521"|})
+       && contains (a2c_capture ()) "ls -la"
+       && contains (a2c_capture ()) "data.csv config.json"
+       && contains reply "hello text");
+    let reply =
+      post_path "xpchatresp" "/v1/messages"
+        anthropic_code_execution
+    in
+    check "xp code execution tool -> responses decl"
+      (contains (xp_capture ()) {|"name": "code_execution"|}
+       && contains (xp_capture ()) "Code execution tool"
+       && contains (xp_capture ())
+            "Sub-tool to run (Anthropic \
+             code_execution_20260521)"
+       && contains (xp_capture ()) {|"sub_tool"|}
+       && contains (xp_capture ()) {|"file_text"|}
+       && not
+            (contains (xp_capture ())
+               {|"type": "code_execution_20260521"|})
+       && contains (xp_capture ()) "data.csv config.json"
+       && contains reply "resp hello");
+    let reply =
+      post_path "xpgem1" "/v1/messages"
+        anthropic_code_execution
+    in
+    check "xp code execution tool -> gemini declaration"
+      (contains (xp_capture ()) {|"functionDeclarations"|}
+       && contains (xp_capture ()) {|"name": "code_execution"|}
+       && contains (xp_capture ()) "Code execution tool"
+       && contains (xp_capture ()) {|"sub_tool"|}
+       && contains (xp_capture ()) {|"file_text"|}
+       && not
+            (contains (xp_capture ())
+               {|"type": "code_execution_20260521"|})
+       && contains (xp_capture ()) "data.csv config.json"
+       && contains reply "gem hello");
+    (* streaming legacy request carries the Python code
+       declaration at its own version *)
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"stream":true,"tools":[{"type":"code_execution_20250522","name":"code_execution"}],"messages":[{"role":"user","content":"compute it"}]}|}
+    in
+    check "xp code execution legacy -> chat stream decl"
+      (contains (a2c_capture ()) {|"name": "code_execution"|}
+       && contains (a2c_capture ())
+            "Python code to run (Anthropic \
+             code_execution_20250522)"
+       && contains (a2c_capture ()) {|"required": [|}
+       && contains reply "event: message_start");
+    (* function form re-entry restores the native
+       definition at the version the sub_tool description
+       carries; the call itself carries the sub-tool
+       input *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","tools":[{"type":"function","function":{"name":"code_execution","description":"Code execution tool","parameters":|}
+        ^ ce_schema "code_execution_20260120"
+        ^ {|}}],"messages":[{"role":"user","content":"analyse it"},{"role":"assistant","content":null,"tool_calls":[{"id":"call_ce0","type":"function","function":{"name":"code_execution","arguments":"{\"sub_tool\":\"bash_code_execution\",\"command\":\"ls -la\"}"}}]},{"role":"tool","tool_call_id":"call_ce0","content":"data.csv config.json"}]}|})
+    in
+    check "xp code execution fn -> anthropic native"
+      (contains (xp_capture ())
+         {|"type": "code_execution_20260120"|}
+       && contains (xp_capture ()) {|"name": "code_execution"|}
+       && not (contains (xp_capture ()) {|"input_schema"|})
+       && contains (xp_capture ()) "ls -la"
+       && contains (xp_capture ()) "data.csv config.json"
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpant1" "/v1/responses"
+        ({|{"model":"m1","tools":[{"type":"function","name":"code_execution","description":"Code execution tool","parameters":|}
+        ^ ce_schema "code_execution_20250825"
+        ^ {|}],"input":[{"type":"message","role":"user","content":"analyse it"},{"type":"function_call","call_id":"call_ce0","name":"code_execution","arguments":"{\"sub_tool\":\"text_editor_code_execution\",\"command\":\"view\",\"path\":\"config.json\"}"},{"type":"function_call_output","call_id":"call_ce0","output":"config body"}]}|})
+    in
+    check "xp code execution responses fn -> anthropic"
+      (contains (xp_capture ())
+         {|"type": "code_execution_20250825"|}
+       && not (contains (xp_capture ()) {|"input_schema"|})
+       && contains (xp_capture ()) "config.json"
+       && contains (xp_capture ()) "config body"
+       && contains reply "ant hello");
+    (* legacy code-only schema restores the legacy
+       definition, no invented sub-tools *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"function","function":{"name":"code_execution","description":"Code execution tool","parameters":{"type":"object","properties":{"code":{"type":"string","description":"Python code to run (Anthropic code_execution_20250522)"}},"required":["code"]}}}],"messages":[{"role":"user","content":"compute it"}]}|}
+    in
+    check "xp code execution legacy fn -> anthropic"
+      (contains (xp_capture ())
+         {|"type": "code_execution_20250522"|}
+       && not (contains (xp_capture ()) {|"input_schema"|})
+       && contains reply "ant hello");
+    (* tolerated Anthropic definition on a Chat request
+       restores verbatim, generic fields included *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"code_execution_20250825","name":"code_execution","cache_control":{"type":"ephemeral"},"defer_loading":true,"strict":true,"allowed_callers":["direct"]}],"messages":[{"role":"user","content":"analyse it"}]}|}
+    in
+    check "xp code execution definition verbatim"
+      (contains (xp_capture ())
+         {|"type": "code_execution_20250825"|}
+       && contains (xp_capture ()) {|"cache_control"|}
+       && contains (xp_capture ()) {|"defer_loading": true|}
+       && contains (xp_capture ()) {|"strict": true|}
+       && contains (xp_capture ()) {|"allowed_callers": [|}
+       && not (contains (xp_capture ()) {|"input_schema"|})
+       && contains reply "ant hello");
+    (* a custom tool merely named code_execution keeps
+       its own description/schema on every wire *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"function","function":{"name":"code_execution","description":"custom runner","parameters":{"type":"object","properties":{"code":{"type":"string"}},"required":["code"]}}}],"messages":[{"role":"user","content":"run it"}]}|}
+    in
+    check "xp custom code_execution tool -> custom"
+      (not (contains (xp_capture ()) "code_execution_202")
+       && contains (xp_capture ()) "custom runner"
+       && contains (xp_capture ()) {|"input_schema"|}
+       && contains reply "ant hello");
+    (* near-miss schema (exact sub_tool marker plus an
+       extra call-input property) is not the synthesised
+       declaration and stays custom *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","tools":[{"type":"function","function":{"name":"code_execution","description":"Code execution tool","parameters":{"type":"object","properties":{"sub_tool":{"type":"string","description":"Sub-tool to run (Anthropic code_execution_20250825)","enum":["bash_code_execution","text_editor_code_execution"]},"command":{"type":"string","description":"Shell command for bash_code_execution; view, create or str_replace for text_editor_code_execution"},"prompt":{"type":"string"}},"required":["sub_tool","command"]}}}],"messages":[{"role":"user","content":"analyse it"}]}|})
+    in
+    check "xp near-miss code execution schema -> custom"
+      (not
+         (contains (xp_capture ())
+            {|"type": "code_execution_20250825"|})
+       && contains (xp_capture ()) {|"input_schema"|}
+       && contains reply "ant hello");
+    (* synthesised shape without the required fields is
+       not recognised either *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","tools":[{"type":"function","function":{"name":"code_execution","description":"Code execution tool","parameters":|}
+        ^ {|{"type":"object","properties":{"sub_tool":{"type":"string","description":"Sub-tool to run (Anthropic code_execution_20250825)","enum":["bash_code_execution","text_editor_code_execution"]},"command":{"type":"string","description":"Shell command for bash_code_execution; view, create or str_replace for text_editor_code_execution"}}}|}
+        ^ {|}}],"messages":[{"role":"user","content":"analyse it"}]}|})
+    in
+    check "xp code execution schema w/o required"
+      (not
+         (contains (xp_capture ())
+            {|"type": "code_execution_20250825"|})
+       && contains (xp_capture ()) {|"input_schema"|}
+       && contains reply "ant hello");
+    (* unknown version marker is not recognised *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","tools":[{"type":"function","function":{"name":"code_execution","description":"Code execution tool","parameters":|}
+        ^ ce_schema "code_execution_20250101"
+        ^ {|}}],"messages":[{"role":"user","content":"analyse it"}]}|})
+    in
+    check "xp code execution unknown version -> custom"
+      (not
+         (contains (xp_capture ())
+            {|"type": "code_execution_20250101"|})
+       && contains (xp_capture ()) {|"input_schema"|}
+       && contains reply "ant hello");
+    (* versioned type under a wrong name is not the code
+       execution tool and gets no synthesised
+       declaration *)
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"tools":[{"type":"code_execution_20250825","name":"run_code"}],"messages":[{"role":"user","content":"analyse it"}]}|}
+    in
+    check "xp code execution wrong name -> not synth"
+      (contains (a2c_capture ()) {|"name": "run_code"|}
+       && not
+            (contains (a2c_capture ()) "Sub-tool to run")
+       && not
+            (contains (a2c_capture ()) "Code execution tool")
+       && contains reply "hello text");
+    (* same-protocol Anthropic passthrough is verbatim *)
+    let reply =
+      post_messages "ant1" anthropic_code_execution
+    in
+    check "xp code execution anthropic passthrough"
+      (reply = anthropic_code_execution);
+
 
     (* OpenAI Responses video understanding: the
        video_read tool {type:video_read,

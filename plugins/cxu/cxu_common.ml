@@ -12384,6 +12384,182 @@ let a2c_web_fetch_native schema =
       | _ -> None)
   | _ -> None
 
+(* Anthropic code execution tool (types
+   code_execution_20250522 legacy Python-only,
+   code_execution_20250825 Bash commands and file
+   operations, code_execution_20260120 adding REPL
+   state persistence and programmatic tool calling
+   from within the sandbox, code_execution_20260521
+   the same runtime with the 90-second Python cell
+   limit told to the model, name code_execution): a
+   server tool needing no beta header upstream on the
+   current versions (the legacy
+   code-execution-2025-05-22 / code-execution-2025-08-25
+   headers remain valid opt-ins). The definition
+   requires no additional parameters -- both fields
+   are fixed -- beyond the generic tool properties
+   cache_control, defer_loading, strict and
+   allowed_callers; there is no description or
+   input_schema. Current versions give the model two
+   sub-tools: the executor emits server_tool_use
+   blocks named bash_code_execution with input
+   {command} and text_editor_code_execution with
+   input {command:view|create|str_replace, path,
+   view_range?, file_text / old_str / new_str}, and
+   the answers return as
+   bash_code_execution_tool_result /
+   text_editor_code_execution_tool_result; the legacy
+   version emits a server_tool_use named
+   code_execution with input {code} and the answer
+   returns as a code_execution_tool_result. Those
+   blocks already ride the server-tool paths above.
+   What does not survive a protocol crossing on its
+   own is the definition: flattening it to a bare
+   function named code_execution drops the version,
+   and flattening a function named code_execution
+   back to a custom Anthropic tool loses the code
+   execution semantics upstream. It therefore rides
+   the same canonical form as the web search and web
+   fetch tools: the synthesised schema's required
+   sub_tool property (legacy: code) is real call
+   input and its description carries the exact
+   definition version, while the remaining properties
+   are the sub-tool call inputs. The Anthropic emit
+   restores the verbatim definition (cache_control
+   and the other generic fields included); a function
+   declaration matching a synthesised schema exactly
+   is recognised on re-entry and restored natively at
+   the version the sub_tool / code description
+   carries. A custom tool merely named
+   code_execution, a near-miss schema, and an unknown
+   version marker are never rewritten. Generic fields
+   and unknown fields survive only the verbatim path,
+   not a function round trip. *)
+let a2c_code_execution_tool_types =
+  [ "code_execution_20250522"; "code_execution_20250825";
+    "code_execution_20260120"; "code_execution_20260521" ]
+
+(* the synthesised function declaration for a native
+   code execution definition *)
+let a2c_code_execution_function type_ =
+  let string_field description =
+    Json.Object
+      [ ("type", Json.String "string");
+        ("description", Json.String description) ]
+  in
+  if type_ = "code_execution_20250522" then
+    ( "Code execution tool: run Python code in a secure \
+       sandboxed container with no internet access. Call \
+       with the Python code to run; the result returns \
+       as the tool result. (Anthropic \
+       code_execution_20250522; legacy Python-only \
+       version, code-execution-2025-05-22 beta header \
+       upstream.)",
+      Json.Object
+        [ ("type", Json.String "object");
+          ( "properties",
+            Json.Object
+              [ ( "code",
+                  string_field
+                    "Python code to run (Anthropic \
+                     code_execution_20250522)" ) ] );
+          ("required", Json.Array [ Json.String "code" ]) ]
+    )
+  else
+    let description =
+      "Code execution tool: run Bash commands and view, \
+       create and edit files in a secure sandboxed \
+       container with no internet access. Call with \
+       sub_tool bash_code_execution and a shell command, \
+       or sub_tool text_editor_code_execution with \
+       command view, create or str_replace and a path \
+       (file_text for create, old_str and new_str for \
+       str_replace); the result returns as the tool \
+       result. (Anthropic " ^ type_ ^ ".)"
+      ^ (if type_ = "code_execution_20250825" then ""
+         else
+           " Python REPL state persists between calls in \
+            the same container, and code in the sandbox \
+            can call the request's other tools \
+            programmatically.")
+      ^ if type_ = "code_execution_20260521" then
+          " Each Python cell in programmatic tool \
+           calling has a 90-second wall-clock limit."
+        else ""
+    in
+    ( description,
+      Json.Object
+        [ ("type", Json.String "object");
+          ( "properties",
+            Json.Object
+              [ ( "sub_tool",
+                  Json.Object
+                    [ ("type", Json.String "string");
+                      ( "description",
+                        Json.String
+                          ("Sub-tool to run (Anthropic "
+                          ^ type_ ^ ")") );
+                      ( "enum",
+                        Json.Array
+                          [ Json.String
+                              "bash_code_execution";
+                            Json.String
+                              "text_editor_code_execution" ]
+                      ) ] );
+                ( "command",
+                  string_field
+                    "Shell command for \
+                     bash_code_execution; view, create \
+                     or str_replace for \
+                     text_editor_code_execution" );
+                ( "path",
+                  string_field
+                    "File or directory path for \
+                     text_editor_code_execution" );
+                ( "view_range",
+                  Json.Object
+                    [ ("type", Json.String "array");
+                      ( "items",
+                        Json.Object
+                          [ ("type", Json.String "integer") ]
+                      );
+                      ( "description",
+                        Json.String
+                          "[start_line, end_line] for \
+                           view; 1-indexed, end_line -1 \
+                           means to end of file" ) ] );
+                ( "file_text",
+                  string_field "File contents for create" );
+                ( "old_str",
+                  string_field
+                    "Exact text to replace for str_replace"
+                );
+                ( "new_str",
+                  string_field
+                    "Replacement text for str_replace" ) ]
+          );
+          ( "required",
+            Json.Array
+              [ Json.String "sub_tool";
+                Json.String "command" ] ) ] )
+
+(* the native code execution definition for a function
+   declaration matching a synthesised code execution
+   schema exactly, version marker included, if any *)
+let a2c_code_execution_native schema =
+  List.find_map
+    (fun type_ ->
+      let _, synthesised =
+        a2c_code_execution_function type_
+      in
+      if a2c_json_equal schema synthesised then
+        Some
+          (Json.Object
+            [ ("type", Json.String type_);
+              ("name", Json.String "code_execution") ])
+      else None)
+    a2c_code_execution_tool_types
+
 (* OpenAI Responses video_read tool (type video_read,
    no name): a native tool reading metadata, frames
    and audio from input_video_reference blocks in user
@@ -12596,8 +12772,8 @@ let a2c_client_tools =
    has no definition fields for them, a
    computer_20251124 entry selects the zoom schema
    exactly when enable_zoom is true, and advisor, web
-   search and web fetch entries synthesise their
-   per-definition schemas above *)
+   search, web fetch and code execution entries
+   synthesise their per-definition schemas above *)
 let a2c_client_tool_function tool name =
   match get_string "type" tool with
   | Some "video_read" when name = "video_read" -> (
@@ -12616,6 +12792,10 @@ let a2c_client_tool_function tool name =
     when List.mem type_ a2c_web_fetch_tool_types
          && name = "web_fetch" ->
       Some (a2c_web_fetch_function tool type_)
+  | Some type_
+    when List.mem type_ a2c_code_execution_tool_types
+         && name = "code_execution" ->
+      Some (a2c_code_execution_function type_)
   | Some type_ ->
       let candidates =
         List.filter
@@ -12664,9 +12844,9 @@ let a2c_client_tool_function tool name =
    if any: the bare definition, except computer, whose
    required display fields are restored from the
    description geometry (and whose zoom schema must
-   agree with enable_zoom), and advisor, web search and
-   web fetch, whose configuration is restored from the
-   schema properties *)
+   agree with enable_zoom), and advisor, web search,
+   web fetch and code execution, whose configuration
+   is restored from the schema properties *)
 let a2c_client_tool_native name description schema =
   match
     if name = "advisor" then a2c_advisor_native schema
@@ -12674,6 +12854,8 @@ let a2c_client_tool_native name description schema =
       a2c_web_search_native schema
     else if name = "web_fetch" then
       a2c_web_fetch_native schema
+    else if name = "code_execution" then
+      a2c_code_execution_native schema
     else if name = "video_read" then
       a2c_video_read_native schema
     else None
