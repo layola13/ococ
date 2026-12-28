@@ -295110,5 +295110,794 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap676\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m676\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f676\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D677 Provider_gemini fifty-fifth deep
+     boundary remainder (self-select): rotation
+     D674 gemini fifty-fourth/D675 ai_core
+     fifty-fifth/D676 openai fifty-fifth;
+     D676 booked by muse 102315.
+     explore measured Provider_gemini 1117 lines
+     with fifty-four prior faces still has a
+     full remainder (180/256 values differ from
+     D674 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     fifty-fifth is taken. Pins flipped
+     spellings/shapes (677/1354 numerics, gen677
+     flips 215/215 gen574 pairs forward a->b,
+     opposite D674 direction, same as D671):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D674 spellings.
+     codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M677 = struct
+   module G677 = Provider_gemini let js677 = Provider_openai.json_to_string let obj677 f677 = Message.Object f677
+   let str677 s677 = Message.String s677 let b677 = string_of_bool
+   let asset677 source677 media_type677 : Ai_core.Media.asset = { source = source677; media_type = media_type677 }
+   let url677 url media_type677 = asset677 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type677 let ref677 provider id media_type677 =
+   asset677 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type677 let b64_677 data media_type677 =
+   asset677 (Ai_core.Media.Base64 { data; media_type = media_type677 }) media_type677
+   let bytes677 data media_type677 = asset677 (Ai_core.Media.Bytes { data; media_type = media_type677 })
+   media_type677 let try677 f677 = try js677 (f677 ()) with Failure m677 -> "Failure: " ^ m677
+   let req677 ?(model677 = "gemini-3-pro") msgs677 =
+   G677.default_request ~provider:"google" ~model:model677 msgs677 let contents677 ?model677 msgs677 =
+   js677 (Message.Array (G677.lower_contents (req677 ?model677 msgs677))) let call677 id677 name677 ?signature677
+   ?(input677 = obj677 [ ("a", Message.Int 1) ]) () : G677.tool_call =
+   { id = id677; name = name677; input = input677; signature = signature677 }
+   let asst677 ?(text677 = "") ?text_signature677 ?reasoning677 ?reasoning_signature677 ?(tool_calls677 = []) () =
+   G677.Assistant { text = text677; text_signature = text_signature677;
+   reasoning = reasoning677; reasoning_signature = reasoning_signature677; tool_calls = tool_calls677 }
+   let mcp677 asset677 = Ai_core.Content_part.Media { asset = asset677; filename = None; native = None }
+   let tcp677 t677 = Ai_core.Content_part.Text t677 let tool677 name677 : G677.tool =
+   Provider_openai.make_tool ~name:name677 ~description:("d-" ^ name677)
+   ~input_schema:(obj677 [ ("type", str677 "object") ]) () let err677 (e677 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e677.problem e677.message
+   (match e677.status with None -> "-" | Some i677 -> string_of_int i677) (Option.value e677.code ~default:"-")
+   (Option.value e677.body ~default:"-") (Option.value e677.cause ~default:"-") let native677 = function
+   | None -> "None" | Some l677 -> String.concat "," (List.map (fun (k677, v677) -> k677 ^ "=" ^ js677 v677) l677)
+   let usage677 = function | None -> "None" | Some u677 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u677.Turn.inputTokens with
+   | None -> "-" | Some f677 -> string_of_float f677) (match u677.outputTokens with
+   | None -> "-" | Some f677 -> string_of_float f677) (match u677.nonCachedInputTokens with
+   | None -> "-" | Some f677 -> string_of_float f677) (match u677.cacheReadInputTokens with
+   | None -> "-" | Some f677 -> string_of_float f677) (match u677.reasoningTokens with
+   | None -> "-" | Some f677 -> string_of_float f677) (match u677.totalTokens with
+   | None -> "-" | Some f677 -> string_of_float f677) (match u677.cost_usd with
+   | None -> "-" | Some f677 -> string_of_float f677) (Option.value u677.cost_source ~default:"-")
+   let norm_id677 id677 = if String.length id677 > 5 && String.sub id677 0 5 = "tool_" then "tool_GEN" else id677
+   let ev677 = function | Turn.Text_start t677 -> "Text_start " ^ t677.id | Turn.Text_delta t677 ->
+   "Text_delta " ^ t677.id ^ " " ^ t677.text ^ " native=" ^ native677 t677.native
+   | Turn.Text_end t677 -> "Text_end " ^ t677.id ^ " native=" ^ native677 t677.native
+   | Turn.Reasoning_start t677 -> "Reasoning_start " ^ t677.id | Turn.Reasoning_delta t677 ->
+   "Reasoning_delta " ^ t677.id ^ " " ^ t677.text ^ " native=" ^ native677 t677.native | Turn.Reasoning_end t677 ->
+   "Reasoning_end " ^ t677.id ^ " native=" ^ native677 t677.native | Turn.Tool_call t677 ->
+   "Tool_call " ^ norm_id677 t677.id ^ " " ^ t677.name ^ " " ^ js677 t677.input
+   ^ " native=" ^ native677 t677.native | Turn.Finish t677 ->
+   "Finish " ^ Turn.finish_reason_to_string t677.finish.reason
+   ^ " raw=" ^ Option.value t677.finish.raw ~default:"-" ^ " usage=" ^ usage677 t677.usage
+   ^ " native=" ^ native677 t677.native | Turn.Raw r677 -> "Raw " ^ js677 r677 | _ -> "Other" let evs677 = function
+   | Error e677 -> "Error " ^ err677 e677 | Ok es677 -> Printf.sprintf "Ok[%d] %s" (List.length es677)
+   (String.concat " | " (List.map ev677 es677))
+   let step1_677 payload677 = evs677 (G677.step (G677.create_parser ()) payload677) let seq677 payloads677 =
+   let parser677 = G677.create_parser () in
+   let steps677 = List.map (fun p677 -> evs677 (G677.step parser677 p677)) payloads677 in
+   String.concat " ;; " steps677 ^ " ;; finish: " ^ evs677 (Ok (G677.finish_events parser677))
+   let seqnr677 items677 = let parser677 = G677.create_parser () in let steps677 = List.map (fun item677 ->
+   match item677 with | `S s677 -> evs677 (G677.step parser677 s677)
+   | `N -> "next:" ^ evs677 (Ok (G677.next_request parser677))) items677 in String.concat " ;; " steps677
+   ^ " ;; finish: " ^ evs677 (Ok (G677.finish_events parser677)) let cand677 parts677 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts677 let gen677 r677 =
+   js677 (Option.value (G677.generation_config r677) ~default:Message.Null)
+   let body677 r677 = js677 (G677.body r677) let contains677 needle677 hay677 =
+   let n677 = String.length needle677 and h677 = String.length hay677 in let rec go677 i677 = i677 + n677 <= h677
+   && (String.sub hay677 i677 n677 = needle677 || go677 (i677 + 1)) in go677 0 let collected677 = ref []
+   let p677 _label677 value677 = let buf677 = Buffer.create (String.length value677) in String.iter (function
+   | '\n' -> Buffer.add_string buf677 "\\n" | '\t' -> Buffer.add_string buf677 "\\t"
+   | '\r' -> Buffer.add_string buf677 "\\r" | c677 -> Buffer.add_char buf677 c677) value677;
+   collected677 := Buffer.contents buf677 :: !collected677
+   let () =
+   (* A path consts (8) *)
+   p677 "path slash" (G677.path "m677;x"); p677 "path paren" (G677.path "m677(y)");
+   p677 "path star" (G677.path "m677&x"); p677 "path dquote" (G677.path "m677%q");
+   p677 "path models nested" (G677.path "models//m677");
+   p677 "consts base sentinel min" (G677.skip_thought_signature_validator ^ "|" ^ string_of_int (G677.min_thinking_budget + 1354)
+   ^ "|" ^ G677.default_base_url);
+   p677 "native keys order" (String.concat ";" (List.rev G677.native_keys));
+   p677 "lower starts edges" (G677.lower "GeMiNi677" ^ " " ^ b677 (G677.starts_with "gemini-677" "gemini")
+   ^ " " ^ b677 (G677.starts_with "" "") ^ " " ^ b677 (G677.starts_with "g677" "g677x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p677 ("routes " ^ m) (b677 (G677.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.677"; "gemini-2.5-pro-677x"; "gemini-2.5-flash_677"; "gemini-2.5;677";
+   "gemini-2.5,677"; "gemini-2.5(677)"; "gemini-2.5[677]"; "gemini-2.5<677>";
+   "gemini-2.5.6771"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash677"; "gemini-live677-2.5"; "Gemini-2.5-Pro677"; "gemini-2.5\t677" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p677 ("omits " ^ m) (b677 (G677.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-677x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-677-pro"; "gemma-6"; "gemini-1354"; "gemini-677 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro677"; "gemini-live-3-pro-677" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p677 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G677.fit_thinking_budget b m)))
+   [ (1354, Some 677); (677, Some 1354); (677, Some 576); (677, Some 566);
+   (32768, None); (32767, None); (-677, Some 677); (5, Some 677);
+   (677, Some (-1354)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p677 "escape quotes" (G677.escape_system_update_text "\"677\"&<>");
+   p677 "escape double amp" (G677.escape_system_update_text "&quot;677&quot;");
+   p677 "wrap space only" (String.escaped (G677.wrap_system_update " \t "));
+   p677 "wrap crlf" (String.escaped (G677.wrap_system_update "\ra677\nb677"));
+   p677 "text part sig empty" (js677 (G677.text_part ~signature:" " "v677 "));
+   p677 "text part empty sig" (js677 (G677.text_part ~signature:"s677" ""));
+   p677 "lower tool schema string" (js677 (G677.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str677 "677" ]) ())));
+   p677 "lower tool schema null" (js677 (G677.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p677 "lower tool schema float" (js677 (G677.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str677 "677") ())));
+   p677 "tool config required" (js677 (G677.lower_tool_config (G677.Function "f677 ")));
+   p677 "tool config none" (js677 (G677.lower_tool_config G677.Auto));
+   p677 "tool config function spaces" (js677 (G677.lower_tool_config (G677.Function " f677")));
+   p677 "escape unicode lt" (G677.escape_system_update_text "\240\159\152\128&677");
+   p677 "wrap nested tags" (G677.wrap_system_update "<<677>>");
+   p677 "lower tool desc empty" (js677 (G677.lower_tool
+   (Provider_openai.make_tool ~name:"f677" ~description:"" ~input_schema:(obj677 [ ("type", str677 "string677") ]) ())));
+   p677 "lower content part text" (js677 (G677.lower_content_part (tcp677 " ")));
+   (* F media part (16) *)
+   p677 "media video Gs mixed" (try677 (fun () -> G677.media_part (url677 "gs://b677/v677.avi" "video/x-msvideo")));
+   p677 "media image https url" (try677 (fun () -> G677.media_part (url677 "https://h677/i677.gif?x=677" "image/gif")));
+   p677 "media pdf http url" (try677 (fun () -> G677.media_part (url677 "http://h677/a677.wav" "audio/wav")));
+   p677 "media data uri video" (try677 (fun () -> G677.media_part (url677 "data:audio/mpeg;base64,AA677" "audio/mpeg")));
+   p677 "media ref google video" (try677 (fun () -> G677.media_part (ref677 "google" "files/677" "image/png")));
+   p677 "media bytes wav" (try677 (fun () -> G677.media_part (bytes677 "\137PNG677" "image/png")));
+   p677 "media b64 pdf" (try677 (fun () -> G677.media_part (b64_677 "AA677" "application/json")));
+   p677 "media url audio mp3" (try677 (fun () -> G677.media_part (url677 "gs://b677/a677.mp3" "audio/mpeg")));
+   p677 "media type svg" (try677 (fun () -> G677.media_part (b64_677 "AA677" "image/bmp")));
+   p677 "media type empty" (try677 (fun () -> G677.media_part (b64_677 "====" "image/png")));
+   p677 "media type slash only" (try677 (fun () -> G677.media_part (b64_677 "AA677" "/png")));
+   p677 "media bytes empty video" (try677 (fun () -> G677.media_part (bytes677 "" "audio/ogg")));
+   p677 "media ref other provider" (try677 (fun () -> G677.media_part (ref677 "anthropic" "file-677" "application/pdf")));
+   p677 "media gs pdf url" (try677 (fun () -> G677.media_part (url677 "gs://b677/d677.csv" "text/csv")));
+   p677 "media b64 webp" (try677 (fun () -> G677.media_part (b64_677 "AA677" "image/x-icon")));
+   p677 "media video gs query" (try677 (fun () -> G677.media_part (url677 "gs://b677/v677.mp4?x=677#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p677 "contents system only" (contents677 [ G677.System "s677"; G677.System "t677"; G677.System "u677" ]);
+   p677 "contents user assistant" (contents677 [ G677.User "u677"; G677.User "v677" ]);
+   p677 "contents reasoning sig" (contents677 [ asst677 ~reasoning677:"r677" () ]);
+   p677 "contents text sig reasoning sig" (contents677 [ asst677 ~text677:"t677" ~reasoning677:"r677" () ]);
+   p677 "contents user content media only" (contents677
+   [ G677.User_content [ mcp677 (b64_677 "AA677" "image/png"); tcp677 "x677" ] ]);
+   p677 "contents assistant content text only" ((try contents677 [ G677.Assistant_content [ mcp677 (b64_677 "AA677" "image/png") ] ] with Failure m677 -> "Failure: " ^ m677));
+   p677 "contents result then assistant" (contents677
+   [ G677.Tool_result { id = "c677"; name = "f"; content = "r677" }; asst677 ~text677:"a677" () ]);
+   p677 "contents system user system user" (contents677
+   [ G677.System "s677"; asst677 ~text677:"a677" (); G677.System "t677" ]);
+   p677 "contents reasoning sig only empty" (contents677 [ asst677 ~text_signature677:"ts677" ~reasoning_signature677:"rs677" () ]);
+   p677 "contents empty assistant" (contents677 [ G677.User "" ]);
+   p677 "contents user spaces" (contents677 [ G677.System "" ]);
+   p677 "contents system tab merge" (contents677 [ G677.User "\r677\t" ]);
+   p677 "contents two results diff" (contents677
+   [ G677.Tool_result { id = "c1"; name = "f"; content = "r677" };
+   G677.Tool_result { id = "c2"; name = "f"; content = "s677" } ]);
+   p677 "contents user content empty" (contents677 [ G677.User_content [] ]);
+   p677 "contents assistant content empty" (contents677 [ G677.Assistant_content [] ]);
+   p677 "contents live3 call keep" (contents677 ~model677:"gemini-4-pro"
+   [ asst677 ~tool_calls677:[ call677 "id677" "f" () ] () ]);
+   p677 "contents gemini2 call omit" (contents677 ~model677:"gemini-2-flash"
+   [ asst677 ~tool_calls677:[ call677 "id677" "f" () ] () ]);
+   p677 "contents user emoji" (contents677 [ G677.System "\240\159\152\128677 & \"q\"" ]);
+   p677 "contents system tags" (contents677 [ G677.User " 677 " ]);
+   p677 "contents assistant text spaces" (contents677 [ asst677 ~reasoning677:"\n677\t" () ]);
+   (* H calls results tool content (24) *)
+   p677 "calls four unsigned" (contents677 [ asst677 ~tool_calls677:
+   [ call677 "c1" "a" ~signature677:"s1" (); call677 "c2" "b" ~signature677:"s2" () ] () ]);
+   p677 "calls signed first only" (contents677 [ asst677 ~tool_calls677:
+   [ call677 "c1" "a" (); call677 "c2" "b" (); call677 "c3" "c" ~signature677:"s677" () ] () ]);
+   p677 "calls signed last only" (contents677 [ asst677 ~tool_calls677:
+   [ call677 "c1" "a" ~signature677:" " (); call677 "c2" "b" ~signature677:"\t" () ] () ]);
+   p677 "call input string" (contents677 [ asst677 ~tool_calls677:[ call677 "c677" "f" ~input677:(str677 "677") () ] () ]);
+   p677 "call input int" (contents677 [ asst677 ~tool_calls677:[ call677 "c677" "f" ~input677:(Message.Int 677) () ] () ]);
+   p677 "call input bool" (contents677 [ asst677 ~tool_calls677:[ call677 "c677" "f" ~input677:(Message.Bool true) () ] () ]);
+   p677 "call input nested array" (contents677 [ asst677 ~tool_calls677:[ call677 "c677" "f"
+   ~input677:(Message.Array [ Message.Int 677; str677 "x677" ]) () ] () ]);
+   p677 "result spaces content" (contents677 [ G677.Tool_result { id = "c677"; name = "f"; content = " " } ]);
+   p677 "result json like" (contents677 [ G677.Tool_result { id = "c677"; name = "f"; content = "{\"x\":677}" } ]);
+   p677 "results same id diff name" (contents677
+   [ G677.Tool_result { id = "c677"; name = "f"; content = "r677" };
+   G677.Tool_result { id = "c677"; name = "g"; content = "r677" } ]);
+   p677 "tool content media only modern" (contents677 [ G677.Tool_result_content { id = "c677"; name = "f";
+   content = [ mcp677 (b64_677 "AA677" "image/png") ] } ]);
+   p677 "tool content legacy text only" (contents677 ~model677:"gemini-2.5-pro"
+   [ G677.Tool_result_content { id = "c677"; name = "f"; content = [ tcp677 "a677"; mcp677 (b64_677 "AA677" "image/png") ] } ]);
+   p677 "pending flush by user" ((try contents677 [ G677.Tool_result_content { id = "c677"; name = "f";
+   content = [ mcp677 (url677 "gs://b677/v677.mp4" "video/mp4") ] }; asst677 ~text677:"next677" () ] with Failure m677 -> "Failure: " ^ m677));
+   p677 "pending flush by result" (contents677 [ G677.Tool_result_content { id = "c677"; name = "f";
+   content = [ mcp677 (b64_677 "AA677" "image/png") ] };
+   G677.User "u677" ]);
+   p677 "result omit gemini2" (contents677 ~model677:"gemini-2.5-flash"
+   [ G677.Tool_result { id = "c677"; name = "f"; content = "r677" } ]);
+   p677 "result keep gemini3" (contents677 ~model677:"gemini-4-pro"
+   [ G677.Tool_result { id = "c677"; name = "f"; content = "r677" } ]);
+   p677 "call name unicode" (contents677 [ asst677 ~tool_calls677:[ call677 "c677" "f677/g" () ] () ]);
+   p677 "call id spaces" (contents677 [ asst677 ~tool_calls677:[ call677 " c677 " "f677" () ] () ]);
+   p677 "result name empty" (contents677 [ G677.Tool_result { id = "c677"; name = ""; content = "r677" } ]);
+   p677 "tool content three texts" (contents677 [ G677.Tool_result_content { id = "c677"; name = "f";
+   content = [ mcp677 (b64_677 "AA677" "image/png"); mcp677 (b64_677 "BB677" "image/jpeg") ] } ]);
+   p677 "tool content media text media" (contents677 [ G677.Tool_result_content { id = "c677"; name = "f";
+   content = [ tcp677 "pre677"; mcp677 (b64_677 "AA677" "image/png") ] } ]);
+   p677 "tool content legacy bytes text" ((try contents677 ~model677:"gemini-2.5-flash"
+   [ G677.Tool_result_content { id = "c677"; name = "f"; content =
+   [ tcp677 "head677"; mcp677 (url677 "gs://b677/a677.mp3" "audio/mpeg") ] } ] with Failure m677 -> "Failure: " ^ m677));
+   p677 "tool content modern ref inline" ((try contents677 [ G677.Tool_result_content { id = "c677"; name = "f";
+   content = [ mcp677 (ref677 "google" "files/677" "image/png"); tcp677 "cap677" ] } ] with Failure m677 -> "Failure: " ^ m677));
+   p677 "calls text reasoning calls" (contents677 [ asst677 ~text677:"t677"
+   ~tool_calls677:[ call677 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req677 [ G677.User "hi677" ] in
+   p677 "gen temp zero" (gen677 { req0 with temperature = Some 0.677 });
+   p677 "gen temp negative" (gen677 { req0 with temperature = Some (-1.) });
+   p677 "gen top p one" (gen677 { req0 with top_p = Some 1. });
+   p677 "gen top k zero" (gen677 { req0 with top_k = Some 0 });
+   p677 "gen seed negative" (gen677 { req0 with seed = Some (-677) });
+   p677 "gen max zero" (gen677 { req0 with max_tokens = Some 0 });
+   p677 "gen penalties zero" (gen677 { req0 with frequency_penalty = Some (-0.677); presence_penalty = Some 0.677 });
+   p677 "gen stop empty list" (gen677 { req0 with stop = Some [ ""; "" ] });
+   p677 "gen stop one empty" (gen677 { req0 with stop = Some [ "a677"; "a677"; "b677" ] });
+   p677 "gen budget zero" (gen677 { req0 with options = { G677.default_options with thinking_config =
+   Some { G677.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p677 "gen budget negative" (gen677 { req0 with options = { G677.default_options with thinking_config =
+   Some { G677.thinking_budget = Some (-677); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p677 "gen include false" (gen677 { req0 with options = { G677.default_options with thinking_config =
+   Some { G677.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p677 "gen level high" (gen677 { req0 with options = { G677.default_options with thinking_config =
+   Some { G677.thinking_budget = None; include_thoughts = None; thinking_level = Some "low677" } } });
+   p677 "gen level High caps" (gen677 { req0 with options = { G677.default_options with thinking_config =
+   Some { G677.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p677 "gen level empty" (gen677 { req0 with options = { G677.default_options with thinking_config =
+   Some { G677.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p677 "body cached spaces" (body677 { req0 with options = { G677.default_options with cached_content = Some "cachedContents/abc677" } });
+   p677 "body tier flex" (body677 { req0 with options = { G677.default_options with service_tier = Some "flex677" } });
+   p677 "body tier unknown" (body677 { req0 with options = { G677.default_options with service_tier = Some "priority" } });
+   p677 "body labels empty key val" (body677 { req0 with options = { G677.default_options with
+   labels = [ ("", "v677"); ("k677", "") ] } });
+   p677 "body safety array" (body677 { req0 with options = { G677.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p677 "body safety null" (body677 { req0 with options = { G677.default_options with
+   safety_settings = Some Message.Null } });
+   p677 "body safety int" (body677 { req0 with options = { G677.default_options with
+   safety_settings = Some (Message.Int 677) } });
+   p677 "body system one empty" (body677 { req0 with system = [ ""; "" ] });
+   p677 "body tools two" (body677 { req0 with tools = [ tool677 "f677"; tool677 "g677" ] });
+   p677 "body choice required no tools" (body677 { req0 with tool_choice = Some G677.Auto });
+   p677 "body choice auto tools" (body677 { req0 with tools = [ tool677 "f677" ]; tool_choice = Some (G677.Function "f677") });
+   p677 "body model legacy" (body677 (req677 ~model677:"gemini-2.0-flash" [ G677.User "hi677" ]));
+   p677 "gen all fields" (gen677 { req0 with max_tokens = Some 1354; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 677; stop = Some [ "x677" ] });
+   (* J error of event (16) *)
+   let eoe s = err677 (G677.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p677 "err code 400 plain" (eoe {|{"error":{"message":"ia677","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p677 "err code 401" (eoe {|{"error":{"message":"ua677","code":401,"status":"UNAUTHENTICATED"}}|});
+   p677 "err code 403 plain" (eoe {|{"error":{"message":"pd677","code":403}}|});
+   p677 "err code 429 plain" (eoe {|{"error":{"message":"rl677","code":429}}|});
+   p677 "err code 500 plain" (eoe {|{"error":{"message":"int677","code":500}}|});
+   p677 "err code 502" (eoe {|{"error":{"message":"bg677","code":502}}|});
+   p677 "err code 503 no status" (eoe {|{"error":{"message":"de677","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p677 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc677","code":499}}|});
+   p677 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p677 "err code string numeric" (eoe {|{"error":{"message":"m677","code":"429"}}|});
+   p677 "err code float" (eoe {|{"error":{"message":"m677","code":400.5}}|});
+   p677 "err null fields" (eoe {|{"error":[]}|});
+   p677 "err empty object" (eoe {|{"error":677}|});
+   p677 "err details message" (eoe {|{"error":{"message":"m677","code":400,"details":[{"x":677}]}}|});
+   p677 "err status lowercase" (eoe {|{"error":{"message":"m677","code":400,"status":"invalid_argument"}}|});
+   p677 "err top level string" (eoe {|"e677"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G677.map_finish_reason r tc) in
+   p677 "fin stop no tools" (fin (Some "STOP") false);
+   p677 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p677 "fin safety no tools" (fin (Some "SAFETY") true);
+   p677 "fin recitation" (fin (Some "RECITATION") false);
+   p677 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p677 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p677 "fin spii" (fin (Some "SPII") false);
+   p677 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p677 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p677 "fin other" (fin (Some "OTHER") false);
+   p677 "fin unspecified no tools" (fin None false);
+   p677 "terminal stop" (match G677.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p677 "terminal max tokens" (match G677.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p677 "terminal other" (match G677.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p677 "terminal none" (match G677.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p677 "filtered recitation" (b677 (G677.content_filtered (Some "IMAGE_SAFETY")));
+   p677 "filtered blocklist" (b677 (G677.content_filtered (Some "SPII")));
+   p677 "filtered spii" (b677 (G677.content_filtered (Some "BLOCKLIST")));
+   p677 "filtered none" (b677 (G677.content_filtered (Some "MAX_TOKENS")));
+   p677 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G677.content_filter_reasons)
+   (List.length G677.error_finish_reasons) (List.length G677.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage677 (G677.map_usage (Stream.Json.parse_opt s)) in
+   p677 "usage prompt only" (mu {|{"promptTokenCount":1354,"candidatesTokenCount":677}|});
+   p677 "usage candidates only" (mu {|{"candidatesTokenCount":1354,"thoughtsTokenCount":677}|});
+   p677 "usage total only" (mu {|{"totalTokenCount":1354,"promptTokenCount":677}|});
+   p677 "usage thoughts only" (mu {|{"promptTokenCount":677,"cachedContentTokenCount":1354,"thoughtsTokenCount":677}|});
+   p677 "usage cached only" (mu {|{"toolUsePromptTokenCount":677,"thoughtsTokenCount":677,"candidatesTokenCount":677}|});
+   p677 "usage tooluse only" (mu {|{"promptTokenCount":-677,"candidatesTokenCount":677}|});
+   p677 "usage negative prompt" (mu {|{"totalTokenCount":677.9,"promptTokenCount":1354.5}|});
+   p677 "usage float counts" (mu {|{"promptTokenCount":677,"cost":677}|});
+   p677 "usage cost string" (mu {|{"trafficType":"ON_DEMAND677","promptTokenCount":677}|});
+   p677 "usage empty object" (mu {|null|});
+   p677 "usage null json" (mu {|{"promptTokenCount":677,"candidatesTokenCount":677,"totalTokenCount":1354,"cachedContentTokenCount":677,"thoughtsTokenCount":677,"toolUsePromptTokenCount":677,"cost":0.677}|});
+   p677 "usage extra fields" (mu {|{"candidatesTokenCount":677,"totalTokenCount":677}|});
+   let cont ss = usage677 (G677.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p677 "continued empty" (cont [ {|{"candidatesTokenCount":677,"cost":1.677}|} ]);
+   p677 "continued single" (cont [ {|{"promptTokenCount":677,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1354,"candidatesTokenCount":6}|}; {|{"promptTokenCount":677,"candidatesTokenCount":7}|} ]);
+   p677 "continued three cost" (cont
+   [ {|{"promptTokenCount":677,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p677 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":677,"totalTokenCount":1354}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":677}|} ]);
+   p677 "continued cached sum" (cont
+   [ {|{"promptTokenCount":677,"cost":0.677}|}; {|{"promptTokenCount":1354,"cost":0.444}|} ]);
+   p677 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":677}|}; {|{"candidatesTokenCount":1354}|} ]);
+   p677 "sum tokens empty" (match G677.sum_tokens [ Some 1354.; Some (-677.) ] with None -> "none" | Some f -> string_of_float f);
+   p677 "sum tokens single neg" (match G677.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p677 "step text finish same" (seq677
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi677","thought":true}]}}]}|} ]);
+   p677 "step call finish same" (seq677
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre677"},{"functionCall":{"id":"c677","name":"f","args":{"x":677}}}]}}]}|} ]);
+   p677 "step reasoning only frame" (step1_677 (cand677 {|{"thoughtSignature":"ts677"}|}));
+   p677 "step two calls same frame" (step1_677 (cand677
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":677}}}|}));
+   p677 "step thought sig only part" (step1_677 (cand677 {|{"text":"t677","thought":true,"thoughtSignature":"sig677"}|}));
+   p677 "step text empty no thought" (seq677 [ cand677 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p677 "step call args string" (step1_677 (cand677 {|{"functionCall":{"id":"c677","name":"f","args":"677"}}|}));
+   p677 "step call args int" (step1_677 (cand677 {|{"functionCall":{"id":"c677","name":"f","args":[677]}}|}));
+   p677 "step call args null" (step1_677 (cand677 {|{"functionCall":{"id":"c677","name":"f","args":null}}|}));
+   p677 "step call args array" (step1_677 (cand677 {|{"functionCall":{"id":677,"name":"f","args":{}}}|}));
+   p677 "step call id numeric" (step1_677 (cand677 {|{"functionCall":{"id":"c677","name":677,"args":{}}}|}));
+   p677 "step call name numeric" (step1_677 (cand677 {|{"functionCall":{"id":"c677","name":"f"}}|}));
+   p677 "step executable code part" (step1_677 (cand677 {|{"executableCode":{"language":"PYTHON","code":"x=677"}}|}));
+   p677 "step inline missing mime" (step1_677 (cand677 {|{"inlineData":{"data":"AA677"}}|}));
+   p677 "step inline missing data" (step1_677 (cand677 {|{"inlineData":{"mimeType":"image/png","data":677}}|}));
+   p677 "step file data part" (step1_677 (cand677 {|{"fileData":{"fileUri":"gs://b677/v677.mp4"}}|}));
+   p677 "step candidate index" (step1_677
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p677 "step finish numeric" (seq677 [ {|{"candidates":[{"finishReason":677}]}|} ]);
+   p677 "step usage only frame" (seq677 [ {|{"usageMetadata":"u677"}|} ]);
+   p677 "step feedback other" (seq677 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p677 "step error code string" (step1_677 {|{"error":{"message":"m677","code":503,"status":"UNAVAILABLE"}}|});
+   p677 "step candidates empty" (seq677 [ {|{"candidates":[{}]}|} ]);
+   p677 "step candidates null" (seq677 [ {|{"candidates":[677]}|} ]);
+   p677 "step top array" (step1_677 {|[]|});
+   p677 "step top number" (step1_677 {|677|});
+   p677 "step role MODEL caps" (step1_677 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi677"}]}}]}|});
+   p677 "step text thought false" (step1_677 (cand677 {|{"text":"hi677","thought":"true"}|}));
+   p677 "step text thought string" (step1_677 (cand677 {|{"text":"hi677"},{"functionCall":{"id":"c677","name":"f","args":{}},"thoughtSignature":"cs677"}|}));
+   (* N seq finish next sse (16) *)
+   p677 "seq text then error" (seq677 [ cand677 {|{"text":"hi677","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p677 "seq call finish max" (seq677 [ cand677 {|{"functionCall":{"id":"c677","name":"f","args":{}}}|};
+   {|{"error":{"message":"m677","code":500}}|} ]);
+   p677 "seq next before any" (seqnr677 [ `N; `S {|{"text":"hi677"}|}; `N ]);
+   p677 "seq next after finish" (seqnr677 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late677"}|} ]);
+   p677 "sse crlf" (evs677 (G677.parse_sse ("data: " ^ cand677 {|{"text":"hi677"}|} ^ "\r\n\r\n")));
+   p677 "sse multiline data" (evs677 (G677.parse_sse ("event: message677\ndata: " ^ cand677 {|{"text":"hi677"}|} ^ "\n\n")));
+   p677 "sse done marker" (evs677 (G677.parse_sse "data: [DONE] \n\n"));
+   p677 "sse empty body" (evs677 (G677.parse_sse ": only677\n\n"));
+   p677 "sse include raw error" (evs677 (G677.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m677\",\"code\":503}}\n\n"));
+   p677 "seq two finishes" (seq677 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p677 "seq feedback then finish" (seq677 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p677 "seq usage twice finish" (seq677
+   [ {|{"usageMetadata":{"promptTokenCount":677,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":1354,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p677 "sse custom route valid" (evs677 (G677.parse_sse ~route:"vertex/generate677"
+   ("data: " ^ cand677 {|{"text":"hi677"}|} ^ "\n\n")));
+   p677 "sse custom metadata key" (evs677 (G677.parse_sse ~metadata_key:"vertex677"
+   ("data: " ^ cand677 {|{"text":"hi677"}|} ^ "\n\n")));
+   p677 "seq reasoning call sig" (seq677 [ cand677 {|{"text":"r677","thought":true,"thoughtSignature":"rs677"}|};
+   cand677 {|{"functionCall":{"id":"c677","name":"f","args":{}},"thoughtSignature":"cs677"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p677 "finish events empty parser" (evs677 (Ok (G677.finish_events (G677.create_parser ()))))
+   end in
+   let all677 = List.rev !M677.collected677 in
+   let slice677 a677 b677 =
+     List.filteri (fun i677 _ -> i677 >= a677 && i677 < b677) all677
+   in
+   check "D677 1 path consts"
+     (slice677 0 8 =
+      [
+        "/models/m677;x:streamGenerateContent?alt=sse";
+        "/models/m677(y):streamGenerateContent?alt=sse";
+        "/models/m677&x:streamGenerateContent?alt=sse";
+        "/models/m677%q:streamGenerateContent?alt=sse";
+        "/models/models//m677:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|1866|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini677 false true true" ])
+   ;
+   check "D677 2 legacy suffix punct"
+     (slice677 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D677 3 legacy version caps"
+     (slice677 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D677 4 omits majors"
+     (slice677 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D677 5 omits live gemma"
+     (slice677 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D677 6 fit escape wrap"
+     (slice677 40 48 =
+      [
+        "512";
+        "677";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-677";
+        "5" ])
+   ;
+   check "D677 7 escape tool schema"
+     (slice677 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"677\"&amp;&lt;&gt;";
+        "&amp;quot;677&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra677\\nb677\\n</system-update>" ])
+   ;
+   check "D677 8 tool config media"
+     (slice677 56 64 =
+      [
+        "{\"text\":\"v677 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s677\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"677\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"677\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f677 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f677\"]}}" ])
+   ;
+   check "D677 9 media ref bytes"
+     (slice677 64 72 =
+      [
+        "\240\159\152\128&amp;677";
+        "<system-update>\\n&lt;&lt;677&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f677\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string677\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b677/v677.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D677 10 media types gs"
+     (slice677 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/677\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzY3Nw==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA677\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA677\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA677\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D677 11 contents system sig"
+     (slice677 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA677\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b677/v677.mp4?x=677#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns677\\n</system-update>\"},{\"text\":\"<system-update>\\nt677\\n</system-update>\"},{\"text\":\"<system-update>\\nu677\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u677\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v677\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r677\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r677\",\"thought\":true},{\"text\":\"t677\"}]}]" ])
+   ;
+   check "D677 12 contents empty lists"
+     (slice677 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA677\"}},{\"text\":\"x677\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA677\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c677\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r677\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a677\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns677\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a677\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt677\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r677\\t\"}]}]" ])
+   ;
+   check "D677 13 contents omit emoji"
+     (slice677 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r677\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s677\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id677\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\128677 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 677 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n677\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D677 14 calls signed inputs"
+     (slice677 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s677\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c677\",\"name\":\"f\",\"args\":\"677\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c677\",\"name\":\"f\",\"args\":677},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c677\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c677\",\"name\":\"f\",\"args\":[677,\"x677\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c677\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D677 15 call inputs results"
+     (slice677 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c677\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":677}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c677\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r677\"}}},{\"functionResponse\":{\"id\":\"c677\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r677\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c677\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA677\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a677\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA677\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c677\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b677/v677.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next677\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c677\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA677\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u677\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r677\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c677\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r677\"}}}]}]" ])
+   ;
+   check "D677 16 tool content pending"
+     (slice677 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c677\",\"name\":\"f677/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c677 \",\"name\":\"f677\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c677\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r677\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c677\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA677\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB677\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c677\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre677\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA677\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c677\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap677\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/677\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t677\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D677 17 result omit keep"
+     (slice677 128 136 =
+      [
+        "{\"temperature\":0.677}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-677}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-0.677,\"presencePenalty\":0.677}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D677 18 tool content order"
+     (slice677 136 144 =
+      [
+        "{\"stopSequences\":[\"a677\",\"a677\",\"b677\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-677,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low677\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc677\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi677\"}]}]}" ])
+   ;
+   check "D677 19 gen temp top seed"
+     (slice677 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi677\"}]}],\"serviceTier\":\"flex677\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi677\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi677\"}]}],\"labels\":{\"\":\"v677\",\"k677\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi677\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi677\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi677\"}]}],\"safetySettings\":677}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi677\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi677\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f677\",\"description\":\"d-f677\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g677\",\"description\":\"d-g677\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D677 20 gen budget level body"
+     (slice677 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi677\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi677\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f677\",\"description\":\"d-f677\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f677\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi677\"}]}]}";
+        "{\"maxOutputTokens\":1354,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":677,\"stopSequences\":[\"x677\"]}";
+        "problem=invalid-request message=ia677 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia677\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua677 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua677\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd677 status=403 code=- body={\"error\":{\"message\":\"pd677\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl677 status=429 code=- body={\"error\":{\"message\":\"rl677\",\"code\":429}} cause=-" ])
+   ;
+   check "D677 21 body tier labels safety"
+     (slice677 160 168 =
+      [
+        "problem=internal message=int677 status=500 code=- body={\"error\":{\"message\":\"int677\",\"code\":500}} cause=-";
+        "problem=internal message=bg677 status=502 code=- body={\"error\":{\"message\":\"bg677\",\"code\":502}} cause=-";
+        "problem=internal message=de677 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de677\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc677 status=499 code=- body={\"error\":{\"message\":\"cc677\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m677 status=- code=429 body={\"error\":{\"message\":\"m677\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m677 status=400 code=- body={\"error\":{\"message\":\"m677\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D677 22 body system tools choice"
+     (slice677 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":677} cause=-";
+        "problem=invalid-request message=m677 status=400 code=- body={\"error\":{\"message\":\"m677\",\"code\":400,\"details\":[{\"x\":677}]}} cause=-";
+        "problem=invalid-request message=m677 status=400 code=invalid_argument body={\"error\":{\"message\":\"m677\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e677\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D677 23 error codes status"
+     (slice677 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D677 24 error fields top"
+     (slice677 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D677 25 finish mapping terminal"
+     (slice677 192 200 =
+      [
+        "in=1354. out=677. noncached=1354. cached=- reasoning=- total=2031. cost=- src=-";
+        "in=- out=2031. noncached=- cached=- reasoning=677. total=2031. cost=- src=-";
+        "in=677. out=- noncached=677. cached=- reasoning=- total=1354. cost=- src=-";
+        "in=677. out=- noncached=0. cached=1354. reasoning=677. total=677. cost=- src=-";
+        "in=677. out=1354. noncached=677. cached=- reasoning=677. total=2031. cost=- src=-";
+        "in=-677. out=677. noncached=-677. cached=- reasoning=- total=0. cost=- src=-";
+        "in=1354.5 out=- noncached=1354.5 cached=- reasoning=- total=677.9 cost=- src=-";
+        "in=677. out=- noncached=677. cached=- reasoning=- total=677. cost=677. src=provider" ])
+   ;
+   check "D677 26 filtered usage single"
+     (slice677 200 208 =
+      [
+        "in=677. out=- noncached=677. cached=- reasoning=- total=677. cost=- src=-";
+        "None";
+        "in=1354. out=1354. noncached=677. cached=677. reasoning=677. total=1354. cost=0.677 src=provider";
+        "in=- out=677. noncached=- cached=- reasoning=- total=677. cost=- src=-";
+        "in=- out=677. noncached=- cached=- reasoning=- total=677. cost=1.677 src=provider";
+        "in=677. out=18. noncached=677. cached=- reasoning=- total=695. cost=- src=-";
+        "in=677. out=3. noncached=577. cached=100. reasoning=- total=680. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=727. total=- cost=- src=-" ])
+   ;
+   check "D677 27 usage combos continued"
+     (slice677 208 216 =
+      [
+        "in=677. out=- noncached=677. cached=- reasoning=- total=677. cost=1.121 src=provider";
+        "in=- out=2031. noncached=- cached=- reasoning=- total=2031. cost=- src=-";
+        "677.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi677 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre677 native=None | Text_end text-0 native=None | Tool_call c677 f {\"x\":677} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":677} native=None" ])
+   ;
+   check "D677 28 continued sum parser"
+     (slice677 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t677 native=google={\"thoughtSignature\":\"sig677\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c677 f \"677\" native=None";
+        "Ok[1] Tool_call c677 f [677] native=None";
+        "Ok[1] Tool_call c677 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c677 f {} native=None" ])
+   ;
+   check "D677 29 parser calls args"
+     (slice677 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA677\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":677}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D677 30 parser parts candidates"
+     (slice677 232 240 =
+      [
+        "Error problem=internal message=m677 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m677\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi677 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi677 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi677 native=None | Text_end text-0 native=None | Tool_call c677 f {} native=google={\"thoughtSignature\":\"cs677\"}" ])
+   ;
+   check "D677 31 seq next sse"
+     (slice677 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi677 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c677 f {} native=None ;; Error problem=internal message=m677 status=500 code=- body={\"error\":{\"message\":\"m677\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi677 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi677 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D677 32 sse seq text finish"
+     (slice677 248 256 =
+      [
+        "Error problem=internal message=m677 status=503 code=- body={\"error\":{\"message\":\"m677\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=1354. out=2. noncached=1354. cached=- reasoning=- total=1356. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi677 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi677 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r677 native=google={\"thoughtSignature\":\"rs677\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs677\"} | Tool_call c677 f {} native=google={\"thoughtSignature\":\"cs677\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
