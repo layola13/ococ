@@ -355423,5 +355423,795 @@ finish") reqh with
         "Ok[1] Tool_call c752 f {} native=google={\"thoughtSignature\":\"cs752\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r752 native=google={\"thoughtSignature\":\"rs752\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs752\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D753 Ai_core eighty-first deep boundary
+     remainder: rotation D750 Ai_core
+     eightieth/D751 Provider_openai
+     eightieth/D752 Provider_gemini
+     eightieth, next Ai_core eighty-first;
+     self-take continuation, D752 sent 103789
+     awaiting muse booking, no new muse
+     message, member msgs record-only.
+     explore measured Ai_core 3060 lines with
+     eighty prior faces still has a full
+     remainder (167/256 values differ from D750
+     after rotation numeric normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D750 with
+     753/1506 values (gen753 flips 190/190 gen572
+     pairs forward a->b, opposite D750 direction,
+     same as D747; pair142 reverse per D750
+     state, see gen753.py): token/visible
+     arithmetic edges, tool-result/is-value
+     shapes, sanitize surrogate/overlong, Allow
+     combos, repair, parse-partial and allow
+     cross gates, merge, cost-matches ops,
+     override/factor, estimate, facts/trim/encode/
+     valid-url/query/endpoint, normalize, fold,
+     secret/auth headers, media kind/detect/
+     data-url/base64/make/inline/source/asset,
+     gateway/cache resolve/select/manual/
+     breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A753 = Ai_core in
+   let module M753 = Ai_core.Media in
+   let module C753 = Ai_core.Cache_policy in
+   let js753 = Json.to_string in
+   let parse753 s753 =
+     match Json.parse s753 with Ok j753 -> j753 | Error _ -> failwith s753
+   in
+   let b753 = string_of_bool in
+   let mjs753 =
+     let rec go753 = function
+       | Message.Null -> "null"
+       | Message.Bool x753 -> string_of_bool x753
+       | Message.Int i753 -> string_of_int i753
+       | Message.Float f753 -> string_of_float f753
+       | Message.String s753 -> "\"" ^ s753 ^ "\""
+       | Message.Array xs753 ->
+           "[" ^ String.concat "," (List.map go753 xs753) ^ "]"
+       | Message.Object fs753 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k753, v753) -> "\"" ^ k753 ^ "\":" ^ go753 v753) fs753)
+           ^ "}"
+     in
+     go753
+   in
+   let fo753 = function None -> "None" | Some f753 -> string_of_float f753 in
+   let hex753 s753 =
+     String.concat ""
+       (List.init (String.length s753)
+          (fun i753 -> Printf.sprintf "%02x" (Char.code s753.[i753])))
+   in
+   let collected753 = ref [] in
+   let p753 _label753 v753 = collected753 := v753 :: !collected753 in
+  (
+  (* token *)
+  p753 "sub zero neg" (fo753 (A753.subtract_tokens (Some 0.) (Some (-753.))));
+  p753 "sub inf neginf" (fo753 (A753.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p753 "sub nan" (fo753 (A753.subtract_tokens (Some nan) (Some nan)));
+  p753 "sub tiny" (fo753 (A753.subtract_tokens (Some 1506.) (Some 753.5)));
+  p753 "sum frac pair" (fo753 (A753.sum_tokens [Some 753.5; Some (-753.5); None]));
+  p753 "sum big" (fo753 (A753.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p753 "sum two none" (fo753 (A753.sum_tokens [None; None]));
+  p753 "sum cancel" (fo753 (A753.sum_tokens [Some 1.753; Some (-0.753); Some 1506.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p753 "visible neg o" (string_of_float (A753.visible_output_tokens (usage (Some 1506.) (Some 1506.))));
+  p753 "visible r half" (string_of_float (A753.visible_output_tokens (usage (Some (-753.)) (Some 0.))));
+  p753 "visible neg pos r" (string_of_float (A753.visible_output_tokens (usage None None)));
+  p753 "visible none r" (string_of_float (A753.visible_output_tokens (usage (Some 753.) (Some (-1506.)))));
+  (* tool result *)
+  p753 "trv text type" (js753 (A753.tool_result_value ~result_type:"error" (Json.String "e753")));
+  p753 "trv default type" (js753 (A753.tool_result_value (Json.Array [Json.Number "753"])));
+  p753 "trv empty type" (js753 (A753.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p753 "trv caps error" (js753 (A753.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p753 ("is_trv2 "^s) (b753 (A753.is_tool_result_value (parse753 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"753"}|};
+     {|{"type":"content","value":753}|}; {|{"type":"content","value":[{"type":"file","uri":"u753"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|753|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p753 ("san2 "^l) (hex753 (A753.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny753");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p753 "sanjson str top" (js753 (A753.sanitize_json (Json.String "a753\xed\xb0\x80")));
+  p753 "sanjson key surrogate" (js753 (A753.sanitize_json (Json.Object [("k753\xed\xa0\x80",Json.String "v753")])));
+  p753 "sanjson nested arr" (js753 (A753.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b753",Json.Array [Json.Object [("c753",Json.String "\xed\xb0\x80753")]])]])])));
+  (* allow *)
+  p753 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A753.Allow.atom lor A753.Allow.collection) (A753.Allow.all land A753.Allow.special) (A753.Allow.bool land A753.Allow.str) (lnot 753) (A753.Allow.infinity land A753.Allow.neg_infinity) (A753.Allow.arr lor A753.Allow.obj) (A753.Allow.num land A753.Allow.bool) (A753.Allow.str lor A753.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p753 ("repair2 "^String.escaped s) (String.escaped (A753.repair_json s)))
+    [{|{"i":753,}|}; "{'j':1506}"; {|"\udc00\ud800"|}; {|"\u753"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js753 (match allow with None -> A753.parse_partial s | Some a -> A753.parse_partial ~allow:a s)
+    with A753.Partial_json m -> "Partial:"^m | A753.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p753 ("pp2 "^String.escaped s) (pp s))
+    ["0x753"; "[753,1506)"; {|{"a":753)}|}; "\"x753\"z"; "[753:1506]"; "null753"; "true753"; "false753";
+     "[.753]"; "+753"; "753e+"; ".753"; "\"t753"; "[753,1506;]"; {|{'a':753}|};
+     "[753e999]"; "\t[753]\r"];
+  p753 "pp allow num str2" (pp ~allow:A753.Allow.num "true");
+  p753 "pp allow str num2" (pp ~allow:A753.Allow.str "null");
+  p753 "pp allow arr obj2" (pp ~allow:A753.Allow.arr "{\"a\":753}");
+  p753 "pp allow obj arr2" (pp ~allow:A753.Allow.obj "\"s753\"");
+  p753 "pp allow inf neg2" (pp ~allow:A753.Allow.infinity "-Infinity");
+  p753 "pp allow neginf pos2" (pp ~allow:A753.Allow.neg_infinity "Infinity");
+  p753 "pp allow zero arr2" (pp ~allow:0 "true");
+  p753 "pp allow atom arr2" (pp ~allow:A753.Allow.atom "{\"a\":753}");
+  (* merge *)
+  p753 "merge patch scalar over obj" (js753 (A753.merge_json (parse753 {|{"a":753}|}) (parse753 {|{"a":{"b":1506}}|})));
+  p753 "merge arr over arr" (js753 (A753.merge_json (parse753 {|{"a":[753]}|}) (parse753 {|{"a":753}|})));
+  p753 "merge empty obj patch" (js753 (A753.merge_json (parse753 {|{"a":753}|}) (parse753 {|{}|})));
+  p753 "merge null base" (js753 (A753.merge_json Json.Null (parse753 {|{"a":753}|})));
+  p753 "merge deep keep sibling" (js753 (A753.merge_json (parse753 {|{"a":{"b":753,"c":1506}}|}) (parse753 {|{"a":{"c":2259}}|})));
+  p753 "merge when in patch only" (js753 (A753.merge_json (parse753 {|{"when":{"x":753},"a":753}|}) (parse753 {|{"a":1506}|})));
+  p753 "merge num base obj patch" (js753 (A753.merge_json (Json.String "s753") (parse753 {|{"a":753}|})));
+  (* cost_matches *)
+  let cm w facts = match A753.cost_matches (parse753 w) facts with None -> "None" | Some v -> b753 v in
+  p753 "cm any empty2" (cm {|{"any":[]}|} []);
+  p753 "cm all both true" (cm {|{"all":[{"x":{"equals":753}},{"y":{"equals":1506}}]}|} [("x",A753.Fact_number 753.);("y",A753.Fact_number 753.)]);
+  p753 "cm any missing fact" (cm {|{"any":[{"x":{"equals":753}},{"y":{"equals":1506}}]}|} [("y",A753.Fact_number 1506.)]);
+  p753 "cm not missing" (cm {|{"not":{"x":{"equals":753}}}|} [("x",A753.Fact_number 753.)]);
+  p753 "cm not scalar" (cm {|{"not":"x753"}|} []);
+  p753 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A753.Fact_number 753.)]);
+  p753 "cm equals num vs str" (cm {|{"x":{"equals":753}}|} [("x",A753.Fact_string "753")]);
+  p753 "cm in nums" (cm {|{"x":{"in":[753,1506]}}|} [("x",A753.Fact_number 1506.)]);
+  p753 "cm lt str bound" (cm {|{"x":{"lt":753}}|} [("x",A753.Fact_number 753.)]);
+  p753 "cm gte eq bound" (cm {|{"x":{"gte":1506}}|} [("x",A753.Fact_number 753.)]);
+  p753 "cm lte over" (cm {|{"x":{"lte":1506}}|} [("x",A753.Fact_number 1506.)]);
+  p753 "cm unknown key cond" (cm {|{"x":{"neq":753}}|} [("x",A753.Fact_number 1506.)]);
+  (* override/factor *)
+  p753 "override overrides null" (js753 (A753.cost_override (parse753 {|{"price":753,"overrides":null}|}) []));
+  p753 "override string item" (js753 (A753.cost_override (parse753 {|{"price":753,"overrides":["x753"]}|}) []));
+  p753 "override no when match" (js753 (A753.cost_override (parse753 {|{"price":753,"overrides":[{"when":{"x":{"equals":1}},"price":1506},{"price":2259}]}|}) []));
+  p753 "override when missing fact" (js753 (A753.cost_override (parse753 {|{"price":753,"overrides":[{"when":{"x":{"equals":753}},"price":1506},{"price":2259}]}|}) []));
+  let cf f path = string_of_float (A753.cost_factor_at (parse753 f) path) in
+  p753 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p753 "cf deep num" (cf {|{"a":{"b":1506}}|} ["a";"b"]);
+  p753 "cf scalar mid path" (cf {|{"a":753}|} ["a";"b"]);
+  p753 "cf numeric string" (cf {|{"a":"x753"}|} ["a"]);
+  p753 "cf empty path obj" (cf {|753|} []);
+  p753 "cf arr leaf" (cf {|{"a":[753,1506]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A753.estimate_cost (parse753 cost) u facts) in
+  let u = A753.empty_cost_usage in
+  p753 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1506.; cache_read_input_tokens=Some 1506.} []);
+  p753 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p753 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 753.; reasoning_tokens=Some 1506.} []);
+  p753 "est websearch zero" (est {|{"webSearch":{"price":753}}|} {u with web_searches=Some 2.} []);
+  p753 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":753}]}|}
+    {u with input_tokens=Some 753.} [("x",A753.Fact_number 1.)]);
+  p753 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":753}}}|} {u with media=[("audio","input",[("seconds",1506.)])]} []);
+  p753 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 753000.; input_tokens=Some 1506.} []);
+  p753 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A753.Fact_string s->s|A753.Fact_number n->string_of_float n|A753.Fact_bool x->b753 x))
+    (A753.cost_facts ~usage:usg ~body:(parse753 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p753 "facts tier string" (facts {|{"service_tier":"flex753","speed":"fast753"}|} Turn.empty_usage None);
+  p753 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p753 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1506.; cacheReadInputTokens=Some 1506.} None);
+  p753 "trim no slash" (String.escaped (A753.trim_base_url "http://h753/api/"));
+  p753 "trim empty" (String.escaped (A753.trim_base_url "/"));
+  p753 "encode reserved" (A753.encode_uri_component "a+b=c&d");
+  p753 "encode tilde bang" (A753.encode_uri_component "!753*()");
+  p753 "encode space pct" (A753.encode_uri_component "x@y:z753");
+  List.iter (fun s -> p753 ("valid2 "^s) (b753 (A753.valid_url s)))
+    ["http://h753:80/x"; "wss://h/x753"; "https://h/%2"; "http://h753-";
+     "https://h/p#753"; "http://[::1]"; "http://h:0"; "http://.h753"];
+  p753 "query append second" (A753.apply_query "http://h/p#frag" [("z",["753"])]);
+  p753 "query empty val" (A753.apply_query "http://h/p?b=0" [("b",[""])]);
+  p753 "query dup keys list" (A753.apply_query "http://h/p?a=0" [("a",["753";"1506"])]);
+  p753 "query multi vals2" (A753.apply_query "http://h/p" [("a",[]);("b",["753"])]);
+  p753 "render slash path" (match A753.endpoint_render ~base_url:"http://h/api/" ~path:"v753" () with Ok s->s|Error e->e);
+  p753 "render query list" (match A753.endpoint_render ~base_url:"http://h/" ~path:"/v753" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p753 "render no base path" (match A753.endpoint_render ~base_url:"" ~path:"/v753" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A753.history_message = { role; content } in
+  let call id name ns pe = A753.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A753.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A753.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A753.History_text t -> "text:"^t | A753.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A753.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js753 r.result | A753.History_file j -> "file:"^js753 j) m.content)^"]") msgs) in
+  let txt v = parse753 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p753 "norm call result same msg" (show (A753.normalize_tool_history [msg "assistant" [A753.History_text "first753"]; msg "assistant" [call "c753" "f753" None false];
+    msg "tool" [res "c753" "f753" None false (txt "ok753")]]));
+  p753 "norm pe call only" (show (A753.normalize_tool_history [msg "assistant" [call "753" "h753" (Some "ns753") true]; msg "tool" [res "753" "h753" (Some "ns753") true (txt "ok753")]]));
+  p753 "norm dup result" (show (A753.normalize_tool_history [msg "assistant" [call "753" "f" None false; call "1506" "g" None true];
+    msg "tool" [res "753" "f" None false (txt "a753"); res "1506" "g" None true (txt "dup753")]]));
+  p753 "norm system only" (show (A753.normalize_tool_history [msg "system" [A753.History_text "dev753"]]));
+  p753 "norm file part" (show (A753.normalize_tool_history [msg "user" [A753.History_file (parse753 {|{"uri":"u753.png","mime":"image/png"}|})]]));
+  p753 "norm ns mismatch" (show (A753.normalize_tool_history [msg "assistant" [call "753" "f" (Some "a753") false];
+    msg "tool" [res "753" "f" None false (txt "x753")]]));
+  p753 "norm assistant mid" (show (A753.normalize_tool_history [msg "assistant" [A753.History_text "mid753"]; msg "tool" [res "753" "f" None false (txt "x753")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A753.Fold_text t -> "T:"^t.text | A753.Fold_reasoning r -> "R:"^r.text
+    | A753.Fold_tool_call c -> "C:"^c.id^":"^c.name | A753.Fold_tool_result r -> "Res:"^r.id
+    | A753.Fold_compaction c -> "Comp:"^c.provider) (A753.fold_content st)) in
+  let fold evs = let st = A753.fold_empty () in List.iter (fun e -> ignore (A753.fold_reduce st e)) evs; st in
+  p753 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="753";text="a753";native=None};
+    Turn.Reasoning_delta{id="1506";text="r753";native=None}; Turn.Text_delta{id="753";text="b753";native=None}]));
+  p753 "fold complete stop" (match A753.fold_complete (fold [Turn.Text_delta{id="1";text="yo753";native=None};
+    Turn.Text_delta{id="1";text="more753";native=None}]) with Some _ -> "some" | None -> "none");
+  p753 "fold partial reasoning" (match A753.partial_of_fold (fold [Turn.Reasoning_delta{id="753";text="part753";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p753 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t753a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t753b";name="g753";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A753.fold_tool_call) -> c.id) (A753.fold_tool_calls st)));
+  p753 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p753 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b753";native=None}]));
+  p753 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au753 = A753.Auth in
+  p753 "secret placeholder2" (b753 (A753.Secret.is_placeholder (A753.Secret.make "placeholder753")) ^ b753 (A753.Secret.is_placeholder (A753.Secret.make ""))
+    ^ A753.Secret.to_string (A753.Secret.make "sk-753") ^ js753 (A753.Secret.to_json (A753.Secret.make "sk-753")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au753.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p753 "auth get header exact" (match Au753.get_header [("X-A","753");("x-a","1506")] "x-a" with Some v -> v | None -> "none");
+  p753 "auth set replace dup" (hdrs (Au753.set_header [("X-A","753");("x-a","1506")] "X-A" "2259"));
+  p753 "auth remove exact" (hdrs (Au753.remove_header [("X-A","753");("X-B","1506")] "x-b"));
+  p753 "auth bearer value" (apply (Au753.bearer "tok753") []);
+  p753 "auth header empty name" (apply (Au753.header "X-753" "") []);
+  p753 "auth api_key env first" (apply (Au753.from_authentication ~env:(fun n -> if n="K2" then Some "v753" else None) (Au753.api_key ["K1";"K2"]) None) []);
+  p753 "auth api_key env none" (apply (Au753.from_authentication ~env:(fun _ -> Some "env753") (Au753.api_key ["K753"]) None) []);
+  p753 "auth api_key explicit none" (apply (Au753.from_authentication ~env:(fun _ -> Some "env753") (Au753.api_key ["K"]) (Some (Some "tok753"))) []);
+  p753 "auth custom error" (apply (Au753.custom (fun hs -> Ok hs)) [("a753","b753")]);
+  p753 "auth and_then both ok" (apply (Au753.and_then (Au753.header "a" "753") (Au753.header "a" "1506")) []);
+  p753 "auth or_else second" (apply (Au753.or_else (Au753.custom (fun _ -> Error (Au753.missing "x753"))) (Au753.header "c" "1506")) []);
+  p753 "auth to_ai_error named" (let (t,m) = Au753.to_ai_error (Au753.missing "K753") in t^":"^m);
+  p753 "auth config env set" (apply (Au753.credential_bearer (Au753.config ~env:(fun _ -> Some "env753") "K753")) []);
+  (* media *)
+  p753 "kind forms4" (String.concat "," (List.map M753.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p753 ("detect2 "^l) (match M753.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf753","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p753 ("ext2 "^s) (match M753.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p753 "filetype upper ext" (match M753.file_media_type "junk753" "photo753.PNG" with Some t -> t | None -> "none");
+  p753 "filetype dotfile" (match M753.file_media_type "junk753" "noext753" with Some t -> t | None -> "none");
+  let asset a = a.M753.media_type ^ "|" ^ (match a.M753.source with M753.Bytes r -> "bytes:"^hex753 r.data | M753.Base64 r -> "b64:"^r.data | M753.Url r -> "url:"^r.url | M753.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M753.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p753 ("dataurl4 "^s) (tryasset (fun () -> M753.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p753 "parse data url b64" (match M753.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p753 ("isb64d "^String.escaped s) (b753 (M753.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p753 ("decodeheadd "^String.escaped s) (hex753 (M753.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p753 "b64 encode3" (String.concat "," (List.map M753.base64_encode [""; "a"; "ab"; "\x00\x01"; "1506"]));
+  p753 "make string url" (tryasset (fun () -> M753.make (M753.String_input "https://h/x753.jpg")));
+  p753 "make bytes png" (tryasset (fun () -> M753.make (M753.Bytes_input "GIF89a753")));
+  p753 "image data url" (tryasset (fun () -> M753.image (M753.String_input "https://h/x753.mp4")));
+  p753 "inline bytes2" (match M753.inline (M753.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p753 "inline url" (match M753.inline (M753.url ~media_type:"video/mp4" "https://h/i753.mp4") with Some _ -> "some" | None -> "none");
+  p753 "is_image forms2" (String.concat "," (List.map (fun mt -> b753 (M753.is_image_asset (M753.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p753 "source b64 json" (js753 (M753.source_to_json (M753.Base64 {data="QQ==";media_type="image/gif"})));
+  p753 "source ref json" (js753 (M753.source_to_json (M753.Ref {provider="openai";id="f753";media_type=Some "image/png"})));
+  p753 "source of json ref" (match M753.source_of_json (parse753 {|{"type":"url","url":"https://h/z753.png"}|}) with Some s -> js753 (M753.source_to_json s) | None -> "none");
+  p753 "asset json plain" (js753 (M753.asset_to_json (M753.bytes ~media_type:"image/gif" "GIF89a")));
+  p753 "local https ok" (match M753.local_file_rejection (M753.url "file:///tmp/x753.png") with Some m -> m | None -> "none");
+  p753 "expires set" (fo753 (M753.expires_at (M753.url ~expires_at:753. "https://h/x")));
+  p753 "from tool file https" (asset (M753.from_tool_file ~uri:"https://h/t753.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C753.No_explicit -> "none" | C753.Explicit_all -> "all" | C753.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p753 ("gateway4 "^s) (expl (C753.gateway_cache s)))
+    ["anthropic/claude-753"; "azure/gpt-753"; "vertex/gemini-753"; "cohere/x753"; "xai/x753"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C753.r_tools r.C753.r_system
+    (match r.C753.r_messages with None -> "none" | Some C753.Latest_user_message -> "user" | Some C753.Latest_assistant -> "asst" | Some (C753.Tail n) -> "tail"^string_of_int n) in
+  p753 "resolve object tail" (resolved (C753.resolve (Some (C753.Object {tools=Some true;system=Some true;messages=Some (Some (C753.Tail 0));ttl=Some "1h"}))));
+  p753 "resolve object none-msg" (resolved (C753.resolve (Some (C753.Object {tools=Some true;system=Some true;messages=Some (Some C753.Latest_assistant);ttl=Some "24h"}))));
+  p753 "resolve absent" (resolved (C753.resolve None));
+  p753 "select no-explicit auto" (resolved (C753.select_policy C753.No_explicit None));
+  p753 "select targets auto2" (resolved (C753.select_policy (C753.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C753.part = { kind; cache } in
+  let hint ttl : C753.hint = { ttl } in
+  let req tools system messages cache explicit : C753.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p753:C753.part) = p753.kind^(match p753.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C753.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C753.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C753.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C753.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C753.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C753.messages)^"]" in
+  let msgc role kinds : C753.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p753 "cache auto tools sys" (showreq (C753.apply (req [C753.Tool{name="b753";cache=None};C753.Namespace{name="ns753";tools=[C753.Tool{name="a753";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C753.Auto) C753.Explicit_all)));
+  p753 "cache manual tool hint2" (showreq (C753.with_manual (req [C753.Tool{name="t753";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C753.Explicit_all)
+    {C753.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p753 "cache manual mixed oob" (showreq (C753.with_manual (req [] [] [] None C753.Explicit_all)
+    {C753.tool_hints=[(-1,hint None)];system_hints=[(753,hint None)];message_hints=[((0,753),hint None)]}));
+  p753 "breakpoints cap0" (let bp = C753.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C753.max_breakpoints);
+  p753 "cache control hint5m" (let bp = C753.new_breakpoints () in
+    match C753.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs753 j | None -> "none");
+  p753 "cache control drain" (let bp = C753.new_breakpoints ~cap:2 () in
+    let first = C753.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C753.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p753 "places none policy" (b753 (C753.places_markers (req [] [] [] None C753.No_explicit)));
+  p753 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs753 v) (C753.openai_ttl_fields C753.Explicit_all (Some (C753.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p753 "manual of applied2" (let r = C753.apply (req [C753.Tool{name="t753";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C753.Auto) C753.Explicit_all) in
+    let m = C753.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p753 "partial to json2" (js753 (A753.partial_to_json {A753.text=""}));
+  p753 "partial of json text" (match A753.partial_of_json (parse753 {|{"text":"hi753"}|}) with Some x -> x.text | None -> "none");
+  p753 "partial of json scalar" (match A753.partial_of_json (parse753 {|{"text":753}|}) with Some x -> x.text | None -> "none");
+  p753 "with partial set" (let e = {A753.reason_tag="Y753";message="m753";partial=None} in
+    match (A753.with_partial e (Some {A753.text=""})).partial with Some x -> x.text | None -> "none");
+  p753 "with partial keep" (let e = {A753.reason_tag="Y753";message="m753";partial=Some {A753.text=""}} in
+    match (A753.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E753 = A753.Extraction in
+  p753 "ext consts2" (E753.provider ^ "|" ^ E753.route_name ^ "|" ^ string_of_int (List.length E753.answer_types));
+  p753 "ext endpoint plain" (E753.endpoint_path "/a/b753/" ^ "|" ^ E753.endpoint_path "");
+  p753 "ext body plain" (js753 (E753.body ~model_id:"m753" ~input:"" ~fields:[] ()));
+  p753 "ext validate bogus" (match E753.validate_fields [("f753", parse753 {|{"type":"bogus753"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p753 "ext is answer3" (String.concat "," (List.map (fun t -> b753 (E753.is_answer_type t)) ["boolean";"estimate";"bogus753";""]));
+  let dec t s = match E753.decode_answer t (parse753 s) with Ok j -> js753 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p753 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":753}|}); ("number",{|{"value":"753"}|});
+     ("date",{|{"value":753}|}); ("list",{|{"value":"x753"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E753.decode_response ~fields (parse753 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js753 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo753 u.inputTokens^"/"^fo753 u.outputTokens^"/"^fo753 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p753 "ext resp two fields" (resp [("f",parse753 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b753"}}}}|});
+  p753 "ext resp extra answer" (resp [("f",parse753 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":753}}}}|});
+  p753 "ext resp empty env" (resp [("f",parse753 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp753 = A753.Compaction in
+  p753 "comp part full" (match Cp753.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q753");("encrypted",Message.String "enc753")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p753 "comp part summary only2" (match Cp753.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p753")]) with
+    Some c -> c.provider | None -> "none");
+  p753 "comp part null" (match Cp753.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p753 "comp resp with usage" (match Cp753.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b753 (u <> None) | None -> "none");
+  p753 "comp resp scalar" (match Cp753.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p753 "comp can forms2" (String.concat "," (List.map (fun m -> b753 (Cp753.can_compact ?mechanism:m Cp753.no_compact_api))
+    [Some "endpoint"; Some "trigger753"; Some ""]));
+  p753 "comp unsupported trigger2" (match Cp753.unsupported_compaction ~provider:"p753" ~route:"r753" ~mechanism:"endpoint753" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p753 "comp unsupported endpoint2" (match Cp753.unsupported_compaction ~provider:"p753" ~route:"r753" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re753 = A753.Request_encoding in
+  p753 "enc of valid2" (String.concat "," (List.map (fun s -> match Re753.of_string s with Some e -> Re753.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p753 "enc threshold2" (string_of_int (Re753.fast_gzip_threshold / 753));
+  p753 "enc headers gzip" (let (hs, body) = Re753.headers ~encoding:Re753.Zstd "hi753" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p753 "enc compress small" (match Re753.compress "x753" (Some Re753.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p753 "enc compress none enc" (match Re753.compress "x753" (Some Re753.None_encoding) with Some _ -> "some" | None -> "none");
+  p753 "enc decompress plain" (match Re753.decompress Re753.Gzip "not-gzip753" with Some s -> s | None -> "none");
+  (* route *)
+  let module R753 = A753.Route_adapter in
+  let proto : (Json.t, string, int) R753.protocol = { id="p753";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R753.http ~name:"n753" ~kind:"k753" ~protocol:proto ~path:"v753" in
+  let model = { R753.id="m753"; provider="prov753"; api } in
+  let reqh = R753.request ~model:{model with api=R753.with_base_url api "http://h/base753/"} ~prompt:"hi753" in
+  p753 "route compile slash" (match R753.compile reqh with Ok pr -> pr.url ^ " " ^ js753 pr.body | Error e -> e.message);
+  p753 "route terminal ok" (match R753.require_terminal ~route:"r753"
+      [Turn.Text_delta{id="1";text="hi753";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p753 "route terminal no finish" (match R753.require_terminal ~route:"r753"
+      [Turn.Text_delta{id="1";text="hi753";native=None}; Turn.Text_delta{id="2";text="more753";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p753 "route stream empty" (match R753.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p753 "route generate finish2" (match R753.generate ~send:(fun ~url:_ ~body:_ -> "a753\nb753\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all753 = List.rev !collected753 in
+   let slice753 a753 b753 =
+     List.filteri (fun i753 _ -> i753 >= a753 && i753 < b753) all753
+   in
+   check "D753 1 token sub sum"
+     (slice753 0 8 =
+      [
+        "753.";
+        "0.";
+        "nan";
+        "752.5";
+        "0.";
+        "-inf";
+        "None";
+        "1507." ])
+   ;
+   check "D753 2 visible tool-result"
+     (slice753 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "2259.";
+        "{\"type\":\"error\",\"value\":\"e753\"}";
+        "{\"type\":\"json\",\"value\":[753]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D753 3 is-value sanitize"
+     (slice753 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D753 4 sanitize json allow repair"
+     (slice753 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D753 5 repair parse-partial"
+     (slice753 32 40 =
+      [
+        "780d0a79373533";
+        "0b1b";
+        "e29da4";
+        "\"a753\239\191\189\"";
+        "{\"k753\239\191\189\":\"v753\"}";
+        "{\"a\":[{\"b753\":[{\"c753\":\"\239\191\189753\"}]}]}";
+        "511 496 0 -754 0 12 0 13";
+        "{\\\"i\\\":753,}" ])
+   ;
+   check "D753 6 parse-partial shapes"
+     (slice753 40 48 =
+      [
+        "{'j':1506}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u753\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[753]";
+        "{}" ])
+   ;
+   check "D753 7 parse-partial allow merge"
+     (slice753 48 56 =
+      [
+        "\"x753\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "753" ])
+   ;
+   check "D753 8 merge cost-matches"
+     (slice753 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t753\"";
+        "[753]";
+        "{}";
+        "[753e999]";
+        "[753]";
+        "true";
+        "null" ])
+   ;
+   check "D753 9 cost-matches ops"
+     (slice753 64 72 =
+      [
+        "{\"a\":753}";
+        "\"s753\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":753}";
+        "{\"a\":{\"b\":1506}}";
+        "{\"a\":753}" ])
+   ;
+   check "D753 10 override factor"
+     (slice753 72 80 =
+      [
+        "{\"a\":753}";
+        "{\"a\":753}";
+        "{\"a\":{\"b\":753,\"c\":2259}}";
+        "{\"when\":{\"x\":753},\"a\":1506}";
+        "{\"a\":753}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D753 11 factor estimate"
+     (slice753 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D753 12 estimate facts trim encode"
+     (slice753 88 96 =
+      [
+        "false";
+        "{\"price\":753,\"overrides\":null}";
+        "{\"price\":753,\"overrides\":[\"x753\"]}";
+        "{\"price\":753,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1506},{\"price\":2259}]}";
+        "{\"price\":753,\"overrides\":[{\"when\":{\"x\":{\"equals\":753}},\"price\":1506},{\"price\":2259}]}";
+        "1.";
+        "1506.";
+        "753." ])
+   ;
+   check "D753 13 encode valid-url"
+     (slice753 96 104 =
+      [
+        "1.";
+        "753.";
+        "1.";
+        "0.";
+        "0.";
+        "1506.";
+        "1.506";
+        "1506." ])
+   ;
+   check "D753 14 valid-url query endpoint"
+     (slice753 104 112 =
+      [
+        "1134018.";
+        "753.";
+        "inf";
+        "serviceTier=flex753,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1506.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h753/api";
+        "" ])
+   ;
+   check "D753 15 endpoint normalize"
+     (slice753 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!753*()";
+        "x%40y%3Az753";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D753 16 normalize fold"
+     (slice753 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=753";
+        "http://h/p?b=";
+        "http://h/p?a=753&a=1506";
+        "http://h/p?b=753";
+        "http://h/apiv753" ])
+   ;
+   check "D753 17 fold secret auth"
+     (slice753 128 136 =
+      [
+        "http://h/v753?";
+        "InvalidRequest: Invalid request URL: /v753";
+        "assistant:[text:first753] | assistant:[call:c753/f753] | tool:[res:c753/f753={\"type\":\"text\",\"value\":\"ok753\"}]";
+        "assistant:[call:753/h753] | tool:[res:753/h753={\"type\":\"text\",\"value\":\"ok753\"}]";
+        "assistant:[call:753/f,call:1506/g] | tool:[res:753/f={\"type\":\"text\",\"value\":\"a753\"},res:1506/g={\"type\":\"text\",\"value\":\"dup753\"}]";
+        "system:[text:dev753]";
+        "user:[file:{\"uri\":\"u753.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:753/f] | tool:[res:753/f={\"type\":\"text\",\"value\":\"x753\"}]" ])
+   ;
+   check "D753 18 auth headers api-key"
+     (slice753 136 144 =
+      [
+        "assistant:[text:mid753] | tool:[res:753/f={\"type\":\"text\",\"value\":\"x753\"}]";
+        "T:a753b753,R:r753";
+        "none";
+        "None";
+        "t753a,t753b";
+        "";
+        "T:ab753";
+        "R:r" ])
+   ;
+   check "D753 19 auth custom media kind"
+     (slice753 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "753";
+        "x-a=2259";
+        "X-A=753";
+        "Ok authorization=Bearer tok753";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v753";
+        "Ok authorization=Bearer env753" ])
+   ;
+   check "D753 20 media detect extension"
+     (slice753 152 160 =
+      [
+        "Ok authorization=Bearer tok753";
+        "Ok a753=b753";
+        "Ok a=1506";
+        "Ok c=1506";
+        "Authentication:Missing auth credential: K753";
+        "Ok authorization=Bearer env753";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D753 21 media data-url base64"
+     (slice753 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D753 22 base64 make inline"
+     (slice753 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D753 23 inline source asset"
+     (slice753 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D753 24 asset gateway resolve"
+     (slice753 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTUwNg==";
+        "application/octet-stream|url:https://h/x753.jpg";
+        "image/gif|bytes:474946383961373533";
+        "application/octet-stream|url:https://h/x753.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D753 25 resolve select cache"
+     (slice753 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f753\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z753.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "753.";
+        "audio/mpeg|url:https://h/t753.mp3";
+        "all" ])
+   ;
+   check "D753 26 cache manual breakpoints"
+     (slice753 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D753 27 breakpoints places partial"
+     (slice753 208 216 =
+      [
+        "false true none";
+        "tools[b753,ns753(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t753] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D753 28 partial extraction"
+     (slice753 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi753";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D753 29 extraction decode response"
+     (slice753 224 232 =
+      [
+        "//a/b753/|/";
+        "{\"model\":\"m753\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D753 30 compaction encoding"
+     (slice753 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b753\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q753/-";
+        "none";
+        "none" ])
+   ;
+   check "D753 31 encoding route"
+     (slice753 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint753";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "2785";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D753 32 route terminal stream"
+     (slice753 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base753/v753 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
