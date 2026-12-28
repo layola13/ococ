@@ -364978,5 +364978,795 @@ finish") reqh with
         "Ok[1] Tool_call c764 f {} native=google={\"thoughtSignature\":\"cs764\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r764 native=google={\"thoughtSignature\":\"rs764\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs764\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D765 Ai_core eighty-fifth deep boundary
+     remainder: rotation D762 Ai_core
+     eighty-fourth/D763 Provider_openai
+     eighty-fourth/D764 Provider_gemini
+     eighty-fourth, next Ai_core eighty-fifth;
+     self-take continuation, D764 sent 103979
+     awaiting muse booking, member msgs
+     record-only.
+     explore measured Ai_core 3060 lines with
+     eighty-four prior faces still has a full
+     remainder (167/256 values differ from D762
+     after rotation numeric normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D762 with
+     765/1530 values (gen765 flips 190/190 gen572
+     pairs forward a->b, opposite D762 direction,
+     same as D759; pair142 reverse per D762
+     state, see gen765.py): token/visible
+     arithmetic edges, tool-result/is-value
+     shapes, sanitize surrogate/overlong, Allow
+     combos, repair, parse-partial and allow
+     cross gates, merge, cost-matches ops,
+     override/factor, estimate, facts/trim/encode/
+     valid-url/query/endpoint, normalize, fold,
+     secret/auth headers, media kind/detect/
+     data-url/base64/make/inline/source/asset,
+     gateway/cache resolve/select/manual/
+     breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A765 = Ai_core in
+   let module M765 = Ai_core.Media in
+   let module C765 = Ai_core.Cache_policy in
+   let js765 = Json.to_string in
+   let parse765 s765 =
+     match Json.parse s765 with Ok j765 -> j765 | Error _ -> failwith s765
+   in
+   let b765 = string_of_bool in
+   let mjs765 =
+     let rec go765 = function
+       | Message.Null -> "null"
+       | Message.Bool x765 -> string_of_bool x765
+       | Message.Int i765 -> string_of_int i765
+       | Message.Float f765 -> string_of_float f765
+       | Message.String s765 -> "\"" ^ s765 ^ "\""
+       | Message.Array xs765 ->
+           "[" ^ String.concat "," (List.map go765 xs765) ^ "]"
+       | Message.Object fs765 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k765, v765) -> "\"" ^ k765 ^ "\":" ^ go765 v765) fs765)
+           ^ "}"
+     in
+     go765
+   in
+   let fo765 = function None -> "None" | Some f765 -> string_of_float f765 in
+   let hex765 s765 =
+     String.concat ""
+       (List.init (String.length s765)
+          (fun i765 -> Printf.sprintf "%02x" (Char.code s765.[i765])))
+   in
+   let collected765 = ref [] in
+   let p765 _label765 v765 = collected765 := v765 :: !collected765 in
+  (
+  (* token *)
+  p765 "sub zero neg" (fo765 (A765.subtract_tokens (Some 0.) (Some (-765.))));
+  p765 "sub inf neginf" (fo765 (A765.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p765 "sub nan" (fo765 (A765.subtract_tokens (Some nan) (Some nan)));
+  p765 "sub tiny" (fo765 (A765.subtract_tokens (Some 1530.) (Some 765.5)));
+  p765 "sum frac pair" (fo765 (A765.sum_tokens [Some 765.5; Some (-765.5); None]));
+  p765 "sum big" (fo765 (A765.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p765 "sum two none" (fo765 (A765.sum_tokens [None; None]));
+  p765 "sum cancel" (fo765 (A765.sum_tokens [Some 1.765; Some (-0.765); Some 1530.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p765 "visible neg o" (string_of_float (A765.visible_output_tokens (usage (Some 1530.) (Some 1530.))));
+  p765 "visible r half" (string_of_float (A765.visible_output_tokens (usage (Some (-765.)) (Some 0.))));
+  p765 "visible neg pos r" (string_of_float (A765.visible_output_tokens (usage None None)));
+  p765 "visible none r" (string_of_float (A765.visible_output_tokens (usage (Some 765.) (Some (-1530.)))));
+  (* tool result *)
+  p765 "trv text type" (js765 (A765.tool_result_value ~result_type:"error" (Json.String "e765")));
+  p765 "trv default type" (js765 (A765.tool_result_value (Json.Array [Json.Number "765"])));
+  p765 "trv empty type" (js765 (A765.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p765 "trv caps error" (js765 (A765.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p765 ("is_trv2 "^s) (b765 (A765.is_tool_result_value (parse765 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"765"}|};
+     {|{"type":"content","value":765}|}; {|{"type":"content","value":[{"type":"file","uri":"u765"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|765|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p765 ("san2 "^l) (hex765 (A765.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny765");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p765 "sanjson str top" (js765 (A765.sanitize_json (Json.String "a765\xed\xb0\x80")));
+  p765 "sanjson key surrogate" (js765 (A765.sanitize_json (Json.Object [("k765\xed\xa0\x80",Json.String "v765")])));
+  p765 "sanjson nested arr" (js765 (A765.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b765",Json.Array [Json.Object [("c765",Json.String "\xed\xb0\x80765")]])]])])));
+  (* allow *)
+  p765 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A765.Allow.atom lor A765.Allow.collection) (A765.Allow.all land A765.Allow.special) (A765.Allow.bool land A765.Allow.str) (lnot 765) (A765.Allow.infinity land A765.Allow.neg_infinity) (A765.Allow.arr lor A765.Allow.obj) (A765.Allow.num land A765.Allow.bool) (A765.Allow.str lor A765.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p765 ("repair2 "^String.escaped s) (String.escaped (A765.repair_json s)))
+    [{|{"i":765,}|}; "{'j':1530}"; {|"\udc00\ud800"|}; {|"\u765"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js765 (match allow with None -> A765.parse_partial s | Some a -> A765.parse_partial ~allow:a s)
+    with A765.Partial_json m -> "Partial:"^m | A765.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p765 ("pp2 "^String.escaped s) (pp s))
+    ["0x765"; "[765,1530)"; {|{"a":765)}|}; "\"x765\"z"; "[765:1530]"; "null765"; "true765"; "false765";
+     "[.765]"; "+765"; "765e+"; ".765"; "\"t765"; "[765,1530;]"; {|{'a':765}|};
+     "[765e999]"; "\t[765]\r"];
+  p765 "pp allow num str2" (pp ~allow:A765.Allow.num "true");
+  p765 "pp allow str num2" (pp ~allow:A765.Allow.str "null");
+  p765 "pp allow arr obj2" (pp ~allow:A765.Allow.arr "{\"a\":765}");
+  p765 "pp allow obj arr2" (pp ~allow:A765.Allow.obj "\"s765\"");
+  p765 "pp allow inf neg2" (pp ~allow:A765.Allow.infinity "-Infinity");
+  p765 "pp allow neginf pos2" (pp ~allow:A765.Allow.neg_infinity "Infinity");
+  p765 "pp allow zero arr2" (pp ~allow:0 "true");
+  p765 "pp allow atom arr2" (pp ~allow:A765.Allow.atom "{\"a\":765}");
+  (* merge *)
+  p765 "merge patch scalar over obj" (js765 (A765.merge_json (parse765 {|{"a":765}|}) (parse765 {|{"a":{"b":1530}}|})));
+  p765 "merge arr over arr" (js765 (A765.merge_json (parse765 {|{"a":[765]}|}) (parse765 {|{"a":765}|})));
+  p765 "merge empty obj patch" (js765 (A765.merge_json (parse765 {|{"a":765}|}) (parse765 {|{}|})));
+  p765 "merge null base" (js765 (A765.merge_json Json.Null (parse765 {|{"a":765}|})));
+  p765 "merge deep keep sibling" (js765 (A765.merge_json (parse765 {|{"a":{"b":765,"c":1530}}|}) (parse765 {|{"a":{"c":2295}}|})));
+  p765 "merge when in patch only" (js765 (A765.merge_json (parse765 {|{"when":{"x":765},"a":765}|}) (parse765 {|{"a":1530}|})));
+  p765 "merge num base obj patch" (js765 (A765.merge_json (Json.String "s765") (parse765 {|{"a":765}|})));
+  (* cost_matches *)
+  let cm w facts = match A765.cost_matches (parse765 w) facts with None -> "None" | Some v -> b765 v in
+  p765 "cm any empty2" (cm {|{"any":[]}|} []);
+  p765 "cm all both true" (cm {|{"all":[{"x":{"equals":765}},{"y":{"equals":1530}}]}|} [("x",A765.Fact_number 765.);("y",A765.Fact_number 765.)]);
+  p765 "cm any missing fact" (cm {|{"any":[{"x":{"equals":765}},{"y":{"equals":1530}}]}|} [("y",A765.Fact_number 1530.)]);
+  p765 "cm not missing" (cm {|{"not":{"x":{"equals":765}}}|} [("x",A765.Fact_number 765.)]);
+  p765 "cm not scalar" (cm {|{"not":"x765"}|} []);
+  p765 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A765.Fact_number 765.)]);
+  p765 "cm equals num vs str" (cm {|{"x":{"equals":765}}|} [("x",A765.Fact_string "765")]);
+  p765 "cm in nums" (cm {|{"x":{"in":[765,1530]}}|} [("x",A765.Fact_number 1530.)]);
+  p765 "cm lt str bound" (cm {|{"x":{"lt":765}}|} [("x",A765.Fact_number 765.)]);
+  p765 "cm gte eq bound" (cm {|{"x":{"gte":1530}}|} [("x",A765.Fact_number 765.)]);
+  p765 "cm lte over" (cm {|{"x":{"lte":1530}}|} [("x",A765.Fact_number 1530.)]);
+  p765 "cm unknown key cond" (cm {|{"x":{"neq":765}}|} [("x",A765.Fact_number 1530.)]);
+  (* override/factor *)
+  p765 "override overrides null" (js765 (A765.cost_override (parse765 {|{"price":765,"overrides":null}|}) []));
+  p765 "override string item" (js765 (A765.cost_override (parse765 {|{"price":765,"overrides":["x765"]}|}) []));
+  p765 "override no when match" (js765 (A765.cost_override (parse765 {|{"price":765,"overrides":[{"when":{"x":{"equals":1}},"price":1530},{"price":2295}]}|}) []));
+  p765 "override when missing fact" (js765 (A765.cost_override (parse765 {|{"price":765,"overrides":[{"when":{"x":{"equals":765}},"price":1530},{"price":2295}]}|}) []));
+  let cf f path = string_of_float (A765.cost_factor_at (parse765 f) path) in
+  p765 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p765 "cf deep num" (cf {|{"a":{"b":1530}}|} ["a";"b"]);
+  p765 "cf scalar mid path" (cf {|{"a":765}|} ["a";"b"]);
+  p765 "cf numeric string" (cf {|{"a":"x765"}|} ["a"]);
+  p765 "cf empty path obj" (cf {|765|} []);
+  p765 "cf arr leaf" (cf {|{"a":[765,1530]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A765.estimate_cost (parse765 cost) u facts) in
+  let u = A765.empty_cost_usage in
+  p765 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1530.; cache_read_input_tokens=Some 1530.} []);
+  p765 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p765 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 765.; reasoning_tokens=Some 1530.} []);
+  p765 "est websearch zero" (est {|{"webSearch":{"price":765}}|} {u with web_searches=Some 2.} []);
+  p765 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":765}]}|}
+    {u with input_tokens=Some 765.} [("x",A765.Fact_number 1.)]);
+  p765 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":765}}}|} {u with media=[("audio","input",[("seconds",1530.)])]} []);
+  p765 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 765000.; input_tokens=Some 1530.} []);
+  p765 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A765.Fact_string s->s|A765.Fact_number n->string_of_float n|A765.Fact_bool x->b765 x))
+    (A765.cost_facts ~usage:usg ~body:(parse765 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p765 "facts tier string" (facts {|{"service_tier":"flex765","speed":"fast765"}|} Turn.empty_usage None);
+  p765 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p765 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1530.; cacheReadInputTokens=Some 1530.} None);
+  p765 "trim no slash" (String.escaped (A765.trim_base_url "http://h765/api/"));
+  p765 "trim empty" (String.escaped (A765.trim_base_url "/"));
+  p765 "encode reserved" (A765.encode_uri_component "a+b=c&d");
+  p765 "encode tilde bang" (A765.encode_uri_component "!765*()");
+  p765 "encode space pct" (A765.encode_uri_component "x@y:z765");
+  List.iter (fun s -> p765 ("valid2 "^s) (b765 (A765.valid_url s)))
+    ["http://h765:80/x"; "wss://h/x765"; "https://h/%2"; "http://h765-";
+     "https://h/p#765"; "http://[::1]"; "http://h:0"; "http://.h765"];
+  p765 "query append second" (A765.apply_query "http://h/p#frag" [("z",["765"])]);
+  p765 "query empty val" (A765.apply_query "http://h/p?b=0" [("b",[""])]);
+  p765 "query dup keys list" (A765.apply_query "http://h/p?a=0" [("a",["765";"1530"])]);
+  p765 "query multi vals2" (A765.apply_query "http://h/p" [("a",[]);("b",["765"])]);
+  p765 "render slash path" (match A765.endpoint_render ~base_url:"http://h/api/" ~path:"v765" () with Ok s->s|Error e->e);
+  p765 "render query list" (match A765.endpoint_render ~base_url:"http://h/" ~path:"/v765" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p765 "render no base path" (match A765.endpoint_render ~base_url:"" ~path:"/v765" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A765.history_message = { role; content } in
+  let call id name ns pe = A765.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A765.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A765.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A765.History_text t -> "text:"^t | A765.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A765.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js765 r.result | A765.History_file j -> "file:"^js765 j) m.content)^"]") msgs) in
+  let txt v = parse765 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p765 "norm call result same msg" (show (A765.normalize_tool_history [msg "assistant" [A765.History_text "first765"]; msg "assistant" [call "c765" "f765" None false];
+    msg "tool" [res "c765" "f765" None false (txt "ok765")]]));
+  p765 "norm pe call only" (show (A765.normalize_tool_history [msg "assistant" [call "765" "h765" (Some "ns765") true]; msg "tool" [res "765" "h765" (Some "ns765") true (txt "ok765")]]));
+  p765 "norm dup result" (show (A765.normalize_tool_history [msg "assistant" [call "765" "f" None false; call "1530" "g" None true];
+    msg "tool" [res "765" "f" None false (txt "a765"); res "1530" "g" None true (txt "dup765")]]));
+  p765 "norm system only" (show (A765.normalize_tool_history [msg "system" [A765.History_text "dev765"]]));
+  p765 "norm file part" (show (A765.normalize_tool_history [msg "user" [A765.History_file (parse765 {|{"uri":"u765.png","mime":"image/png"}|})]]));
+  p765 "norm ns mismatch" (show (A765.normalize_tool_history [msg "assistant" [call "765" "f" (Some "a765") false];
+    msg "tool" [res "765" "f" None false (txt "x765")]]));
+  p765 "norm assistant mid" (show (A765.normalize_tool_history [msg "assistant" [A765.History_text "mid765"]; msg "tool" [res "765" "f" None false (txt "x765")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A765.Fold_text t -> "T:"^t.text | A765.Fold_reasoning r -> "R:"^r.text
+    | A765.Fold_tool_call c -> "C:"^c.id^":"^c.name | A765.Fold_tool_result r -> "Res:"^r.id
+    | A765.Fold_compaction c -> "Comp:"^c.provider) (A765.fold_content st)) in
+  let fold evs = let st = A765.fold_empty () in List.iter (fun e -> ignore (A765.fold_reduce st e)) evs; st in
+  p765 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="765";text="a765";native=None};
+    Turn.Reasoning_delta{id="1530";text="r765";native=None}; Turn.Text_delta{id="765";text="b765";native=None}]));
+  p765 "fold complete stop" (match A765.fold_complete (fold [Turn.Text_delta{id="1";text="yo765";native=None};
+    Turn.Text_delta{id="1";text="more765";native=None}]) with Some _ -> "some" | None -> "none");
+  p765 "fold partial reasoning" (match A765.partial_of_fold (fold [Turn.Reasoning_delta{id="765";text="part765";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p765 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t765a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t765b";name="g765";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A765.fold_tool_call) -> c.id) (A765.fold_tool_calls st)));
+  p765 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p765 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b765";native=None}]));
+  p765 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au765 = A765.Auth in
+  p765 "secret placeholder2" (b765 (A765.Secret.is_placeholder (A765.Secret.make "placeholder765")) ^ b765 (A765.Secret.is_placeholder (A765.Secret.make ""))
+    ^ A765.Secret.to_string (A765.Secret.make "sk-765") ^ js765 (A765.Secret.to_json (A765.Secret.make "sk-765")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au765.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p765 "auth get header exact" (match Au765.get_header [("X-A","765");("x-a","1530")] "x-a" with Some v -> v | None -> "none");
+  p765 "auth set replace dup" (hdrs (Au765.set_header [("X-A","765");("x-a","1530")] "X-A" "2295"));
+  p765 "auth remove exact" (hdrs (Au765.remove_header [("X-A","765");("X-B","1530")] "x-b"));
+  p765 "auth bearer value" (apply (Au765.bearer "tok765") []);
+  p765 "auth header empty name" (apply (Au765.header "X-765" "") []);
+  p765 "auth api_key env first" (apply (Au765.from_authentication ~env:(fun n -> if n="K2" then Some "v765" else None) (Au765.api_key ["K1";"K2"]) None) []);
+  p765 "auth api_key env none" (apply (Au765.from_authentication ~env:(fun _ -> Some "env765") (Au765.api_key ["K765"]) None) []);
+  p765 "auth api_key explicit none" (apply (Au765.from_authentication ~env:(fun _ -> Some "env765") (Au765.api_key ["K"]) (Some (Some "tok765"))) []);
+  p765 "auth custom error" (apply (Au765.custom (fun hs -> Ok hs)) [("a765","b765")]);
+  p765 "auth and_then both ok" (apply (Au765.and_then (Au765.header "a" "765") (Au765.header "a" "1530")) []);
+  p765 "auth or_else second" (apply (Au765.or_else (Au765.custom (fun _ -> Error (Au765.missing "x765"))) (Au765.header "c" "1530")) []);
+  p765 "auth to_ai_error named" (let (t,m) = Au765.to_ai_error (Au765.missing "K765") in t^":"^m);
+  p765 "auth config env set" (apply (Au765.credential_bearer (Au765.config ~env:(fun _ -> Some "env765") "K765")) []);
+  (* media *)
+  p765 "kind forms4" (String.concat "," (List.map M765.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p765 ("detect2 "^l) (match M765.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf765","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p765 ("ext2 "^s) (match M765.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p765 "filetype upper ext" (match M765.file_media_type "junk765" "photo765.PNG" with Some t -> t | None -> "none");
+  p765 "filetype dotfile" (match M765.file_media_type "junk765" "noext765" with Some t -> t | None -> "none");
+  let asset a = a.M765.media_type ^ "|" ^ (match a.M765.source with M765.Bytes r -> "bytes:"^hex765 r.data | M765.Base64 r -> "b64:"^r.data | M765.Url r -> "url:"^r.url | M765.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M765.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p765 ("dataurl4 "^s) (tryasset (fun () -> M765.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p765 "parse data url b64" (match M765.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p765 ("isb64d "^String.escaped s) (b765 (M765.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p765 ("decodeheadd "^String.escaped s) (hex765 (M765.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p765 "b64 encode3" (String.concat "," (List.map M765.base64_encode [""; "a"; "ab"; "\x00\x01"; "1530"]));
+  p765 "make string url" (tryasset (fun () -> M765.make (M765.String_input "https://h/x765.jpg")));
+  p765 "make bytes png" (tryasset (fun () -> M765.make (M765.Bytes_input "GIF89a765")));
+  p765 "image data url" (tryasset (fun () -> M765.image (M765.String_input "https://h/x765.mp4")));
+  p765 "inline bytes2" (match M765.inline (M765.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p765 "inline url" (match M765.inline (M765.url ~media_type:"video/mp4" "https://h/i765.mp4") with Some _ -> "some" | None -> "none");
+  p765 "is_image forms2" (String.concat "," (List.map (fun mt -> b765 (M765.is_image_asset (M765.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p765 "source b64 json" (js765 (M765.source_to_json (M765.Base64 {data="QQ==";media_type="image/gif"})));
+  p765 "source ref json" (js765 (M765.source_to_json (M765.Ref {provider="openai";id="f765";media_type=Some "image/png"})));
+  p765 "source of json ref" (match M765.source_of_json (parse765 {|{"type":"url","url":"https://h/z765.png"}|}) with Some s -> js765 (M765.source_to_json s) | None -> "none");
+  p765 "asset json plain" (js765 (M765.asset_to_json (M765.bytes ~media_type:"image/gif" "GIF89a")));
+  p765 "local https ok" (match M765.local_file_rejection (M765.url "file:///tmp/x765.png") with Some m -> m | None -> "none");
+  p765 "expires set" (fo765 (M765.expires_at (M765.url ~expires_at:765. "https://h/x")));
+  p765 "from tool file https" (asset (M765.from_tool_file ~uri:"https://h/t765.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C765.No_explicit -> "none" | C765.Explicit_all -> "all" | C765.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p765 ("gateway4 "^s) (expl (C765.gateway_cache s)))
+    ["anthropic/claude-765"; "azure/gpt-765"; "vertex/gemini-765"; "cohere/x765"; "xai/x765"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C765.r_tools r.C765.r_system
+    (match r.C765.r_messages with None -> "none" | Some C765.Latest_user_message -> "user" | Some C765.Latest_assistant -> "asst" | Some (C765.Tail n) -> "tail"^string_of_int n) in
+  p765 "resolve object tail" (resolved (C765.resolve (Some (C765.Object {tools=Some true;system=Some true;messages=Some (Some (C765.Tail 0));ttl=Some "1h"}))));
+  p765 "resolve object none-msg" (resolved (C765.resolve (Some (C765.Object {tools=Some true;system=Some true;messages=Some (Some C765.Latest_assistant);ttl=Some "24h"}))));
+  p765 "resolve absent" (resolved (C765.resolve None));
+  p765 "select no-explicit auto" (resolved (C765.select_policy C765.No_explicit None));
+  p765 "select targets auto2" (resolved (C765.select_policy (C765.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C765.part = { kind; cache } in
+  let hint ttl : C765.hint = { ttl } in
+  let req tools system messages cache explicit : C765.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p765:C765.part) = p765.kind^(match p765.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C765.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C765.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C765.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C765.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C765.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C765.messages)^"]" in
+  let msgc role kinds : C765.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p765 "cache auto tools sys" (showreq (C765.apply (req [C765.Tool{name="b765";cache=None};C765.Namespace{name="ns765";tools=[C765.Tool{name="a765";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C765.Auto) C765.Explicit_all)));
+  p765 "cache manual tool hint2" (showreq (C765.with_manual (req [C765.Tool{name="t765";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C765.Explicit_all)
+    {C765.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p765 "cache manual mixed oob" (showreq (C765.with_manual (req [] [] [] None C765.Explicit_all)
+    {C765.tool_hints=[(-1,hint None)];system_hints=[(765,hint None)];message_hints=[((0,765),hint None)]}));
+  p765 "breakpoints cap0" (let bp = C765.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C765.max_breakpoints);
+  p765 "cache control hint5m" (let bp = C765.new_breakpoints () in
+    match C765.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs765 j | None -> "none");
+  p765 "cache control drain" (let bp = C765.new_breakpoints ~cap:2 () in
+    let first = C765.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C765.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p765 "places none policy" (b765 (C765.places_markers (req [] [] [] None C765.No_explicit)));
+  p765 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs765 v) (C765.openai_ttl_fields C765.Explicit_all (Some (C765.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p765 "manual of applied2" (let r = C765.apply (req [C765.Tool{name="t765";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C765.Auto) C765.Explicit_all) in
+    let m = C765.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p765 "partial to json2" (js765 (A765.partial_to_json {A765.text=""}));
+  p765 "partial of json text" (match A765.partial_of_json (parse765 {|{"text":"hi765"}|}) with Some x -> x.text | None -> "none");
+  p765 "partial of json scalar" (match A765.partial_of_json (parse765 {|{"text":765}|}) with Some x -> x.text | None -> "none");
+  p765 "with partial set" (let e = {A765.reason_tag="Y765";message="m765";partial=None} in
+    match (A765.with_partial e (Some {A765.text=""})).partial with Some x -> x.text | None -> "none");
+  p765 "with partial keep" (let e = {A765.reason_tag="Y765";message="m765";partial=Some {A765.text=""}} in
+    match (A765.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E765 = A765.Extraction in
+  p765 "ext consts2" (E765.provider ^ "|" ^ E765.route_name ^ "|" ^ string_of_int (List.length E765.answer_types));
+  p765 "ext endpoint plain" (E765.endpoint_path "/a/b765/" ^ "|" ^ E765.endpoint_path "");
+  p765 "ext body plain" (js765 (E765.body ~model_id:"m765" ~input:"" ~fields:[] ()));
+  p765 "ext validate bogus" (match E765.validate_fields [("f765", parse765 {|{"type":"bogus765"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p765 "ext is answer3" (String.concat "," (List.map (fun t -> b765 (E765.is_answer_type t)) ["boolean";"estimate";"bogus765";""]));
+  let dec t s = match E765.decode_answer t (parse765 s) with Ok j -> js765 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p765 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":765}|}); ("number",{|{"value":"765"}|});
+     ("date",{|{"value":765}|}); ("list",{|{"value":"x765"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E765.decode_response ~fields (parse765 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js765 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo765 u.inputTokens^"/"^fo765 u.outputTokens^"/"^fo765 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p765 "ext resp two fields" (resp [("f",parse765 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b765"}}}}|});
+  p765 "ext resp extra answer" (resp [("f",parse765 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":765}}}}|});
+  p765 "ext resp empty env" (resp [("f",parse765 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp765 = A765.Compaction in
+  p765 "comp part full" (match Cp765.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q765");("encrypted",Message.String "enc765")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p765 "comp part summary only2" (match Cp765.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p765")]) with
+    Some c -> c.provider | None -> "none");
+  p765 "comp part null" (match Cp765.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p765 "comp resp with usage" (match Cp765.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b765 (u <> None) | None -> "none");
+  p765 "comp resp scalar" (match Cp765.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p765 "comp can forms2" (String.concat "," (List.map (fun m -> b765 (Cp765.can_compact ?mechanism:m Cp765.no_compact_api))
+    [Some "endpoint"; Some "trigger765"; Some ""]));
+  p765 "comp unsupported trigger2" (match Cp765.unsupported_compaction ~provider:"p765" ~route:"r765" ~mechanism:"endpoint765" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p765 "comp unsupported endpoint2" (match Cp765.unsupported_compaction ~provider:"p765" ~route:"r765" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re765 = A765.Request_encoding in
+  p765 "enc of valid2" (String.concat "," (List.map (fun s -> match Re765.of_string s with Some e -> Re765.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p765 "enc threshold2" (string_of_int (Re765.fast_gzip_threshold / 765));
+  p765 "enc headers gzip" (let (hs, body) = Re765.headers ~encoding:Re765.Zstd "hi765" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p765 "enc compress small" (match Re765.compress "x765" (Some Re765.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p765 "enc compress none enc" (match Re765.compress "x765" (Some Re765.None_encoding) with Some _ -> "some" | None -> "none");
+  p765 "enc decompress plain" (match Re765.decompress Re765.Gzip "not-gzip765" with Some s -> s | None -> "none");
+  (* route *)
+  let module R765 = A765.Route_adapter in
+  let proto : (Json.t, string, int) R765.protocol = { id="p765";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R765.http ~name:"n765" ~kind:"k765" ~protocol:proto ~path:"v765" in
+  let model = { R765.id="m765"; provider="prov765"; api } in
+  let reqh = R765.request ~model:{model with api=R765.with_base_url api "http://h/base765/"} ~prompt:"hi765" in
+  p765 "route compile slash" (match R765.compile reqh with Ok pr -> pr.url ^ " " ^ js765 pr.body | Error e -> e.message);
+  p765 "route terminal ok" (match R765.require_terminal ~route:"r765"
+      [Turn.Text_delta{id="1";text="hi765";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p765 "route terminal no finish" (match R765.require_terminal ~route:"r765"
+      [Turn.Text_delta{id="1";text="hi765";native=None}; Turn.Text_delta{id="2";text="more765";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p765 "route stream empty" (match R765.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p765 "route generate finish2" (match R765.generate ~send:(fun ~url:_ ~body:_ -> "a765\nb765\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all765 = List.rev !collected765 in
+   let slice765 a765 b765 =
+     List.filteri (fun i765 _ -> i765 >= a765 && i765 < b765) all765
+   in
+   check "D765 1 token sub sum"
+     (slice765 0 8 =
+      [
+        "765.";
+        "0.";
+        "nan";
+        "764.5";
+        "0.";
+        "-inf";
+        "None";
+        "1531." ])
+   ;
+   check "D765 2 visible tool-result"
+     (slice765 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "2295.";
+        "{\"type\":\"error\",\"value\":\"e765\"}";
+        "{\"type\":\"json\",\"value\":[765]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D765 3 is-value sanitize"
+     (slice765 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D765 4 sanitize json allow repair"
+     (slice765 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D765 5 repair parse-partial"
+     (slice765 32 40 =
+      [
+        "780d0a79373635";
+        "0b1b";
+        "e29da4";
+        "\"a765\239\191\189\"";
+        "{\"k765\239\191\189\":\"v765\"}";
+        "{\"a\":[{\"b765\":[{\"c765\":\"\239\191\189765\"}]}]}";
+        "511 496 0 -766 0 12 0 13";
+        "{\\\"i\\\":765,}" ])
+   ;
+   check "D765 6 parse-partial shapes"
+     (slice765 40 48 =
+      [
+        "{'j':1530}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u765\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[765]";
+        "{}" ])
+   ;
+   check "D765 7 parse-partial allow merge"
+     (slice765 48 56 =
+      [
+        "\"x765\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "765" ])
+   ;
+   check "D765 8 merge cost-matches"
+     (slice765 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t765\"";
+        "[765]";
+        "{}";
+        "[765e999]";
+        "[765]";
+        "true";
+        "null" ])
+   ;
+   check "D765 9 cost-matches ops"
+     (slice765 64 72 =
+      [
+        "{\"a\":765}";
+        "\"s765\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":765}";
+        "{\"a\":{\"b\":1530}}";
+        "{\"a\":765}" ])
+   ;
+   check "D765 10 override factor"
+     (slice765 72 80 =
+      [
+        "{\"a\":765}";
+        "{\"a\":765}";
+        "{\"a\":{\"b\":765,\"c\":2295}}";
+        "{\"when\":{\"x\":765},\"a\":1530}";
+        "{\"a\":765}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D765 11 factor estimate"
+     (slice765 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D765 12 estimate facts trim encode"
+     (slice765 88 96 =
+      [
+        "false";
+        "{\"price\":765,\"overrides\":null}";
+        "{\"price\":765,\"overrides\":[\"x765\"]}";
+        "{\"price\":765,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1530},{\"price\":2295}]}";
+        "{\"price\":765,\"overrides\":[{\"when\":{\"x\":{\"equals\":765}},\"price\":1530},{\"price\":2295}]}";
+        "1.";
+        "1530.";
+        "765." ])
+   ;
+   check "D765 13 encode valid-url"
+     (slice765 96 104 =
+      [
+        "1.";
+        "765.";
+        "1.";
+        "0.";
+        "0.";
+        "1530.";
+        "1.53";
+        "1530." ])
+   ;
+   check "D765 14 valid-url query endpoint"
+     (slice765 104 112 =
+      [
+        "1170450.";
+        "765.";
+        "inf";
+        "serviceTier=flex765,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1530.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h765/api";
+        "" ])
+   ;
+   check "D765 15 endpoint normalize"
+     (slice765 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!765*()";
+        "x%40y%3Az765";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D765 16 normalize fold"
+     (slice765 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=765";
+        "http://h/p?b=";
+        "http://h/p?a=765&a=1530";
+        "http://h/p?b=765";
+        "http://h/apiv765" ])
+   ;
+   check "D765 17 fold secret auth"
+     (slice765 128 136 =
+      [
+        "http://h/v765?";
+        "InvalidRequest: Invalid request URL: /v765";
+        "assistant:[text:first765] | assistant:[call:c765/f765] | tool:[res:c765/f765={\"type\":\"text\",\"value\":\"ok765\"}]";
+        "assistant:[call:765/h765] | tool:[res:765/h765={\"type\":\"text\",\"value\":\"ok765\"}]";
+        "assistant:[call:765/f,call:1530/g] | tool:[res:765/f={\"type\":\"text\",\"value\":\"a765\"},res:1530/g={\"type\":\"text\",\"value\":\"dup765\"}]";
+        "system:[text:dev765]";
+        "user:[file:{\"uri\":\"u765.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:765/f] | tool:[res:765/f={\"type\":\"text\",\"value\":\"x765\"}]" ])
+   ;
+   check "D765 18 auth headers api-key"
+     (slice765 136 144 =
+      [
+        "assistant:[text:mid765] | tool:[res:765/f={\"type\":\"text\",\"value\":\"x765\"}]";
+        "T:a765b765,R:r765";
+        "none";
+        "None";
+        "t765a,t765b";
+        "";
+        "T:ab765";
+        "R:r" ])
+   ;
+   check "D765 19 auth custom media kind"
+     (slice765 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "765";
+        "x-a=2295";
+        "X-A=765";
+        "Ok authorization=Bearer tok765";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v765";
+        "Ok authorization=Bearer env765" ])
+   ;
+   check "D765 20 media detect extension"
+     (slice765 152 160 =
+      [
+        "Ok authorization=Bearer tok765";
+        "Ok a765=b765";
+        "Ok a=1530";
+        "Ok c=1530";
+        "Authentication:Missing auth credential: K765";
+        "Ok authorization=Bearer env765";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D765 21 media data-url base64"
+     (slice765 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D765 22 base64 make inline"
+     (slice765 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D765 23 inline source asset"
+     (slice765 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D765 24 asset gateway resolve"
+     (slice765 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTUzMA==";
+        "application/octet-stream|url:https://h/x765.jpg";
+        "image/gif|bytes:474946383961373635";
+        "application/octet-stream|url:https://h/x765.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D765 25 resolve select cache"
+     (slice765 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f765\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z765.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "765.";
+        "audio/mpeg|url:https://h/t765.mp3";
+        "all" ])
+   ;
+   check "D765 26 cache manual breakpoints"
+     (slice765 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D765 27 breakpoints places partial"
+     (slice765 208 216 =
+      [
+        "false true none";
+        "tools[b765,ns765(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t765] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D765 28 partial extraction"
+     (slice765 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi765";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D765 29 extraction decode response"
+     (slice765 224 232 =
+      [
+        "//a/b765/|/";
+        "{\"model\":\"m765\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D765 30 compaction encoding"
+     (slice765 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b765\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q765/-";
+        "none";
+        "none" ])
+   ;
+   check "D765 31 encoding route"
+     (slice765 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint765";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "2741";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D765 32 route terminal stream"
+     (slice765 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base765/v765 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
