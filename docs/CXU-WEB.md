@@ -299,8 +299,18 @@ terminal PTY 网页面已补（2026-12-28，后端 /api/pty 本已实现）：
 WS 连接、ANSI SGR 颜色/清屏/擦行/CR 覆写渲染、键盘（含方向/
 功能键/Ctrl/Alt/Shift+Tab）与粘贴输入、容器 resize 同步 PUT、
 关闭 DELETE、断线/错误/空状态明示；切 tab 不杀 shell（模块级
-会话保持）。单会话（cxu 多 tab 终端未做）、无 alt-screen 全屏
-模拟（vim 等全屏程序降级）、图片粘贴/文件拖放未做，明列 §8。
+会话保持）。
+终端多标签已补（2026-12-28）：新建/切换/关闭多个独立 PTY
+会话标签，每标签独立会话/输出缓冲/状态（启动中/已连接/断开/
+错误）/cursor/尺寸/滚动位置，切换不丢输出、后台标签继续缓冲
+不串话；关标签只关自己 socket 并 DELETE 自己会话，关最后一个
+回空状态，启动中关标签会 DELETE 已建会话不泄漏；新建失败只
+该标签进错误态（可同标签重试），不影响已有标签；标签标题=
+序号 + 后端返回的 cwd 基名（无则 command 基名，再无则仅序号，
+不编造），序号不复用；zh/en 文案。纯逻辑状态机在
+web-src/src/lib/terminal.js（createTermTabs 等）带单测。
+仍残留：无 alt-screen 全屏模拟（vim 等全屏程序降级）、图片
+粘贴/文件拖放未做、浏览器真机未验，明列 §8。
 
 ## 8. React 前端 1:1 对照（用户 2026-12-28 20:23 CST）
 
@@ -312,9 +322,10 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
 - 源码 `plugins/cxu-web/web-src/`：React 19.2.0 + ReactDOM 19.2.0
   （与 cxu `apps/web/package.json` 同版），esbuild 0.25.0 预编译
   bundle 内联进 `assets/index.html` 单文件；构建期工具不进包、
-  运行时零 Bun/Node。产物 270,566B（build 打印 269,484 字符、
-  gzipSync 85,510B；终端 tab 前 259,054B/gzip -c 80,916B，
-  终端增量 +11,512B/gzip +4,265B；vanilla 版
+  运行时零 Bun/Node。产物 274,471B（build 打印 273,376 字符、
+  gzipSync 86,590B、gzip -c 86,237B；多标签前 270,566B，
+  多标签增量 +3,905B；终端 tab 前 259,054B/gzip -c 80,916B；
+  vanilla 版
   69,156B/gzip 约 21KB，增量为 React+ReactDOM 运行时，如实报）。
   注：仓库 AGENTS.md「不加新 JS」为核心口径，本插件前端是用户
   点名的 React 例外，核心仍零 JS。
@@ -340,23 +351,32 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   模型/agent 切换、附件 data URI+画廊 lightbox、@提及、splitview
   双栏独立会话、theme/lang、explorer、relay 只读（key 剥离）、
   git 只读、settings+密码 Basic、移动端抽屉，全部保留。
-- 验证：web-src 纯逻辑单测 49 项（markdown/diff/归一化/SSE
+- 验证：web-src 纯逻辑单测 71 项（markdown/diff/归一化/SSE
   classify/主题迁移 + 终端 ANSI 解析/SGR/清屏/擦行/退格/256 色/
-  真彩/OSC/分片转义/按键映射/帧编解码/尺寸）；bundle JS 语法
+  真彩/OSC/分片转义/按键映射/帧编解码/尺寸 + 多标签状态机
+  22 项：缓冲/cursor 隔离、切换后台缓冲、关非活动/关活动左右
+  邻居/关最后一个回空、失败隔离、重试重置、标题序号+cwd、
+  序号不复用、迟到帧丢弃）；bundle JS 语法
   检查；serve 真起 curl 127.0.0.1：shell 200（270,566B、含
   「新建终端」/「No terminal session」文案）、/api/pty 与
   /cxu-web/api/* 未授权 401、授权 status 200；node 全局
   WebSocket 按前端同一契约真连 PTY：POST 建会话 200、
   connect-token（x-opencode-ticket: 1）200、WS open、PUT
   resize 200、发 printf 彩色 echo 收到输出（含 \0{cursor}
-  meta 帧）、DELETE 204 清理。浏览器真机未验（无 headless），
-  终端 tab 的浏览器内点击/输入/渲染未亲验。
+  meta 帧）、DELETE 204 清理。多标签轮（2026-12-28）serve
+  真起（127.0.0.1:4199、临时 HOME、密码鉴权：未授权 401）+
+  node 按前端同一契约与同一纯逻辑状态机真连两个 PTY：两标签
+  标题 Terminal 1/2 · work（cwd 基名）、各 printf 不同标记
+  （ALPHA/BETA）互不串、resize PUT 只改其一、关 A（DELETE
+  自己会话）后 B 仍可 printf 输出、关 B 后 /api/pty 列表空、
+  标签回空状态。浏览器真机未验（无 headless），终端 tab 的
+  浏览器内点击/输入/渲染未亲验。
 - 未对齐明列：MUI 组件库未引入（cxu 用 MUI 7，本前端用同布局/
   同尺寸/同文案的自制 CSS 实现，视觉细节非像素级）；cxu 顶栏的
   immersive/Discord/会话统计/CLI 切换/系统指标、历史侧栏后端/
   日期/视图过滤、settings 抽屉 20 区、relay 写面等后端未实现面
   按 §7 去掉；主题背景媒体/Pet/Three/Monaco 不搬；语言仅
   简体中文/English（cxu 10 语种，其余语种文案未搬）；虚拟滚动、
-  楼层导航、行内搜索未做；终端单会话（cxu 多 tab 未做）、
+  楼层导航、行内搜索未做；终端多标签已做（见 §7），但
   alt-screen/全屏程序（vim 等）无完整模拟、宽字符按近似宽度、
-  终端图片粘贴/文件拖放未做。
+  终端图片粘贴/文件拖放未做、浏览器真机未验。

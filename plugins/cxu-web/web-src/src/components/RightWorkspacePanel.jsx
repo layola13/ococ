@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { api, asArray, errText, pick, unwrap } from "../lib/api.js";
 import { diffLines } from "../lib/markdown.js";
 import { normRelay } from "../lib/normalize.js";
-import { createTerm, feedTerm, termLines, styleCss, keyToPty, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize } from "../lib/terminal.js";
+import { termLines, styleCss, keyToPty, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, createTermTabs, addTermTab, findTermTab, activeTermTab, isTabLive, setTabSession, setTabStatus, failTermTab, restartTermTab, tabFrame, selectTermTab, closeTermTab, termTabTitle } from "../lib/terminal.js";
 
 // Mirrors cxu RightWorkspacePanel retained tabs: relay
 // (read-only), Git review (read-only), workspace explorer,
@@ -209,55 +209,86 @@ function SettingsTab({ t, theme, themes, setTheme, lang, setLang, split, setSpli
 }
 
 
-// Terminal tab: real PTY over the ococ serve contract (same
-// flow as web/assets/app.js): POST /api/pty {size}, POST
-// /api/pty/:id/connect-token (x-opencode-ticket: 1), WS
-// /api/pty/:id/connect?ticket=&cursor=, PUT resize, DELETE.
-// The session lives in a module holder so switching right-
-// panel tabs does not kill the shell; output keeps buffering.
-const termHolder = { id: null, ws: null, term: null, status: "idle", error: null,
-  cursor: 0, size: null, intentional: false, listeners: new Set(), raf: 0 };
+// Terminal tab: real PTY sessions over the ococ serve
+// contract (same flow as web/assets/app.js): POST /api/pty
+// {size}, POST /api/pty/:id/connect-token
+// (x-opencode-ticket: 1), WS /api/pty/:id/connect?ticket=
+// &cursor=, PUT resize, DELETE. Multiple independent tabs:
+// the pure state machine (lib/terminal.js) owns per-tab
+// buffer/status/cursor; this holder owns sockets keyed by
+// tab key. Switching right-panel tabs or terminal tabs
+// kills nothing; background tabs keep buffering. Closing a
+// tab closes only its socket and DELETEs only its session.
+const termHolder = { state: createTermTabs(), sockets: new Map(),
+  scroll: new Map(), listeners: new Set(), raf: 0 };
 function termNotify() {
   if (termHolder.raf) return;
   const fire = () => { termHolder.raf = 0; termHolder.listeners.forEach((fn) => fn()); };
   termHolder.raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame(fire) : setTimeout(fire, 16);
 }
-async function termStart(t, size) {
+async function termConnect(t, key, size) {
   const h = termHolder;
-  if (h.status === "starting" || h.status === "connected") return;
-  h.status = "starting"; h.error = null; h.intentional = false; h.term = createTerm(); termNotify();
+  const alive = () => findTermTab(h.state, key);
   try {
     const created = unwrap(await api("/api/pty", { method: "POST", body: JSON.stringify({ size }) }));
     const id = created && created.id;
     if (!id) throw new Error(t("termNoId"));
+    if (!alive()) { // tab closed while starting: don't leak the session
+      api(`/api/pty/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {});
+      return;
+    }
+    setTabSession(h.state, key, { id, cwd: created.cwd, command: created.command,
+      title: created.title, size });
+    termNotify();
     const token = unwrap(await api(`/api/pty/${encodeURIComponent(id)}/connect-token`,
       { method: "POST", headers: { "x-opencode-ticket": "1" }, body: "{}" }));
     if (!token || !token.ticket) throw new Error(t("termNoId"));
+    if (!alive()) {
+      api(`/api/pty/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {});
+      return;
+    }
     const ws = new WebSocket(ptyConnectUrl(location, id, token.ticket, 0));
     ws.binaryType = "arraybuffer";
-    h.id = id; h.ws = ws; h.size = size; h.cursor = 0;
-    ws.onopen = () => { h.status = "connected"; termNotify(); };
-    ws.onmessage = (msg) => {
-      const frame = parsePtyFrame(msg.data);
-      if (frame.kind === "meta") { if (frame.cursor != null) h.cursor = frame.cursor; return; }
-      feedTerm(h.term, frame.text); termNotify();
+    h.sockets.set(key, ws);
+    ws.onopen = () => { if (alive()) { setTabStatus(h.state, key, "connected"); termNotify(); } };
+    ws.onmessage = (msg) => { if (tabFrame(h.state, key, parsePtyFrame(msg.data))) termNotify(); };
+    ws.onerror = () => {
+      const tab = alive();
+      if (tab && tab.status !== "closed") { tab.error = t("termClosed"); termNotify(); }
     };
-    ws.onerror = () => { if (h.status !== "closed") { h.error = t("termClosed"); } termNotify(); };
     ws.onclose = () => {
-      if (h.ws === ws) { h.ws = null; h.id = null; }
-      h.status = "closed"; termNotify();
+      if (h.sockets.get(key) === ws) h.sockets.delete(key);
+      const tab = alive();
+      if (tab) { tab.id = null; setTabStatus(h.state, key, "closed"); termNotify(); }
     };
   } catch (e) {
-    h.status = "error"; h.error = errText(e); h.id = null; h.ws = null; termNotify();
+    const tab = alive();
+    if (tab) {
+      if (tab.id) api(`/api/pty/${encodeURIComponent(tab.id)}`, { method: "DELETE" }).catch(() => {});
+      failTermTab(h.state, key, errText(e)); // only this tab; others untouched
+      termNotify();
+    }
   }
 }
-function termStop() {
+function termNew(t, size) {
+  const tab = addTermTab(termHolder.state);
+  termNotify();
+  termConnect(t, tab.key, size);
+  return tab;
+}
+function termRetry(t, key, size) {
+  if (!restartTermTab(termHolder.state, key)) return;
+  termNotify();
+  termConnect(t, key, size);
+}
+function termClose(key) {
   const h = termHolder;
-  h.intentional = true;
-  const { id, ws } = h;
-  h.id = null; h.ws = null; h.status = "idle"; h.error = null;
+  const removed = closeTermTab(h.state, key); // first: late frames drop
+  if (!removed) return;
+  const ws = h.sockets.get(key);
+  h.sockets.delete(key); h.scroll.delete(key);
   try { ws && ws.close(); } catch { /* already closed */ }
-  if (id) api(`/api/pty/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {});
+  if (removed.id) api(`/api/pty/${encodeURIComponent(removed.id)}`, { method: "DELETE" }).catch(() => {});
   termNotify();
 }
 function measureTerm(el) {
@@ -273,73 +304,126 @@ function measureTerm(el) {
   } catch { /* fallback metrics */ }
   return estimateSize(el.clientWidth - 24, el.clientHeight - 20, charPx, linePx);
 }
+function syncTermSize(el) {
+  const tab = activeTermTab(termHolder.state);
+  if (!el || !tab || !tab.id || tab.status !== "connected") return;
+  const size = measureTerm(el);
+  if (tab.size && size.cols === tab.size.cols && size.rows === tab.size.rows) return;
+  tab.size = size;
+  api(`/api/pty/${encodeURIComponent(tab.id)}`,
+    { method: "PUT", body: JSON.stringify({ size }) }).catch(() => {});
+  termNotify();
+}
 function TerminalTab({ t }) {
   const [, setTick] = useState(0);
   const preRef = React.useRef(null);
   const stickRef = React.useRef(true);
   const h = termHolder;
+  const active = activeTermTab(h.state);
+  const activeKey = active ? active.key : null;
   useEffect(() => {
     const fn = () => setTick((n) => n + 1);
     h.listeners.add(fn);
     return () => h.listeners.delete(fn);
   }, [h]);
+  // On switch: restore that tab's scroll (or stick to bottom),
+  // focus it, and resize its PTY to the current container.
+  useEffect(() => {
+    const el = preRef.current;
+    if (!el || !activeKey) return;
+    const saved = h.scroll.get(activeKey);
+    stickRef.current = saved == null;
+    el.scrollTop = saved == null ? el.scrollHeight : saved;
+    el.focus();
+    syncTermSize(el);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeKey]);
   useEffect(() => {
     const el = preRef.current;
     if (el && stickRef.current) el.scrollTop = el.scrollHeight;
   });
+  // A tab created from the empty state starts at the default
+  // size; fit its PTY to the container once it connects.
+  const activeStatus = active ? active.status : null;
+  useEffect(() => { if (activeStatus === "connected") syncTermSize(preRef.current); },
+    [activeKey, activeStatus]);
   useEffect(() => {
     const el = preRef.current;
     if (!el || typeof ResizeObserver !== "function") return undefined;
     let timer = 0;
     const ro = new ResizeObserver(() => {
       clearTimeout(timer);
-      timer = setTimeout(() => {
-        if (!h.id || h.status !== "connected") return;
-        const size = measureTerm(el);
-        if (h.size && size.cols === h.size.cols && size.rows === h.size.rows) return;
-        h.size = size;
-        api(`/api/pty/${encodeURIComponent(h.id)}`,
-          { method: "PUT", body: JSON.stringify({ size }) }).catch(() => {});
-      }, 180);
+      timer = setTimeout(() => syncTermSize(el), 180);
     });
     ro.observe(el);
     return () => { clearTimeout(timer); ro.disconnect(); };
-  }, [h]);
-  const start = async () => { await termStart(t, measureTerm(preRef.current)); preRef.current && preRef.current.focus(); };
-  const live = h.status === "connected" || h.status === "starting";
-  const statusText = h.status === "starting" ? t("termStarting")
-    : h.status === "connected" ? t("termConnected")
-    : h.status === "closed" ? t("termClosed")
-    : h.status === "error" ? t("termFailed") : "";
-  const lines = h.term ? termLines(h.term) : [];
+  }, [h, activeKey]);
+  const statusText = (tab) => tab.status === "starting" ? t("termStarting")
+    : tab.status === "connected" ? t("termConnected")
+    : tab.status === "closed" ? t("termClosed")
+    : tab.status === "error" ? t("termFailed") : "";
+  const sendActive = (data) => {
+    const ws = activeKey && h.sockets.get(activeKey);
+    if (ws && ws.readyState === WebSocket.OPEN) { ws.send(data); return true; }
+    return false;
+  };
+  const lines = active ? termLines(active.term) : [];
   return (
     <TabShell t={t} title={t("terminal")}>
-      <div className="term-bar">
-        {live
-          ? <button onClick={termStop}>{t("closeTerminal")}</button>
-          : <button className="primary" onClick={start}>{t("newTerminal")}</button>}
-        {statusText && <span className={"pill " + (h.status === "connected" ? "ok" : h.status === "starting" ? "warn" : "bad")}>{statusText}</span>}
-        {h.size && live && <span className="pill">{h.size.cols}×{h.size.rows}</span>}
-        <span className="hint">{t("termHint")}</span>
+      <div className="term-tabs" role="tablist" aria-label={t("termTabs")}>
+        {h.state.tabs.map((tab) => {
+          const title = termTabTitle(tab, t("terminal"));
+          return (
+            <span key={tab.key} className={"term-tab" + (tab.key === activeKey ? " active" : "")}>
+              <button role="tab" aria-selected={tab.key === activeKey} className="term-tab-main"
+                title={tab.cwd || tab.command || title}
+                onClick={() => { selectTermTab(h.state, tab.key); termNotify(); }}>
+                <span className={"term-dot " + tab.status} aria-hidden="true" />
+                {title}
+              </button>
+              <button className="term-tab-close" title={t("closeTerminal") + " " + title}
+                aria-label={t("closeTerminal") + " " + title}
+                onClick={() => termClose(tab.key)}>✕</button>
+            </span>
+          );
+        })}
+        <button className="term-tab-new" title={t("newTerminal")} aria-label={t("newTerminal")}
+          onClick={() => termNew(t, measureTerm(preRef.current))}>＋ {t("newTerminal")}</button>
       </div>
-      {h.error && <div className="errbox"><span className="err">{h.error}</span>
-        {!live && <button onClick={start}>{t("retry")}</button>}</div>}
-      {!h.term && h.status === "idle"
+      {!active
         ? <div className="empty">{t("termEmpty")}</div>
-        : <pre ref={preRef} className="term" tabIndex={0} aria-label={t("terminal")}
-            onScroll={(e) => { const el = e.currentTarget; stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}
+        : <>
+          <div className="term-bar">
+            <span className={"pill " + (active.status === "connected" ? "ok" : active.status === "starting" ? "warn" : "bad")}>
+              {statusText(active)}</span>
+            {active.size && isTabLive(active) && <span className="pill">{active.size.cols}×{active.size.rows}</span>}
+            <span className="hint">{t("termHint")}</span>
+          </div>
+          {active.error && <div className="errbox"><span className="err">{active.error}</span>
+            {!isTabLive(active) && <button onClick={() => termRetry(t, active.key, measureTerm(preRef.current))}>{t("retry")}</button>}</div>}
+          {active.status === "closed" && !active.error && <div className="errbox">
+            <span className="err">{t("termClosed")}</span>
+            <button onClick={() => termRetry(t, active.key, measureTerm(preRef.current))}>{t("retry")}</button></div>}
+          <pre key={active.key} ref={preRef} className="term" tabIndex={0}
+            aria-label={termTabTitle(active, t("terminal"))}
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+              h.scroll.set(active.key, stickRef.current ? null : el.scrollTop);
+              if (stickRef.current) h.scroll.delete(active.key);
+            }}
             onClick={() => preRef.current && preRef.current.focus()}
             onPaste={(e) => {
               const text = e.clipboardData && e.clipboardData.getData("text");
-              if (text && h.ws && h.ws.readyState === WebSocket.OPEN) { e.preventDefault(); h.ws.send(text); }
+              if (text && sendActive(text)) e.preventDefault();
             }}
             onKeyDown={(e) => {
-              if (!h.ws || h.ws.readyState !== WebSocket.OPEN) return;
               const data = keyToPty(e);
-              if (data !== null) { e.preventDefault(); h.ws.send(data); }
+              if (data !== null && sendActive(data)) e.preventDefault();
             }}>{lines.map((spans, li) => (
               <span key={li}>{spans.map((s, si) => <span key={si} style={styleCss(s.style)}>{s.text}</span>)}{"\n"}</span>
-            ))}</pre>}
+            ))}</pre>
+        </>}
     </TabShell>
   );
 }

@@ -176,3 +176,14 @@ details.raw pre{background:var(--code);border:1px solid var(--divider);border-ra
  .app.left-open .scrim{opacity:1;pointer-events:auto}
  .ver,.conn-text,.lang-sel{display:none}.logo{font-size:15px}
  .crow select{max-width:44vw}.messages{padding:13px 10px}}
+.term-tabs{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.term-tab{display:inline-flex;align-items:center;border:1px solid var(--divider);border-radius:8px;overflow:hidden}
+.term-tab.active{border-color:var(--primary);background:var(--paper)}
+.term-tab-main{display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;color:inherit;padding:5px 4px 5px 9px;cursor:pointer;font:inherit}
+.term-tab-close{border:0;background:transparent;color:var(--muted);padding:5px 8px 5px 2px;cursor:pointer;font:inherit}
+.term-tab-close:hover{color:inherit}
+.term-tab-new{border:1px dashed var(--divider);border-radius:8px;background:transparent;color:inherit;padding:5px 10px;cursor:pointer;font:inherit}
+.term-dot{width:7px;height:7px;border-radius:50%;background:var(--muted);flex:none}
+.term-dot.connected{background:#22c55e}
+.term-dot.starting{background:#eab308}
+.term-dot.error,.term-dot.closed{background:#ef4444}

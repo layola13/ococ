@@ -240,3 +240,106 @@ export function estimateSize(widthPx, heightPx, charPx, linePx) {
   if (!widthPx || !heightPx || !charPx || !linePx) return clampSize(80, 24);
   return clampSize(Math.floor(widthPx / charPx), Math.floor(heightPx / linePx));
 }
+
+// --- Multi-tab terminal state machine (pure, no DOM/WS) ---
+// Each tab owns an independent PTY session id, output buffer
+// (createTerm), status and cursor; switching only changes
+// activeKey, background tabs keep buffering. The component
+// owns sockets keyed by tab.key and DELETEs only the closed
+// tab's own id. Seq numbers are never reused, so titles stay
+// distinguishable after closes.
+export function createTermTabs() {
+  return { tabs: [], activeKey: null, nextSeq: 1 };
+}
+export function addTermTab(state) {
+  const seq = state.nextSeq++;
+  const tab = {
+    key: "term-" + seq, seq, id: null, term: createTerm(),
+    status: "starting", error: null, cursor: 0, size: null,
+    cwd: "", command: "", title: "",
+  };
+  state.tabs.push(tab);
+  state.activeKey = tab.key;
+  return tab;
+}
+export const findTermTab = (state, key) => state.tabs.find((x) => x.key === key) || null;
+export const activeTermTab = (state) => findTermTab(state, state.activeKey);
+export const isTabLive = (tab) => !!tab && (tab.status === "starting" || tab.status === "connected");
+export function setTabSession(state, key, session) {
+  const tab = findTermTab(state, key);
+  if (!tab || !session) return null;
+  tab.id = session.id || null;
+  tab.cwd = session.cwd || "";
+  tab.command = session.command || "";
+  tab.title = session.title || "";
+  if (session.size) tab.size = session.size;
+  return tab;
+}
+export function setTabStatus(state, key, status, error) {
+  const tab = findTermTab(state, key);
+  if (!tab) return null;
+  tab.status = status;
+  if (error !== undefined) tab.error = error;
+  return tab;
+}
+// A failed create/connect marks only its own tab; existing
+// tabs keep their sessions, buffers and status.
+export function failTermTab(state, key, error) {
+  const tab = findTermTab(state, key);
+  if (!tab) return null;
+  tab.status = "error"; tab.error = error || null; tab.id = null;
+  return tab;
+}
+// Retry reuses the same tab (same seq/title slot) with a
+// fresh buffer; other tabs are untouched.
+export function restartTermTab(state, key) {
+  const tab = findTermTab(state, key);
+  if (!tab) return null;
+  tab.term = createTerm(); tab.status = "starting"; tab.error = null;
+  tab.id = null; tab.cursor = 0; tab.cwd = ""; tab.command = ""; tab.title = "";
+  state.activeKey = tab.key;
+  return tab;
+}
+// Output routes strictly by tab key; frames for a closed
+// (removed) tab are dropped, never resurrect it.
+export function feedTab(state, key, text) {
+  const tab = findTermTab(state, key);
+  if (!tab) return null;
+  feedTerm(tab.term, text);
+  return tab;
+}
+export function tabFrame(state, key, frame) {
+  const tab = findTermTab(state, key);
+  if (!tab || !frame) return null;
+  if (frame.kind === "meta") { if (frame.cursor != null) tab.cursor = frame.cursor; }
+  else feedTerm(tab.term, frame.text);
+  return tab;
+}
+export function selectTermTab(state, key) {
+  if (!findTermTab(state, key)) return activeTermTab(state);
+  state.activeKey = key;
+  return activeTermTab(state);
+}
+// Removes and returns the tab (component closes its socket
+// and DELETEs tab.id). Closing the active tab activates the
+// right neighbor, else the left, else the empty state.
+export function closeTermTab(state, key) {
+  const idx = state.tabs.findIndex((x) => x.key === key);
+  if (idx === -1) return null;
+  const [removed] = state.tabs.splice(idx, 1);
+  if (state.activeKey === key) {
+    const next = state.tabs[idx] || state.tabs[idx - 1] || null;
+    state.activeKey = next ? next.key : null;
+  }
+  return removed;
+}
+const baseName = (p) => {
+  const parts = String(p || "").split(/[\\/]/).filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : "";
+};
+// Title from what the backend actually returned: seq plus
+// cwd basename, else command basename, else seq alone.
+export function termTabTitle(tab, label) {
+  const suffix = baseName(tab && tab.cwd) || baseName(tab && tab.command);
+  return label + " " + (tab ? tab.seq : "") + (suffix ? " · " + suffix : "");
+}

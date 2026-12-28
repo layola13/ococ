@@ -5,7 +5,7 @@ import { markdown, diffLines, esc } from "./src/lib/markdown.js";
 import { classifyEvent, normModels, normRelay, normSession, msgParts, toolSummary } from "./src/lib/normalize.js";
 import { asArray, unwrap } from "./src/lib/api.js";
 import { themeById, THEMES } from "./src/lib/theme.js";
-import { createTerm, feedTerm, termText, termLines, keyToPty, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, color256 } from "./src/lib/terminal.js";
+import { createTerm, feedTerm, termText, termLines, keyToPty, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, color256, createTermTabs, addTermTab, setTabSession, setTabStatus, feedTab, tabFrame, selectTermTab, closeTermTab, activeTermTab, termTabTitle, failTermTab, restartTermTab, isTabLive } from "./src/lib/terminal.js";
 
 let n = 0;
 const ok = (cond, name) => { assert(cond, name); n++; };
@@ -79,4 +79,54 @@ ok(parsePtyFrame(new TextEncoder().encode("hi")).text === "hi", "frame binary ou
 ok(ptyConnectUrl({ protocol: "https:", host: "h:1" }, "a/b", "t k", 7) === "wss://h:1/api/pty/a%2Fb/connect?ticket=t%20k&cursor=7", "pty url");
 ok(clampSize(1, 9999).cols === 20 && clampSize(1, 9999).rows === 200, "clamp size");
 ok(estimateSize(720, 340, 7.2, 17).cols === 100, "estimate size");
+// --- terminal multi-tab state machine ---
+const tabs = createTermTabs();
+ok(tabs.tabs.length === 0 && activeTermTab(tabs) === null, "tabs empty state");
+const ta = addTermTab(tabs);
+const tb = addTermTab(tabs);
+ok(ta.key !== tb.key && ta.seq === 1 && tb.seq === 2, "tabs distinct key/seq");
+ok(activeTermTab(tabs).key === tb.key, "tabs new tab becomes active");
+ok(ta.status === "starting" && isTabLive(ta), "tab starts in starting");
+setTabSession(tabs, ta.key, { id: "pty-a", cwd: "/home/u/proj-a", command: "/bin/bash", size: { cols: 80, rows: 24 } });
+setTabSession(tabs, tb.key, { id: "pty-b", cwd: "/home/u/proj-b", command: "/bin/zsh", size: { cols: 100, rows: 30 } });
+setTabStatus(tabs, ta.key, "connected"); setTabStatus(tabs, tb.key, "connected");
+feedTab(tabs, ta.key, "AAA-ONLY\r\n");
+feedTab(tabs, tb.key, "BBB-ONLY\r\n");
+ok(termText(ta.term).includes("AAA-ONLY") && !termText(ta.term).includes("BBB"), "tab A buffer isolated");
+ok(termText(tb.term).includes("BBB-ONLY") && !termText(tb.term).includes("AAA"), "tab B buffer isolated");
+selectTermTab(tabs, ta.key);
+feedTab(tabs, tb.key, "BBB-MORE\r\n"); // background tab keeps buffering
+ok(activeTermTab(tabs).key === ta.key && termText(tb.term).includes("BBB-MORE"), "switch keeps bg buffering, no crosstalk");
+selectTermTab(tabs, "nope");
+ok(activeTermTab(tabs).key === ta.key, "select unknown tab is no-op");
+tabFrame(tabs, ta.key, { kind: "meta", cursor: 11 });
+tabFrame(tabs, tb.key, { kind: "meta", cursor: 22 });
+ok(ta.cursor === 11 && tb.cursor === 22, "tab cursors independent");
+ok(termTabTitle(ta, "终端") === "终端 1 · proj-a", "tab title seq + cwd basename");
+ok(termTabTitle({ seq: 3, cwd: "", command: "/bin/bash" }, "Terminal") === "Terminal 3 · bash", "tab title falls back to command basename");
+ok(termTabTitle({ seq: 4, cwd: "/", command: "" }, "Terminal") === "Terminal 4", "tab title seq only, nothing invented");
+// new-tab failure does not disturb existing tabs
+const tc = addTermTab(tabs);
+failTermTab(tabs, tc.key, "boom");
+ok(tc.status === "error" && tc.error === "boom" && !isTabLive(tc), "failed new tab has error state");
+ok(ta.status === "connected" && tb.status === "connected" && termText(ta.term).includes("AAA-ONLY"), "failure leaves existing tabs untouched");
+restartTermTab(tabs, tc.key);
+ok(tc.status === "starting" && tc.error === null && tc.id === null && termText(tc.term).trim() === "", "retry resets same tab");
+// closing non-active keeps active; late frames for closed tab dropped
+const removedB = closeTermTab(tabs, tb.key);
+ok(removedB.id === "pty-b" && activeTermTab(tabs).key === tc.key, "close non-active keeps active, returns own session");
+feedTab(tabs, tb.key, "GHOST");
+ok(!tabs.tabs.some((x) => x.key === tb.key), "closed tab not resurrected by late frame");
+// closing active falls to right neighbor, then left, then empty
+const td = addTermTab(tabs); // tabs: a, c, d ; active d
+selectTermTab(tabs, tc.key);
+closeTermTab(tabs, tc.key);
+ok(activeTermTab(tabs).key === td.key, "close active selects right neighbor");
+closeTermTab(tabs, td.key);
+ok(activeTermTab(tabs).key === ta.key, "close active at end selects left neighbor");
+closeTermTab(tabs, ta.key);
+ok(tabs.tabs.length === 0 && activeTermTab(tabs) === null, "closing last tab returns to empty state");
+const te = addTermTab(tabs);
+ok(te.seq === 5, "seq never reused after closes");
+ok(closeTermTab(tabs, "nope") === null && tabs.tabs.length === 1, "close unknown tab is no-op");
 console.log(`cxu-web web-src tests: ${n} passed`);
