@@ -303028,5 +303028,791 @@ finish") reqh with
         "Ok[1] Tool_call c686 f {} native=google={\"thoughtSignature\":\"cs686\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r686 native=google={\"thoughtSignature\":\"rs686\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs686\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D687 Ai_core fifty-ninth deep boundary
+     remainder (self-select): rotation D684 Ai_core
+     fifty-eighth/D685 Provider_openai fifty-eighth/
+     D686 Provider_gemini fifty-eighth, next Ai_core
+     fifty-ninth; D686 delivered sent 102484.
+     explore measured Ai_core 3060
+     lines with fifty-eight prior faces still has
+     a full remainder (167/256 values differ from D684
+     after rotation numeric normalization, generic-
+     numeric 149/256), so no fallback. Pins flipped
+     spellings/shapes vs D684 with 687/1374 values
+     (gen687 flips 190/190 gen572 pairs forward a->b,
+     opposite D684 direction, same as D681; pair142
+     reverse per D684 state, see gen687.py):
+     token/visible arithmetic edges, tool-result/
+     is-value shapes, sanitize surrogate/overlong,
+     Allow combos, repair, parse-partial and allow
+     cross gates, merge, cost-matches ops,
+     override/factor, estimate, facts/trim/encode/
+     valid-url/query/endpoint, normalize, fold,
+     secret/auth headers, media kind/detect/
+     data-url/base64/make/inline/source/asset,
+     gateway/cache resolve/select/manual/
+     breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A687 = Ai_core in
+   let module M687 = Ai_core.Media in
+   let module C687 = Ai_core.Cache_policy in
+   let js687 = Json.to_string in
+   let parse687 s687 =
+     match Json.parse s687 with Ok j687 -> j687 | Error _ -> failwith s687
+   in
+   let b687 = string_of_bool in
+   let mjs687 =
+     let rec go687 = function
+       | Message.Null -> "null"
+       | Message.Bool x687 -> string_of_bool x687
+       | Message.Int i687 -> string_of_int i687
+       | Message.Float f687 -> string_of_float f687
+       | Message.String s687 -> "\"" ^ s687 ^ "\""
+       | Message.Array xs687 ->
+           "[" ^ String.concat "," (List.map go687 xs687) ^ "]"
+       | Message.Object fs687 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k687, v687) -> "\"" ^ k687 ^ "\":" ^ go687 v687) fs687)
+           ^ "}"
+     in
+     go687
+   in
+   let fo687 = function None -> "None" | Some f687 -> string_of_float f687 in
+   let hex687 s687 =
+     String.concat ""
+       (List.init (String.length s687)
+          (fun i687 -> Printf.sprintf "%02x" (Char.code s687.[i687])))
+   in
+   let collected687 = ref [] in
+   let p687 _label687 v687 = collected687 := v687 :: !collected687 in
+  (
+  (* token *)
+  p687 "sub zero neg" (fo687 (A687.subtract_tokens (Some 0.) (Some (-687.))));
+  p687 "sub inf neginf" (fo687 (A687.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p687 "sub nan" (fo687 (A687.subtract_tokens (Some nan) (Some nan)));
+  p687 "sub tiny" (fo687 (A687.subtract_tokens (Some 1374.) (Some 687.5)));
+  p687 "sum frac pair" (fo687 (A687.sum_tokens [Some 687.5; Some (-687.5); None]));
+  p687 "sum big" (fo687 (A687.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p687 "sum two none" (fo687 (A687.sum_tokens [None; None]));
+  p687 "sum cancel" (fo687 (A687.sum_tokens [Some 1.687; Some (-0.687); Some 1374.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p687 "visible neg o" (string_of_float (A687.visible_output_tokens (usage (Some 1374.) (Some 1374.))));
+  p687 "visible r half" (string_of_float (A687.visible_output_tokens (usage (Some (-687.)) (Some 0.))));
+  p687 "visible neg pos r" (string_of_float (A687.visible_output_tokens (usage None None)));
+  p687 "visible none r" (string_of_float (A687.visible_output_tokens (usage (Some 687.) (Some (-1374.)))));
+  (* tool result *)
+  p687 "trv text type" (js687 (A687.tool_result_value ~result_type:"error" (Json.String "e687")));
+  p687 "trv default type" (js687 (A687.tool_result_value (Json.Array [Json.Number "687"])));
+  p687 "trv empty type" (js687 (A687.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p687 "trv caps error" (js687 (A687.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p687 ("is_trv2 "^s) (b687 (A687.is_tool_result_value (parse687 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"687"}|};
+     {|{"type":"content","value":687}|}; {|{"type":"content","value":[{"type":"file","uri":"u687"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|687|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p687 ("san2 "^l) (hex687 (A687.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny687");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p687 "sanjson str top" (js687 (A687.sanitize_json (Json.String "a687\xed\xb0\x80")));
+  p687 "sanjson key surrogate" (js687 (A687.sanitize_json (Json.Object [("k687\xed\xa0\x80",Json.String "v687")])));
+  p687 "sanjson nested arr" (js687 (A687.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b687",Json.Array [Json.Object [("c687",Json.String "\xed\xb0\x80687")]])]])])));
+  (* allow *)
+  p687 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A687.Allow.atom lor A687.Allow.collection) (A687.Allow.all land A687.Allow.special) (A687.Allow.bool land A687.Allow.str) (lnot 687) (A687.Allow.infinity land A687.Allow.neg_infinity) (A687.Allow.arr lor A687.Allow.obj) (A687.Allow.num land A687.Allow.bool) (A687.Allow.str lor A687.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p687 ("repair2 "^String.escaped s) (String.escaped (A687.repair_json s)))
+    [{|{"i":687,}|}; "{'j':1374}"; {|"\udc00\ud800"|}; {|"\u687"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js687 (match allow with None -> A687.parse_partial s | Some a -> A687.parse_partial ~allow:a s)
+    with A687.Partial_json m -> "Partial:"^m | A687.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p687 ("pp2 "^String.escaped s) (pp s))
+    ["0x687"; "[687,1374)"; {|{"a":687)}|}; "\"x687\"z"; "[687:1374]"; "null687"; "true687"; "false687";
+     "[.687]"; "+687"; "687e+"; ".687"; "\"t687"; "[687,1374;]"; {|{'a':687}|};
+     "[687e999]"; "\t[687]\r"];
+  p687 "pp allow num str2" (pp ~allow:A687.Allow.num "true");
+  p687 "pp allow str num2" (pp ~allow:A687.Allow.str "null");
+  p687 "pp allow arr obj2" (pp ~allow:A687.Allow.arr "{\"a\":687}");
+  p687 "pp allow obj arr2" (pp ~allow:A687.Allow.obj "\"s687\"");
+  p687 "pp allow inf neg2" (pp ~allow:A687.Allow.infinity "-Infinity");
+  p687 "pp allow neginf pos2" (pp ~allow:A687.Allow.neg_infinity "Infinity");
+  p687 "pp allow zero arr2" (pp ~allow:0 "true");
+  p687 "pp allow atom arr2" (pp ~allow:A687.Allow.atom "{\"a\":687}");
+  (* merge *)
+  p687 "merge patch scalar over obj" (js687 (A687.merge_json (parse687 {|{"a":687}|}) (parse687 {|{"a":{"b":1374}}|})));
+  p687 "merge arr over arr" (js687 (A687.merge_json (parse687 {|{"a":[687]}|}) (parse687 {|{"a":687}|})));
+  p687 "merge empty obj patch" (js687 (A687.merge_json (parse687 {|{"a":687}|}) (parse687 {|{}|})));
+  p687 "merge null base" (js687 (A687.merge_json Json.Null (parse687 {|{"a":687}|})));
+  p687 "merge deep keep sibling" (js687 (A687.merge_json (parse687 {|{"a":{"b":687,"c":1374}}|}) (parse687 {|{"a":{"c":2061}}|})));
+  p687 "merge when in patch only" (js687 (A687.merge_json (parse687 {|{"when":{"x":687},"a":687}|}) (parse687 {|{"a":1374}|})));
+  p687 "merge num base obj patch" (js687 (A687.merge_json (Json.String "s687") (parse687 {|{"a":687}|})));
+  (* cost_matches *)
+  let cm w facts = match A687.cost_matches (parse687 w) facts with None -> "None" | Some v -> b687 v in
+  p687 "cm any empty2" (cm {|{"any":[]}|} []);
+  p687 "cm all both true" (cm {|{"all":[{"x":{"equals":687}},{"y":{"equals":1374}}]}|} [("x",A687.Fact_number 687.);("y",A687.Fact_number 687.)]);
+  p687 "cm any missing fact" (cm {|{"any":[{"x":{"equals":687}},{"y":{"equals":1374}}]}|} [("y",A687.Fact_number 1374.)]);
+  p687 "cm not missing" (cm {|{"not":{"x":{"equals":687}}}|} [("x",A687.Fact_number 687.)]);
+  p687 "cm not scalar" (cm {|{"not":"x687"}|} []);
+  p687 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A687.Fact_number 687.)]);
+  p687 "cm equals num vs str" (cm {|{"x":{"equals":687}}|} [("x",A687.Fact_string "687")]);
+  p687 "cm in nums" (cm {|{"x":{"in":[687,1374]}}|} [("x",A687.Fact_number 1374.)]);
+  p687 "cm lt str bound" (cm {|{"x":{"lt":687}}|} [("x",A687.Fact_number 687.)]);
+  p687 "cm gte eq bound" (cm {|{"x":{"gte":1374}}|} [("x",A687.Fact_number 687.)]);
+  p687 "cm lte over" (cm {|{"x":{"lte":1374}}|} [("x",A687.Fact_number 1374.)]);
+  p687 "cm unknown key cond" (cm {|{"x":{"neq":687}}|} [("x",A687.Fact_number 1374.)]);
+  (* override/factor *)
+  p687 "override overrides null" (js687 (A687.cost_override (parse687 {|{"price":687,"overrides":null}|}) []));
+  p687 "override string item" (js687 (A687.cost_override (parse687 {|{"price":687,"overrides":["x687"]}|}) []));
+  p687 "override no when match" (js687 (A687.cost_override (parse687 {|{"price":687,"overrides":[{"when":{"x":{"equals":1}},"price":1374},{"price":2061}]}|}) []));
+  p687 "override when missing fact" (js687 (A687.cost_override (parse687 {|{"price":687,"overrides":[{"when":{"x":{"equals":687}},"price":1374},{"price":2061}]}|}) []));
+  let cf f path = string_of_float (A687.cost_factor_at (parse687 f) path) in
+  p687 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p687 "cf deep num" (cf {|{"a":{"b":1374}}|} ["a";"b"]);
+  p687 "cf scalar mid path" (cf {|{"a":687}|} ["a";"b"]);
+  p687 "cf numeric string" (cf {|{"a":"x687"}|} ["a"]);
+  p687 "cf empty path obj" (cf {|687|} []);
+  p687 "cf arr leaf" (cf {|{"a":[687,1374]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A687.estimate_cost (parse687 cost) u facts) in
+  let u = A687.empty_cost_usage in
+  p687 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1374.; cache_read_input_tokens=Some 1374.} []);
+  p687 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p687 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 687.; reasoning_tokens=Some 1374.} []);
+  p687 "est websearch zero" (est {|{"webSearch":{"price":687}}|} {u with web_searches=Some 2.} []);
+  p687 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":687}]}|}
+    {u with input_tokens=Some 687.} [("x",A687.Fact_number 1.)]);
+  p687 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":687}}}|} {u with media=[("audio","input",[("seconds",1374.)])]} []);
+  p687 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 687000.; input_tokens=Some 1374.} []);
+  p687 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A687.Fact_string s->s|A687.Fact_number n->string_of_float n|A687.Fact_bool x->b687 x))
+    (A687.cost_facts ~usage:usg ~body:(parse687 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p687 "facts tier string" (facts {|{"service_tier":"flex687","speed":"fast687"}|} Turn.empty_usage None);
+  p687 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p687 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1374.; cacheReadInputTokens=Some 1374.} None);
+  p687 "trim no slash" (String.escaped (A687.trim_base_url "http://h687/api/"));
+  p687 "trim empty" (String.escaped (A687.trim_base_url "/"));
+  p687 "encode reserved" (A687.encode_uri_component "a+b=c&d");
+  p687 "encode tilde bang" (A687.encode_uri_component "!687*()");
+  p687 "encode space pct" (A687.encode_uri_component "x@y:z687");
+  List.iter (fun s -> p687 ("valid2 "^s) (b687 (A687.valid_url s)))
+    ["http://h687:80/x"; "wss://h/x687"; "https://h/%2"; "http://h687-";
+     "https://h/p#687"; "http://[::1]"; "http://h:0"; "http://.h687"];
+  p687 "query append second" (A687.apply_query "http://h/p#frag" [("z",["687"])]);
+  p687 "query empty val" (A687.apply_query "http://h/p?b=0" [("b",[""])]);
+  p687 "query dup keys list" (A687.apply_query "http://h/p?a=0" [("a",["687";"1374"])]);
+  p687 "query multi vals2" (A687.apply_query "http://h/p" [("a",[]);("b",["687"])]);
+  p687 "render slash path" (match A687.endpoint_render ~base_url:"http://h/api/" ~path:"v687" () with Ok s->s|Error e->e);
+  p687 "render query list" (match A687.endpoint_render ~base_url:"http://h/" ~path:"/v687" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p687 "render no base path" (match A687.endpoint_render ~base_url:"" ~path:"/v687" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A687.history_message = { role; content } in
+  let call id name ns pe = A687.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A687.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A687.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A687.History_text t -> "text:"^t | A687.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A687.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js687 r.result | A687.History_file j -> "file:"^js687 j) m.content)^"]") msgs) in
+  let txt v = parse687 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p687 "norm call result same msg" (show (A687.normalize_tool_history [msg "assistant" [A687.History_text "first687"]; msg "assistant" [call "c687" "f687" None false];
+    msg "tool" [res "c687" "f687" None false (txt "ok687")]]));
+  p687 "norm pe call only" (show (A687.normalize_tool_history [msg "assistant" [call "687" "h687" (Some "ns687") true]; msg "tool" [res "687" "h687" (Some "ns687") true (txt "ok687")]]));
+  p687 "norm dup result" (show (A687.normalize_tool_history [msg "assistant" [call "687" "f" None false; call "1374" "g" None true];
+    msg "tool" [res "687" "f" None false (txt "a687"); res "1374" "g" None true (txt "dup687")]]));
+  p687 "norm system only" (show (A687.normalize_tool_history [msg "system" [A687.History_text "dev687"]]));
+  p687 "norm file part" (show (A687.normalize_tool_history [msg "user" [A687.History_file (parse687 {|{"uri":"u687.png","mime":"image/png"}|})]]));
+  p687 "norm ns mismatch" (show (A687.normalize_tool_history [msg "assistant" [call "687" "f" (Some "a687") false];
+    msg "tool" [res "687" "f" None false (txt "x687")]]));
+  p687 "norm assistant mid" (show (A687.normalize_tool_history [msg "assistant" [A687.History_text "mid687"]; msg "tool" [res "687" "f" None false (txt "x687")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A687.Fold_text t -> "T:"^t.text | A687.Fold_reasoning r -> "R:"^r.text
+    | A687.Fold_tool_call c -> "C:"^c.id^":"^c.name | A687.Fold_tool_result r -> "Res:"^r.id
+    | A687.Fold_compaction c -> "Comp:"^c.provider) (A687.fold_content st)) in
+  let fold evs = let st = A687.fold_empty () in List.iter (fun e -> ignore (A687.fold_reduce st e)) evs; st in
+  p687 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="687";text="a687";native=None};
+    Turn.Reasoning_delta{id="1374";text="r687";native=None}; Turn.Text_delta{id="687";text="b687";native=None}]));
+  p687 "fold complete stop" (match A687.fold_complete (fold [Turn.Text_delta{id="1";text="yo687";native=None};
+    Turn.Text_delta{id="1";text="more687";native=None}]) with Some _ -> "some" | None -> "none");
+  p687 "fold partial reasoning" (match A687.partial_of_fold (fold [Turn.Reasoning_delta{id="687";text="part687";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p687 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t687a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t687b";name="g687";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A687.fold_tool_call) -> c.id) (A687.fold_tool_calls st)));
+  p687 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p687 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b687";native=None}]));
+  p687 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au687 = A687.Auth in
+  p687 "secret placeholder2" (b687 (A687.Secret.is_placeholder (A687.Secret.make "placeholder687")) ^ b687 (A687.Secret.is_placeholder (A687.Secret.make ""))
+    ^ A687.Secret.to_string (A687.Secret.make "sk-687") ^ js687 (A687.Secret.to_json (A687.Secret.make "sk-687")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au687.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p687 "auth get header exact" (match Au687.get_header [("X-A","687");("x-a","1374")] "x-a" with Some v -> v | None -> "none");
+  p687 "auth set replace dup" (hdrs (Au687.set_header [("X-A","687");("x-a","1374")] "X-A" "2061"));
+  p687 "auth remove exact" (hdrs (Au687.remove_header [("X-A","687");("X-B","1374")] "x-b"));
+  p687 "auth bearer value" (apply (Au687.bearer "tok687") []);
+  p687 "auth header empty name" (apply (Au687.header "X-687" "") []);
+  p687 "auth api_key env first" (apply (Au687.from_authentication ~env:(fun n -> if n="K2" then Some "v687" else None) (Au687.api_key ["K1";"K2"]) None) []);
+  p687 "auth api_key env none" (apply (Au687.from_authentication ~env:(fun _ -> Some "env687") (Au687.api_key ["K687"]) None) []);
+  p687 "auth api_key explicit none" (apply (Au687.from_authentication ~env:(fun _ -> Some "env687") (Au687.api_key ["K"]) (Some (Some "tok687"))) []);
+  p687 "auth custom error" (apply (Au687.custom (fun hs -> Ok hs)) [("a687","b687")]);
+  p687 "auth and_then both ok" (apply (Au687.and_then (Au687.header "a" "687") (Au687.header "a" "1374")) []);
+  p687 "auth or_else second" (apply (Au687.or_else (Au687.custom (fun _ -> Error (Au687.missing "x687"))) (Au687.header "c" "1374")) []);
+  p687 "auth to_ai_error named" (let (t,m) = Au687.to_ai_error (Au687.missing "K687") in t^":"^m);
+  p687 "auth config env set" (apply (Au687.credential_bearer (Au687.config ~env:(fun _ -> Some "env687") "K687")) []);
+  (* media *)
+  p687 "kind forms4" (String.concat "," (List.map M687.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p687 ("detect2 "^l) (match M687.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf687","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p687 ("ext2 "^s) (match M687.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p687 "filetype upper ext" (match M687.file_media_type "junk687" "photo687.PNG" with Some t -> t | None -> "none");
+  p687 "filetype dotfile" (match M687.file_media_type "junk687" "noext687" with Some t -> t | None -> "none");
+  let asset a = a.M687.media_type ^ "|" ^ (match a.M687.source with M687.Bytes r -> "bytes:"^hex687 r.data | M687.Base64 r -> "b64:"^r.data | M687.Url r -> "url:"^r.url | M687.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M687.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p687 ("dataurl4 "^s) (tryasset (fun () -> M687.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p687 "parse data url b64" (match M687.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p687 ("isb64d "^String.escaped s) (b687 (M687.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p687 ("decodeheadd "^String.escaped s) (hex687 (M687.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p687 "b64 encode3" (String.concat "," (List.map M687.base64_encode [""; "a"; "ab"; "\x00\x01"; "1374"]));
+  p687 "make string url" (tryasset (fun () -> M687.make (M687.String_input "https://h/x687.jpg")));
+  p687 "make bytes png" (tryasset (fun () -> M687.make (M687.Bytes_input "GIF89a687")));
+  p687 "image data url" (tryasset (fun () -> M687.image (M687.String_input "https://h/x687.mp4")));
+  p687 "inline bytes2" (match M687.inline (M687.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p687 "inline url" (match M687.inline (M687.url ~media_type:"video/mp4" "https://h/i687.mp4") with Some _ -> "some" | None -> "none");
+  p687 "is_image forms2" (String.concat "," (List.map (fun mt -> b687 (M687.is_image_asset (M687.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p687 "source b64 json" (js687 (M687.source_to_json (M687.Base64 {data="QQ==";media_type="image/gif"})));
+  p687 "source ref json" (js687 (M687.source_to_json (M687.Ref {provider="openai";id="f687";media_type=Some "image/png"})));
+  p687 "source of json ref" (match M687.source_of_json (parse687 {|{"type":"url","url":"https://h/z687.png"}|}) with Some s -> js687 (M687.source_to_json s) | None -> "none");
+  p687 "asset json plain" (js687 (M687.asset_to_json (M687.bytes ~media_type:"image/gif" "GIF89a")));
+  p687 "local https ok" (match M687.local_file_rejection (M687.url "file:///tmp/x687.png") with Some m -> m | None -> "none");
+  p687 "expires set" (fo687 (M687.expires_at (M687.url ~expires_at:687. "https://h/x")));
+  p687 "from tool file https" (asset (M687.from_tool_file ~uri:"https://h/t687.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C687.No_explicit -> "none" | C687.Explicit_all -> "all" | C687.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p687 ("gateway4 "^s) (expl (C687.gateway_cache s)))
+    ["anthropic/claude-687"; "azure/gpt-687"; "vertex/gemini-687"; "cohere/x687"; "xai/x687"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C687.r_tools r.C687.r_system
+    (match r.C687.r_messages with None -> "none" | Some C687.Latest_user_message -> "user" | Some C687.Latest_assistant -> "asst" | Some (C687.Tail n) -> "tail"^string_of_int n) in
+  p687 "resolve object tail" (resolved (C687.resolve (Some (C687.Object {tools=Some true;system=Some true;messages=Some (Some (C687.Tail 0));ttl=Some "1h"}))));
+  p687 "resolve object none-msg" (resolved (C687.resolve (Some (C687.Object {tools=Some true;system=Some true;messages=Some (Some C687.Latest_assistant);ttl=Some "24h"}))));
+  p687 "resolve absent" (resolved (C687.resolve None));
+  p687 "select no-explicit auto" (resolved (C687.select_policy C687.No_explicit None));
+  p687 "select targets auto2" (resolved (C687.select_policy (C687.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C687.part = { kind; cache } in
+  let hint ttl : C687.hint = { ttl } in
+  let req tools system messages cache explicit : C687.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p687:C687.part) = p687.kind^(match p687.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C687.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C687.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C687.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C687.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C687.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C687.messages)^"]" in
+  let msgc role kinds : C687.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p687 "cache auto tools sys" (showreq (C687.apply (req [C687.Tool{name="b687";cache=None};C687.Namespace{name="ns687";tools=[C687.Tool{name="a687";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C687.Auto) C687.Explicit_all)));
+  p687 "cache manual tool hint2" (showreq (C687.with_manual (req [C687.Tool{name="t687";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C687.Explicit_all)
+    {C687.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p687 "cache manual mixed oob" (showreq (C687.with_manual (req [] [] [] None C687.Explicit_all)
+    {C687.tool_hints=[(-1,hint None)];system_hints=[(687,hint None)];message_hints=[((0,687),hint None)]}));
+  p687 "breakpoints cap0" (let bp = C687.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C687.max_breakpoints);
+  p687 "cache control hint5m" (let bp = C687.new_breakpoints () in
+    match C687.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs687 j | None -> "none");
+  p687 "cache control drain" (let bp = C687.new_breakpoints ~cap:2 () in
+    let first = C687.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C687.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p687 "places none policy" (b687 (C687.places_markers (req [] [] [] None C687.No_explicit)));
+  p687 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs687 v) (C687.openai_ttl_fields C687.Explicit_all (Some (C687.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p687 "manual of applied2" (let r = C687.apply (req [C687.Tool{name="t687";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C687.Auto) C687.Explicit_all) in
+    let m = C687.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p687 "partial to json2" (js687 (A687.partial_to_json {A687.text=""}));
+  p687 "partial of json text" (match A687.partial_of_json (parse687 {|{"text":"hi687"}|}) with Some x -> x.text | None -> "none");
+  p687 "partial of json scalar" (match A687.partial_of_json (parse687 {|{"text":687}|}) with Some x -> x.text | None -> "none");
+  p687 "with partial set" (let e = {A687.reason_tag="Y687";message="m687";partial=None} in
+    match (A687.with_partial e (Some {A687.text=""})).partial with Some x -> x.text | None -> "none");
+  p687 "with partial keep" (let e = {A687.reason_tag="Y687";message="m687";partial=Some {A687.text=""}} in
+    match (A687.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E687 = A687.Extraction in
+  p687 "ext consts2" (E687.provider ^ "|" ^ E687.route_name ^ "|" ^ string_of_int (List.length E687.answer_types));
+  p687 "ext endpoint plain" (E687.endpoint_path "/a/b687/" ^ "|" ^ E687.endpoint_path "");
+  p687 "ext body plain" (js687 (E687.body ~model_id:"m687" ~input:"" ~fields:[] ()));
+  p687 "ext validate bogus" (match E687.validate_fields [("f687", parse687 {|{"type":"bogus687"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p687 "ext is answer3" (String.concat "," (List.map (fun t -> b687 (E687.is_answer_type t)) ["boolean";"estimate";"bogus687";""]));
+  let dec t s = match E687.decode_answer t (parse687 s) with Ok j -> js687 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p687 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":687}|}); ("number",{|{"value":"687"}|});
+     ("date",{|{"value":687}|}); ("list",{|{"value":"x687"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E687.decode_response ~fields (parse687 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js687 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo687 u.inputTokens^"/"^fo687 u.outputTokens^"/"^fo687 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p687 "ext resp two fields" (resp [("f",parse687 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b687"}}}}|});
+  p687 "ext resp extra answer" (resp [("f",parse687 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":687}}}}|});
+  p687 "ext resp empty env" (resp [("f",parse687 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp687 = A687.Compaction in
+  p687 "comp part full" (match Cp687.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q687");("encrypted",Message.String "enc687")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p687 "comp part summary only2" (match Cp687.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p687")]) with
+    Some c -> c.provider | None -> "none");
+  p687 "comp part null" (match Cp687.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p687 "comp resp with usage" (match Cp687.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b687 (u <> None) | None -> "none");
+  p687 "comp resp scalar" (match Cp687.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p687 "comp can forms2" (String.concat "," (List.map (fun m -> b687 (Cp687.can_compact ?mechanism:m Cp687.no_compact_api))
+    [Some "endpoint"; Some "trigger687"; Some ""]));
+  p687 "comp unsupported trigger2" (match Cp687.unsupported_compaction ~provider:"p687" ~route:"r687" ~mechanism:"endpoint687" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p687 "comp unsupported endpoint2" (match Cp687.unsupported_compaction ~provider:"p687" ~route:"r687" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re687 = A687.Request_encoding in
+  p687 "enc of valid2" (String.concat "," (List.map (fun s -> match Re687.of_string s with Some e -> Re687.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p687 "enc threshold2" (string_of_int (Re687.fast_gzip_threshold / 687));
+  p687 "enc headers gzip" (let (hs, body) = Re687.headers ~encoding:Re687.Zstd "hi687" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p687 "enc compress small" (match Re687.compress "x687" (Some Re687.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p687 "enc compress none enc" (match Re687.compress "x687" (Some Re687.None_encoding) with Some _ -> "some" | None -> "none");
+  p687 "enc decompress plain" (match Re687.decompress Re687.Gzip "not-gzip687" with Some s -> s | None -> "none");
+  (* route *)
+  let module R687 = A687.Route_adapter in
+  let proto : (Json.t, string, int) R687.protocol = { id="p687";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R687.http ~name:"n687" ~kind:"k687" ~protocol:proto ~path:"v687" in
+  let model = { R687.id="m687"; provider="prov687"; api } in
+  let reqh = R687.request ~model:{model with api=R687.with_base_url api "http://h/base687/"} ~prompt:"hi687" in
+  p687 "route compile slash" (match R687.compile reqh with Ok pr -> pr.url ^ " " ^ js687 pr.body | Error e -> e.message);
+  p687 "route terminal ok" (match R687.require_terminal ~route:"r687"
+      [Turn.Text_delta{id="1";text="hi687";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p687 "route terminal no finish" (match R687.require_terminal ~route:"r687"
+      [Turn.Text_delta{id="1";text="hi687";native=None}; Turn.Text_delta{id="2";text="more687";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p687 "route stream empty" (match R687.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p687 "route generate finish2" (match R687.generate ~send:(fun ~url:_ ~body:_ -> "a687\nb687\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all687 = List.rev !collected687 in
+   let slice687 a687 b687 =
+     List.filteri (fun i687 _ -> i687 >= a687 && i687 < b687) all687
+   in
+   check "D687 1 token sub sum"
+     (slice687 0 8 =
+      [
+        "687.";
+        "0.";
+        "nan";
+        "686.5";
+        "0.";
+        "-inf";
+        "None";
+        "1375." ])
+   ;
+   check "D687 2 visible tool-result"
+     (slice687 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "2061.";
+        "{\"type\":\"error\",\"value\":\"e687\"}";
+        "{\"type\":\"json\",\"value\":[687]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D687 3 is-value sanitize"
+     (slice687 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D687 4 sanitize json allow repair"
+     (slice687 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D687 5 repair parse-partial"
+     (slice687 32 40 =
+      [
+        "780d0a79363837";
+        "0b1b";
+        "e29da4";
+        "\"a687\239\191\189\"";
+        "{\"k687\239\191\189\":\"v687\"}";
+        "{\"a\":[{\"b687\":[{\"c687\":\"\239\191\189687\"}]}]}";
+        "511 496 0 -688 0 12 0 13";
+        "{\\\"i\\\":687,}" ])
+   ;
+   check "D687 6 parse-partial shapes"
+     (slice687 40 48 =
+      [
+        "{'j':1374}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u687\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[687]";
+        "{}" ])
+   ;
+   check "D687 7 parse-partial allow merge"
+     (slice687 48 56 =
+      [
+        "\"x687\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "687" ])
+   ;
+   check "D687 8 merge cost-matches"
+     (slice687 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t687\"";
+        "[687]";
+        "{}";
+        "[687e999]";
+        "[687]";
+        "true";
+        "null" ])
+   ;
+   check "D687 9 cost-matches ops"
+     (slice687 64 72 =
+      [
+        "{\"a\":687}";
+        "\"s687\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":687}";
+        "{\"a\":{\"b\":1374}}";
+        "{\"a\":687}" ])
+   ;
+   check "D687 10 override factor"
+     (slice687 72 80 =
+      [
+        "{\"a\":687}";
+        "{\"a\":687}";
+        "{\"a\":{\"b\":687,\"c\":2061}}";
+        "{\"when\":{\"x\":687},\"a\":1374}";
+        "{\"a\":687}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D687 11 factor estimate"
+     (slice687 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D687 12 estimate facts trim encode"
+     (slice687 88 96 =
+      [
+        "false";
+        "{\"price\":687,\"overrides\":null}";
+        "{\"price\":687,\"overrides\":[\"x687\"]}";
+        "{\"price\":687,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1374},{\"price\":2061}]}";
+        "{\"price\":687,\"overrides\":[{\"when\":{\"x\":{\"equals\":687}},\"price\":1374},{\"price\":2061}]}";
+        "1.";
+        "1374.";
+        "687." ])
+   ;
+   check "D687 13 encode valid-url"
+     (slice687 96 104 =
+      [
+        "1.";
+        "687.";
+        "1.";
+        "0.";
+        "0.";
+        "1374.";
+        "1.374";
+        "1374." ])
+   ;
+   check "D687 14 valid-url query endpoint"
+     (slice687 104 112 =
+      [
+        "943938.";
+        "687.";
+        "inf";
+        "serviceTier=flex687,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1374.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h687/api";
+        "" ])
+   ;
+   check "D687 15 endpoint normalize"
+     (slice687 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!687*()";
+        "x%40y%3Az687";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D687 16 normalize fold"
+     (slice687 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=687";
+        "http://h/p?b=";
+        "http://h/p?a=687&a=1374";
+        "http://h/p?b=687";
+        "http://h/apiv687" ])
+   ;
+   check "D687 17 fold secret auth"
+     (slice687 128 136 =
+      [
+        "http://h/v687?";
+        "InvalidRequest: Invalid request URL: /v687";
+        "assistant:[text:first687] | assistant:[call:c687/f687] | tool:[res:c687/f687={\"type\":\"text\",\"value\":\"ok687\"}]";
+        "assistant:[call:687/h687] | tool:[res:687/h687={\"type\":\"text\",\"value\":\"ok687\"}]";
+        "assistant:[call:687/f,call:1374/g] | tool:[res:687/f={\"type\":\"text\",\"value\":\"a687\"},res:1374/g={\"type\":\"text\",\"value\":\"dup687\"}]";
+        "system:[text:dev687]";
+        "user:[file:{\"uri\":\"u687.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:687/f] | tool:[res:687/f={\"type\":\"text\",\"value\":\"x687\"}]" ])
+   ;
+   check "D687 18 auth headers api-key"
+     (slice687 136 144 =
+      [
+        "assistant:[text:mid687] | tool:[res:687/f={\"type\":\"text\",\"value\":\"x687\"}]";
+        "T:a687b687,R:r687";
+        "none";
+        "None";
+        "t687a,t687b";
+        "";
+        "T:ab687";
+        "R:r" ])
+   ;
+   check "D687 19 auth custom media kind"
+     (slice687 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "687";
+        "x-a=2061";
+        "X-A=687";
+        "Ok authorization=Bearer tok687";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v687";
+        "Ok authorization=Bearer env687" ])
+   ;
+   check "D687 20 media detect extension"
+     (slice687 152 160 =
+      [
+        "Ok authorization=Bearer tok687";
+        "Ok a687=b687";
+        "Ok a=1374";
+        "Ok c=1374";
+        "Authentication:Missing auth credential: K687";
+        "Ok authorization=Bearer env687";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D687 21 media data-url base64"
+     (slice687 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D687 22 base64 make inline"
+     (slice687 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D687 23 inline source asset"
+     (slice687 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D687 24 asset gateway resolve"
+     (slice687 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTM3NA==";
+        "application/octet-stream|url:https://h/x687.jpg";
+        "image/gif|bytes:474946383961363837";
+        "application/octet-stream|url:https://h/x687.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D687 25 resolve select cache"
+     (slice687 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f687\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z687.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "687.";
+        "audio/mpeg|url:https://h/t687.mp3";
+        "all" ])
+   ;
+   check "D687 26 cache manual breakpoints"
+     (slice687 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D687 27 breakpoints places partial"
+     (slice687 208 216 =
+      [
+        "false true none";
+        "tools[b687,ns687(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t687] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D687 28 partial extraction"
+     (slice687 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi687";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D687 29 extraction decode response"
+     (slice687 224 232 =
+      [
+        "//a/b687/|/";
+        "{\"model\":\"m687\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D687 30 compaction encoding"
+     (slice687 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b687\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q687/-";
+        "none";
+        "none" ])
+   ;
+   check "D687 31 encoding route"
+     (slice687 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint687";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "3052";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D687 32 route terminal stream"
+     (slice687 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base687/v687 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
