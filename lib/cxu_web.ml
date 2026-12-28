@@ -267,7 +267,101 @@ let sanitize_upload_name raw =
 
 let upload_counter = ref 0
 
-let store_upload ~name ~body =
+(* Upload auto-cleanup. Pasted/dropped files are inserted
+   into the PTY as paths, so they must outlive the upload
+   request, but nothing else ever removes them: without
+   cleanup the directory grows forever, including orphans
+   from a multi-file batch that failed partway (the
+   front-end inserts nothing then, and the server cannot
+   know). Policy, enforced best-effort after every
+   successful upload (no resident timer/process; capacity
+   can only grow via uploads, and TTL leftovers are
+   bounded by the capacity cap until the next upload):
+   - TTL: regular files whose mtime is older than
+     [upload_ttl_seconds] (7 days) are deleted;
+   - capacity: while the directory's regular files total
+     more than [upload_max_total_bytes] (256MiB), the
+     oldest (mtime, then name) are evicted first.
+   Safety boundary: only regular files directly inside the
+   upload directory are ever touched (lstat, never follow
+   symlinks; subdirectories and other types are skipped
+   and not counted). [keep] paths (the just-written upload
+   whose path is about to be returned for PTY insertion)
+   are never deleted, even if they alone exceed the cap.
+   A file that vanished concurrently counts as deleted;
+   any other failure leaves that file and never fails the
+   upload. Returns how many files were removed. The
+   thresholds and clock are parameters so tests can inject
+   small limits and forged mtimes instead of waiting. *)
+let upload_ttl_seconds = 7. *. 24. *. 3600.
+let upload_max_total_bytes = 256 * 1024 * 1024
+
+let cleanup_uploads ?(dir = upload_dir ())
+    ?(now = Unix.gettimeofday ())
+    ?(ttl_seconds = upload_ttl_seconds)
+    ?(max_total_bytes = upload_max_total_bytes) ?(keep = []) ()
+    =
+  try
+    let keep = List.map Filename.basename keep in
+    let entries =
+      Sys.readdir dir |> Array.to_list
+      |> List.filter_map (fun name ->
+             let path = Filename.concat dir name in
+             match Unix.lstat path with
+             | { Unix.st_kind = Unix.S_REG; st_mtime; st_size; _ }
+               ->
+                 Some (name, path, st_mtime, st_size)
+             | _ -> None
+             | exception _ -> None)
+    in
+    let removed = ref 0 in
+    let try_remove path =
+      match Sys.remove path with
+      | () ->
+          incr removed;
+          true
+      | exception Sys_error _ ->
+          (* vanished concurrently: goal already met *)
+          if (try ignore (Unix.lstat path); true with _ -> false)
+          then false
+          else (
+            incr removed;
+            true)
+    in
+    (* TTL pass *)
+    let survivors =
+      List.filter
+        (fun (name, path, mtime, _size) ->
+          List.mem name keep
+          || now -. mtime <= ttl_seconds
+          || not (try_remove path))
+        entries
+    in
+    (* capacity pass, oldest first *)
+    let total =
+      List.fold_left (fun acc (_, _, _, size) -> acc + size) 0
+        survivors
+    in
+    let oldest_first =
+      List.sort
+        (fun (n1, _, m1, _) (n2, _, m2, _) ->
+          match compare m1 m2 with
+          | 0 -> compare n1 n2
+          | c -> c)
+        survivors
+    in
+    ignore
+      (List.fold_left
+         (fun total (name, path, _mtime, size) ->
+           if total <= max_total_bytes || List.mem name keep
+           then total
+           else if try_remove path then total - size
+           else total)
+         total oldest_first);
+    !removed
+  with _ -> 0
+
+let store_upload ?ttl_seconds ?max_total_bytes ?now ~name ~body () =
   if String.length body > upload_max_bytes then
     Error
       ( 413,
@@ -309,6 +403,11 @@ let store_upload ~name ~body =
                (try Sys.remove path with _ -> ());
                raise exn);
             Unix.close fd;
+            (* best-effort auto-cleanup; never deletes the
+               file just written, never fails the upload *)
+            ignore
+              (cleanup_uploads ?ttl_seconds ?max_total_bytes
+                 ?now ~keep:[ path ] ());
             Ok path
         | exception Unix.Unix_error (Unix.EEXIST, _, _) ->
             if tries > 0 then attempt (tries - 1)
@@ -321,7 +420,7 @@ let upload_json ~query ~body =
   let name =
     Option.value (List.assoc_opt "name" query) ~default:"file"
   in
-  match store_upload ~name ~body with
+  match store_upload ~name ~body () with
   | Ok path ->
       ( 200,
         Json.Object
