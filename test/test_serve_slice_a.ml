@@ -423107,5 +423107,813 @@ finish") reqh with
         "Provider:The provider response ended unexpectedly.";
         "ok parts=1" ]))
   ;
+  (* D838 Provider_openai hundred-ninth deep
+     boundary remainder: rotation D835 openai
+     hundred-eighth/D836 gemini hundred-eighth/
+     D837 ai_core hundred-ninth, next openai
+     hundred-ninth; self-take continuation,
+     D835-D837 delivered awaiting muse
+     booking, member msgs record-only.
+     explore measured Provider_openai 2004
+     lines with a hundred-eighth prior faces still
+     has a full remainder (160/256 values
+     differ from D835 after rotation numeric
+     normalization, generic-numeric 137/256),
+     so Provider_openai hundred-ninth is taken.
+     Pins flipped spellings/shapes with
+     838/1676 values (255/255 gen573 shapes
+     flipped reverse b->a, same as D832
+     direction, opposite D835, no exceptions;
+     e literal measured clear of ren targets,
+     see gen838.py):
+     consts order and model body, json float,
+     message_of_json, json_of_message, opt/int
+     field, native header, audio, media,
+     lower_user_content, wrap, assistant,
+     tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body838.inc /
+     labels838.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P838 = Provider_openai in
+  let js838 = P838.json_to_string in
+  let obj838 f838 = Message.Object f838 in
+  let str838 s838 = Message.String s838 in
+  let so838 = function None -> "None" | Some s838 -> "Some " ^ s838 in
+  let fo838 = function
+    | None -> "None" | Some f838 -> "Some " ^ string_of_float f838 in
+  let io838 = function
+    | None -> "None" | Some i838 -> "Some " ^ string_of_int i838 in
+  let b838 = string_of_bool in
+  let req838 ?(provider838 = "openai") ?(base_url838 = "")
+      ?(model838 = "m838") msgs838 =
+    { (P838.default_request ~provider:provider838 ~model:model838 msgs838)
+      with P838.base_url = base_url838 } in
+  let err838 (e838 : P838.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e838.problem e838.message (io838 e838.status) (so838 e838.code)
+      (so838 e838.body)
+      (match e838.http with
+       | None -> "None"
+       | Some h838 ->
+           h838.Provider_error.url ^ "/" ^ string_of_int h838.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k838, v838) -> k838 ^ "=" ^ v838) h838.headers))
+      (io838 e838.retry_after_ms) (so838 e838.cause) in
+  let usage838 = function
+    | None -> "None"
+    | Some (u838 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo838 u838.inputTokens) (fo838 u838.outputTokens)
+          (fo838 u838.nonCachedInputTokens) (fo838 u838.cacheReadInputTokens)
+          (fo838 u838.cacheWriteInputTokens) (fo838 u838.reasoningTokens)
+          (fo838 u838.totalTokens) (fo838 u838.cost_usd)
+          (match u838.cost_source with None -> "-" | Some s838 -> s838) in
+  let ev838 = function
+    | Turn.Text_start t838 -> "Text_start " ^ t838.id
+    | Turn.Text_delta t838 -> "Text_delta " ^ t838.id ^ " " ^ t838.text
+    | Turn.Text_end t838 -> "Text_end " ^ t838.id
+    | Turn.Reasoning_start t838 -> "Reasoning_start " ^ t838.id
+    | Turn.Reasoning_delta t838 ->
+        "Reasoning_delta " ^ t838.id ^ " " ^ t838.text
+    | Turn.Reasoning_end t838 -> "Reasoning_end " ^ t838.id
+    | Turn.Tool_input_start t838 -> "Tool_input_start " ^ t838.id ^ " " ^ t838.name
+    | Turn.Tool_input_delta t838 ->
+        "Tool_input_delta " ^ t838.id ^ " " ^ t838.name ^ " " ^ t838.text
+    | Turn.Tool_input_end t838 -> "Tool_input_end " ^ t838.id ^ " " ^ t838.name
+    | Turn.Tool_input_error t838 ->
+        "Tool_input_error " ^ t838.id ^ " " ^ t838.name ^ " raw=" ^ t838.raw
+    | Turn.Tool_call t838 ->
+        "Tool_call " ^ t838.id ^ " " ^ t838.name ^ " " ^ js838 t838.input
+        ^ " pe=" ^ (match t838.providerExecuted with
+                    | None -> "-" | Some x838 -> b838 x838)
+        ^ " nat=" ^ (match t838.native with
+                     | None -> "-" | Some ns838 -> js838 (obj838 ns838))
+    | Turn.Finish t838 ->
+        "Finish " ^ Turn.finish_reason_to_string t838.finish.Turn.reason
+        ^ " raw=" ^ Option.value t838.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage838 t838.usage
+    | Turn.Raw r838 -> "Raw " ^ js838 r838
+    | _ -> "Other" in
+  let evs838 = function
+    | Ok es838 ->
+        "Ok[" ^ string_of_int (List.length es838) ^ "] "
+        ^ String.concat " | " (List.map ev838 es838)
+    | Error e838 -> "Error " ^ err838 e838 in
+  let seq838 ?(require838 = true) ?(raw838 = false) payloads838 =
+    let parser838 =
+      P838.create_parser ~require_finish_reason:require838
+        ~include_raw:raw838 () in
+    let steps838 =
+      List.map (fun p838 -> evs838 (P838.step parser838 p838)) payloads838 in
+    String.concat " ;; " steps838
+    ^ " ;; finish: " ^ evs838 (P838.finish_events parser838) in
+  let sse838 ?(require838 = true) ?(raw838 = false) body838 =
+    evs838
+      (P838.parse_sse ~require_finish_reason:require838 ~include_raw:raw838
+         body838) in
+  let expl838 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t838 ->
+        "targets[" ^ String.concat "," t838.targets ^ "]cap="
+        ^ io838 t838.max_breakpoints in
+  let asset838 source838 mt838 : Ai_core.Media.asset =
+    { source = source838; media_type = mt838 } in
+  let bytes838 mt838 data838 =
+    asset838 (Ai_core.Media.Bytes { data = data838; media_type = mt838 }) mt838 in
+  let b64_838 mt838 data838 =
+    asset838 (Ai_core.Media.Base64 { data = data838; media_type = mt838 }) mt838 in
+  let url838 mt838 u838 =
+    asset838
+      (Ai_core.Media.Url { url = u838; media_type = Some mt838; expires_at = None })
+      mt838 in
+  let ref838 mt838 =
+    asset838
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt838 })
+      mt838 in
+  let try838 f838 = try js838 (f838 ()) with Failure m838 -> "Failure:" ^ m838 in
+  let text838 t838 = Ai_core.Content_part.Text t838 in
+  let med838 ?filename838 a838 =
+    Ai_core.Content_part.Media { asset = a838; filename = filename838; native = None } in
+  let marker838 = Some (obj838 [ ("type", str838 "ephemeral") ]) in
+  let asst838 ?(text838 = "") ?reasoning838 ?(parts838 = []) ?(calls838 = []) () =
+    P838.Assistant
+      { text = text838; reasoning = reasoning838; reasoning_parts = parts838;
+        tool_calls = calls838 } in
+  let call838 id838 name838 input838 : P838.tool_call =
+    { id = id838; name = name838; input = input838; native = None } in
+  let tool838 name838 =
+    P838.make_tool ~name:name838 ~description:"d" ~input_schema:(obj838 []) () in
+  let body838 r838 = try838 (fun () -> P838.body r838) in
+  let schema838 =
+    obj838
+      [ ("type", str838 "object");
+        ("properties", obj838 [ ("input", obj838 [ ("type", str838 "string") ]) ]);
+        ("required", Message.Array [ str838 "input" ]) ] in
+  let ff838 name838 =
+    P838.make_tool ~name:name838 ~description:"d" ~input_schema:schema838
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl838 r838 = expl838 (P838.explicit_of_request r838) in
+  let fr838 r838 =
+    match P838.map_finish_reason r838 with
+    | Ok f838 -> Turn.finish_reason_to_string f838
+    | Error e838 -> "Error:" ^ e838.problem ^ ":" ^ e838.message in
+   let collected838 = ref [] in
+   let p838 _label838 value838 = collected838 := value838 :: !collected838 in
+  (
+  p838 "consts rev" (P838.adapter ^ "|" ^ P838.path ^ "|" ^ P838.default_base_url);
+  p838 "body empty model slash" (body838 (req838 ~model838:"838~Model?838&z=1676" []));
+  p838 "js float 0" (js838 (Message.Float (838.875)));
+  p838 "js float 1" (js838 (Message.Float (-838.838)));
+  p838 "js float 2" (js838 (Message.Float (-8.38e12)));
+  p838 "js float 3" (js838 (Message.Float (1.676e13)));
+  p838 "js float 4" (js838 (Message.Float (1676.838)));
+  p838 "js float 5" (js838 (Message.Float (3e-323)));
+  p838 "js float 6" (js838 (Message.Float (-8.38e-308)));
+  p838 "js float 7" (js838 (Message.Float (1.7976931348623157e308)));
+  p838 "mj '00'" (js838 (P838.message_of_json (Json.Number "00838")));
+  p838 "mj '-00'" (js838 (P838.message_of_json (Json.Number "-838.5")));
+  p838 "mj '+2'" (js838 (P838.message_of_json (Json.Number "838e-3")));
+  p838 "mj '007'" (js838 (P838.message_of_json (Json.Number "838__838")));
+  p838 "mj '2.'" (js838 (P838.message_of_json (Json.Number ".838e2")));
+  p838 "mj '.25'" (js838 (P838.message_of_json (Json.Number "+.838")));
+  p838 "mj '2e'" (js838 (P838.message_of_json (Json.Number "838E")));
+  p838 "mj '2e-'" (js838 (P838.message_of_json (Json.Number "838E-")));
+  p838 "mj '0x1f'" (js838 (P838.message_of_json (Json.Number "0o17")));
+  p838 "mj '2_000'" (js838 (P838.message_of_json (Json.Number "_838")));
+  p838 "jom 0.2" (Json.to_string (P838.json_of_message (Message.Float (-0.))));
+  p838 "jom 2e6" (Json.to_string (P838.json_of_message (Message.Float (8.38e6))));
+  p838 "jom 2e7" (Json.to_string (P838.json_of_message (Message.Float (-8.38e7))));
+  p838 "jom -2e-7" (Json.to_string (P838.json_of_message (Message.Float (3.141592653589793))));
+  p838 "jom 5.491234838890123" (Json.to_string (P838.json_of_message (Message.Float (-. nan))));
+  p838 "jom nan" (Json.to_string (P838.json_of_message (Message.Float (infinity))));
+  p838 "jom infinity" (Json.to_string (P838.json_of_message (Message.Float (838838.838))));
+  p838 "jom neg_infinity" (Json.to_string (P838.json_of_message (Message.Float (838838838838838838.))));
+  p838 "field shape" (js838 (obj838 (P838.opt_field "zz838" (Some (Message.Array [])) [("yy838", Message.Bool true)])));
+  p838 "field shape" (io838 (P838.int_field "mm838" (obj838 [("mm838", str838 "838")])));
+  p838 "native header" ((match P838.native_header (Some [("a", obj838 [("header", Message.Bool true)])]) with None -> "None" | Some j838 -> Json.to_string j838));
+  p838 "native header" ((match P838.native_header (Some [("a", Message.Int 838)]) with None -> "None" | Some j838 -> Json.to_string j838));
+  p838 "native header" ((match P838.native_header (Some [("a", obj838 [("header", Message.Float 8.38)]); ("b", obj838 [("header", Message.Array [str838 "h838"])])]) with None -> "None" | Some j838 -> Json.to_string j838));
+  p838 "native header" ((match P838.native_header (Some [("a", obj838 [("HEADER", str838 "cap838")])]) with None -> "None" | Some j838 -> Json.to_string j838));
+  p838 "native header" ((match P838.native_header (Some [("a", obj838 [("header", obj838 [("y838", Message.Int 1676)])])]) with None -> "None" | Some j838 -> Json.to_string j838));
+  p838 "native header" ((match P838.native_header (Some [("k838", obj838 [("header", obj838 [("header", str838 "1676")])])]) with None -> "None" | Some j838 -> Json.to_string j838));
+  p838 "native header" ((match P838.native_header (Some [("a", obj838 [("header", str838 "first838"); ("header", str838 "second838")])]) with None -> "None" | Some j838 -> Json.to_string j838));
+  p838 "native header" ((match P838.native_header (Some [("header", str838 "bare838")]) with None -> "None" | Some j838 -> Json.to_string j838));
+  p838 "audio audio/aac838" (P838.audio_format "audio/wav838");
+  p838 "audio audio/x-aac838" (P838.audio_format "audio/x-wav838");
+  p838 "audio audio/xx-aac838" (P838.audio_format "audio/vnd.wav838");
+  p838 "audio audio/X-AAC838" (P838.audio_format "Audio/Wav838");
+  p838 "audio aac" (P838.audio_format "wav");
+  p838 "audio x-flac" (P838.audio_format "x-wav");
+  p838 "audio audio/vnd.wave;codecs=838" (P838.audio_format "audio/webm;codecs=838");
+  p838 "audio audio/" (P838.audio_format "audio/838");
+  p838 "audio /" (P838.audio_format "/838");
+  p838 "audio " (P838.audio_format "");
+  p838 "media" (try838 (fun () -> P838.lower_media_part (bytes838 "image/avif838" "zz838") None));
+  p838 "media" (try838 (fun () -> P838.lower_media_part (b64_838 "image/tiff838" "SUkq") (Some "x838.tiff")));
+  p838 "media" (try838 (fun () -> P838.lower_media_part (url838 "video/mkv838" "http://v838") None));
+  p838 "media" (try838 (fun () -> P838.lower_media_part (bytes838 "video/avi838" "zz838") None));
+  p838 "media" (try838 (fun () -> P838.lower_media_part (ref838 "audio/wav838") None));
+  p838 "media" (try838 (fun () -> P838.lower_media_part (ref838 "image/png838") (Some "n838.png")));
+  p838 "media" (try838 (fun () -> P838.lower_media_part (bytes838 "text/md838" "#838") None));
+  p838 "media" (try838 (fun () -> P838.lower_media_part (url838 "audio/wav" "http://j838") None));
+  p838 "media" (try838 (fun () -> P838.lower_media_part (bytes838 "audio/flac838" "zz838") (Some "a838.flac")));
+  p838 "media" (try838 (fun () -> P838.lower_media_part (b64_838 "audio/aac838" "RklG") None));
+  p838 "luc" (try838 (fun () -> P838.lower_user_content None [text838 "c838"; text838 "d838"; text838 "e838"]));
+  p838 "luc" (try838 (fun () -> P838.lower_user_content marker838 [med838 (bytes838 "image/png" "zz"); text838 "m838"]));
+  p838 "luc" (try838 (fun () -> P838.lower_user_content None [med838 (url838 "image/jpeg" "http://j"); med838 (url838 "image/png" "http://i")]));
+  p838 "luc" (try838 (fun () -> P838.lower_user_content marker838 [med838 (url838 "image/gif" "http://g")]));
+  p838 "luc" (try838 (fun () -> P838.lower_user_content None [text838 " "]));
+  p838 "luc" (try838 (fun () -> P838.lower_user_content None [med838 (url838 "image/png" "http://i"); med838 (url838 "image/gif" "http://g"); text838 "after838"]));
+  p838 "luc" (try838 (fun () -> P838.lower_user_content marker838 [text838 "y838"; text838 "z838"]));
+  p838 "luc" (try838 (fun () -> P838.lower_user_content (Some (obj838 [("type", str838 "ephemeral"); ("ttl", Message.Int 838)])) [text838 "b838"]));
+  p838 "wrap lower" (P838.wrap_system_update "&amp;838;");
+  p838 "wrap lower" (P838.wrap_system_update "'838' & \"x\"");
+  p838 "wrap lower" (P838.wrap_system_update "&lt;838&gt;");
+  p838 "wrap lower" (try838 (fun () -> P838.lower_message (P838.System "\n838")));
+  p838 "wrap lower" (try838 (fun () -> P838.lower_message (P838.User "  u838  ")));
+  p838 "wrap lower" (try838 (fun () -> P838.lower_message (P838.System_update "\t")));
+  p838 "wrap lower" (try838 (fun () -> P838.lower_message ~groq:true (P838.System_update "")));
+  p838 "wrap lower" (try838 (fun () -> P838.lower_message (P838.User_content [text838 ""])));
+  p838 "wrap lower" (try838 (fun () -> P838.lower_message (P838.User_content [text838 "h838"])));
+  p838 "wrap lower" (try838 (fun () -> P838.lower_message ~custom:(P838.custom_tools [ff838 "g838"] ["text"]) (P838.User "u838")));
+  p838 "assistant" (try838 (fun () -> P838.lower_message (asst838 ~reasoning838:"r838" ~text838:"" ())));
+  p838 "assistant" (try838 (fun () -> P838.lower_message (asst838 ~text838:"" ())));
+  p838 "assistant" (try838 (fun () -> P838.lower_message ~groq:true (asst838 ~text838:"t838" ~reasoning838:"r838" ())));
+  p838 "assistant" (try838 (fun () -> P838.lower_message (asst838 ~calls838:[call838 "838" "f838" (Message.Array [])] ())));
+  p838 "assistant" (try838 (fun () -> P838.lower_message (asst838 ~text838:"t" ~calls838:[call838 "1" "f" (str838 "raw838")] ())));
+  p838 "assistant" (try838 (fun () -> P838.lower_message (asst838 ~calls838:[call838 "1" "f" (Message.Bool true); call838 "22" "g" (Message.Float (-8.38))] ())));
+  p838 "assistant" (try838 (fun () -> P838.lower_message ~custom:(P838.custom_tools [ff838 "f838"] ["text"]) (asst838 ~calls838:[call838 "1" "f" (obj838 [("input", str838 "")])] ())));
+  p838 "assistant" (try838 (fun () -> P838.lower_message ~custom:(P838.custom_tools [ff838 "f838"] ["text"]) (asst838 ~calls838:[call838 "1" "f" (obj838 [("input", Message.Int 838)])] ())));
+  p838 "assistant" (try838 (fun () -> P838.lower_message ~custom:(P838.custom_tools [ff838 "f838"] ["text"]) (asst838 ~calls838:[call838 "1" "g" (obj838 [("input", Message.Array [])])] ())));
+  p838 "assistant" (try838 (fun () -> P838.lower_message (asst838 ~parts838:[("q838", Some [("openai", obj838 [("k838", str838 "v838")])]); ("p838", None)] ~text838:"t838" ())));
+  p838 "toolcontent" (try838 (fun () -> P838.lower_message (P838.Tool_result {id="y838"; content="s838"})));
+  p838 "toolcontent" (try838 (fun () -> P838.lower_message (P838.Tool_result {id=""; content=""})));
+  p838 "toolcontent" (try838 (fun () -> P838.lower_message (P838.Tool_result_content {id="1"; content=[text838 "cap838 head"; med838 (url838 "image/png" "http://i")]})));
+  p838 "toolcontent" (try838 (fun () -> P838.lower_message (P838.Tool_result_content {id="1"; content=[text838 "only838"; text838 "more838"]})));
+  p838 "toolcontent" (try838 (fun () -> P838.lower_message (P838.Assistant_content [text838 ""])));
+  p838 "toolcontent" (try838 (fun () -> P838.lower_message (P838.Assistant_content [med838 (url838 "image/png" "http://i"); text838 "a838"])));
+  p838 "toolcontent" (try838 (fun () -> P838.lower_message (P838.Assistant_compaction {provider="r838"; id=Some "i838"; encrypted=None; text=Some "t838"})));
+  p838 "toolcontent" (try838 (fun () -> P838.lower_message (P838.Effort_update (Some "high838"))));
+  p838 "cached" (try838 (fun () -> P838.lower_message_cached None (P838.System "s838")));
+  p838 "cached" (try838 (fun () -> P838.lower_message_cached marker838 (P838.User_content [text838 "c838"])));
+  p838 "cached" (try838 (fun () -> P838.lower_message_cached None (P838.User "u838")));
+  p838 "cached" (try838 (fun () -> P838.lower_message_cached marker838 (P838.User_content [text838 "b838"; text838 "a838"])));
+  p838 "cached" (try838 (fun () -> P838.lower_message_cached None (asst838 ~text838:"t838" ~reasoning838:"r838" ())));
+  p838 "cached" (try838 (fun () -> P838.lower_message_cached None (P838.Tool_result {id="1"; content="r838"})));
+  p838 "cached" (js838 (Message.Array (P838.lower_messages_cached None (P838.User "u838"))));
+  p838 "cached" (js838 (Message.Array (P838.lower_messages_cached marker838 (P838.Tool_result_content {id="1"; content=[text838 "a838"; text838 "b838"]}))));
+  p838 "cached" (js838 (Message.Array (P838.lower_messages_cached marker838 (P838.User_content [med838 (url838 "image/png" "http://i")]))));
+  p838 "cached" (try838 (fun () -> P838.lower_message_cached None (P838.System_update "x838")));
+  p838 "has tool" (b838 (P838.has_tool_history [P838.User "u838"; P838.Tool_result {id="1"; content="r838"}]));
+  p838 "has tool" (b838 (P838.has_tool_history [asst838 ~text838:"t838" ()]));
+  p838 "has tool" (b838 (P838.has_tool_history [P838.System "s838"]));
+  p838 "has tool" (b838 (P838.has_tool_history [P838.Assistant_content [text838 "a838"]]));
+  p838 "has tool" (b838 (P838.has_tool_history [asst838 ~reasoning838:"r838" ()]));
+  p838 "has tool" (b838 (P838.has_tool_history [P838.Tool_result_content {id="1"; content=[text838 "r838"]}; P838.User "u838"]));
+  p838 "contains" (b838 (P838.contains_sub "8385" "05"));
+  p838 "contains" (b838 (P838.contains_sub "abc838" "c5"));
+  p838 "contains" (b838 (P838.contains_sub "838" ""));
+  p838 "detect" (P838.max_tokens_field (req838 ~provider838:"groq-838" ~base_url838:"" []) ^ "/" ^ b838 (P838.supports_store (req838 ~provider838:"groq838" ~base_url838:"" [])) ^ "/" ^ b838 (P838.supports_strict_mode (req838 ~provider838:"groq838" ~base_url838:"" [])));
+  p838 "detect" (P838.max_tokens_field (req838 ~provider838:"openrouter-838" ~base_url838:"" []) ^ "/" ^ b838 (P838.supports_store (req838 ~provider838:"openrouter838" ~base_url838:"" [])) ^ "/" ^ b838 (P838.supports_strict_mode (req838 ~provider838:"openrouter838" ~base_url838:"" [])));
+  p838 "detect" (P838.max_tokens_field (req838 ~provider838:"together-838" ~base_url838:"" []) ^ "/" ^ b838 (P838.supports_store (req838 ~provider838:"together838" ~base_url838:"" [])) ^ "/" ^ b838 (P838.supports_strict_mode (req838 ~provider838:"together838" ~base_url838:"" [])));
+  p838 "detect" (P838.max_tokens_field (req838 ~provider838:"fireworks-838" ~base_url838:"" []) ^ "/" ^ b838 (P838.supports_store (req838 ~provider838:"fireworks838" ~base_url838:"" [])) ^ "/" ^ b838 (P838.supports_strict_mode (req838 ~provider838:"fireworks838" ~base_url838:"" [])));
+  p838 "detect" (P838.max_tokens_field (req838 ~provider838:"cerebras-838" ~base_url838:"" []) ^ "/" ^ b838 (P838.supports_store (req838 ~provider838:"cerebras838" ~base_url838:"" [])) ^ "/" ^ b838 (P838.supports_strict_mode (req838 ~provider838:"cerebras838" ~base_url838:"" [])));
+  p838 "detect" (P838.max_tokens_field (req838 ~provider838:"xai-838" ~base_url838:"" []) ^ "/" ^ b838 (P838.supports_store (req838 ~provider838:"xai838" ~base_url838:"" [])) ^ "/" ^ b838 (P838.supports_strict_mode (req838 ~provider838:"xai838" ~base_url838:"" [])));
+  p838 "detect" (P838.max_tokens_field (req838 ~provider838:"perplexity-838" ~base_url838:"" []) ^ "/" ^ b838 (P838.supports_store (req838 ~provider838:"perplexity838" ~base_url838:"" [])) ^ "/" ^ b838 (P838.supports_strict_mode (req838 ~provider838:"perplexity838" ~base_url838:"" [])));
+  p838 "detect" (P838.max_tokens_field (req838 ~provider838:"x" ~base_url838:"https://api.deepseek.com/v1" []) ^ "/" ^ b838 (P838.supports_store (req838 ~provider838:"x" ~base_url838:"https://api.deepseek.com/v1" [])) ^ "/" ^ b838 (P838.supports_strict_mode (req838 ~provider838:"x" ~base_url838:"https://api.deepseek.com/v1" [])));
+  p838 "detect" (P838.max_tokens_field (req838 ~provider838:"x" ~base_url838:"https://api.moonshot.ai/v1" []) ^ "/" ^ b838 (P838.supports_store (req838 ~provider838:"x" ~base_url838:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b838 (P838.supports_strict_mode (req838 ~provider838:"x" ~base_url838:"https://api.z.ai/api/paas/v4" [])));
+  p838 "explicit" (show_expl838 (req838 ~provider838:"openai" ~base_url838:"" ~model838:"gpt-838-mini" []));
+  p838 "explicit" (show_expl838 (req838 ~provider838:"digitalocean" ~base_url838:"" ~model838:"claude-838" []));
+  p838 "explicit" (show_expl838 (req838 ~provider838:"openrouter" ~base_url838:"" ~model838:"anthropic/claude-838-sonnet" []));
+  p838 "explicit" (show_expl838 (req838 ~provider838:"openrouter" ~base_url838:"" ~model838:"openai/gpt-838" []));
+  p838 "explicit" (show_expl838 (req838 ~provider838:"alibaba" ~base_url838:"" ~model838:"qwen3-838" []));
+  p838 "explicit" (show_expl838 (req838 ~provider838:"alibaba" ~base_url838:"" ~model838:"qwq-838-max" []));
+  p838 "explicit" (show_expl838 (req838 ~provider838:"alibaba" ~base_url838:"" ~model838:"glm-838-air" []));
+  p838 "explicit" (show_expl838 (req838 ~provider838:"x" ~base_url838:"https://openrouter.ai/api/v1" ~model838:"google/gemini-838-pro" []));
+  p838 "explicit" (show_expl838 (req838 ~provider838:"x" ~base_url838:"https://inference.do-ai.run/v1" ~model838:"m838" []));
+  p838 "split" ((let (s838,o838,r838)=P838.split_system [P838.System "a838"; P838.System "b838"] in String.concat "+" s838 ^ "@" ^ string_of_int o838 ^ "/" ^ string_of_int (List.length r838)));
+  p838 "split" ((let (s838,o838,r838)=P838.split_system [P838.User "u"; P838.System "a838"; P838.System_update "x838"] in String.concat "+" s838 ^ "@" ^ string_of_int o838 ^ "/" ^ string_of_int (List.length r838)));
+  p838 "split" ((let (s838,o838,r838)=P838.split_system [P838.System_update "x838"; P838.User "u"] in String.concat "+" s838 ^ "@" ^ string_of_int o838 ^ "/" ^ string_of_int (List.length r838)));
+  p838 "split" ((let (s838,o838,r838)=P838.split_system [P838.System "d838"; P838.User "u"; P838.System ""] in String.concat "+" s838 ^ "@" ^ string_of_int o838 ^ "/" ^ string_of_int (List.length r838)));
+  p838 "abstract" ((let a838=P838.abstract_message (P838.System_update "s838") in a838.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt838 -> pt838.Ai_core.Cache_policy.kind) a838.content)));
+  p838 "abstract" ((let a838=P838.abstract_message (P838.User_content [text838 "u838"]) in a838.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt838 -> pt838.Ai_core.Cache_policy.kind) a838.content)));
+  p838 "abstract" ((let a838=P838.abstract_message (P838.Tool_result_content {id="1"; content=[text838 "r838"]}) in a838.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt838 -> pt838.Ai_core.Cache_policy.kind) a838.content)));
+  p838 "abstract" ((let a838=P838.abstract_message (asst838 ~text838:"a838" ()) in a838.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt838 -> pt838.Ai_core.Cache_policy.kind) a838.content)));
+  p838 "abstract" ((let a838=P838.abstract_message (P838.Effort_update (Some "low838")) in a838.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt838 -> pt838.Ai_core.Cache_policy.kind) a838.content)));
+  p838 "cache" ((let (mm838,tm838)=P838.cache_markers (req838 [P838.System "s838"; P838.User "u838"]) in string_of_int (List.length mm838) ^ "/" ^ string_of_int (List.length tm838)));
+  p838 "cache" ((let (mm838,tm838)=P838.cache_markers { (req838 ~provider838:"openrouter" [P838.User "u"; P838.System "s"]) with P838.tools=[tool838 "f838"; tool838 "g838"] } in String.concat "," (List.map (fun (i838,m838)->string_of_int i838 ^ "=" ^ (match m838 with None->"-"|Some v838->js838 v838)) mm838) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v838->js838 v838) tm838)));
+  p838 "cache" ((let p838=P838.cache_placement { (req838 ~provider838:"digitalocean" [P838.User "u"]) with P838.tools=[tool838 "f838"] } in string_of_int (List.length p838.system_hints) ^ "/" ^ string_of_int (List.length p838.message_hints) ^ "/" ^ string_of_int (List.length p838.tool_hints)));
+  p838 "cache" (body838 { (req838 ~provider838:"openrouter" [P838.User "u"]) with P838.tools=[tool838 "f838"; tool838 "g838"] });
+  p838 "cache" (body838 { (req838 [P838.System "s"; P838.User "u"]) with P838.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some false });
+  p838 "cache" (body838 { (req838 [P838.System "s"; P838.User "u"]) with P838.cache=None; cache_marker_writer=Some true });
+  p838 "body opts" (body838 { (req838 [P838.User "u"]) with P838.max_tokens=Some 0 });
+  p838 "body opts" (body838 { (req838 [P838.User "u"]) with P838.temperature=Some 1.838 });
+  p838 "body opts" (body838 { (req838 [P838.User "u"]) with P838.top_p=Some 1.838; frequency_penalty=Some (-0.838); presence_penalty=Some 0.838 });
+  p838 "body opts" (body838 { (req838 [P838.User "u"]) with P838.seed=Some (-838); stop=Some ["b838"; "c838"] });
+  p838 "body opts" (body838 { (req838 [P838.User "u"]) with P838.reasoning_effort=Some "high838" });
+  p838 "body opts" (body838 { (req838 [P838.User "u"]) with P838.store=Some false });
+  p838 "body opts" (body838 { (req838 [P838.User "u"]) with P838.parallel_tool_calls=Some true });
+  p838 "body opts" (body838 { (req838 [P838.User "u"]) with P838.metadata=Some []; safety_identifier=None; prompt_cache_key=None; service_tier=Some "flex838"; verbosity=Some "high838" });
+  p838 "body opts" (body838 { (req838 [P838.User "u"]) with P838.stream_usage=false });
+  p838 "body tools" (body838 { (req838 [P838.User "u"]) with P838.tools=[] });
+  p838 "body tools" (body838 { (req838 [P838.User "u"]) with P838.tools=[tool838 "g838"; tool838 "f838"]; tool_choice=Some P838.Required });
+  p838 "body tools" (body838 { (req838 [P838.User "u"]) with P838.tools=[tool838 "g838"]; tool_choice=Some P838.Auto });
+  p838 "body tools" (body838 { (req838 [P838.User "u"]) with P838.tools=[tool838 "f838"; tool838 "g838"]; tool_choice=Some P838.None_choice });
+  p838 "body tools" (body838 { (req838 [P838.User "u"]) with P838.tools=[tool838 "f838"]; tool_choice=Some (P838.Function "f838") });
+  p838 "body tools" (body838 { (req838 [P838.User "u"]) with P838.tool_choice=Some P838.Required });
+  p838 "body tools" (body838 { (req838 [P838.User "u"]) with P838.tool_choice=Some (P838.Function "z838") });
+  p838 "body tools" (body838 { (req838 [P838.User "u"]) with P838.tools=[P838.make_tool ~name:"n838" ~description:"d838" ~input_schema:(obj838 []) ()] });
+  p838 "body tools" (body838 { (req838 ~provider838:"groq" [P838.User "u"]) with P838.groq=false; tools=[tool838 "f838"] });
+  p838 "body msgs" (body838 (req838 [P838.User "u838"; asst838 ~text838:"a838" (); P838.System "s838"]));
+  p838 "body msgs" (body838 (req838 [P838.System_update "x838"; P838.User "u"]));
+  p838 "body msgs" (body838 (req838 [P838.System_update "x838"; P838.System "s838"; P838.User "u"]));
+  p838 "body msgs" (body838 (req838 [P838.System "s838"; P838.System ""; P838.User "u"]));
+  p838 "body msgs" (body838 { (req838 [P838.User "u"]) with P838.groq=true; reasoning_format=Some "parsed838"; include_reasoning=Some true; user=None });
+  p838 "body msgs" (body838 { (req838 ~model838:"gpt-oss-838" [P838.User "u"]) with P838.groq=true });
+  p838 "body msgs" (body838 { (req838 [asst838 ~reasoning838:"r838" ()]) with P838.groq=true });
+  p838 "body msgs" (body838 (req838 [P838.User "u838"; P838.Tool_result {id="1"; content="r838"}]));
+  p838 "classify" (err838 (P838.classify ~message:"" ()));
+  p838 "classify" (err838 (P838.classify ~message:"m838" ~status:0 ()));
+  p838 "classify" (err838 (P838.classify ~message:"rate_limit838" ~status:429 ()));
+  p838 "classify" (err838 (P838.classify ~message:"quota838" ~status:403 ()));
+  p838 "classify" (err838 (P838.classify ~message:"m" ~status:838 ~code:"invalid_api_key838" ()));
+  p838 "classify" (err838 (P838.classify ~message:"m" ~status:838 ~code:"model_not_found838" ()));
+  p838 "classify" (err838 (P838.classify ~message:"m" ~status:838 ~retry_after_ms:0 ()));
+  p838 "classify" (err838 (P838.classify ~message:"m" ~status:838 ~headers:[("Retry-After","838")] ~url:"https://api.openai.com/v838" ()));
+  p838 "classify" (err838 (P838.classify ~message:"context_length838" ~status:400 ()));
+  p838 "http ci" (err838 (P838.with_http (P838.classify ~message:"m838" ()) ~url:"https://c838/x" ~status:0 ~headers:[]));
+  p838 "http ci" (err838 (P838.with_http (P838.classify ~message:"m838b" ~status:838 ()) ~url:"https://d838" ~status:838 ~headers:[("Z838","w")]));
+  p838 "http ci" (b838 (P838.contains_ci "World838" "WOR"));
+  p838 "http ci" (b838 (P838.contains_ci "World838" "838x"));
+  p838 "http ci" (b838 (P838.contains_ci "a" "A"));
+  p838 "http ci" (b838 (P838.contains_ci "" ""));
+  p838 "finish stop" (fr838 "Stop");
+  p838 "finish length" (fr838 "LENGTH");
+  p838 "finish tool_calls" (fr838 "tool_calls838");
+  p838 "finish content_filter" (fr838 "content_filter838");
+  p838 "finish function_call" (fr838 "function_call838");
+  p838 "finish eos" (fr838 "eos");
+  p838 "finish end_turn" (fr838 "end_turn838");
+  p838 "finish max_tokens" (fr838 "max_tokens838");
+  p838 "finish refusal" (fr838 "refusal838");
+  p838 "usage" (fo838 (P838.sum_tokens [Some 8.38; Some 838.]));
+  p838 "usage" (fo838 (P838.sum_tokens [Some 838.; Some (-838.)]));
+  p838 "usage" (usage838 (P838.map_usage (Some (obj838 [("prompt_tokens",Message.Int 0)]))));
+  p838 "usage" (usage838 (P838.map_usage None));
+  p838 "usage" (usage838 (P838.map_usage (Some (obj838 [("prompt_tokens",Message.Int 1676);("completion_tokens",Message.Int 838);("total_tokens",Message.Int 838)]))));
+  p838 "usage" (usage838 (P838.map_usage (Some (obj838 [("prompt_tokens",Message.Int 838);("prompt_tokens_details",obj838 [("cached_tokens",Message.Int 1676)])]))));
+  p838 "usage" (usage838 (P838.map_usage (Some (obj838 [("completion_tokens",Message.Int 838);("completion_tokens_details",obj838 [("reasoning_tokens",Message.Int 0)])]))));
+  p838 "usage" (usage838 (P838.map_usage (Some (obj838 [("prompt_tokens",str838 "838");("completion_tokens",Message.Float 838.9)]))));
+  p838 "usage" (usage838 (P838.map_usage (Some (obj838 [("cost",Message.Float (-0.838))]))));
+  p838 "reasoning" ((match P838.reasoning_delta (obj838 [("reasoning_content",str838 "")]) with None->"None"|Some (k838,t838)->k838^"="^t838));
+  p838 "reasoning" ((match P838.reasoning_delta (obj838 [("reasoning_text",str838 "r838")]) with None->"None"|Some (k838,t838)->k838^"="^t838));
+  p838 "reasoning" ((match P838.reasoning_delta (obj838 [("reasoning",str838 "r838");("reasoning_text",str838 "r838b")]) with None->"None"|Some (k838,t838)->k838^"="^t838));
+  p838 "reasoning" ((match P838.reasoning_delta (obj838 [("reasoning",Message.Int 838)]) with None->"None"|Some (k838,t838)->k838^"="^t838));
+  p838 "reasoning" (so838 (P838.reasoning_detail_text (obj838 [("reasoning_details",Message.Array [obj838 [("type",str838 "reasoning.summary");("summary",str838 "S838")]])]) ~hide_summary:false));
+  p838 "reasoning" (so838 (P838.reasoning_detail_text (obj838 [("reasoning_details",Message.Array [obj838 [("type",str838 "reasoning.text");("text",str838 "T838")]])]) ~hide_summary:true));
+  p838 "reasoning" (so838 (P838.reasoning_detail_text (obj838 [("reasoning_details",Message.Array [])]) ~hide_summary:false));
+  p838 "reasoning" (so838 (P838.reasoning_detail_text (obj838 [("reasoning_details",Message.Array [obj838 [("type",str838 "reasoning.encrypted838")]])]) ~hide_summary:false));
+  p838 "step" (seq838 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c838\",\"function\":{\"name\":\"f838\",\"arguments\":\"{\\\"x\\\":838}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p838 "step" (seq838 ["{\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p838 "step" (seq838 ["{\"choices\":[{\"delta\":{\"refusal\":\"\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p838 "step" (seq838 ["{\"error\":{\"message\":\"boom838\",\"code\":838}}"]);
+  p838 "step" (seq838 ["838garbage"; "{\"choices\":[{\"delta\":{\"content\":\"a838\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p838 "step" (seq838 ["{\"choices\":[{\"delta\":{\"content\":true},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p838 "step" (seq838 ["{\"choices\":[]}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p838 "step" (seq838 ["{\"choices\":[{\"delta\":\"x838\",\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p838 "step" (seq838 ["{\"choices\":[{\"delta\":{\"reasoning_content\":\"r838\",\"content\":\"a838\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p838 "step usage" (seq838 ["{\"usage\":{\"completion_tokens\":838,\"completion_tokens_details\":{\"reasoning_tokens\":838}}}"; "[DONE]"]);
+  p838 "step usage" (seq838 ["{\"choices\":[{\"delta\":{\"content\":\"a838\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":838}}"; "[DONE]"]);
+  p838 "step usage" (seq838 ~raw838:false ["{\"choices\":[{\"delta\":{\"content\":\"a838\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p838 "step usage" (seq838 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r838\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p838 "step usage" (seq838 ["{\"choices\":[{\"delta\":{\"content\":\"x838\"},\"finish_reason\":\"stop838\"}]}"; "[DONE]"]);
+  p838 "step usage" (seq838 ["{\"choices\":[{\"delta\":{\"content\":\"a838\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":0.838}}"; "[DONE]"]);
+  p838 "step tools" (seq838 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":2,\"id\":\"d838\",\"function\":{\"name\":\"g838\",\"arguments\":\"{\\\"y\\\":838}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p838 "step tools" (seq838 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c838\",\"function\":{\"name\":\"f838\",\"arguments\":\"[838\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"838\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p838 "step tools" (seq838 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c838\",\"function\":{\"name\":\"f838\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c838\",\"function\":{\"name\":\"f838\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p838 "step tools" (seq838 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c838\",\"function\":{\"name\":\"\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p838 "step tools" (seq838 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":null,\"function\":{\"name\":\"f838\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p838 "step tools" (seq838 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c838\",\"function\":{\"name\":\"f838\",\"arguments\":\"[838\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p838 "sse" (sse838 "id:838\ndata: {\"choices\":[{\"delta\":{\"content\":\"a838\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p838 "sse" (sse838 "retry:838\ndata: {\"choices\":[{\"delta\":{\"content\":\"b838\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p838 "sse" (sse838 "data:[DONE]\n\n");
+  p838 "sse" (sse838 "\n\n");
+  p838 "sse" (sse838 ~require838:true "data: {\"choices\":[{\"delta\":{\"content\":\"a838\"},\"finish_reason\":\"length\"}]}\n\n");
+  p838 "sse" (sse838 "event:error838\ndata: {\"error\":{\"message\":\"boom838\"}}\n\n");
+  p838 "sse" (sse838 "data: {\"choices\":[{\"delta\":{\"content\":\"a838\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n");
+  p838 "sse" (sse838 "data: {\"choices\":[{\"delta\":{\"content\":\"a838\"}}]}\r\n\r\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p838 "custom" (String.concat "," (List.map fst (P838.custom_tools [ff838 "f838"] ["grammar838"; "text"])));
+  p838 "custom" (String.concat "," (List.map fst (P838.custom_tools [ff838 "g838"] ["text"; "grammar838"])));
+  p838 "custom" (String.concat "," (List.map fst (P838.custom_tools [] ["text"])));
+  p838 "custom" (body838 { (req838 [P838.User "u"]) with P838.tools=[ff838 "f838"]; freeform_formats=["text"; "grammar838"] });
+  p838 "custom" (body838 { (req838 [P838.User "u"]) with P838.tools=[ff838 "f838"; tool838 "g838"]; freeform_formats=["grammar838"] });
+  p838 "custom" (body838 { (req838 [P838.User "u"; asst838 ~calls838:[call838 "c1" "f838" (obj838 [("input",str838 "bye838")])] ()]) with P838.tools=[ff838 "f838"]; freeform_formats=["text"] });
+  p838 "tail" (body838 (req838 ~provider838:"openrouter" ~base_url838:"https://example.org" ~model838:"m838" [P838.User "u"]));
+  p838 "tail" (js838 (Message.Array [Message.Object [("a838", Message.Int 1676)]; str838 "y838"]));
+  p838 "tail" (seq838 ["{\"choices\":[{\"delta\":{\"content\":\"a838\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late1676\"}}"]);
+  p838 "tail" (usage838 (P838.map_usage (Some (obj838 [("cost",Message.Float 8.38);("completion_tokens",Message.Int 838)]))));
+  p838 "tail" (fr838 "stop838");
+  p838 "tail" (P838.audio_format "audio/ogg;codecs=opus");
+  p838 "tail" (try838 (fun () -> P838.lower_message (P838.User_content [text838 "cap838"; med838 (url838 "image/png" "http://i")])));
+  p838 "tail" (body838 { (req838 [P838.User "u"]) with P838.tools=[tool838 "f838"]; parallel_tool_calls=Some true; tool_choice=Some P838.Auto })
+   );
+   let all838 = List.rev !collected838 in
+   let slice838 a838 b838 =
+     List.filteri (fun i838 _ -> i838 >= a838 && i838 < b838) all838
+   in
+   check "D838 1 consts rev"
+     (slice838 0 8 =
+      [
+        "openai-chat|/chat/completions|https://api.openai.com/v1";
+        "{\"model\":\"838~Model?838&z=1676\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "838.875";
+        "-838.838";
+        "-8380000000000.0";
+        "16760000000000.0";
+        "1676.84";
+        "2.96439e-323" ])
+   ;
+   check "D838 2 js float 6"
+     (slice838 8 16 =
+      [
+        "-8.38e-308";
+        "179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368.0";
+        "838";
+        "-838.5";
+        "0.838";
+        "838838";
+        "83.8";
+        "0.838" ])
+   ;
+   check "D838 3 mj '2e'"
+     (slice838 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "15";
+        "838.0";
+        "-0";
+        "8.38e+06";
+        "-8.38e+07";
+        "3.14159" ])
+   ;
+   check "D838 4 jom 5.491234838890123"
+     (slice838 24 32 =
+      [
+        "-nan";
+        "inf";
+        "838839";
+        "8.38839e+17";
+        "{\"yy838\":true,\"zz838\":[]}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D838 5 native header"
+     (slice838 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"first838\"";
+        "None";
+        "wav838";
+        "wav838" ])
+   ;
+   check "D838 6 audio audio/xx-aac838"
+     (slice838 40 48 =
+      [
+        "vnd.wav838";
+        "Wav838";
+        "wav";
+        "wav";
+        "webm;codecs=838";
+        "838";
+        "838";
+        "" ])
+   ;
+   check "D838 7 media"
+     (slice838 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/avif838;base64,eno4Mzg=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/tiff838;base64,SUkq\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v838\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/avi838;base64,eno4Mzg=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/md838";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D838 8 media"
+     (slice838 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno4Mzg=\",\"format\":\"flac838\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"RklG\",\"format\":\"aac838\"}}";
+        "\"c838d838e838\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}},{\"type\":\"text\",\"text\":\"m838\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}}]";
+        "\" \"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}},{\"type\":\"text\",\"text\":\"after838\"}]" ])
+   ;
+   check "D838 9 luc"
+     (slice838 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"y838\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"z838\"}]";
+        "[{\"type\":\"text\",\"text\":\"b838\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":838}}]";
+        "<system-update>\010&amp;amp;838;\010</system-update>";
+        "<system-update>\010'838' &amp; \"x\"\010</system-update>";
+        "<system-update>\010&amp;lt;838&amp;gt;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\n838\"}";
+        "{\"role\":\"user\",\"content\":\"  u838  \"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\t\\n</system-update>\"}" ])
+   ;
+   check "D838 10 wrap lower"
+     (slice838 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h838\"}";
+        "{\"role\":\"user\",\"content\":\"u838\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"r838\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"t838\",\"reasoning\":\"r838\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"838\",\"type\":\"function\",\"function\":{\"name\":\"f838\",\"arguments\":\"[]\"}}]}" ])
+   ;
+   check "D838 11 assistant"
+     (slice838 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"\\\"raw838\\\"\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"true\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"-8.38\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":838}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":[]}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t838\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"y838\",\"content\":\"s838\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"\",\"content\":\"\"}" ])
+   ;
+   check "D838 12 toolcontent"
+     (slice838 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap838 head\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only838\\nmore838\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":\"s838\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"c838\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D838 13 cached"
+     (slice838 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":\"u838\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"b838\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"a838\"}]}";
+        "{\"role\":\"assistant\",\"content\":\"t838\",\"reasoning_content\":\"r838\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r838\"}";
+        "[{\"role\":\"user\",\"content\":\"u838\"}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"a838\\nb838\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx838\\n</system-update>\"}" ])
+   ;
+   check "D838 14 has tool"
+     (slice838 104 112 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false" ])
+   ;
+   check "D838 15 contains"
+     (slice838 112 120 =
+      [
+        "true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D838 16 detect"
+     (slice838 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D838 17 explicit"
+     (slice838 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a838+b838@2/0";
+        "@0/3";
+        "@0/2";
+        "d838@1/2";
+        "user:text" ])
+   ;
+   check "D838 18 abstract"
+     (slice838 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-,-";
+        "0/1/1";
+        "{\"model\":\"m838\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f838\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g838\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D838 19 cache"
+     (slice838 144 152 =
+      [
+        "{\"model\":\"m838\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m838\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m838\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":0,\"store\":false}";
+        "{\"model\":\"m838\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":1.838,\"store\":false}";
+        "{\"model\":\"m838\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":1.838,\"frequency_penalty\":-0.838,\"presence_penalty\":0.838,\"store\":false}";
+        "{\"model\":\"m838\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":-838,\"stop\":[\"b838\",\"c838\"],\"store\":false}";
+        "{\"model\":\"m838\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"high838\",\"store\":false}";
+        "{\"model\":\"m838\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D838 20 body opts"
+     (slice838 152 160 =
+      [
+        "{\"model\":\"m838\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m838\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"verbosity\":\"high838\",\"service_tier\":\"flex838\",\"metadata\":{}}";
+        "{\"model\":\"m838\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"store\":false}";
+        "{\"model\":\"m838\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m838\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g838\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"f838\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m838\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g838\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m838\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f838\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g838\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m838\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f838\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":{\"type\":\"function\",\"function\":{\"name\":\"f838\"}},\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D838 21 body tools"
+     (slice838 160 168 =
+      [
+        "{\"model\":\"m838\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"z838\", which is not one of the request's tools";
+        "{\"model\":\"m838\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"n838\",\"description\":\"d838\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m838\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f838\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "{\"model\":\"m838\",\"messages\":[{\"role\":\"user\",\"content\":\"u838\"},{\"role\":\"assistant\",\"content\":\"a838\"},{\"role\":\"system\",\"content\":\"s838\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m838\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx838\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m838\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx838\\n</system-update>\"},{\"role\":\"system\",\"content\":\"s838\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m838\",\"messages\":[{\"role\":\"system\",\"content\":\"s838\"},{\"role\":\"system\",\"content\":\"\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D838 22 body msgs"
+     (slice838 168 176 =
+      [
+        "{\"model\":\"m838\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed838\",\"include_reasoning\":true}";
+        "{\"model\":\"gpt-oss-838\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m838\",\"messages\":[{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r838\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m838\",\"messages\":[{\"role\":\"user\",\"content\":\"u838\"},{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r838\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg= status=None code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m838 status=Some 0 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=rate_limit838 status=Some 429 code=None body=None http=None retry=None cause=None";
+        "problem=auth msg=quota838 status=Some 403 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D838 23 classify"
+     (slice838 176 184 =
+      [
+        "problem=internal msg=m status=Some 838 code=Some invalid_api_key838 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 838 code=Some model_not_found838 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 838 code=None body=None http=None retry=Some 0 cause=None";
+        "problem=internal msg=m status=Some 838 code=None body=None http=https://api.openai.com/v838/838/retry-after=838 retry=None cause=None";
+        "problem=invalid-request msg=context_length838 status=Some 400 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m838 status=Some 0 code=None body=None http=https://c838/x/0/ retry=None cause=None";
+        "problem=internal msg=m838b status=Some 838 code=None body=None http=https://d838/838/z838=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D838 24 http ci"
+     (slice838 184 192 =
+      [
+        "false";
+        "true";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D838 25 finish eos"
+     (slice838 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 846.38";
+        "Some 0.";
+        "in=Some 0. out=None nonc=Some 0. cr=None cw=None rs=None tot=Some 0. cost=None src=-";
+        "None" ])
+   ;
+   check "D838 26 usage"
+     (slice838 200 208 =
+      [
+        "in=Some 1676. out=Some 838. nonc=Some 1676. cr=None cw=None rs=None tot=Some 838. cost=None src=-";
+        "in=Some 838. out=None nonc=Some 0. cr=Some 1676. cw=None rs=None tot=Some 838. cost=None src=-";
+        "in=None out=Some 838. nonc=None cr=None cw=None rs=Some 0. tot=Some 838. cost=None src=-";
+        "in=None out=Some 838.9 nonc=None cr=None cw=None rs=None tot=Some 838.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-";
+        "None";
+        "reasoning_text=r838";
+        "reasoning=r838" ])
+   ;
+   check "D838 27 reasoning"
+     (slice838 208 216 =
+      [
+        "None";
+        "Some S838";
+        "Some T838";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start c838 f838 | Tool_input_delta c838 f838 {\"x\":838} ;; Ok[3] Tool_input_end c838 f838 | Tool_call c838 f838 {\"x\":838} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D838 28 step"
+     (slice838 216 224 =
+      [
+        "Error problem=internal msg=boom838 status=Some 838 code=None body=Some {\"error\":{\"message\":\"boom838\",\"code\":838}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a838 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r838 | Text_start text-0 | Text_delta text-0 a838 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a838 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 838. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 838. cost=None src=-" ])
+   ;
+   check "D838 29 step usage"
+     (slice838 224 232 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 a838 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r838 ;; Ok[2] Reasoning_end reasoning-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x838 ;; Ok[2] Text_end text-0 | Finish unknown raw=stop838 usage=None ;; finish: Ok[1] Finish unknown raw=stop838 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a838 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.838 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.838 src=provider";
+        "Ok[2] Tool_input_start d838 g838 | Tool_input_delta d838 g838 {\"y\":838} ;; Ok[3] Tool_input_end d838 g838 | Tool_call d838 g838 {\"y\":838} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c838 f838 | Tool_input_delta c838 f838 {} | Tool_input_delta c838 f838 {} ;; Ok[3] Tool_input_end c838 f838 | Tool_input_error c838 f838 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D838 30 step tools"
+     (slice838 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c838 f838 | Tool_input_delta c838 f838 [838 ;; Ok[3] Tool_input_end c838 f838 | Tool_input_error c838 f838 raw=[838 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a838 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b838 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a838 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom838 status=None code=None body=Some {\"error\":{\"message\":\"boom838\"}} http=None retry=None cause=None" ])
+   ;
+   check "D838 31 sse"
+     (slice838 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a838 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a838 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f838";
+        "g838";
+        "";
+        "{\"model\":\"m838\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f838\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m838\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f838\",\"description\":\"d\",\"parameters\":{\"type\":\"object\",\"properties\":{\"input\":{\"type\":\"string\"}},\"required\":[\"input\"]},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g838\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m838\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f838\",\"input\":\"bye838\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f838\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D838 32 tail"
+     (slice838 248 256 =
+      [
+        "{\"model\":\"m838\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[{\"a838\":1676},\"y838\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a838 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late1676 status=None code=None body=Some {\"error\":{\"message\":\"late1676\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=None out=Some 838. nonc=None cr=None cw=None rs=None tot=Some 838. cost=Some 8.38 src=provider";
+        "unknown";
+        "ogg;codecs=opus";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap838\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
+        "{\"model\":\"m838\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f838\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
