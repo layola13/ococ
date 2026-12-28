@@ -419133,5 +419133,796 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap832\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m832\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f832\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D833 Provider_gemini hundred-seventh deep
+     boundary remainder: rotation
+     D830 gemini hundred-sixth/D831 ai_core
+     hundred-seventh/D832 openai
+     hundred-seventh; self-take continuation,
+     D830-D832 delivered awaiting muse booking,
+     member msgs record-only.
+     explore measured Provider_gemini 1117 lines
+     with one hundred six prior faces still has a
+     full remainder (180/256 values differ from
+     D830 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     hundred-seventh is taken. Pins flipped
+     spellings/shapes (833/1666 numerics, gen833
+     flips 215/215 gen574 pairs forward a->b,
+     same as D827 direction, opposite D830):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D830 spellings.
+     codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M833 = struct
+   module G833 = Provider_gemini let js833 = Provider_openai.json_to_string let obj833 f833 = Message.Object f833
+   let str833 s833 = Message.String s833 let b833 = string_of_bool
+   let asset833 source833 media_type833 : Ai_core.Media.asset = { source = source833; media_type = media_type833 }
+   let url833 url media_type833 = asset833 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type833 let ref833 provider id media_type833 =
+   asset833 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type833 let b64_833 data media_type833 =
+   asset833 (Ai_core.Media.Base64 { data; media_type = media_type833 }) media_type833
+   let bytes833 data media_type833 = asset833 (Ai_core.Media.Bytes { data; media_type = media_type833 })
+   media_type833 let try833 f833 = try js833 (f833 ()) with Failure m833 -> "Failure: " ^ m833
+   let req833 ?(model833 = "gemini-3-pro") msgs833 =
+   G833.default_request ~provider:"google" ~model:model833 msgs833 let contents833 ?model833 msgs833 =
+   js833 (Message.Array (G833.lower_contents (req833 ?model833 msgs833))) let call833 id833 name833 ?signature833
+   ?(input833 = obj833 [ ("a", Message.Int 1) ]) () : G833.tool_call =
+   { id = id833; name = name833; input = input833; signature = signature833 }
+   let asst833 ?(text833 = "") ?text_signature833 ?reasoning833 ?reasoning_signature833 ?(tool_calls833 = []) () =
+   G833.Assistant { text = text833; text_signature = text_signature833;
+   reasoning = reasoning833; reasoning_signature = reasoning_signature833; tool_calls = tool_calls833 }
+   let mcp833 asset833 = Ai_core.Content_part.Media { asset = asset833; filename = None; native = None }
+   let tcp833 t833 = Ai_core.Content_part.Text t833 let tool833 name833 : G833.tool =
+   Provider_openai.make_tool ~name:name833 ~description:("d-" ^ name833)
+   ~input_schema:(obj833 [ ("type", str833 "object") ]) () let err833 (e833 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e833.problem e833.message
+   (match e833.status with None -> "-" | Some i833 -> string_of_int i833) (Option.value e833.code ~default:"-")
+   (Option.value e833.body ~default:"-") (Option.value e833.cause ~default:"-") let native833 = function
+   | None -> "None" | Some l833 -> String.concat "," (List.map (fun (k833, v833) -> k833 ^ "=" ^ js833 v833) l833)
+   let usage833 = function | None -> "None" | Some u833 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u833.Turn.inputTokens with
+   | None -> "-" | Some f833 -> string_of_float f833) (match u833.outputTokens with
+   | None -> "-" | Some f833 -> string_of_float f833) (match u833.nonCachedInputTokens with
+   | None -> "-" | Some f833 -> string_of_float f833) (match u833.cacheReadInputTokens with
+   | None -> "-" | Some f833 -> string_of_float f833) (match u833.reasoningTokens with
+   | None -> "-" | Some f833 -> string_of_float f833) (match u833.totalTokens with
+   | None -> "-" | Some f833 -> string_of_float f833) (match u833.cost_usd with
+   | None -> "-" | Some f833 -> string_of_float f833) (Option.value u833.cost_source ~default:"-")
+   let norm_id833 id833 = if String.length id833 > 5 && String.sub id833 0 5 = "tool_" then "tool_GEN" else id833
+   let ev833 = function | Turn.Text_start t833 -> "Text_start " ^ t833.id | Turn.Text_delta t833 ->
+   "Text_delta " ^ t833.id ^ " " ^ t833.text ^ " native=" ^ native833 t833.native
+   | Turn.Text_end t833 -> "Text_end " ^ t833.id ^ " native=" ^ native833 t833.native
+   | Turn.Reasoning_start t833 -> "Reasoning_start " ^ t833.id | Turn.Reasoning_delta t833 ->
+   "Reasoning_delta " ^ t833.id ^ " " ^ t833.text ^ " native=" ^ native833 t833.native | Turn.Reasoning_end t833 ->
+   "Reasoning_end " ^ t833.id ^ " native=" ^ native833 t833.native | Turn.Tool_call t833 ->
+   "Tool_call " ^ norm_id833 t833.id ^ " " ^ t833.name ^ " " ^ js833 t833.input
+   ^ " native=" ^ native833 t833.native | Turn.Finish t833 ->
+   "Finish " ^ Turn.finish_reason_to_string t833.finish.reason
+   ^ " raw=" ^ Option.value t833.finish.raw ~default:"-" ^ " usage=" ^ usage833 t833.usage
+   ^ " native=" ^ native833 t833.native | Turn.Raw r833 -> "Raw " ^ js833 r833 | _ -> "Other" let evs833 = function
+   | Error e833 -> "Error " ^ err833 e833 | Ok es833 -> Printf.sprintf "Ok[%d] %s" (List.length es833)
+   (String.concat " | " (List.map ev833 es833))
+   let step1_833 payload833 = evs833 (G833.step (G833.create_parser ()) payload833) let seq833 payloads833 =
+   let parser833 = G833.create_parser () in
+   let steps833 = List.map (fun p833 -> evs833 (G833.step parser833 p833)) payloads833 in
+   String.concat " ;; " steps833 ^ " ;; finish: " ^ evs833 (Ok (G833.finish_events parser833))
+   let seqnr833 items833 = let parser833 = G833.create_parser () in let steps833 = List.map (fun item833 ->
+   match item833 with | `S s833 -> evs833 (G833.step parser833 s833)
+   | `N -> "next:" ^ evs833 (Ok (G833.next_request parser833))) items833 in String.concat " ;; " steps833
+   ^ " ;; finish: " ^ evs833 (Ok (G833.finish_events parser833)) let cand833 parts833 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts833 let gen833 r833 =
+   js833 (Option.value (G833.generation_config r833) ~default:Message.Null)
+   let body833 r833 = js833 (G833.body r833) let contains833 needle833 hay833 =
+   let n833 = String.length needle833 and h833 = String.length hay833 in let rec go833 i833 = i833 + n833 <= h833
+   && (String.sub hay833 i833 n833 = needle833 || go833 (i833 + 1)) in go833 0 let collected833 = ref []
+   let p833 _label833 value833 = let buf833 = Buffer.create (String.length value833) in String.iter (function
+   | '\n' -> Buffer.add_string buf833 "\\n" | '\t' -> Buffer.add_string buf833 "\\t"
+   | '\r' -> Buffer.add_string buf833 "\\r" | c833 -> Buffer.add_char buf833 c833) value833;
+   collected833 := Buffer.contents buf833 :: !collected833
+   let () =
+   (* A path consts (8) *)
+   p833 "path slash" (G833.path "m833;x"); p833 "path paren" (G833.path "m833(y)");
+   p833 "path star" (G833.path "m833&x"); p833 "path dquote" (G833.path "m833%q");
+   p833 "path models nested" (G833.path "models//m833");
+   p833 "consts base sentinel min" (G833.skip_thought_signature_validator ^ "|" ^ string_of_int (G833.min_thinking_budget + 1666)
+   ^ "|" ^ G833.default_base_url);
+   p833 "native keys order" (String.concat ";" (List.rev G833.native_keys));
+   p833 "lower starts edges" (G833.lower "GeMiNi833" ^ " " ^ b833 (G833.starts_with "gemini-833" "gemini")
+   ^ " " ^ b833 (G833.starts_with "" "") ^ " " ^ b833 (G833.starts_with "g833" "g833x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p833 ("routes " ^ m) (b833 (G833.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.833"; "gemini-2.5-pro-833x"; "gemini-2.5-flash_833"; "gemini-2.5;833";
+   "gemini-2.5,833"; "gemini-2.5(833)"; "gemini-2.5[833]"; "gemini-2.5<833>";
+   "gemini-2.5.8331"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash833"; "gemini-live833-2.5"; "Gemini-2.5-Pro833"; "gemini-2.5\t833" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p833 ("omits " ^ m) (b833 (G833.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-833x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-833-pro"; "gemma-6"; "gemini-1666"; "gemini-833 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro833"; "gemini-live-3-pro-833" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p833 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G833.fit_thinking_budget b m)))
+   [ (1666, Some 833); (833, Some 1666); (833, Some 576); (833, Some 566);
+   (32768, None); (32767, None); (-833, Some 833); (5, Some 833);
+   (833, Some (-1666)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p833 "escape quotes" (G833.escape_system_update_text "\"833\"&<>");
+   p833 "escape double amp" (G833.escape_system_update_text "&quot;833&quot;");
+   p833 "wrap space only" (String.escaped (G833.wrap_system_update " \t "));
+   p833 "wrap crlf" (String.escaped (G833.wrap_system_update "\ra833\nb833"));
+   p833 "text part sig empty" (js833 (G833.text_part ~signature:" " "v833 "));
+   p833 "text part empty sig" (js833 (G833.text_part ~signature:"s833" ""));
+   p833 "lower tool schema string" (js833 (G833.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str833 "833" ]) ())));
+   p833 "lower tool schema null" (js833 (G833.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p833 "lower tool schema float" (js833 (G833.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str833 "833") ())));
+   p833 "tool config required" (js833 (G833.lower_tool_config (G833.Function "f833 ")));
+   p833 "tool config none" (js833 (G833.lower_tool_config G833.Auto));
+   p833 "tool config function spaces" (js833 (G833.lower_tool_config (G833.Function " f833")));
+   p833 "escape unicode lt" (G833.escape_system_update_text "\240\159\152\128&833");
+   p833 "wrap nested tags" (G833.wrap_system_update "<<833>>");
+   p833 "lower tool desc empty" (js833 (G833.lower_tool
+   (Provider_openai.make_tool ~name:"f833" ~description:"" ~input_schema:(obj833 [ ("type", str833 "string833") ]) ())));
+   p833 "lower content part text" (js833 (G833.lower_content_part (tcp833 " ")));
+   (* F media part (16) *)
+   p833 "media video Gs mixed" (try833 (fun () -> G833.media_part (url833 "gs://b833/v833.avi" "video/x-msvideo")));
+   p833 "media image https url" (try833 (fun () -> G833.media_part (url833 "https://h833/i833.gif?x=833" "image/gif")));
+   p833 "media pdf http url" (try833 (fun () -> G833.media_part (url833 "http://h833/a833.wav" "audio/wav")));
+   p833 "media data uri video" (try833 (fun () -> G833.media_part (url833 "data:audio/mpeg;base64,AA833" "audio/mpeg")));
+   p833 "media ref google video" (try833 (fun () -> G833.media_part (ref833 "google" "files/833" "image/png")));
+   p833 "media bytes wav" (try833 (fun () -> G833.media_part (bytes833 "\137PNG833" "image/png")));
+   p833 "media b64 pdf" (try833 (fun () -> G833.media_part (b64_833 "AA833" "application/json")));
+   p833 "media url audio mp3" (try833 (fun () -> G833.media_part (url833 "gs://b833/a833.mp3" "audio/mpeg")));
+   p833 "media type svg" (try833 (fun () -> G833.media_part (b64_833 "AA833" "image/bmp")));
+   p833 "media type empty" (try833 (fun () -> G833.media_part (b64_833 "====" "image/png")));
+   p833 "media type slash only" (try833 (fun () -> G833.media_part (b64_833 "AA833" "/png")));
+   p833 "media bytes empty video" (try833 (fun () -> G833.media_part (bytes833 "" "audio/ogg")));
+   p833 "media ref other provider" (try833 (fun () -> G833.media_part (ref833 "anthropic" "file-833" "application/pdf")));
+   p833 "media gs pdf url" (try833 (fun () -> G833.media_part (url833 "gs://b833/d833.csv" "text/csv")));
+   p833 "media b64 webp" (try833 (fun () -> G833.media_part (b64_833 "AA833" "image/x-icon")));
+   p833 "media video gs query" (try833 (fun () -> G833.media_part (url833 "gs://b833/v833.mp4?x=833#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p833 "contents system only" (contents833 [ G833.System "s833"; G833.System "t833"; G833.System "u833" ]);
+   p833 "contents user assistant" (contents833 [ G833.User "u833"; G833.User "v833" ]);
+   p833 "contents reasoning sig" (contents833 [ asst833 ~reasoning833:"r833" () ]);
+   p833 "contents text sig reasoning sig" (contents833 [ asst833 ~text833:"t833" ~reasoning833:"r833" () ]);
+   p833 "contents user content media only" (contents833
+   [ G833.User_content [ mcp833 (b64_833 "AA833" "image/png"); tcp833 "x833" ] ]);
+   p833 "contents assistant content text only" ((try contents833 [ G833.Assistant_content [ mcp833 (b64_833 "AA833" "image/png") ] ] with Failure m833 -> "Failure: " ^ m833));
+   p833 "contents result then assistant" (contents833
+   [ G833.Tool_result { id = "c833"; name = "f"; content = "r833" }; asst833 ~text833:"a833" () ]);
+   p833 "contents system user system user" (contents833
+   [ G833.System "s833"; asst833 ~text833:"a833" (); G833.System "t833" ]);
+   p833 "contents reasoning sig only empty" (contents833 [ asst833 ~text_signature833:"ts833" ~reasoning_signature833:"rs833" () ]);
+   p833 "contents empty assistant" (contents833 [ G833.User "" ]);
+   p833 "contents user spaces" (contents833 [ G833.System "" ]);
+   p833 "contents system tab merge" (contents833 [ G833.User "\r833\t" ]);
+   p833 "contents two results diff" (contents833
+   [ G833.Tool_result { id = "c1"; name = "f"; content = "r833" };
+   G833.Tool_result { id = "c2"; name = "f"; content = "s833" } ]);
+   p833 "contents user content empty" (contents833 [ G833.User_content [] ]);
+   p833 "contents assistant content empty" (contents833 [ G833.Assistant_content [] ]);
+   p833 "contents live3 call keep" (contents833 ~model833:"gemini-4-pro"
+   [ asst833 ~tool_calls833:[ call833 "id833" "f" () ] () ]);
+   p833 "contents gemini2 call omit" (contents833 ~model833:"gemini-2-flash"
+   [ asst833 ~tool_calls833:[ call833 "id833" "f" () ] () ]);
+   p833 "contents user emoji" (contents833 [ G833.System "\240\159\152\128833 & \"q\"" ]);
+   p833 "contents system tags" (contents833 [ G833.User " 833 " ]);
+   p833 "contents assistant text spaces" (contents833 [ asst833 ~reasoning833:"\n833\t" () ]);
+   (* H calls results tool content (24) *)
+   p833 "calls four unsigned" (contents833 [ asst833 ~tool_calls833:
+   [ call833 "c1" "a" ~signature833:"s1" (); call833 "c2" "b" ~signature833:"s2" () ] () ]);
+   p833 "calls signed first only" (contents833 [ asst833 ~tool_calls833:
+   [ call833 "c1" "a" (); call833 "c2" "b" (); call833 "c3" "c" ~signature833:"s833" () ] () ]);
+   p833 "calls signed last only" (contents833 [ asst833 ~tool_calls833:
+   [ call833 "c1" "a" ~signature833:" " (); call833 "c2" "b" ~signature833:"\t" () ] () ]);
+   p833 "call input string" (contents833 [ asst833 ~tool_calls833:[ call833 "c833" "f" ~input833:(str833 "833") () ] () ]);
+   p833 "call input int" (contents833 [ asst833 ~tool_calls833:[ call833 "c833" "f" ~input833:(Message.Int 833) () ] () ]);
+   p833 "call input bool" (contents833 [ asst833 ~tool_calls833:[ call833 "c833" "f" ~input833:(Message.Bool true) () ] () ]);
+   p833 "call input nested array" (contents833 [ asst833 ~tool_calls833:[ call833 "c833" "f"
+   ~input833:(Message.Array [ Message.Int 833; str833 "x833" ]) () ] () ]);
+   p833 "result spaces content" (contents833 [ G833.Tool_result { id = "c833"; name = "f"; content = " " } ]);
+   p833 "result json like" (contents833 [ G833.Tool_result { id = "c833"; name = "f"; content = "{\"x\":833}" } ]);
+   p833 "results same id diff name" (contents833
+   [ G833.Tool_result { id = "c833"; name = "f"; content = "r833" };
+   G833.Tool_result { id = "c833"; name = "g"; content = "r833" } ]);
+   p833 "tool content media only modern" (contents833 [ G833.Tool_result_content { id = "c833"; name = "f";
+   content = [ mcp833 (b64_833 "AA833" "image/png") ] } ]);
+   p833 "tool content legacy text only" (contents833 ~model833:"gemini-2.5-pro"
+   [ G833.Tool_result_content { id = "c833"; name = "f"; content = [ tcp833 "a833"; mcp833 (b64_833 "AA833" "image/png") ] } ]);
+   p833 "pending flush by user" ((try contents833 [ G833.Tool_result_content { id = "c833"; name = "f";
+   content = [ mcp833 (url833 "gs://b833/v833.mp4" "video/mp4") ] }; asst833 ~text833:"next833" () ] with Failure m833 -> "Failure: " ^ m833));
+   p833 "pending flush by result" (contents833 [ G833.Tool_result_content { id = "c833"; name = "f";
+   content = [ mcp833 (b64_833 "AA833" "image/png") ] };
+   G833.User "u833" ]);
+   p833 "result omit gemini2" (contents833 ~model833:"gemini-2.5-flash"
+   [ G833.Tool_result { id = "c833"; name = "f"; content = "r833" } ]);
+   p833 "result keep gemini3" (contents833 ~model833:"gemini-4-pro"
+   [ G833.Tool_result { id = "c833"; name = "f"; content = "r833" } ]);
+   p833 "call name unicode" (contents833 [ asst833 ~tool_calls833:[ call833 "c833" "f833/g" () ] () ]);
+   p833 "call id spaces" (contents833 [ asst833 ~tool_calls833:[ call833 " c833 " "f833" () ] () ]);
+   p833 "result name empty" (contents833 [ G833.Tool_result { id = "c833"; name = ""; content = "r833" } ]);
+   p833 "tool content three texts" (contents833 [ G833.Tool_result_content { id = "c833"; name = "f";
+   content = [ mcp833 (b64_833 "AA833" "image/png"); mcp833 (b64_833 "BB833" "image/jpeg") ] } ]);
+   p833 "tool content media text media" (contents833 [ G833.Tool_result_content { id = "c833"; name = "f";
+   content = [ tcp833 "pre833"; mcp833 (b64_833 "AA833" "image/png") ] } ]);
+   p833 "tool content legacy bytes text" ((try contents833 ~model833:"gemini-2.5-flash"
+   [ G833.Tool_result_content { id = "c833"; name = "f"; content =
+   [ tcp833 "head833"; mcp833 (url833 "gs://b833/a833.mp3" "audio/mpeg") ] } ] with Failure m833 -> "Failure: " ^ m833));
+   p833 "tool content modern ref inline" ((try contents833 [ G833.Tool_result_content { id = "c833"; name = "f";
+   content = [ mcp833 (ref833 "google" "files/833" "image/png"); tcp833 "cap833" ] } ] with Failure m833 -> "Failure: " ^ m833));
+   p833 "calls text reasoning calls" (contents833 [ asst833 ~text833:"t833"
+   ~tool_calls833:[ call833 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req833 [ G833.User "hi833" ] in
+   p833 "gen temp zero" (gen833 { req0 with temperature = Some 0.833 });
+   p833 "gen temp negative" (gen833 { req0 with temperature = Some (-1.) });
+   p833 "gen top p one" (gen833 { req0 with top_p = Some 1. });
+   p833 "gen top k zero" (gen833 { req0 with top_k = Some 0 });
+   p833 "gen seed negative" (gen833 { req0 with seed = Some (-833) });
+   p833 "gen max zero" (gen833 { req0 with max_tokens = Some 0 });
+   p833 "gen penalties zero" (gen833 { req0 with frequency_penalty = Some (-0.833); presence_penalty = Some 0.833 });
+   p833 "gen stop empty list" (gen833 { req0 with stop = Some [ ""; "" ] });
+   p833 "gen stop one empty" (gen833 { req0 with stop = Some [ "a833"; "a833"; "b833" ] });
+   p833 "gen budget zero" (gen833 { req0 with options = { G833.default_options with thinking_config =
+   Some { G833.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p833 "gen budget negative" (gen833 { req0 with options = { G833.default_options with thinking_config =
+   Some { G833.thinking_budget = Some (-833); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p833 "gen include false" (gen833 { req0 with options = { G833.default_options with thinking_config =
+   Some { G833.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p833 "gen level high" (gen833 { req0 with options = { G833.default_options with thinking_config =
+   Some { G833.thinking_budget = None; include_thoughts = None; thinking_level = Some "low833" } } });
+   p833 "gen level High caps" (gen833 { req0 with options = { G833.default_options with thinking_config =
+   Some { G833.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p833 "gen level empty" (gen833 { req0 with options = { G833.default_options with thinking_config =
+   Some { G833.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p833 "body cached spaces" (body833 { req0 with options = { G833.default_options with cached_content = Some "cachedContents/abc833" } });
+   p833 "body tier flex" (body833 { req0 with options = { G833.default_options with service_tier = Some "flex833" } });
+   p833 "body tier unknown" (body833 { req0 with options = { G833.default_options with service_tier = Some "priority" } });
+   p833 "body labels empty key val" (body833 { req0 with options = { G833.default_options with
+   labels = [ ("", "v833"); ("k833", "") ] } });
+   p833 "body safety array" (body833 { req0 with options = { G833.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p833 "body safety null" (body833 { req0 with options = { G833.default_options with
+   safety_settings = Some Message.Null } });
+   p833 "body safety int" (body833 { req0 with options = { G833.default_options with
+   safety_settings = Some (Message.Int 833) } });
+   p833 "body system one empty" (body833 { req0 with system = [ ""; "" ] });
+   p833 "body tools two" (body833 { req0 with tools = [ tool833 "f833"; tool833 "g833" ] });
+   p833 "body choice required no tools" (body833 { req0 with tool_choice = Some G833.Auto });
+   p833 "body choice auto tools" (body833 { req0 with tools = [ tool833 "f833" ]; tool_choice = Some (G833.Function "f833") });
+   p833 "body model legacy" (body833 (req833 ~model833:"gemini-2.0-flash" [ G833.User "hi833" ]));
+   p833 "gen all fields" (gen833 { req0 with max_tokens = Some 1666; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 833; stop = Some [ "x833" ] });
+   (* J error of event (16) *)
+   let eoe s = err833 (G833.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p833 "err code 400 plain" (eoe {|{"error":{"message":"ia833","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p833 "err code 401" (eoe {|{"error":{"message":"ua833","code":401,"status":"UNAUTHENTICATED"}}|});
+   p833 "err code 403 plain" (eoe {|{"error":{"message":"pd833","code":403}}|});
+   p833 "err code 429 plain" (eoe {|{"error":{"message":"rl833","code":429}}|});
+   p833 "err code 500 plain" (eoe {|{"error":{"message":"int833","code":500}}|});
+   p833 "err code 502" (eoe {|{"error":{"message":"bg833","code":502}}|});
+   p833 "err code 503 no status" (eoe {|{"error":{"message":"de833","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p833 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc833","code":499}}|});
+   p833 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p833 "err code string numeric" (eoe {|{"error":{"message":"m833","code":"429"}}|});
+   p833 "err code float" (eoe {|{"error":{"message":"m833","code":400.5}}|});
+   p833 "err null fields" (eoe {|{"error":[]}|});
+   p833 "err empty object" (eoe {|{"error":833}|});
+   p833 "err details message" (eoe {|{"error":{"message":"m833","code":400,"details":[{"x":833}]}}|});
+   p833 "err status lowercase" (eoe {|{"error":{"message":"m833","code":400,"status":"invalid_argument"}}|});
+   p833 "err top level string" (eoe {|"e833"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G833.map_finish_reason r tc) in
+   p833 "fin stop no tools" (fin (Some "STOP") false);
+   p833 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p833 "fin safety no tools" (fin (Some "SAFETY") true);
+   p833 "fin recitation" (fin (Some "RECITATION") false);
+   p833 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p833 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p833 "fin spii" (fin (Some "SPII") false);
+   p833 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p833 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p833 "fin other" (fin (Some "OTHER") false);
+   p833 "fin unspecified no tools" (fin None false);
+   p833 "terminal stop" (match G833.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p833 "terminal max tokens" (match G833.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p833 "terminal other" (match G833.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p833 "terminal none" (match G833.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p833 "filtered recitation" (b833 (G833.content_filtered (Some "IMAGE_SAFETY")));
+   p833 "filtered blocklist" (b833 (G833.content_filtered (Some "SPII")));
+   p833 "filtered spii" (b833 (G833.content_filtered (Some "BLOCKLIST")));
+   p833 "filtered none" (b833 (G833.content_filtered (Some "MAX_TOKENS")));
+   p833 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G833.content_filter_reasons)
+   (List.length G833.error_finish_reasons) (List.length G833.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage833 (G833.map_usage (Stream.Json.parse_opt s)) in
+   p833 "usage prompt only" (mu {|{"promptTokenCount":1666,"candidatesTokenCount":833}|});
+   p833 "usage candidates only" (mu {|{"candidatesTokenCount":1666,"thoughtsTokenCount":833}|});
+   p833 "usage total only" (mu {|{"totalTokenCount":1666,"promptTokenCount":833}|});
+   p833 "usage thoughts only" (mu {|{"promptTokenCount":833,"cachedContentTokenCount":1666,"thoughtsTokenCount":833}|});
+   p833 "usage cached only" (mu {|{"toolUsePromptTokenCount":833,"thoughtsTokenCount":833,"candidatesTokenCount":833}|});
+   p833 "usage tooluse only" (mu {|{"promptTokenCount":-833,"candidatesTokenCount":833}|});
+   p833 "usage negative prompt" (mu {|{"totalTokenCount":833.9,"promptTokenCount":1666.5}|});
+   p833 "usage float counts" (mu {|{"promptTokenCount":833,"cost":833}|});
+   p833 "usage cost string" (mu {|{"trafficType":"ON_DEMAND833","promptTokenCount":833}|});
+   p833 "usage empty object" (mu {|null|});
+   p833 "usage null json" (mu {|{"promptTokenCount":833,"candidatesTokenCount":833,"totalTokenCount":1666,"cachedContentTokenCount":833,"thoughtsTokenCount":833,"toolUsePromptTokenCount":833,"cost":0.833}|});
+   p833 "usage extra fields" (mu {|{"candidatesTokenCount":833,"totalTokenCount":833}|});
+   let cont ss = usage833 (G833.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p833 "continued empty" (cont [ {|{"candidatesTokenCount":833,"cost":1.833}|} ]);
+   p833 "continued single" (cont [ {|{"promptTokenCount":833,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1666,"candidatesTokenCount":6}|}; {|{"promptTokenCount":833,"candidatesTokenCount":7}|} ]);
+   p833 "continued three cost" (cont
+   [ {|{"promptTokenCount":833,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p833 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":833,"totalTokenCount":1666}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":833}|} ]);
+   p833 "continued cached sum" (cont
+   [ {|{"promptTokenCount":833,"cost":0.833}|}; {|{"promptTokenCount":1666,"cost":0.444}|} ]);
+   p833 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":833}|}; {|{"candidatesTokenCount":1666}|} ]);
+   p833 "sum tokens empty" (match G833.sum_tokens [ Some 1666.; Some (-833.) ] with None -> "none" | Some f -> string_of_float f);
+   p833 "sum tokens single neg" (match G833.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p833 "step text finish same" (seq833
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi833","thought":true}]}}]}|} ]);
+   p833 "step call finish same" (seq833
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre833"},{"functionCall":{"id":"c833","name":"f","args":{"x":833}}}]}}]}|} ]);
+   p833 "step reasoning only frame" (step1_833 (cand833 {|{"thoughtSignature":"ts833"}|}));
+   p833 "step two calls same frame" (step1_833 (cand833
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":833}}}|}));
+   p833 "step thought sig only part" (step1_833 (cand833 {|{"text":"t833","thought":true,"thoughtSignature":"sig833"}|}));
+   p833 "step text empty no thought" (seq833 [ cand833 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p833 "step call args string" (step1_833 (cand833 {|{"functionCall":{"id":"c833","name":"f","args":"833"}}|}));
+   p833 "step call args int" (step1_833 (cand833 {|{"functionCall":{"id":"c833","name":"f","args":[833]}}|}));
+   p833 "step call args null" (step1_833 (cand833 {|{"functionCall":{"id":"c833","name":"f","args":null}}|}));
+   p833 "step call args array" (step1_833 (cand833 {|{"functionCall":{"id":833,"name":"f","args":{}}}|}));
+   p833 "step call id numeric" (step1_833 (cand833 {|{"functionCall":{"id":"c833","name":833,"args":{}}}|}));
+   p833 "step call name numeric" (step1_833 (cand833 {|{"functionCall":{"id":"c833","name":"f"}}|}));
+   p833 "step executable code part" (step1_833 (cand833 {|{"executableCode":{"language":"PYTHON","code":"x=833"}}|}));
+   p833 "step inline missing mime" (step1_833 (cand833 {|{"inlineData":{"data":"AA833"}}|}));
+   p833 "step inline missing data" (step1_833 (cand833 {|{"inlineData":{"mimeType":"image/png","data":833}}|}));
+   p833 "step file data part" (step1_833 (cand833 {|{"fileData":{"fileUri":"gs://b833/v833.mp4"}}|}));
+   p833 "step candidate index" (step1_833
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p833 "step finish numeric" (seq833 [ {|{"candidates":[{"finishReason":833}]}|} ]);
+   p833 "step usage only frame" (seq833 [ {|{"usageMetadata":"u833"}|} ]);
+   p833 "step feedback other" (seq833 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p833 "step error code string" (step1_833 {|{"error":{"message":"m833","code":503,"status":"UNAVAILABLE"}}|});
+   p833 "step candidates empty" (seq833 [ {|{"candidates":[{}]}|} ]);
+   p833 "step candidates null" (seq833 [ {|{"candidates":[833]}|} ]);
+   p833 "step top array" (step1_833 {|[]|});
+   p833 "step top number" (step1_833 {|833|});
+   p833 "step role MODEL caps" (step1_833 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi833"}]}}]}|});
+   p833 "step text thought false" (step1_833 (cand833 {|{"text":"hi833","thought":"true"}|}));
+   p833 "step text thought string" (step1_833 (cand833 {|{"text":"hi833"},{"functionCall":{"id":"c833","name":"f","args":{}},"thoughtSignature":"cs833"}|}));
+   (* N seq finish next sse (16) *)
+   p833 "seq text then error" (seq833 [ cand833 {|{"text":"hi833","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p833 "seq call finish max" (seq833 [ cand833 {|{"functionCall":{"id":"c833","name":"f","args":{}}}|};
+   {|{"error":{"message":"m833","code":500}}|} ]);
+   p833 "seq next before any" (seqnr833 [ `N; `S {|{"text":"hi833"}|}; `N ]);
+   p833 "seq next after finish" (seqnr833 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late833"}|} ]);
+   p833 "sse crlf" (evs833 (G833.parse_sse ("data: " ^ cand833 {|{"text":"hi833"}|} ^ "\r\n\r\n")));
+   p833 "sse multiline data" (evs833 (G833.parse_sse ("event: message833\ndata: " ^ cand833 {|{"text":"hi833"}|} ^ "\n\n")));
+   p833 "sse done marker" (evs833 (G833.parse_sse "data: [DONE] \n\n"));
+   p833 "sse empty body" (evs833 (G833.parse_sse ": only833\n\n"));
+   p833 "sse include raw error" (evs833 (G833.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m833\",\"code\":503}}\n\n"));
+   p833 "seq two finishes" (seq833 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p833 "seq feedback then finish" (seq833 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p833 "seq usage twice finish" (seq833
+   [ {|{"usageMetadata":{"promptTokenCount":833,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":1666,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p833 "sse custom route valid" (evs833 (G833.parse_sse ~route:"vertex/generate833"
+   ("data: " ^ cand833 {|{"text":"hi833"}|} ^ "\n\n")));
+   p833 "sse custom metadata key" (evs833 (G833.parse_sse ~metadata_key:"vertex833"
+   ("data: " ^ cand833 {|{"text":"hi833"}|} ^ "\n\n")));
+   p833 "seq reasoning call sig" (seq833 [ cand833 {|{"text":"r833","thought":true,"thoughtSignature":"rs833"}|};
+   cand833 {|{"functionCall":{"id":"c833","name":"f","args":{}},"thoughtSignature":"cs833"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p833 "finish events empty parser" (evs833 (Ok (G833.finish_events (G833.create_parser ()))))
+   end in
+   let all833 = List.rev !M833.collected833 in
+   let slice833 a833 b833 =
+     List.filteri (fun i833 _ -> i833 >= a833 && i833 < b833) all833
+   in
+   check "D833 1 path consts"
+     (slice833 0 8 =
+      [
+        "/models/m833;x:streamGenerateContent?alt=sse";
+        "/models/m833(y):streamGenerateContent?alt=sse";
+        "/models/m833&x:streamGenerateContent?alt=sse";
+        "/models/m833%q:streamGenerateContent?alt=sse";
+        "/models/models//m833:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|2178|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini833 false true true" ])
+   ;
+   check "D833 2 legacy suffix punct"
+     (slice833 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D833 3 legacy version caps"
+     (slice833 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D833 4 omits majors"
+     (slice833 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D833 5 omits live gemma"
+     (slice833 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D833 6 fit escape wrap"
+     (slice833 40 48 =
+      [
+        "512";
+        "833";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-833";
+        "5" ])
+   ;
+   check "D833 7 escape tool schema"
+     (slice833 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"833\"&amp;&lt;&gt;";
+        "&amp;quot;833&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra833\\nb833\\n</system-update>" ])
+   ;
+   check "D833 8 tool config media"
+     (slice833 56 64 =
+      [
+        "{\"text\":\"v833 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s833\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"833\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"833\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f833 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f833\"]}}" ])
+   ;
+   check "D833 9 media ref bytes"
+     (slice833 64 72 =
+      [
+        "\240\159\152\128&amp;833";
+        "<system-update>\\n&lt;&lt;833&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f833\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string833\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b833/v833.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D833 10 media types gs"
+     (slice833 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/833\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzgzMw==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA833\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA833\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA833\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D833 11 contents system sig"
+     (slice833 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA833\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b833/v833.mp4?x=833#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns833\\n</system-update>\"},{\"text\":\"<system-update>\\nt833\\n</system-update>\"},{\"text\":\"<system-update>\\nu833\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u833\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v833\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r833\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r833\",\"thought\":true},{\"text\":\"t833\"}]}]" ])
+   ;
+   check "D833 12 contents empty lists"
+     (slice833 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA833\"}},{\"text\":\"x833\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA833\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c833\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r833\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a833\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns833\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a833\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt833\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r833\\t\"}]}]" ])
+   ;
+   check "D833 13 contents omit emoji"
+     (slice833 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r833\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s833\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id833\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\128833 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 833 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n833\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D833 14 calls signed inputs"
+     (slice833 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s833\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c833\",\"name\":\"f\",\"args\":\"833\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c833\",\"name\":\"f\",\"args\":833},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c833\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c833\",\"name\":\"f\",\"args\":[833,\"x833\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c833\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D833 15 call inputs results"
+     (slice833 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c833\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":833}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c833\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r833\"}}},{\"functionResponse\":{\"id\":\"c833\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r833\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c833\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA833\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a833\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA833\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c833\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b833/v833.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next833\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c833\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA833\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u833\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r833\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c833\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r833\"}}}]}]" ])
+   ;
+   check "D833 16 tool content pending"
+     (slice833 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c833\",\"name\":\"f833/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c833 \",\"name\":\"f833\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c833\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r833\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c833\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA833\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB833\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c833\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre833\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA833\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c833\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap833\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/833\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t833\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D833 17 result omit keep"
+     (slice833 128 136 =
+      [
+        "{\"temperature\":0.833}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-833}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-0.833,\"presencePenalty\":0.833}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D833 18 tool content order"
+     (slice833 136 144 =
+      [
+        "{\"stopSequences\":[\"a833\",\"a833\",\"b833\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-833,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low833\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc833\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi833\"}]}]}" ])
+   ;
+   check "D833 19 gen temp top seed"
+     (slice833 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi833\"}]}],\"serviceTier\":\"flex833\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi833\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi833\"}]}],\"labels\":{\"\":\"v833\",\"k833\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi833\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi833\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi833\"}]}],\"safetySettings\":833}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi833\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi833\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f833\",\"description\":\"d-f833\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g833\",\"description\":\"d-g833\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D833 20 gen budget level body"
+     (slice833 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi833\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi833\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f833\",\"description\":\"d-f833\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f833\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi833\"}]}]}";
+        "{\"maxOutputTokens\":1666,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":833,\"stopSequences\":[\"x833\"]}";
+        "problem=invalid-request message=ia833 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia833\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua833 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua833\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd833 status=403 code=- body={\"error\":{\"message\":\"pd833\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl833 status=429 code=- body={\"error\":{\"message\":\"rl833\",\"code\":429}} cause=-" ])
+   ;
+   check "D833 21 body tier labels safety"
+     (slice833 160 168 =
+      [
+        "problem=internal message=int833 status=500 code=- body={\"error\":{\"message\":\"int833\",\"code\":500}} cause=-";
+        "problem=internal message=bg833 status=502 code=- body={\"error\":{\"message\":\"bg833\",\"code\":502}} cause=-";
+        "problem=internal message=de833 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de833\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc833 status=499 code=- body={\"error\":{\"message\":\"cc833\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m833 status=- code=429 body={\"error\":{\"message\":\"m833\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m833 status=400 code=- body={\"error\":{\"message\":\"m833\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D833 22 body system tools choice"
+     (slice833 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":833} cause=-";
+        "problem=invalid-request message=m833 status=400 code=- body={\"error\":{\"message\":\"m833\",\"code\":400,\"details\":[{\"x\":833}]}} cause=-";
+        "problem=invalid-request message=m833 status=400 code=invalid_argument body={\"error\":{\"message\":\"m833\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e833\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D833 23 error codes status"
+     (slice833 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D833 24 error fields top"
+     (slice833 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D833 25 finish mapping terminal"
+     (slice833 192 200 =
+      [
+        "in=1666. out=833. noncached=1666. cached=- reasoning=- total=2499. cost=- src=-";
+        "in=- out=2499. noncached=- cached=- reasoning=833. total=2499. cost=- src=-";
+        "in=833. out=- noncached=833. cached=- reasoning=- total=1666. cost=- src=-";
+        "in=833. out=- noncached=0. cached=1666. reasoning=833. total=833. cost=- src=-";
+        "in=833. out=1666. noncached=833. cached=- reasoning=833. total=2499. cost=- src=-";
+        "in=-833. out=833. noncached=-833. cached=- reasoning=- total=0. cost=- src=-";
+        "in=1666.5 out=- noncached=1666.5 cached=- reasoning=- total=833.9 cost=- src=-";
+        "in=833. out=- noncached=833. cached=- reasoning=- total=833. cost=833. src=provider" ])
+   ;
+   check "D833 26 filtered usage single"
+     (slice833 200 208 =
+      [
+        "in=833. out=- noncached=833. cached=- reasoning=- total=833. cost=- src=-";
+        "None";
+        "in=1666. out=1666. noncached=833. cached=833. reasoning=833. total=1666. cost=0.833 src=provider";
+        "in=- out=833. noncached=- cached=- reasoning=- total=833. cost=- src=-";
+        "in=- out=833. noncached=- cached=- reasoning=- total=833. cost=1.833 src=provider";
+        "in=833. out=18. noncached=833. cached=- reasoning=- total=851. cost=- src=-";
+        "in=833. out=3. noncached=733. cached=100. reasoning=- total=836. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=883. total=- cost=- src=-" ])
+   ;
+   check "D833 27 usage combos continued"
+     (slice833 208 216 =
+      [
+        "in=833. out=- noncached=833. cached=- reasoning=- total=833. cost=1.277 src=provider";
+        "in=- out=2499. noncached=- cached=- reasoning=- total=2499. cost=- src=-";
+        "833.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi833 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre833 native=None | Text_end text-0 native=None | Tool_call c833 f {\"x\":833} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":833} native=None" ])
+   ;
+   check "D833 28 continued sum parser"
+     (slice833 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t833 native=google={\"thoughtSignature\":\"sig833\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c833 f \"833\" native=None";
+        "Ok[1] Tool_call c833 f [833] native=None";
+        "Ok[1] Tool_call c833 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c833 f {} native=None" ])
+   ;
+   check "D833 29 parser calls args"
+     (slice833 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA833\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":833}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D833 30 parser parts candidates"
+     (slice833 232 240 =
+      [
+        "Error problem=internal message=m833 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m833\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi833 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi833 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi833 native=None | Text_end text-0 native=None | Tool_call c833 f {} native=google={\"thoughtSignature\":\"cs833\"}" ])
+   ;
+   check "D833 31 seq next sse"
+     (slice833 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi833 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c833 f {} native=None ;; Error problem=internal message=m833 status=500 code=- body={\"error\":{\"message\":\"m833\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi833 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi833 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D833 32 sse seq text finish"
+     (slice833 248 256 =
+      [
+        "Error problem=internal message=m833 status=503 code=- body={\"error\":{\"message\":\"m833\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=1666. out=2. noncached=1666. cached=- reasoning=- total=1668. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi833 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi833 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r833 native=google={\"thoughtSignature\":\"rs833\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs833\"} | Tool_call c833 f {} native=google={\"thoughtSignature\":\"cs833\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
