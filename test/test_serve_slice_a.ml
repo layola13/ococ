@@ -314913,5 +314913,792 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r701 native=google={\"thoughtSignature\":\"rs701\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs701\"} | Tool_call c701 f {} native=google={\"thoughtSignature\":\"cs701\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D702 Ai_core sixty-fourth deep boundary
+     remainder (self-select): rotation D699 Ai_core
+     sixty-third/D700 Provider_openai sixty-third/
+     D701 Provider_gemini sixty-third, next Ai_core
+     sixty-fourth; D701 delivered.
+     explore measured Ai_core 3060
+     lines with sixty-three prior faces still has
+     a full remainder (167/256 values differ from D699
+     after rotation numeric normalization, generic-
+     numeric 149/256), so no fallback. Pins flipped
+     spellings/shapes vs D699 with 702/1404 values
+     (gen702 flips 190/190 gen572 pairs reverse b->a,
+     opposite D699 direction, same as D696; pair142
+     forward per D699 state, see gen702.py):
+     token/visible arithmetic edges, tool-result/
+     is-value shapes, sanitize surrogate/overlong,
+     Allow combos, repair, parse-partial and allow
+     cross gates, merge, cost-matches ops,
+     override/factor, estimate, facts/trim/encode/
+     valid-url/query/endpoint, normalize, fold,
+     secret/auth headers, media kind/detect/
+     data-url/base64/make/inline/source/asset,
+     gateway/cache resolve/select/manual/
+     breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A702 = Ai_core in
+   let module M702 = Ai_core.Media in
+   let module C702 = Ai_core.Cache_policy in
+   let js702 = Json.to_string in
+   let parse702 s702 =
+     match Json.parse s702 with Ok j702 -> j702 | Error _ -> failwith s702
+   in
+   let b702 = string_of_bool in
+   let mjs702 =
+     let rec go702 = function
+       | Message.Null -> "null"
+       | Message.Bool x702 -> string_of_bool x702
+       | Message.Int i702 -> string_of_int i702
+       | Message.Float f702 -> string_of_float f702
+       | Message.String s702 -> "\"" ^ s702 ^ "\""
+       | Message.Array xs702 ->
+           "[" ^ String.concat "," (List.map go702 xs702) ^ "]"
+       | Message.Object fs702 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k702, v702) -> "\"" ^ k702 ^ "\":" ^ go702 v702) fs702)
+           ^ "}"
+     in
+     go702
+   in
+   let fo702 = function None -> "None" | Some f702 -> string_of_float f702 in
+   let hex702 s702 =
+     String.concat ""
+       (List.init (String.length s702)
+          (fun i702 -> Printf.sprintf "%02x" (Char.code s702.[i702])))
+   in
+   let collected702 = ref [] in
+   let p702 _label702 v702 = collected702 := v702 :: !collected702 in
+  (
+  (* token *)
+  p702 "sub zero neg" (fo702 (A702.subtract_tokens (Some (-702.)) (Some 702.)));
+  p702 "sub inf neginf" (fo702 (A702.subtract_tokens (Some infinity) (Some infinity)));
+  p702 "sub nan" (fo702 (A702.subtract_tokens (Some 702.) (Some nan)));
+  p702 "sub tiny" (fo702 (A702.subtract_tokens (Some 702.5) (Some 1404.)));
+  p702 "sum frac pair" (fo702 (A702.sum_tokens [Some 0.702; Some 0.431; Some (-1.)]));
+  p702 "sum big" (fo702 (A702.sum_tokens [Some 1e308; Some (-1e308)]));
+  p702 "sum two none" (fo702 (A702.sum_tokens [None; Some 702.; None]));
+  p702 "sum cancel" (fo702 (A702.sum_tokens [Some (-702.); Some 702.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p702 "visible neg o" (string_of_float (A702.visible_output_tokens (usage (Some 2106.) (Some 702.))));
+  p702 "visible r half" (string_of_float (A702.visible_output_tokens (usage (Some 0.) (Some (-702.)))));
+  p702 "visible neg pos r" (string_of_float (A702.visible_output_tokens (usage None (Some 702.))));
+  p702 "visible none r" (string_of_float (A702.visible_output_tokens (usage (Some (-1404.)) (Some (-702.)))));
+  (* tool result *)
+  p702 "trv text type" (js702 (A702.tool_result_value ~result_type:"json" (Json.Array [])));
+  p702 "trv default type" (js702 (A702.tool_result_value (Json.Object [("a702", Json.Bool true)])));
+  p702 "trv empty type" (js702 (A702.tool_result_value ~result_type:"content" (Json.String "x702")));
+  p702 "trv caps error" (js702 (A702.tool_result_value ~result_type:"Error" (Json.Number "702")));
+  List.iter (fun s -> p702 ("is_trv2 "^s) (b702 (A702.is_tool_result_value (parse702 s))))
+    [{|{"type":"error","value":702}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"702"}|}; {|{"type":"content","value":[{"type":"file","id":"f702"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":702}]}|};
+     {|{"type":702,"value":"x"}|};
+     {|[]|}; {|"x702"|}; {|{"value":702}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p702 ("san2 "^l) (hex702 (A702.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y702\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p702 "sanjson str top" (js702 (A702.sanitize_json (Json.String "\xed\xa0\x80b702")));
+  p702 "sanjson key surrogate" (js702 (A702.sanitize_json (Json.Object [("\xed\xb0\x80k702",Json.Number "1404")])));
+  p702 "sanjson nested arr" (js702 (A702.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b702",Json.Array [Json.Object [("c702",Json.String "702\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p702 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A702.Allow.all land lnot A702.Allow.atom) (A702.Allow.atom land A702.Allow.collection) (A702.Allow.special lor A702.Allow.bool) 702 (A702.Allow.neg_infinity lor A702.Allow.infinity) (A702.Allow.obj land A702.Allow.arr) (A702.Allow.str land A702.Allow.bool) (A702.Allow.num lor A702.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p702 ("repair2 "^String.escaped s) (String.escaped (A702.repair_json s)))
+    [{|{"j":[702,],}|}; "{'k':1404}"; {|"\ud800\udc00"|}; {|"\u702x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js702 (match allow with None -> A702.parse_partial s | Some a -> A702.parse_partial ~allow:a s)
+    with A702.Partial_json m -> "Partial:"^m | A702.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p702 ("pp2 "^String.escaped s) (pp s))
+    ["0b702"; "[702,1404}"; {|{"a":702]|}; "\"x702\"y"; "[702;1404]"; "nul702"; "tru702"; "fals702";
+     "[702.]"; "-.702"; "702e-"; "702."; "\"s702"; "[702,1404,]"; {|{a:702}|};
+     "[702e-999]"; "\n [ 702 ] \n"];
+  p702 "pp allow num str2" (pp ~allow:A702.Allow.num "\"s702\"");
+  p702 "pp allow str num2" (pp ~allow:A702.Allow.str "702");
+  p702 "pp allow arr obj2" (pp ~allow:A702.Allow.arr "true");
+  p702 "pp allow obj arr2" (pp ~allow:A702.Allow.obj "[702]");
+  p702 "pp allow inf neg2" (pp ~allow:A702.Allow.infinity "Infinity");
+  p702 "pp allow neginf pos2" (pp ~allow:A702.Allow.neg_infinity "-Infinity");
+  p702 "pp allow zero arr2" (pp ~allow:0 "702");
+  p702 "pp allow atom arr2" (pp ~allow:A702.Allow.atom "[702]");
+  (* merge *)
+  p702 "merge patch scalar over obj" (js702 (A702.merge_json (parse702 {|{"a":{"b":702,"c":1404}}|}) (parse702 {|{"a":1404}|})));
+  p702 "merge arr over arr" (js702 (A702.merge_json (parse702 {|{"a":[702,1404]}|}) (parse702 {|{"a":[1404]}|})));
+  p702 "merge empty obj patch" (js702 (A702.merge_json (parse702 {|{"a":702,"b":1404}|}) (parse702 {|{"c":2106}|})));
+  p702 "merge null base" (js702 (A702.merge_json (Json.Array [Json.Number "702"]) (parse702 {|{"a":702}|})));
+  p702 "merge deep keep sibling" (js702 (A702.merge_json (parse702 {|{"a":{"b":{"d":702},"c":1404}}|}) (parse702 {|{"a":{"b":{"d":1404}}}|})));
+  p702 "merge when in patch only" (js702 (A702.merge_json (parse702 {|{"a":702}|}) (parse702 {|{"when":{"x":702},"a":1404}|})));
+  p702 "merge num base obj patch" (js702 (A702.merge_json (Json.Number "702") (parse702 {|{"a":702}|})));
+  (* cost_matches *)
+  let cm w facts = match A702.cost_matches (parse702 w) facts with None -> "None" | Some v -> b702 v in
+  p702 "cm any empty2" (cm {|{"all":[]}|} []);
+  p702 "cm all both true" (cm {|{"all":[{"x":{"equals":702}},{"y":{"equals":1404}}]}|} [("x",A702.Fact_number 702.);("y",A702.Fact_number 1404.)]);
+  p702 "cm any missing fact" (cm {|{"any":[{"x":{"equals":702}},{"y":{"equals":1404}}]}|} [("x",A702.Fact_number 702.)]);
+  p702 "cm not missing" (cm {|{"not":{"x":{"equals":702}}}|} []);
+  p702 "cm not scalar" (cm {|{"not":702}|} []);
+  p702 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A702.Fact_number 702.)]);
+  p702 "cm equals num vs str" (cm {|{"x":{"equals":"s702"}}|} [("x",A702.Fact_number 702.)]);
+  p702 "cm in nums" (cm {|{"x":{"in":["a702","b702"]}}|} [("x",A702.Fact_string "c702")]);
+  p702 "cm lt str bound" (cm {|{"x":{"lt":"1404"}}|} [("x",A702.Fact_number 702.)]);
+  p702 "cm gte eq bound" (cm {|{"x":{"gte":1404}}|} [("x",A702.Fact_number 1404.)]);
+  p702 "cm lte over" (cm {|{"x":{"lte":702}}|} [("x",A702.Fact_number 1404.)]);
+  p702 "cm unknown key cond" (cm {|{"x":{"between":702}}|} [("x",A702.Fact_number 1404.)]);
+  (* override/factor *)
+  p702 "override overrides null" (js702 (A702.cost_override (parse702 {|{"price":702,"overrides":"x702"}|}) []));
+  p702 "override string item" (js702 (A702.cost_override (parse702 {|{"price":702,"overrides":[702]}|}) []));
+  p702 "override no when match" (js702 (A702.cost_override (parse702 {|{"price":702,"overrides":[{"price":1404},{"when":{},"price":2106}]}|}) []));
+  p702 "override when missing fact" (js702 (A702.cost_override (parse702 {|{"price":702,"overrides":[{"when":{"x":{"equals":702}},"price":1404},{"price":2106}]}|}) [("x",A702.Fact_number 702.)]));
+  let cf f path = string_of_float (A702.cost_factor_at (parse702 f) path) in
+  p702 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p702 "cf deep num" (cf {|{"a":{"b":1404}}|} ["a";"b";"c"]);
+  p702 "cf scalar mid path" (cf {|{"a":[702]}|} ["a";"b"]);
+  p702 "cf numeric string" (cf {|{"a":"702.5x"}|} ["a"]);
+  p702 "cf empty path obj" (cf {|{"a":702}|} []);
+  p702 "cf arr leaf" (cf {|{"a":[702,1404]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A702.estimate_cost (parse702 cost) u facts) in
+  let u = A702.empty_cost_usage in
+  p702 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1404.; cache_read_input_tokens=Some 702.} []);
+  p702 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-702.)} []);
+  p702 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1404.; reasoning_tokens=Some 702.} []);
+  p702 "est websearch zero" (est {|{"webSearch":{"price":702}}|} {u with web_searches=Some 0.} []);
+  p702 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":702}]}|}
+    {u with input_tokens=Some 702.} [("x",A702.Fact_number 2.)]);
+  p702 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":702}}}|} {u with media=[("audio","input",[("minutes",1404.)])]} []);
+  p702 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1404000.; input_tokens=Some 1404.} []);
+  p702 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A702.Fact_string s->s|A702.Fact_number n->string_of_float n|A702.Fact_bool x->b702 x))
+    (A702.cost_facts ~usage:usg ~body:(parse702 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p702 "facts tier string" (facts {|{"service_tier":"priority702","speed":"slow702"}|} Turn.empty_usage None);
+  p702 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "702h"));
+  p702 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1404.; cacheReadInputTokens=Some 702.} None);
+  p702 "trim no slash" (String.escaped (A702.trim_base_url "http://h702/api"));
+  p702 "trim empty" (String.escaped (A702.trim_base_url ""));
+  p702 "encode reserved" (A702.encode_uri_component "a/b?c#d");
+  p702 "encode tilde bang" (A702.encode_uri_component "~702._-");
+  p702 "encode space pct" (A702.encode_uri_component "x y%z702");
+  List.iter (fun s -> p702 ("valid2 "^s) (b702 (A702.valid_url s)))
+    ["https://h702:443/x"; "ws://h/x702"; "http://h/%zz"; "http://-h702";
+     "https://h/p?702"; "http://[::1]:702"; "http://h:702x"; "http://h..702"];
+  p702 "query append second" (A702.apply_query "http://h/p?x=702#frag" [("z",[""])]);
+  p702 "query empty val" (A702.apply_query "http://h/p" [("b",["v702"])]);
+  p702 "query dup keys list" (A702.apply_query "http://h/p?a=0&a=1" [("a",["702"]);("b",["1404"])]);
+  p702 "query multi vals2" (A702.apply_query "http://h/p" [("a",["702";"1404"]);("b",[])]);
+  p702 "render slash path" (match A702.endpoint_render ~base_url:"http://h/api" ~path:"/v702" () with Ok s->s|Error e->e);
+  p702 "render query list" (match A702.endpoint_render ~base_url:"http://h" ~path:"/v702/" ~query:[("a",["702";"1404"])] () with Ok s->s|Error e->e);
+  p702 "render no base path" (match A702.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A702.history_message = { role; content } in
+  let call id name ns pe = A702.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A702.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A702.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A702.History_text t -> "text:"^t | A702.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A702.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js702 r.result | A702.History_file j -> "file:"^js702 j) m.content)^"]") msgs) in
+  let txt v = parse702 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p702 "norm call result same msg" (show (A702.normalize_tool_history [msg "user" [A702.History_text "first702"]; msg "assistant" [call "c702" "f702" None false];
+    msg "tool" [res "c702" "f702" None false (txt "ok702")]]));
+  p702 "norm pe call only" (show (A702.normalize_tool_history [msg "assistant" [call "702" "h702" None true]; msg "tool" [res "702" "h702" None true (txt "ok702")]]));
+  p702 "norm dup result" (show (A702.normalize_tool_history [msg "assistant" [call "702" "f" None false; call "1404" "g" None false];
+    msg "tool" [res "702" "f" None false (txt "a702"); res "1404" "g" None false (txt "dup702")]]));
+  p702 "norm system only" (show (A702.normalize_tool_history [msg "developer" [A702.History_text "dev702"]]));
+  p702 "norm file part" (show (A702.normalize_tool_history [msg "user" [A702.History_file (parse702 {|{"uri":"u702.pdf","mime":"application/pdf"}|})]]));
+  p702 "norm ns mismatch" (show (A702.normalize_tool_history [msg "assistant" [call "702" "f" (Some "a702") false];
+    msg "tool" [res "702" "f" (Some "b702") false (txt "x702")]]));
+  p702 "norm assistant mid" (show (A702.normalize_tool_history [msg "user" [A702.History_text "mid702"]; msg "tool" [res "702" "f" None false (txt "x702")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A702.Fold_text t -> "T:"^t.text | A702.Fold_reasoning r -> "R:"^r.text
+    | A702.Fold_tool_call c -> "C:"^c.id^":"^c.name | A702.Fold_tool_result r -> "Res:"^r.id
+    | A702.Fold_compaction c -> "Comp:"^c.provider) (A702.fold_content st)) in
+  let fold evs = let st = A702.fold_empty () in List.iter (fun e -> ignore (A702.fold_reduce st e)) evs; st in
+  p702 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="702";text="a702";native=None};
+    Turn.Reasoning_delta{id="702";text="r702";native=None}; Turn.Text_delta{id="702";text="b702";native=None}]));
+  p702 "fold complete stop" (match A702.fold_complete (fold [Turn.Text_delta{id="1";text="yo702";native=None};
+    Turn.Text_delta{id="2";text="more702";native=None}]) with Some _ -> "some" | None -> "none");
+  p702 "fold partial reasoning" (match A702.partial_of_fold (fold [Turn.Text_delta{id="702";text="part702";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p702 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t702a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t702a";name="g702";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A702.fold_tool_call) -> c.id) (A702.fold_tool_calls st)));
+  p702 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost702";native=None}]));
+  p702 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin702";native=None}; Turn.Text_delta{id="1";text="b702";native=None}]));
+  p702 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r702";native=None}]));
+  (* secret/auth *)
+  let module Au702 = A702.Auth in
+  p702 "secret placeholder2" (b702 (A702.Secret.is_placeholder (A702.Secret.make "changeme702")) ^ b702 (A702.Secret.is_placeholder (A702.Secret.make "702"))
+    ^ A702.Secret.to_string (A702.Secret.make "sk-real") ^ js702 (A702.Secret.to_json (A702.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au702.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p702 "auth get header exact" (match Au702.get_header [("X-A","702");("x-a","1404")] "X-A" with Some v -> v | None -> "none");
+  p702 "auth set replace dup" (hdrs (Au702.set_header [("X-A","702");("x-a","1404")] "X-C" "2106"));
+  p702 "auth remove exact" (hdrs (Au702.remove_header [("X-A","702");("X-B","1404")] "X-A"));
+  p702 "auth bearer value" (apply (Au702.bearer " ") []);
+  p702 "auth header empty name" (apply (Au702.header "" "v702") []);
+  p702 "auth api_key env first" (apply (Au702.from_authentication ~env:(fun n -> if n="K1" then Some "v702" else None) (Au702.api_key ["K1";"K2"]) None) []);
+  p702 "auth api_key env none" (apply (Au702.from_authentication ~env:(fun _ -> Some "env702") (Au702.api_key ["K702"]) (Some None)) []);
+  p702 "auth api_key explicit none" (apply (Au702.from_authentication ~env:(fun _ -> Some "env702") (Au702.api_key ["K"]) (Some (Some ""))) []);
+  p702 "auth custom error" (apply (Au702.custom (fun _ -> Error (Au702.missing ""))) [("a702","b702")]);
+  p702 "auth and_then both ok" (apply (Au702.and_then (Au702.header "a" "702") (Au702.header "b" "1404")) []);
+  p702 "auth or_else second" (apply (Au702.or_else (Au702.header "b" "702") (Au702.header "c" "1404")) []);
+  p702 "auth to_ai_error named" (let (t,m) = Au702.to_ai_error (Au702.missing "") in t^":"^m);
+  p702 "auth config env set" (apply (Au702.credential_bearer (Au702.config ~env:(fun _ -> None) "K702")) []);
+  (* media *)
+  p702 "kind forms4" (String.concat "," (List.map M702.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p702 ("detect2 "^l) (match M702.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf702","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p702 ("ext2 "^s) (match M702.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p702 "filetype upper ext" (match M702.file_media_type "junk702" "photo702.JPG" with Some t -> t | None -> "none");
+  p702 "filetype dotfile" (match M702.file_media_type "junk702" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M702.media_type ^ "|" ^ (match a.M702.source with M702.Bytes r -> "bytes:"^hex702 r.data | M702.Base64 r -> "b64:"^r.data | M702.Url r -> "url:"^r.url | M702.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M702.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p702 ("dataurl4 "^s) (tryasset (fun () -> M702.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/702"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi702"];
+  p702 "parse data url b64" (match M702.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p702 ("isb64d "^String.escaped s) (b702 (M702.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p702 ("decodeheadd "^String.escaped s) (hex702 (M702.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p702 "b64 encode3" (String.concat "," (List.map M702.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "702"]));
+  p702 "make string url" (tryasset (fun () -> M702.make (M702.String_input "https://h/x702.png")));
+  p702 "make bytes png" (tryasset (fun () -> M702.make (M702.Bytes_input "\x89PNG702")));
+  p702 "image data url" (tryasset (fun () -> M702.image (M702.String_input "https://h/x702.gif")));
+  p702 "inline bytes2" (match M702.inline (M702.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p702 "inline url" (match M702.inline (M702.url ~media_type:"image/png" "https://h/i702.png") with Some _ -> "some" | None -> "none");
+  p702 "is_image forms2" (String.concat "," (List.map (fun mt -> b702 (M702.is_image_asset (M702.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p702 "source b64 json" (js702 (M702.source_to_json (M702.Bytes {data="";media_type="image/png"})));
+  p702 "source ref json" (js702 (M702.source_to_json (M702.Url {url="https://h/y702.png";media_type=None;expires_at=None})));
+  p702 "source of json ref" (match M702.source_of_json (parse702 {|{"type":"ref","provider":"google","id":"f702"}|}) with Some s -> js702 (M702.source_to_json s) | None -> "none");
+  p702 "asset json plain" (js702 (M702.asset_to_json (M702.url ~media_type:"image/png" "https://h/a702.png")));
+  p702 "local https ok" (match M702.local_file_rejection (M702.url "https://h/x702.png") with Some m -> m | None -> "none");
+  p702 "expires set" (fo702 (M702.expires_at (M702.url "https://h/x")));
+  p702 "from tool file https" (asset (M702.from_tool_file ~uri:"https://h/t702.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C702.No_explicit -> "none" | C702.Explicit_all -> "all" | C702.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p702 ("gateway4 "^s) (expl (C702.gateway_cache s)))
+    ["anthropic/claude-702"; "openai/gpt-702"; "google/gemini-702"; "mistral/x702"; "groq/x702"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C702.r_tools r.C702.r_system
+    (match r.C702.r_messages with None -> "none" | Some C702.Latest_user_message -> "user" | Some C702.Latest_assistant -> "asst" | Some (C702.Tail n) -> "tail"^string_of_int n) in
+  p702 "resolve object tail" (resolved (C702.resolve (Some (C702.Object {tools=Some true;system=Some true;messages=Some (Some (C702.Tail 3));ttl=Some "5m"}))));
+  p702 "resolve object none-msg" (resolved (C702.resolve (Some (C702.Object {tools=Some true;system=Some true;messages=Some (Some C702.Latest_user_message);ttl=Some "1h"}))));
+  p702 "resolve absent" (resolved (C702.resolve (Some (C702.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p702 "select no-explicit auto" (resolved (C702.select_policy C702.Explicit_all None));
+  p702 "select targets auto2" (resolved (C702.select_policy (C702.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C702.part = { kind; cache } in
+  let hint ttl : C702.hint = { ttl } in
+  let req tools system messages cache explicit : C702.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p702:C702.part) = p702.kind^(match p702.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C702.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C702.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C702.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C702.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C702.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C702.messages)^"]" in
+  let msgc role kinds : C702.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p702 "cache auto tools sys" (showreq (C702.apply (req [C702.Namespace{name="ns702";tools=[C702.Tool{name="a702";cache=None}]};C702.Tool{name="b702";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C702.Auto) C702.Explicit_all)));
+  p702 "cache manual tool hint2" (showreq (C702.with_manual (req [C702.Tool{name="t702";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C702.Explicit_all)
+    {C702.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p702 "cache manual mixed oob" (showreq (C702.with_manual (req [] [] [] None C702.Explicit_all)
+    {C702.tool_hints=[(702,hint None)];system_hints=[(-1,hint None)];message_hints=[((702,0),hint None)]}));
+  p702 "breakpoints cap0" (let bp = C702.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C702.max_breakpoints);
+  p702 "cache control hint5m" (let bp = C702.new_breakpoints () in
+    match C702.cache_control bp (Some (hint None)) with Some j -> mjs702 j | None -> "none");
+  p702 "cache control drain" (let bp = C702.new_breakpoints ~cap:1 () in
+    let first = C702.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C702.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p702 "places none policy" (b702 (C702.places_markers (req [] [] [] (Some C702.Auto) C702.Explicit_all)));
+  p702 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs702 v) (C702.openai_ttl_fields C702.Explicit_all (Some (C702.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p702 "manual of applied2" (let r = C702.apply (req [C702.Tool{name="t702";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C702.Auto) C702.Explicit_all) in
+    let m = C702.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p702 "partial to json2" (js702 (A702.partial_to_json {A702.text="hi702"}));
+  p702 "partial of json text" (match A702.partial_of_json (parse702 {|{"text":"","extra":702}|}) with Some x -> x.text | None -> "none");
+  p702 "partial of json scalar" (match A702.partial_of_json (parse702 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p702 "with partial set" (let e = {A702.reason_tag="Y702";message="m702";partial=None} in
+    match (A702.with_partial e (Some {A702.text="new702"})).partial with Some x -> x.text | None -> "none");
+  p702 "with partial keep" (let e = {A702.reason_tag="Y702";message="m702";partial=Some {A702.text="old702"}} in
+    match (A702.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E702 = A702.Extraction in
+  p702 "ext consts2" (E702.provider ^ "|" ^ E702.route_name ^ "|" ^ string_of_int (List.length E702.answer_types));
+  p702 "ext endpoint plain" (E702.endpoint_path "a/b/c702" ^ "|" ^ E702.endpoint_path "/");
+  p702 "ext body plain" (js702 (E702.body ~model_id:"m702" ~input:"input702" ~fields:[("h702", parse702 {|{"type":"text"}|});("i702", parse702 {|{"type":"list"}|})] ()));
+  p702 "ext validate bogus" (match E702.validate_fields [("f702", parse702 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p702 "ext is answer3" (String.concat "," (List.map (fun t -> b702 (E702.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E702.decode_answer t (parse702 s) with Ok j -> js702 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p702 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x702"}|}); ("number",{|{"value":702.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[702]}|});
+     ("estimate",{|{"value":702}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E702.decode_response ~fields (parse702 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js702 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo702 u.inputTokens^"/"^fo702 u.outputTokens^"/"^fo702 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p702 "ext resp two fields" (resp [("f",parse702 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b702"}},"usage":{"inputTokens":702,"outputTokens":1404,"totalTokens":2106}}}|});
+  p702 "ext resp extra answer" (resp [("f",parse702 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x702"}}}}|});
+  p702 "ext resp empty env" (resp [("f",parse702 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp702 = A702.Compaction in
+  p702 "comp part full" (match Cp702.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q702");("id",Message.String "i702");("encrypted",Message.String "enc702")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p702 "comp part summary only2" (match Cp702.part_of_json (Message.Object [("provider",Message.String "p702")]) with
+    Some c -> c.provider | None -> "none");
+  p702 "comp part null" (match Cp702.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p702 "comp resp with usage" (match Cp702.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 1404)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b702 (u <> None) | None -> "none");
+  p702 "comp resp scalar" (match Cp702.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p702 "comp can forms2" (String.concat "," (List.map (fun m -> b702 (Cp702.can_compact ?mechanism:m Cp702.no_compact_api))
+    [Some "trigger"; Some "auto702"; None]));
+  p702 "comp unsupported trigger2" (match Cp702.unsupported_compaction ~provider:"p702" ~route:"r702" ~mechanism:"trigger702" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p702 "comp unsupported endpoint2" (match Cp702.unsupported_compaction ~provider:"p702" ~route:"r702" ~mechanism:"auto702" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re702 = A702.Request_encoding in
+  p702 "enc of valid2" (String.concat "," (List.map (fun s -> match Re702.of_string s with Some e -> Re702.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none702"]));
+  p702 "enc threshold2" (string_of_int (Re702.fast_gzip_threshold mod 702));
+  p702 "enc headers gzip" (let (hs, body) = Re702.headers ~encoding:Re702.Gzip "hi702" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p702 "enc compress small" (match Re702.compress "x702" (Some Re702.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p702 "enc compress none enc" (match Re702.compress "" (Some Re702.None_encoding) with Some _ -> "some" | None -> "none");
+  p702 "enc decompress plain" (match Re702.decompress Re702.Zstd "not-zstd702" with Some s -> s | None -> "none");
+  (* route *)
+  let module R702 = A702.Route_adapter in
+  let proto : (Json.t, string, int) R702.protocol = { id="p1404";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R702.http ~name:"n702" ~kind:"k702" ~protocol:proto ~path:"/v702/" in
+  let model = { R702.id="m702"; provider="prov702"; api } in
+  let reqh = R702.request ~model:{model with api=R702.with_base_url api "http://h"} ~prompt:"yo702" in
+  p702 "route compile slash" (match R702.compile reqh with Ok pr -> pr.url ^ " " ^ js702 pr.body | Error e -> e.message);
+  p702 "route terminal ok" (match R702.require_terminal ~route:"r702"
+      [Turn.Text_delta{id="1";text="only702";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p702 "route terminal no finish" (match R702.require_terminal ~route:"r702"
+      [Turn.Text_delta{id="1";text="hi702";native=None}; Turn.Text_delta{id="2";text="more702";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p702 "route stream empty" (match R702.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p702 "route generate finish2" (match R702.generate ~send:(fun ~url:_ ~body:_ -> "x702\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all702 = List.rev !collected702 in
+   let slice702 a702 b702 =
+     List.filteri (fun i702 _ -> i702 >= a702 && i702 < b702) all702
+   in
+   check "D702 1 token sub sum"
+     (slice702 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.133";
+        "0.";
+        "702.";
+        "0.5" ])
+   ;
+   check "D702 2 visible tool-result"
+     (slice702 8 16 =
+      [
+        "1404.";
+        "702.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a702\":true}}";
+        "{\"type\":\"content\",\"value\":\"x702\"}";
+        "{\"type\":\"Error\",\"value\":702}" ])
+   ;
+   check "D702 3 is-value sanitize"
+     (slice702 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D702 4 sanitize json allow repair"
+     (slice702 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D702 5 repair parse-partial"
+     (slice702 32 40 =
+      [
+        "79373032090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b702\"";
+        "{\"\239\191\189k702\":1404}";
+        "{\"a\":[{\"b702\":[{\"c702\":\"702\239\191\189\"}]}]}";
+        "12 0 496 702 384 0 0 10";
+        "{\\\"j\\\":[702,],}" ])
+   ;
+   check "D702 6 parse-partial shapes"
+     (slice702 40 48 =
+      [
+        "{'k':1404}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u702x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[702,1404]";
+        "{\"a\":702}" ])
+   ;
+   check "D702 7 parse-partial allow merge"
+     (slice702 48 56 =
+      [
+        "\"x702\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "702" ])
+   ;
+   check "D702 8 merge cost-matches"
+     (slice702 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s702\"";
+        "[702,1404]";
+        "{}";
+        "[702e-999]";
+        "[702]";
+        "\"s702\"";
+        "702" ])
+   ;
+   check "D702 9 cost-matches ops"
+     (slice702 64 72 =
+      [
+        "true";
+        "[702]";
+        "Infinity";
+        "-Infinity";
+        "702";
+        "[702]";
+        "{\"a\":1404}";
+        "{\"a\":[1404]}" ])
+   ;
+   check "D702 10 override factor"
+     (slice702 72 80 =
+      [
+        "{\"a\":702,\"b\":1404,\"c\":2106}";
+        "{\"a\":702}";
+        "{\"a\":{\"b\":{\"d\":1404},\"c\":1404}}";
+        "{\"a\":1404,\"when\":{\"x\":702}}";
+        "{\"a\":702}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D702 11 factor estimate"
+     (slice702 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D702 12 estimate facts trim encode"
+     (slice702 88 96 =
+      [
+        "false";
+        "{\"price\":702,\"overrides\":\"x702\"}";
+        "{\"price\":702,\"overrides\":[702]}";
+        "{\"price\":2106,\"overrides\":[{\"price\":1404},{\"when\":{},\"price\":2106}],\"when\":{}}";
+        "{\"price\":1404,\"overrides\":[{\"when\":{\"x\":{\"equals\":702}},\"price\":1404},{\"price\":2106}],\"when\":{\"x\":{\"equals\":702}}}";
+        "1.";
+        "1404.";
+        "1." ])
+   ;
+   check "D702 13 encode valid-url"
+     (slice702 96 104 =
+      [
+        "1.";
+        "702.";
+        "1.";
+        "702.";
+        "0.";
+        "1404.";
+        "0.";
+        "702." ])
+   ;
+   check "D702 14 valid-url query endpoint"
+     (slice702 104 112 =
+      [
+        "0.";
+        "1404.";
+        "nan";
+        "serviceTier=priority702,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=702h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1404.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h702/api";
+        "" ])
+   ;
+   check "D702 15 endpoint normalize"
+     (slice702 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~702._-";
+        "x%20y%25z702";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D702 16 normalize fold"
+     (slice702 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=702#frag&z=";
+        "http://h/p?b=v702";
+        "http://h/p?a=702&b=1404";
+        "http://h/p?a=702&a=1404";
+        "http://h/api/v702" ])
+   ;
+   check "D702 17 fold secret auth"
+     (slice702 128 136 =
+      [
+        "http://h/v702/?a=702&a=1404";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first702] | assistant:[call:c702/f702] | tool:[res:c702/f702={\"type\":\"text\",\"value\":\"ok702\"}]";
+        "assistant:[call:702/h702] | tool:[res:702/h702={\"type\":\"text\",\"value\":\"ok702\"}]";
+        "assistant:[call:702/f,call:1404/g] | tool:[res:702/f={\"type\":\"text\",\"value\":\"a702\"},res:1404/g={\"type\":\"text\",\"value\":\"dup702\"}]";
+        "developer:[text:dev702]";
+        "user:[file:{\"uri\":\"u702.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:702/f] | tool:[res:702/f={\"type\":\"text\",\"value\":\"x702\"}]" ])
+   ;
+   check "D702 18 auth headers api-key"
+     (slice702 136 144 =
+      [
+        "user:[text:mid702] | tool:[res:702/f={\"type\":\"text\",\"value\":\"x702\"}]";
+        "T:a702b702,R:r702";
+        "none";
+        "Some:part702";
+        "t702a,t702a";
+        "T:ghost702";
+        "T:fin702b702";
+        "R:r702" ])
+   ;
+   check "D702 19 auth custom media kind"
+     (slice702 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "702";
+        "X-A=702,x-a=1404,x-c=2106";
+        "X-B=1404";
+        "Ok authorization=Bearer  ";
+        "Ok =v702";
+        "Ok authorization=Bearer v702";
+        "Ok " ])
+   ;
+   check "D702 20 media detect extension"
+     (slice702 152 160 =
+      [
+        "Ok authorization=Bearer env702";
+        "Err :Missing auth credential: ";
+        "Ok a=702,b=1404";
+        "Ok b=702";
+        "Authentication:Missing auth credential: ";
+        "Err K702:K702 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D702 21 media data-url base64"
+     (slice702 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D702 22 base64 make inline"
+     (slice702 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/702";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D702 23 inline source asset"
+     (slice702 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D702 24 asset gateway resolve"
+     (slice702 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,NzAy";
+        "application/octet-stream|url:https://h/x702.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x702.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D702 25 resolve select cache"
+     (slice702 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y702.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f702\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a702.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t702.png";
+        "all" ])
+   ;
+   check "D702 26 cache manual breakpoints"
+     (slice702 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D702 27 breakpoints places partial"
+     (slice702 208 216 =
+      [
+        "true false none";
+        "tools[ns702(1),b702*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t702*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D702 28 partial extraction"
+     (slice702 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi702\"}";
+        "";
+        "none";
+        "new702";
+        "old702";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D702 29 extraction decode response"
+     (slice702 224 232 =
+      [
+        "/a/b/c702|//";
+        "{\"model\":\"m702\",\"state\":\"input702\",\"fields\":{\"h702\":{\"type\":\"text\"},\"i702\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x702\"}";
+        "{\"value\":702.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[702]}" ])
+   ;
+   check "D702 30 compaction encoding"
+     (slice702 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b702\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q702/i702";
+        "none";
+        "none" ])
+   ;
+   check "D702 31 encoding route"
+     (slice702 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger702";
+        "Unknown compaction mechanism: auto702";
+        "gzip,zstd,none,none";
+        "278";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D702 32 route terminal stream"
+     (slice702 248 256 =
+      [
+        "17";
+        "none";
+        "none";
+        "http://h/v702/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
