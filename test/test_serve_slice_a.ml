@@ -300651,5 +300651,791 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r683 native=google={\"thoughtSignature\":\"rs683\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs683\"} | Tool_call c683 f {} native=google={\"thoughtSignature\":\"cs683\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D684 Ai_core fifty-eighth deep boundary
+     remainder (self-select): rotation D681 Ai_core
+     fifty-seventh/D682 Provider_openai fifty-seventh/
+     D683 Provider_gemini fifty-seventh, next Ai_core
+     fifty-eighth; explore measured Ai_core 3060
+     lines with fifty-seven prior faces still has
+     a full remainder (167/256 values differ from D681
+     after rotation numeric normalization, generic-
+     numeric 149/256), so no fallback. Pins flipped
+     spellings/shapes vs D681 with 684/1368 values
+     (gen684 flips 190/190 gen572 pairs reverse b->a,
+     opposite D681 direction, same as D678; pair142
+     forward per D681 state, see gen684.py):
+     token/visible arithmetic edges, tool-result/
+     is-value shapes, sanitize surrogate/overlong,
+     Allow combos, repair, parse-partial and allow
+     cross gates, merge, cost-matches ops,
+     override/factor, estimate, facts/trim/encode/
+     valid-url/query/endpoint, normalize, fold,
+     secret/auth headers, media kind/detect/
+     data-url/base64/make/inline/source/asset,
+     gateway/cache resolve/select/manual/
+     breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A684 = Ai_core in
+   let module M684 = Ai_core.Media in
+   let module C684 = Ai_core.Cache_policy in
+   let js684 = Json.to_string in
+   let parse684 s684 =
+     match Json.parse s684 with Ok j684 -> j684 | Error _ -> failwith s684
+   in
+   let b684 = string_of_bool in
+   let mjs684 =
+     let rec go684 = function
+       | Message.Null -> "null"
+       | Message.Bool x684 -> string_of_bool x684
+       | Message.Int i684 -> string_of_int i684
+       | Message.Float f684 -> string_of_float f684
+       | Message.String s684 -> "\"" ^ s684 ^ "\""
+       | Message.Array xs684 ->
+           "[" ^ String.concat "," (List.map go684 xs684) ^ "]"
+       | Message.Object fs684 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k684, v684) -> "\"" ^ k684 ^ "\":" ^ go684 v684) fs684)
+           ^ "}"
+     in
+     go684
+   in
+   let fo684 = function None -> "None" | Some f684 -> string_of_float f684 in
+   let hex684 s684 =
+     String.concat ""
+       (List.init (String.length s684)
+          (fun i684 -> Printf.sprintf "%02x" (Char.code s684.[i684])))
+   in
+   let collected684 = ref [] in
+   let p684 _label684 v684 = collected684 := v684 :: !collected684 in
+  (
+  (* token *)
+  p684 "sub zero neg" (fo684 (A684.subtract_tokens (Some (-684.)) (Some 684.)));
+  p684 "sub inf neginf" (fo684 (A684.subtract_tokens (Some infinity) (Some infinity)));
+  p684 "sub nan" (fo684 (A684.subtract_tokens (Some 684.) (Some nan)));
+  p684 "sub tiny" (fo684 (A684.subtract_tokens (Some 684.5) (Some 1368.)));
+  p684 "sum frac pair" (fo684 (A684.sum_tokens [Some 0.684; Some 0.431; Some (-1.)]));
+  p684 "sum big" (fo684 (A684.sum_tokens [Some 1e308; Some (-1e308)]));
+  p684 "sum two none" (fo684 (A684.sum_tokens [None; Some 684.; None]));
+  p684 "sum cancel" (fo684 (A684.sum_tokens [Some (-684.); Some 684.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p684 "visible neg o" (string_of_float (A684.visible_output_tokens (usage (Some 2052.) (Some 684.))));
+  p684 "visible r half" (string_of_float (A684.visible_output_tokens (usage (Some 0.) (Some (-684.)))));
+  p684 "visible neg pos r" (string_of_float (A684.visible_output_tokens (usage None (Some 684.))));
+  p684 "visible none r" (string_of_float (A684.visible_output_tokens (usage (Some (-1368.)) (Some (-684.)))));
+  (* tool result *)
+  p684 "trv text type" (js684 (A684.tool_result_value ~result_type:"json" (Json.Array [])));
+  p684 "trv default type" (js684 (A684.tool_result_value (Json.Object [("a684", Json.Bool true)])));
+  p684 "trv empty type" (js684 (A684.tool_result_value ~result_type:"content" (Json.String "x684")));
+  p684 "trv caps error" (js684 (A684.tool_result_value ~result_type:"Error" (Json.Number "684")));
+  List.iter (fun s -> p684 ("is_trv2 "^s) (b684 (A684.is_tool_result_value (parse684 s))))
+    [{|{"type":"error","value":684}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"684"}|}; {|{"type":"content","value":[{"type":"file","id":"f684"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":684}]}|};
+     {|{"type":684,"value":"x"}|};
+     {|[]|}; {|"x684"|}; {|{"value":684}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p684 ("san2 "^l) (hex684 (A684.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y684\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p684 "sanjson str top" (js684 (A684.sanitize_json (Json.String "\xed\xa0\x80b684")));
+  p684 "sanjson key surrogate" (js684 (A684.sanitize_json (Json.Object [("\xed\xb0\x80k684",Json.Number "1368")])));
+  p684 "sanjson nested arr" (js684 (A684.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b684",Json.Array [Json.Object [("c684",Json.String "684\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p684 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A684.Allow.all land lnot A684.Allow.atom) (A684.Allow.atom land A684.Allow.collection) (A684.Allow.special lor A684.Allow.bool) 684 (A684.Allow.neg_infinity lor A684.Allow.infinity) (A684.Allow.obj land A684.Allow.arr) (A684.Allow.str land A684.Allow.bool) (A684.Allow.num lor A684.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p684 ("repair2 "^String.escaped s) (String.escaped (A684.repair_json s)))
+    [{|{"j":[684,],}|}; "{'k':1368}"; {|"\ud800\udc00"|}; {|"\u684x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js684 (match allow with None -> A684.parse_partial s | Some a -> A684.parse_partial ~allow:a s)
+    with A684.Partial_json m -> "Partial:"^m | A684.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p684 ("pp2 "^String.escaped s) (pp s))
+    ["0b684"; "[684,1368}"; {|{"a":684]|}; "\"x684\"y"; "[684;1368]"; "nul684"; "tru684"; "fals684";
+     "[684.]"; "-.684"; "684e-"; "684."; "\"s684"; "[684,1368,]"; {|{a:684}|};
+     "[684e-999]"; "\n [ 684 ] \n"];
+  p684 "pp allow num str2" (pp ~allow:A684.Allow.num "\"s684\"");
+  p684 "pp allow str num2" (pp ~allow:A684.Allow.str "684");
+  p684 "pp allow arr obj2" (pp ~allow:A684.Allow.arr "true");
+  p684 "pp allow obj arr2" (pp ~allow:A684.Allow.obj "[684]");
+  p684 "pp allow inf neg2" (pp ~allow:A684.Allow.infinity "Infinity");
+  p684 "pp allow neginf pos2" (pp ~allow:A684.Allow.neg_infinity "-Infinity");
+  p684 "pp allow zero arr2" (pp ~allow:0 "684");
+  p684 "pp allow atom arr2" (pp ~allow:A684.Allow.atom "[684]");
+  (* merge *)
+  p684 "merge patch scalar over obj" (js684 (A684.merge_json (parse684 {|{"a":{"b":684,"c":1368}}|}) (parse684 {|{"a":1368}|})));
+  p684 "merge arr over arr" (js684 (A684.merge_json (parse684 {|{"a":[684,1368]}|}) (parse684 {|{"a":[1368]}|})));
+  p684 "merge empty obj patch" (js684 (A684.merge_json (parse684 {|{"a":684,"b":1368}|}) (parse684 {|{"c":2052}|})));
+  p684 "merge null base" (js684 (A684.merge_json (Json.Array [Json.Number "684"]) (parse684 {|{"a":684}|})));
+  p684 "merge deep keep sibling" (js684 (A684.merge_json (parse684 {|{"a":{"b":{"d":684},"c":1368}}|}) (parse684 {|{"a":{"b":{"d":1368}}}|})));
+  p684 "merge when in patch only" (js684 (A684.merge_json (parse684 {|{"a":684}|}) (parse684 {|{"when":{"x":684},"a":1368}|})));
+  p684 "merge num base obj patch" (js684 (A684.merge_json (Json.Number "684") (parse684 {|{"a":684}|})));
+  (* cost_matches *)
+  let cm w facts = match A684.cost_matches (parse684 w) facts with None -> "None" | Some v -> b684 v in
+  p684 "cm any empty2" (cm {|{"all":[]}|} []);
+  p684 "cm all both true" (cm {|{"all":[{"x":{"equals":684}},{"y":{"equals":1368}}]}|} [("x",A684.Fact_number 684.);("y",A684.Fact_number 1368.)]);
+  p684 "cm any missing fact" (cm {|{"any":[{"x":{"equals":684}},{"y":{"equals":1368}}]}|} [("x",A684.Fact_number 684.)]);
+  p684 "cm not missing" (cm {|{"not":{"x":{"equals":684}}}|} []);
+  p684 "cm not scalar" (cm {|{"not":684}|} []);
+  p684 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A684.Fact_number 684.)]);
+  p684 "cm equals num vs str" (cm {|{"x":{"equals":"s684"}}|} [("x",A684.Fact_number 684.)]);
+  p684 "cm in nums" (cm {|{"x":{"in":["a684","b684"]}}|} [("x",A684.Fact_string "c684")]);
+  p684 "cm lt str bound" (cm {|{"x":{"lt":"1368"}}|} [("x",A684.Fact_number 684.)]);
+  p684 "cm gte eq bound" (cm {|{"x":{"gte":1368}}|} [("x",A684.Fact_number 1368.)]);
+  p684 "cm lte over" (cm {|{"x":{"lte":684}}|} [("x",A684.Fact_number 1368.)]);
+  p684 "cm unknown key cond" (cm {|{"x":{"between":684}}|} [("x",A684.Fact_number 1368.)]);
+  (* override/factor *)
+  p684 "override overrides null" (js684 (A684.cost_override (parse684 {|{"price":684,"overrides":"x684"}|}) []));
+  p684 "override string item" (js684 (A684.cost_override (parse684 {|{"price":684,"overrides":[684]}|}) []));
+  p684 "override no when match" (js684 (A684.cost_override (parse684 {|{"price":684,"overrides":[{"price":1368},{"when":{},"price":2052}]}|}) []));
+  p684 "override when missing fact" (js684 (A684.cost_override (parse684 {|{"price":684,"overrides":[{"when":{"x":{"equals":684}},"price":1368},{"price":2052}]}|}) [("x",A684.Fact_number 684.)]));
+  let cf f path = string_of_float (A684.cost_factor_at (parse684 f) path) in
+  p684 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p684 "cf deep num" (cf {|{"a":{"b":1368}}|} ["a";"b";"c"]);
+  p684 "cf scalar mid path" (cf {|{"a":[684]}|} ["a";"b"]);
+  p684 "cf numeric string" (cf {|{"a":"684.5x"}|} ["a"]);
+  p684 "cf empty path obj" (cf {|{"a":684}|} []);
+  p684 "cf arr leaf" (cf {|{"a":[684,1368]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A684.estimate_cost (parse684 cost) u facts) in
+  let u = A684.empty_cost_usage in
+  p684 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1368.; cache_read_input_tokens=Some 684.} []);
+  p684 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-684.)} []);
+  p684 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1368.; reasoning_tokens=Some 684.} []);
+  p684 "est websearch zero" (est {|{"webSearch":{"price":684}}|} {u with web_searches=Some 0.} []);
+  p684 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":684}]}|}
+    {u with input_tokens=Some 684.} [("x",A684.Fact_number 2.)]);
+  p684 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":684}}}|} {u with media=[("audio","input",[("minutes",1368.)])]} []);
+  p684 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1368000.; input_tokens=Some 1368.} []);
+  p684 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A684.Fact_string s->s|A684.Fact_number n->string_of_float n|A684.Fact_bool x->b684 x))
+    (A684.cost_facts ~usage:usg ~body:(parse684 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p684 "facts tier string" (facts {|{"service_tier":"priority684","speed":"slow684"}|} Turn.empty_usage None);
+  p684 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "684h"));
+  p684 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1368.; cacheReadInputTokens=Some 684.} None);
+  p684 "trim no slash" (String.escaped (A684.trim_base_url "http://h684/api"));
+  p684 "trim empty" (String.escaped (A684.trim_base_url ""));
+  p684 "encode reserved" (A684.encode_uri_component "a/b?c#d");
+  p684 "encode tilde bang" (A684.encode_uri_component "~684._-");
+  p684 "encode space pct" (A684.encode_uri_component "x y%z684");
+  List.iter (fun s -> p684 ("valid2 "^s) (b684 (A684.valid_url s)))
+    ["https://h684:443/x"; "ws://h/x684"; "http://h/%zz"; "http://-h684";
+     "https://h/p?684"; "http://[::1]:684"; "http://h:684x"; "http://h..684"];
+  p684 "query append second" (A684.apply_query "http://h/p?x=684#frag" [("z",[""])]);
+  p684 "query empty val" (A684.apply_query "http://h/p" [("b",["v684"])]);
+  p684 "query dup keys list" (A684.apply_query "http://h/p?a=0&a=1" [("a",["684"]);("b",["1368"])]);
+  p684 "query multi vals2" (A684.apply_query "http://h/p" [("a",["684";"1368"]);("b",[])]);
+  p684 "render slash path" (match A684.endpoint_render ~base_url:"http://h/api" ~path:"/v684" () with Ok s->s|Error e->e);
+  p684 "render query list" (match A684.endpoint_render ~base_url:"http://h" ~path:"/v684/" ~query:[("a",["684";"1368"])] () with Ok s->s|Error e->e);
+  p684 "render no base path" (match A684.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A684.history_message = { role; content } in
+  let call id name ns pe = A684.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A684.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A684.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A684.History_text t -> "text:"^t | A684.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A684.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js684 r.result | A684.History_file j -> "file:"^js684 j) m.content)^"]") msgs) in
+  let txt v = parse684 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p684 "norm call result same msg" (show (A684.normalize_tool_history [msg "user" [A684.History_text "first684"]; msg "assistant" [call "c684" "f684" None false];
+    msg "tool" [res "c684" "f684" None false (txt "ok684")]]));
+  p684 "norm pe call only" (show (A684.normalize_tool_history [msg "assistant" [call "684" "h684" None true]; msg "tool" [res "684" "h684" None true (txt "ok684")]]));
+  p684 "norm dup result" (show (A684.normalize_tool_history [msg "assistant" [call "684" "f" None false; call "1368" "g" None false];
+    msg "tool" [res "684" "f" None false (txt "a684"); res "1368" "g" None false (txt "dup684")]]));
+  p684 "norm system only" (show (A684.normalize_tool_history [msg "developer" [A684.History_text "dev684"]]));
+  p684 "norm file part" (show (A684.normalize_tool_history [msg "user" [A684.History_file (parse684 {|{"uri":"u684.pdf","mime":"application/pdf"}|})]]));
+  p684 "norm ns mismatch" (show (A684.normalize_tool_history [msg "assistant" [call "684" "f" (Some "a684") false];
+    msg "tool" [res "684" "f" (Some "b684") false (txt "x684")]]));
+  p684 "norm assistant mid" (show (A684.normalize_tool_history [msg "user" [A684.History_text "mid684"]; msg "tool" [res "684" "f" None false (txt "x684")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A684.Fold_text t -> "T:"^t.text | A684.Fold_reasoning r -> "R:"^r.text
+    | A684.Fold_tool_call c -> "C:"^c.id^":"^c.name | A684.Fold_tool_result r -> "Res:"^r.id
+    | A684.Fold_compaction c -> "Comp:"^c.provider) (A684.fold_content st)) in
+  let fold evs = let st = A684.fold_empty () in List.iter (fun e -> ignore (A684.fold_reduce st e)) evs; st in
+  p684 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="684";text="a684";native=None};
+    Turn.Reasoning_delta{id="684";text="r684";native=None}; Turn.Text_delta{id="684";text="b684";native=None}]));
+  p684 "fold complete stop" (match A684.fold_complete (fold [Turn.Text_delta{id="1";text="yo684";native=None};
+    Turn.Text_delta{id="2";text="more684";native=None}]) with Some _ -> "some" | None -> "none");
+  p684 "fold partial reasoning" (match A684.partial_of_fold (fold [Turn.Text_delta{id="684";text="part684";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p684 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t684a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t684a";name="g684";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A684.fold_tool_call) -> c.id) (A684.fold_tool_calls st)));
+  p684 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost684";native=None}]));
+  p684 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin684";native=None}; Turn.Text_delta{id="1";text="b684";native=None}]));
+  p684 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r684";native=None}]));
+  (* secret/auth *)
+  let module Au684 = A684.Auth in
+  p684 "secret placeholder2" (b684 (A684.Secret.is_placeholder (A684.Secret.make "changeme684")) ^ b684 (A684.Secret.is_placeholder (A684.Secret.make "684"))
+    ^ A684.Secret.to_string (A684.Secret.make "sk-real") ^ js684 (A684.Secret.to_json (A684.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au684.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p684 "auth get header exact" (match Au684.get_header [("X-A","684");("x-a","1368")] "X-A" with Some v -> v | None -> "none");
+  p684 "auth set replace dup" (hdrs (Au684.set_header [("X-A","684");("x-a","1368")] "X-C" "2052"));
+  p684 "auth remove exact" (hdrs (Au684.remove_header [("X-A","684");("X-B","1368")] "X-A"));
+  p684 "auth bearer value" (apply (Au684.bearer " ") []);
+  p684 "auth header empty name" (apply (Au684.header "" "v684") []);
+  p684 "auth api_key env first" (apply (Au684.from_authentication ~env:(fun n -> if n="K1" then Some "v684" else None) (Au684.api_key ["K1";"K2"]) None) []);
+  p684 "auth api_key env none" (apply (Au684.from_authentication ~env:(fun _ -> Some "env684") (Au684.api_key ["K684"]) (Some None)) []);
+  p684 "auth api_key explicit none" (apply (Au684.from_authentication ~env:(fun _ -> Some "env684") (Au684.api_key ["K"]) (Some (Some ""))) []);
+  p684 "auth custom error" (apply (Au684.custom (fun _ -> Error (Au684.missing ""))) [("a684","b684")]);
+  p684 "auth and_then both ok" (apply (Au684.and_then (Au684.header "a" "684") (Au684.header "b" "1368")) []);
+  p684 "auth or_else second" (apply (Au684.or_else (Au684.header "b" "684") (Au684.header "c" "1368")) []);
+  p684 "auth to_ai_error named" (let (t,m) = Au684.to_ai_error (Au684.missing "") in t^":"^m);
+  p684 "auth config env set" (apply (Au684.credential_bearer (Au684.config ~env:(fun _ -> None) "K684")) []);
+  (* media *)
+  p684 "kind forms4" (String.concat "," (List.map M684.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p684 ("detect2 "^l) (match M684.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf684","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p684 ("ext2 "^s) (match M684.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p684 "filetype upper ext" (match M684.file_media_type "junk684" "photo684.JPG" with Some t -> t | None -> "none");
+  p684 "filetype dotfile" (match M684.file_media_type "junk684" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M684.media_type ^ "|" ^ (match a.M684.source with M684.Bytes r -> "bytes:"^hex684 r.data | M684.Base64 r -> "b64:"^r.data | M684.Url r -> "url:"^r.url | M684.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M684.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p684 ("dataurl4 "^s) (tryasset (fun () -> M684.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/684"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi684"];
+  p684 "parse data url b64" (match M684.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p684 ("isb64d "^String.escaped s) (b684 (M684.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p684 ("decodeheadd "^String.escaped s) (hex684 (M684.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p684 "b64 encode3" (String.concat "," (List.map M684.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "684"]));
+  p684 "make string url" (tryasset (fun () -> M684.make (M684.String_input "https://h/x684.png")));
+  p684 "make bytes png" (tryasset (fun () -> M684.make (M684.Bytes_input "\x89PNG684")));
+  p684 "image data url" (tryasset (fun () -> M684.image (M684.String_input "https://h/x684.gif")));
+  p684 "inline bytes2" (match M684.inline (M684.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p684 "inline url" (match M684.inline (M684.url ~media_type:"image/png" "https://h/i684.png") with Some _ -> "some" | None -> "none");
+  p684 "is_image forms2" (String.concat "," (List.map (fun mt -> b684 (M684.is_image_asset (M684.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p684 "source b64 json" (js684 (M684.source_to_json (M684.Bytes {data="";media_type="image/png"})));
+  p684 "source ref json" (js684 (M684.source_to_json (M684.Url {url="https://h/y684.png";media_type=None;expires_at=None})));
+  p684 "source of json ref" (match M684.source_of_json (parse684 {|{"type":"ref","provider":"google","id":"f684"}|}) with Some s -> js684 (M684.source_to_json s) | None -> "none");
+  p684 "asset json plain" (js684 (M684.asset_to_json (M684.url ~media_type:"image/png" "https://h/a684.png")));
+  p684 "local https ok" (match M684.local_file_rejection (M684.url "https://h/x684.png") with Some m -> m | None -> "none");
+  p684 "expires set" (fo684 (M684.expires_at (M684.url "https://h/x")));
+  p684 "from tool file https" (asset (M684.from_tool_file ~uri:"https://h/t684.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C684.No_explicit -> "none" | C684.Explicit_all -> "all" | C684.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p684 ("gateway4 "^s) (expl (C684.gateway_cache s)))
+    ["anthropic/claude-684"; "openai/gpt-684"; "google/gemini-684"; "mistral/x684"; "groq/x684"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C684.r_tools r.C684.r_system
+    (match r.C684.r_messages with None -> "none" | Some C684.Latest_user_message -> "user" | Some C684.Latest_assistant -> "asst" | Some (C684.Tail n) -> "tail"^string_of_int n) in
+  p684 "resolve object tail" (resolved (C684.resolve (Some (C684.Object {tools=Some true;system=Some true;messages=Some (Some (C684.Tail 3));ttl=Some "5m"}))));
+  p684 "resolve object none-msg" (resolved (C684.resolve (Some (C684.Object {tools=Some true;system=Some true;messages=Some (Some C684.Latest_user_message);ttl=Some "1h"}))));
+  p684 "resolve absent" (resolved (C684.resolve (Some (C684.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p684 "select no-explicit auto" (resolved (C684.select_policy C684.Explicit_all None));
+  p684 "select targets auto2" (resolved (C684.select_policy (C684.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C684.part = { kind; cache } in
+  let hint ttl : C684.hint = { ttl } in
+  let req tools system messages cache explicit : C684.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p684:C684.part) = p684.kind^(match p684.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C684.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C684.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C684.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C684.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C684.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C684.messages)^"]" in
+  let msgc role kinds : C684.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p684 "cache auto tools sys" (showreq (C684.apply (req [C684.Namespace{name="ns684";tools=[C684.Tool{name="a684";cache=None}]};C684.Tool{name="b684";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C684.Auto) C684.Explicit_all)));
+  p684 "cache manual tool hint2" (showreq (C684.with_manual (req [C684.Tool{name="t684";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C684.Explicit_all)
+    {C684.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p684 "cache manual mixed oob" (showreq (C684.with_manual (req [] [] [] None C684.Explicit_all)
+    {C684.tool_hints=[(684,hint None)];system_hints=[(-1,hint None)];message_hints=[((684,0),hint None)]}));
+  p684 "breakpoints cap0" (let bp = C684.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C684.max_breakpoints);
+  p684 "cache control hint5m" (let bp = C684.new_breakpoints () in
+    match C684.cache_control bp (Some (hint None)) with Some j -> mjs684 j | None -> "none");
+  p684 "cache control drain" (let bp = C684.new_breakpoints ~cap:1 () in
+    let first = C684.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C684.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p684 "places none policy" (b684 (C684.places_markers (req [] [] [] (Some C684.Auto) C684.Explicit_all)));
+  p684 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs684 v) (C684.openai_ttl_fields C684.Explicit_all (Some (C684.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p684 "manual of applied2" (let r = C684.apply (req [C684.Tool{name="t684";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C684.Auto) C684.Explicit_all) in
+    let m = C684.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p684 "partial to json2" (js684 (A684.partial_to_json {A684.text="hi684"}));
+  p684 "partial of json text" (match A684.partial_of_json (parse684 {|{"text":"","extra":684}|}) with Some x -> x.text | None -> "none");
+  p684 "partial of json scalar" (match A684.partial_of_json (parse684 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p684 "with partial set" (let e = {A684.reason_tag="Y684";message="m684";partial=None} in
+    match (A684.with_partial e (Some {A684.text="new684"})).partial with Some x -> x.text | None -> "none");
+  p684 "with partial keep" (let e = {A684.reason_tag="Y684";message="m684";partial=Some {A684.text="old684"}} in
+    match (A684.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E684 = A684.Extraction in
+  p684 "ext consts2" (E684.provider ^ "|" ^ E684.route_name ^ "|" ^ string_of_int (List.length E684.answer_types));
+  p684 "ext endpoint plain" (E684.endpoint_path "a/b/c684" ^ "|" ^ E684.endpoint_path "/");
+  p684 "ext body plain" (js684 (E684.body ~model_id:"m684" ~input:"input684" ~fields:[("h684", parse684 {|{"type":"text"}|});("i684", parse684 {|{"type":"list"}|})] ()));
+  p684 "ext validate bogus" (match E684.validate_fields [("f684", parse684 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p684 "ext is answer3" (String.concat "," (List.map (fun t -> b684 (E684.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E684.decode_answer t (parse684 s) with Ok j -> js684 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p684 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x684"}|}); ("number",{|{"value":684.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[684]}|});
+     ("estimate",{|{"value":684}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E684.decode_response ~fields (parse684 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js684 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo684 u.inputTokens^"/"^fo684 u.outputTokens^"/"^fo684 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p684 "ext resp two fields" (resp [("f",parse684 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b684"}},"usage":{"inputTokens":684,"outputTokens":1368,"totalTokens":2052}}}|});
+  p684 "ext resp extra answer" (resp [("f",parse684 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x684"}}}}|});
+  p684 "ext resp empty env" (resp [("f",parse684 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp684 = A684.Compaction in
+  p684 "comp part full" (match Cp684.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q684");("id",Message.String "i684");("encrypted",Message.String "enc684")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p684 "comp part summary only2" (match Cp684.part_of_json (Message.Object [("provider",Message.String "p684")]) with
+    Some c -> c.provider | None -> "none");
+  p684 "comp part null" (match Cp684.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p684 "comp resp with usage" (match Cp684.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 1368)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b684 (u <> None) | None -> "none");
+  p684 "comp resp scalar" (match Cp684.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p684 "comp can forms2" (String.concat "," (List.map (fun m -> b684 (Cp684.can_compact ?mechanism:m Cp684.no_compact_api))
+    [Some "trigger"; Some "auto684"; None]));
+  p684 "comp unsupported trigger2" (match Cp684.unsupported_compaction ~provider:"p684" ~route:"r684" ~mechanism:"trigger684" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p684 "comp unsupported endpoint2" (match Cp684.unsupported_compaction ~provider:"p684" ~route:"r684" ~mechanism:"auto684" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re684 = A684.Request_encoding in
+  p684 "enc of valid2" (String.concat "," (List.map (fun s -> match Re684.of_string s with Some e -> Re684.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none684"]));
+  p684 "enc threshold2" (string_of_int (Re684.fast_gzip_threshold mod 684));
+  p684 "enc headers gzip" (let (hs, body) = Re684.headers ~encoding:Re684.Gzip "hi684" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p684 "enc compress small" (match Re684.compress "x684" (Some Re684.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p684 "enc compress none enc" (match Re684.compress "" (Some Re684.None_encoding) with Some _ -> "some" | None -> "none");
+  p684 "enc decompress plain" (match Re684.decompress Re684.Zstd "not-zstd684" with Some s -> s | None -> "none");
+  (* route *)
+  let module R684 = A684.Route_adapter in
+  let proto : (Json.t, string, int) R684.protocol = { id="p1368";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R684.http ~name:"n684" ~kind:"k684" ~protocol:proto ~path:"/v684/" in
+  let model = { R684.id="m684"; provider="prov684"; api } in
+  let reqh = R684.request ~model:{model with api=R684.with_base_url api "http://h"} ~prompt:"yo684" in
+  p684 "route compile slash" (match R684.compile reqh with Ok pr -> pr.url ^ " " ^ js684 pr.body | Error e -> e.message);
+  p684 "route terminal ok" (match R684.require_terminal ~route:"r684"
+      [Turn.Text_delta{id="1";text="only684";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p684 "route terminal no finish" (match R684.require_terminal ~route:"r684"
+      [Turn.Text_delta{id="1";text="hi684";native=None}; Turn.Text_delta{id="2";text="more684";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p684 "route stream empty" (match R684.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p684 "route generate finish2" (match R684.generate ~send:(fun ~url:_ ~body:_ -> "x684\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all684 = List.rev !collected684 in
+   let slice684 a684 b684 =
+     List.filteri (fun i684 _ -> i684 >= a684 && i684 < b684) all684
+   in
+   check "D684 1 token sub sum"
+     (slice684 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.115";
+        "0.";
+        "684.";
+        "0.5" ])
+   ;
+   check "D684 2 visible tool-result"
+     (slice684 8 16 =
+      [
+        "1368.";
+        "684.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a684\":true}}";
+        "{\"type\":\"content\",\"value\":\"x684\"}";
+        "{\"type\":\"Error\",\"value\":684}" ])
+   ;
+   check "D684 3 is-value sanitize"
+     (slice684 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D684 4 sanitize json allow repair"
+     (slice684 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D684 5 repair parse-partial"
+     (slice684 32 40 =
+      [
+        "79363834090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b684\"";
+        "{\"\239\191\189k684\":1368}";
+        "{\"a\":[{\"b684\":[{\"c684\":\"684\239\191\189\"}]}]}";
+        "12 0 496 684 384 0 0 10";
+        "{\\\"j\\\":[684,],}" ])
+   ;
+   check "D684 6 parse-partial shapes"
+     (slice684 40 48 =
+      [
+        "{'k':1368}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u684x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[684,1368]";
+        "{\"a\":684}" ])
+   ;
+   check "D684 7 parse-partial allow merge"
+     (slice684 48 56 =
+      [
+        "\"x684\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "684" ])
+   ;
+   check "D684 8 merge cost-matches"
+     (slice684 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s684\"";
+        "[684,1368]";
+        "{}";
+        "[684e-999]";
+        "[684]";
+        "\"s684\"";
+        "684" ])
+   ;
+   check "D684 9 cost-matches ops"
+     (slice684 64 72 =
+      [
+        "true";
+        "[684]";
+        "Infinity";
+        "-Infinity";
+        "684";
+        "[684]";
+        "{\"a\":1368}";
+        "{\"a\":[1368]}" ])
+   ;
+   check "D684 10 override factor"
+     (slice684 72 80 =
+      [
+        "{\"a\":684,\"b\":1368,\"c\":2052}";
+        "{\"a\":684}";
+        "{\"a\":{\"b\":{\"d\":1368},\"c\":1368}}";
+        "{\"a\":1368,\"when\":{\"x\":684}}";
+        "{\"a\":684}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D684 11 factor estimate"
+     (slice684 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D684 12 estimate facts trim encode"
+     (slice684 88 96 =
+      [
+        "false";
+        "{\"price\":684,\"overrides\":\"x684\"}";
+        "{\"price\":684,\"overrides\":[684]}";
+        "{\"price\":2052,\"overrides\":[{\"price\":1368},{\"when\":{},\"price\":2052}],\"when\":{}}";
+        "{\"price\":1368,\"overrides\":[{\"when\":{\"x\":{\"equals\":684}},\"price\":1368},{\"price\":2052}],\"when\":{\"x\":{\"equals\":684}}}";
+        "1.";
+        "1368.";
+        "1." ])
+   ;
+   check "D684 13 encode valid-url"
+     (slice684 96 104 =
+      [
+        "1.";
+        "684.";
+        "1.";
+        "684.";
+        "0.";
+        "1368.";
+        "0.";
+        "684." ])
+   ;
+   check "D684 14 valid-url query endpoint"
+     (slice684 104 112 =
+      [
+        "0.";
+        "1368.";
+        "nan";
+        "serviceTier=priority684,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=684h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1368.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h684/api";
+        "" ])
+   ;
+   check "D684 15 endpoint normalize"
+     (slice684 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~684._-";
+        "x%20y%25z684";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D684 16 normalize fold"
+     (slice684 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=684#frag&z=";
+        "http://h/p?b=v684";
+        "http://h/p?a=684&b=1368";
+        "http://h/p?a=684&a=1368";
+        "http://h/api/v684" ])
+   ;
+   check "D684 17 fold secret auth"
+     (slice684 128 136 =
+      [
+        "http://h/v684/?a=684&a=1368";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first684] | assistant:[call:c684/f684] | tool:[res:c684/f684={\"type\":\"text\",\"value\":\"ok684\"}]";
+        "assistant:[call:684/h684] | tool:[res:684/h684={\"type\":\"text\",\"value\":\"ok684\"}]";
+        "assistant:[call:684/f,call:1368/g] | tool:[res:684/f={\"type\":\"text\",\"value\":\"a684\"},res:1368/g={\"type\":\"text\",\"value\":\"dup684\"}]";
+        "developer:[text:dev684]";
+        "user:[file:{\"uri\":\"u684.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:684/f] | tool:[res:684/f={\"type\":\"text\",\"value\":\"x684\"}]" ])
+   ;
+   check "D684 18 auth headers api-key"
+     (slice684 136 144 =
+      [
+        "user:[text:mid684] | tool:[res:684/f={\"type\":\"text\",\"value\":\"x684\"}]";
+        "T:a684b684,R:r684";
+        "none";
+        "Some:part684";
+        "t684a,t684a";
+        "T:ghost684";
+        "T:fin684b684";
+        "R:r684" ])
+   ;
+   check "D684 19 auth custom media kind"
+     (slice684 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "684";
+        "X-A=684,x-a=1368,x-c=2052";
+        "X-B=1368";
+        "Ok authorization=Bearer  ";
+        "Ok =v684";
+        "Ok authorization=Bearer v684";
+        "Ok " ])
+   ;
+   check "D684 20 media detect extension"
+     (slice684 152 160 =
+      [
+        "Ok authorization=Bearer env684";
+        "Err :Missing auth credential: ";
+        "Ok a=684,b=1368";
+        "Ok b=684";
+        "Authentication:Missing auth credential: ";
+        "Err K684:K684 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D684 21 media data-url base64"
+     (slice684 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D684 22 base64 make inline"
+     (slice684 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/684";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D684 23 inline source asset"
+     (slice684 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D684 24 asset gateway resolve"
+     (slice684 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,Njg0";
+        "application/octet-stream|url:https://h/x684.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x684.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D684 25 resolve select cache"
+     (slice684 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y684.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f684\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a684.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t684.png";
+        "all" ])
+   ;
+   check "D684 26 cache manual breakpoints"
+     (slice684 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D684 27 breakpoints places partial"
+     (slice684 208 216 =
+      [
+        "true false none";
+        "tools[ns684(1),b684*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t684*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D684 28 partial extraction"
+     (slice684 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi684\"}";
+        "";
+        "none";
+        "new684";
+        "old684";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D684 29 extraction decode response"
+     (slice684 224 232 =
+      [
+        "/a/b/c684|//";
+        "{\"model\":\"m684\",\"state\":\"input684\",\"fields\":{\"h684\":{\"type\":\"text\"},\"i684\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x684\"}";
+        "{\"value\":684.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[684]}" ])
+   ;
+   check "D684 30 compaction encoding"
+     (slice684 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b684\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q684/i684";
+        "none";
+        "none" ])
+   ;
+   check "D684 31 encoding route"
+     (slice684 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger684";
+        "Unknown compaction mechanism: auto684";
+        "gzip,zstd,none,none";
+        "8";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D684 32 route terminal stream"
+     (slice684 248 256 =
+      [
+        "17";
+        "none";
+        "none";
+        "http://h/v684/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
