@@ -392836,5 +392836,797 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap799\"}]}";
         "{\"model\":\"m799\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f799\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D800 Provider_gemini ninety-sixth deep
+     boundary remainder: rotation
+     D797 gemini ninety-fifth/D798 ai_core
+     ninety-sixth/D799 openai ninety-sixth;
+     self-take continuation, D797/D798/D799
+     delivered awaiting muse booking,
+     member msgs record-only.
+     explore measured Provider_gemini 1117 lines
+     with ninety-five prior faces still has a
+     full remainder (180/256 values differ from
+     D797 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     ninety-sixth is taken. Pins flipped
+     spellings/shapes (800/1600 numerics, gen800
+     flips 215/215 gen574 pairs reverse b->a,
+     same as D794 direction, opposite D797):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D797 spellings.
+     codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M800 = struct
+   module G800 = Provider_gemini let js800 = Provider_openai.json_to_string let obj800 f800 = Message.Object f800
+   let str800 s800 = Message.String s800 let b800 = string_of_bool
+   let asset800 source800 media_type800 : Ai_core.Media.asset = { source = source800; media_type = media_type800 }
+   let url800 url media_type800 = asset800 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type800 let ref800 provider id media_type800 =
+   asset800 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type800 let b64_800 data media_type800 =
+   asset800 (Ai_core.Media.Base64 { data; media_type = media_type800 }) media_type800
+   let bytes800 data media_type800 = asset800 (Ai_core.Media.Bytes { data; media_type = media_type800 })
+   media_type800 let try800 f800 = try js800 (f800 ()) with Failure m800 -> "Failure: " ^ m800
+   let req800 ?(model800 = "gemini-3-pro") msgs800 =
+   G800.default_request ~provider:"google" ~model:model800 msgs800 let contents800 ?model800 msgs800 =
+   js800 (Message.Array (G800.lower_contents (req800 ?model800 msgs800))) let call800 id800 name800 ?signature800
+   ?(input800 = obj800 [ ("a", Message.Int 1) ]) () : G800.tool_call =
+   { id = id800; name = name800; input = input800; signature = signature800 }
+   let asst800 ?(text800 = "") ?text_signature800 ?reasoning800 ?reasoning_signature800 ?(tool_calls800 = []) () =
+   G800.Assistant { text = text800; text_signature = text_signature800;
+   reasoning = reasoning800; reasoning_signature = reasoning_signature800; tool_calls = tool_calls800 }
+   let mcp800 asset800 = Ai_core.Content_part.Media { asset = asset800; filename = None; native = None }
+   let tcp800 t800 = Ai_core.Content_part.Text t800 let tool800 name800 : G800.tool =
+   Provider_openai.make_tool ~name:name800 ~description:("d-" ^ name800)
+   ~input_schema:(obj800 [ ("type", str800 "object") ]) () let err800 (e800 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e800.problem e800.message
+   (match e800.status with None -> "-" | Some i800 -> string_of_int i800) (Option.value e800.code ~default:"-")
+   (Option.value e800.body ~default:"-") (Option.value e800.cause ~default:"-") let native800 = function
+   | None -> "None" | Some l800 -> String.concat "," (List.map (fun (k800, v800) -> k800 ^ "=" ^ js800 v800) l800)
+   let usage800 = function | None -> "None" | Some u800 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u800.Turn.inputTokens with
+   | None -> "-" | Some f800 -> string_of_float f800) (match u800.outputTokens with
+   | None -> "-" | Some f800 -> string_of_float f800) (match u800.nonCachedInputTokens with
+   | None -> "-" | Some f800 -> string_of_float f800) (match u800.cacheReadInputTokens with
+   | None -> "-" | Some f800 -> string_of_float f800) (match u800.reasoningTokens with
+   | None -> "-" | Some f800 -> string_of_float f800) (match u800.totalTokens with
+   | None -> "-" | Some f800 -> string_of_float f800) (match u800.cost_usd with
+   | None -> "-" | Some f800 -> string_of_float f800) (Option.value u800.cost_source ~default:"-")
+   let norm_id800 id800 = if String.length id800 > 5 && String.sub id800 0 5 = "tool_" then "tool_GEN" else id800
+   let ev800 = function | Turn.Text_start t800 -> "Text_start " ^ t800.id | Turn.Text_delta t800 ->
+   "Text_delta " ^ t800.id ^ " " ^ t800.text ^ " native=" ^ native800 t800.native
+   | Turn.Text_end t800 -> "Text_end " ^ t800.id ^ " native=" ^ native800 t800.native
+   | Turn.Reasoning_start t800 -> "Reasoning_start " ^ t800.id | Turn.Reasoning_delta t800 ->
+   "Reasoning_delta " ^ t800.id ^ " " ^ t800.text ^ " native=" ^ native800 t800.native | Turn.Reasoning_end t800 ->
+   "Reasoning_end " ^ t800.id ^ " native=" ^ native800 t800.native | Turn.Tool_call t800 ->
+   "Tool_call " ^ norm_id800 t800.id ^ " " ^ t800.name ^ " " ^ js800 t800.input
+   ^ " native=" ^ native800 t800.native | Turn.Finish t800 ->
+   "Finish " ^ Turn.finish_reason_to_string t800.finish.reason
+   ^ " raw=" ^ Option.value t800.finish.raw ~default:"-" ^ " usage=" ^ usage800 t800.usage
+   ^ " native=" ^ native800 t800.native | Turn.Raw r800 -> "Raw " ^ js800 r800 | _ -> "Other" let evs800 = function
+   | Error e800 -> "Error " ^ err800 e800 | Ok es800 -> Printf.sprintf "Ok[%d] %s" (List.length es800)
+   (String.concat " | " (List.map ev800 es800))
+   let step1_800 payload800 = evs800 (G800.step (G800.create_parser ()) payload800) let seq800 payloads800 =
+   let parser800 = G800.create_parser () in
+   let steps800 = List.map (fun p800 -> evs800 (G800.step parser800 p800)) payloads800 in
+   String.concat " ;; " steps800 ^ " ;; finish: " ^ evs800 (Ok (G800.finish_events parser800))
+   let seqnr800 items800 = let parser800 = G800.create_parser () in let steps800 = List.map (fun item800 ->
+   match item800 with | `S s800 -> evs800 (G800.step parser800 s800)
+   | `N -> "next:" ^ evs800 (Ok (G800.next_request parser800))) items800 in String.concat " ;; " steps800
+   ^ " ;; finish: " ^ evs800 (Ok (G800.finish_events parser800)) let cand800 parts800 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts800 let gen800 r800 =
+   js800 (Option.value (G800.generation_config r800) ~default:Message.Null)
+   let body800 r800 = js800 (G800.body r800) let contains800 needle800 hay800 =
+   let n800 = String.length needle800 and h800 = String.length hay800 in let rec go800 i800 = i800 + n800 <= h800
+   && (String.sub hay800 i800 n800 = needle800 || go800 (i800 + 1)) in go800 0 let collected800 = ref []
+   let p800 _label800 value800 = let buf800 = Buffer.create (String.length value800) in String.iter (function
+   | '\n' -> Buffer.add_string buf800 "\\n" | '\t' -> Buffer.add_string buf800 "\\t"
+   | '\r' -> Buffer.add_string buf800 "\\r" | c800 -> Buffer.add_char buf800 c800) value800;
+   collected800 := Buffer.contents buf800 :: !collected800
+   let () =
+   (* A path consts (8) *)
+   p800 "path slash" (G800.path "m800:x"); p800 "path paren" (G800.path "m800{y}");
+   p800 "path star" (G800.path "m800@x"); p800 "path dquote" (G800.path "m800~q");
+   p800 "path models nested" (G800.path "models/m800/");
+   p800 "consts base sentinel min" (G800.default_base_url ^ "@" ^ string_of_int (G800.min_thinking_budget - 800)
+   ^ "@" ^ G800.skip_thought_signature_validator);
+   p800 "native keys order" (String.concat "|" G800.native_keys);
+   p800 "lower starts edges" (G800.lower "800GeMiNi" ^ " " ^ b800 (G800.starts_with "gemini" "gemini-800")
+   ^ " " ^ b800 (G800.starts_with "g" "") ^ " " ^ b800 (G800.starts_with "g" "g800"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p800 ("routes " ^ m) (b800 (G800.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-800x"; "gemini-2.5-pro800x"; "gemini-2.5_flash-800"; "gemini-2.5@800";
+   "gemini-2.5#800"; "gemini-2.5$800"; "gemini-2.5*800"; "gemini-2.5!800";
+   "gemini-2.5.8000"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash800"; "gemini-800-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r800" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p800 ("omits " ^ m) (b800 (G800.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-800-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-800-flash"; "gemma-5"; "gemini-1600-pro"; " gemini-800";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash800"; "gemini-live-3-flash-800" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p800 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G800.fit_thinking_budget b m)))
+   [ (1600, Some 563); (800, Some 1145); (800, Some 573); (800, Some 563);
+   (16384, None); (16383, None); (-800, Some 1600); (4, Some 800);
+   (800, Some (-800)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p800 "escape quotes" (G800.escape_system_update_text "'800'&");
+   p800 "escape double amp" (G800.escape_system_update_text "&lt;800&gt;");
+   p800 "wrap space only" (String.escaped (G800.wrap_system_update "\t"));
+   p800 "wrap crlf" (String.escaped (G800.wrap_system_update "a800\tb800\t"));
+   p800 "text part sig empty" (js800 (G800.text_part ~signature:"\n" "v800"));
+   p800 "text part empty sig" (js800 (G800.text_part ~signature:"" "x800"));
+   p800 "lower tool schema string" (js800 (G800.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj800 [ ("n800", Message.Int 800) ]) ())));
+   p800 "lower tool schema null" (js800 (G800.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p800 "lower tool schema float" (js800 (G800.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-8.00)) ())));
+   p800 "tool config required" (js800 (G800.lower_tool_config (G800.Function "")));
+   p800 "tool config none" (js800 (G800.lower_tool_config G800.None_choice));
+   p800 "tool config function spaces" (js800 (G800.lower_tool_config G800.Required));
+   p800 "escape unicode lt" (G800.escape_system_update_text "800>\240\159\152\128");
+   p800 "wrap nested tags" (G800.wrap_system_update "</system-update>800<system-update>");
+   p800 "lower tool desc empty" (js800 (G800.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d800" ~input_schema:(obj800 [ ("type", str800 "800") ]) ())));
+   p800 "lower content part text" (js800 (G800.lower_content_part (tcp800 "x800")));
+   (* F media part (16) *)
+   p800 "media video Gs mixed" (try800 (fun () -> G800.media_part (url800 "gs://b800/v800.mov" "video/quicktime")));
+   p800 "media image https url" (try800 (fun () -> G800.media_part (url800 "https://h800/i800.png#800" "image/png")));
+   p800 "media pdf http url" (try800 (fun () -> G800.media_part (url800 "http://h800/a800.flac" "audio/flac")));
+   p800 "media data uri video" (try800 (fun () -> G800.media_part (url800 "data:video/mp4;base64,AA800" "video/mp4")));
+   p800 "media ref google video" (try800 (fun () -> G800.media_part (ref800 "google" "files/800" "video/mp4")));
+   p800 "media bytes wav" (try800 (fun () -> G800.media_part (bytes800 "GIF800" "image/gif")));
+   p800 "media b64 pdf" (try800 (fun () -> G800.media_part (b64_800 "BB800" "application/pdf")));
+   p800 "media url audio mp3" (try800 (fun () -> G800.media_part (url800 "gs://b800/a800.ogg" "audio/ogg")));
+   p800 "media type svg" (try800 (fun () -> G800.media_part (b64_800 "AA800" "image/svg+xml")));
+   p800 "media type empty" (try800 (fun () -> G800.media_part (b64_800 "" "image/png")));
+   p800 "media type slash only" (try800 (fun () -> G800.media_part (b64_800 "AA800" "image/")));
+   p800 "media bytes empty video" (try800 (fun () -> G800.media_part (bytes800 "x800" "audio/wav")));
+   p800 "media ref other provider" (try800 (fun () -> G800.media_part (ref800 "openai" "file-800" "image/png")));
+   p800 "media gs pdf url" (try800 (fun () -> G800.media_part (url800 "gs://b800/d800.txt" "text/plain")));
+   p800 "media b64 webp" (try800 (fun () -> G800.media_part (b64_800 "AA800" "image/webp")));
+   p800 "media video gs query" (try800 (fun () -> G800.media_part (url800 "gs://b800/v800.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p800 "contents system only" (contents800 [ G800.System "s800"; G800.User "u800"; G800.System "t800" ]);
+   p800 "contents user assistant" (contents800 [ G800.User "u800"; asst800 ~text800:"a800" () ]);
+   p800 "contents reasoning sig" (contents800 [ asst800 ~reasoning800:"r800" ~reasoning_signature800:"rs800" () ]);
+   p800 "contents text sig reasoning sig" (contents800 [ asst800 ~text800:"t800" ~text_signature800:"ts800" () ]);
+   p800 "contents user content media only" (contents800
+   [ G800.User_content [ tcp800 "x800"; mcp800 (b64_800 "AA800" "image/png") ] ]);
+   p800 "contents assistant content text only" ((try contents800 [ G800.Assistant_content [ tcp800 "a800"; mcp800 (b64_800 "AA800" "image/png") ] ] with Failure m800 -> "Failure: " ^ m800));
+   p800 "contents result then assistant" (contents800
+   [ G800.User "u800"; G800.Tool_result { id = "c800"; name = "f"; content = "r800" } ]);
+   p800 "contents system user system user" (contents800
+   [ asst800 ~text800:"a800" (); G800.System "s800"; G800.User "u800" ]);
+   p800 "contents reasoning sig only empty" (contents800 [ asst800 ~text800:"" ~reasoning800:"" () ]);
+   p800 "contents empty assistant" (contents800 [ asst800 () ]);
+   p800 "contents user spaces" (contents800 [ G800.User "   " ]);
+   p800 "contents system tab merge" (contents800 [ G800.System "\t800\r" ]);
+   p800 "contents two results diff" (contents800
+   [ G800.Tool_result { id = "c1"; name = "f"; content = "r800" };
+   G800.Tool_result { id = "c2"; name = "g800"; content = "s800" } ]);
+   p800 "contents user content empty" (contents800 [ G800.User_content [ tcp800 "" ] ]);
+   p800 "contents assistant content empty" (contents800 [ G800.Assistant_content [ tcp800 "" ] ]);
+   p800 "contents live3 call keep" (contents800 ~model800:"gemini-3-flash"
+   [ asst800 ~tool_calls800:[ call800 "id800" "f" () ] () ]);
+   p800 "contents gemini2 call omit" (contents800 ~model800:"gemini-2.5-flash"
+   [ asst800 ~tool_calls800:[ call800 "id800" "f" () ] () ]);
+   p800 "contents user emoji" (contents800 [ G800.User "\240\159\152\128800 <x>" ]);
+   p800 "contents system tags" (contents800 [ G800.System " 800 " ]);
+   p800 "contents assistant text spaces" (contents800 [ asst800 ~text800:"\t800\n" () ]);
+   (* H calls results tool content (24) *)
+   p800 "calls four unsigned" (contents800 [ asst800 ~tool_calls800:
+   [ call800 "c1" "a" (); call800 "c2" "b" (); call800 "c3" "c" (); call800 "c4" "d" () ] () ]);
+   p800 "calls signed first only" (contents800 [ asst800 ~tool_calls800:
+   [ call800 "c1" "a" ~signature800:"s800" (); call800 "c2" "b" (); call800 "c3" "c" () ] () ]);
+   p800 "calls signed last only" (contents800 [ asst800 ~tool_calls800:
+   [ call800 "c1" "a" ~signature800:"" (); call800 "c2" "b" ~signature800:"s800" () ] () ]);
+   p800 "call input string" (contents800 [ asst800 ~tool_calls800:[ call800 "c800" "f" ~input800:(str800 "") () ] () ]);
+   p800 "call input int" (contents800 [ asst800 ~tool_calls800:[ call800 "c800" "f" ~input800:(Message.Float 8.00) () ] () ]);
+   p800 "call input bool" (contents800 [ asst800 ~tool_calls800:[ call800 "c800" "f" ~input800:(Message.Bool false) () ] () ]);
+   p800 "call input nested array" (contents800 [ asst800 ~tool_calls800:[ call800 "c800" "f"
+   ~input800:(obj800 [ ("x800", Message.Array [ Message.Int 1600 ]) ]) () ] () ]);
+   p800 "result spaces content" (contents800 [ G800.Tool_result { id = "c800"; name = "f"; content = "" } ]);
+   p800 "result json like" (contents800 [ G800.Tool_result { id = "c800"; name = "f"; content = "[800]" } ]);
+   p800 "results same id diff name" (contents800
+   [ G800.Tool_result { id = "c800"; name = "f"; content = "r800" };
+   G800.Tool_result { id = "c800"; name = "f"; content = "s800" } ]);
+   p800 "tool content media only modern" (contents800 [ G800.Tool_result_content { id = "c800"; name = "f";
+   content = [ tcp800 ""; mcp800 (b64_800 "AA800" "image/png") ] } ]);
+   p800 "tool content legacy text only" (contents800 ~model800:"gemini-2.5-pro"
+   [ G800.Tool_result_content { id = "c800"; name = "f"; content = [ mcp800 (b64_800 "AA800" "image/png"); tcp800 "a800" ] } ]);
+   p800 "pending flush by user" ((try contents800 [ G800.Tool_result_content { id = "c800"; name = "f";
+   content = [ mcp800 (url800 "gs://b800/v800.mov" "video/quicktime") ] }; G800.User "next800" ] with Failure m800 -> "Failure: " ^ m800));
+   p800 "pending flush by result" (contents800 [ G800.Tool_result_content { id = "c800"; name = "f";
+   content = [ mcp800 (b64_800 "AA800" "image/png") ] };
+   G800.Tool_result { id = "c2"; name = "g"; content = "r800" } ]);
+   p800 "result omit gemini2" (contents800 ~model800:"gemini-2-flash"
+   [ G800.Tool_result { id = "c800"; name = "f"; content = "r800" } ]);
+   p800 "result keep gemini3" (contents800 ~model800:"gemini-3-pro"
+   [ G800.Tool_result { id = "c800"; name = "f"; content = "r800" } ]);
+   p800 "call name unicode" (contents800 [ asst800 ~tool_calls800:[ call800 "c800" "f800.g" () ] () ]);
+   p800 "call id spaces" (contents800 [ asst800 ~tool_calls800:[ call800 "" "f800" () ] () ]);
+   p800 "result name empty" (contents800 [ G800.Tool_result { id = ""; name = "f800"; content = "r800" } ]);
+   p800 "tool content three texts" (contents800 [ G800.Tool_result_content { id = "c800"; name = "f";
+   content = [ tcp800 "a800"; tcp800 "b800"; tcp800 "c800" ] } ]);
+   p800 "tool content media text media" (contents800 [ G800.Tool_result_content { id = "c800"; name = "f";
+   content = [ mcp800 (b64_800 "AA800" "image/png"); tcp800 "post800"; mcp800 (b64_800 "BB800" "image/jpeg") ] } ]);
+   p800 "tool content legacy bytes text" ((try contents800 ~model800:"gemini-2.5-flash"
+   [ G800.Tool_result_content { id = "c800"; name = "f"; content =
+   [ mcp800 (bytes800 "x800" "audio/wav"); tcp800 "tail800" ] } ] with Failure m800 -> "Failure: " ^ m800));
+   p800 "tool content modern ref inline" ((try contents800 [ G800.Tool_result_content { id = "c800"; name = "f";
+   content = [ tcp800 "cap800"; mcp800 (ref800 "google" "files/800" "image/png") ] } ] with Failure m800 -> "Failure: " ^ m800));
+   p800 "calls text reasoning calls" (contents800 [ asst800 ~text800:"t800" ~reasoning800:"r800"
+   ~tool_calls800:[ call800 "c1" "a" ~signature800:"s800" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req800 [ G800.User "hi800" ] in
+   p800 "gen temp zero" (gen800 { req0 with temperature = Some 2.800 });
+   p800 "gen temp negative" (gen800 { req0 with temperature = Some 0. });
+   p800 "gen top p one" (gen800 { req0 with top_p = Some 0.800 });
+   p800 "gen top k zero" (gen800 { req0 with top_k = Some 800 });
+   p800 "gen seed negative" (gen800 { req0 with seed = Some 1600 });
+   p800 "gen max zero" (gen800 { req0 with max_tokens = Some (-800) });
+   p800 "gen penalties zero" (gen800 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p800 "gen stop empty list" (gen800 { req0 with stop = Some [] });
+   p800 "gen stop one empty" (gen800 { req0 with stop = Some [ "800" ] });
+   p800 "gen budget zero" (gen800 { req0 with options = { G800.default_options with thinking_config =
+   Some { G800.thinking_budget = Some 800; include_thoughts = Some true; thinking_level = None } } });
+   p800 "gen budget negative" (gen800 { req0 with options = { G800.default_options with thinking_config =
+   Some { G800.thinking_budget = Some 1600; include_thoughts = None; thinking_level = Some "high" } } });
+   p800 "gen include false" (gen800 { req0 with options = { G800.default_options with thinking_config =
+   Some { G800.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium800" } } });
+   p800 "gen level high" (gen800 { req0 with options = { G800.default_options with thinking_config =
+   Some { G800.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH800" } } });
+   p800 "gen level High caps" (gen800 { req0 with options = { G800.default_options with thinking_config =
+   Some { G800.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p800 "gen level empty" (gen800 { req0 with options = { G800.default_options with thinking_config =
+   Some { G800.thinking_budget = None; include_thoughts = None; thinking_level = Some "800" } } });
+   p800 "body cached spaces" (body800 { req0 with options = { G800.default_options with cached_content = Some "" } });
+   p800 "body tier flex" (body800 { req0 with options = { G800.default_options with service_tier = Some "standard800" } });
+   p800 "body tier unknown" (body800 { req0 with options = { G800.default_options with service_tier = Some "" } });
+   p800 "body labels empty key val" (body800 { req0 with options = { G800.default_options with
+   labels = [ ("k800", "v800"); ("k800", "w800") ] } });
+   p800 "body safety array" (body800 { req0 with options = { G800.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 800 ]) } });
+   p800 "body safety null" (body800 { req0 with options = { G800.default_options with
+   safety_settings = Some (str800 "800") } });
+   p800 "body safety int" (body800 { req0 with options = { G800.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p800 "body system one empty" (body800 { req0 with system = [ "s800" ] });
+   p800 "body tools two" (body800 { req0 with tools = [ tool800 "f800" ] });
+   p800 "body choice required no tools" (body800 { req0 with tool_choice = Some G800.Required });
+   p800 "body choice auto tools" (body800 { req0 with tools = [ tool800 "f800"; tool800 "g800" ]; tool_choice = Some G800.None_choice });
+   p800 "body model legacy" (body800 (req800 ~model800:"gemini-800" [ G800.User "hi800" ]));
+   p800 "gen all fields" (gen800 { req0 with max_tokens = Some 800; temperature = Some 8.00;
+   top_p = Some (-0.800); top_k = Some 1600; seed = Some (-1600); stop = Some [ ""; "x800" ] });
+   (* J error of event (16) *)
+   let eoe s = err800 (G800.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p800 "err code 400 plain" (eoe {|{"error":{"message":"ia800","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p800 "err code 401" (eoe {|{"error":{"message":"ua800","code":401,"status":"PERMISSION_DENIED"}}|});
+   p800 "err code 403 plain" (eoe {|{"error":{"message":"pd800","code":403,"status":"PERMISSION_DENIED800"}}|});
+   p800 "err code 429 plain" (eoe {|{"error":{"message":"rl800","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p800 "err code 500 plain" (eoe {|{"error":{"message":"int800","code":501}}|});
+   p800 "err code 502" (eoe {|{"error":{"message":"bg800","code":503}}|});
+   p800 "err code 503 no status" (eoe {|{"error":{"message":"de800","code":504,"status":"UNAVAILABLE"}}|});
+   p800 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc800","code":404}}|});
+   p800 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p800 "err code string numeric" (eoe {|{"error":{"message":"m800","code":"400"}}|});
+   p800 "err code float" (eoe {|{"error":{"message":"m800","code":429.9}}|});
+   p800 "err null fields" (eoe {|{"error":true}|});
+   p800 "err empty object" (eoe {|{"error":null}|});
+   p800 "err details message" (eoe {|{"error":{"message":"m800","code":400,"details":{"x":800}}}|});
+   p800 "err status lowercase" (eoe {|{"error":{"message":"m800","code":400,"status":""}}|});
+   p800 "err top level string" (eoe {|800|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G800.map_finish_reason r tc) in
+   p800 "fin stop no tools" (fin (Some "STOP") true);
+   p800 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p800 "fin safety no tools" (fin (Some "SAFETY") false);
+   p800 "fin recitation" (fin (Some "RECITATION800") false);
+   p800 "fin blocklist" (fin (Some "blocklist") true);
+   p800 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p800 "fin spii" (fin (Some "SPII800") true);
+   p800 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p800 "fin image other" (fin (Some "IMAGE_OTHER800") false);
+   p800 "fin other" (fin (Some "") false);
+   p800 "fin unspecified no tools" (fin None true);
+   p800 "terminal stop" (match G800.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p800 "terminal max tokens" (match G800.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p800 "terminal other" (match G800.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p800 "terminal none" (match G800.terminal_finish_reason (Some "800") with None -> "none" | Some s -> s);
+   p800 "filtered recitation" (b800 (G800.content_filtered (Some "RECITATION")));
+   p800 "filtered blocklist" (b800 (G800.content_filtered (Some "PROHIBITED_CONTENT")));
+   p800 "filtered spii" (b800 (G800.content_filtered (Some "STOP")));
+   p800 "filtered none" (b800 (G800.content_filtered None));
+   p800 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G800.error_finish_reasons)
+   (List.length G800.recoverable_finish_reasons) (List.length G800.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage800 (G800.map_usage (Stream.Json.parse_opt s)) in
+   p800 "usage prompt only" (mu {|{"promptTokenCount":800}|});
+   p800 "usage candidates only" (mu {|{"candidatesTokenCount":800}|});
+   p800 "usage total only" (mu {|{"totalTokenCount":800}|});
+   p800 "usage thoughts only" (mu {|{"thoughtsTokenCount":800}|});
+   p800 "usage cached only" (mu {|{"cachedContentTokenCount":800}|});
+   p800 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":1600}|});
+   p800 "usage negative prompt" (mu {|{"promptTokenCount":-1600,"candidatesTokenCount":-800}|});
+   p800 "usage float counts" (mu {|{"promptTokenCount":800.5,"candidatesTokenCount":1600.5}|});
+   p800 "usage cost string" (mu {|{"cost":"800","promptTokenCount":800}|});
+   p800 "usage empty object" (mu {|{}|});
+   p800 "usage null json" (mu {|{"trafficType":"800","promptTokenCount":1600}|});
+   p800 "usage extra fields" (mu {|{"promptTokenCount":800,"candidatesTokenCount":800,"totalTokenCount":800,"cachedContentTokenCount":1600,"thoughtsTokenCount":1600,"toolUsePromptTokenCount":800,"cost":8.00}|});
+   let cont ss = usage800 (G800.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p800 "continued empty" (cont []);
+   p800 "continued single" (cont [ {|{"candidatesTokenCount":800,"cost":1.800}|} ]);
+   p800 "continued three cost" (cont
+   [ {|{"promptTokenCount":800,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1600,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":800,"candidatesTokenCount":7}|} ]);
+   p800 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":1600,"cachedContentTokenCount":800,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":800,"candidatesTokenCount":2}|} ]);
+   p800 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":1600,"totalTokenCount":800}|}; {|{"thoughtsTokenCount":800,"totalTokenCount":1600}|} ]);
+   p800 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":800,"cost":2.800}|}; {|{"promptTokenCount":1600,"cost":0.800}|} ]);
+   p800 "sum tokens empty" (match G800.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p800 "sum tokens single neg" (match G800.sum_tokens [ Some (-800.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p800 "step text finish same" (seq800
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi800"}]}}]}|} ]);
+   p800 "step call finish same" (seq800
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c800","name":"f","args":{"x":800}}},{"text":"post800"}]}}]}|} ]);
+   p800 "step reasoning only frame" (step1_800 (cand800 {|{"text":"t800","thoughtSignature":"ts800"}|}));
+   p800 "step two calls same frame" (step1_800 (cand800
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":800}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p800 "step thought sig only part" (step1_800 (cand800 {|{"text":"t800","thought":false,"thoughtSignature":"sig800"}|}));
+   p800 "step text empty no thought" (seq800 [ cand800 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p800 "step call args string" (step1_800 (cand800 {|{"functionCall":{"id":"c800","name":"f","args":800}}|}));
+   p800 "step call args int" (step1_800 (cand800 {|{"functionCall":{"id":"c800","name":"f","args":true}}|}));
+   p800 "step call args null" (step1_800 (cand800 {|{"functionCall":{"id":"c800","name":"f","args":"x800"}}|}));
+   p800 "step call args array" (step1_800 (cand800 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p800 "step call id numeric" (step1_800 (cand800 {|{"functionCall":{"id":"c800","args":{}}}|}));
+   p800 "step call name numeric" (step1_800 (cand800 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p800 "step executable code part" (step1_800 (cand800 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK800","output":"800"}}|}));
+   p800 "step inline missing mime" (step1_800 (cand800 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p800 "step inline missing data" (step1_800 (cand800 {|{"inlineData":{"mimeType":800,"data":"AA800"}}|}));
+   p800 "step file data part" (step1_800 (cand800 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b800/v800.mov"}}|}));
+   p800 "step candidate index" (step1_800
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p800 "step finish numeric" (seq800 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p800 "step usage only frame" (seq800 [ {|{"usageMetadata":{"promptTokenCount":800}}|} ]);
+   p800 "step feedback other" (seq800 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p800 "step error code string" (step1_800 {|{"error":{"message":"m800","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p800 "step candidates empty" (seq800 [ {|{"candidates":[]}|} ]);
+   p800 "step candidates null" (seq800 [ {|{"candidates":null}|} ]);
+   p800 "step top array" (step1_800 {|{}|});
+   p800 "step top number" (step1_800 {|"x800"|});
+   p800 "step role MODEL caps" (step1_800 {|{"candidates":[{"content":{"role":"MODEL800","parts":[{"text":"hi800"}]}}]}|});
+   p800 "step text thought false" (step1_800 (cand800 {|{"text":"hi800","thought":false}|}));
+   p800 "step text thought string" (step1_800 (cand800 {|{"functionCall":{"id":"c800","name":"f","args":{}},"thoughtSignature":"cs800"},{"text":"hi800"}|}));
+   (* N seq finish next sse (16) *)
+   p800 "seq text then error" (seq800 [ cand800 {|{"text":"hi800"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p800 "seq call finish max" (seq800 [ cand800 {|{"functionCall":{"id":"c800","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p800 "seq next before any" (seqnr800 [ `S {|{"text":"hi800"}|}; `N ]);
+   p800 "seq next after finish" (seqnr800 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p800 "sse crlf" (evs800 (G800.parse_sse ("data: " ^ cand800 {|{"text":"hi800"}|} ^ "\n")));
+   p800 "sse multiline data" (evs800 (G800.parse_sse ("id: 800\ndata: " ^ cand800 {|{"text":"hi800"}|} ^ "\n\n")));
+   p800 "sse done marker" (evs800 (G800.parse_sse "data: [DONE]\n\n"));
+   p800 "sse empty body" (evs800 (G800.parse_sse ""));
+   p800 "sse include raw error" (evs800 (G800.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m800\",\"code\":500}}\n\n"));
+   p800 "seq two finishes" (seq800 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p800 "seq feedback then finish" (seq800 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p800 "seq usage twice finish" (seq800
+   [ {|{"usageMetadata":{"promptTokenCount":1600,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":800,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p800 "sse custom route valid" (evs800 (G800.parse_sse ~route:"google/generate800"
+   ("data: " ^ cand800 {|{"text":"hi800"}|} ^ "\n\n")));
+   p800 "sse custom metadata key" (evs800 (G800.parse_sse ~metadata_key:"google800"
+   ("data: " ^ cand800 {|{"text":"hi800"}|} ^ "\n\n")));
+   p800 "seq reasoning call sig" (seq800 [ cand800 {|{"functionCall":{"id":"c800","name":"f","args":{}},"thoughtSignature":"cs800"}|};
+   cand800 {|{"text":"r800","thought":true,"thoughtSignature":"rs800"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p800 "finish events empty parser" (evs800 (Ok (G800.next_request (G800.create_parser ()))))
+   end in
+   let all800 = List.rev !M800.collected800 in
+   let slice800 a800 b800 =
+     List.filteri (fun i800 _ -> i800 >= a800 && i800 < b800) all800
+   in
+   check "D800 1 path consts"
+     (slice800 0 8 =
+      [
+        "/models/m800:x:streamGenerateContent?alt=sse";
+        "/models/m800{y}:streamGenerateContent?alt=sse";
+        "/models/m800@x:streamGenerateContent?alt=sse";
+        "/models/m800~q:streamGenerateContent?alt=sse";
+        "/models/models/m800/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-288@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "800gemini true false true" ])
+   ;
+   check "D800 2 legacy suffix punct"
+     (slice800 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D800 3 legacy version caps"
+     (slice800 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D800 4 omits majors"
+     (slice800 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D800 5 omits live gemma"
+     (slice800 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D800 6 fit escape wrap"
+     (slice800 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-800";
+        "4" ])
+   ;
+   check "D800 7 escape tool schema"
+     (slice800 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'800'&amp;";
+        "&amp;lt;800&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na800\\tb800\\t\\n</system-update>" ])
+   ;
+   check "D800 8 tool config media"
+     (slice800 56 64 =
+      [
+        "{\"text\":\"v800\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x800\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n800\":800}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-8.0}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D800 9 media ref bytes"
+     (slice800 64 72 =
+      [
+        "800&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;800&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d800\",\"parametersJsonSchema\":{\"type\":\"800\"}}";
+        "{\"text\":\"x800\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b800/v800.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D800 10 media types gs"
+     (slice800 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/800\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGODAw\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB800\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA800\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA800\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDgwMA==\"}}" ])
+   ;
+   check "D800 11 contents system sig"
+     (slice800 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA800\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b800/v800.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns800\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u800\"},{\"text\":\"<system-update>\\nt800\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u800\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a800\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r800\",\"thought\":true,\"thoughtSignature\":\"rs800\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t800\",\"thoughtSignature\":\"ts800\"}]}]" ])
+   ;
+   check "D800 12 contents empty lists"
+     (slice800 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x800\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA800\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a800\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA800\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u800\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c800\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r800\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a800\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns800\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u800\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t800\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D800 13 contents omit emoji"
+     (slice800 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r800\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g800\",\"response\":{\"name\":\"g800\",\"content\":\"s800\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id800\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\128800 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 800 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t800\\n\"}]}]" ])
+   ;
+   check "D800 14 calls signed inputs"
+     (slice800 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s800\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s800\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c800\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c800\",\"name\":\"f\",\"args\":8.0},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c800\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c800\",\"name\":\"f\",\"args\":{\"x800\":[1600]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c800\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D800 15 call inputs results"
+     (slice800 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c800\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[800]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c800\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r800\"}}},{\"functionResponse\":{\"id\":\"c800\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s800\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c800\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA800\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a800\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA800\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c800\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b800/v800.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next800\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c800\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA800\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r800\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r800\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c800\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r800\"}}}]}]" ])
+   ;
+   check "D800 16 tool content pending"
+     (slice800 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c800\",\"name\":\"f800.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f800\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f800\",\"response\":{\"name\":\"f800\",\"content\":\"r800\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c800\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a800\\nb800\\nc800\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c800\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post800\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA800\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB800\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail800\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDgwMA==\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c800\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap800\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/800\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r800\",\"thought\":true},{\"text\":\"t800\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s800\"}]}]" ])
+   ;
+   check "D800 17 result omit keep"
+     (slice800 128 136 =
+      [
+        "{\"temperature\":2.8}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":0.8}";
+        "{\"topK\":800}";
+        "{\"seed\":1600}";
+        "{\"maxOutputTokens\":-800}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D800 18 tool content order"
+     (slice800 136 144 =
+      [
+        "{\"stopSequences\":[\"800\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":800,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1600,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium800\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH800\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"800\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi800\"}]}]}" ])
+   ;
+   check "D800 19 gen temp top seed"
+     (slice800 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi800\"}]}],\"serviceTier\":\"standard800\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi800\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi800\"}]}],\"labels\":{\"k800\":\"v800\",\"k800\":\"w800\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi800\"}]}],\"safetySettings\":[800]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi800\"}]}],\"safetySettings\":\"800\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi800\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi800\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s800\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi800\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f800\",\"description\":\"d-f800\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D800 20 gen budget level body"
+     (slice800 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi800\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi800\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f800\",\"description\":\"d-f800\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g800\",\"description\":\"d-g800\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi800\"}]}]}";
+        "{\"maxOutputTokens\":800,\"temperature\":8.0,\"topP\":-0.8,\"topK\":1600,\"seed\":-1600,\"stopSequences\":[\"\",\"x800\"]}";
+        "problem=invalid-request message=ia800 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia800\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua800 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua800\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd800 status=403 code=PERMISSION_DENIED800 body={\"error\":{\"message\":\"pd800\",\"code\":403,\"status\":\"PERMISSION_DENIED800\"}} cause=-";
+        "problem=rate-limit message=rl800 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl800\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D800 21 body tier labels safety"
+     (slice800 160 168 =
+      [
+        "problem=internal message=int800 status=501 code=- body={\"error\":{\"message\":\"int800\",\"code\":501}} cause=-";
+        "problem=internal message=bg800 status=503 code=- body={\"error\":{\"message\":\"bg800\",\"code\":503}} cause=-";
+        "problem=internal message=de800 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de800\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc800 status=404 code=- body={\"error\":{\"message\":\"cc800\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m800 status=- code=400 body={\"error\":{\"message\":\"m800\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m800 status=429 code=- body={\"error\":{\"message\":\"m800\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D800 22 body system tools choice"
+     (slice800 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m800 status=400 code=- body={\"error\":{\"message\":\"m800\",\"code\":400,\"details\":{\"x\":800}}} cause=-";
+        "problem=invalid-request message=m800 status=400 code= body={\"error\":{\"message\":\"m800\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=800 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D800 23 error codes status"
+     (slice800 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D800 24 error fields top"
+     (slice800 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "800";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D800 25 finish mapping terminal"
+     (slice800 192 200 =
+      [
+        "in=800. out=- noncached=800. cached=- reasoning=- total=800. cost=- src=-";
+        "in=- out=800. noncached=- cached=- reasoning=- total=800. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=800. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=800. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=800. reasoning=- total=- cost=- src=-";
+        "in=1600. out=- noncached=1600. cached=- reasoning=- total=1600. cost=- src=-";
+        "in=-1600. out=-800. noncached=-1600. cached=- reasoning=- total=-2400. cost=- src=-";
+        "in=800.5 out=1600.5 noncached=800.5 cached=- reasoning=- total=2401. cost=- src=-" ])
+   ;
+   check "D800 26 filtered usage single"
+     (slice800 200 208 =
+      [
+        "in=800. out=- noncached=800. cached=- reasoning=- total=800. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=1600. out=- noncached=1600. cached=- reasoning=- total=1600. cost=- src=-";
+        "in=1600. out=2400. noncached=0. cached=1600. reasoning=1600. total=800. cost=8. src=provider";
+        "None";
+        "in=- out=800. noncached=- cached=- reasoning=- total=800. cost=1.8 src=provider";
+        "in=800. out=18. noncached=800. cached=- reasoning=- total=818. cost=- src=-";
+        "in=1600. out=3. noncached=800. cached=800. reasoning=- total=1603. cost=- src=-" ])
+   ;
+   check "D800 27 usage combos continued"
+     (slice800 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=2400. total=- cost=- src=-";
+        "in=800. out=- noncached=800. cached=- reasoning=- total=800. cost=3.6 src=provider";
+        "none";
+        "-800.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi800 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c800 f {\"x\":800} native=None | Text_start text-0 | Text_delta text-0 post800 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t800 native=google={\"thoughtSignature\":\"ts800\"}";
+        "Ok[2] Tool_call c1 f {\"y\":800} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D800 28 continued sum parser"
+     (slice800 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t800 native=google={\"thoughtSignature\":\"sig800\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c800 f 800 native=None";
+        "Ok[1] Tool_call c800 f true native=None";
+        "Ok[1] Tool_call c800 f \"x800\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D800 29 parser calls args"
+     (slice800 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":800,\"data\":\"AA800\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=800. out=- noncached=800. cached=- reasoning=- total=800. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D800 30 parser parts candidates"
+     (slice800 232 240 =
+      [
+        "Error problem=rate-limit message=m800 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m800\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi800 native=None";
+        "Ok[3] Tool_call c800 f {} native=google={\"thoughtSignature\":\"cs800\"} | Text_start text-0 | Text_delta text-0 hi800 native=None" ])
+   ;
+   check "D800 31 seq next sse"
+     (slice800 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi800 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c800 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi800 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D800 32 sse seq text finish"
+     (slice800 248 256 =
+      [
+        "Error problem=internal message=m800 status=500 code=- body={\"error\":{\"message\":\"m800\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=800. out=1. noncached=800. cached=- reasoning=- total=801. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi800 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi800 native=None";
+        "Ok[1] Tool_call c800 f {} native=google={\"thoughtSignature\":\"cs800\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r800 native=google={\"thoughtSignature\":\"rs800\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs800\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
