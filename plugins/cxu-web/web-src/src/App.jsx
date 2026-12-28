@@ -13,7 +13,7 @@ import { classifyEvent, normModels, normSession } from "./lib/normalize.js";
 // history sidebar, conversation panes (split), right
 // workspace panel. Backend is ococ serve only.
 const emptyPane = (idx) => ({ idx, sessionId: null, messages: [], cursor: null, hasOlder: false,
-  running: false, attachments: [], mentioned: [], liveText: "", liveReasoning: "", liveTools: {}, perms: {} });
+  running: false, attachments: [], mentioned: [], liveText: "", liveReasoning: "", liveTools: {}, perms: {}, forms: {} });
 
 export default function App() {
   const [lang, setLangState] = useState(() => store.get("lang", navigator.language.startsWith("zh") ? "zh" : "en"));
@@ -160,9 +160,18 @@ export default function App() {
     catch (e) { toast(t("error") + ": " + errText(e), "error"); }
   };
   const onPermReply = async (pane, perm, decision) => {
+    // Backend enum is once/always/reject (server_handlers);
+    // UI labels stay allow/always/deny.
+    const wire = { allow: "once", always: "always", deny: "reject" }[decision] || decision;
     try {
-      await post("/api/session/" + encodeURIComponent(pane.sessionId) + "/permission/" + encodeURIComponent(perm.id) + "/reply", { decision });
+      await post("/api/session/" + encodeURIComponent(perm.sessionId || pane.sessionId) + "/permission/" + encodeURIComponent(perm.id) + "/reply", { decision: wire });
       updatePane(pane.idx, (p) => { const perms = { ...p.perms }; delete perms[perm.id]; return { ...p, perms }; });
+    } catch (e) { toast(t("error") + ": " + errText(e), "error"); }
+  };
+  const onFormReply = async (pane, form, answer) => {
+    try {
+      await post("/api/session/" + encodeURIComponent(form.sessionId || pane.sessionId) + "/form/" + encodeURIComponent(form.id) + "/reply", { answer });
+      updatePane(pane.idx, (p) => { const forms = { ...p.forms }; delete forms[form.id]; return { ...p, forms }; });
     } catch (e) { toast(t("error") + ": " + errText(e), "error"); }
   };
   const switchModel = async (value) => {
@@ -189,38 +198,111 @@ export default function App() {
       if (!ev) return;
       const ps = panesRef.current;
       let pane = ev.sid ? ps.find((x) => x.sessionId === ev.sid) : null;
+      if (!pane && ev.sid && ev.kind !== "sessions") {
+        // Event for a session no pane shows: do not pollute the
+        // visible pane (subagent/other-client traffic).
+        if (ev.kind === "done") loadSessions(true);
+        return;
+      }
       if (!pane) pane = ps.find((x) => x.running) || ps[0];
       if (ev.kind === "reasoning") updatePane(pane.idx, (p) => ({ ...p, running: true, liveReasoning: p.liveReasoning + ev.delta }));
       else if (ev.kind === "text") updatePane(pane.idx, (p) => ({ ...p, running: true, liveText: p.liveText + ev.delta }));
       else if (ev.kind === "tool") {
         const part = ev.p.part || ev.p;
-        const name = pick(part, "tool", "name") || pick(ev.p, "tool", "name") || "tool";
-        const st = pick(part.state || {}, "status") || pick(part, "status") || pick(ev.p, "status") || "";
-        const key = String(pick(part, "id", "callID") || name);
-        updatePane(pane.idx, (p) => ({ ...p, running: true, liveTools: { ...p.liveTools, [key]: name + (st ? " · " + st : "") } }));
+        const name = pick(part, "tool", "name") || pick(ev.p, "tool", "name") || null;
+        const st = pick(part.state || {}, "status") || pick(part, "status") || pick(ev.p, "status")
+          || (/tool\.success/.test(ev.type) ? "done" : /tool\.failed/.test(ev.type) ? "failed"
+            : /tool\.called/.test(ev.type) ? "running" : "");
+        const key = String(pick(part, "id", "callID") || name || "tool");
+        updatePane(pane.idx, (p) => {
+          const prev = p.liveTools[key];
+          const prevName = prev ? String(prev).split(" · ")[0] : null;
+          const label = (name || prevName || "tool") + (st ? " · " + st : "");
+          return { ...p, running: true, liveTools: { ...p.liveTools, [key]: label } };
+        });
       } else if (ev.kind === "permission") {
         const id = String(pick(ev.p, "id", "requestID", "requestId") || Date.now());
-        const label = String(pick(ev.p, "permission", "title", "action") || JSON.stringify(ev.p).slice(0, 240));
-        updatePane(pane.idx, (p) => ({ ...p, perms: { ...p.perms, [id]: { id, label } } }));
+        const resources = asArray(ev.p.resources || []).map((r) => String(r.path || r.name || r)).join(", ");
+        const label = [pick(ev.p, "permission", "title", "action", "message"), resources]
+          .filter(Boolean).join(" — ") || JSON.stringify(ev.p).slice(0, 240);
+        updatePane(pane.idx, (p) => ({ ...p, perms: { ...p.perms,
+          [id]: { id, label: String(label), sessionId: ev.sid } } }));
+      } else if (ev.kind === "permission-done") {
+        const id = String(pick(ev.p, "requestID", "id") || "");
+        updatePane(pane.idx, (p) => { const perms = { ...p.perms }; delete perms[id]; return { ...p, perms }; });
+      } else if (ev.kind === "form") {
+        const form = ev.p.form || ev.p;
+        const id = String(pick(form, "id") || Date.now());
+        updatePane(pane.idx, (p) => ({ ...p, running: true, forms: { ...p.forms,
+          [id]: { id, sessionId: ev.sid, title: form.title || "", fields: asArray(form.fields || []) } } }));
+      } else if (ev.kind === "form-done") {
+        const id = String(pick(ev.p, "id") || "");
+        updatePane(pane.idx, (p) => { const forms = { ...p.forms }; delete forms[id]; return { ...p, forms }; });
+      } else if (ev.kind === "started") {
+        updatePane(pane.idx, (p) => ({ ...p, running: true }));
       } else if (ev.kind === "done") {
         updatePane(pane.idx, (p) => ({ ...p, running: false, liveText: "", liveReasoning: "", liveTools: {} }));
-        if (/failed/.test(ev.type)) toast(t("failed") + ": " + (pick(ev.p, "error", "message") || ev.type), "error");
+        if (/failed/.test(ev.type)) {
+          const err = ev.p.error;
+          const msg = (err && typeof err === "object" ? (err.message || err.type) : err) || pick(ev.p, "message") || ev.type;
+          toast(t("failed") + ": " + msg, "error");
+        }
         if (pane.sessionId) loadHistory(pane, false);
         loadSessions(true);
       } else if (ev.kind === "sessions") loadSessions(true);
     };
+    let openedOnce = false;
     const connect = () => {
       setConn("wait");
-      try { es = new EventSource("/api/event"); } catch (e) { setConn("off"); toast(t("error") + ": " + errText(e), "error"); return; }
-      es.onopen = () => setConn("on");
+      // EventSource cannot set Authorization; serve accepts
+      // auth_token query (http_server auth) for this channel.
+      const pw = sessionStorage.getItem("cxu-web.password");
+      const url = "/api/event" + (pw ? "?auth_token=" + encodeURIComponent(pw) : "");
+      try { es = new EventSource(url); } catch (e) { setConn("off"); toast(t("error") + ": " + errText(e), "error"); return; }
+      es.onopen = () => {
+        setConn("on");
+        if (openedOnce) {
+          // No replay on the wire: resync after a drop so
+          // missed execution/permission/form events heal.
+          loadSessions(true);
+          for (const pane of panesRef.current) {
+            if (!pane.sessionId) continue;
+            loadHistory(pane, false);
+            api("/api/session/" + encodeURIComponent(pane.sessionId) + "/permission")
+              .then((d) => {
+                const perms = {};
+                for (const r of asArray(d)) {
+                  const id = String(pick(r, "id", "requestID") || "");
+                  if (id) perms[id] = { id, sessionId: pane.sessionId,
+                    label: String(pick(r, "permission", "title", "action", "message") || id) };
+                }
+                updatePane(pane.idx, (p) => ({ ...p, perms }));
+              }).catch(() => {});
+            api("/api/session/" + encodeURIComponent(pane.sessionId) + "/form")
+              .then((d) => {
+                const forms = {};
+                for (const f of asArray(d)) {
+                  const id = String(pick(f, "id") || "");
+                  if (id) forms[id] = { id, sessionId: pane.sessionId,
+                    title: f.title || "", fields: asArray(f.fields || []) };
+                }
+                updatePane(pane.idx, (p) => ({ ...p, forms }));
+              }).catch(() => {});
+          }
+        }
+        openedOnce = true;
+      };
       es.onmessage = (e) => handle(e.data);
       for (const name of ["session.text.delta", "session.reasoning.delta", "session.tool.called", "session.tool.progress",
         "session.message.content.updated", "session.execution.succeeded", "session.execution.failed",
         "session.execution.interrupted", "permission.asked", "session.created", "session.updated"])
         es.addEventListener(name, (e) => handle(e.data));
       es.onerror = () => {
-        setConn(es.readyState === EventSource.CLOSED ? "off" : "wait");
-        if (es.readyState === EventSource.CLOSED && !closed) retry = setTimeout(connect, 3000);
+        // 401 (password set/changed) closes the source for
+        // good; always schedule a fresh connect so a saved
+        // password heals the stream without a page reload.
+        setConn("off");
+        if (!closed) { try { es.close(); } catch {} clearTimeout(retry); retry = setTimeout(connect, 3000); }
       };
     };
     connect();
@@ -294,7 +376,7 @@ export default function App() {
               toast={toast}
               onSelectSession={selectSession}
               onLoadOlder={(p) => loadHistory(p, true)}
-              onSend={onSend} onInterrupt={onInterrupt} onCompact={onCompact} onPermReply={onPermReply}
+              onSend={onSend} onInterrupt={onInterrupt} onCompact={onCompact} onPermReply={onPermReply} onFormReply={onFormReply}
               onImage={(images, i) => setLightbox({ images, start: i })}
               updatePane={(fn) => updatePane(pane.idx, fn)} />
           ))}

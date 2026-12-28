@@ -60,8 +60,46 @@ function Message({ t, m, onImage }) {
   );
 }
 
+
+// question/form card: fields from form.created; answer shape
+// {answer:{field:value}} per session.form.reply.
+function FormCard({ t, form, onReply }) {
+  const [values, setValues] = useState({});
+  const fields = form.fields && form.fields.length ? form.fields : [{ name: "answer", label: form.title || "" }];
+  const set = (name, v) => setValues((old) => ({ ...old, [name]: v }));
+  return (
+    <div className="perm">
+      <strong>❓ {form.title || t("permTitle")}</strong>
+      {fields.map((f, i) => {
+        const name = String(f.name || f.id || f.key || ("field" + i));
+        const label = String(f.label || f.title || f.question || name);
+        const options = Array.isArray(f.options) ? f.options : null;
+        return (
+          <div key={name} className="row">
+            <label>{label}</label>
+            {options ? (
+              <select value={values[name] || ""} onChange={(e) => set(name, e.target.value)}>
+                <option value="" />
+                {options.map((o) => {
+                  const v = String((o && (o.value ?? o.id)) ?? o);
+                  return <option key={v} value={v}>{String((o && (o.label ?? o.title)) ?? o)}</option>;
+                })}
+              </select>
+            ) : (
+              <input value={values[name] || ""} onChange={(e) => set(name, e.target.value)} />
+            )}
+          </div>
+        );
+      })}
+      <div className="row">
+        <button className="primary" onClick={() => onReply(values)}>{t("send")}</button>
+      </div>
+    </div>
+  );
+}
+
 export default function ChatPane({ t, pane, sessions, models, agents, modelSel, setModelSel, agentSel, setAgentSel,
-  toast, onSelectSession, onLoadOlder, onSend, onInterrupt, onCompact, onPermReply, onImage, updatePane }) {
+  toast, onSelectSession, onLoadOlder, onSend, onInterrupt, onCompact, onPermReply, onFormReply, onImage, updatePane }) {
   const scrollRef = useRef(null);
   const taRef = useRef(null);
   const fileRef = useRef(null);
@@ -154,6 +192,10 @@ export default function ChatPane({ t, pane, sessions, models, agents, modelSel, 
                 ))}
               </div>
             </div>
+          ))}
+
+          {Object.values(pane.forms || {}).map((form) => (
+            <FormCard key={form.id} t={t} form={form} onReply={(answer) => onFormReply && onFormReply(pane, form, answer)} />
           ))}
           {pane.running && (
             <article className="msg live">

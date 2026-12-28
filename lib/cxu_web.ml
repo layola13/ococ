@@ -150,7 +150,8 @@ let save_settings body =
             List.filter
               (fun (name, _) ->
                 List.mem name
-                  [ "theme"; "lang"; "splitview"; "enabled"; "port" ])
+                  [ "theme"; "lang"; "splitview"; "enabled"; "port";
+                    "rightPanel"; "tab" ])
               fields
           in
           Json.Object

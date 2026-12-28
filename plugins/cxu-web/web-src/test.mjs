@@ -33,6 +33,14 @@ ok(classifyEvent(JSON.stringify({ type: "session.reasoning.delta", properties: {
 ok(classifyEvent(JSON.stringify({ type: "session.execution.succeeded", properties: {} })).kind === "done", "sse done");
 ok(classifyEvent(JSON.stringify({ type: "permission.asked", properties: { id: "1" } })).kind === "permission", "sse permission");
 ok(classifyEvent("not json") === null, "sse bad json");
+ok(classifyEvent(JSON.stringify({ type: "permission.replied", data: { sessionID: "s", requestID: "1" } })).kind === "permission-done", "sse permission replied");
+ok(classifyEvent(JSON.stringify({ type: "form.created", data: { form: { id: "f", sessionID: "s", fields: [] } } })).kind === "form", "sse form created");
+ok(classifyEvent(JSON.stringify({ type: "form.created", data: { form: { id: "f", sessionID: "s" } } })).sid === "s", "sse form sid");
+ok(classifyEvent(JSON.stringify({ type: "form.cancelled", data: { id: "f", sessionID: "s" } })).kind === "form-done", "sse form cancelled");
+ok(classifyEvent(JSON.stringify({ type: "session.renamed", data: { sessionID: "s" } })).kind === "sessions", "sse renamed refresh");
+ok(classifyEvent(JSON.stringify({ type: "session.archived", data: {} })).kind === "sessions", "sse archived refresh");
+ok(classifyEvent(JSON.stringify({ type: "session.execution.started", data: { sessionID: "s" } })).kind === "started", "sse started");
+
 ok(themeById("dark").id === "codex-dark", "theme migrate dark");
 ok(themeById("nope").id === "codex-dark", "theme fallback");
 ok(THEMES.length >= 12, "theme list");

@@ -84,14 +84,19 @@ export function classifyEvent(raw) {
   const p = ev.properties || ev.data || ev.payload || ev;
   const sid = pick(p, "sessionID", "sessionId", "session_id") || pick(p.info || {}, "sessionID", "sessionId")
     || pick(p.part || {}, "sessionID", "sessionId") || pick(p.message || {}, "sessionID", "sessionId")
-    || pick(p.properties || {}, "sessionID", "sessionId") || null;
+    || pick(p.properties || {}, "sessionID", "sessionId")
+    || pick(p.form || {}, "sessionID", "sessionId") || null;
   const delta = pick(p, "delta", "text") || pick(p.part || {}, "text", "delta") || "";
   let kind = "other";
   if (/reasoning\.delta|thinking\.delta/.test(type)) kind = "reasoning";
   else if (/text\.delta|message\.delta|content\.delta/.test(type)) kind = "text";
   else if (/permission\.(asked|requested|request)/.test(type)) kind = "permission";
+  else if (/permission\.replied/.test(type)) kind = "permission-done";
+  else if (/form\.created/.test(type)) kind = "form";
+  else if (/form\.(replied|cancelled)/.test(type)) kind = "form-done";
+  else if (/execution\.started|session\.status/.test(type)) kind = "started";
   else if (/tool/.test(type)) kind = "tool";
   else if (/execution\.(succeeded|failed|interrupted)|session\.idle|turn\.(ended|complete)/.test(type)) kind = "done";
-  else if (/session\.(created|updated|deleted)/.test(type)) kind = "sessions";
+  else if (/session\.(created|updated|deleted|renamed|archived|unarchived|agent\.selected|model\.selected)/.test(type)) kind = "sessions";
   return { type, p, sid: sid ? String(sid) : null, delta, kind };
 }

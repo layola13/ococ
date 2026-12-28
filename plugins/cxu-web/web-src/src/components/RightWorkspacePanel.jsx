@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { api, asArray, errText, pick, unwrap } from "../lib/api.js";
 import { diffLines } from "../lib/markdown.js";
 import { normRelay } from "../lib/normalize.js";
-import { termLines, styleCss, keyToPty, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, createTermTabs, addTermTab, findTermTab, activeTermTab, isTabLive, setTabSession, setTabStatus, failTermTab, restartTermTab, tabFrame, selectTermTab, closeTermTab, termTabTitle, resizeTerm } from "../lib/terminal.js";
+import { termLines, styleCss, keyToPty, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, createTermTabs, addTermTab, findTermTab, activeTermTab, isTabLive, setTabSession, setTabStatus, failTermTab, restartTermTab, tabFrame, selectTermTab, closeTermTab, termTabTitle, resizeTerm, takeTermReplies, setTermCellSize, pasteText, focusEvent } from "../lib/terminal.js";
 
 // Mirrors cxu RightWorkspacePanel retained tabs: relay
 // (read-only), Git review (read-only), workspace explorer,
@@ -250,7 +250,16 @@ async function termConnect(t, key, size) {
     const ws = new WebSocket(ptyConnectUrl(location, id, token.ticket, 0));
     ws.binaryType = "arraybuffer";
     h.sockets.set(key, ws);
-    ws.onopen = () => { if (alive()) { setTabStatus(h.state, key, "connected"); termNotify(); } };
+    ws.onopen = () => {
+      if (!alive()) return;
+      setTabStatus(h.state, key, "connected");
+      // Backend pty.create ignores size (spawns 80x24); force
+      // the measured size once connected or grids misalign
+      // until the container happens to resize.
+      if (size) api(`/api/pty/${encodeURIComponent(id)}`,
+        { method: "PUT", body: JSON.stringify({ size }) }).catch(() => {});
+      termNotify();
+    };
     ws.onmessage = (msg) => {
       const tab = tabFrame(h.state, key, parsePtyFrame(msg.data));
       if (tab) {
