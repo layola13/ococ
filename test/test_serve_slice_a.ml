@@ -380897,5 +380897,796 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap784\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m784\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f784\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D785 Provider_gemini ninety-first deep
+     boundary remainder: rotation
+     D782 gemini ninetieth/D783 ai_core
+     ninety-first/D784 openai ninety-first;
+     self-take continuation, D782/D783/D784
+     delivered awaiting muse booking,
+     member msgs record-only.
+     explore measured Provider_gemini 1117 lines
+     with ninety prior faces still has a
+     full remainder (180/256 values differ from
+     D782 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     ninety-first is taken. Pins flipped
+     spellings/shapes (785/1570 numerics, gen785
+     flips 215/215 gen574 pairs forward a->b,
+     same as D779 direction, opposite D782):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D782 spellings.
+     codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M785 = struct
+   module G785 = Provider_gemini let js785 = Provider_openai.json_to_string let obj785 f785 = Message.Object f785
+   let str785 s785 = Message.String s785 let b785 = string_of_bool
+   let asset785 source785 media_type785 : Ai_core.Media.asset = { source = source785; media_type = media_type785 }
+   let url785 url media_type785 = asset785 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type785 let ref785 provider id media_type785 =
+   asset785 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type785 let b64_785 data media_type785 =
+   asset785 (Ai_core.Media.Base64 { data; media_type = media_type785 }) media_type785
+   let bytes785 data media_type785 = asset785 (Ai_core.Media.Bytes { data; media_type = media_type785 })
+   media_type785 let try785 f785 = try js785 (f785 ()) with Failure m785 -> "Failure: " ^ m785
+   let req785 ?(model785 = "gemini-3-pro") msgs785 =
+   G785.default_request ~provider:"google" ~model:model785 msgs785 let contents785 ?model785 msgs785 =
+   js785 (Message.Array (G785.lower_contents (req785 ?model785 msgs785))) let call785 id785 name785 ?signature785
+   ?(input785 = obj785 [ ("a", Message.Int 1) ]) () : G785.tool_call =
+   { id = id785; name = name785; input = input785; signature = signature785 }
+   let asst785 ?(text785 = "") ?text_signature785 ?reasoning785 ?reasoning_signature785 ?(tool_calls785 = []) () =
+   G785.Assistant { text = text785; text_signature = text_signature785;
+   reasoning = reasoning785; reasoning_signature = reasoning_signature785; tool_calls = tool_calls785 }
+   let mcp785 asset785 = Ai_core.Content_part.Media { asset = asset785; filename = None; native = None }
+   let tcp785 t785 = Ai_core.Content_part.Text t785 let tool785 name785 : G785.tool =
+   Provider_openai.make_tool ~name:name785 ~description:("d-" ^ name785)
+   ~input_schema:(obj785 [ ("type", str785 "object") ]) () let err785 (e785 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e785.problem e785.message
+   (match e785.status with None -> "-" | Some i785 -> string_of_int i785) (Option.value e785.code ~default:"-")
+   (Option.value e785.body ~default:"-") (Option.value e785.cause ~default:"-") let native785 = function
+   | None -> "None" | Some l785 -> String.concat "," (List.map (fun (k785, v785) -> k785 ^ "=" ^ js785 v785) l785)
+   let usage785 = function | None -> "None" | Some u785 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u785.Turn.inputTokens with
+   | None -> "-" | Some f785 -> string_of_float f785) (match u785.outputTokens with
+   | None -> "-" | Some f785 -> string_of_float f785) (match u785.nonCachedInputTokens with
+   | None -> "-" | Some f785 -> string_of_float f785) (match u785.cacheReadInputTokens with
+   | None -> "-" | Some f785 -> string_of_float f785) (match u785.reasoningTokens with
+   | None -> "-" | Some f785 -> string_of_float f785) (match u785.totalTokens with
+   | None -> "-" | Some f785 -> string_of_float f785) (match u785.cost_usd with
+   | None -> "-" | Some f785 -> string_of_float f785) (Option.value u785.cost_source ~default:"-")
+   let norm_id785 id785 = if String.length id785 > 5 && String.sub id785 0 5 = "tool_" then "tool_GEN" else id785
+   let ev785 = function | Turn.Text_start t785 -> "Text_start " ^ t785.id | Turn.Text_delta t785 ->
+   "Text_delta " ^ t785.id ^ " " ^ t785.text ^ " native=" ^ native785 t785.native
+   | Turn.Text_end t785 -> "Text_end " ^ t785.id ^ " native=" ^ native785 t785.native
+   | Turn.Reasoning_start t785 -> "Reasoning_start " ^ t785.id | Turn.Reasoning_delta t785 ->
+   "Reasoning_delta " ^ t785.id ^ " " ^ t785.text ^ " native=" ^ native785 t785.native | Turn.Reasoning_end t785 ->
+   "Reasoning_end " ^ t785.id ^ " native=" ^ native785 t785.native | Turn.Tool_call t785 ->
+   "Tool_call " ^ norm_id785 t785.id ^ " " ^ t785.name ^ " " ^ js785 t785.input
+   ^ " native=" ^ native785 t785.native | Turn.Finish t785 ->
+   "Finish " ^ Turn.finish_reason_to_string t785.finish.reason
+   ^ " raw=" ^ Option.value t785.finish.raw ~default:"-" ^ " usage=" ^ usage785 t785.usage
+   ^ " native=" ^ native785 t785.native | Turn.Raw r785 -> "Raw " ^ js785 r785 | _ -> "Other" let evs785 = function
+   | Error e785 -> "Error " ^ err785 e785 | Ok es785 -> Printf.sprintf "Ok[%d] %s" (List.length es785)
+   (String.concat " | " (List.map ev785 es785))
+   let step1_785 payload785 = evs785 (G785.step (G785.create_parser ()) payload785) let seq785 payloads785 =
+   let parser785 = G785.create_parser () in
+   let steps785 = List.map (fun p785 -> evs785 (G785.step parser785 p785)) payloads785 in
+   String.concat " ;; " steps785 ^ " ;; finish: " ^ evs785 (Ok (G785.finish_events parser785))
+   let seqnr785 items785 = let parser785 = G785.create_parser () in let steps785 = List.map (fun item785 ->
+   match item785 with | `S s785 -> evs785 (G785.step parser785 s785)
+   | `N -> "next:" ^ evs785 (Ok (G785.next_request parser785))) items785 in String.concat " ;; " steps785
+   ^ " ;; finish: " ^ evs785 (Ok (G785.finish_events parser785)) let cand785 parts785 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts785 let gen785 r785 =
+   js785 (Option.value (G785.generation_config r785) ~default:Message.Null)
+   let body785 r785 = js785 (G785.body r785) let contains785 needle785 hay785 =
+   let n785 = String.length needle785 and h785 = String.length hay785 in let rec go785 i785 = i785 + n785 <= h785
+   && (String.sub hay785 i785 n785 = needle785 || go785 (i785 + 1)) in go785 0 let collected785 = ref []
+   let p785 _label785 value785 = let buf785 = Buffer.create (String.length value785) in String.iter (function
+   | '\n' -> Buffer.add_string buf785 "\\n" | '\t' -> Buffer.add_string buf785 "\\t"
+   | '\r' -> Buffer.add_string buf785 "\\r" | c785 -> Buffer.add_char buf785 c785) value785;
+   collected785 := Buffer.contents buf785 :: !collected785
+   let () =
+   (* A path consts (8) *)
+   p785 "path slash" (G785.path "m785;x"); p785 "path paren" (G785.path "m785(y)");
+   p785 "path star" (G785.path "m785&x"); p785 "path dquote" (G785.path "m785%q");
+   p785 "path models nested" (G785.path "models//m785");
+   p785 "consts base sentinel min" (G785.skip_thought_signature_validator ^ "|" ^ string_of_int (G785.min_thinking_budget + 1570)
+   ^ "|" ^ G785.default_base_url);
+   p785 "native keys order" (String.concat ";" (List.rev G785.native_keys));
+   p785 "lower starts edges" (G785.lower "GeMiNi785" ^ " " ^ b785 (G785.starts_with "gemini-785" "gemini")
+   ^ " " ^ b785 (G785.starts_with "" "") ^ " " ^ b785 (G785.starts_with "g785" "g785x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p785 ("routes " ^ m) (b785 (G785.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.785"; "gemini-2.5-pro-785x"; "gemini-2.5-flash_785"; "gemini-2.5;785";
+   "gemini-2.5,785"; "gemini-2.5(785)"; "gemini-2.5[785]"; "gemini-2.5<785>";
+   "gemini-2.5.7851"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash785"; "gemini-live785-2.5"; "Gemini-2.5-Pro785"; "gemini-2.5\t785" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p785 ("omits " ^ m) (b785 (G785.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-785x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-785-pro"; "gemma-6"; "gemini-1570"; "gemini-785 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro785"; "gemini-live-3-pro-785" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p785 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G785.fit_thinking_budget b m)))
+   [ (1570, Some 785); (785, Some 1570); (785, Some 576); (785, Some 566);
+   (32768, None); (32767, None); (-785, Some 785); (5, Some 785);
+   (785, Some (-1570)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p785 "escape quotes" (G785.escape_system_update_text "\"785\"&<>");
+   p785 "escape double amp" (G785.escape_system_update_text "&quot;785&quot;");
+   p785 "wrap space only" (String.escaped (G785.wrap_system_update " \t "));
+   p785 "wrap crlf" (String.escaped (G785.wrap_system_update "\ra785\nb785"));
+   p785 "text part sig empty" (js785 (G785.text_part ~signature:" " "v785 "));
+   p785 "text part empty sig" (js785 (G785.text_part ~signature:"s785" ""));
+   p785 "lower tool schema string" (js785 (G785.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str785 "785" ]) ())));
+   p785 "lower tool schema null" (js785 (G785.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p785 "lower tool schema float" (js785 (G785.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str785 "785") ())));
+   p785 "tool config required" (js785 (G785.lower_tool_config (G785.Function "f785 ")));
+   p785 "tool config none" (js785 (G785.lower_tool_config G785.Auto));
+   p785 "tool config function spaces" (js785 (G785.lower_tool_config (G785.Function " f785")));
+   p785 "escape unicode lt" (G785.escape_system_update_text "\240\159\152\128&785");
+   p785 "wrap nested tags" (G785.wrap_system_update "<<785>>");
+   p785 "lower tool desc empty" (js785 (G785.lower_tool
+   (Provider_openai.make_tool ~name:"f785" ~description:"" ~input_schema:(obj785 [ ("type", str785 "string785") ]) ())));
+   p785 "lower content part text" (js785 (G785.lower_content_part (tcp785 " ")));
+   (* F media part (16) *)
+   p785 "media video Gs mixed" (try785 (fun () -> G785.media_part (url785 "gs://b785/v785.avi" "video/x-msvideo")));
+   p785 "media image https url" (try785 (fun () -> G785.media_part (url785 "https://h785/i785.gif?x=785" "image/gif")));
+   p785 "media pdf http url" (try785 (fun () -> G785.media_part (url785 "http://h785/a785.wav" "audio/wav")));
+   p785 "media data uri video" (try785 (fun () -> G785.media_part (url785 "data:audio/mpeg;base64,AA785" "audio/mpeg")));
+   p785 "media ref google video" (try785 (fun () -> G785.media_part (ref785 "google" "files/785" "image/png")));
+   p785 "media bytes wav" (try785 (fun () -> G785.media_part (bytes785 "\137PNG785" "image/png")));
+   p785 "media b64 pdf" (try785 (fun () -> G785.media_part (b64_785 "AA785" "application/json")));
+   p785 "media url audio mp3" (try785 (fun () -> G785.media_part (url785 "gs://b785/a785.mp3" "audio/mpeg")));
+   p785 "media type svg" (try785 (fun () -> G785.media_part (b64_785 "AA785" "image/bmp")));
+   p785 "media type empty" (try785 (fun () -> G785.media_part (b64_785 "====" "image/png")));
+   p785 "media type slash only" (try785 (fun () -> G785.media_part (b64_785 "AA785" "/png")));
+   p785 "media bytes empty video" (try785 (fun () -> G785.media_part (bytes785 "" "audio/ogg")));
+   p785 "media ref other provider" (try785 (fun () -> G785.media_part (ref785 "anthropic" "file-785" "application/pdf")));
+   p785 "media gs pdf url" (try785 (fun () -> G785.media_part (url785 "gs://b785/d785.csv" "text/csv")));
+   p785 "media b64 webp" (try785 (fun () -> G785.media_part (b64_785 "AA785" "image/x-icon")));
+   p785 "media video gs query" (try785 (fun () -> G785.media_part (url785 "gs://b785/v785.mp4?x=785#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p785 "contents system only" (contents785 [ G785.System "s785"; G785.System "t785"; G785.System "u785" ]);
+   p785 "contents user assistant" (contents785 [ G785.User "u785"; G785.User "v785" ]);
+   p785 "contents reasoning sig" (contents785 [ asst785 ~reasoning785:"r785" () ]);
+   p785 "contents text sig reasoning sig" (contents785 [ asst785 ~text785:"t785" ~reasoning785:"r785" () ]);
+   p785 "contents user content media only" (contents785
+   [ G785.User_content [ mcp785 (b64_785 "AA785" "image/png"); tcp785 "x785" ] ]);
+   p785 "contents assistant content text only" ((try contents785 [ G785.Assistant_content [ mcp785 (b64_785 "AA785" "image/png") ] ] with Failure m785 -> "Failure: " ^ m785));
+   p785 "contents result then assistant" (contents785
+   [ G785.Tool_result { id = "c785"; name = "f"; content = "r785" }; asst785 ~text785:"a785" () ]);
+   p785 "contents system user system user" (contents785
+   [ G785.System "s785"; asst785 ~text785:"a785" (); G785.System "t785" ]);
+   p785 "contents reasoning sig only empty" (contents785 [ asst785 ~text_signature785:"ts785" ~reasoning_signature785:"rs785" () ]);
+   p785 "contents empty assistant" (contents785 [ G785.User "" ]);
+   p785 "contents user spaces" (contents785 [ G785.System "" ]);
+   p785 "contents system tab merge" (contents785 [ G785.User "\r785\t" ]);
+   p785 "contents two results diff" (contents785
+   [ G785.Tool_result { id = "c1"; name = "f"; content = "r785" };
+   G785.Tool_result { id = "c2"; name = "f"; content = "s785" } ]);
+   p785 "contents user content empty" (contents785 [ G785.User_content [] ]);
+   p785 "contents assistant content empty" (contents785 [ G785.Assistant_content [] ]);
+   p785 "contents live3 call keep" (contents785 ~model785:"gemini-4-pro"
+   [ asst785 ~tool_calls785:[ call785 "id785" "f" () ] () ]);
+   p785 "contents gemini2 call omit" (contents785 ~model785:"gemini-2-flash"
+   [ asst785 ~tool_calls785:[ call785 "id785" "f" () ] () ]);
+   p785 "contents user emoji" (contents785 [ G785.System "\240\159\152\128785 & \"q\"" ]);
+   p785 "contents system tags" (contents785 [ G785.User " 785 " ]);
+   p785 "contents assistant text spaces" (contents785 [ asst785 ~reasoning785:"\n785\t" () ]);
+   (* H calls results tool content (24) *)
+   p785 "calls four unsigned" (contents785 [ asst785 ~tool_calls785:
+   [ call785 "c1" "a" ~signature785:"s1" (); call785 "c2" "b" ~signature785:"s2" () ] () ]);
+   p785 "calls signed first only" (contents785 [ asst785 ~tool_calls785:
+   [ call785 "c1" "a" (); call785 "c2" "b" (); call785 "c3" "c" ~signature785:"s785" () ] () ]);
+   p785 "calls signed last only" (contents785 [ asst785 ~tool_calls785:
+   [ call785 "c1" "a" ~signature785:" " (); call785 "c2" "b" ~signature785:"\t" () ] () ]);
+   p785 "call input string" (contents785 [ asst785 ~tool_calls785:[ call785 "c785" "f" ~input785:(str785 "785") () ] () ]);
+   p785 "call input int" (contents785 [ asst785 ~tool_calls785:[ call785 "c785" "f" ~input785:(Message.Int 785) () ] () ]);
+   p785 "call input bool" (contents785 [ asst785 ~tool_calls785:[ call785 "c785" "f" ~input785:(Message.Bool true) () ] () ]);
+   p785 "call input nested array" (contents785 [ asst785 ~tool_calls785:[ call785 "c785" "f"
+   ~input785:(Message.Array [ Message.Int 785; str785 "x785" ]) () ] () ]);
+   p785 "result spaces content" (contents785 [ G785.Tool_result { id = "c785"; name = "f"; content = " " } ]);
+   p785 "result json like" (contents785 [ G785.Tool_result { id = "c785"; name = "f"; content = "{\"x\":785}" } ]);
+   p785 "results same id diff name" (contents785
+   [ G785.Tool_result { id = "c785"; name = "f"; content = "r785" };
+   G785.Tool_result { id = "c785"; name = "g"; content = "r785" } ]);
+   p785 "tool content media only modern" (contents785 [ G785.Tool_result_content { id = "c785"; name = "f";
+   content = [ mcp785 (b64_785 "AA785" "image/png") ] } ]);
+   p785 "tool content legacy text only" (contents785 ~model785:"gemini-2.5-pro"
+   [ G785.Tool_result_content { id = "c785"; name = "f"; content = [ tcp785 "a785"; mcp785 (b64_785 "AA785" "image/png") ] } ]);
+   p785 "pending flush by user" ((try contents785 [ G785.Tool_result_content { id = "c785"; name = "f";
+   content = [ mcp785 (url785 "gs://b785/v785.mp4" "video/mp4") ] }; asst785 ~text785:"next785" () ] with Failure m785 -> "Failure: " ^ m785));
+   p785 "pending flush by result" (contents785 [ G785.Tool_result_content { id = "c785"; name = "f";
+   content = [ mcp785 (b64_785 "AA785" "image/png") ] };
+   G785.User "u785" ]);
+   p785 "result omit gemini2" (contents785 ~model785:"gemini-2.5-flash"
+   [ G785.Tool_result { id = "c785"; name = "f"; content = "r785" } ]);
+   p785 "result keep gemini3" (contents785 ~model785:"gemini-4-pro"
+   [ G785.Tool_result { id = "c785"; name = "f"; content = "r785" } ]);
+   p785 "call name unicode" (contents785 [ asst785 ~tool_calls785:[ call785 "c785" "f785/g" () ] () ]);
+   p785 "call id spaces" (contents785 [ asst785 ~tool_calls785:[ call785 " c785 " "f785" () ] () ]);
+   p785 "result name empty" (contents785 [ G785.Tool_result { id = "c785"; name = ""; content = "r785" } ]);
+   p785 "tool content three texts" (contents785 [ G785.Tool_result_content { id = "c785"; name = "f";
+   content = [ mcp785 (b64_785 "AA785" "image/png"); mcp785 (b64_785 "BB785" "image/jpeg") ] } ]);
+   p785 "tool content media text media" (contents785 [ G785.Tool_result_content { id = "c785"; name = "f";
+   content = [ tcp785 "pre785"; mcp785 (b64_785 "AA785" "image/png") ] } ]);
+   p785 "tool content legacy bytes text" ((try contents785 ~model785:"gemini-2.5-flash"
+   [ G785.Tool_result_content { id = "c785"; name = "f"; content =
+   [ tcp785 "head785"; mcp785 (url785 "gs://b785/a785.mp3" "audio/mpeg") ] } ] with Failure m785 -> "Failure: " ^ m785));
+   p785 "tool content modern ref inline" ((try contents785 [ G785.Tool_result_content { id = "c785"; name = "f";
+   content = [ mcp785 (ref785 "google" "files/785" "image/png"); tcp785 "cap785" ] } ] with Failure m785 -> "Failure: " ^ m785));
+   p785 "calls text reasoning calls" (contents785 [ asst785 ~text785:"t785"
+   ~tool_calls785:[ call785 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req785 [ G785.User "hi785" ] in
+   p785 "gen temp zero" (gen785 { req0 with temperature = Some 0.785 });
+   p785 "gen temp negative" (gen785 { req0 with temperature = Some (-1.) });
+   p785 "gen top p one" (gen785 { req0 with top_p = Some 1. });
+   p785 "gen top k zero" (gen785 { req0 with top_k = Some 0 });
+   p785 "gen seed negative" (gen785 { req0 with seed = Some (-785) });
+   p785 "gen max zero" (gen785 { req0 with max_tokens = Some 0 });
+   p785 "gen penalties zero" (gen785 { req0 with frequency_penalty = Some (-0.785); presence_penalty = Some 0.785 });
+   p785 "gen stop empty list" (gen785 { req0 with stop = Some [ ""; "" ] });
+   p785 "gen stop one empty" (gen785 { req0 with stop = Some [ "a785"; "a785"; "b785" ] });
+   p785 "gen budget zero" (gen785 { req0 with options = { G785.default_options with thinking_config =
+   Some { G785.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p785 "gen budget negative" (gen785 { req0 with options = { G785.default_options with thinking_config =
+   Some { G785.thinking_budget = Some (-785); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p785 "gen include false" (gen785 { req0 with options = { G785.default_options with thinking_config =
+   Some { G785.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p785 "gen level high" (gen785 { req0 with options = { G785.default_options with thinking_config =
+   Some { G785.thinking_budget = None; include_thoughts = None; thinking_level = Some "low785" } } });
+   p785 "gen level High caps" (gen785 { req0 with options = { G785.default_options with thinking_config =
+   Some { G785.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p785 "gen level empty" (gen785 { req0 with options = { G785.default_options with thinking_config =
+   Some { G785.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p785 "body cached spaces" (body785 { req0 with options = { G785.default_options with cached_content = Some "cachedContents/abc785" } });
+   p785 "body tier flex" (body785 { req0 with options = { G785.default_options with service_tier = Some "flex785" } });
+   p785 "body tier unknown" (body785 { req0 with options = { G785.default_options with service_tier = Some "priority" } });
+   p785 "body labels empty key val" (body785 { req0 with options = { G785.default_options with
+   labels = [ ("", "v785"); ("k785", "") ] } });
+   p785 "body safety array" (body785 { req0 with options = { G785.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p785 "body safety null" (body785 { req0 with options = { G785.default_options with
+   safety_settings = Some Message.Null } });
+   p785 "body safety int" (body785 { req0 with options = { G785.default_options with
+   safety_settings = Some (Message.Int 785) } });
+   p785 "body system one empty" (body785 { req0 with system = [ ""; "" ] });
+   p785 "body tools two" (body785 { req0 with tools = [ tool785 "f785"; tool785 "g785" ] });
+   p785 "body choice required no tools" (body785 { req0 with tool_choice = Some G785.Auto });
+   p785 "body choice auto tools" (body785 { req0 with tools = [ tool785 "f785" ]; tool_choice = Some (G785.Function "f785") });
+   p785 "body model legacy" (body785 (req785 ~model785:"gemini-2.0-flash" [ G785.User "hi785" ]));
+   p785 "gen all fields" (gen785 { req0 with max_tokens = Some 1570; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 785; stop = Some [ "x785" ] });
+   (* J error of event (16) *)
+   let eoe s = err785 (G785.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p785 "err code 400 plain" (eoe {|{"error":{"message":"ia785","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p785 "err code 401" (eoe {|{"error":{"message":"ua785","code":401,"status":"UNAUTHENTICATED"}}|});
+   p785 "err code 403 plain" (eoe {|{"error":{"message":"pd785","code":403}}|});
+   p785 "err code 429 plain" (eoe {|{"error":{"message":"rl785","code":429}}|});
+   p785 "err code 500 plain" (eoe {|{"error":{"message":"int785","code":500}}|});
+   p785 "err code 502" (eoe {|{"error":{"message":"bg785","code":502}}|});
+   p785 "err code 503 no status" (eoe {|{"error":{"message":"de785","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p785 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc785","code":499}}|});
+   p785 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p785 "err code string numeric" (eoe {|{"error":{"message":"m785","code":"429"}}|});
+   p785 "err code float" (eoe {|{"error":{"message":"m785","code":400.5}}|});
+   p785 "err null fields" (eoe {|{"error":[]}|});
+   p785 "err empty object" (eoe {|{"error":785}|});
+   p785 "err details message" (eoe {|{"error":{"message":"m785","code":400,"details":[{"x":785}]}}|});
+   p785 "err status lowercase" (eoe {|{"error":{"message":"m785","code":400,"status":"invalid_argument"}}|});
+   p785 "err top level string" (eoe {|"e785"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G785.map_finish_reason r tc) in
+   p785 "fin stop no tools" (fin (Some "STOP") false);
+   p785 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p785 "fin safety no tools" (fin (Some "SAFETY") true);
+   p785 "fin recitation" (fin (Some "RECITATION") false);
+   p785 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p785 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p785 "fin spii" (fin (Some "SPII") false);
+   p785 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p785 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p785 "fin other" (fin (Some "OTHER") false);
+   p785 "fin unspecified no tools" (fin None false);
+   p785 "terminal stop" (match G785.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p785 "terminal max tokens" (match G785.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p785 "terminal other" (match G785.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p785 "terminal none" (match G785.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p785 "filtered recitation" (b785 (G785.content_filtered (Some "IMAGE_SAFETY")));
+   p785 "filtered blocklist" (b785 (G785.content_filtered (Some "SPII")));
+   p785 "filtered spii" (b785 (G785.content_filtered (Some "BLOCKLIST")));
+   p785 "filtered none" (b785 (G785.content_filtered (Some "MAX_TOKENS")));
+   p785 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G785.content_filter_reasons)
+   (List.length G785.error_finish_reasons) (List.length G785.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage785 (G785.map_usage (Stream.Json.parse_opt s)) in
+   p785 "usage prompt only" (mu {|{"promptTokenCount":1570,"candidatesTokenCount":785}|});
+   p785 "usage candidates only" (mu {|{"candidatesTokenCount":1570,"thoughtsTokenCount":785}|});
+   p785 "usage total only" (mu {|{"totalTokenCount":1570,"promptTokenCount":785}|});
+   p785 "usage thoughts only" (mu {|{"promptTokenCount":785,"cachedContentTokenCount":1570,"thoughtsTokenCount":785}|});
+   p785 "usage cached only" (mu {|{"toolUsePromptTokenCount":785,"thoughtsTokenCount":785,"candidatesTokenCount":785}|});
+   p785 "usage tooluse only" (mu {|{"promptTokenCount":-785,"candidatesTokenCount":785}|});
+   p785 "usage negative prompt" (mu {|{"totalTokenCount":785.9,"promptTokenCount":1570.5}|});
+   p785 "usage float counts" (mu {|{"promptTokenCount":785,"cost":785}|});
+   p785 "usage cost string" (mu {|{"trafficType":"ON_DEMAND785","promptTokenCount":785}|});
+   p785 "usage empty object" (mu {|null|});
+   p785 "usage null json" (mu {|{"promptTokenCount":785,"candidatesTokenCount":785,"totalTokenCount":1570,"cachedContentTokenCount":785,"thoughtsTokenCount":785,"toolUsePromptTokenCount":785,"cost":0.785}|});
+   p785 "usage extra fields" (mu {|{"candidatesTokenCount":785,"totalTokenCount":785}|});
+   let cont ss = usage785 (G785.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p785 "continued empty" (cont [ {|{"candidatesTokenCount":785,"cost":1.785}|} ]);
+   p785 "continued single" (cont [ {|{"promptTokenCount":785,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1570,"candidatesTokenCount":6}|}; {|{"promptTokenCount":785,"candidatesTokenCount":7}|} ]);
+   p785 "continued three cost" (cont
+   [ {|{"promptTokenCount":785,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p785 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":785,"totalTokenCount":1570}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":785}|} ]);
+   p785 "continued cached sum" (cont
+   [ {|{"promptTokenCount":785,"cost":0.785}|}; {|{"promptTokenCount":1570,"cost":0.444}|} ]);
+   p785 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":785}|}; {|{"candidatesTokenCount":1570}|} ]);
+   p785 "sum tokens empty" (match G785.sum_tokens [ Some 1570.; Some (-785.) ] with None -> "none" | Some f -> string_of_float f);
+   p785 "sum tokens single neg" (match G785.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p785 "step text finish same" (seq785
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi785","thought":true}]}}]}|} ]);
+   p785 "step call finish same" (seq785
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre785"},{"functionCall":{"id":"c785","name":"f","args":{"x":785}}}]}}]}|} ]);
+   p785 "step reasoning only frame" (step1_785 (cand785 {|{"thoughtSignature":"ts785"}|}));
+   p785 "step two calls same frame" (step1_785 (cand785
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":785}}}|}));
+   p785 "step thought sig only part" (step1_785 (cand785 {|{"text":"t785","thought":true,"thoughtSignature":"sig785"}|}));
+   p785 "step text empty no thought" (seq785 [ cand785 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p785 "step call args string" (step1_785 (cand785 {|{"functionCall":{"id":"c785","name":"f","args":"785"}}|}));
+   p785 "step call args int" (step1_785 (cand785 {|{"functionCall":{"id":"c785","name":"f","args":[785]}}|}));
+   p785 "step call args null" (step1_785 (cand785 {|{"functionCall":{"id":"c785","name":"f","args":null}}|}));
+   p785 "step call args array" (step1_785 (cand785 {|{"functionCall":{"id":785,"name":"f","args":{}}}|}));
+   p785 "step call id numeric" (step1_785 (cand785 {|{"functionCall":{"id":"c785","name":785,"args":{}}}|}));
+   p785 "step call name numeric" (step1_785 (cand785 {|{"functionCall":{"id":"c785","name":"f"}}|}));
+   p785 "step executable code part" (step1_785 (cand785 {|{"executableCode":{"language":"PYTHON","code":"x=785"}}|}));
+   p785 "step inline missing mime" (step1_785 (cand785 {|{"inlineData":{"data":"AA785"}}|}));
+   p785 "step inline missing data" (step1_785 (cand785 {|{"inlineData":{"mimeType":"image/png","data":785}}|}));
+   p785 "step file data part" (step1_785 (cand785 {|{"fileData":{"fileUri":"gs://b785/v785.mp4"}}|}));
+   p785 "step candidate index" (step1_785
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p785 "step finish numeric" (seq785 [ {|{"candidates":[{"finishReason":785}]}|} ]);
+   p785 "step usage only frame" (seq785 [ {|{"usageMetadata":"u785"}|} ]);
+   p785 "step feedback other" (seq785 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p785 "step error code string" (step1_785 {|{"error":{"message":"m785","code":503,"status":"UNAVAILABLE"}}|});
+   p785 "step candidates empty" (seq785 [ {|{"candidates":[{}]}|} ]);
+   p785 "step candidates null" (seq785 [ {|{"candidates":[785]}|} ]);
+   p785 "step top array" (step1_785 {|[]|});
+   p785 "step top number" (step1_785 {|785|});
+   p785 "step role MODEL caps" (step1_785 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi785"}]}}]}|});
+   p785 "step text thought false" (step1_785 (cand785 {|{"text":"hi785","thought":"true"}|}));
+   p785 "step text thought string" (step1_785 (cand785 {|{"text":"hi785"},{"functionCall":{"id":"c785","name":"f","args":{}},"thoughtSignature":"cs785"}|}));
+   (* N seq finish next sse (16) *)
+   p785 "seq text then error" (seq785 [ cand785 {|{"text":"hi785","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p785 "seq call finish max" (seq785 [ cand785 {|{"functionCall":{"id":"c785","name":"f","args":{}}}|};
+   {|{"error":{"message":"m785","code":500}}|} ]);
+   p785 "seq next before any" (seqnr785 [ `N; `S {|{"text":"hi785"}|}; `N ]);
+   p785 "seq next after finish" (seqnr785 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late785"}|} ]);
+   p785 "sse crlf" (evs785 (G785.parse_sse ("data: " ^ cand785 {|{"text":"hi785"}|} ^ "\r\n\r\n")));
+   p785 "sse multiline data" (evs785 (G785.parse_sse ("event: message785\ndata: " ^ cand785 {|{"text":"hi785"}|} ^ "\n\n")));
+   p785 "sse done marker" (evs785 (G785.parse_sse "data: [DONE] \n\n"));
+   p785 "sse empty body" (evs785 (G785.parse_sse ": only785\n\n"));
+   p785 "sse include raw error" (evs785 (G785.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m785\",\"code\":503}}\n\n"));
+   p785 "seq two finishes" (seq785 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p785 "seq feedback then finish" (seq785 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p785 "seq usage twice finish" (seq785
+   [ {|{"usageMetadata":{"promptTokenCount":785,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":1570,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p785 "sse custom route valid" (evs785 (G785.parse_sse ~route:"vertex/generate785"
+   ("data: " ^ cand785 {|{"text":"hi785"}|} ^ "\n\n")));
+   p785 "sse custom metadata key" (evs785 (G785.parse_sse ~metadata_key:"vertex785"
+   ("data: " ^ cand785 {|{"text":"hi785"}|} ^ "\n\n")));
+   p785 "seq reasoning call sig" (seq785 [ cand785 {|{"text":"r785","thought":true,"thoughtSignature":"rs785"}|};
+   cand785 {|{"functionCall":{"id":"c785","name":"f","args":{}},"thoughtSignature":"cs785"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p785 "finish events empty parser" (evs785 (Ok (G785.finish_events (G785.create_parser ()))))
+   end in
+   let all785 = List.rev !M785.collected785 in
+   let slice785 a785 b785 =
+     List.filteri (fun i785 _ -> i785 >= a785 && i785 < b785) all785
+   in
+   check "D785 1 path consts"
+     (slice785 0 8 =
+      [
+        "/models/m785;x:streamGenerateContent?alt=sse";
+        "/models/m785(y):streamGenerateContent?alt=sse";
+        "/models/m785&x:streamGenerateContent?alt=sse";
+        "/models/m785%q:streamGenerateContent?alt=sse";
+        "/models/models//m785:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|2082|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini785 false true true" ])
+   ;
+   check "D785 2 legacy suffix punct"
+     (slice785 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D785 3 legacy version caps"
+     (slice785 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D785 4 omits majors"
+     (slice785 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D785 5 omits live gemma"
+     (slice785 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D785 6 fit escape wrap"
+     (slice785 40 48 =
+      [
+        "512";
+        "785";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-785";
+        "5" ])
+   ;
+   check "D785 7 escape tool schema"
+     (slice785 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"785\"&amp;&lt;&gt;";
+        "&amp;quot;785&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra785\\nb785\\n</system-update>" ])
+   ;
+   check "D785 8 tool config media"
+     (slice785 56 64 =
+      [
+        "{\"text\":\"v785 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s785\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"785\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"785\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f785 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f785\"]}}" ])
+   ;
+   check "D785 9 media ref bytes"
+     (slice785 64 72 =
+      [
+        "\240\159\152\128&amp;785";
+        "<system-update>\\n&lt;&lt;785&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f785\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string785\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b785/v785.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D785 10 media types gs"
+     (slice785 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/785\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzc4NQ==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA785\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA785\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA785\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D785 11 contents system sig"
+     (slice785 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA785\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b785/v785.mp4?x=785#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns785\\n</system-update>\"},{\"text\":\"<system-update>\\nt785\\n</system-update>\"},{\"text\":\"<system-update>\\nu785\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u785\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v785\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r785\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r785\",\"thought\":true},{\"text\":\"t785\"}]}]" ])
+   ;
+   check "D785 12 contents empty lists"
+     (slice785 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA785\"}},{\"text\":\"x785\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA785\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c785\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r785\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a785\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns785\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a785\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt785\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r785\\t\"}]}]" ])
+   ;
+   check "D785 13 contents omit emoji"
+     (slice785 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r785\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s785\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id785\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\128785 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 785 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n785\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D785 14 calls signed inputs"
+     (slice785 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s785\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c785\",\"name\":\"f\",\"args\":\"785\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c785\",\"name\":\"f\",\"args\":785},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c785\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c785\",\"name\":\"f\",\"args\":[785,\"x785\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c785\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D785 15 call inputs results"
+     (slice785 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c785\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":785}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c785\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r785\"}}},{\"functionResponse\":{\"id\":\"c785\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r785\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c785\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA785\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a785\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA785\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c785\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b785/v785.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next785\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c785\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA785\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u785\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r785\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c785\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r785\"}}}]}]" ])
+   ;
+   check "D785 16 tool content pending"
+     (slice785 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c785\",\"name\":\"f785/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c785 \",\"name\":\"f785\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c785\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r785\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c785\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA785\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB785\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c785\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre785\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA785\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c785\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap785\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/785\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t785\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D785 17 result omit keep"
+     (slice785 128 136 =
+      [
+        "{\"temperature\":0.785}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-785}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-0.785,\"presencePenalty\":0.785}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D785 18 tool content order"
+     (slice785 136 144 =
+      [
+        "{\"stopSequences\":[\"a785\",\"a785\",\"b785\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-785,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low785\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc785\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi785\"}]}]}" ])
+   ;
+   check "D785 19 gen temp top seed"
+     (slice785 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi785\"}]}],\"serviceTier\":\"flex785\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi785\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi785\"}]}],\"labels\":{\"\":\"v785\",\"k785\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi785\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi785\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi785\"}]}],\"safetySettings\":785}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi785\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi785\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f785\",\"description\":\"d-f785\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g785\",\"description\":\"d-g785\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D785 20 gen budget level body"
+     (slice785 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi785\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi785\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f785\",\"description\":\"d-f785\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f785\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi785\"}]}]}";
+        "{\"maxOutputTokens\":1570,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":785,\"stopSequences\":[\"x785\"]}";
+        "problem=invalid-request message=ia785 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia785\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua785 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua785\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd785 status=403 code=- body={\"error\":{\"message\":\"pd785\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl785 status=429 code=- body={\"error\":{\"message\":\"rl785\",\"code\":429}} cause=-" ])
+   ;
+   check "D785 21 body tier labels safety"
+     (slice785 160 168 =
+      [
+        "problem=internal message=int785 status=500 code=- body={\"error\":{\"message\":\"int785\",\"code\":500}} cause=-";
+        "problem=internal message=bg785 status=502 code=- body={\"error\":{\"message\":\"bg785\",\"code\":502}} cause=-";
+        "problem=internal message=de785 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de785\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc785 status=499 code=- body={\"error\":{\"message\":\"cc785\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m785 status=- code=429 body={\"error\":{\"message\":\"m785\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m785 status=400 code=- body={\"error\":{\"message\":\"m785\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D785 22 body system tools choice"
+     (slice785 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":785} cause=-";
+        "problem=invalid-request message=m785 status=400 code=- body={\"error\":{\"message\":\"m785\",\"code\":400,\"details\":[{\"x\":785}]}} cause=-";
+        "problem=invalid-request message=m785 status=400 code=invalid_argument body={\"error\":{\"message\":\"m785\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e785\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D785 23 error codes status"
+     (slice785 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D785 24 error fields top"
+     (slice785 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D785 25 finish mapping terminal"
+     (slice785 192 200 =
+      [
+        "in=1570. out=785. noncached=1570. cached=- reasoning=- total=2355. cost=- src=-";
+        "in=- out=2355. noncached=- cached=- reasoning=785. total=2355. cost=- src=-";
+        "in=785. out=- noncached=785. cached=- reasoning=- total=1570. cost=- src=-";
+        "in=785. out=- noncached=0. cached=1570. reasoning=785. total=785. cost=- src=-";
+        "in=785. out=1570. noncached=785. cached=- reasoning=785. total=2355. cost=- src=-";
+        "in=-785. out=785. noncached=-785. cached=- reasoning=- total=0. cost=- src=-";
+        "in=1570.5 out=- noncached=1570.5 cached=- reasoning=- total=785.9 cost=- src=-";
+        "in=785. out=- noncached=785. cached=- reasoning=- total=785. cost=785. src=provider" ])
+   ;
+   check "D785 26 filtered usage single"
+     (slice785 200 208 =
+      [
+        "in=785. out=- noncached=785. cached=- reasoning=- total=785. cost=- src=-";
+        "None";
+        "in=1570. out=1570. noncached=785. cached=785. reasoning=785. total=1570. cost=0.785 src=provider";
+        "in=- out=785. noncached=- cached=- reasoning=- total=785. cost=- src=-";
+        "in=- out=785. noncached=- cached=- reasoning=- total=785. cost=1.785 src=provider";
+        "in=785. out=18. noncached=785. cached=- reasoning=- total=803. cost=- src=-";
+        "in=785. out=3. noncached=685. cached=100. reasoning=- total=788. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=835. total=- cost=- src=-" ])
+   ;
+   check "D785 27 usage combos continued"
+     (slice785 208 216 =
+      [
+        "in=785. out=- noncached=785. cached=- reasoning=- total=785. cost=1.229 src=provider";
+        "in=- out=2355. noncached=- cached=- reasoning=- total=2355. cost=- src=-";
+        "785.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi785 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre785 native=None | Text_end text-0 native=None | Tool_call c785 f {\"x\":785} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":785} native=None" ])
+   ;
+   check "D785 28 continued sum parser"
+     (slice785 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t785 native=google={\"thoughtSignature\":\"sig785\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c785 f \"785\" native=None";
+        "Ok[1] Tool_call c785 f [785] native=None";
+        "Ok[1] Tool_call c785 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c785 f {} native=None" ])
+   ;
+   check "D785 29 parser calls args"
+     (slice785 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA785\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":785}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D785 30 parser parts candidates"
+     (slice785 232 240 =
+      [
+        "Error problem=internal message=m785 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m785\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi785 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi785 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi785 native=None | Text_end text-0 native=None | Tool_call c785 f {} native=google={\"thoughtSignature\":\"cs785\"}" ])
+   ;
+   check "D785 31 seq next sse"
+     (slice785 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi785 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c785 f {} native=None ;; Error problem=internal message=m785 status=500 code=- body={\"error\":{\"message\":\"m785\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi785 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi785 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D785 32 sse seq text finish"
+     (slice785 248 256 =
+      [
+        "Error problem=internal message=m785 status=503 code=- body={\"error\":{\"message\":\"m785\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=1570. out=2. noncached=1570. cached=- reasoning=- total=1572. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi785 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi785 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r785 native=google={\"thoughtSignature\":\"rs785\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs785\"} | Tool_call c785 f {} native=google={\"thoughtSignature\":\"cs785\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
