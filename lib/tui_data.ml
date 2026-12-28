@@ -180,32 +180,9 @@ let open_matched_id_of_filter store filter =
 
 (* server.info urls + server.pair code/expires_in through the same
    handlers the HTTP server exposes; errors surface verbatim. *)
-let pair_load_of ~urls ?(issue = fun () -> Server_gap.pair_issue Server_gap.default_state) () =
-  let response = issue () in
-  let body =
-    match Json.parse response.Http_server.body with
-    | Ok json -> json
-    | Error _ -> Json.Null
-  in
-  let field name = Json.find name body in
-  match (response.status, field "code", field "expires_in") with
-  | 200, Some (Json.String code), Some (Json.Number raw) ->
-      Tui_screens.Pair_loaded
-        (Tui_screens.pair_info_of ~urls ~code
-           ~expires_in:(int_of_float (float_of_string raw)))
-  | _ ->
-      let message =
-        match field "message" with
-        | Some (Json.String message) -> message
-        | _ -> (
-            match Json.find "error" body with
-            | Some error -> (
-                match Json.find "message" error with
-                | Some (Json.String message) -> message
-                | _ -> "Pairing is unavailable")
-            | None -> "Pairing is unavailable")
-      in
-      Tui_screens.Pair_failed message
+let pair_load_of ~urls:_ ?issue:_ () =
+  Tui_screens.Pair_failed
+    (Lite_stub.unavailable "server pairing")
 
 let server_urls ?hostname ~port () =
   Service.connection_urls
@@ -1337,7 +1314,7 @@ let diff_lines_of ~directory =
   let code, _, _ = git [ "rev-parse"; "--git-dir" ] in
   if code <> 0 then []
   else
-    let trim = Http_server.trim in
+    let trim = Lite_stub.Http.trim in
     let base =
       let code, stdout, _ =
         git [ "symbolic-ref"; "--short"; "refs/remotes/origin/HEAD" ]
@@ -2397,12 +2374,18 @@ let screens_of_env ?(plugin_lines = []) ?(plugin_infos = [])
     highlights_version = env.version;
     pair_load = pair_load_of ~urls:env.server_urls ();
     update_state =
-      update_state_async
-        {
-          fetch = env.fetch_update;
-          current = env.version;
-          channel = env.channel;
-        };
+      (* lite stage3: the light first-frame build does not spawn
+         the update fetch; the full startup build (deferred to an
+         idle window) starts it, and a later refresh reads the
+         landed state as before *)
+      if light then Tui_screens.Update_current
+      else
+        update_state_async
+          {
+            fetch = env.fetch_update;
+            current = env.version;
+            channel = env.channel;
+          };
     experiments_config = experiments_config_of config;
     attention = Tui_attention.config_of_json config;
     session_scrollbar =
@@ -2479,7 +2462,7 @@ let screens_of_env ?(plugin_lines = []) ?(plugin_infos = [])
           replacement; a schema-invalid env document was dropped
           whole at decode, plugins included. *)
        let targets = targets_of config in
-       let enabled id = Plugin.tui_enabled_of_targets targets id in
+       let enabled id = Lite_stub.Plugin.tui_enabled_of_targets targets id in
        Tui_feature.sort_plugin_entries
          (Tui_feature.builtin_plugin_entries
             ~active:

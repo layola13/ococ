@@ -180,24 +180,24 @@ let publish_id producer ~metadata ~location:id_location ~id ~type_ ~data =
   let event =
     match type_ with
     | "session.step.started" ->
-        Some (Push_sender.Step_started { session_id })
+        Some (Lite_stub.Step_started { session_id })
     | "session.execution.succeeded" ->
         Some
-          (Push_sender.Execution_succeeded
+          (Lite_stub.Execution_succeeded
              { session_id; idle_message_id = field "idleMessageID" })
     | "session.execution.failed" ->
         Some
-          (Push_sender.Execution_failed
+          (Lite_stub.Execution_failed
              {
                session_id;
                idle_message_id = field "idleMessageID";
                error = Json.find "error" data;
              })
     | "session.execution.interrupted" ->
-        Some (Push_sender.Execution_interrupted { session_id })
+        Some (Lite_stub.Execution_interrupted { session_id })
     | "permission.asked" ->
         Some
-          (Push_sender.Permission_asked
+          (Lite_stub.Permission_asked
              {
                request_id = Option.value (field "id") ~default:"";
                session_id;
@@ -216,14 +216,14 @@ let publish_id producer ~metadata ~location:id_location ~id ~type_ ~data =
              })
     | "permission.replied" ->
         Some
-          (Push_sender.Permission_replied
+          (Lite_stub.Permission_replied
              {
                request_id = Option.value (field "requestID") ~default:"";
                session_id;
              })
     | "form.created" ->
         Some
-          (Push_sender.Form_created
+          (Lite_stub.Form_created
              {
                form_id = Option.value (field "id") ~default:"";
                session_id;
@@ -236,23 +236,23 @@ let publish_id producer ~metadata ~location:id_location ~id ~type_ ~data =
              })
     | "form.replied" ->
         Some
-          (Push_sender.Form_replied
+          (Lite_stub.Form_replied
              { form_id = Option.value (field "formID") ~default:"" })
     | "form.cancelled" ->
         Some
-          (Push_sender.Form_cancelled
+          (Lite_stub.Form_cancelled
              { form_id = Option.value (field "formID") ~default:"" })
     | "session.inbox.enqueued" ->
         if field "kind" = Some "user" then
-          Some (Push_sender.Inbox_user_enqueued { session_id })
+          Some (Lite_stub.Inbox_user_enqueued { session_id })
         else None
     | "session.deleted" ->
-        Some (Push_sender.Session_deleted { session_id })
+        Some (Lite_stub.Session_deleted { session_id })
     | "session.archived" ->
-        Some (Push_sender.Session_archived { session_id })
+        Some (Lite_stub.Session_archived { session_id })
     | "session.viewed" ->
         Some
-          (Push_sender.Session_viewed
+          (Lite_stub.Session_viewed
              {
                session_id;
                created =
