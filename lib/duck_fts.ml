@@ -2079,6 +2079,21 @@ type packed_index = {
   pk_stamp : int array;
   mutable pk_epoch : int;
   pk_rest_off : int array;
+  (* Phase 272: bounded hot cache of evaluated
+     leaves, newest first: (query, weights) ->
+     (doc ids, tf per doc id).  The packed form
+     is immutable and [packed_search] re-proves
+     trust stat, sidecar stat, definition and
+     row count before consulting it, and winner
+     rows are still fetched fresh by ordinal, so
+     a hit can only skip the entry-stream decode
+     of a query whose answer this exact packed
+     index already computed.  Bounded by entry
+     count and total cached docs (FIFO eviction);
+     OPENCODE_DUCK_FTS_PACKED_HOT=off disables,
+     =N sets the entry cap. *)
+  mutable pk_hot :
+    ((string * float list) * (int array * float array)) list;
 }
 
 let lazy_dir_count lz =
@@ -2419,6 +2434,9 @@ type index = {
      already resolved to cells in [build_dcell]
      by the C-group loop below. *)
   mutable build_dcell_nd : int;
+  (* Phase 272: miss list scratch for the C
+     resolve pass, sized to the widest doc. *)
+  mutable build_miss_scratch : int array;
 }
 
 (* Phase 263: build-shaped posting growth.  A
@@ -2548,7 +2566,29 @@ type manager = {
      persist invalidates them (the sidecar file
      was replaced). *)
   packed : (string, packed_index) Hashtbl.t;
+  (* Phase 272: sidecar blobs pre-encoded during
+     an overlapped build (persist suppressed, the
+     registry commit still in flight in the
+     daemon), keyed by index name with the trust
+     field's offset/length inside the blob and
+     the fingerprint they were encoded from.
+     The post-commit persist patches the trust
+     stat in place when it still fits the field
+     and the fingerprint is unchanged, instead
+     of paying the whole encode serially after
+     the commit; any doubt re-encodes.  The blob
+     is never written to disk before the commit
+     ack path reaches persist, so no sidecar for
+     an unacked registry row can land. *)
+  preencoded : (string, preencoded_blob) Hashtbl.t;
   mutex : Mutex.t;
+}
+
+and preencoded_blob = {
+  pe_blob : saved_blob;
+  pe_trust_off : int;
+  pe_trust_len : int;
+  pe_fingerprint : string;
 }
 
 let create_manager db_path =
@@ -2557,6 +2597,7 @@ let create_manager db_path =
     drop_doc_rows = false; force_persist = false;
     suppress_persist = false;
     packed = Hashtbl.create 4;
+    preencoded = Hashtbl.create 4;
     mutex = Mutex.create () }
 
 
@@ -2957,13 +2998,21 @@ let ensure_docs_hash idx =
 let posting_cell_of idx token =
   match idx.lazy_postings with
   | None -> (
-      (* phase 259: exception-form find, no [Some]
-         allocation per distinct token *)
-      try Hashtbl.find idx.postings token
-      with Not_found ->
-        let cell = new_posting_cell token in
-        Hashtbl.add idx.postings token cell;
-        cell)
+      (* Phase 272: find_opt form.  Phase 259 used
+         the exception form to avoid a [Some] per
+         hit, but the build shape is miss-heavy
+         (one new singleton token per doc on the
+         20k shape: 20k raises) and common-token
+         hits go through the cell cache, not here;
+         measured miss+add 20k about 4.7ms vs
+         6.5ms exception form, hit cost equal
+         within noise. *)
+      match Hashtbl.find_opt idx.postings token with
+      | Some cell -> cell
+      | None ->
+          let cell = new_posting_cell token in
+          Hashtbl.add idx.postings token cell;
+          cell)
   | Some _ -> (
       match !postings_of_hook idx token with
       | Some cell -> cell
@@ -3137,6 +3186,25 @@ let build_record idx d =
   idx.build_tok_d.(idx.build_nt) <- d;
   idx.build_nt <- idx.build_nt + 1
 
+(* Phase 272: C resolve-hit + tail (see
+   duck_stubs.c); knobs are A/B / rollback
+   switches, as [build_group_c_enabled]. *)
+external build_resolve_c :
+  string -> int array -> string array ->
+  posting_cell array -> posting_cell array ->
+  string array -> int array -> int array ->
+  int array -> int
+  = "ocaml_duck_build_resolve_bc"
+    "ocaml_duck_build_resolve"
+
+external build_tail_c :
+  int array -> int -> int array array ->
+  int array -> int -> int array -> int
+  = "ocaml_duck_build_tail_bc" "ocaml_duck_build_tail"
+
+let build_resolve_c_enabled = ref true
+let build_tail_c_enabled = ref true
+
 let add_doc_single_col idx did row col_idx =
   idx.build_busy <- true;
   let t269 =
@@ -3297,7 +3365,7 @@ let add_doc_single_col idx did row col_idx =
                idx.cell_cache_cell <-
                  Array.make 1024 (new_posting_cell "")
              end;
-             for d = 0 to nd - 1 do
+             let resolve_one d =
                let at = 3 + (5 * d) in
                let lo = scratch.(at) in
                let len = scratch.(at + 1) in
@@ -3336,7 +3404,43 @@ let add_doc_single_col idx did row col_idx =
                idx.build_dcell.(d) <- cell;
                idx.build_dcount.(d) <- scratch.(at + 4);
                idx.build_dhash.(d) <- hash
-             done;
+             in
+             (* Phase 272: cache hits resolve in C
+                (the common tokens, about 10 of 11
+                distincts per doc on the 20k shape,
+                paid a span-compare C call plus the
+                OCaml loop each); only misses --
+                materialize + [posting_cell_of] +
+                cache fill -- stay in OCaml, in
+                distinct order.  A lazy index never
+                reads the cache, so it keeps the
+                OCaml loop exactly. *)
+             let n_miss =
+               if
+                 !build_resolve_c_enabled
+                 && idx.lazy_postings = None
+                 && Array.length idx.cell_cache_tok = 1024
+               then begin
+                 if Array.length idx.build_miss_scratch < nd
+                 then
+                   idx.build_miss_scratch <-
+                     Array.make (max nd 64) 0;
+                 build_resolve_c text scratch
+                   idx.cell_cache_tok idx.cell_cache_cell
+                   idx.build_dcell idx.build_dtok
+                   idx.build_dcount idx.build_dhash
+                   idx.build_miss_scratch
+               end
+               else -1
+             in
+             if n_miss >= 0 then
+               for k = 0 to n_miss - 1 do
+                 resolve_one idx.build_miss_scratch.(k)
+               done
+             else
+               for d = 0 to nd - 1 do
+                 resolve_one d
+               done;
              idx.build_dcell_nd <- nd;
              let fallback = scratch.(1) in
              if fallback >= 0 then begin
@@ -3418,12 +3522,24 @@ let add_doc_single_col idx did row col_idx =
         cell.p_count <- cell.p_count + 1
       done;
       t269_mark 2;
-      for i = 0 to idx.build_nt - 1 do
-        let d = idx.build_tok_d.(i) in
-        let at = idx.build_dcursor.(d) in
-        idx.build_dbuf.(d).(at) <- i;
-        idx.build_dcursor.(d) <- at + 1
-      done;
+      (* Phase 272: position fill in C (500k
+         iterations of double indirection on the
+         20k shape); -1 writes nothing and the
+         OCaml loop below runs exactly. *)
+      let tail_done =
+        !build_tail_c_enabled
+        && build_tail_c idx.build_tok_d idx.build_nt
+             idx.build_dbuf idx.build_dcursor
+             idx.build_nd [||]
+           = 0
+      in
+      if not tail_done then
+        for i = 0 to idx.build_nt - 1 do
+          let d = idx.build_tok_d.(i) in
+          let at = idx.build_dcursor.(d) in
+          idx.build_dbuf.(d).(at) <- i;
+          idx.build_dcursor.(d) <- at + 1
+        done;
       for u = 0 to idx.build_nused - 1 do
         idx.build_slots.(idx.build_used_slots.(u)) <- -1
       done;
@@ -3436,9 +3552,10 @@ let add_doc_single_col idx did row col_idx =
          [build_dbuf] still clears: a posting
          buffer replaced by the encode trim must
          not stay retained through the scratch. *)
-      for d = 0 to idx.build_nd - 1 do
-        idx.build_dbuf.(d) <- [||]
-      done;
+      if not tail_done then
+        for d = 0 to idx.build_nd - 1 do
+          idx.build_dbuf.(d) <- [||]
+        done;
       t269_mark 3;
       (idx.build_nt, terms))
       ()
@@ -4057,7 +4174,7 @@ let empty_index ?(docs_hint = 64) ?(postings_hint = 64) name
     pending_persist = 0;
     cell_cache_tok = [||]; cell_cache_cell = [||];
     build_hint = 0; build_span_scratch = [||];
-    build_dcell_nd = 0 }
+    build_dcell_nd = 0; build_miss_scratch = [||] }
 
 (* ---- phase 254 compact sidecar encoding ----
 
@@ -4458,7 +4575,7 @@ let sort_tokens tokens =
       tokens
   else Array.to_list (sort_token_array (Array.of_list tokens))
 
-let encode_index_blob idx =
+let encode_index_blob_gen idx =
   let t_enc_all = Unix.gettimeofday () in
   let lazy_entries =
     match idx.lazy_postings with
@@ -4520,6 +4637,7 @@ let encode_index_blob idx =
   List.iter (bw_str w) idx.columns;
   bw_str w (string_of_tokenizer idx.tokenizer);
   bw_str w idx.fingerprint;
+  let trust_off = w.bw_pos in
   (match idx.trust_stat with
    | None -> bw_byte w 0
    | Some (ino, size, mtime, ctime) ->
@@ -4540,6 +4658,7 @@ let encode_index_blob idx =
        in
        put_f64 mtime;
        put_f64 ctime);
+  let trust_len = w.bw_pos - trust_off in
   bw_varint w idx.next_did;
   (* Phase 259: local-cursor encode for the two
      hot loops (docs, token entries).  The writer
@@ -4891,8 +5010,51 @@ let encode_index_blob idx =
      estimate slack past [sb_len] is never
      written, checksummed or decoded. *)
   timing_log "encode-total" t_enc_all;
-  { sb_raw = Bytes.unsafe_to_string w.bw_bytes;
-    sb_off = 0; sb_len = w.bw_pos }
+  ( { sb_raw = Bytes.unsafe_to_string w.bw_bytes;
+      sb_off = 0; sb_len = w.bw_pos },
+    trust_off, trust_len )
+
+let encode_index_blob idx =
+  let blob, _, _ = encode_index_blob_gen idx in
+  blob
+
+(* Phase 272: patch a pre-encoded blob's trust
+   field to [trust] in place; [false] when the
+   new field does not fit the reserved length
+   exactly (the caller re-encodes).  Field bytes
+   are [encode_index_blob_gen]'s exactly. *)
+let patch_preencoded_trust pe trust =
+  let w = { bw_bytes = Bytes.create 64; bw_pos = 0 } in
+  (match trust with
+   | None -> bw_byte w 0
+   | Some (ino, size, mtime, ctime) ->
+       bw_byte w 1;
+       bw_varint w ino;
+       bw_varint w size;
+       let put_f64 f =
+         let bits = Int64.bits_of_float f in
+         bw_ensure w 8;
+         for i = 0 to 7 do
+           Bytes.unsafe_set w.bw_bytes (w.bw_pos + i)
+             (Char.chr
+                (Int64.to_int
+                   (Int64.shift_right_logical bits (8 * i))
+                 land 255))
+         done;
+         w.bw_pos <- w.bw_pos + 8
+       in
+       put_f64 mtime;
+       put_f64 ctime);
+  if w.bw_pos <> pe.pe_trust_len then false
+  else begin
+    Bytes.blit w.bw_bytes 0
+      (Bytes.unsafe_of_string pe.pe_blob.sb_raw)
+      (pe.pe_blob.sb_off + pe.pe_trust_off) w.bw_pos;
+    true
+  end
+
+let preencode_enabled () =
+  Sys.getenv_opt "OPENCODE_DUCK_FTS_PRECODE" <> Some "off"
 
 type blob_cursor = {
   bc_raw : string;
@@ -5471,7 +5633,32 @@ let load_sidecar mgr =
   end
 
 let persist mgr =
-  if mgr.suppress_persist then mgr.persisted <- false
+  if mgr.suppress_persist then begin
+    mgr.persisted <- false;
+    (* Phase 272: encode now, while the daemon's
+       registry commit fsync is still in flight;
+       the blob stays in memory (never written)
+       until the post-commit persist patches the
+       trust stat and writes it.  A build that
+       never reaches the deferred refresh (commit
+       failure, rollback) leaves the blob unused:
+       the fingerprint gate in the real persist
+       re-encodes unless the index is unchanged,
+       and [forget] drops it. *)
+    if preencode_enabled () then
+      Hashtbl.iter
+        (fun name idx ->
+          let t_enc = Unix.gettimeofday () in
+          let blob, trust_off, trust_len =
+            encode_index_blob_gen idx
+          in
+          Hashtbl.replace mgr.preencoded name
+            { pe_blob = blob; pe_trust_off = trust_off;
+              pe_trust_len = trust_len;
+              pe_fingerprint = idx.fingerprint };
+          timing_log "preencode" t_enc)
+        mgr.indexes
+  end
   else begin
   let t_persist = Unix.gettimeofday () in
   (* phase 271: the sidecar file is about to be
@@ -5485,8 +5672,18 @@ let persist mgr =
   Hashtbl.iter
     (fun name idx ->
       let t_enc = Unix.gettimeofday () in
-      Hashtbl.replace mgr.saved name
-        (encode_index_blob idx);
+      let blob =
+        match Hashtbl.find_opt mgr.preencoded name with
+        | Some pe
+          when pe.pe_fingerprint = idx.fingerprint
+               && idx.fingerprint <> ""
+               && patch_preencoded_trust pe idx.trust_stat ->
+            timing_log "persist-preencoded" t_enc;
+            pe.pe_blob
+        | _ -> encode_index_blob idx
+      in
+      Hashtbl.remove mgr.preencoded name;
+      Hashtbl.replace mgr.saved name blob;
       timing_log "persist-encode" t_enc)
     mgr.indexes;
   (* Phase 259: the payload is written in pieces
@@ -7854,7 +8051,8 @@ let packed_create mgr name expect =
                         pk_stamp = Array.make scratch_n 0;
                         pk_epoch = 0;
                         pk_rest_off =
-                          Array.make scratch_n (-1) }
+                          Array.make scratch_n (-1);
+                        pk_hot = [] }
                     in
                     (* the checksum + scans faulted the
                        whole file; drop the clean pages
@@ -8375,15 +8573,139 @@ let packed_search mgr db name query limit weights =
                                              [] ))
                                     else begin
                                       let doc_count = ref 0 in
+                                      let hot_cap =
+                                        match
+                                          Sys.getenv_opt
+                                            "OPENCODE_DUCK_FTS_PACKED_HOT"
+                                        with
+                                        | Some "off" -> 0
+                                        | Some v -> (
+                                            match
+                                              int_of_string_opt v
+                                            with
+                                            | Some n
+                                              when n >= 0
+                                                   && n <= 64 ->
+                                                n
+                                            | _ -> 8)
+                                        | None -> 8
+                                      in
+                                      let hot_key =
+                                        (query, weights)
+                                      in
                                       let outcome =
-                                        try
-                                          doc_count :=
-                                            packed_eval_leaf pk
-                                              leaf initial
-                                              weights;
-                                          `Ok
-                                        with Sidecar_bad ->
-                                          `Bad
+                                        match
+                                          if hot_cap = 0 then
+                                            None
+                                          else
+                                            List.assoc_opt
+                                              hot_key pk.pk_hot
+                                        with
+                                        | Some (ids, tfs) ->
+                                            doc_count :=
+                                              Array.length ids;
+                                            Array.blit ids 0
+                                              pk.pk_doc_ids 0
+                                              !doc_count;
+                                            Array.iteri
+                                              (fun k did ->
+                                                pk.pk_tf.(did) <-
+                                                  tfs.(k))
+                                              ids;
+                                            `Ok
+                                        | None -> (
+                                            try
+                                              doc_count :=
+                                                packed_eval_leaf
+                                                  pk leaf initial
+                                                  weights;
+                                              if
+                                                hot_cap > 0
+                                                && !doc_count
+                                                   <= 65536
+                                              then begin
+                                                let ids =
+                                                  Array.sub
+                                                    pk.pk_doc_ids
+                                                    0 !doc_count
+                                                in
+                                                let tfs =
+                                                  Array.map
+                                                    (fun did ->
+                                                      pk.pk_tf
+                                                        .(did))
+                                                    ids
+                                                in
+                                                let kept =
+                                                  List.filter
+                                                    (fun (k, _) ->
+                                                      k <> hot_key)
+                                                    pk.pk_hot
+                                                in
+                                                let total_docs =
+                                                  List.fold_left
+                                                    (fun acc
+                                                         (_, (i, _)) ->
+                                                      acc
+                                                      + Array
+                                                          .length
+                                                          i)
+                                                    !doc_count
+                                                    kept
+                                                in
+                                                let rec trim
+                                                    entries
+                                                    total =
+                                                  match entries with
+                                                  | [] -> []
+                                                  | _ :: _
+                                                    when
+                                                      List.length
+                                                        entries
+                                                      <= hot_cap
+                                                      && total
+                                                         <= 131072 ->
+                                                      entries
+                                                  | entries ->
+                                                      let rec
+                                                          drop_last
+                                                          = function
+                                                        | [] -> []
+                                                        | [ _ ] ->
+                                                            []
+                                                        | x :: xs ->
+                                                            x
+                                                            :: drop_last
+                                                                 xs
+                                                      in
+                                                      let last_docs =
+                                                        match
+                                                          List.rev
+                                                            entries
+                                                        with
+                                                        | (_, (i, _))
+                                                          :: _ ->
+                                                            Array
+                                                            .length
+                                                              i
+                                                        | [] -> 0
+                                                      in
+                                                      trim
+                                                        (drop_last
+                                                           entries)
+                                                        (total
+                                                         - last_docs)
+                                                in
+                                                pk.pk_hot <-
+                                                  trim
+                                                    ((hot_key,
+                                                      (ids, tfs))
+                                                     :: kept)
+                                                    total_docs
+                                              end;
+                                              `Ok
+                                            with Sidecar_bad ->
+                                              `Bad)
                                       in
                                       let cleanup () =
                                         for k = 0 to
@@ -9067,6 +9389,7 @@ let forget mgr name =
       Hashtbl.remove mgr.indexes name;
       Hashtbl.remove mgr.saved name;
       Hashtbl.remove mgr.packed name;
+      Hashtbl.remove mgr.preencoded name;
       persist mgr)
 
 (* Phase 270: demote materialized indexes back

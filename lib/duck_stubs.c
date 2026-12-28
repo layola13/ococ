@@ -2036,3 +2036,167 @@ CAMLprim value ocaml_duck_lane64_ba_drop(value ba, value pos,
   h = h ^ (uint64_t)n;
   CAMLreturn(caml_copy_int64((int64_t)h));
 }
+
+/* Phase 272: C resolve of grouped distincts
+   against the build cell cache (see
+   [add_doc_single_col]).  [scratch] is the
+   ascii_group layout; for each distinct the
+   cache slot is the OCaml [hash lxor (hash lsr
+   29)] land 1023 and a hit requires the cached
+   token to equal the folded span exactly (the
+   [span_eq_token_fold] comparison).  Hits fill
+   [dcell]/[dtok] with the cached cell/token;
+   misses are listed in [miss] for the OCaml
+   materialize/posting_cell_of path, which also
+   fills the cache.  [dcount]/[dhash] fill for
+   every distinct either way.  Returns the miss
+   count, or -1 on a shape mismatch (the caller
+   redoes the whole resolve in OCaml; partial
+   hit fills are idempotent).  Portable C99. */
+CAMLprim value ocaml_duck_build_resolve(value text,
+                                        value scratch,
+                                        value cache_tok,
+                                        value cache_cell,
+                                        value dcell,
+                                        value dtok,
+                                        value dcount,
+                                        value dhash,
+                                        value miss) {
+  CAMLparam5(text, scratch, cache_tok, cache_cell, dcell);
+  CAMLxparam4(dtok, dcount, dhash, miss);
+  long nd = Long_val(Field(scratch, 2));
+  long text_len = caml_string_length(text);
+  if (nd < 0 || nd > 1024 ||
+      Wosize_val(scratch) < (mlsize_t)(3 + 5 * nd) ||
+      Wosize_val(cache_tok) != 1024 ||
+      Wosize_val(cache_cell) != 1024 ||
+      Wosize_val(dcell) < (mlsize_t)nd ||
+      Wosize_val(dtok) < (mlsize_t)nd ||
+      Wosize_val(dcount) < (mlsize_t)nd ||
+      Wosize_val(dhash) < (mlsize_t)nd ||
+      Wosize_val(miss) < (mlsize_t)nd)
+    CAMLreturn(Val_long(-1));
+  const unsigned char *p =
+      (const unsigned char *)Bytes_val(text);
+  long n_miss = 0;
+  for (long d = 0; d < nd; d++) {
+    long at = 3 + 5 * d;
+    long lo = Long_val(Field(scratch, at));
+    long len = Long_val(Field(scratch, at + 1));
+    long h = Long_val(Field(scratch, at + 2));
+    long has_upper = Long_val(Field(scratch, at + 3));
+    long count = Long_val(Field(scratch, at + 4));
+    if (lo < 0 || len < 0 || lo + len > text_len)
+      CAMLreturn(Val_long(-1));
+    uint64_t uh = (uint64_t)h & 0x7fffffffffffffffULL;
+    uint64_t mixed = uh ^ (uh >> 29);
+    int64_t smixed =
+        mixed >= (1ULL << 62)
+            ? (int64_t)(mixed - (1ULL << 63))
+            : (int64_t)mixed;
+    Field(dcount, d) = Val_long(count);
+    Field(dhash, d) = Val_long((long)smixed);
+    long slot = (long)(mixed & 1023);
+    value cached = Field(cache_tok, slot);
+    long hit = 0;
+    if (caml_string_length(cached) == len && len > 0) {
+      const unsigned char *c =
+          (const unsigned char *)Bytes_val(cached);
+      long j = 0;
+      while (j < len) {
+        unsigned char a = p[lo + j];
+        if (has_upper && a >= 0x41 && a <= 0x5a) a += 32;
+        if (a != c[j]) break;
+        j++;
+      }
+      hit = (j == len);
+    }
+    if (hit) {
+      caml_modify(&Field(dtok, d), cached);
+      caml_modify(&Field(dcell, d), Field(cache_cell, slot));
+    } else {
+      Field(miss, n_miss) = Val_long(d);
+      n_miss++;
+    }
+  }
+  CAMLreturn(Val_long(n_miss));
+}
+
+CAMLprim value ocaml_duck_build_resolve_bc(value *argv,
+                                           int argn) {
+  (void)argn;
+  return ocaml_duck_build_resolve(argv[0], argv[1], argv[2],
+                                  argv[3], argv[4], argv[5],
+                                  argv[6], argv[7], argv[8]);
+}
+
+/* Phase 272: C position fill + scratch clear
+   for [add_doc_single_col]'s tail: for each
+   token position [i], append [i] at
+   [dcursor[tok_d[i]]] in [dbuf[tok_d[i]]], then
+   clear [dbuf[0..nd)] to [empty].  Validates
+   every index/cursor before writing anything;
+   returns 0, or -1 on a shape mismatch (nothing
+   written, the caller runs the OCaml loop).
+   Portable C99. */
+CAMLprim value ocaml_duck_build_tail(value tok_d, value nt_v,
+                                     value dbuf,
+                                     value dcursor,
+                                     value nd_v,
+                                     value empty) {
+  CAMLparam5(tok_d, nt_v, dbuf, dcursor, nd_v);
+  CAMLxparam1(empty);
+  long nt = Long_val(nt_v);
+  long nd = Long_val(nd_v);
+  if (nt < 0 || nd < 0 ||
+      Wosize_val(tok_d) < (mlsize_t)nt ||
+      Wosize_val(dbuf) < (mlsize_t)nd ||
+      Wosize_val(dcursor) < (mlsize_t)nd)
+    CAMLreturn(Val_long(-1));
+  for (long d = 0; d < nd; d++) {
+    long at = Long_val(Field(dcursor, d));
+    if (at < 0 || at > (long)Wosize_val(Field(dbuf, d)))
+      CAMLreturn(Val_long(-1));
+  }
+  /* simulate the cursor advance first, so a
+     shape mismatch is reported before any
+     posting byte is written; on failure the
+     simulated prefix is rolled back */
+  long done = 0;
+  for (long i = 0; i < nt; i++) {
+    long d = Long_val(Field(tok_d, i));
+    if (d < 0 || d >= nd ||
+        Long_val(Field(dcursor, d)) >=
+            (long)Wosize_val(Field(dbuf, d))) {
+      for (long j = 0; j < done; j++) {
+        long dj = Long_val(Field(tok_d, j));
+        Field(dcursor, dj) =
+            Val_long(Long_val(Field(dcursor, dj)) - 1);
+      }
+      CAMLreturn(Val_long(-1));
+    }
+    Field(dcursor, d) =
+        Val_long(Long_val(Field(dcursor, d)) + 1);
+    done++;
+  }
+  /* cursors now sit past each entry; fill in
+     reverse so each write lands at the cursor
+     the forward loop would have used, leaving
+     [dcursor] at its entry value -- no reader
+     observes it after the tail either way */
+  for (long i = nt - 1; i >= 0; i--) {
+    long d = Long_val(Field(tok_d, i));
+    long at = Long_val(Field(dcursor, d)) - 1;
+    Field(dcursor, d) = Val_long(at);
+    Field(Field(dbuf, d), at) = Val_long(i);
+  }
+  for (long d = 0; d < nd; d++)
+    caml_modify(&Field(dbuf, d), empty);
+  CAMLreturn(Val_long(0));
+}
+
+CAMLprim value ocaml_duck_build_tail_bc(value *argv, int argn) {
+  (void)argn;
+  return ocaml_duck_build_tail(argv[0], argv[1], argv[2],
+                               argv[3], argv[4], argv[5]);
+}
