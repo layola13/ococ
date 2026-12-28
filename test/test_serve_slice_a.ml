@@ -352241,5 +352241,796 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap748\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m748\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f748\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D749 Provider_gemini seventy-ninth deep
+     boundary remainder: rotation
+     D746 gemini seventy-eighth/D747 ai_core
+     seventy-ninth/D748 openai seventy-ninth;
+     self-take continuation, D748 sent 103695
+     awaiting muse booking, no new muse
+     message, member msgs record-only.
+     explore measured Provider_gemini 1117 lines
+     with seventy-eight prior faces still has a
+     full remainder (180/256 values differ from
+     D746 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     seventy-ninth is taken. Pins flipped
+     spellings/shapes (749/1498 numerics, gen749
+     flips 215/215 gen574 pairs forward a->b,
+     opposite D746 direction, same as D743):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D746 spellings.
+     codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M749 = struct
+   module G749 = Provider_gemini let js749 = Provider_openai.json_to_string let obj749 f749 = Message.Object f749
+   let str749 s749 = Message.String s749 let b749 = string_of_bool
+   let asset749 source749 media_type749 : Ai_core.Media.asset = { source = source749; media_type = media_type749 }
+   let url749 url media_type749 = asset749 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type749 let ref749 provider id media_type749 =
+   asset749 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type749 let b64_749 data media_type749 =
+   asset749 (Ai_core.Media.Base64 { data; media_type = media_type749 }) media_type749
+   let bytes749 data media_type749 = asset749 (Ai_core.Media.Bytes { data; media_type = media_type749 })
+   media_type749 let try749 f749 = try js749 (f749 ()) with Failure m749 -> "Failure: " ^ m749
+   let req749 ?(model749 = "gemini-3-pro") msgs749 =
+   G749.default_request ~provider:"google" ~model:model749 msgs749 let contents749 ?model749 msgs749 =
+   js749 (Message.Array (G749.lower_contents (req749 ?model749 msgs749))) let call749 id749 name749 ?signature749
+   ?(input749 = obj749 [ ("a", Message.Int 1) ]) () : G749.tool_call =
+   { id = id749; name = name749; input = input749; signature = signature749 }
+   let asst749 ?(text749 = "") ?text_signature749 ?reasoning749 ?reasoning_signature749 ?(tool_calls749 = []) () =
+   G749.Assistant { text = text749; text_signature = text_signature749;
+   reasoning = reasoning749; reasoning_signature = reasoning_signature749; tool_calls = tool_calls749 }
+   let mcp749 asset749 = Ai_core.Content_part.Media { asset = asset749; filename = None; native = None }
+   let tcp749 t749 = Ai_core.Content_part.Text t749 let tool749 name749 : G749.tool =
+   Provider_openai.make_tool ~name:name749 ~description:("d-" ^ name749)
+   ~input_schema:(obj749 [ ("type", str749 "object") ]) () let err749 (e749 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e749.problem e749.message
+   (match e749.status with None -> "-" | Some i749 -> string_of_int i749) (Option.value e749.code ~default:"-")
+   (Option.value e749.body ~default:"-") (Option.value e749.cause ~default:"-") let native749 = function
+   | None -> "None" | Some l749 -> String.concat "," (List.map (fun (k749, v749) -> k749 ^ "=" ^ js749 v749) l749)
+   let usage749 = function | None -> "None" | Some u749 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u749.Turn.inputTokens with
+   | None -> "-" | Some f749 -> string_of_float f749) (match u749.outputTokens with
+   | None -> "-" | Some f749 -> string_of_float f749) (match u749.nonCachedInputTokens with
+   | None -> "-" | Some f749 -> string_of_float f749) (match u749.cacheReadInputTokens with
+   | None -> "-" | Some f749 -> string_of_float f749) (match u749.reasoningTokens with
+   | None -> "-" | Some f749 -> string_of_float f749) (match u749.totalTokens with
+   | None -> "-" | Some f749 -> string_of_float f749) (match u749.cost_usd with
+   | None -> "-" | Some f749 -> string_of_float f749) (Option.value u749.cost_source ~default:"-")
+   let norm_id749 id749 = if String.length id749 > 5 && String.sub id749 0 5 = "tool_" then "tool_GEN" else id749
+   let ev749 = function | Turn.Text_start t749 -> "Text_start " ^ t749.id | Turn.Text_delta t749 ->
+   "Text_delta " ^ t749.id ^ " " ^ t749.text ^ " native=" ^ native749 t749.native
+   | Turn.Text_end t749 -> "Text_end " ^ t749.id ^ " native=" ^ native749 t749.native
+   | Turn.Reasoning_start t749 -> "Reasoning_start " ^ t749.id | Turn.Reasoning_delta t749 ->
+   "Reasoning_delta " ^ t749.id ^ " " ^ t749.text ^ " native=" ^ native749 t749.native | Turn.Reasoning_end t749 ->
+   "Reasoning_end " ^ t749.id ^ " native=" ^ native749 t749.native | Turn.Tool_call t749 ->
+   "Tool_call " ^ norm_id749 t749.id ^ " " ^ t749.name ^ " " ^ js749 t749.input
+   ^ " native=" ^ native749 t749.native | Turn.Finish t749 ->
+   "Finish " ^ Turn.finish_reason_to_string t749.finish.reason
+   ^ " raw=" ^ Option.value t749.finish.raw ~default:"-" ^ " usage=" ^ usage749 t749.usage
+   ^ " native=" ^ native749 t749.native | Turn.Raw r749 -> "Raw " ^ js749 r749 | _ -> "Other" let evs749 = function
+   | Error e749 -> "Error " ^ err749 e749 | Ok es749 -> Printf.sprintf "Ok[%d] %s" (List.length es749)
+   (String.concat " | " (List.map ev749 es749))
+   let step1_749 payload749 = evs749 (G749.step (G749.create_parser ()) payload749) let seq749 payloads749 =
+   let parser749 = G749.create_parser () in
+   let steps749 = List.map (fun p749 -> evs749 (G749.step parser749 p749)) payloads749 in
+   String.concat " ;; " steps749 ^ " ;; finish: " ^ evs749 (Ok (G749.finish_events parser749))
+   let seqnr749 items749 = let parser749 = G749.create_parser () in let steps749 = List.map (fun item749 ->
+   match item749 with | `S s749 -> evs749 (G749.step parser749 s749)
+   | `N -> "next:" ^ evs749 (Ok (G749.next_request parser749))) items749 in String.concat " ;; " steps749
+   ^ " ;; finish: " ^ evs749 (Ok (G749.finish_events parser749)) let cand749 parts749 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts749 let gen749 r749 =
+   js749 (Option.value (G749.generation_config r749) ~default:Message.Null)
+   let body749 r749 = js749 (G749.body r749) let contains749 needle749 hay749 =
+   let n749 = String.length needle749 and h749 = String.length hay749 in let rec go749 i749 = i749 + n749 <= h749
+   && (String.sub hay749 i749 n749 = needle749 || go749 (i749 + 1)) in go749 0 let collected749 = ref []
+   let p749 _label749 value749 = let buf749 = Buffer.create (String.length value749) in String.iter (function
+   | '\n' -> Buffer.add_string buf749 "\\n" | '\t' -> Buffer.add_string buf749 "\\t"
+   | '\r' -> Buffer.add_string buf749 "\\r" | c749 -> Buffer.add_char buf749 c749) value749;
+   collected749 := Buffer.contents buf749 :: !collected749
+   let () =
+   (* A path consts (8) *)
+   p749 "path slash" (G749.path "m749;x"); p749 "path paren" (G749.path "m749(y)");
+   p749 "path star" (G749.path "m749&x"); p749 "path dquote" (G749.path "m749%q");
+   p749 "path models nested" (G749.path "models//m749");
+   p749 "consts base sentinel min" (G749.skip_thought_signature_validator ^ "|" ^ string_of_int (G749.min_thinking_budget + 1498)
+   ^ "|" ^ G749.default_base_url);
+   p749 "native keys order" (String.concat ";" (List.rev G749.native_keys));
+   p749 "lower starts edges" (G749.lower "GeMiNi749" ^ " " ^ b749 (G749.starts_with "gemini-749" "gemini")
+   ^ " " ^ b749 (G749.starts_with "" "") ^ " " ^ b749 (G749.starts_with "g749" "g749x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p749 ("routes " ^ m) (b749 (G749.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.749"; "gemini-2.5-pro-749x"; "gemini-2.5-flash_749"; "gemini-2.5;749";
+   "gemini-2.5,749"; "gemini-2.5(749)"; "gemini-2.5[749]"; "gemini-2.5<749>";
+   "gemini-2.5.7491"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash749"; "gemini-live749-2.5"; "Gemini-2.5-Pro749"; "gemini-2.5\t749" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p749 ("omits " ^ m) (b749 (G749.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-749x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-749-pro"; "gemma-6"; "gemini-1498"; "gemini-749 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro749"; "gemini-live-3-pro-749" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p749 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G749.fit_thinking_budget b m)))
+   [ (1498, Some 749); (749, Some 1498); (749, Some 576); (749, Some 566);
+   (32768, None); (32767, None); (-749, Some 749); (5, Some 749);
+   (749, Some (-1498)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p749 "escape quotes" (G749.escape_system_update_text "\"749\"&<>");
+   p749 "escape double amp" (G749.escape_system_update_text "&quot;749&quot;");
+   p749 "wrap space only" (String.escaped (G749.wrap_system_update " \t "));
+   p749 "wrap crlf" (String.escaped (G749.wrap_system_update "\ra749\nb749"));
+   p749 "text part sig empty" (js749 (G749.text_part ~signature:" " "v749 "));
+   p749 "text part empty sig" (js749 (G749.text_part ~signature:"s749" ""));
+   p749 "lower tool schema string" (js749 (G749.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str749 "749" ]) ())));
+   p749 "lower tool schema null" (js749 (G749.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p749 "lower tool schema float" (js749 (G749.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str749 "749") ())));
+   p749 "tool config required" (js749 (G749.lower_tool_config (G749.Function "f749 ")));
+   p749 "tool config none" (js749 (G749.lower_tool_config G749.Auto));
+   p749 "tool config function spaces" (js749 (G749.lower_tool_config (G749.Function " f749")));
+   p749 "escape unicode lt" (G749.escape_system_update_text "\240\159\152\128&749");
+   p749 "wrap nested tags" (G749.wrap_system_update "<<749>>");
+   p749 "lower tool desc empty" (js749 (G749.lower_tool
+   (Provider_openai.make_tool ~name:"f749" ~description:"" ~input_schema:(obj749 [ ("type", str749 "string749") ]) ())));
+   p749 "lower content part text" (js749 (G749.lower_content_part (tcp749 " ")));
+   (* F media part (16) *)
+   p749 "media video Gs mixed" (try749 (fun () -> G749.media_part (url749 "gs://b749/v749.avi" "video/x-msvideo")));
+   p749 "media image https url" (try749 (fun () -> G749.media_part (url749 "https://h749/i749.gif?x=749" "image/gif")));
+   p749 "media pdf http url" (try749 (fun () -> G749.media_part (url749 "http://h749/a749.wav" "audio/wav")));
+   p749 "media data uri video" (try749 (fun () -> G749.media_part (url749 "data:audio/mpeg;base64,AA749" "audio/mpeg")));
+   p749 "media ref google video" (try749 (fun () -> G749.media_part (ref749 "google" "files/749" "image/png")));
+   p749 "media bytes wav" (try749 (fun () -> G749.media_part (bytes749 "\137PNG749" "image/png")));
+   p749 "media b64 pdf" (try749 (fun () -> G749.media_part (b64_749 "AA749" "application/json")));
+   p749 "media url audio mp3" (try749 (fun () -> G749.media_part (url749 "gs://b749/a749.mp3" "audio/mpeg")));
+   p749 "media type svg" (try749 (fun () -> G749.media_part (b64_749 "AA749" "image/bmp")));
+   p749 "media type empty" (try749 (fun () -> G749.media_part (b64_749 "====" "image/png")));
+   p749 "media type slash only" (try749 (fun () -> G749.media_part (b64_749 "AA749" "/png")));
+   p749 "media bytes empty video" (try749 (fun () -> G749.media_part (bytes749 "" "audio/ogg")));
+   p749 "media ref other provider" (try749 (fun () -> G749.media_part (ref749 "anthropic" "file-749" "application/pdf")));
+   p749 "media gs pdf url" (try749 (fun () -> G749.media_part (url749 "gs://b749/d749.csv" "text/csv")));
+   p749 "media b64 webp" (try749 (fun () -> G749.media_part (b64_749 "AA749" "image/x-icon")));
+   p749 "media video gs query" (try749 (fun () -> G749.media_part (url749 "gs://b749/v749.mp4?x=749#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p749 "contents system only" (contents749 [ G749.System "s749"; G749.System "t749"; G749.System "u749" ]);
+   p749 "contents user assistant" (contents749 [ G749.User "u749"; G749.User "v749" ]);
+   p749 "contents reasoning sig" (contents749 [ asst749 ~reasoning749:"r749" () ]);
+   p749 "contents text sig reasoning sig" (contents749 [ asst749 ~text749:"t749" ~reasoning749:"r749" () ]);
+   p749 "contents user content media only" (contents749
+   [ G749.User_content [ mcp749 (b64_749 "AA749" "image/png"); tcp749 "x749" ] ]);
+   p749 "contents assistant content text only" ((try contents749 [ G749.Assistant_content [ mcp749 (b64_749 "AA749" "image/png") ] ] with Failure m749 -> "Failure: " ^ m749));
+   p749 "contents result then assistant" (contents749
+   [ G749.Tool_result { id = "c749"; name = "f"; content = "r749" }; asst749 ~text749:"a749" () ]);
+   p749 "contents system user system user" (contents749
+   [ G749.System "s749"; asst749 ~text749:"a749" (); G749.System "t749" ]);
+   p749 "contents reasoning sig only empty" (contents749 [ asst749 ~text_signature749:"ts749" ~reasoning_signature749:"rs749" () ]);
+   p749 "contents empty assistant" (contents749 [ G749.User "" ]);
+   p749 "contents user spaces" (contents749 [ G749.System "" ]);
+   p749 "contents system tab merge" (contents749 [ G749.User "\r749\t" ]);
+   p749 "contents two results diff" (contents749
+   [ G749.Tool_result { id = "c1"; name = "f"; content = "r749" };
+   G749.Tool_result { id = "c2"; name = "f"; content = "s749" } ]);
+   p749 "contents user content empty" (contents749 [ G749.User_content [] ]);
+   p749 "contents assistant content empty" (contents749 [ G749.Assistant_content [] ]);
+   p749 "contents live3 call keep" (contents749 ~model749:"gemini-4-pro"
+   [ asst749 ~tool_calls749:[ call749 "id749" "f" () ] () ]);
+   p749 "contents gemini2 call omit" (contents749 ~model749:"gemini-2-flash"
+   [ asst749 ~tool_calls749:[ call749 "id749" "f" () ] () ]);
+   p749 "contents user emoji" (contents749 [ G749.System "\240\159\152\128749 & \"q\"" ]);
+   p749 "contents system tags" (contents749 [ G749.User " 749 " ]);
+   p749 "contents assistant text spaces" (contents749 [ asst749 ~reasoning749:"\n749\t" () ]);
+   (* H calls results tool content (24) *)
+   p749 "calls four unsigned" (contents749 [ asst749 ~tool_calls749:
+   [ call749 "c1" "a" ~signature749:"s1" (); call749 "c2" "b" ~signature749:"s2" () ] () ]);
+   p749 "calls signed first only" (contents749 [ asst749 ~tool_calls749:
+   [ call749 "c1" "a" (); call749 "c2" "b" (); call749 "c3" "c" ~signature749:"s749" () ] () ]);
+   p749 "calls signed last only" (contents749 [ asst749 ~tool_calls749:
+   [ call749 "c1" "a" ~signature749:" " (); call749 "c2" "b" ~signature749:"\t" () ] () ]);
+   p749 "call input string" (contents749 [ asst749 ~tool_calls749:[ call749 "c749" "f" ~input749:(str749 "749") () ] () ]);
+   p749 "call input int" (contents749 [ asst749 ~tool_calls749:[ call749 "c749" "f" ~input749:(Message.Int 749) () ] () ]);
+   p749 "call input bool" (contents749 [ asst749 ~tool_calls749:[ call749 "c749" "f" ~input749:(Message.Bool true) () ] () ]);
+   p749 "call input nested array" (contents749 [ asst749 ~tool_calls749:[ call749 "c749" "f"
+   ~input749:(Message.Array [ Message.Int 749; str749 "x749" ]) () ] () ]);
+   p749 "result spaces content" (contents749 [ G749.Tool_result { id = "c749"; name = "f"; content = " " } ]);
+   p749 "result json like" (contents749 [ G749.Tool_result { id = "c749"; name = "f"; content = "{\"x\":749}" } ]);
+   p749 "results same id diff name" (contents749
+   [ G749.Tool_result { id = "c749"; name = "f"; content = "r749" };
+   G749.Tool_result { id = "c749"; name = "g"; content = "r749" } ]);
+   p749 "tool content media only modern" (contents749 [ G749.Tool_result_content { id = "c749"; name = "f";
+   content = [ mcp749 (b64_749 "AA749" "image/png") ] } ]);
+   p749 "tool content legacy text only" (contents749 ~model749:"gemini-2.5-pro"
+   [ G749.Tool_result_content { id = "c749"; name = "f"; content = [ tcp749 "a749"; mcp749 (b64_749 "AA749" "image/png") ] } ]);
+   p749 "pending flush by user" ((try contents749 [ G749.Tool_result_content { id = "c749"; name = "f";
+   content = [ mcp749 (url749 "gs://b749/v749.mp4" "video/mp4") ] }; asst749 ~text749:"next749" () ] with Failure m749 -> "Failure: " ^ m749));
+   p749 "pending flush by result" (contents749 [ G749.Tool_result_content { id = "c749"; name = "f";
+   content = [ mcp749 (b64_749 "AA749" "image/png") ] };
+   G749.User "u749" ]);
+   p749 "result omit gemini2" (contents749 ~model749:"gemini-2.5-flash"
+   [ G749.Tool_result { id = "c749"; name = "f"; content = "r749" } ]);
+   p749 "result keep gemini3" (contents749 ~model749:"gemini-4-pro"
+   [ G749.Tool_result { id = "c749"; name = "f"; content = "r749" } ]);
+   p749 "call name unicode" (contents749 [ asst749 ~tool_calls749:[ call749 "c749" "f749/g" () ] () ]);
+   p749 "call id spaces" (contents749 [ asst749 ~tool_calls749:[ call749 " c749 " "f749" () ] () ]);
+   p749 "result name empty" (contents749 [ G749.Tool_result { id = "c749"; name = ""; content = "r749" } ]);
+   p749 "tool content three texts" (contents749 [ G749.Tool_result_content { id = "c749"; name = "f";
+   content = [ mcp749 (b64_749 "AA749" "image/png"); mcp749 (b64_749 "BB749" "image/jpeg") ] } ]);
+   p749 "tool content media text media" (contents749 [ G749.Tool_result_content { id = "c749"; name = "f";
+   content = [ tcp749 "pre749"; mcp749 (b64_749 "AA749" "image/png") ] } ]);
+   p749 "tool content legacy bytes text" ((try contents749 ~model749:"gemini-2.5-flash"
+   [ G749.Tool_result_content { id = "c749"; name = "f"; content =
+   [ tcp749 "head749"; mcp749 (url749 "gs://b749/a749.mp3" "audio/mpeg") ] } ] with Failure m749 -> "Failure: " ^ m749));
+   p749 "tool content modern ref inline" ((try contents749 [ G749.Tool_result_content { id = "c749"; name = "f";
+   content = [ mcp749 (ref749 "google" "files/749" "image/png"); tcp749 "cap749" ] } ] with Failure m749 -> "Failure: " ^ m749));
+   p749 "calls text reasoning calls" (contents749 [ asst749 ~text749:"t749"
+   ~tool_calls749:[ call749 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req749 [ G749.User "hi749" ] in
+   p749 "gen temp zero" (gen749 { req0 with temperature = Some 0.749 });
+   p749 "gen temp negative" (gen749 { req0 with temperature = Some (-1.) });
+   p749 "gen top p one" (gen749 { req0 with top_p = Some 1. });
+   p749 "gen top k zero" (gen749 { req0 with top_k = Some 0 });
+   p749 "gen seed negative" (gen749 { req0 with seed = Some (-749) });
+   p749 "gen max zero" (gen749 { req0 with max_tokens = Some 0 });
+   p749 "gen penalties zero" (gen749 { req0 with frequency_penalty = Some (-0.749); presence_penalty = Some 0.749 });
+   p749 "gen stop empty list" (gen749 { req0 with stop = Some [ ""; "" ] });
+   p749 "gen stop one empty" (gen749 { req0 with stop = Some [ "a749"; "a749"; "b749" ] });
+   p749 "gen budget zero" (gen749 { req0 with options = { G749.default_options with thinking_config =
+   Some { G749.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p749 "gen budget negative" (gen749 { req0 with options = { G749.default_options with thinking_config =
+   Some { G749.thinking_budget = Some (-749); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p749 "gen include false" (gen749 { req0 with options = { G749.default_options with thinking_config =
+   Some { G749.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p749 "gen level high" (gen749 { req0 with options = { G749.default_options with thinking_config =
+   Some { G749.thinking_budget = None; include_thoughts = None; thinking_level = Some "low749" } } });
+   p749 "gen level High caps" (gen749 { req0 with options = { G749.default_options with thinking_config =
+   Some { G749.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p749 "gen level empty" (gen749 { req0 with options = { G749.default_options with thinking_config =
+   Some { G749.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p749 "body cached spaces" (body749 { req0 with options = { G749.default_options with cached_content = Some "cachedContents/abc749" } });
+   p749 "body tier flex" (body749 { req0 with options = { G749.default_options with service_tier = Some "flex749" } });
+   p749 "body tier unknown" (body749 { req0 with options = { G749.default_options with service_tier = Some "priority" } });
+   p749 "body labels empty key val" (body749 { req0 with options = { G749.default_options with
+   labels = [ ("", "v749"); ("k749", "") ] } });
+   p749 "body safety array" (body749 { req0 with options = { G749.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p749 "body safety null" (body749 { req0 with options = { G749.default_options with
+   safety_settings = Some Message.Null } });
+   p749 "body safety int" (body749 { req0 with options = { G749.default_options with
+   safety_settings = Some (Message.Int 749) } });
+   p749 "body system one empty" (body749 { req0 with system = [ ""; "" ] });
+   p749 "body tools two" (body749 { req0 with tools = [ tool749 "f749"; tool749 "g749" ] });
+   p749 "body choice required no tools" (body749 { req0 with tool_choice = Some G749.Auto });
+   p749 "body choice auto tools" (body749 { req0 with tools = [ tool749 "f749" ]; tool_choice = Some (G749.Function "f749") });
+   p749 "body model legacy" (body749 (req749 ~model749:"gemini-2.0-flash" [ G749.User "hi749" ]));
+   p749 "gen all fields" (gen749 { req0 with max_tokens = Some 1498; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 749; stop = Some [ "x749" ] });
+   (* J error of event (16) *)
+   let eoe s = err749 (G749.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p749 "err code 400 plain" (eoe {|{"error":{"message":"ia749","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p749 "err code 401" (eoe {|{"error":{"message":"ua749","code":401,"status":"UNAUTHENTICATED"}}|});
+   p749 "err code 403 plain" (eoe {|{"error":{"message":"pd749","code":403}}|});
+   p749 "err code 429 plain" (eoe {|{"error":{"message":"rl749","code":429}}|});
+   p749 "err code 500 plain" (eoe {|{"error":{"message":"int749","code":500}}|});
+   p749 "err code 502" (eoe {|{"error":{"message":"bg749","code":502}}|});
+   p749 "err code 503 no status" (eoe {|{"error":{"message":"de749","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p749 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc749","code":499}}|});
+   p749 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p749 "err code string numeric" (eoe {|{"error":{"message":"m749","code":"429"}}|});
+   p749 "err code float" (eoe {|{"error":{"message":"m749","code":400.5}}|});
+   p749 "err null fields" (eoe {|{"error":[]}|});
+   p749 "err empty object" (eoe {|{"error":749}|});
+   p749 "err details message" (eoe {|{"error":{"message":"m749","code":400,"details":[{"x":749}]}}|});
+   p749 "err status lowercase" (eoe {|{"error":{"message":"m749","code":400,"status":"invalid_argument"}}|});
+   p749 "err top level string" (eoe {|"e749"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G749.map_finish_reason r tc) in
+   p749 "fin stop no tools" (fin (Some "STOP") false);
+   p749 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p749 "fin safety no tools" (fin (Some "SAFETY") true);
+   p749 "fin recitation" (fin (Some "RECITATION") false);
+   p749 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p749 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p749 "fin spii" (fin (Some "SPII") false);
+   p749 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p749 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p749 "fin other" (fin (Some "OTHER") false);
+   p749 "fin unspecified no tools" (fin None false);
+   p749 "terminal stop" (match G749.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p749 "terminal max tokens" (match G749.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p749 "terminal other" (match G749.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p749 "terminal none" (match G749.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p749 "filtered recitation" (b749 (G749.content_filtered (Some "IMAGE_SAFETY")));
+   p749 "filtered blocklist" (b749 (G749.content_filtered (Some "SPII")));
+   p749 "filtered spii" (b749 (G749.content_filtered (Some "BLOCKLIST")));
+   p749 "filtered none" (b749 (G749.content_filtered (Some "MAX_TOKENS")));
+   p749 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G749.content_filter_reasons)
+   (List.length G749.error_finish_reasons) (List.length G749.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage749 (G749.map_usage (Stream.Json.parse_opt s)) in
+   p749 "usage prompt only" (mu {|{"promptTokenCount":1498,"candidatesTokenCount":749}|});
+   p749 "usage candidates only" (mu {|{"candidatesTokenCount":1498,"thoughtsTokenCount":749}|});
+   p749 "usage total only" (mu {|{"totalTokenCount":1498,"promptTokenCount":749}|});
+   p749 "usage thoughts only" (mu {|{"promptTokenCount":749,"cachedContentTokenCount":1498,"thoughtsTokenCount":749}|});
+   p749 "usage cached only" (mu {|{"toolUsePromptTokenCount":749,"thoughtsTokenCount":749,"candidatesTokenCount":749}|});
+   p749 "usage tooluse only" (mu {|{"promptTokenCount":-749,"candidatesTokenCount":749}|});
+   p749 "usage negative prompt" (mu {|{"totalTokenCount":749.9,"promptTokenCount":1498.5}|});
+   p749 "usage float counts" (mu {|{"promptTokenCount":749,"cost":749}|});
+   p749 "usage cost string" (mu {|{"trafficType":"ON_DEMAND749","promptTokenCount":749}|});
+   p749 "usage empty object" (mu {|null|});
+   p749 "usage null json" (mu {|{"promptTokenCount":749,"candidatesTokenCount":749,"totalTokenCount":1498,"cachedContentTokenCount":749,"thoughtsTokenCount":749,"toolUsePromptTokenCount":749,"cost":0.749}|});
+   p749 "usage extra fields" (mu {|{"candidatesTokenCount":749,"totalTokenCount":749}|});
+   let cont ss = usage749 (G749.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p749 "continued empty" (cont [ {|{"candidatesTokenCount":749,"cost":1.749}|} ]);
+   p749 "continued single" (cont [ {|{"promptTokenCount":749,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1498,"candidatesTokenCount":6}|}; {|{"promptTokenCount":749,"candidatesTokenCount":7}|} ]);
+   p749 "continued three cost" (cont
+   [ {|{"promptTokenCount":749,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p749 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":749,"totalTokenCount":1498}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":749}|} ]);
+   p749 "continued cached sum" (cont
+   [ {|{"promptTokenCount":749,"cost":0.749}|}; {|{"promptTokenCount":1498,"cost":0.444}|} ]);
+   p749 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":749}|}; {|{"candidatesTokenCount":1498}|} ]);
+   p749 "sum tokens empty" (match G749.sum_tokens [ Some 1498.; Some (-749.) ] with None -> "none" | Some f -> string_of_float f);
+   p749 "sum tokens single neg" (match G749.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p749 "step text finish same" (seq749
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi749","thought":true}]}}]}|} ]);
+   p749 "step call finish same" (seq749
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre749"},{"functionCall":{"id":"c749","name":"f","args":{"x":749}}}]}}]}|} ]);
+   p749 "step reasoning only frame" (step1_749 (cand749 {|{"thoughtSignature":"ts749"}|}));
+   p749 "step two calls same frame" (step1_749 (cand749
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":749}}}|}));
+   p749 "step thought sig only part" (step1_749 (cand749 {|{"text":"t749","thought":true,"thoughtSignature":"sig749"}|}));
+   p749 "step text empty no thought" (seq749 [ cand749 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p749 "step call args string" (step1_749 (cand749 {|{"functionCall":{"id":"c749","name":"f","args":"749"}}|}));
+   p749 "step call args int" (step1_749 (cand749 {|{"functionCall":{"id":"c749","name":"f","args":[749]}}|}));
+   p749 "step call args null" (step1_749 (cand749 {|{"functionCall":{"id":"c749","name":"f","args":null}}|}));
+   p749 "step call args array" (step1_749 (cand749 {|{"functionCall":{"id":749,"name":"f","args":{}}}|}));
+   p749 "step call id numeric" (step1_749 (cand749 {|{"functionCall":{"id":"c749","name":749,"args":{}}}|}));
+   p749 "step call name numeric" (step1_749 (cand749 {|{"functionCall":{"id":"c749","name":"f"}}|}));
+   p749 "step executable code part" (step1_749 (cand749 {|{"executableCode":{"language":"PYTHON","code":"x=749"}}|}));
+   p749 "step inline missing mime" (step1_749 (cand749 {|{"inlineData":{"data":"AA749"}}|}));
+   p749 "step inline missing data" (step1_749 (cand749 {|{"inlineData":{"mimeType":"image/png","data":749}}|}));
+   p749 "step file data part" (step1_749 (cand749 {|{"fileData":{"fileUri":"gs://b749/v749.mp4"}}|}));
+   p749 "step candidate index" (step1_749
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p749 "step finish numeric" (seq749 [ {|{"candidates":[{"finishReason":749}]}|} ]);
+   p749 "step usage only frame" (seq749 [ {|{"usageMetadata":"u749"}|} ]);
+   p749 "step feedback other" (seq749 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p749 "step error code string" (step1_749 {|{"error":{"message":"m749","code":503,"status":"UNAVAILABLE"}}|});
+   p749 "step candidates empty" (seq749 [ {|{"candidates":[{}]}|} ]);
+   p749 "step candidates null" (seq749 [ {|{"candidates":[749]}|} ]);
+   p749 "step top array" (step1_749 {|[]|});
+   p749 "step top number" (step1_749 {|749|});
+   p749 "step role MODEL caps" (step1_749 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi749"}]}}]}|});
+   p749 "step text thought false" (step1_749 (cand749 {|{"text":"hi749","thought":"true"}|}));
+   p749 "step text thought string" (step1_749 (cand749 {|{"text":"hi749"},{"functionCall":{"id":"c749","name":"f","args":{}},"thoughtSignature":"cs749"}|}));
+   (* N seq finish next sse (16) *)
+   p749 "seq text then error" (seq749 [ cand749 {|{"text":"hi749","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p749 "seq call finish max" (seq749 [ cand749 {|{"functionCall":{"id":"c749","name":"f","args":{}}}|};
+   {|{"error":{"message":"m749","code":500}}|} ]);
+   p749 "seq next before any" (seqnr749 [ `N; `S {|{"text":"hi749"}|}; `N ]);
+   p749 "seq next after finish" (seqnr749 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late749"}|} ]);
+   p749 "sse crlf" (evs749 (G749.parse_sse ("data: " ^ cand749 {|{"text":"hi749"}|} ^ "\r\n\r\n")));
+   p749 "sse multiline data" (evs749 (G749.parse_sse ("event: message749\ndata: " ^ cand749 {|{"text":"hi749"}|} ^ "\n\n")));
+   p749 "sse done marker" (evs749 (G749.parse_sse "data: [DONE] \n\n"));
+   p749 "sse empty body" (evs749 (G749.parse_sse ": only749\n\n"));
+   p749 "sse include raw error" (evs749 (G749.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m749\",\"code\":503}}\n\n"));
+   p749 "seq two finishes" (seq749 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p749 "seq feedback then finish" (seq749 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p749 "seq usage twice finish" (seq749
+   [ {|{"usageMetadata":{"promptTokenCount":749,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":1498,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p749 "sse custom route valid" (evs749 (G749.parse_sse ~route:"vertex/generate749"
+   ("data: " ^ cand749 {|{"text":"hi749"}|} ^ "\n\n")));
+   p749 "sse custom metadata key" (evs749 (G749.parse_sse ~metadata_key:"vertex749"
+   ("data: " ^ cand749 {|{"text":"hi749"}|} ^ "\n\n")));
+   p749 "seq reasoning call sig" (seq749 [ cand749 {|{"text":"r749","thought":true,"thoughtSignature":"rs749"}|};
+   cand749 {|{"functionCall":{"id":"c749","name":"f","args":{}},"thoughtSignature":"cs749"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p749 "finish events empty parser" (evs749 (Ok (G749.finish_events (G749.create_parser ()))))
+   end in
+   let all749 = List.rev !M749.collected749 in
+   let slice749 a749 b749 =
+     List.filteri (fun i749 _ -> i749 >= a749 && i749 < b749) all749
+   in
+   check "D749 1 path consts"
+     (slice749 0 8 =
+      [
+        "/models/m749;x:streamGenerateContent?alt=sse";
+        "/models/m749(y):streamGenerateContent?alt=sse";
+        "/models/m749&x:streamGenerateContent?alt=sse";
+        "/models/m749%q:streamGenerateContent?alt=sse";
+        "/models/models//m749:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|2010|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini749 false true true" ])
+   ;
+   check "D749 2 legacy suffix punct"
+     (slice749 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D749 3 legacy version caps"
+     (slice749 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D749 4 omits majors"
+     (slice749 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D749 5 omits live gemma"
+     (slice749 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D749 6 fit escape wrap"
+     (slice749 40 48 =
+      [
+        "512";
+        "749";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-749";
+        "5" ])
+   ;
+   check "D749 7 escape tool schema"
+     (slice749 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"749\"&amp;&lt;&gt;";
+        "&amp;quot;749&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra749\\nb749\\n</system-update>" ])
+   ;
+   check "D749 8 tool config media"
+     (slice749 56 64 =
+      [
+        "{\"text\":\"v749 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s749\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"749\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"749\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f749 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f749\"]}}" ])
+   ;
+   check "D749 9 media ref bytes"
+     (slice749 64 72 =
+      [
+        "\240\159\152\128&amp;749";
+        "<system-update>\\n&lt;&lt;749&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f749\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string749\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b749/v749.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D749 10 media types gs"
+     (slice749 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/749\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzc0OQ==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA749\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA749\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA749\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D749 11 contents system sig"
+     (slice749 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA749\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b749/v749.mp4?x=749#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns749\\n</system-update>\"},{\"text\":\"<system-update>\\nt749\\n</system-update>\"},{\"text\":\"<system-update>\\nu749\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u749\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v749\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r749\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r749\",\"thought\":true},{\"text\":\"t749\"}]}]" ])
+   ;
+   check "D749 12 contents empty lists"
+     (slice749 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA749\"}},{\"text\":\"x749\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA749\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c749\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r749\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a749\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns749\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a749\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt749\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r749\\t\"}]}]" ])
+   ;
+   check "D749 13 contents omit emoji"
+     (slice749 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r749\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s749\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id749\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\128749 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 749 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n749\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D749 14 calls signed inputs"
+     (slice749 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s749\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c749\",\"name\":\"f\",\"args\":\"749\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c749\",\"name\":\"f\",\"args\":749},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c749\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c749\",\"name\":\"f\",\"args\":[749,\"x749\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c749\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D749 15 call inputs results"
+     (slice749 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c749\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":749}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c749\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r749\"}}},{\"functionResponse\":{\"id\":\"c749\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r749\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c749\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA749\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a749\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA749\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c749\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b749/v749.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next749\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c749\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA749\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u749\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r749\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c749\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r749\"}}}]}]" ])
+   ;
+   check "D749 16 tool content pending"
+     (slice749 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c749\",\"name\":\"f749/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c749 \",\"name\":\"f749\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c749\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r749\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c749\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA749\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB749\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c749\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre749\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA749\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c749\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap749\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/749\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t749\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D749 17 result omit keep"
+     (slice749 128 136 =
+      [
+        "{\"temperature\":0.749}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-749}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-0.749,\"presencePenalty\":0.749}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D749 18 tool content order"
+     (slice749 136 144 =
+      [
+        "{\"stopSequences\":[\"a749\",\"a749\",\"b749\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-749,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low749\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc749\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi749\"}]}]}" ])
+   ;
+   check "D749 19 gen temp top seed"
+     (slice749 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi749\"}]}],\"serviceTier\":\"flex749\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi749\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi749\"}]}],\"labels\":{\"\":\"v749\",\"k749\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi749\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi749\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi749\"}]}],\"safetySettings\":749}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi749\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi749\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f749\",\"description\":\"d-f749\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g749\",\"description\":\"d-g749\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D749 20 gen budget level body"
+     (slice749 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi749\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi749\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f749\",\"description\":\"d-f749\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f749\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi749\"}]}]}";
+        "{\"maxOutputTokens\":1498,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":749,\"stopSequences\":[\"x749\"]}";
+        "problem=invalid-request message=ia749 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia749\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua749 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua749\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd749 status=403 code=- body={\"error\":{\"message\":\"pd749\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl749 status=429 code=- body={\"error\":{\"message\":\"rl749\",\"code\":429}} cause=-" ])
+   ;
+   check "D749 21 body tier labels safety"
+     (slice749 160 168 =
+      [
+        "problem=internal message=int749 status=500 code=- body={\"error\":{\"message\":\"int749\",\"code\":500}} cause=-";
+        "problem=internal message=bg749 status=502 code=- body={\"error\":{\"message\":\"bg749\",\"code\":502}} cause=-";
+        "problem=internal message=de749 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de749\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc749 status=499 code=- body={\"error\":{\"message\":\"cc749\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m749 status=- code=429 body={\"error\":{\"message\":\"m749\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m749 status=400 code=- body={\"error\":{\"message\":\"m749\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D749 22 body system tools choice"
+     (slice749 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":749} cause=-";
+        "problem=invalid-request message=m749 status=400 code=- body={\"error\":{\"message\":\"m749\",\"code\":400,\"details\":[{\"x\":749}]}} cause=-";
+        "problem=invalid-request message=m749 status=400 code=invalid_argument body={\"error\":{\"message\":\"m749\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e749\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D749 23 error codes status"
+     (slice749 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D749 24 error fields top"
+     (slice749 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D749 25 finish mapping terminal"
+     (slice749 192 200 =
+      [
+        "in=1498. out=749. noncached=1498. cached=- reasoning=- total=2247. cost=- src=-";
+        "in=- out=2247. noncached=- cached=- reasoning=749. total=2247. cost=- src=-";
+        "in=749. out=- noncached=749. cached=- reasoning=- total=1498. cost=- src=-";
+        "in=749. out=- noncached=0. cached=1498. reasoning=749. total=749. cost=- src=-";
+        "in=749. out=1498. noncached=749. cached=- reasoning=749. total=2247. cost=- src=-";
+        "in=-749. out=749. noncached=-749. cached=- reasoning=- total=0. cost=- src=-";
+        "in=1498.5 out=- noncached=1498.5 cached=- reasoning=- total=749.9 cost=- src=-";
+        "in=749. out=- noncached=749. cached=- reasoning=- total=749. cost=749. src=provider" ])
+   ;
+   check "D749 26 filtered usage single"
+     (slice749 200 208 =
+      [
+        "in=749. out=- noncached=749. cached=- reasoning=- total=749. cost=- src=-";
+        "None";
+        "in=1498. out=1498. noncached=749. cached=749. reasoning=749. total=1498. cost=0.749 src=provider";
+        "in=- out=749. noncached=- cached=- reasoning=- total=749. cost=- src=-";
+        "in=- out=749. noncached=- cached=- reasoning=- total=749. cost=1.749 src=provider";
+        "in=749. out=18. noncached=749. cached=- reasoning=- total=767. cost=- src=-";
+        "in=749. out=3. noncached=649. cached=100. reasoning=- total=752. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=799. total=- cost=- src=-" ])
+   ;
+   check "D749 27 usage combos continued"
+     (slice749 208 216 =
+      [
+        "in=749. out=- noncached=749. cached=- reasoning=- total=749. cost=1.193 src=provider";
+        "in=- out=2247. noncached=- cached=- reasoning=- total=2247. cost=- src=-";
+        "749.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi749 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre749 native=None | Text_end text-0 native=None | Tool_call c749 f {\"x\":749} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":749} native=None" ])
+   ;
+   check "D749 28 continued sum parser"
+     (slice749 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t749 native=google={\"thoughtSignature\":\"sig749\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c749 f \"749\" native=None";
+        "Ok[1] Tool_call c749 f [749] native=None";
+        "Ok[1] Tool_call c749 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c749 f {} native=None" ])
+   ;
+   check "D749 29 parser calls args"
+     (slice749 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA749\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":749}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D749 30 parser parts candidates"
+     (slice749 232 240 =
+      [
+        "Error problem=internal message=m749 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m749\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi749 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi749 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi749 native=None | Text_end text-0 native=None | Tool_call c749 f {} native=google={\"thoughtSignature\":\"cs749\"}" ])
+   ;
+   check "D749 31 seq next sse"
+     (slice749 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi749 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c749 f {} native=None ;; Error problem=internal message=m749 status=500 code=- body={\"error\":{\"message\":\"m749\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi749 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi749 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D749 32 sse seq text finish"
+     (slice749 248 256 =
+      [
+        "Error problem=internal message=m749 status=503 code=- body={\"error\":{\"message\":\"m749\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=1498. out=2. noncached=1498. cached=- reasoning=- total=1500. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi749 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi749 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r749 native=google={\"thoughtSignature\":\"rs749\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs749\"} | Tool_call c749 f {} native=google={\"thoughtSignature\":\"cs749\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
