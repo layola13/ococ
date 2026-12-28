@@ -333161,5 +333161,794 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap724\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m724\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f724\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D725 Provider_gemini seventy-first deep
+     boundary remainder: rotation
+     D722 gemini seventieth/D723 ai_core
+     seventy-first/D724 openai seventy-first;
+     D724 delivered remote ef0d8ed0.
+     explore measured Provider_gemini 1117 lines
+     with seventy prior faces still has a
+     full remainder (180/256 values differ from
+     D722 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     seventy-first is taken. Pins flipped
+     spellings/shapes (725/1450 numerics, gen725
+     flips 215/215 gen574 pairs forward a->b,
+     opposite D722 direction, same as D719):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D722 spellings.
+     codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M725 = struct
+   module G725 = Provider_gemini let js725 = Provider_openai.json_to_string let obj725 f725 = Message.Object f725
+   let str725 s725 = Message.String s725 let b725 = string_of_bool
+   let asset725 source725 media_type725 : Ai_core.Media.asset = { source = source725; media_type = media_type725 }
+   let url725 url media_type725 = asset725 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type725 let ref725 provider id media_type725 =
+   asset725 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type725 let b64_725 data media_type725 =
+   asset725 (Ai_core.Media.Base64 { data; media_type = media_type725 }) media_type725
+   let bytes725 data media_type725 = asset725 (Ai_core.Media.Bytes { data; media_type = media_type725 })
+   media_type725 let try725 f725 = try js725 (f725 ()) with Failure m725 -> "Failure: " ^ m725
+   let req725 ?(model725 = "gemini-3-pro") msgs725 =
+   G725.default_request ~provider:"google" ~model:model725 msgs725 let contents725 ?model725 msgs725 =
+   js725 (Message.Array (G725.lower_contents (req725 ?model725 msgs725))) let call725 id725 name725 ?signature725
+   ?(input725 = obj725 [ ("a", Message.Int 1) ]) () : G725.tool_call =
+   { id = id725; name = name725; input = input725; signature = signature725 }
+   let asst725 ?(text725 = "") ?text_signature725 ?reasoning725 ?reasoning_signature725 ?(tool_calls725 = []) () =
+   G725.Assistant { text = text725; text_signature = text_signature725;
+   reasoning = reasoning725; reasoning_signature = reasoning_signature725; tool_calls = tool_calls725 }
+   let mcp725 asset725 = Ai_core.Content_part.Media { asset = asset725; filename = None; native = None }
+   let tcp725 t725 = Ai_core.Content_part.Text t725 let tool725 name725 : G725.tool =
+   Provider_openai.make_tool ~name:name725 ~description:("d-" ^ name725)
+   ~input_schema:(obj725 [ ("type", str725 "object") ]) () let err725 (e725 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e725.problem e725.message
+   (match e725.status with None -> "-" | Some i725 -> string_of_int i725) (Option.value e725.code ~default:"-")
+   (Option.value e725.body ~default:"-") (Option.value e725.cause ~default:"-") let native725 = function
+   | None -> "None" | Some l725 -> String.concat "," (List.map (fun (k725, v725) -> k725 ^ "=" ^ js725 v725) l725)
+   let usage725 = function | None -> "None" | Some u725 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u725.Turn.inputTokens with
+   | None -> "-" | Some f725 -> string_of_float f725) (match u725.outputTokens with
+   | None -> "-" | Some f725 -> string_of_float f725) (match u725.nonCachedInputTokens with
+   | None -> "-" | Some f725 -> string_of_float f725) (match u725.cacheReadInputTokens with
+   | None -> "-" | Some f725 -> string_of_float f725) (match u725.reasoningTokens with
+   | None -> "-" | Some f725 -> string_of_float f725) (match u725.totalTokens with
+   | None -> "-" | Some f725 -> string_of_float f725) (match u725.cost_usd with
+   | None -> "-" | Some f725 -> string_of_float f725) (Option.value u725.cost_source ~default:"-")
+   let norm_id725 id725 = if String.length id725 > 5 && String.sub id725 0 5 = "tool_" then "tool_GEN" else id725
+   let ev725 = function | Turn.Text_start t725 -> "Text_start " ^ t725.id | Turn.Text_delta t725 ->
+   "Text_delta " ^ t725.id ^ " " ^ t725.text ^ " native=" ^ native725 t725.native
+   | Turn.Text_end t725 -> "Text_end " ^ t725.id ^ " native=" ^ native725 t725.native
+   | Turn.Reasoning_start t725 -> "Reasoning_start " ^ t725.id | Turn.Reasoning_delta t725 ->
+   "Reasoning_delta " ^ t725.id ^ " " ^ t725.text ^ " native=" ^ native725 t725.native | Turn.Reasoning_end t725 ->
+   "Reasoning_end " ^ t725.id ^ " native=" ^ native725 t725.native | Turn.Tool_call t725 ->
+   "Tool_call " ^ norm_id725 t725.id ^ " " ^ t725.name ^ " " ^ js725 t725.input
+   ^ " native=" ^ native725 t725.native | Turn.Finish t725 ->
+   "Finish " ^ Turn.finish_reason_to_string t725.finish.reason
+   ^ " raw=" ^ Option.value t725.finish.raw ~default:"-" ^ " usage=" ^ usage725 t725.usage
+   ^ " native=" ^ native725 t725.native | Turn.Raw r725 -> "Raw " ^ js725 r725 | _ -> "Other" let evs725 = function
+   | Error e725 -> "Error " ^ err725 e725 | Ok es725 -> Printf.sprintf "Ok[%d] %s" (List.length es725)
+   (String.concat " | " (List.map ev725 es725))
+   let step1_725 payload725 = evs725 (G725.step (G725.create_parser ()) payload725) let seq725 payloads725 =
+   let parser725 = G725.create_parser () in
+   let steps725 = List.map (fun p725 -> evs725 (G725.step parser725 p725)) payloads725 in
+   String.concat " ;; " steps725 ^ " ;; finish: " ^ evs725 (Ok (G725.finish_events parser725))
+   let seqnr725 items725 = let parser725 = G725.create_parser () in let steps725 = List.map (fun item725 ->
+   match item725 with | `S s725 -> evs725 (G725.step parser725 s725)
+   | `N -> "next:" ^ evs725 (Ok (G725.next_request parser725))) items725 in String.concat " ;; " steps725
+   ^ " ;; finish: " ^ evs725 (Ok (G725.finish_events parser725)) let cand725 parts725 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts725 let gen725 r725 =
+   js725 (Option.value (G725.generation_config r725) ~default:Message.Null)
+   let body725 r725 = js725 (G725.body r725) let contains725 needle725 hay725 =
+   let n725 = String.length needle725 and h725 = String.length hay725 in let rec go725 i725 = i725 + n725 <= h725
+   && (String.sub hay725 i725 n725 = needle725 || go725 (i725 + 1)) in go725 0 let collected725 = ref []
+   let p725 _label725 value725 = let buf725 = Buffer.create (String.length value725) in String.iter (function
+   | '\n' -> Buffer.add_string buf725 "\\n" | '\t' -> Buffer.add_string buf725 "\\t"
+   | '\r' -> Buffer.add_string buf725 "\\r" | c725 -> Buffer.add_char buf725 c725) value725;
+   collected725 := Buffer.contents buf725 :: !collected725
+   let () =
+   (* A path consts (8) *)
+   p725 "path slash" (G725.path "m725;x"); p725 "path paren" (G725.path "m725(y)");
+   p725 "path star" (G725.path "m725&x"); p725 "path dquote" (G725.path "m725%q");
+   p725 "path models nested" (G725.path "models//m725");
+   p725 "consts base sentinel min" (G725.skip_thought_signature_validator ^ "|" ^ string_of_int (G725.min_thinking_budget + 1450)
+   ^ "|" ^ G725.default_base_url);
+   p725 "native keys order" (String.concat ";" (List.rev G725.native_keys));
+   p725 "lower starts edges" (G725.lower "GeMiNi725" ^ " " ^ b725 (G725.starts_with "gemini-725" "gemini")
+   ^ " " ^ b725 (G725.starts_with "" "") ^ " " ^ b725 (G725.starts_with "g725" "g725x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p725 ("routes " ^ m) (b725 (G725.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.725"; "gemini-2.5-pro-725x"; "gemini-2.5-flash_725"; "gemini-2.5;725";
+   "gemini-2.5,725"; "gemini-2.5(725)"; "gemini-2.5[725]"; "gemini-2.5<725>";
+   "gemini-2.5.7251"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash725"; "gemini-live725-2.5"; "Gemini-2.5-Pro725"; "gemini-2.5\t725" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p725 ("omits " ^ m) (b725 (G725.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-725x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-725-pro"; "gemma-6"; "gemini-1450"; "gemini-725 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro725"; "gemini-live-3-pro-725" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p725 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G725.fit_thinking_budget b m)))
+   [ (1450, Some 725); (725, Some 1450); (725, Some 576); (725, Some 566);
+   (32768, None); (32767, None); (-725, Some 725); (5, Some 725);
+   (725, Some (-1450)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p725 "escape quotes" (G725.escape_system_update_text "\"725\"&<>");
+   p725 "escape double amp" (G725.escape_system_update_text "&quot;725&quot;");
+   p725 "wrap space only" (String.escaped (G725.wrap_system_update " \t "));
+   p725 "wrap crlf" (String.escaped (G725.wrap_system_update "\ra725\nb725"));
+   p725 "text part sig empty" (js725 (G725.text_part ~signature:" " "v725 "));
+   p725 "text part empty sig" (js725 (G725.text_part ~signature:"s725" ""));
+   p725 "lower tool schema string" (js725 (G725.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str725 "725" ]) ())));
+   p725 "lower tool schema null" (js725 (G725.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p725 "lower tool schema float" (js725 (G725.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str725 "725") ())));
+   p725 "tool config required" (js725 (G725.lower_tool_config (G725.Function "f725 ")));
+   p725 "tool config none" (js725 (G725.lower_tool_config G725.Auto));
+   p725 "tool config function spaces" (js725 (G725.lower_tool_config (G725.Function " f725")));
+   p725 "escape unicode lt" (G725.escape_system_update_text "\240\159\152\128&725");
+   p725 "wrap nested tags" (G725.wrap_system_update "<<725>>");
+   p725 "lower tool desc empty" (js725 (G725.lower_tool
+   (Provider_openai.make_tool ~name:"f725" ~description:"" ~input_schema:(obj725 [ ("type", str725 "string725") ]) ())));
+   p725 "lower content part text" (js725 (G725.lower_content_part (tcp725 " ")));
+   (* F media part (16) *)
+   p725 "media video Gs mixed" (try725 (fun () -> G725.media_part (url725 "gs://b725/v725.avi" "video/x-msvideo")));
+   p725 "media image https url" (try725 (fun () -> G725.media_part (url725 "https://h725/i725.gif?x=725" "image/gif")));
+   p725 "media pdf http url" (try725 (fun () -> G725.media_part (url725 "http://h725/a725.wav" "audio/wav")));
+   p725 "media data uri video" (try725 (fun () -> G725.media_part (url725 "data:audio/mpeg;base64,AA725" "audio/mpeg")));
+   p725 "media ref google video" (try725 (fun () -> G725.media_part (ref725 "google" "files/725" "image/png")));
+   p725 "media bytes wav" (try725 (fun () -> G725.media_part (bytes725 "\137PNG725" "image/png")));
+   p725 "media b64 pdf" (try725 (fun () -> G725.media_part (b64_725 "AA725" "application/json")));
+   p725 "media url audio mp3" (try725 (fun () -> G725.media_part (url725 "gs://b725/a725.mp3" "audio/mpeg")));
+   p725 "media type svg" (try725 (fun () -> G725.media_part (b64_725 "AA725" "image/bmp")));
+   p725 "media type empty" (try725 (fun () -> G725.media_part (b64_725 "====" "image/png")));
+   p725 "media type slash only" (try725 (fun () -> G725.media_part (b64_725 "AA725" "/png")));
+   p725 "media bytes empty video" (try725 (fun () -> G725.media_part (bytes725 "" "audio/ogg")));
+   p725 "media ref other provider" (try725 (fun () -> G725.media_part (ref725 "anthropic" "file-725" "application/pdf")));
+   p725 "media gs pdf url" (try725 (fun () -> G725.media_part (url725 "gs://b725/d725.csv" "text/csv")));
+   p725 "media b64 webp" (try725 (fun () -> G725.media_part (b64_725 "AA725" "image/x-icon")));
+   p725 "media video gs query" (try725 (fun () -> G725.media_part (url725 "gs://b725/v725.mp4?x=725#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p725 "contents system only" (contents725 [ G725.System "s725"; G725.System "t725"; G725.System "u725" ]);
+   p725 "contents user assistant" (contents725 [ G725.User "u725"; G725.User "v725" ]);
+   p725 "contents reasoning sig" (contents725 [ asst725 ~reasoning725:"r725" () ]);
+   p725 "contents text sig reasoning sig" (contents725 [ asst725 ~text725:"t725" ~reasoning725:"r725" () ]);
+   p725 "contents user content media only" (contents725
+   [ G725.User_content [ mcp725 (b64_725 "AA725" "image/png"); tcp725 "x725" ] ]);
+   p725 "contents assistant content text only" ((try contents725 [ G725.Assistant_content [ mcp725 (b64_725 "AA725" "image/png") ] ] with Failure m725 -> "Failure: " ^ m725));
+   p725 "contents result then assistant" (contents725
+   [ G725.Tool_result { id = "c725"; name = "f"; content = "r725" }; asst725 ~text725:"a725" () ]);
+   p725 "contents system user system user" (contents725
+   [ G725.System "s725"; asst725 ~text725:"a725" (); G725.System "t725" ]);
+   p725 "contents reasoning sig only empty" (contents725 [ asst725 ~text_signature725:"ts725" ~reasoning_signature725:"rs725" () ]);
+   p725 "contents empty assistant" (contents725 [ G725.User "" ]);
+   p725 "contents user spaces" (contents725 [ G725.System "" ]);
+   p725 "contents system tab merge" (contents725 [ G725.User "\r725\t" ]);
+   p725 "contents two results diff" (contents725
+   [ G725.Tool_result { id = "c1"; name = "f"; content = "r725" };
+   G725.Tool_result { id = "c2"; name = "f"; content = "s725" } ]);
+   p725 "contents user content empty" (contents725 [ G725.User_content [] ]);
+   p725 "contents assistant content empty" (contents725 [ G725.Assistant_content [] ]);
+   p725 "contents live3 call keep" (contents725 ~model725:"gemini-4-pro"
+   [ asst725 ~tool_calls725:[ call725 "id725" "f" () ] () ]);
+   p725 "contents gemini2 call omit" (contents725 ~model725:"gemini-2-flash"
+   [ asst725 ~tool_calls725:[ call725 "id725" "f" () ] () ]);
+   p725 "contents user emoji" (contents725 [ G725.System "\240\159\152\128725 & \"q\"" ]);
+   p725 "contents system tags" (contents725 [ G725.User " 725 " ]);
+   p725 "contents assistant text spaces" (contents725 [ asst725 ~reasoning725:"\n725\t" () ]);
+   (* H calls results tool content (24) *)
+   p725 "calls four unsigned" (contents725 [ asst725 ~tool_calls725:
+   [ call725 "c1" "a" ~signature725:"s1" (); call725 "c2" "b" ~signature725:"s2" () ] () ]);
+   p725 "calls signed first only" (contents725 [ asst725 ~tool_calls725:
+   [ call725 "c1" "a" (); call725 "c2" "b" (); call725 "c3" "c" ~signature725:"s725" () ] () ]);
+   p725 "calls signed last only" (contents725 [ asst725 ~tool_calls725:
+   [ call725 "c1" "a" ~signature725:" " (); call725 "c2" "b" ~signature725:"\t" () ] () ]);
+   p725 "call input string" (contents725 [ asst725 ~tool_calls725:[ call725 "c725" "f" ~input725:(str725 "725") () ] () ]);
+   p725 "call input int" (contents725 [ asst725 ~tool_calls725:[ call725 "c725" "f" ~input725:(Message.Int 725) () ] () ]);
+   p725 "call input bool" (contents725 [ asst725 ~tool_calls725:[ call725 "c725" "f" ~input725:(Message.Bool true) () ] () ]);
+   p725 "call input nested array" (contents725 [ asst725 ~tool_calls725:[ call725 "c725" "f"
+   ~input725:(Message.Array [ Message.Int 725; str725 "x725" ]) () ] () ]);
+   p725 "result spaces content" (contents725 [ G725.Tool_result { id = "c725"; name = "f"; content = " " } ]);
+   p725 "result json like" (contents725 [ G725.Tool_result { id = "c725"; name = "f"; content = "{\"x\":725}" } ]);
+   p725 "results same id diff name" (contents725
+   [ G725.Tool_result { id = "c725"; name = "f"; content = "r725" };
+   G725.Tool_result { id = "c725"; name = "g"; content = "r725" } ]);
+   p725 "tool content media only modern" (contents725 [ G725.Tool_result_content { id = "c725"; name = "f";
+   content = [ mcp725 (b64_725 "AA725" "image/png") ] } ]);
+   p725 "tool content legacy text only" (contents725 ~model725:"gemini-2.5-pro"
+   [ G725.Tool_result_content { id = "c725"; name = "f"; content = [ tcp725 "a725"; mcp725 (b64_725 "AA725" "image/png") ] } ]);
+   p725 "pending flush by user" ((try contents725 [ G725.Tool_result_content { id = "c725"; name = "f";
+   content = [ mcp725 (url725 "gs://b725/v725.mp4" "video/mp4") ] }; asst725 ~text725:"next725" () ] with Failure m725 -> "Failure: " ^ m725));
+   p725 "pending flush by result" (contents725 [ G725.Tool_result_content { id = "c725"; name = "f";
+   content = [ mcp725 (b64_725 "AA725" "image/png") ] };
+   G725.User "u725" ]);
+   p725 "result omit gemini2" (contents725 ~model725:"gemini-2.5-flash"
+   [ G725.Tool_result { id = "c725"; name = "f"; content = "r725" } ]);
+   p725 "result keep gemini3" (contents725 ~model725:"gemini-4-pro"
+   [ G725.Tool_result { id = "c725"; name = "f"; content = "r725" } ]);
+   p725 "call name unicode" (contents725 [ asst725 ~tool_calls725:[ call725 "c725" "f725/g" () ] () ]);
+   p725 "call id spaces" (contents725 [ asst725 ~tool_calls725:[ call725 " c725 " "f725" () ] () ]);
+   p725 "result name empty" (contents725 [ G725.Tool_result { id = "c725"; name = ""; content = "r725" } ]);
+   p725 "tool content three texts" (contents725 [ G725.Tool_result_content { id = "c725"; name = "f";
+   content = [ mcp725 (b64_725 "AA725" "image/png"); mcp725 (b64_725 "BB725" "image/jpeg") ] } ]);
+   p725 "tool content media text media" (contents725 [ G725.Tool_result_content { id = "c725"; name = "f";
+   content = [ tcp725 "pre725"; mcp725 (b64_725 "AA725" "image/png") ] } ]);
+   p725 "tool content legacy bytes text" ((try contents725 ~model725:"gemini-2.5-flash"
+   [ G725.Tool_result_content { id = "c725"; name = "f"; content =
+   [ tcp725 "head725"; mcp725 (url725 "gs://b725/a725.mp3" "audio/mpeg") ] } ] with Failure m725 -> "Failure: " ^ m725));
+   p725 "tool content modern ref inline" ((try contents725 [ G725.Tool_result_content { id = "c725"; name = "f";
+   content = [ mcp725 (ref725 "google" "files/725" "image/png"); tcp725 "cap725" ] } ] with Failure m725 -> "Failure: " ^ m725));
+   p725 "calls text reasoning calls" (contents725 [ asst725 ~text725:"t725"
+   ~tool_calls725:[ call725 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req725 [ G725.User "hi725" ] in
+   p725 "gen temp zero" (gen725 { req0 with temperature = Some 0.725 });
+   p725 "gen temp negative" (gen725 { req0 with temperature = Some (-1.) });
+   p725 "gen top p one" (gen725 { req0 with top_p = Some 1. });
+   p725 "gen top k zero" (gen725 { req0 with top_k = Some 0 });
+   p725 "gen seed negative" (gen725 { req0 with seed = Some (-725) });
+   p725 "gen max zero" (gen725 { req0 with max_tokens = Some 0 });
+   p725 "gen penalties zero" (gen725 { req0 with frequency_penalty = Some (-0.725); presence_penalty = Some 0.725 });
+   p725 "gen stop empty list" (gen725 { req0 with stop = Some [ ""; "" ] });
+   p725 "gen stop one empty" (gen725 { req0 with stop = Some [ "a725"; "a725"; "b725" ] });
+   p725 "gen budget zero" (gen725 { req0 with options = { G725.default_options with thinking_config =
+   Some { G725.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p725 "gen budget negative" (gen725 { req0 with options = { G725.default_options with thinking_config =
+   Some { G725.thinking_budget = Some (-725); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p725 "gen include false" (gen725 { req0 with options = { G725.default_options with thinking_config =
+   Some { G725.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p725 "gen level high" (gen725 { req0 with options = { G725.default_options with thinking_config =
+   Some { G725.thinking_budget = None; include_thoughts = None; thinking_level = Some "low725" } } });
+   p725 "gen level High caps" (gen725 { req0 with options = { G725.default_options with thinking_config =
+   Some { G725.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p725 "gen level empty" (gen725 { req0 with options = { G725.default_options with thinking_config =
+   Some { G725.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p725 "body cached spaces" (body725 { req0 with options = { G725.default_options with cached_content = Some "cachedContents/abc725" } });
+   p725 "body tier flex" (body725 { req0 with options = { G725.default_options with service_tier = Some "flex725" } });
+   p725 "body tier unknown" (body725 { req0 with options = { G725.default_options with service_tier = Some "priority" } });
+   p725 "body labels empty key val" (body725 { req0 with options = { G725.default_options with
+   labels = [ ("", "v725"); ("k725", "") ] } });
+   p725 "body safety array" (body725 { req0 with options = { G725.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p725 "body safety null" (body725 { req0 with options = { G725.default_options with
+   safety_settings = Some Message.Null } });
+   p725 "body safety int" (body725 { req0 with options = { G725.default_options with
+   safety_settings = Some (Message.Int 725) } });
+   p725 "body system one empty" (body725 { req0 with system = [ ""; "" ] });
+   p725 "body tools two" (body725 { req0 with tools = [ tool725 "f725"; tool725 "g725" ] });
+   p725 "body choice required no tools" (body725 { req0 with tool_choice = Some G725.Auto });
+   p725 "body choice auto tools" (body725 { req0 with tools = [ tool725 "f725" ]; tool_choice = Some (G725.Function "f725") });
+   p725 "body model legacy" (body725 (req725 ~model725:"gemini-2.0-flash" [ G725.User "hi725" ]));
+   p725 "gen all fields" (gen725 { req0 with max_tokens = Some 1450; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 725; stop = Some [ "x725" ] });
+   (* J error of event (16) *)
+   let eoe s = err725 (G725.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p725 "err code 400 plain" (eoe {|{"error":{"message":"ia725","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p725 "err code 401" (eoe {|{"error":{"message":"ua725","code":401,"status":"UNAUTHENTICATED"}}|});
+   p725 "err code 403 plain" (eoe {|{"error":{"message":"pd725","code":403}}|});
+   p725 "err code 429 plain" (eoe {|{"error":{"message":"rl725","code":429}}|});
+   p725 "err code 500 plain" (eoe {|{"error":{"message":"int725","code":500}}|});
+   p725 "err code 502" (eoe {|{"error":{"message":"bg725","code":502}}|});
+   p725 "err code 503 no status" (eoe {|{"error":{"message":"de725","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p725 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc725","code":499}}|});
+   p725 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p725 "err code string numeric" (eoe {|{"error":{"message":"m725","code":"429"}}|});
+   p725 "err code float" (eoe {|{"error":{"message":"m725","code":400.5}}|});
+   p725 "err null fields" (eoe {|{"error":[]}|});
+   p725 "err empty object" (eoe {|{"error":725}|});
+   p725 "err details message" (eoe {|{"error":{"message":"m725","code":400,"details":[{"x":725}]}}|});
+   p725 "err status lowercase" (eoe {|{"error":{"message":"m725","code":400,"status":"invalid_argument"}}|});
+   p725 "err top level string" (eoe {|"e725"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G725.map_finish_reason r tc) in
+   p725 "fin stop no tools" (fin (Some "STOP") false);
+   p725 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p725 "fin safety no tools" (fin (Some "SAFETY") true);
+   p725 "fin recitation" (fin (Some "RECITATION") false);
+   p725 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p725 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p725 "fin spii" (fin (Some "SPII") false);
+   p725 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p725 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p725 "fin other" (fin (Some "OTHER") false);
+   p725 "fin unspecified no tools" (fin None false);
+   p725 "terminal stop" (match G725.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p725 "terminal max tokens" (match G725.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p725 "terminal other" (match G725.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p725 "terminal none" (match G725.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p725 "filtered recitation" (b725 (G725.content_filtered (Some "IMAGE_SAFETY")));
+   p725 "filtered blocklist" (b725 (G725.content_filtered (Some "SPII")));
+   p725 "filtered spii" (b725 (G725.content_filtered (Some "BLOCKLIST")));
+   p725 "filtered none" (b725 (G725.content_filtered (Some "MAX_TOKENS")));
+   p725 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G725.content_filter_reasons)
+   (List.length G725.error_finish_reasons) (List.length G725.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage725 (G725.map_usage (Stream.Json.parse_opt s)) in
+   p725 "usage prompt only" (mu {|{"promptTokenCount":1450,"candidatesTokenCount":725}|});
+   p725 "usage candidates only" (mu {|{"candidatesTokenCount":1450,"thoughtsTokenCount":725}|});
+   p725 "usage total only" (mu {|{"totalTokenCount":1450,"promptTokenCount":725}|});
+   p725 "usage thoughts only" (mu {|{"promptTokenCount":725,"cachedContentTokenCount":1450,"thoughtsTokenCount":725}|});
+   p725 "usage cached only" (mu {|{"toolUsePromptTokenCount":725,"thoughtsTokenCount":725,"candidatesTokenCount":725}|});
+   p725 "usage tooluse only" (mu {|{"promptTokenCount":-725,"candidatesTokenCount":725}|});
+   p725 "usage negative prompt" (mu {|{"totalTokenCount":725.9,"promptTokenCount":1450.5}|});
+   p725 "usage float counts" (mu {|{"promptTokenCount":725,"cost":725}|});
+   p725 "usage cost string" (mu {|{"trafficType":"ON_DEMAND725","promptTokenCount":725}|});
+   p725 "usage empty object" (mu {|null|});
+   p725 "usage null json" (mu {|{"promptTokenCount":725,"candidatesTokenCount":725,"totalTokenCount":1450,"cachedContentTokenCount":725,"thoughtsTokenCount":725,"toolUsePromptTokenCount":725,"cost":0.725}|});
+   p725 "usage extra fields" (mu {|{"candidatesTokenCount":725,"totalTokenCount":725}|});
+   let cont ss = usage725 (G725.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p725 "continued empty" (cont [ {|{"candidatesTokenCount":725,"cost":1.725}|} ]);
+   p725 "continued single" (cont [ {|{"promptTokenCount":725,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1450,"candidatesTokenCount":6}|}; {|{"promptTokenCount":725,"candidatesTokenCount":7}|} ]);
+   p725 "continued three cost" (cont
+   [ {|{"promptTokenCount":725,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p725 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":725,"totalTokenCount":1450}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":725}|} ]);
+   p725 "continued cached sum" (cont
+   [ {|{"promptTokenCount":725,"cost":0.725}|}; {|{"promptTokenCount":1450,"cost":0.444}|} ]);
+   p725 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":725}|}; {|{"candidatesTokenCount":1450}|} ]);
+   p725 "sum tokens empty" (match G725.sum_tokens [ Some 1450.; Some (-725.) ] with None -> "none" | Some f -> string_of_float f);
+   p725 "sum tokens single neg" (match G725.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p725 "step text finish same" (seq725
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi725","thought":true}]}}]}|} ]);
+   p725 "step call finish same" (seq725
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre725"},{"functionCall":{"id":"c725","name":"f","args":{"x":725}}}]}}]}|} ]);
+   p725 "step reasoning only frame" (step1_725 (cand725 {|{"thoughtSignature":"ts725"}|}));
+   p725 "step two calls same frame" (step1_725 (cand725
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":725}}}|}));
+   p725 "step thought sig only part" (step1_725 (cand725 {|{"text":"t725","thought":true,"thoughtSignature":"sig725"}|}));
+   p725 "step text empty no thought" (seq725 [ cand725 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p725 "step call args string" (step1_725 (cand725 {|{"functionCall":{"id":"c725","name":"f","args":"725"}}|}));
+   p725 "step call args int" (step1_725 (cand725 {|{"functionCall":{"id":"c725","name":"f","args":[725]}}|}));
+   p725 "step call args null" (step1_725 (cand725 {|{"functionCall":{"id":"c725","name":"f","args":null}}|}));
+   p725 "step call args array" (step1_725 (cand725 {|{"functionCall":{"id":725,"name":"f","args":{}}}|}));
+   p725 "step call id numeric" (step1_725 (cand725 {|{"functionCall":{"id":"c725","name":725,"args":{}}}|}));
+   p725 "step call name numeric" (step1_725 (cand725 {|{"functionCall":{"id":"c725","name":"f"}}|}));
+   p725 "step executable code part" (step1_725 (cand725 {|{"executableCode":{"language":"PYTHON","code":"x=725"}}|}));
+   p725 "step inline missing mime" (step1_725 (cand725 {|{"inlineData":{"data":"AA725"}}|}));
+   p725 "step inline missing data" (step1_725 (cand725 {|{"inlineData":{"mimeType":"image/png","data":725}}|}));
+   p725 "step file data part" (step1_725 (cand725 {|{"fileData":{"fileUri":"gs://b725/v725.mp4"}}|}));
+   p725 "step candidate index" (step1_725
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p725 "step finish numeric" (seq725 [ {|{"candidates":[{"finishReason":725}]}|} ]);
+   p725 "step usage only frame" (seq725 [ {|{"usageMetadata":"u725"}|} ]);
+   p725 "step feedback other" (seq725 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p725 "step error code string" (step1_725 {|{"error":{"message":"m725","code":503,"status":"UNAVAILABLE"}}|});
+   p725 "step candidates empty" (seq725 [ {|{"candidates":[{}]}|} ]);
+   p725 "step candidates null" (seq725 [ {|{"candidates":[725]}|} ]);
+   p725 "step top array" (step1_725 {|[]|});
+   p725 "step top number" (step1_725 {|725|});
+   p725 "step role MODEL caps" (step1_725 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi725"}]}}]}|});
+   p725 "step text thought false" (step1_725 (cand725 {|{"text":"hi725","thought":"true"}|}));
+   p725 "step text thought string" (step1_725 (cand725 {|{"text":"hi725"},{"functionCall":{"id":"c725","name":"f","args":{}},"thoughtSignature":"cs725"}|}));
+   (* N seq finish next sse (16) *)
+   p725 "seq text then error" (seq725 [ cand725 {|{"text":"hi725","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p725 "seq call finish max" (seq725 [ cand725 {|{"functionCall":{"id":"c725","name":"f","args":{}}}|};
+   {|{"error":{"message":"m725","code":500}}|} ]);
+   p725 "seq next before any" (seqnr725 [ `N; `S {|{"text":"hi725"}|}; `N ]);
+   p725 "seq next after finish" (seqnr725 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late725"}|} ]);
+   p725 "sse crlf" (evs725 (G725.parse_sse ("data: " ^ cand725 {|{"text":"hi725"}|} ^ "\r\n\r\n")));
+   p725 "sse multiline data" (evs725 (G725.parse_sse ("event: message725\ndata: " ^ cand725 {|{"text":"hi725"}|} ^ "\n\n")));
+   p725 "sse done marker" (evs725 (G725.parse_sse "data: [DONE] \n\n"));
+   p725 "sse empty body" (evs725 (G725.parse_sse ": only725\n\n"));
+   p725 "sse include raw error" (evs725 (G725.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m725\",\"code\":503}}\n\n"));
+   p725 "seq two finishes" (seq725 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p725 "seq feedback then finish" (seq725 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p725 "seq usage twice finish" (seq725
+   [ {|{"usageMetadata":{"promptTokenCount":725,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":1450,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p725 "sse custom route valid" (evs725 (G725.parse_sse ~route:"vertex/generate725"
+   ("data: " ^ cand725 {|{"text":"hi725"}|} ^ "\n\n")));
+   p725 "sse custom metadata key" (evs725 (G725.parse_sse ~metadata_key:"vertex725"
+   ("data: " ^ cand725 {|{"text":"hi725"}|} ^ "\n\n")));
+   p725 "seq reasoning call sig" (seq725 [ cand725 {|{"text":"r725","thought":true,"thoughtSignature":"rs725"}|};
+   cand725 {|{"functionCall":{"id":"c725","name":"f","args":{}},"thoughtSignature":"cs725"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p725 "finish events empty parser" (evs725 (Ok (G725.finish_events (G725.create_parser ()))))
+   end in
+   let all725 = List.rev !M725.collected725 in
+   let slice725 a725 b725 =
+     List.filteri (fun i725 _ -> i725 >= a725 && i725 < b725) all725
+   in
+   check "D725 1 path consts"
+     (slice725 0 8 =
+      [
+        "/models/m725;x:streamGenerateContent?alt=sse";
+        "/models/m725(y):streamGenerateContent?alt=sse";
+        "/models/m725&x:streamGenerateContent?alt=sse";
+        "/models/m725%q:streamGenerateContent?alt=sse";
+        "/models/models//m725:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|1962|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini725 false true true" ])
+   ;
+   check "D725 2 legacy suffix punct"
+     (slice725 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D725 3 legacy version caps"
+     (slice725 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D725 4 omits majors"
+     (slice725 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D725 5 omits live gemma"
+     (slice725 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D725 6 fit escape wrap"
+     (slice725 40 48 =
+      [
+        "512";
+        "725";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-725";
+        "5" ])
+   ;
+   check "D725 7 escape tool schema"
+     (slice725 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"725\"&amp;&lt;&gt;";
+        "&amp;quot;725&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra725\\nb725\\n</system-update>" ])
+   ;
+   check "D725 8 tool config media"
+     (slice725 56 64 =
+      [
+        "{\"text\":\"v725 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s725\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"725\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"725\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f725 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f725\"]}}" ])
+   ;
+   check "D725 9 media ref bytes"
+     (slice725 64 72 =
+      [
+        "\240\159\152\128&amp;725";
+        "<system-update>\\n&lt;&lt;725&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f725\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string725\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b725/v725.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D725 10 media types gs"
+     (slice725 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/725\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzcyNQ==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA725\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA725\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA725\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D725 11 contents system sig"
+     (slice725 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA725\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b725/v725.mp4?x=725#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns725\\n</system-update>\"},{\"text\":\"<system-update>\\nt725\\n</system-update>\"},{\"text\":\"<system-update>\\nu725\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u725\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v725\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r725\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r725\",\"thought\":true},{\"text\":\"t725\"}]}]" ])
+   ;
+   check "D725 12 contents empty lists"
+     (slice725 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA725\"}},{\"text\":\"x725\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA725\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c725\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r725\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a725\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns725\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a725\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt725\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r725\\t\"}]}]" ])
+   ;
+   check "D725 13 contents omit emoji"
+     (slice725 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r725\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s725\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id725\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\128725 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 725 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n725\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D725 14 calls signed inputs"
+     (slice725 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s725\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c725\",\"name\":\"f\",\"args\":\"725\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c725\",\"name\":\"f\",\"args\":725},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c725\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c725\",\"name\":\"f\",\"args\":[725,\"x725\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c725\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D725 15 call inputs results"
+     (slice725 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c725\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":725}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c725\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r725\"}}},{\"functionResponse\":{\"id\":\"c725\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r725\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c725\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA725\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a725\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA725\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c725\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b725/v725.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next725\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c725\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA725\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u725\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r725\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c725\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r725\"}}}]}]" ])
+   ;
+   check "D725 16 tool content pending"
+     (slice725 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c725\",\"name\":\"f725/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c725 \",\"name\":\"f725\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c725\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r725\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c725\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA725\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB725\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c725\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre725\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA725\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c725\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap725\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/725\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t725\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D725 17 result omit keep"
+     (slice725 128 136 =
+      [
+        "{\"temperature\":0.725}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-725}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-0.725,\"presencePenalty\":0.725}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D725 18 tool content order"
+     (slice725 136 144 =
+      [
+        "{\"stopSequences\":[\"a725\",\"a725\",\"b725\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-725,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low725\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc725\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi725\"}]}]}" ])
+   ;
+   check "D725 19 gen temp top seed"
+     (slice725 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi725\"}]}],\"serviceTier\":\"flex725\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi725\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi725\"}]}],\"labels\":{\"\":\"v725\",\"k725\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi725\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi725\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi725\"}]}],\"safetySettings\":725}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi725\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi725\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f725\",\"description\":\"d-f725\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g725\",\"description\":\"d-g725\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D725 20 gen budget level body"
+     (slice725 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi725\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi725\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f725\",\"description\":\"d-f725\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f725\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi725\"}]}]}";
+        "{\"maxOutputTokens\":1450,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":725,\"stopSequences\":[\"x725\"]}";
+        "problem=invalid-request message=ia725 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia725\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua725 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua725\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd725 status=403 code=- body={\"error\":{\"message\":\"pd725\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl725 status=429 code=- body={\"error\":{\"message\":\"rl725\",\"code\":429}} cause=-" ])
+   ;
+   check "D725 21 body tier labels safety"
+     (slice725 160 168 =
+      [
+        "problem=internal message=int725 status=500 code=- body={\"error\":{\"message\":\"int725\",\"code\":500}} cause=-";
+        "problem=internal message=bg725 status=502 code=- body={\"error\":{\"message\":\"bg725\",\"code\":502}} cause=-";
+        "problem=internal message=de725 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de725\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc725 status=499 code=- body={\"error\":{\"message\":\"cc725\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m725 status=- code=429 body={\"error\":{\"message\":\"m725\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m725 status=400 code=- body={\"error\":{\"message\":\"m725\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D725 22 body system tools choice"
+     (slice725 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":725} cause=-";
+        "problem=invalid-request message=m725 status=400 code=- body={\"error\":{\"message\":\"m725\",\"code\":400,\"details\":[{\"x\":725}]}} cause=-";
+        "problem=invalid-request message=m725 status=400 code=invalid_argument body={\"error\":{\"message\":\"m725\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e725\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D725 23 error codes status"
+     (slice725 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D725 24 error fields top"
+     (slice725 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D725 25 finish mapping terminal"
+     (slice725 192 200 =
+      [
+        "in=1450. out=725. noncached=1450. cached=- reasoning=- total=2175. cost=- src=-";
+        "in=- out=2175. noncached=- cached=- reasoning=725. total=2175. cost=- src=-";
+        "in=725. out=- noncached=725. cached=- reasoning=- total=1450. cost=- src=-";
+        "in=725. out=- noncached=0. cached=1450. reasoning=725. total=725. cost=- src=-";
+        "in=725. out=1450. noncached=725. cached=- reasoning=725. total=2175. cost=- src=-";
+        "in=-725. out=725. noncached=-725. cached=- reasoning=- total=0. cost=- src=-";
+        "in=1450.5 out=- noncached=1450.5 cached=- reasoning=- total=725.9 cost=- src=-";
+        "in=725. out=- noncached=725. cached=- reasoning=- total=725. cost=725. src=provider" ])
+   ;
+   check "D725 26 filtered usage single"
+     (slice725 200 208 =
+      [
+        "in=725. out=- noncached=725. cached=- reasoning=- total=725. cost=- src=-";
+        "None";
+        "in=1450. out=1450. noncached=725. cached=725. reasoning=725. total=1450. cost=0.725 src=provider";
+        "in=- out=725. noncached=- cached=- reasoning=- total=725. cost=- src=-";
+        "in=- out=725. noncached=- cached=- reasoning=- total=725. cost=1.725 src=provider";
+        "in=725. out=18. noncached=725. cached=- reasoning=- total=743. cost=- src=-";
+        "in=725. out=3. noncached=625. cached=100. reasoning=- total=728. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=775. total=- cost=- src=-" ])
+   ;
+   check "D725 27 usage combos continued"
+     (slice725 208 216 =
+      [
+        "in=725. out=- noncached=725. cached=- reasoning=- total=725. cost=1.169 src=provider";
+        "in=- out=2175. noncached=- cached=- reasoning=- total=2175. cost=- src=-";
+        "725.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi725 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre725 native=None | Text_end text-0 native=None | Tool_call c725 f {\"x\":725} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":725} native=None" ])
+   ;
+   check "D725 28 continued sum parser"
+     (slice725 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t725 native=google={\"thoughtSignature\":\"sig725\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c725 f \"725\" native=None";
+        "Ok[1] Tool_call c725 f [725] native=None";
+        "Ok[1] Tool_call c725 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c725 f {} native=None" ])
+   ;
+   check "D725 29 parser calls args"
+     (slice725 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA725\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":725}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D725 30 parser parts candidates"
+     (slice725 232 240 =
+      [
+        "Error problem=internal message=m725 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m725\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi725 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi725 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi725 native=None | Text_end text-0 native=None | Tool_call c725 f {} native=google={\"thoughtSignature\":\"cs725\"}" ])
+   ;
+   check "D725 31 seq next sse"
+     (slice725 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi725 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c725 f {} native=None ;; Error problem=internal message=m725 status=500 code=- body={\"error\":{\"message\":\"m725\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi725 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi725 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D725 32 sse seq text finish"
+     (slice725 248 256 =
+      [
+        "Error problem=internal message=m725 status=503 code=- body={\"error\":{\"message\":\"m725\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=1450. out=2. noncached=1450. cached=- reasoning=- total=1452. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi725 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi725 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r725 native=google={\"thoughtSignature\":\"rs725\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs725\"} | Tool_call c725 f {} native=google={\"thoughtSignature\":\"cs725\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
