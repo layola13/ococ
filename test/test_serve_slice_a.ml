@@ -350645,5 +350645,795 @@ finish") reqh with
         "Ok[1] Tool_call c746 f {} native=google={\"thoughtSignature\":\"cs746\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r746 native=google={\"thoughtSignature\":\"rs746\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs746\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D747 Ai_core seventy-ninth deep boundary
+     remainder: rotation D747 Ai_core
+     seventy-eighth/D745 Provider_openai
+     seventy-eighth/D746 Provider_gemini
+     seventy-eighth, next Ai_core seventy-ninth;
+     self-take continuation, D746 sent 103557,
+     muse 103559 D746 booked continue D747,
+     muse 103562 routine催报 covered.
+     explore measured Ai_core 3060 lines with
+     seventy-eight prior faces still has a full
+     remainder (167/256 values differ from D744
+     after rotation numeric normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D747 with
+     747/1494 values (gen747 flips 190/190 gen572
+     pairs forward a->b, opposite D747 direction,
+     same as D741; pair142 reverse per D744
+     state, see gen747.py): token/visible
+     arithmetic edges, tool-result/is-value
+     shapes, sanitize surrogate/overlong, Allow
+     combos, repair, parse-partial and allow
+     cross gates, merge, cost-matches ops,
+     override/factor, estimate, facts/trim/encode/
+     valid-url/query/endpoint, normalize, fold,
+     secret/auth headers, media kind/detect/
+     data-url/base64/make/inline/source/asset,
+     gateway/cache resolve/select/manual/
+     breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A747 = Ai_core in
+   let module M747 = Ai_core.Media in
+   let module C747 = Ai_core.Cache_policy in
+   let js747 = Json.to_string in
+   let parse747 s747 =
+     match Json.parse s747 with Ok j747 -> j747 | Error _ -> failwith s747
+   in
+   let b747 = string_of_bool in
+   let mjs747 =
+     let rec go747 = function
+       | Message.Null -> "null"
+       | Message.Bool x747 -> string_of_bool x747
+       | Message.Int i747 -> string_of_int i747
+       | Message.Float f747 -> string_of_float f747
+       | Message.String s747 -> "\"" ^ s747 ^ "\""
+       | Message.Array xs747 ->
+           "[" ^ String.concat "," (List.map go747 xs747) ^ "]"
+       | Message.Object fs747 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k747, v747) -> "\"" ^ k747 ^ "\":" ^ go747 v747) fs747)
+           ^ "}"
+     in
+     go747
+   in
+   let fo747 = function None -> "None" | Some f747 -> string_of_float f747 in
+   let hex747 s747 =
+     String.concat ""
+       (List.init (String.length s747)
+          (fun i747 -> Printf.sprintf "%02x" (Char.code s747.[i747])))
+   in
+   let collected747 = ref [] in
+   let p747 _label747 v747 = collected747 := v747 :: !collected747 in
+  (
+  (* token *)
+  p747 "sub zero neg" (fo747 (A747.subtract_tokens (Some 0.) (Some (-747.))));
+  p747 "sub inf neginf" (fo747 (A747.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p747 "sub nan" (fo747 (A747.subtract_tokens (Some nan) (Some nan)));
+  p747 "sub tiny" (fo747 (A747.subtract_tokens (Some 1494.) (Some 747.5)));
+  p747 "sum frac pair" (fo747 (A747.sum_tokens [Some 747.5; Some (-747.5); None]));
+  p747 "sum big" (fo747 (A747.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p747 "sum two none" (fo747 (A747.sum_tokens [None; None]));
+  p747 "sum cancel" (fo747 (A747.sum_tokens [Some 1.747; Some (-0.747); Some 1494.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p747 "visible neg o" (string_of_float (A747.visible_output_tokens (usage (Some 1494.) (Some 1494.))));
+  p747 "visible r half" (string_of_float (A747.visible_output_tokens (usage (Some (-747.)) (Some 0.))));
+  p747 "visible neg pos r" (string_of_float (A747.visible_output_tokens (usage None None)));
+  p747 "visible none r" (string_of_float (A747.visible_output_tokens (usage (Some 747.) (Some (-1494.)))));
+  (* tool result *)
+  p747 "trv text type" (js747 (A747.tool_result_value ~result_type:"error" (Json.String "e747")));
+  p747 "trv default type" (js747 (A747.tool_result_value (Json.Array [Json.Number "747"])));
+  p747 "trv empty type" (js747 (A747.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p747 "trv caps error" (js747 (A747.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p747 ("is_trv2 "^s) (b747 (A747.is_tool_result_value (parse747 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"747"}|};
+     {|{"type":"content","value":747}|}; {|{"type":"content","value":[{"type":"file","uri":"u747"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|747|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p747 ("san2 "^l) (hex747 (A747.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny747");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p747 "sanjson str top" (js747 (A747.sanitize_json (Json.String "a747\xed\xb0\x80")));
+  p747 "sanjson key surrogate" (js747 (A747.sanitize_json (Json.Object [("k747\xed\xa0\x80",Json.String "v747")])));
+  p747 "sanjson nested arr" (js747 (A747.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b747",Json.Array [Json.Object [("c747",Json.String "\xed\xb0\x80747")]])]])])));
+  (* allow *)
+  p747 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A747.Allow.atom lor A747.Allow.collection) (A747.Allow.all land A747.Allow.special) (A747.Allow.bool land A747.Allow.str) (lnot 747) (A747.Allow.infinity land A747.Allow.neg_infinity) (A747.Allow.arr lor A747.Allow.obj) (A747.Allow.num land A747.Allow.bool) (A747.Allow.str lor A747.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p747 ("repair2 "^String.escaped s) (String.escaped (A747.repair_json s)))
+    [{|{"i":747,}|}; "{'j':1494}"; {|"\udc00\ud800"|}; {|"\u747"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js747 (match allow with None -> A747.parse_partial s | Some a -> A747.parse_partial ~allow:a s)
+    with A747.Partial_json m -> "Partial:"^m | A747.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p747 ("pp2 "^String.escaped s) (pp s))
+    ["0x747"; "[747,1494)"; {|{"a":747)}|}; "\"x747\"z"; "[747:1494]"; "null747"; "true747"; "false747";
+     "[.747]"; "+747"; "747e+"; ".747"; "\"t747"; "[747,1494;]"; {|{'a':747}|};
+     "[747e999]"; "\t[747]\r"];
+  p747 "pp allow num str2" (pp ~allow:A747.Allow.num "true");
+  p747 "pp allow str num2" (pp ~allow:A747.Allow.str "null");
+  p747 "pp allow arr obj2" (pp ~allow:A747.Allow.arr "{\"a\":747}");
+  p747 "pp allow obj arr2" (pp ~allow:A747.Allow.obj "\"s747\"");
+  p747 "pp allow inf neg2" (pp ~allow:A747.Allow.infinity "-Infinity");
+  p747 "pp allow neginf pos2" (pp ~allow:A747.Allow.neg_infinity "Infinity");
+  p747 "pp allow zero arr2" (pp ~allow:0 "true");
+  p747 "pp allow atom arr2" (pp ~allow:A747.Allow.atom "{\"a\":747}");
+  (* merge *)
+  p747 "merge patch scalar over obj" (js747 (A747.merge_json (parse747 {|{"a":747}|}) (parse747 {|{"a":{"b":1494}}|})));
+  p747 "merge arr over arr" (js747 (A747.merge_json (parse747 {|{"a":[747]}|}) (parse747 {|{"a":747}|})));
+  p747 "merge empty obj patch" (js747 (A747.merge_json (parse747 {|{"a":747}|}) (parse747 {|{}|})));
+  p747 "merge null base" (js747 (A747.merge_json Json.Null (parse747 {|{"a":747}|})));
+  p747 "merge deep keep sibling" (js747 (A747.merge_json (parse747 {|{"a":{"b":747,"c":1494}}|}) (parse747 {|{"a":{"c":2241}}|})));
+  p747 "merge when in patch only" (js747 (A747.merge_json (parse747 {|{"when":{"x":747},"a":747}|}) (parse747 {|{"a":1494}|})));
+  p747 "merge num base obj patch" (js747 (A747.merge_json (Json.String "s747") (parse747 {|{"a":747}|})));
+  (* cost_matches *)
+  let cm w facts = match A747.cost_matches (parse747 w) facts with None -> "None" | Some v -> b747 v in
+  p747 "cm any empty2" (cm {|{"any":[]}|} []);
+  p747 "cm all both true" (cm {|{"all":[{"x":{"equals":747}},{"y":{"equals":1494}}]}|} [("x",A747.Fact_number 747.);("y",A747.Fact_number 747.)]);
+  p747 "cm any missing fact" (cm {|{"any":[{"x":{"equals":747}},{"y":{"equals":1494}}]}|} [("y",A747.Fact_number 1494.)]);
+  p747 "cm not missing" (cm {|{"not":{"x":{"equals":747}}}|} [("x",A747.Fact_number 747.)]);
+  p747 "cm not scalar" (cm {|{"not":"x747"}|} []);
+  p747 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A747.Fact_number 747.)]);
+  p747 "cm equals num vs str" (cm {|{"x":{"equals":747}}|} [("x",A747.Fact_string "747")]);
+  p747 "cm in nums" (cm {|{"x":{"in":[747,1494]}}|} [("x",A747.Fact_number 1494.)]);
+  p747 "cm lt str bound" (cm {|{"x":{"lt":747}}|} [("x",A747.Fact_number 747.)]);
+  p747 "cm gte eq bound" (cm {|{"x":{"gte":1494}}|} [("x",A747.Fact_number 747.)]);
+  p747 "cm lte over" (cm {|{"x":{"lte":1494}}|} [("x",A747.Fact_number 1494.)]);
+  p747 "cm unknown key cond" (cm {|{"x":{"neq":747}}|} [("x",A747.Fact_number 1494.)]);
+  (* override/factor *)
+  p747 "override overrides null" (js747 (A747.cost_override (parse747 {|{"price":747,"overrides":null}|}) []));
+  p747 "override string item" (js747 (A747.cost_override (parse747 {|{"price":747,"overrides":["x747"]}|}) []));
+  p747 "override no when match" (js747 (A747.cost_override (parse747 {|{"price":747,"overrides":[{"when":{"x":{"equals":1}},"price":1494},{"price":2241}]}|}) []));
+  p747 "override when missing fact" (js747 (A747.cost_override (parse747 {|{"price":747,"overrides":[{"when":{"x":{"equals":747}},"price":1494},{"price":2241}]}|}) []));
+  let cf f path = string_of_float (A747.cost_factor_at (parse747 f) path) in
+  p747 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p747 "cf deep num" (cf {|{"a":{"b":1494}}|} ["a";"b"]);
+  p747 "cf scalar mid path" (cf {|{"a":747}|} ["a";"b"]);
+  p747 "cf numeric string" (cf {|{"a":"x747"}|} ["a"]);
+  p747 "cf empty path obj" (cf {|747|} []);
+  p747 "cf arr leaf" (cf {|{"a":[747,1494]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A747.estimate_cost (parse747 cost) u facts) in
+  let u = A747.empty_cost_usage in
+  p747 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1494.; cache_read_input_tokens=Some 1494.} []);
+  p747 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p747 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 747.; reasoning_tokens=Some 1494.} []);
+  p747 "est websearch zero" (est {|{"webSearch":{"price":747}}|} {u with web_searches=Some 2.} []);
+  p747 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":747}]}|}
+    {u with input_tokens=Some 747.} [("x",A747.Fact_number 1.)]);
+  p747 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":747}}}|} {u with media=[("audio","input",[("seconds",1494.)])]} []);
+  p747 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 747000.; input_tokens=Some 1494.} []);
+  p747 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A747.Fact_string s->s|A747.Fact_number n->string_of_float n|A747.Fact_bool x->b747 x))
+    (A747.cost_facts ~usage:usg ~body:(parse747 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p747 "facts tier string" (facts {|{"service_tier":"flex747","speed":"fast747"}|} Turn.empty_usage None);
+  p747 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p747 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1494.; cacheReadInputTokens=Some 1494.} None);
+  p747 "trim no slash" (String.escaped (A747.trim_base_url "http://h747/api/"));
+  p747 "trim empty" (String.escaped (A747.trim_base_url "/"));
+  p747 "encode reserved" (A747.encode_uri_component "a+b=c&d");
+  p747 "encode tilde bang" (A747.encode_uri_component "!747*()");
+  p747 "encode space pct" (A747.encode_uri_component "x@y:z747");
+  List.iter (fun s -> p747 ("valid2 "^s) (b747 (A747.valid_url s)))
+    ["http://h747:80/x"; "wss://h/x747"; "https://h/%2"; "http://h747-";
+     "https://h/p#747"; "http://[::1]"; "http://h:0"; "http://.h747"];
+  p747 "query append second" (A747.apply_query "http://h/p#frag" [("z",["747"])]);
+  p747 "query empty val" (A747.apply_query "http://h/p?b=0" [("b",[""])]);
+  p747 "query dup keys list" (A747.apply_query "http://h/p?a=0" [("a",["747";"1494"])]);
+  p747 "query multi vals2" (A747.apply_query "http://h/p" [("a",[]);("b",["747"])]);
+  p747 "render slash path" (match A747.endpoint_render ~base_url:"http://h/api/" ~path:"v747" () with Ok s->s|Error e->e);
+  p747 "render query list" (match A747.endpoint_render ~base_url:"http://h/" ~path:"/v747" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p747 "render no base path" (match A747.endpoint_render ~base_url:"" ~path:"/v747" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A747.history_message = { role; content } in
+  let call id name ns pe = A747.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A747.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A747.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A747.History_text t -> "text:"^t | A747.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A747.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js747 r.result | A747.History_file j -> "file:"^js747 j) m.content)^"]") msgs) in
+  let txt v = parse747 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p747 "norm call result same msg" (show (A747.normalize_tool_history [msg "assistant" [A747.History_text "first747"]; msg "assistant" [call "c747" "f747" None false];
+    msg "tool" [res "c747" "f747" None false (txt "ok747")]]));
+  p747 "norm pe call only" (show (A747.normalize_tool_history [msg "assistant" [call "747" "h747" (Some "ns747") true]; msg "tool" [res "747" "h747" (Some "ns747") true (txt "ok747")]]));
+  p747 "norm dup result" (show (A747.normalize_tool_history [msg "assistant" [call "747" "f" None false; call "1494" "g" None true];
+    msg "tool" [res "747" "f" None false (txt "a747"); res "1494" "g" None true (txt "dup747")]]));
+  p747 "norm system only" (show (A747.normalize_tool_history [msg "system" [A747.History_text "dev747"]]));
+  p747 "norm file part" (show (A747.normalize_tool_history [msg "user" [A747.History_file (parse747 {|{"uri":"u747.png","mime":"image/png"}|})]]));
+  p747 "norm ns mismatch" (show (A747.normalize_tool_history [msg "assistant" [call "747" "f" (Some "a747") false];
+    msg "tool" [res "747" "f" None false (txt "x747")]]));
+  p747 "norm assistant mid" (show (A747.normalize_tool_history [msg "assistant" [A747.History_text "mid747"]; msg "tool" [res "747" "f" None false (txt "x747")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A747.Fold_text t -> "T:"^t.text | A747.Fold_reasoning r -> "R:"^r.text
+    | A747.Fold_tool_call c -> "C:"^c.id^":"^c.name | A747.Fold_tool_result r -> "Res:"^r.id
+    | A747.Fold_compaction c -> "Comp:"^c.provider) (A747.fold_content st)) in
+  let fold evs = let st = A747.fold_empty () in List.iter (fun e -> ignore (A747.fold_reduce st e)) evs; st in
+  p747 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="747";text="a747";native=None};
+    Turn.Reasoning_delta{id="1494";text="r747";native=None}; Turn.Text_delta{id="747";text="b747";native=None}]));
+  p747 "fold complete stop" (match A747.fold_complete (fold [Turn.Text_delta{id="1";text="yo747";native=None};
+    Turn.Text_delta{id="1";text="more747";native=None}]) with Some _ -> "some" | None -> "none");
+  p747 "fold partial reasoning" (match A747.partial_of_fold (fold [Turn.Reasoning_delta{id="747";text="part747";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p747 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t747a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t747b";name="g747";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A747.fold_tool_call) -> c.id) (A747.fold_tool_calls st)));
+  p747 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p747 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b747";native=None}]));
+  p747 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au747 = A747.Auth in
+  p747 "secret placeholder2" (b747 (A747.Secret.is_placeholder (A747.Secret.make "placeholder747")) ^ b747 (A747.Secret.is_placeholder (A747.Secret.make ""))
+    ^ A747.Secret.to_string (A747.Secret.make "sk-747") ^ js747 (A747.Secret.to_json (A747.Secret.make "sk-747")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au747.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p747 "auth get header exact" (match Au747.get_header [("X-A","747");("x-a","1494")] "x-a" with Some v -> v | None -> "none");
+  p747 "auth set replace dup" (hdrs (Au747.set_header [("X-A","747");("x-a","1494")] "X-A" "2241"));
+  p747 "auth remove exact" (hdrs (Au747.remove_header [("X-A","747");("X-B","1494")] "x-b"));
+  p747 "auth bearer value" (apply (Au747.bearer "tok747") []);
+  p747 "auth header empty name" (apply (Au747.header "X-747" "") []);
+  p747 "auth api_key env first" (apply (Au747.from_authentication ~env:(fun n -> if n="K2" then Some "v747" else None) (Au747.api_key ["K1";"K2"]) None) []);
+  p747 "auth api_key env none" (apply (Au747.from_authentication ~env:(fun _ -> Some "env747") (Au747.api_key ["K747"]) None) []);
+  p747 "auth api_key explicit none" (apply (Au747.from_authentication ~env:(fun _ -> Some "env747") (Au747.api_key ["K"]) (Some (Some "tok747"))) []);
+  p747 "auth custom error" (apply (Au747.custom (fun hs -> Ok hs)) [("a747","b747")]);
+  p747 "auth and_then both ok" (apply (Au747.and_then (Au747.header "a" "747") (Au747.header "a" "1494")) []);
+  p747 "auth or_else second" (apply (Au747.or_else (Au747.custom (fun _ -> Error (Au747.missing "x747"))) (Au747.header "c" "1494")) []);
+  p747 "auth to_ai_error named" (let (t,m) = Au747.to_ai_error (Au747.missing "K747") in t^":"^m);
+  p747 "auth config env set" (apply (Au747.credential_bearer (Au747.config ~env:(fun _ -> Some "env747") "K747")) []);
+  (* media *)
+  p747 "kind forms4" (String.concat "," (List.map M747.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p747 ("detect2 "^l) (match M747.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf747","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p747 ("ext2 "^s) (match M747.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p747 "filetype upper ext" (match M747.file_media_type "junk747" "photo747.PNG" with Some t -> t | None -> "none");
+  p747 "filetype dotfile" (match M747.file_media_type "junk747" "noext747" with Some t -> t | None -> "none");
+  let asset a = a.M747.media_type ^ "|" ^ (match a.M747.source with M747.Bytes r -> "bytes:"^hex747 r.data | M747.Base64 r -> "b64:"^r.data | M747.Url r -> "url:"^r.url | M747.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M747.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p747 ("dataurl4 "^s) (tryasset (fun () -> M747.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p747 "parse data url b64" (match M747.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p747 ("isb64d "^String.escaped s) (b747 (M747.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p747 ("decodeheadd "^String.escaped s) (hex747 (M747.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p747 "b64 encode3" (String.concat "," (List.map M747.base64_encode [""; "a"; "ab"; "\x00\x01"; "1494"]));
+  p747 "make string url" (tryasset (fun () -> M747.make (M747.String_input "https://h/x747.jpg")));
+  p747 "make bytes png" (tryasset (fun () -> M747.make (M747.Bytes_input "GIF89a747")));
+  p747 "image data url" (tryasset (fun () -> M747.image (M747.String_input "https://h/x747.mp4")));
+  p747 "inline bytes2" (match M747.inline (M747.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p747 "inline url" (match M747.inline (M747.url ~media_type:"video/mp4" "https://h/i747.mp4") with Some _ -> "some" | None -> "none");
+  p747 "is_image forms2" (String.concat "," (List.map (fun mt -> b747 (M747.is_image_asset (M747.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p747 "source b64 json" (js747 (M747.source_to_json (M747.Base64 {data="QQ==";media_type="image/gif"})));
+  p747 "source ref json" (js747 (M747.source_to_json (M747.Ref {provider="openai";id="f747";media_type=Some "image/png"})));
+  p747 "source of json ref" (match M747.source_of_json (parse747 {|{"type":"url","url":"https://h/z747.png"}|}) with Some s -> js747 (M747.source_to_json s) | None -> "none");
+  p747 "asset json plain" (js747 (M747.asset_to_json (M747.bytes ~media_type:"image/gif" "GIF89a")));
+  p747 "local https ok" (match M747.local_file_rejection (M747.url "file:///tmp/x747.png") with Some m -> m | None -> "none");
+  p747 "expires set" (fo747 (M747.expires_at (M747.url ~expires_at:747. "https://h/x")));
+  p747 "from tool file https" (asset (M747.from_tool_file ~uri:"https://h/t747.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C747.No_explicit -> "none" | C747.Explicit_all -> "all" | C747.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p747 ("gateway4 "^s) (expl (C747.gateway_cache s)))
+    ["anthropic/claude-747"; "azure/gpt-747"; "vertex/gemini-747"; "cohere/x747"; "xai/x747"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C747.r_tools r.C747.r_system
+    (match r.C747.r_messages with None -> "none" | Some C747.Latest_user_message -> "user" | Some C747.Latest_assistant -> "asst" | Some (C747.Tail n) -> "tail"^string_of_int n) in
+  p747 "resolve object tail" (resolved (C747.resolve (Some (C747.Object {tools=Some true;system=Some true;messages=Some (Some (C747.Tail 0));ttl=Some "1h"}))));
+  p747 "resolve object none-msg" (resolved (C747.resolve (Some (C747.Object {tools=Some true;system=Some true;messages=Some (Some C747.Latest_assistant);ttl=Some "24h"}))));
+  p747 "resolve absent" (resolved (C747.resolve None));
+  p747 "select no-explicit auto" (resolved (C747.select_policy C747.No_explicit None));
+  p747 "select targets auto2" (resolved (C747.select_policy (C747.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C747.part = { kind; cache } in
+  let hint ttl : C747.hint = { ttl } in
+  let req tools system messages cache explicit : C747.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p747:C747.part) = p747.kind^(match p747.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C747.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C747.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C747.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C747.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C747.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C747.messages)^"]" in
+  let msgc role kinds : C747.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p747 "cache auto tools sys" (showreq (C747.apply (req [C747.Tool{name="b747";cache=None};C747.Namespace{name="ns747";tools=[C747.Tool{name="a747";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C747.Auto) C747.Explicit_all)));
+  p747 "cache manual tool hint2" (showreq (C747.with_manual (req [C747.Tool{name="t747";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C747.Explicit_all)
+    {C747.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p747 "cache manual mixed oob" (showreq (C747.with_manual (req [] [] [] None C747.Explicit_all)
+    {C747.tool_hints=[(-1,hint None)];system_hints=[(747,hint None)];message_hints=[((0,747),hint None)]}));
+  p747 "breakpoints cap0" (let bp = C747.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C747.max_breakpoints);
+  p747 "cache control hint5m" (let bp = C747.new_breakpoints () in
+    match C747.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs747 j | None -> "none");
+  p747 "cache control drain" (let bp = C747.new_breakpoints ~cap:2 () in
+    let first = C747.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C747.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p747 "places none policy" (b747 (C747.places_markers (req [] [] [] None C747.No_explicit)));
+  p747 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs747 v) (C747.openai_ttl_fields C747.Explicit_all (Some (C747.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p747 "manual of applied2" (let r = C747.apply (req [C747.Tool{name="t747";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C747.Auto) C747.Explicit_all) in
+    let m = C747.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p747 "partial to json2" (js747 (A747.partial_to_json {A747.text=""}));
+  p747 "partial of json text" (match A747.partial_of_json (parse747 {|{"text":"hi747"}|}) with Some x -> x.text | None -> "none");
+  p747 "partial of json scalar" (match A747.partial_of_json (parse747 {|{"text":747}|}) with Some x -> x.text | None -> "none");
+  p747 "with partial set" (let e = {A747.reason_tag="Y747";message="m747";partial=None} in
+    match (A747.with_partial e (Some {A747.text=""})).partial with Some x -> x.text | None -> "none");
+  p747 "with partial keep" (let e = {A747.reason_tag="Y747";message="m747";partial=Some {A747.text=""}} in
+    match (A747.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E747 = A747.Extraction in
+  p747 "ext consts2" (E747.provider ^ "|" ^ E747.route_name ^ "|" ^ string_of_int (List.length E747.answer_types));
+  p747 "ext endpoint plain" (E747.endpoint_path "/a/b747/" ^ "|" ^ E747.endpoint_path "");
+  p747 "ext body plain" (js747 (E747.body ~model_id:"m747" ~input:"" ~fields:[] ()));
+  p747 "ext validate bogus" (match E747.validate_fields [("f747", parse747 {|{"type":"bogus747"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p747 "ext is answer3" (String.concat "," (List.map (fun t -> b747 (E747.is_answer_type t)) ["boolean";"estimate";"bogus747";""]));
+  let dec t s = match E747.decode_answer t (parse747 s) with Ok j -> js747 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p747 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":747}|}); ("number",{|{"value":"747"}|});
+     ("date",{|{"value":747}|}); ("list",{|{"value":"x747"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E747.decode_response ~fields (parse747 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js747 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo747 u.inputTokens^"/"^fo747 u.outputTokens^"/"^fo747 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p747 "ext resp two fields" (resp [("f",parse747 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b747"}}}}|});
+  p747 "ext resp extra answer" (resp [("f",parse747 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":747}}}}|});
+  p747 "ext resp empty env" (resp [("f",parse747 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp747 = A747.Compaction in
+  p747 "comp part full" (match Cp747.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q747");("encrypted",Message.String "enc747")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p747 "comp part summary only2" (match Cp747.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p747")]) with
+    Some c -> c.provider | None -> "none");
+  p747 "comp part null" (match Cp747.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p747 "comp resp with usage" (match Cp747.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b747 (u <> None) | None -> "none");
+  p747 "comp resp scalar" (match Cp747.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p747 "comp can forms2" (String.concat "," (List.map (fun m -> b747 (Cp747.can_compact ?mechanism:m Cp747.no_compact_api))
+    [Some "endpoint"; Some "trigger747"; Some ""]));
+  p747 "comp unsupported trigger2" (match Cp747.unsupported_compaction ~provider:"p747" ~route:"r747" ~mechanism:"endpoint747" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p747 "comp unsupported endpoint2" (match Cp747.unsupported_compaction ~provider:"p747" ~route:"r747" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re747 = A747.Request_encoding in
+  p747 "enc of valid2" (String.concat "," (List.map (fun s -> match Re747.of_string s with Some e -> Re747.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p747 "enc threshold2" (string_of_int (Re747.fast_gzip_threshold / 747));
+  p747 "enc headers gzip" (let (hs, body) = Re747.headers ~encoding:Re747.Zstd "hi747" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p747 "enc compress small" (match Re747.compress "x747" (Some Re747.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p747 "enc compress none enc" (match Re747.compress "x747" (Some Re747.None_encoding) with Some _ -> "some" | None -> "none");
+  p747 "enc decompress plain" (match Re747.decompress Re747.Gzip "not-gzip747" with Some s -> s | None -> "none");
+  (* route *)
+  let module R747 = A747.Route_adapter in
+  let proto : (Json.t, string, int) R747.protocol = { id="p747";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R747.http ~name:"n747" ~kind:"k747" ~protocol:proto ~path:"v747" in
+  let model = { R747.id="m747"; provider="prov747"; api } in
+  let reqh = R747.request ~model:{model with api=R747.with_base_url api "http://h/base747/"} ~prompt:"hi747" in
+  p747 "route compile slash" (match R747.compile reqh with Ok pr -> pr.url ^ " " ^ js747 pr.body | Error e -> e.message);
+  p747 "route terminal ok" (match R747.require_terminal ~route:"r747"
+      [Turn.Text_delta{id="1";text="hi747";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p747 "route terminal no finish" (match R747.require_terminal ~route:"r747"
+      [Turn.Text_delta{id="1";text="hi747";native=None}; Turn.Text_delta{id="2";text="more747";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p747 "route stream empty" (match R747.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p747 "route generate finish2" (match R747.generate ~send:(fun ~url:_ ~body:_ -> "a747\nb747\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all747 = List.rev !collected747 in
+   let slice747 a747 b747 =
+     List.filteri (fun i747 _ -> i747 >= a747 && i747 < b747) all747
+   in
+   check "D747 1 token sub sum"
+     (slice747 0 8 =
+      [
+        "747.";
+        "0.";
+        "nan";
+        "746.5";
+        "0.";
+        "-inf";
+        "None";
+        "1495." ])
+   ;
+   check "D747 2 visible tool-result"
+     (slice747 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "2241.";
+        "{\"type\":\"error\",\"value\":\"e747\"}";
+        "{\"type\":\"json\",\"value\":[747]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D747 3 is-value sanitize"
+     (slice747 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D747 4 sanitize json allow repair"
+     (slice747 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D747 5 repair parse-partial"
+     (slice747 32 40 =
+      [
+        "780d0a79373437";
+        "0b1b";
+        "e29da4";
+        "\"a747\239\191\189\"";
+        "{\"k747\239\191\189\":\"v747\"}";
+        "{\"a\":[{\"b747\":[{\"c747\":\"\239\191\189747\"}]}]}";
+        "511 496 0 -748 0 12 0 13";
+        "{\\\"i\\\":747,}" ])
+   ;
+   check "D747 6 parse-partial shapes"
+     (slice747 40 48 =
+      [
+        "{'j':1494}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u747\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[747]";
+        "{}" ])
+   ;
+   check "D747 7 parse-partial allow merge"
+     (slice747 48 56 =
+      [
+        "\"x747\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "747" ])
+   ;
+   check "D747 8 merge cost-matches"
+     (slice747 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t747\"";
+        "[747]";
+        "{}";
+        "[747e999]";
+        "[747]";
+        "true";
+        "null" ])
+   ;
+   check "D747 9 cost-matches ops"
+     (slice747 64 72 =
+      [
+        "{\"a\":747}";
+        "\"s747\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":747}";
+        "{\"a\":{\"b\":1494}}";
+        "{\"a\":747}" ])
+   ;
+   check "D747 10 override factor"
+     (slice747 72 80 =
+      [
+        "{\"a\":747}";
+        "{\"a\":747}";
+        "{\"a\":{\"b\":747,\"c\":2241}}";
+        "{\"when\":{\"x\":747},\"a\":1494}";
+        "{\"a\":747}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D747 11 factor estimate"
+     (slice747 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D747 12 estimate facts trim encode"
+     (slice747 88 96 =
+      [
+        "false";
+        "{\"price\":747,\"overrides\":null}";
+        "{\"price\":747,\"overrides\":[\"x747\"]}";
+        "{\"price\":747,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1494},{\"price\":2241}]}";
+        "{\"price\":747,\"overrides\":[{\"when\":{\"x\":{\"equals\":747}},\"price\":1494},{\"price\":2241}]}";
+        "1.";
+        "1494.";
+        "747." ])
+   ;
+   check "D747 13 encode valid-url"
+     (slice747 96 104 =
+      [
+        "1.";
+        "747.";
+        "1.";
+        "0.";
+        "0.";
+        "1494.";
+        "1.494";
+        "1494." ])
+   ;
+   check "D747 14 valid-url query endpoint"
+     (slice747 104 112 =
+      [
+        "1116018.";
+        "747.";
+        "inf";
+        "serviceTier=flex747,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1494.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h747/api";
+        "" ])
+   ;
+   check "D747 15 endpoint normalize"
+     (slice747 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!747*()";
+        "x%40y%3Az747";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D747 16 normalize fold"
+     (slice747 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=747";
+        "http://h/p?b=";
+        "http://h/p?a=747&a=1494";
+        "http://h/p?b=747";
+        "http://h/apiv747" ])
+   ;
+   check "D747 17 fold secret auth"
+     (slice747 128 136 =
+      [
+        "http://h/v747?";
+        "InvalidRequest: Invalid request URL: /v747";
+        "assistant:[text:first747] | assistant:[call:c747/f747] | tool:[res:c747/f747={\"type\":\"text\",\"value\":\"ok747\"}]";
+        "assistant:[call:747/h747] | tool:[res:747/h747={\"type\":\"text\",\"value\":\"ok747\"}]";
+        "assistant:[call:747/f,call:1494/g] | tool:[res:747/f={\"type\":\"text\",\"value\":\"a747\"},res:1494/g={\"type\":\"text\",\"value\":\"dup747\"}]";
+        "system:[text:dev747]";
+        "user:[file:{\"uri\":\"u747.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:747/f] | tool:[res:747/f={\"type\":\"text\",\"value\":\"x747\"}]" ])
+   ;
+   check "D747 18 auth headers api-key"
+     (slice747 136 144 =
+      [
+        "assistant:[text:mid747] | tool:[res:747/f={\"type\":\"text\",\"value\":\"x747\"}]";
+        "T:a747b747,R:r747";
+        "none";
+        "None";
+        "t747a,t747b";
+        "";
+        "T:ab747";
+        "R:r" ])
+   ;
+   check "D747 19 auth custom media kind"
+     (slice747 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "747";
+        "x-a=2241";
+        "X-A=747";
+        "Ok authorization=Bearer tok747";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v747";
+        "Ok authorization=Bearer env747" ])
+   ;
+   check "D747 20 media detect extension"
+     (slice747 152 160 =
+      [
+        "Ok authorization=Bearer tok747";
+        "Ok a747=b747";
+        "Ok a=1494";
+        "Ok c=1494";
+        "Authentication:Missing auth credential: K747";
+        "Ok authorization=Bearer env747";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D747 21 media data-url base64"
+     (slice747 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D747 22 base64 make inline"
+     (slice747 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D747 23 inline source asset"
+     (slice747 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D747 24 asset gateway resolve"
+     (slice747 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTQ5NA==";
+        "application/octet-stream|url:https://h/x747.jpg";
+        "image/gif|bytes:474946383961373437";
+        "application/octet-stream|url:https://h/x747.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D747 25 resolve select cache"
+     (slice747 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f747\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z747.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "747.";
+        "audio/mpeg|url:https://h/t747.mp3";
+        "all" ])
+   ;
+   check "D747 26 cache manual breakpoints"
+     (slice747 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D747 27 breakpoints places partial"
+     (slice747 208 216 =
+      [
+        "false true none";
+        "tools[b747,ns747(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t747] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D747 28 partial extraction"
+     (slice747 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi747";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D747 29 extraction decode response"
+     (slice747 224 232 =
+      [
+        "//a/b747/|/";
+        "{\"model\":\"m747\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D747 30 compaction encoding"
+     (slice747 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b747\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q747/-";
+        "none";
+        "none" ])
+   ;
+   check "D747 31 encoding route"
+     (slice747 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint747";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "2807";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D747 32 route terminal stream"
+     (slice747 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base747/v747 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
