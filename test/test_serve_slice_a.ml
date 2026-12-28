@@ -348255,5 +348255,797 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r743 native=google={\"thoughtSignature\":\"rs743\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs743\"} | Tool_call c743 f {} native=google={\"thoughtSignature\":\"cs743\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D744 Ai_core seventy-eighth deep boundary
+     remainder: rotation D741 Ai_core
+     seventy-seventh/D742 Provider_openai
+     seventy-seventh/D743 Provider_gemini
+     seventy-seventh, next Ai_core seventy-eighth;
+     self-take continuation, D743 sent 103473
+     awaiting muse booking, no new muse dispatch
+     since watermark 103474 (103479 routine
+     routine/board covered in report).
+     explore measured Ai_core 3060 lines with
+     seventy-seven prior faces still has a full
+     remainder (167/256 values differ from D741
+     after rotation numeric normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D741 with
+     744/1488 values (gen744 flips 190/190 gen572
+     pairs reverse b->a, opposite D741 direction,
+     same as D738; pair142 forward per D741
+     state, see gen744.py): token/visible
+     arithmetic edges, tool-result/is-value
+     shapes, sanitize surrogate/overlong, Allow
+     combos, repair, parse-partial and allow
+     cross gates, merge, cost-matches ops,
+     override/factor, estimate, facts/trim/encode/
+     valid-url/query/endpoint, normalize, fold,
+     secret/auth headers, media kind/detect/
+     data-url/base64/make/inline/source/asset,
+     gateway/cache resolve/select/manual/
+     breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A744 = Ai_core in
+   let module M744 = Ai_core.Media in
+   let module C744 = Ai_core.Cache_policy in
+   let js744 = Json.to_string in
+   let parse744 s744 =
+     match Json.parse s744 with Ok j744 -> j744 | Error _ -> failwith s744
+   in
+   let b744 = string_of_bool in
+   let mjs744 =
+     let rec go744 = function
+       | Message.Null -> "null"
+       | Message.Bool x744 -> string_of_bool x744
+       | Message.Int i744 -> string_of_int i744
+       | Message.Float f744 -> string_of_float f744
+       | Message.String s744 -> "\"" ^ s744 ^ "\""
+       | Message.Array xs744 ->
+           "[" ^ String.concat "," (List.map go744 xs744) ^ "]"
+       | Message.Object fs744 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k744, v744) -> "\"" ^ k744 ^ "\":" ^ go744 v744) fs744)
+           ^ "}"
+     in
+     go744
+   in
+   let fo744 = function None -> "None" | Some f744 -> string_of_float f744 in
+   let hex744 s744 =
+     String.concat ""
+       (List.init (String.length s744)
+          (fun i744 -> Printf.sprintf "%02x" (Char.code s744.[i744])))
+   in
+   let collected744 = ref [] in
+   let p744 _label744 v744 = collected744 := v744 :: !collected744 in
+  (
+  (* token *)
+  p744 "sub zero neg" (fo744 (A744.subtract_tokens (Some (-744.)) (Some 744.)));
+  p744 "sub inf neginf" (fo744 (A744.subtract_tokens (Some infinity) (Some infinity)));
+  p744 "sub nan" (fo744 (A744.subtract_tokens (Some 744.) (Some nan)));
+  p744 "sub tiny" (fo744 (A744.subtract_tokens (Some 744.5) (Some 1488.)));
+  p744 "sum frac pair" (fo744 (A744.sum_tokens [Some 0.744; Some 0.431; Some (-1.)]));
+  p744 "sum big" (fo744 (A744.sum_tokens [Some 1e308; Some (-1e308)]));
+  p744 "sum two none" (fo744 (A744.sum_tokens [None; Some 744.; None]));
+  p744 "sum cancel" (fo744 (A744.sum_tokens [Some (-744.); Some 744.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p744 "visible neg o" (string_of_float (A744.visible_output_tokens (usage (Some 2232.) (Some 744.))));
+  p744 "visible r half" (string_of_float (A744.visible_output_tokens (usage (Some 0.) (Some (-744.)))));
+  p744 "visible neg pos r" (string_of_float (A744.visible_output_tokens (usage None (Some 744.))));
+  p744 "visible none r" (string_of_float (A744.visible_output_tokens (usage (Some (-1488.)) (Some (-744.)))));
+  (* tool result *)
+  p744 "trv text type" (js744 (A744.tool_result_value ~result_type:"json" (Json.Array [])));
+  p744 "trv default type" (js744 (A744.tool_result_value (Json.Object [("a744", Json.Bool true)])));
+  p744 "trv empty type" (js744 (A744.tool_result_value ~result_type:"content" (Json.String "x744")));
+  p744 "trv caps error" (js744 (A744.tool_result_value ~result_type:"Error" (Json.Number "744")));
+  List.iter (fun s -> p744 ("is_trv2 "^s) (b744 (A744.is_tool_result_value (parse744 s))))
+    [{|{"type":"error","value":744}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"744"}|}; {|{"type":"content","value":[{"type":"file","id":"f744"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":744}]}|};
+     {|{"type":744,"value":"x"}|};
+     {|[]|}; {|"x744"|}; {|{"value":744}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p744 ("san2 "^l) (hex744 (A744.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y744\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p744 "sanjson str top" (js744 (A744.sanitize_json (Json.String "\xed\xa0\x80b744")));
+  p744 "sanjson key surrogate" (js744 (A744.sanitize_json (Json.Object [("\xed\xb0\x80k744",Json.Number "1488")])));
+  p744 "sanjson nested arr" (js744 (A744.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b744",Json.Array [Json.Object [("c744",Json.String "744\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p744 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A744.Allow.all land lnot A744.Allow.atom) (A744.Allow.atom land A744.Allow.collection) (A744.Allow.special lor A744.Allow.bool) 744 (A744.Allow.neg_infinity lor A744.Allow.infinity) (A744.Allow.obj land A744.Allow.arr) (A744.Allow.str land A744.Allow.bool) (A744.Allow.num lor A744.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p744 ("repair2 "^String.escaped s) (String.escaped (A744.repair_json s)))
+    [{|{"j":[744,],}|}; "{'k':1488}"; {|"\ud800\udc00"|}; {|"\u744x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js744 (match allow with None -> A744.parse_partial s | Some a -> A744.parse_partial ~allow:a s)
+    with A744.Partial_json m -> "Partial:"^m | A744.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p744 ("pp2 "^String.escaped s) (pp s))
+    ["0b744"; "[744,1488}"; {|{"a":744]|}; "\"x744\"y"; "[744;1488]"; "nul744"; "tru744"; "fals744";
+     "[744.]"; "-.744"; "744e-"; "744."; "\"s744"; "[744,1488,]"; {|{a:744}|};
+     "[744e-999]"; "\n [ 744 ] \n"];
+  p744 "pp allow num str2" (pp ~allow:A744.Allow.num "\"s744\"");
+  p744 "pp allow str num2" (pp ~allow:A744.Allow.str "744");
+  p744 "pp allow arr obj2" (pp ~allow:A744.Allow.arr "true");
+  p744 "pp allow obj arr2" (pp ~allow:A744.Allow.obj "[744]");
+  p744 "pp allow inf neg2" (pp ~allow:A744.Allow.infinity "Infinity");
+  p744 "pp allow neginf pos2" (pp ~allow:A744.Allow.neg_infinity "-Infinity");
+  p744 "pp allow zero arr2" (pp ~allow:0 "744");
+  p744 "pp allow atom arr2" (pp ~allow:A744.Allow.atom "[744]");
+  (* merge *)
+  p744 "merge patch scalar over obj" (js744 (A744.merge_json (parse744 {|{"a":{"b":744,"c":1488}}|}) (parse744 {|{"a":1488}|})));
+  p744 "merge arr over arr" (js744 (A744.merge_json (parse744 {|{"a":[744,1488]}|}) (parse744 {|{"a":[1488]}|})));
+  p744 "merge empty obj patch" (js744 (A744.merge_json (parse744 {|{"a":744,"b":1488}|}) (parse744 {|{"c":2232}|})));
+  p744 "merge null base" (js744 (A744.merge_json (Json.Array [Json.Number "744"]) (parse744 {|{"a":744}|})));
+  p744 "merge deep keep sibling" (js744 (A744.merge_json (parse744 {|{"a":{"b":{"d":744},"c":1488}}|}) (parse744 {|{"a":{"b":{"d":1488}}}|})));
+  p744 "merge when in patch only" (js744 (A744.merge_json (parse744 {|{"a":744}|}) (parse744 {|{"when":{"x":744},"a":1488}|})));
+  p744 "merge num base obj patch" (js744 (A744.merge_json (Json.Number "744") (parse744 {|{"a":744}|})));
+  (* cost_matches *)
+  let cm w facts = match A744.cost_matches (parse744 w) facts with None -> "None" | Some v -> b744 v in
+  p744 "cm any empty2" (cm {|{"all":[]}|} []);
+  p744 "cm all both true" (cm {|{"all":[{"x":{"equals":744}},{"y":{"equals":1488}}]}|} [("x",A744.Fact_number 744.);("y",A744.Fact_number 1488.)]);
+  p744 "cm any missing fact" (cm {|{"any":[{"x":{"equals":744}},{"y":{"equals":1488}}]}|} [("x",A744.Fact_number 744.)]);
+  p744 "cm not missing" (cm {|{"not":{"x":{"equals":744}}}|} []);
+  p744 "cm not scalar" (cm {|{"not":744}|} []);
+  p744 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A744.Fact_number 744.)]);
+  p744 "cm equals num vs str" (cm {|{"x":{"equals":"s744"}}|} [("x",A744.Fact_number 744.)]);
+  p744 "cm in nums" (cm {|{"x":{"in":["a744","b744"]}}|} [("x",A744.Fact_string "c744")]);
+  p744 "cm lt str bound" (cm {|{"x":{"lt":"1488"}}|} [("x",A744.Fact_number 744.)]);
+  p744 "cm gte eq bound" (cm {|{"x":{"gte":1488}}|} [("x",A744.Fact_number 1488.)]);
+  p744 "cm lte over" (cm {|{"x":{"lte":744}}|} [("x",A744.Fact_number 1488.)]);
+  p744 "cm unknown key cond" (cm {|{"x":{"between":744}}|} [("x",A744.Fact_number 1488.)]);
+  (* override/factor *)
+  p744 "override overrides null" (js744 (A744.cost_override (parse744 {|{"price":744,"overrides":"x744"}|}) []));
+  p744 "override string item" (js744 (A744.cost_override (parse744 {|{"price":744,"overrides":[744]}|}) []));
+  p744 "override no when match" (js744 (A744.cost_override (parse744 {|{"price":744,"overrides":[{"price":1488},{"when":{},"price":2232}]}|}) []));
+  p744 "override when missing fact" (js744 (A744.cost_override (parse744 {|{"price":744,"overrides":[{"when":{"x":{"equals":744}},"price":1488},{"price":2232}]}|}) [("x",A744.Fact_number 744.)]));
+  let cf f path = string_of_float (A744.cost_factor_at (parse744 f) path) in
+  p744 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p744 "cf deep num" (cf {|{"a":{"b":1488}}|} ["a";"b";"c"]);
+  p744 "cf scalar mid path" (cf {|{"a":[744]}|} ["a";"b"]);
+  p744 "cf numeric string" (cf {|{"a":"744.5x"}|} ["a"]);
+  p744 "cf empty path obj" (cf {|{"a":744}|} []);
+  p744 "cf arr leaf" (cf {|{"a":[744,1488]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A744.estimate_cost (parse744 cost) u facts) in
+  let u = A744.empty_cost_usage in
+  p744 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1488.; cache_read_input_tokens=Some 744.} []);
+  p744 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-744.)} []);
+  p744 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1488.; reasoning_tokens=Some 744.} []);
+  p744 "est websearch zero" (est {|{"webSearch":{"price":744}}|} {u with web_searches=Some 0.} []);
+  p744 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":744}]}|}
+    {u with input_tokens=Some 744.} [("x",A744.Fact_number 2.)]);
+  p744 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":744}}}|} {u with media=[("audio","input",[("minutes",1488.)])]} []);
+  p744 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1488000.; input_tokens=Some 1488.} []);
+  p744 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A744.Fact_string s->s|A744.Fact_number n->string_of_float n|A744.Fact_bool x->b744 x))
+    (A744.cost_facts ~usage:usg ~body:(parse744 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p744 "facts tier string" (facts {|{"service_tier":"priority744","speed":"slow744"}|} Turn.empty_usage None);
+  p744 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "744h"));
+  p744 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1488.; cacheReadInputTokens=Some 744.} None);
+  p744 "trim no slash" (String.escaped (A744.trim_base_url "http://h744/api"));
+  p744 "trim empty" (String.escaped (A744.trim_base_url ""));
+  p744 "encode reserved" (A744.encode_uri_component "a/b?c#d");
+  p744 "encode tilde bang" (A744.encode_uri_component "~744._-");
+  p744 "encode space pct" (A744.encode_uri_component "x y%z744");
+  List.iter (fun s -> p744 ("valid2 "^s) (b744 (A744.valid_url s)))
+    ["https://h744:443/x"; "ws://h/x744"; "http://h/%zz"; "http://-h744";
+     "https://h/p?744"; "http://[::1]:744"; "http://h:744x"; "http://h..744"];
+  p744 "query append second" (A744.apply_query "http://h/p?x=744#frag" [("z",[""])]);
+  p744 "query empty val" (A744.apply_query "http://h/p" [("b",["v744"])]);
+  p744 "query dup keys list" (A744.apply_query "http://h/p?a=0&a=1" [("a",["744"]);("b",["1488"])]);
+  p744 "query multi vals2" (A744.apply_query "http://h/p" [("a",["744";"1488"]);("b",[])]);
+  p744 "render slash path" (match A744.endpoint_render ~base_url:"http://h/api" ~path:"/v744" () with Ok s->s|Error e->e);
+  p744 "render query list" (match A744.endpoint_render ~base_url:"http://h" ~path:"/v744/" ~query:[("a",["744";"1488"])] () with Ok s->s|Error e->e);
+  p744 "render no base path" (match A744.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A744.history_message = { role; content } in
+  let call id name ns pe = A744.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A744.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A744.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A744.History_text t -> "text:"^t | A744.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A744.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js744 r.result | A744.History_file j -> "file:"^js744 j) m.content)^"]") msgs) in
+  let txt v = parse744 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p744 "norm call result same msg" (show (A744.normalize_tool_history [msg "user" [A744.History_text "first744"]; msg "assistant" [call "c744" "f744" None false];
+    msg "tool" [res "c744" "f744" None false (txt "ok744")]]));
+  p744 "norm pe call only" (show (A744.normalize_tool_history [msg "assistant" [call "744" "h744" None true]; msg "tool" [res "744" "h744" None true (txt "ok744")]]));
+  p744 "norm dup result" (show (A744.normalize_tool_history [msg "assistant" [call "744" "f" None false; call "1488" "g" None false];
+    msg "tool" [res "744" "f" None false (txt "a744"); res "1488" "g" None false (txt "dup744")]]));
+  p744 "norm system only" (show (A744.normalize_tool_history [msg "developer" [A744.History_text "dev744"]]));
+  p744 "norm file part" (show (A744.normalize_tool_history [msg "user" [A744.History_file (parse744 {|{"uri":"u744.pdf","mime":"application/pdf"}|})]]));
+  p744 "norm ns mismatch" (show (A744.normalize_tool_history [msg "assistant" [call "744" "f" (Some "a744") false];
+    msg "tool" [res "744" "f" (Some "b744") false (txt "x744")]]));
+  p744 "norm assistant mid" (show (A744.normalize_tool_history [msg "user" [A744.History_text "mid744"]; msg "tool" [res "744" "f" None false (txt "x744")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A744.Fold_text t -> "T:"^t.text | A744.Fold_reasoning r -> "R:"^r.text
+    | A744.Fold_tool_call c -> "C:"^c.id^":"^c.name | A744.Fold_tool_result r -> "Res:"^r.id
+    | A744.Fold_compaction c -> "Comp:"^c.provider) (A744.fold_content st)) in
+  let fold evs = let st = A744.fold_empty () in List.iter (fun e -> ignore (A744.fold_reduce st e)) evs; st in
+  p744 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="744";text="a744";native=None};
+    Turn.Reasoning_delta{id="744";text="r744";native=None}; Turn.Text_delta{id="744";text="b744";native=None}]));
+  p744 "fold complete stop" (match A744.fold_complete (fold [Turn.Text_delta{id="1";text="yo744";native=None};
+    Turn.Text_delta{id="2";text="more744";native=None}]) with Some _ -> "some" | None -> "none");
+  p744 "fold partial reasoning" (match A744.partial_of_fold (fold [Turn.Text_delta{id="744";text="part744";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p744 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t744a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t744a";name="g744";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A744.fold_tool_call) -> c.id) (A744.fold_tool_calls st)));
+  p744 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost744";native=None}]));
+  p744 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin744";native=None}; Turn.Text_delta{id="1";text="b744";native=None}]));
+  p744 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r744";native=None}]));
+  (* secret/auth *)
+  let module Au744 = A744.Auth in
+  p744 "secret placeholder2" (b744 (A744.Secret.is_placeholder (A744.Secret.make "changeme744")) ^ b744 (A744.Secret.is_placeholder (A744.Secret.make "744"))
+    ^ A744.Secret.to_string (A744.Secret.make "sk-real") ^ js744 (A744.Secret.to_json (A744.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au744.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p744 "auth get header exact" (match Au744.get_header [("X-A","744");("x-a","1488")] "X-A" with Some v -> v | None -> "none");
+  p744 "auth set replace dup" (hdrs (Au744.set_header [("X-A","744");("x-a","1488")] "X-C" "2232"));
+  p744 "auth remove exact" (hdrs (Au744.remove_header [("X-A","744");("X-B","1488")] "X-A"));
+  p744 "auth bearer value" (apply (Au744.bearer " ") []);
+  p744 "auth header empty name" (apply (Au744.header "" "v744") []);
+  p744 "auth api_key env first" (apply (Au744.from_authentication ~env:(fun n -> if n="K1" then Some "v744" else None) (Au744.api_key ["K1";"K2"]) None) []);
+  p744 "auth api_key env none" (apply (Au744.from_authentication ~env:(fun _ -> Some "env744") (Au744.api_key ["K744"]) (Some None)) []);
+  p744 "auth api_key explicit none" (apply (Au744.from_authentication ~env:(fun _ -> Some "env744") (Au744.api_key ["K"]) (Some (Some ""))) []);
+  p744 "auth custom error" (apply (Au744.custom (fun _ -> Error (Au744.missing ""))) [("a744","b744")]);
+  p744 "auth and_then both ok" (apply (Au744.and_then (Au744.header "a" "744") (Au744.header "b" "1488")) []);
+  p744 "auth or_else second" (apply (Au744.or_else (Au744.header "b" "744") (Au744.header "c" "1488")) []);
+  p744 "auth to_ai_error named" (let (t,m) = Au744.to_ai_error (Au744.missing "") in t^":"^m);
+  p744 "auth config env set" (apply (Au744.credential_bearer (Au744.config ~env:(fun _ -> None) "K744")) []);
+  (* media *)
+  p744 "kind forms4" (String.concat "," (List.map M744.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p744 ("detect2 "^l) (match M744.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf744","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p744 ("ext2 "^s) (match M744.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p744 "filetype upper ext" (match M744.file_media_type "junk744" "photo744.JPG" with Some t -> t | None -> "none");
+  p744 "filetype dotfile" (match M744.file_media_type "junk744" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M744.media_type ^ "|" ^ (match a.M744.source with M744.Bytes r -> "bytes:"^hex744 r.data | M744.Base64 r -> "b64:"^r.data | M744.Url r -> "url:"^r.url | M744.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M744.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p744 ("dataurl4 "^s) (tryasset (fun () -> M744.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/744"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi744"];
+  p744 "parse data url b64" (match M744.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p744 ("isb64d "^String.escaped s) (b744 (M744.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p744 ("decodeheadd "^String.escaped s) (hex744 (M744.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p744 "b64 encode3" (String.concat "," (List.map M744.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "744"]));
+  p744 "make string url" (tryasset (fun () -> M744.make (M744.String_input "https://h/x744.png")));
+  p744 "make bytes png" (tryasset (fun () -> M744.make (M744.Bytes_input "\x89PNG744")));
+  p744 "image data url" (tryasset (fun () -> M744.image (M744.String_input "https://h/x744.gif")));
+  p744 "inline bytes2" (match M744.inline (M744.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p744 "inline url" (match M744.inline (M744.url ~media_type:"image/png" "https://h/i744.png") with Some _ -> "some" | None -> "none");
+  p744 "is_image forms2" (String.concat "," (List.map (fun mt -> b744 (M744.is_image_asset (M744.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p744 "source b64 json" (js744 (M744.source_to_json (M744.Bytes {data="";media_type="image/png"})));
+  p744 "source ref json" (js744 (M744.source_to_json (M744.Url {url="https://h/y744.png";media_type=None;expires_at=None})));
+  p744 "source of json ref" (match M744.source_of_json (parse744 {|{"type":"ref","provider":"google","id":"f744"}|}) with Some s -> js744 (M744.source_to_json s) | None -> "none");
+  p744 "asset json plain" (js744 (M744.asset_to_json (M744.url ~media_type:"image/png" "https://h/a744.png")));
+  p744 "local https ok" (match M744.local_file_rejection (M744.url "https://h/x744.png") with Some m -> m | None -> "none");
+  p744 "expires set" (fo744 (M744.expires_at (M744.url "https://h/x")));
+  p744 "from tool file https" (asset (M744.from_tool_file ~uri:"https://h/t744.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C744.No_explicit -> "none" | C744.Explicit_all -> "all" | C744.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p744 ("gateway4 "^s) (expl (C744.gateway_cache s)))
+    ["anthropic/claude-744"; "openai/gpt-744"; "google/gemini-744"; "mistral/x744"; "groq/x744"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C744.r_tools r.C744.r_system
+    (match r.C744.r_messages with None -> "none" | Some C744.Latest_user_message -> "user" | Some C744.Latest_assistant -> "asst" | Some (C744.Tail n) -> "tail"^string_of_int n) in
+  p744 "resolve object tail" (resolved (C744.resolve (Some (C744.Object {tools=Some true;system=Some true;messages=Some (Some (C744.Tail 3));ttl=Some "5m"}))));
+  p744 "resolve object none-msg" (resolved (C744.resolve (Some (C744.Object {tools=Some true;system=Some true;messages=Some (Some C744.Latest_user_message);ttl=Some "1h"}))));
+  p744 "resolve absent" (resolved (C744.resolve (Some (C744.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p744 "select no-explicit auto" (resolved (C744.select_policy C744.Explicit_all None));
+  p744 "select targets auto2" (resolved (C744.select_policy (C744.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C744.part = { kind; cache } in
+  let hint ttl : C744.hint = { ttl } in
+  let req tools system messages cache explicit : C744.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p744:C744.part) = p744.kind^(match p744.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C744.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C744.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C744.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C744.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C744.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C744.messages)^"]" in
+  let msgc role kinds : C744.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p744 "cache auto tools sys" (showreq (C744.apply (req [C744.Namespace{name="ns744";tools=[C744.Tool{name="a744";cache=None}]};C744.Tool{name="b744";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C744.Auto) C744.Explicit_all)));
+  p744 "cache manual tool hint2" (showreq (C744.with_manual (req [C744.Tool{name="t744";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C744.Explicit_all)
+    {C744.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p744 "cache manual mixed oob" (showreq (C744.with_manual (req [] [] [] None C744.Explicit_all)
+    {C744.tool_hints=[(744,hint None)];system_hints=[(-1,hint None)];message_hints=[((744,0),hint None)]}));
+  p744 "breakpoints cap0" (let bp = C744.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C744.max_breakpoints);
+  p744 "cache control hint5m" (let bp = C744.new_breakpoints () in
+    match C744.cache_control bp (Some (hint None)) with Some j -> mjs744 j | None -> "none");
+  p744 "cache control drain" (let bp = C744.new_breakpoints ~cap:1 () in
+    let first = C744.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C744.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p744 "places none policy" (b744 (C744.places_markers (req [] [] [] (Some C744.Auto) C744.Explicit_all)));
+  p744 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs744 v) (C744.openai_ttl_fields C744.Explicit_all (Some (C744.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p744 "manual of applied2" (let r = C744.apply (req [C744.Tool{name="t744";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C744.Auto) C744.Explicit_all) in
+    let m = C744.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p744 "partial to json2" (js744 (A744.partial_to_json {A744.text="hi744"}));
+  p744 "partial of json text" (match A744.partial_of_json (parse744 {|{"text":"","extra":744}|}) with Some x -> x.text | None -> "none");
+  p744 "partial of json scalar" (match A744.partial_of_json (parse744 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p744 "with partial set" (let e = {A744.reason_tag="Y744";message="m744";partial=None} in
+    match (A744.with_partial e (Some {A744.text="new744"})).partial with Some x -> x.text | None -> "none");
+  p744 "with partial keep" (let e = {A744.reason_tag="Y744";message="m744";partial=Some {A744.text="old744"}} in
+    match (A744.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E744 = A744.Extraction in
+  p744 "ext consts2" (E744.provider ^ "|" ^ E744.route_name ^ "|" ^ string_of_int (List.length E744.answer_types));
+  p744 "ext endpoint plain" (E744.endpoint_path "a/b/c744" ^ "|" ^ E744.endpoint_path "/");
+  p744 "ext body plain" (js744 (E744.body ~model_id:"m744" ~input:"input744" ~fields:[("h744", parse744 {|{"type":"text"}|});("i744", parse744 {|{"type":"list"}|})] ()));
+  p744 "ext validate bogus" (match E744.validate_fields [("f744", parse744 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p744 "ext is answer3" (String.concat "," (List.map (fun t -> b744 (E744.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E744.decode_answer t (parse744 s) with Ok j -> js744 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p744 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x744"}|}); ("number",{|{"value":744.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[744]}|});
+     ("estimate",{|{"value":744}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E744.decode_response ~fields (parse744 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js744 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo744 u.inputTokens^"/"^fo744 u.outputTokens^"/"^fo744 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p744 "ext resp two fields" (resp [("f",parse744 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b744"}},"usage":{"inputTokens":744,"outputTokens":1488,"totalTokens":2232}}}|});
+  p744 "ext resp extra answer" (resp [("f",parse744 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x744"}}}}|});
+  p744 "ext resp empty env" (resp [("f",parse744 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp744 = A744.Compaction in
+  p744 "comp part full" (match Cp744.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q744");("id",Message.String "i744");("encrypted",Message.String "enc744")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p744 "comp part summary only2" (match Cp744.part_of_json (Message.Object [("provider",Message.String "p744")]) with
+    Some c -> c.provider | None -> "none");
+  p744 "comp part null" (match Cp744.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p744 "comp resp with usage" (match Cp744.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 1488)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b744 (u <> None) | None -> "none");
+  p744 "comp resp scalar" (match Cp744.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p744 "comp can forms2" (String.concat "," (List.map (fun m -> b744 (Cp744.can_compact ?mechanism:m Cp744.no_compact_api))
+    [Some "trigger"; Some "auto744"; None]));
+  p744 "comp unsupported trigger2" (match Cp744.unsupported_compaction ~provider:"p744" ~route:"r744" ~mechanism:"trigger744" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p744 "comp unsupported endpoint2" (match Cp744.unsupported_compaction ~provider:"p744" ~route:"r744" ~mechanism:"auto744" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re744 = A744.Request_encoding in
+  p744 "enc of valid2" (String.concat "," (List.map (fun s -> match Re744.of_string s with Some e -> Re744.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none744"]));
+  p744 "enc threshold2" (string_of_int (Re744.fast_gzip_threshold mod 744));
+  p744 "enc headers gzip" (let (hs, body) = Re744.headers ~encoding:Re744.Gzip "hi744" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p744 "enc compress small" (match Re744.compress "x744" (Some Re744.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p744 "enc compress none enc" (match Re744.compress "" (Some Re744.None_encoding) with Some _ -> "some" | None -> "none");
+  p744 "enc decompress plain" (match Re744.decompress Re744.Zstd "not-zstd744" with Some s -> s | None -> "none");
+  (* route *)
+  let module R744 = A744.Route_adapter in
+  let proto : (Json.t, string, int) R744.protocol = { id="p1488";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R744.http ~name:"n744" ~kind:"k744" ~protocol:proto ~path:"/v744/" in
+  let model = { R744.id="m744"; provider="prov744"; api } in
+  let reqh = R744.request ~model:{model with api=R744.with_base_url api "http://h"} ~prompt:"yo744" in
+  p744 "route compile slash" (match R744.compile reqh with Ok pr -> pr.url ^ " " ^ js744 pr.body | Error e -> e.message);
+  p744 "route terminal ok" (match R744.require_terminal ~route:"r744"
+      [Turn.Text_delta{id="1";text="only744";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p744 "route terminal no finish" (match R744.require_terminal ~route:"r744"
+      [Turn.Text_delta{id="1";text="hi744";native=None}; Turn.Text_delta{id="2";text="more744";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p744 "route stream empty" (match R744.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p744 "route generate finish2" (match R744.generate ~send:(fun ~url:_ ~body:_ -> "x744\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all744 = List.rev !collected744 in
+   let slice744 a744 b744 =
+     List.filteri (fun i744 _ -> i744 >= a744 && i744 < b744) all744
+   in
+   check "D744 1 token sub sum"
+     (slice744 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.175";
+        "0.";
+        "744.";
+        "0.5" ])
+   ;
+   check "D744 2 visible tool-result"
+     (slice744 8 16 =
+      [
+        "1488.";
+        "744.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a744\":true}}";
+        "{\"type\":\"content\",\"value\":\"x744\"}";
+        "{\"type\":\"Error\",\"value\":744}" ])
+   ;
+   check "D744 3 is-value sanitize"
+     (slice744 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D744 4 sanitize json allow repair"
+     (slice744 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D744 5 repair parse-partial"
+     (slice744 32 40 =
+      [
+        "79373434090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b744\"";
+        "{\"\239\191\189k744\":1488}";
+        "{\"a\":[{\"b744\":[{\"c744\":\"744\239\191\189\"}]}]}";
+        "12 0 496 744 384 0 0 10";
+        "{\\\"j\\\":[744,],}" ])
+   ;
+   check "D744 6 parse-partial shapes"
+     (slice744 40 48 =
+      [
+        "{'k':1488}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u744x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[744,1488]";
+        "{\"a\":744}" ])
+   ;
+   check "D744 7 parse-partial allow merge"
+     (slice744 48 56 =
+      [
+        "\"x744\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "744" ])
+   ;
+   check "D744 8 merge cost-matches"
+     (slice744 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s744\"";
+        "[744,1488]";
+        "{}";
+        "[744e-999]";
+        "[744]";
+        "\"s744\"";
+        "744" ])
+   ;
+   check "D744 9 cost-matches ops"
+     (slice744 64 72 =
+      [
+        "true";
+        "[744]";
+        "Infinity";
+        "-Infinity";
+        "744";
+        "[744]";
+        "{\"a\":1488}";
+        "{\"a\":[1488]}" ])
+   ;
+   check "D744 10 override factor"
+     (slice744 72 80 =
+      [
+        "{\"a\":744,\"b\":1488,\"c\":2232}";
+        "{\"a\":744}";
+        "{\"a\":{\"b\":{\"d\":1488},\"c\":1488}}";
+        "{\"a\":1488,\"when\":{\"x\":744}}";
+        "{\"a\":744}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D744 11 factor estimate"
+     (slice744 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D744 12 estimate facts trim encode"
+     (slice744 88 96 =
+      [
+        "false";
+        "{\"price\":744,\"overrides\":\"x744\"}";
+        "{\"price\":744,\"overrides\":[744]}";
+        "{\"price\":2232,\"overrides\":[{\"price\":1488},{\"when\":{},\"price\":2232}],\"when\":{}}";
+        "{\"price\":1488,\"overrides\":[{\"when\":{\"x\":{\"equals\":744}},\"price\":1488},{\"price\":2232}],\"when\":{\"x\":{\"equals\":744}}}";
+        "1.";
+        "1488.";
+        "1." ])
+   ;
+   check "D744 13 encode valid-url"
+     (slice744 96 104 =
+      [
+        "1.";
+        "744.";
+        "1.";
+        "744.";
+        "0.";
+        "1488.";
+        "0.";
+        "744." ])
+   ;
+   check "D744 14 valid-url query endpoint"
+     (slice744 104 112 =
+      [
+        "0.";
+        "1488.";
+        "nan";
+        "serviceTier=priority744,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=744h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1488.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h744/api";
+        "" ])
+   ;
+   check "D744 15 endpoint normalize"
+     (slice744 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~744._-";
+        "x%20y%25z744";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D744 16 normalize fold"
+     (slice744 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=744#frag&z=";
+        "http://h/p?b=v744";
+        "http://h/p?a=744&b=1488";
+        "http://h/p?a=744&a=1488";
+        "http://h/api/v744" ])
+   ;
+   check "D744 17 fold secret auth"
+     (slice744 128 136 =
+      [
+        "http://h/v744/?a=744&a=1488";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first744] | assistant:[call:c744/f744] | tool:[res:c744/f744={\"type\":\"text\",\"value\":\"ok744\"}]";
+        "assistant:[call:744/h744] | tool:[res:744/h744={\"type\":\"text\",\"value\":\"ok744\"}]";
+        "assistant:[call:744/f,call:1488/g] | tool:[res:744/f={\"type\":\"text\",\"value\":\"a744\"},res:1488/g={\"type\":\"text\",\"value\":\"dup744\"}]";
+        "developer:[text:dev744]";
+        "user:[file:{\"uri\":\"u744.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:744/f] | tool:[res:744/f={\"type\":\"text\",\"value\":\"x744\"}]" ])
+   ;
+   check "D744 18 auth headers api-key"
+     (slice744 136 144 =
+      [
+        "user:[text:mid744] | tool:[res:744/f={\"type\":\"text\",\"value\":\"x744\"}]";
+        "T:a744b744,R:r744";
+        "none";
+        "Some:part744";
+        "t744a,t744a";
+        "T:ghost744";
+        "T:fin744b744";
+        "R:r744" ])
+   ;
+   check "D744 19 auth custom media kind"
+     (slice744 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "744";
+        "X-A=744,x-a=1488,x-c=2232";
+        "X-B=1488";
+        "Ok authorization=Bearer  ";
+        "Ok =v744";
+        "Ok authorization=Bearer v744";
+        "Ok " ])
+   ;
+   check "D744 20 media detect extension"
+     (slice744 152 160 =
+      [
+        "Ok authorization=Bearer env744";
+        "Err :Missing auth credential: ";
+        "Ok a=744,b=1488";
+        "Ok b=744";
+        "Authentication:Missing auth credential: ";
+        "Err K744:K744 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D744 21 media data-url base64"
+     (slice744 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D744 22 base64 make inline"
+     (slice744 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/744";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D744 23 inline source asset"
+     (slice744 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D744 24 asset gateway resolve"
+     (slice744 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,NzQ0";
+        "application/octet-stream|url:https://h/x744.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x744.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D744 25 resolve select cache"
+     (slice744 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y744.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f744\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a744.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t744.png";
+        "all" ])
+   ;
+   check "D744 26 cache manual breakpoints"
+     (slice744 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D744 27 breakpoints places partial"
+     (slice744 208 216 =
+      [
+        "true false none";
+        "tools[ns744(1),b744*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t744*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D744 28 partial extraction"
+     (slice744 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi744\"}";
+        "";
+        "none";
+        "new744";
+        "old744";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D744 29 extraction decode response"
+     (slice744 224 232 =
+      [
+        "/a/b/c744|//";
+        "{\"model\":\"m744\",\"state\":\"input744\",\"fields\":{\"h744\":{\"type\":\"text\"},\"i744\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x744\"}";
+        "{\"value\":744.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[744]}" ])
+   ;
+   check "D744 30 compaction encoding"
+     (slice744 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b744\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q744/i744";
+        "none";
+        "none" ])
+   ;
+   check "D744 31 encoding route"
+     (slice744 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger744";
+        "Unknown compaction mechanism: auto744";
+        "gzip,zstd,none,none";
+        "560";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D744 32 route terminal stream"
+     (slice744 248 256 =
+      [
+        "17";
+        "none";
+        "none";
+        "http://h/v744/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
