@@ -374529,5 +374529,794 @@ finish") reqh with
         "Ok[1] Tool_call c776 f {} native=google={\"thoughtSignature\":\"cs776\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r776 native=google={\"thoughtSignature\":\"rs776\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs776\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D777 Ai_core eighty-ninth deep boundary
+     remainder: rotation D774 Ai_core
+     eighty-eighth/D775 Provider_openai
+     eighty-eighth/D776 Provider_gemini
+     eighty-eighth, next Ai_core eighty-ninth;
+     self-take continuation, member msgs
+     record-only.
+     explore measured Ai_core 3060 lines with
+     eighty-eight prior faces still has a full
+     remainder (167/256 values differ from D774
+     after rotation numeric normalization,
+     generic-numeric 145/256), so no fallback.
+     Pins flipped spellings/shapes vs D774 with
+     777/1554 values (gen777 flips 190/190 gen572
+     pairs forward a->b, opposite D774, same as
+     D771 direction; pair142 reverse per D774
+     state, see gen777.py): token/visible
+     arithmetic edges, tool-result/is-value
+     shapes, sanitize surrogate/overlong, Allow
+     combos, repair, parse-partial and allow
+     cross gates, merge, cost-matches ops,
+     override/factor, estimate, facts/trim/encode/
+     valid-url/query/endpoint, normalize, fold,
+     secret/auth headers, media kind/detect/
+     data-url/base64/make/inline/source/asset,
+     gateway/cache resolve/select/manual/
+     breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A777 = Ai_core in
+   let module M777 = Ai_core.Media in
+   let module C777 = Ai_core.Cache_policy in
+   let js777 = Json.to_string in
+   let parse777 s777 =
+     match Json.parse s777 with Ok j777 -> j777 | Error _ -> failwith s777
+   in
+   let b777 = string_of_bool in
+   let mjs777 =
+     let rec go777 = function
+       | Message.Null -> "null"
+       | Message.Bool x777 -> string_of_bool x777
+       | Message.Int i777 -> string_of_int i777
+       | Message.Float f777 -> string_of_float f777
+       | Message.String s777 -> "\"" ^ s777 ^ "\""
+       | Message.Array xs777 ->
+           "[" ^ String.concat "," (List.map go777 xs777) ^ "]"
+       | Message.Object fs777 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k777, v777) -> "\"" ^ k777 ^ "\":" ^ go777 v777) fs777)
+           ^ "}"
+     in
+     go777
+   in
+   let fo777 = function None -> "None" | Some f777 -> string_of_float f777 in
+   let hex777 s777 =
+     String.concat ""
+       (List.init (String.length s777)
+          (fun i777 -> Printf.sprintf "%02x" (Char.code s777.[i777])))
+   in
+   let collected777 = ref [] in
+   let p777 _label777 v777 = collected777 := v777 :: !collected777 in
+  (
+  (* token *)
+  p777 "sub zero neg" (fo777 (A777.subtract_tokens (Some 0.) (Some (-777.))));
+  p777 "sub inf neginf" (fo777 (A777.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p777 "sub nan" (fo777 (A777.subtract_tokens (Some nan) (Some nan)));
+  p777 "sub tiny" (fo777 (A777.subtract_tokens (Some 1554.) (Some 777.5)));
+  p777 "sum frac pair" (fo777 (A777.sum_tokens [Some 777.5; Some (-777.5); None]));
+  p777 "sum big" (fo777 (A777.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p777 "sum two none" (fo777 (A777.sum_tokens [None; None]));
+  p777 "sum cancel" (fo777 (A777.sum_tokens [Some 1.777; Some (-0.777); Some 1554.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p777 "visible neg o" (string_of_float (A777.visible_output_tokens (usage (Some 1554.) (Some 1554.))));
+  p777 "visible r half" (string_of_float (A777.visible_output_tokens (usage (Some (-777.)) (Some 0.))));
+  p777 "visible neg pos r" (string_of_float (A777.visible_output_tokens (usage None None)));
+  p777 "visible none r" (string_of_float (A777.visible_output_tokens (usage (Some 777.) (Some (-1554.)))));
+  (* tool result *)
+  p777 "trv text type" (js777 (A777.tool_result_value ~result_type:"error" (Json.String "e777")));
+  p777 "trv default type" (js777 (A777.tool_result_value (Json.Array [Json.Number "777"])));
+  p777 "trv empty type" (js777 (A777.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p777 "trv caps error" (js777 (A777.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p777 ("is_trv2 "^s) (b777 (A777.is_tool_result_value (parse777 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"777"}|};
+     {|{"type":"content","value":777}|}; {|{"type":"content","value":[{"type":"file","uri":"u777"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|777|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p777 ("san2 "^l) (hex777 (A777.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny777");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p777 "sanjson str top" (js777 (A777.sanitize_json (Json.String "a777\xed\xb0\x80")));
+  p777 "sanjson key surrogate" (js777 (A777.sanitize_json (Json.Object [("k777\xed\xa0\x80",Json.String "v777")])));
+  p777 "sanjson nested arr" (js777 (A777.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b777",Json.Array [Json.Object [("c777",Json.String "\xed\xb0\x80777")]])]])])));
+  (* allow *)
+  p777 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A777.Allow.atom lor A777.Allow.collection) (A777.Allow.all land A777.Allow.special) (A777.Allow.bool land A777.Allow.str) (lnot 777) (A777.Allow.infinity land A777.Allow.neg_infinity) (A777.Allow.arr lor A777.Allow.obj) (A777.Allow.num land A777.Allow.bool) (A777.Allow.str lor A777.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p777 ("repair2 "^String.escaped s) (String.escaped (A777.repair_json s)))
+    [{|{"i":777,}|}; "{'j':1554}"; {|"\udc00\ud800"|}; {|"\u777"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js777 (match allow with None -> A777.parse_partial s | Some a -> A777.parse_partial ~allow:a s)
+    with A777.Partial_json m -> "Partial:"^m | A777.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p777 ("pp2 "^String.escaped s) (pp s))
+    ["0x777"; "[777,1554)"; {|{"a":777)}|}; "\"x777\"z"; "[777:1554]"; "null777"; "true777"; "false777";
+     "[.777]"; "+777"; "777e+"; ".777"; "\"t777"; "[777,1554;]"; {|{'a':777}|};
+     "[777e999]"; "\t[777]\r"];
+  p777 "pp allow num str2" (pp ~allow:A777.Allow.num "true");
+  p777 "pp allow str num2" (pp ~allow:A777.Allow.str "null");
+  p777 "pp allow arr obj2" (pp ~allow:A777.Allow.arr "{\"a\":777}");
+  p777 "pp allow obj arr2" (pp ~allow:A777.Allow.obj "\"s777\"");
+  p777 "pp allow inf neg2" (pp ~allow:A777.Allow.infinity "-Infinity");
+  p777 "pp allow neginf pos2" (pp ~allow:A777.Allow.neg_infinity "Infinity");
+  p777 "pp allow zero arr2" (pp ~allow:0 "true");
+  p777 "pp allow atom arr2" (pp ~allow:A777.Allow.atom "{\"a\":777}");
+  (* merge *)
+  p777 "merge patch scalar over obj" (js777 (A777.merge_json (parse777 {|{"a":777}|}) (parse777 {|{"a":{"b":1554}}|})));
+  p777 "merge arr over arr" (js777 (A777.merge_json (parse777 {|{"a":[777]}|}) (parse777 {|{"a":777}|})));
+  p777 "merge empty obj patch" (js777 (A777.merge_json (parse777 {|{"a":777}|}) (parse777 {|{}|})));
+  p777 "merge null base" (js777 (A777.merge_json Json.Null (parse777 {|{"a":777}|})));
+  p777 "merge deep keep sibling" (js777 (A777.merge_json (parse777 {|{"a":{"b":777,"c":1554}}|}) (parse777 {|{"a":{"c":2331}}|})));
+  p777 "merge when in patch only" (js777 (A777.merge_json (parse777 {|{"when":{"x":777},"a":777}|}) (parse777 {|{"a":1554}|})));
+  p777 "merge num base obj patch" (js777 (A777.merge_json (Json.String "s777") (parse777 {|{"a":777}|})));
+  (* cost_matches *)
+  let cm w facts = match A777.cost_matches (parse777 w) facts with None -> "None" | Some v -> b777 v in
+  p777 "cm any empty2" (cm {|{"any":[]}|} []);
+  p777 "cm all both true" (cm {|{"all":[{"x":{"equals":777}},{"y":{"equals":1554}}]}|} [("x",A777.Fact_number 777.);("y",A777.Fact_number 777.)]);
+  p777 "cm any missing fact" (cm {|{"any":[{"x":{"equals":777}},{"y":{"equals":1554}}]}|} [("y",A777.Fact_number 1554.)]);
+  p777 "cm not missing" (cm {|{"not":{"x":{"equals":777}}}|} [("x",A777.Fact_number 777.)]);
+  p777 "cm not scalar" (cm {|{"not":"x777"}|} []);
+  p777 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A777.Fact_number 777.)]);
+  p777 "cm equals num vs str" (cm {|{"x":{"equals":777}}|} [("x",A777.Fact_string "777")]);
+  p777 "cm in nums" (cm {|{"x":{"in":[777,1554]}}|} [("x",A777.Fact_number 1554.)]);
+  p777 "cm lt str bound" (cm {|{"x":{"lt":777}}|} [("x",A777.Fact_number 777.)]);
+  p777 "cm gte eq bound" (cm {|{"x":{"gte":1554}}|} [("x",A777.Fact_number 777.)]);
+  p777 "cm lte over" (cm {|{"x":{"lte":1554}}|} [("x",A777.Fact_number 1554.)]);
+  p777 "cm unknown key cond" (cm {|{"x":{"neq":777}}|} [("x",A777.Fact_number 1554.)]);
+  (* override/factor *)
+  p777 "override overrides null" (js777 (A777.cost_override (parse777 {|{"price":777,"overrides":null}|}) []));
+  p777 "override string item" (js777 (A777.cost_override (parse777 {|{"price":777,"overrides":["x777"]}|}) []));
+  p777 "override no when match" (js777 (A777.cost_override (parse777 {|{"price":777,"overrides":[{"when":{"x":{"equals":1}},"price":1554},{"price":2331}]}|}) []));
+  p777 "override when missing fact" (js777 (A777.cost_override (parse777 {|{"price":777,"overrides":[{"when":{"x":{"equals":777}},"price":1554},{"price":2331}]}|}) []));
+  let cf f path = string_of_float (A777.cost_factor_at (parse777 f) path) in
+  p777 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p777 "cf deep num" (cf {|{"a":{"b":1554}}|} ["a";"b"]);
+  p777 "cf scalar mid path" (cf {|{"a":777}|} ["a";"b"]);
+  p777 "cf numeric string" (cf {|{"a":"x777"}|} ["a"]);
+  p777 "cf empty path obj" (cf {|777|} []);
+  p777 "cf arr leaf" (cf {|{"a":[777,1554]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A777.estimate_cost (parse777 cost) u facts) in
+  let u = A777.empty_cost_usage in
+  p777 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1554.; cache_read_input_tokens=Some 1554.} []);
+  p777 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p777 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 777.; reasoning_tokens=Some 1554.} []);
+  p777 "est websearch zero" (est {|{"webSearch":{"price":777}}|} {u with web_searches=Some 2.} []);
+  p777 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":777}]}|}
+    {u with input_tokens=Some 777.} [("x",A777.Fact_number 1.)]);
+  p777 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":777}}}|} {u with media=[("audio","input",[("seconds",1554.)])]} []);
+  p777 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 777000.; input_tokens=Some 1554.} []);
+  p777 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A777.Fact_string s->s|A777.Fact_number n->string_of_float n|A777.Fact_bool x->b777 x))
+    (A777.cost_facts ~usage:usg ~body:(parse777 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p777 "facts tier string" (facts {|{"service_tier":"flex777","speed":"fast777"}|} Turn.empty_usage None);
+  p777 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p777 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1554.; cacheReadInputTokens=Some 1554.} None);
+  p777 "trim no slash" (String.escaped (A777.trim_base_url "http://h777/api/"));
+  p777 "trim empty" (String.escaped (A777.trim_base_url "/"));
+  p777 "encode reserved" (A777.encode_uri_component "a+b=c&d");
+  p777 "encode tilde bang" (A777.encode_uri_component "!777*()");
+  p777 "encode space pct" (A777.encode_uri_component "x@y:z777");
+  List.iter (fun s -> p777 ("valid2 "^s) (b777 (A777.valid_url s)))
+    ["http://h777:80/x"; "wss://h/x777"; "https://h/%2"; "http://h777-";
+     "https://h/p#777"; "http://[::1]"; "http://h:0"; "http://.h777"];
+  p777 "query append second" (A777.apply_query "http://h/p#frag" [("z",["777"])]);
+  p777 "query empty val" (A777.apply_query "http://h/p?b=0" [("b",[""])]);
+  p777 "query dup keys list" (A777.apply_query "http://h/p?a=0" [("a",["777";"1554"])]);
+  p777 "query multi vals2" (A777.apply_query "http://h/p" [("a",[]);("b",["777"])]);
+  p777 "render slash path" (match A777.endpoint_render ~base_url:"http://h/api/" ~path:"v777" () with Ok s->s|Error e->e);
+  p777 "render query list" (match A777.endpoint_render ~base_url:"http://h/" ~path:"/v777" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p777 "render no base path" (match A777.endpoint_render ~base_url:"" ~path:"/v777" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A777.history_message = { role; content } in
+  let call id name ns pe = A777.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A777.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A777.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A777.History_text t -> "text:"^t | A777.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A777.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js777 r.result | A777.History_file j -> "file:"^js777 j) m.content)^"]") msgs) in
+  let txt v = parse777 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p777 "norm call result same msg" (show (A777.normalize_tool_history [msg "assistant" [A777.History_text "first777"]; msg "assistant" [call "c777" "f777" None false];
+    msg "tool" [res "c777" "f777" None false (txt "ok777")]]));
+  p777 "norm pe call only" (show (A777.normalize_tool_history [msg "assistant" [call "777" "h777" (Some "ns777") true]; msg "tool" [res "777" "h777" (Some "ns777") true (txt "ok777")]]));
+  p777 "norm dup result" (show (A777.normalize_tool_history [msg "assistant" [call "777" "f" None false; call "1554" "g" None true];
+    msg "tool" [res "777" "f" None false (txt "a777"); res "1554" "g" None true (txt "dup777")]]));
+  p777 "norm system only" (show (A777.normalize_tool_history [msg "system" [A777.History_text "dev777"]]));
+  p777 "norm file part" (show (A777.normalize_tool_history [msg "user" [A777.History_file (parse777 {|{"uri":"u777.png","mime":"image/png"}|})]]));
+  p777 "norm ns mismatch" (show (A777.normalize_tool_history [msg "assistant" [call "777" "f" (Some "a777") false];
+    msg "tool" [res "777" "f" None false (txt "x777")]]));
+  p777 "norm assistant mid" (show (A777.normalize_tool_history [msg "assistant" [A777.History_text "mid777"]; msg "tool" [res "777" "f" None false (txt "x777")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A777.Fold_text t -> "T:"^t.text | A777.Fold_reasoning r -> "R:"^r.text
+    | A777.Fold_tool_call c -> "C:"^c.id^":"^c.name | A777.Fold_tool_result r -> "Res:"^r.id
+    | A777.Fold_compaction c -> "Comp:"^c.provider) (A777.fold_content st)) in
+  let fold evs = let st = A777.fold_empty () in List.iter (fun e -> ignore (A777.fold_reduce st e)) evs; st in
+  p777 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="777";text="a777";native=None};
+    Turn.Reasoning_delta{id="1554";text="r777";native=None}; Turn.Text_delta{id="777";text="b777";native=None}]));
+  p777 "fold complete stop" (match A777.fold_complete (fold [Turn.Text_delta{id="1";text="yo777";native=None};
+    Turn.Text_delta{id="1";text="more777";native=None}]) with Some _ -> "some" | None -> "none");
+  p777 "fold partial reasoning" (match A777.partial_of_fold (fold [Turn.Reasoning_delta{id="777";text="part777";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p777 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t777a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t777b";name="g777";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A777.fold_tool_call) -> c.id) (A777.fold_tool_calls st)));
+  p777 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p777 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b777";native=None}]));
+  p777 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au777 = A777.Auth in
+  p777 "secret placeholder2" (b777 (A777.Secret.is_placeholder (A777.Secret.make "placeholder777")) ^ b777 (A777.Secret.is_placeholder (A777.Secret.make ""))
+    ^ A777.Secret.to_string (A777.Secret.make "sk-777") ^ js777 (A777.Secret.to_json (A777.Secret.make "sk-777")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au777.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p777 "auth get header exact" (match Au777.get_header [("X-A","777");("x-a","1554")] "x-a" with Some v -> v | None -> "none");
+  p777 "auth set replace dup" (hdrs (Au777.set_header [("X-A","777");("x-a","1554")] "X-A" "2331"));
+  p777 "auth remove exact" (hdrs (Au777.remove_header [("X-A","777");("X-B","1554")] "x-b"));
+  p777 "auth bearer value" (apply (Au777.bearer "tok777") []);
+  p777 "auth header empty name" (apply (Au777.header "X-777" "") []);
+  p777 "auth api_key env first" (apply (Au777.from_authentication ~env:(fun n -> if n="K2" then Some "v777" else None) (Au777.api_key ["K1";"K2"]) None) []);
+  p777 "auth api_key env none" (apply (Au777.from_authentication ~env:(fun _ -> Some "env777") (Au777.api_key ["K777"]) None) []);
+  p777 "auth api_key explicit none" (apply (Au777.from_authentication ~env:(fun _ -> Some "env777") (Au777.api_key ["K"]) (Some (Some "tok777"))) []);
+  p777 "auth custom error" (apply (Au777.custom (fun hs -> Ok hs)) [("a777","b777")]);
+  p777 "auth and_then both ok" (apply (Au777.and_then (Au777.header "a" "777") (Au777.header "a" "1554")) []);
+  p777 "auth or_else second" (apply (Au777.or_else (Au777.custom (fun _ -> Error (Au777.missing "x777"))) (Au777.header "c" "1554")) []);
+  p777 "auth to_ai_error named" (let (t,m) = Au777.to_ai_error (Au777.missing "K777") in t^":"^m);
+  p777 "auth config env set" (apply (Au777.credential_bearer (Au777.config ~env:(fun _ -> Some "env777") "K777")) []);
+  (* media *)
+  p777 "kind forms4" (String.concat "," (List.map M777.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p777 ("detect2 "^l) (match M777.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf777","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p777 ("ext2 "^s) (match M777.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p777 "filetype upper ext" (match M777.file_media_type "junk777" "photo777.PNG" with Some t -> t | None -> "none");
+  p777 "filetype dotfile" (match M777.file_media_type "junk777" "noext777" with Some t -> t | None -> "none");
+  let asset a = a.M777.media_type ^ "|" ^ (match a.M777.source with M777.Bytes r -> "bytes:"^hex777 r.data | M777.Base64 r -> "b64:"^r.data | M777.Url r -> "url:"^r.url | M777.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M777.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p777 ("dataurl4 "^s) (tryasset (fun () -> M777.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p777 "parse data url b64" (match M777.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p777 ("isb64d "^String.escaped s) (b777 (M777.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p777 ("decodeheadd "^String.escaped s) (hex777 (M777.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p777 "b64 encode3" (String.concat "," (List.map M777.base64_encode [""; "a"; "ab"; "\x00\x01"; "1554"]));
+  p777 "make string url" (tryasset (fun () -> M777.make (M777.String_input "https://h/x777.jpg")));
+  p777 "make bytes png" (tryasset (fun () -> M777.make (M777.Bytes_input "GIF89a777")));
+  p777 "image data url" (tryasset (fun () -> M777.image (M777.String_input "https://h/x777.mp4")));
+  p777 "inline bytes2" (match M777.inline (M777.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p777 "inline url" (match M777.inline (M777.url ~media_type:"video/mp4" "https://h/i777.mp4") with Some _ -> "some" | None -> "none");
+  p777 "is_image forms2" (String.concat "," (List.map (fun mt -> b777 (M777.is_image_asset (M777.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p777 "source b64 json" (js777 (M777.source_to_json (M777.Base64 {data="QQ==";media_type="image/gif"})));
+  p777 "source ref json" (js777 (M777.source_to_json (M777.Ref {provider="openai";id="f777";media_type=Some "image/png"})));
+  p777 "source of json ref" (match M777.source_of_json (parse777 {|{"type":"url","url":"https://h/z777.png"}|}) with Some s -> js777 (M777.source_to_json s) | None -> "none");
+  p777 "asset json plain" (js777 (M777.asset_to_json (M777.bytes ~media_type:"image/gif" "GIF89a")));
+  p777 "local https ok" (match M777.local_file_rejection (M777.url "file:///tmp/x777.png") with Some m -> m | None -> "none");
+  p777 "expires set" (fo777 (M777.expires_at (M777.url ~expires_at:777. "https://h/x")));
+  p777 "from tool file https" (asset (M777.from_tool_file ~uri:"https://h/t777.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C777.No_explicit -> "none" | C777.Explicit_all -> "all" | C777.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p777 ("gateway4 "^s) (expl (C777.gateway_cache s)))
+    ["anthropic/claude-777"; "azure/gpt-777"; "vertex/gemini-777"; "cohere/x777"; "xai/x777"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C777.r_tools r.C777.r_system
+    (match r.C777.r_messages with None -> "none" | Some C777.Latest_user_message -> "user" | Some C777.Latest_assistant -> "asst" | Some (C777.Tail n) -> "tail"^string_of_int n) in
+  p777 "resolve object tail" (resolved (C777.resolve (Some (C777.Object {tools=Some true;system=Some true;messages=Some (Some (C777.Tail 0));ttl=Some "1h"}))));
+  p777 "resolve object none-msg" (resolved (C777.resolve (Some (C777.Object {tools=Some true;system=Some true;messages=Some (Some C777.Latest_assistant);ttl=Some "24h"}))));
+  p777 "resolve absent" (resolved (C777.resolve None));
+  p777 "select no-explicit auto" (resolved (C777.select_policy C777.No_explicit None));
+  p777 "select targets auto2" (resolved (C777.select_policy (C777.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C777.part = { kind; cache } in
+  let hint ttl : C777.hint = { ttl } in
+  let req tools system messages cache explicit : C777.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p777:C777.part) = p777.kind^(match p777.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C777.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C777.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C777.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C777.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C777.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C777.messages)^"]" in
+  let msgc role kinds : C777.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p777 "cache auto tools sys" (showreq (C777.apply (req [C777.Tool{name="b777";cache=None};C777.Namespace{name="ns777";tools=[C777.Tool{name="a777";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C777.Auto) C777.Explicit_all)));
+  p777 "cache manual tool hint2" (showreq (C777.with_manual (req [C777.Tool{name="t777";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C777.Explicit_all)
+    {C777.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p777 "cache manual mixed oob" (showreq (C777.with_manual (req [] [] [] None C777.Explicit_all)
+    {C777.tool_hints=[(-1,hint None)];system_hints=[(777,hint None)];message_hints=[((0,777),hint None)]}));
+  p777 "breakpoints cap0" (let bp = C777.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C777.max_breakpoints);
+  p777 "cache control hint5m" (let bp = C777.new_breakpoints () in
+    match C777.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs777 j | None -> "none");
+  p777 "cache control drain" (let bp = C777.new_breakpoints ~cap:2 () in
+    let first = C777.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C777.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p777 "places none policy" (b777 (C777.places_markers (req [] [] [] None C777.No_explicit)));
+  p777 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs777 v) (C777.openai_ttl_fields C777.Explicit_all (Some (C777.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p777 "manual of applied2" (let r = C777.apply (req [C777.Tool{name="t777";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C777.Auto) C777.Explicit_all) in
+    let m = C777.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p777 "partial to json2" (js777 (A777.partial_to_json {A777.text=""}));
+  p777 "partial of json text" (match A777.partial_of_json (parse777 {|{"text":"hi777"}|}) with Some x -> x.text | None -> "none");
+  p777 "partial of json scalar" (match A777.partial_of_json (parse777 {|{"text":777}|}) with Some x -> x.text | None -> "none");
+  p777 "with partial set" (let e = {A777.reason_tag="Y777";message="m777";partial=None} in
+    match (A777.with_partial e (Some {A777.text=""})).partial with Some x -> x.text | None -> "none");
+  p777 "with partial keep" (let e = {A777.reason_tag="Y777";message="m777";partial=Some {A777.text=""}} in
+    match (A777.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E777 = A777.Extraction in
+  p777 "ext consts2" (E777.provider ^ "|" ^ E777.route_name ^ "|" ^ string_of_int (List.length E777.answer_types));
+  p777 "ext endpoint plain" (E777.endpoint_path "/a/b777/" ^ "|" ^ E777.endpoint_path "");
+  p777 "ext body plain" (js777 (E777.body ~model_id:"m777" ~input:"" ~fields:[] ()));
+  p777 "ext validate bogus" (match E777.validate_fields [("f777", parse777 {|{"type":"bogus777"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p777 "ext is answer3" (String.concat "," (List.map (fun t -> b777 (E777.is_answer_type t)) ["boolean";"estimate";"bogus777";""]));
+  let dec t s = match E777.decode_answer t (parse777 s) with Ok j -> js777 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p777 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":777}|}); ("number",{|{"value":"777"}|});
+     ("date",{|{"value":777}|}); ("list",{|{"value":"x777"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E777.decode_response ~fields (parse777 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js777 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo777 u.inputTokens^"/"^fo777 u.outputTokens^"/"^fo777 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p777 "ext resp two fields" (resp [("f",parse777 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b777"}}}}|});
+  p777 "ext resp extra answer" (resp [("f",parse777 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":777}}}}|});
+  p777 "ext resp empty env" (resp [("f",parse777 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp777 = A777.Compaction in
+  p777 "comp part full" (match Cp777.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q777");("encrypted",Message.String "enc777")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p777 "comp part summary only2" (match Cp777.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p777")]) with
+    Some c -> c.provider | None -> "none");
+  p777 "comp part null" (match Cp777.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p777 "comp resp with usage" (match Cp777.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b777 (u <> None) | None -> "none");
+  p777 "comp resp scalar" (match Cp777.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p777 "comp can forms2" (String.concat "," (List.map (fun m -> b777 (Cp777.can_compact ?mechanism:m Cp777.no_compact_api))
+    [Some "endpoint"; Some "trigger777"; Some ""]));
+  p777 "comp unsupported trigger2" (match Cp777.unsupported_compaction ~provider:"p777" ~route:"r777" ~mechanism:"endpoint777" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p777 "comp unsupported endpoint2" (match Cp777.unsupported_compaction ~provider:"p777" ~route:"r777" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re777 = A777.Request_encoding in
+  p777 "enc of valid2" (String.concat "," (List.map (fun s -> match Re777.of_string s with Some e -> Re777.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p777 "enc threshold2" (string_of_int (Re777.fast_gzip_threshold / 777));
+  p777 "enc headers gzip" (let (hs, body) = Re777.headers ~encoding:Re777.Zstd "hi777" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p777 "enc compress small" (match Re777.compress "x777" (Some Re777.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p777 "enc compress none enc" (match Re777.compress "x777" (Some Re777.None_encoding) with Some _ -> "some" | None -> "none");
+  p777 "enc decompress plain" (match Re777.decompress Re777.Gzip "not-gzip777" with Some s -> s | None -> "none");
+  (* route *)
+  let module R777 = A777.Route_adapter in
+  let proto : (Json.t, string, int) R777.protocol = { id="p777";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R777.http ~name:"n777" ~kind:"k777" ~protocol:proto ~path:"v777" in
+  let model = { R777.id="m777"; provider="prov777"; api } in
+  let reqh = R777.request ~model:{model with api=R777.with_base_url api "http://h/base777/"} ~prompt:"hi777" in
+  p777 "route compile slash" (match R777.compile reqh with Ok pr -> pr.url ^ " " ^ js777 pr.body | Error e -> e.message);
+  p777 "route terminal ok" (match R777.require_terminal ~route:"r777"
+      [Turn.Text_delta{id="1";text="hi777";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p777 "route terminal no finish" (match R777.require_terminal ~route:"r777"
+      [Turn.Text_delta{id="1";text="hi777";native=None}; Turn.Text_delta{id="2";text="more777";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p777 "route stream empty" (match R777.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p777 "route generate finish2" (match R777.generate ~send:(fun ~url:_ ~body:_ -> "a777\nb777\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all777 = List.rev !collected777 in
+   let slice777 a777 b777 =
+     List.filteri (fun i777 _ -> i777 >= a777 && i777 < b777) all777
+   in
+   check "D777 1 token sub sum"
+     (slice777 0 8 =
+      [
+        "777.";
+        "0.";
+        "nan";
+        "776.5";
+        "0.";
+        "-inf";
+        "None";
+        "1555." ])
+   ;
+   check "D777 2 visible tool-result"
+     (slice777 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "2331.";
+        "{\"type\":\"error\",\"value\":\"e777\"}";
+        "{\"type\":\"json\",\"value\":[777]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D777 3 is-value sanitize"
+     (slice777 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D777 4 sanitize json allow repair"
+     (slice777 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D777 5 repair parse-partial"
+     (slice777 32 40 =
+      [
+        "780d0a79373737";
+        "0b1b";
+        "e29da4";
+        "\"a777\239\191\189\"";
+        "{\"k777\239\191\189\":\"v777\"}";
+        "{\"a\":[{\"b777\":[{\"c777\":\"\239\191\189777\"}]}]}";
+        "511 496 0 -778 0 12 0 13";
+        "{\\\"i\\\":777,}" ])
+   ;
+   check "D777 6 parse-partial shapes"
+     (slice777 40 48 =
+      [
+        "{'j':1554}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u777\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[777]";
+        "{}" ])
+   ;
+   check "D777 7 parse-partial allow merge"
+     (slice777 48 56 =
+      [
+        "\"x777\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "777" ])
+   ;
+   check "D777 8 merge cost-matches"
+     (slice777 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t777\"";
+        "[777]";
+        "{}";
+        "[777e999]";
+        "[777]";
+        "true";
+        "null" ])
+   ;
+   check "D777 9 cost-matches ops"
+     (slice777 64 72 =
+      [
+        "{\"a\":777}";
+        "\"s777\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":777}";
+        "{\"a\":{\"b\":1554}}";
+        "{\"a\":777}" ])
+   ;
+   check "D777 10 override factor"
+     (slice777 72 80 =
+      [
+        "{\"a\":777}";
+        "{\"a\":777}";
+        "{\"a\":{\"b\":777,\"c\":2331}}";
+        "{\"when\":{\"x\":777},\"a\":1554}";
+        "{\"a\":777}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D777 11 factor estimate"
+     (slice777 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D777 12 estimate facts trim encode"
+     (slice777 88 96 =
+      [
+        "false";
+        "{\"price\":777,\"overrides\":null}";
+        "{\"price\":777,\"overrides\":[\"x777\"]}";
+        "{\"price\":777,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1554},{\"price\":2331}]}";
+        "{\"price\":777,\"overrides\":[{\"when\":{\"x\":{\"equals\":777}},\"price\":1554},{\"price\":2331}]}";
+        "1.";
+        "1554.";
+        "777." ])
+   ;
+   check "D777 13 encode valid-url"
+     (slice777 96 104 =
+      [
+        "1.";
+        "777.";
+        "1.";
+        "0.";
+        "0.";
+        "1554.";
+        "1.554";
+        "1554." ])
+   ;
+   check "D777 14 valid-url query endpoint"
+     (slice777 104 112 =
+      [
+        "1207458.";
+        "777.";
+        "inf";
+        "serviceTier=flex777,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1554.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h777/api";
+        "" ])
+   ;
+   check "D777 15 endpoint normalize"
+     (slice777 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!777*()";
+        "x%40y%3Az777";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D777 16 normalize fold"
+     (slice777 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=777";
+        "http://h/p?b=";
+        "http://h/p?a=777&a=1554";
+        "http://h/p?b=777";
+        "http://h/apiv777" ])
+   ;
+   check "D777 17 fold secret auth"
+     (slice777 128 136 =
+      [
+        "http://h/v777?";
+        "InvalidRequest: Invalid request URL: /v777";
+        "assistant:[text:first777] | assistant:[call:c777/f777] | tool:[res:c777/f777={\"type\":\"text\",\"value\":\"ok777\"}]";
+        "assistant:[call:777/h777] | tool:[res:777/h777={\"type\":\"text\",\"value\":\"ok777\"}]";
+        "assistant:[call:777/f,call:1554/g] | tool:[res:777/f={\"type\":\"text\",\"value\":\"a777\"},res:1554/g={\"type\":\"text\",\"value\":\"dup777\"}]";
+        "system:[text:dev777]";
+        "user:[file:{\"uri\":\"u777.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:777/f] | tool:[res:777/f={\"type\":\"text\",\"value\":\"x777\"}]" ])
+   ;
+   check "D777 18 auth headers api-key"
+     (slice777 136 144 =
+      [
+        "assistant:[text:mid777] | tool:[res:777/f={\"type\":\"text\",\"value\":\"x777\"}]";
+        "T:a777b777,R:r777";
+        "none";
+        "None";
+        "t777a,t777b";
+        "";
+        "T:ab777";
+        "R:r" ])
+   ;
+   check "D777 19 auth custom media kind"
+     (slice777 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "777";
+        "x-a=2331";
+        "X-A=777";
+        "Ok authorization=Bearer tok777";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v777";
+        "Ok authorization=Bearer env777" ])
+   ;
+   check "D777 20 media detect extension"
+     (slice777 152 160 =
+      [
+        "Ok authorization=Bearer tok777";
+        "Ok a777=b777";
+        "Ok a=1554";
+        "Ok c=1554";
+        "Authentication:Missing auth credential: K777";
+        "Ok authorization=Bearer env777";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D777 21 media data-url base64"
+     (slice777 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D777 22 base64 make inline"
+     (slice777 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D777 23 inline source asset"
+     (slice777 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D777 24 asset gateway resolve"
+     (slice777 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTU1NA==";
+        "application/octet-stream|url:https://h/x777.jpg";
+        "image/gif|bytes:474946383961373737";
+        "application/octet-stream|url:https://h/x777.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D777 25 resolve select cache"
+     (slice777 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f777\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z777.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "777.";
+        "audio/mpeg|url:https://h/t777.mp3";
+        "all" ])
+   ;
+   check "D777 26 cache manual breakpoints"
+     (slice777 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D777 27 breakpoints places partial"
+     (slice777 208 216 =
+      [
+        "false true none";
+        "tools[b777,ns777(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t777] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D777 28 partial extraction"
+     (slice777 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi777";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D777 29 extraction decode response"
+     (slice777 224 232 =
+      [
+        "//a/b777/|/";
+        "{\"model\":\"m777\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D777 30 compaction encoding"
+     (slice777 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b777\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q777/-";
+        "none";
+        "none" ])
+   ;
+   check "D777 31 encoding route"
+     (slice777 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint777";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "2699";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D777 32 route terminal stream"
+     (slice777 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base777/v777 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
