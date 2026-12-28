@@ -540,3 +540,4 @@
   S413 session/auth import sixtyfourpath probe on seg295 carrier, all green, not numbered per Muse ruling.
   S414 session/auth import sixtyfivepath probe on seg295 carrier, all green, not numbered per Muse ruling.
   S395 models ANTHROPIC_API_KEY env anthropic bundled catalog (16 rows, ab7-models-anthropic-env) on seg295 carrier; landed without build/differential per memory gate, pending audit rerun.
+  models OPENAI_API_KEY env openai bundled catalog (28 rows, ab7-models-openai-env) on seg295 carrier; landed without build/differential per memory gate, pending audit rerun.

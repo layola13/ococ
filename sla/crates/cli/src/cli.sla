@@ -4643,6 +4643,19 @@ fn cl_models_run(st: &ClState) -> ClFlow {
         },
         None => {}
     }
+    // OPENAI_API_KEY likewise connects openai (provider_env.ml
+    // known_env_names; empty counts as unset), listing the bundled
+    // openai catalog already modeled for the config-provider path.
+    let openai_key: Option<Str> =
+        cl_env_get(st, cl_s("OPENAI_API_KEY"));
+    match openai_key {
+        Some(key) => {
+            if cl_len(key) > 0 {
+                cl_models_openai_catalog(&lines);
+            };
+        },
+        None => {}
+    }
     cl_models_free(&lines);
     // insertion sort + dedup
     let i: i64 = 1;

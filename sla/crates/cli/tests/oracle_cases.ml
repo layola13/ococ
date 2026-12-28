@@ -1692,6 +1692,7 @@ let setups : (string * setup) list = [
   ("ab7-auth-import-sixtyfivepath-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 
   ("ab7-models-anthropic-env", { env = [("ANTHROPIC_API_KEY", "sk-ant-test")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-models-openai-env", { env = [("OPENAI_API_KEY", "sk-test")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
