@@ -498,7 +498,7 @@ let track ~db ~record ~model ~resume ops =
         List.iteri
           (fun index blob ->
             if !failure = None then
-              let target = Video_generation.video_path recovery.path index in
+              let target = Lite_stub.video_path recovery.path index in
               match ops.authorize ~index ~target with
               | Error message -> failure := Some message
               | Ok () -> (
