@@ -1424,4 +1424,171 @@ ok(t1col.col === 16, "tab 1-column: widen from 1 fills defaults");
 const tsplit = tsTerm();
 feedTerm(tsplit, "\x1b[4G\x1b"); feedTerm(tsplit, "H\r\t");
 ok(tsplit.col === 3, "HTS: ESC H split across chunks still sets stop");
+
+// --- DECRQSS / XTGETTCAP DCS queries (red probe first:
+// every DCS was swallowed, all 9 probe queries got "") ---
+const dq = (t, pt) => ask(t, `\x1bP$q${pt}\x1b\\`);
+const hx = (s) => [...s].map((c) => c.charCodeAt(0).toString(16).padStart(2, "0")).join("");
+const xq = (t, names) => ask(t, `\x1bP+q${names.map(hx).join(";")}\x1b\\`);
+const dcsTerm = () => createTerm(80, 24);
+// DECRQSS m: default, attributes, basic/bright colors
+const dm = dcsTerm();
+ok(dq(dm, "m") === "\x1bP1$r0m\x1b\\", "DECRQSS m: default 0m");
+feedTerm(dm, "\x1b[1;3;4;31;42m");
+ok(dq(dm, "m") === "\x1bP1$r0;1;3;4;31;42m\x1b\\", "DECRQSS m: bold italic underline fg bg");
+feedTerm(dm, "\x1b[2m");
+ok(dq(dm, "m") === "\x1bP1$r0;1;2;3;4;31;42m\x1b\\", "DECRQSS m: dim joins");
+feedTerm(dm, "\x1b[22;23;24m");
+ok(dq(dm, "m") === "\x1bP1$r0;31;42m\x1b\\", "DECRQSS m: 22/23/24 clear attributes");
+feedTerm(dm, "\x1b[91;103m");
+ok(dq(dm, "m") === "\x1bP1$r0;91;103m\x1b\\", "DECRQSS m: bright fg/bg replace");
+feedTerm(dm, "\x1b[39m");
+ok(dq(dm, "m") === "\x1bP1$r0;103m\x1b\\", "DECRQSS m: 39 drops fg only");
+feedTerm(dm, "\x1b[0m");
+ok(dq(dm, "m") === "\x1bP1$r0m\x1b\\", "DECRQSS m: SGR 0 resets report");
+// 256-color and truecolor keep their set form, even when
+// the value equals a palette entry (truecolor probe)
+feedTerm(dm, "\x1b[38;5;196;48;5;240m");
+ok(dq(dm, "m") === "\x1bP1$r0;38;5;196;48;5;240m\x1b\\", "DECRQSS m: 256-color fg/bg");
+feedTerm(dm, "\x1b[38;2;255;0;0m");
+ok(dq(dm, "m") === "\x1bP1$r0;38;2;255;0;0;48;5;240m\x1b\\",
+  "DECRQSS m: truecolor equal to palette 196 stays 38;2");
+feedTerm(dm, "\x1b[48;2;1;2;3m");
+ok(dq(dm, "m") === "\x1bP1$r0;38;2;255;0;0;48;2;1;2;3m\x1b\\", "DECRQSS m: truecolor bg");
+feedTerm(dm, "\x1b[38;5;300;48;2;999;0;0m");
+ok(dq(dm, "m") === "\x1bP1$r0;38;5;255;48;2;255;0;0m\x1b\\",
+  "DECRQSS m: out-of-range color params clamped as rendered");
+// unimplemented attributes never appear in the report
+feedTerm(dm, "\x1b[0;5;7;8;9;53m");
+ok(dq(dm, "m") === "\x1bP1$r0m\x1b\\",
+  "DECRQSS m: blink/inverse/invisible/strike/overline not claimed");
+// DECSC/DECRC and DECSTR/RIS move the reported SGR too
+feedTerm(dm, "\x1b[1;31m\x1b7\x1b[0;32m");
+ok(dq(dm, "m") === "\x1bP1$r0;32m\x1b\\", "DECRQSS m: after change");
+feedTerm(dm, "\x1b8");
+ok(dq(dm, "m") === "\x1bP1$r0;1;31m\x1b\\", "DECRQSS m: DECRC restores spec");
+feedTerm(dm, "\x1b[!p");
+ok(dq(dm, "m") === "\x1bP1$r0m\x1b\\", "DECRQSS m: DECSTR resets");
+feedTerm(dm, "\x1b[31m\x1bc");
+ok(dq(dm, "m") === "\x1bP1$r0m\x1b\\", "DECRQSS m: RIS resets");
+// DECRQSS r: DECSTBM, per buffer
+const dr = dcsTerm();
+ok(dq(dr, "r") === "\x1bP1$r1;24r\x1b\\", "DECRQSS r: full screen default");
+feedTerm(dr, "\x1b[3;10r");
+ok(dq(dr, "r") === "\x1bP1$r3;10r\x1b\\", "DECRQSS r: set region");
+feedTerm(dr, "\x1b[?1049h");
+ok(dq(dr, "r") === "\x1bP1$r1;24r\x1b\\", "DECRQSS r: fresh alt default region");
+feedTerm(dr, "\x1b[2;5r\x1b[?1049l");
+ok(dq(dr, "r") === "\x1bP1$r3;10r\x1b\\", "DECRQSS r: main region restored");
+feedTerm(dr, "\x1b[r");
+ok(dq(dr, "r") === "\x1bP1$r1;24r\x1b\\", "DECRQSS r: DECSTBM reset");
+// DECRQSS s: DECSLRM margins, per buffer, ?69 on or off
+const ds = dcsTerm();
+ok(dq(ds, "s") === "\x1bP1$r1;80s\x1b\\", "DECRQSS s: full width default");
+feedTerm(ds, "\x1b[?69h\x1b[5;40s");
+ok(dq(ds, "s") === "\x1bP1$r5;40s\x1b\\", "DECRQSS s: set margins");
+feedTerm(ds, "\x1b[?1049h");
+ok(dq(ds, "s") === "\x1bP1$r1;80s\x1b\\", "DECRQSS s: fresh alt full width");
+feedTerm(ds, "\x1b[?1049l");
+ok(dq(ds, "s") === "\x1bP1$r5;40s\x1b\\", "DECRQSS s: main margins restored");
+feedTerm(ds, "\x1b[?69l");
+ok(dq(ds, "s") === "\x1bP1$r1;80s\x1b\\", "DECRQSS s: ?69 reset restores full width");
+// DECRQSS SP q: DECSCUSR cursor style
+const dc = dcsTerm();
+ok(dq(dc, " q") === "\x1bP1$r0 q\x1b\\", "DECRQSS SP q: default 0");
+feedTerm(dc, "\x1b[5 q");
+ok(dq(dc, " q") === "\x1bP1$r5 q\x1b\\", "DECRQSS SP q: set style");
+feedTerm(dc, "\x1b[9 q");
+ok(dq(dc, " q") === "\x1bP1$r5 q\x1b\\", "DECRQSS SP q: out-of-range set ignored");
+feedTerm(dc, "\x1bc");
+ok(dq(dc, " q") === "\x1bP1$r0 q\x1b\\", "DECRQSS SP q: RIS resets");
+// untracked / unknown Pt: invalid reply, no Pt echoed
+for (const pt of ['"q', '"p', "t", "$|", "$}", "$~", "){", "*x", "*|",
+    "x", "", "mm", " m", "M", "1m", "q"]) {
+  ok(dq(dc, pt) === "\x1bP0$r\x1b\\", `DECRQSS ${JSON.stringify(pt)}: invalid`);
+}
+// XTGETTCAP: the whole claimed table, exact values
+const dx = dcsTerm();
+ok(xq(dx, ["TN"]) === `\x1bP1+r${hx("TN")}=${hx("xterm-256color")}\x1b\\`, "XTGETTCAP TN");
+ok(xq(dx, ["name"]) === `\x1bP1+r${hx("name")}=${hx("xterm-256color")}\x1b\\`, "XTGETTCAP name");
+ok(xq(dx, ["Co"]) === `\x1bP1+r${hx("Co")}=${hx("256")}\x1b\\`, "XTGETTCAP Co");
+ok(xq(dx, ["colors"]) === `\x1bP1+r${hx("colors")}=${hx("256")}\x1b\\`, "XTGETTCAP colors");
+ok(xq(dx, ["RGB"]) === `\x1bP1+r${hx("RGB")}=${hx("8/8/8")}\x1b\\`, "XTGETTCAP RGB");
+ok(xq(dx, ["Tc"]) === `\x1bP1+r${hx("Tc")}=\x1b\\`, "XTGETTCAP Tc boolean empty value");
+ok(xq(dx, ["TN", "Co", "RGB"])
+  === `\x1bP1+r${hx("TN")}=${hx("xterm-256color")};${hx("Co")}=${hx("256")};${hx("RGB")}=${hx("8/8/8")}\x1b\\`,
+  "XTGETTCAP multi: one reply, request order");
+// unclaimed capabilities: invalid, never invented
+for (const cap of ["Ms", "Smulx", "Setulc", "Sync", "pairs", "cols",
+    "lines", "co", "li", "tn", "rgb", "tc", "kcuu1", "ku", "Ss",
+    "Se", "bce", "xenl", "setrgbf", "constructor", "__proto__"]) {
+  ok(xq(dx, [cap]) === "\x1bP0+r\x1b\\", `XTGETTCAP ${cap}: not claimed`);
+}
+// mixed valid + invalid: only the valid pairs come back
+ok(xq(dx, ["Ms", "Co", "Smulx"])
+  === `\x1bP1+r${hx("Co")}=${hx("256")}\x1b\\`, "XTGETTCAP mixed: invalid omitted");
+// uppercase hex accepted, reply name canonical lowercase hex
+ok(ask(dx, `\x1bP+q${hx("TN").toUpperCase()}\x1b\\`)
+  === `\x1bP1+r${hx("TN")}=${hx("xterm-256color")}\x1b\\`, "XTGETTCAP uppercase hex");
+// malformed Pt: empty, empty entries, odd/non-hex, overlong
+ok(ask(dx, "\x1bP+q\x1b\\") === "\x1bP0+r\x1b\\", "XTGETTCAP empty Pt invalid");
+ok(ask(dx, `\x1bP+q;${hx("Co")};;\x1b\\`)
+  === `\x1bP1+r${hx("Co")}=${hx("256")}\x1b\\`, "XTGETTCAP empty entries skipped");
+ok(ask(dx, "\x1bP+q436\x1b\\") === "\x1bP0+r\x1b\\", "XTGETTCAP odd-length hex invalid");
+ok(ask(dx, "\x1bP+qzzzz\x1b\\") === "\x1bP0+r\x1b\\", "XTGETTCAP non-hex invalid");
+ok(ask(dx, `\x1bP+q${"41".repeat(100)}\x1b\\`) === "\x1bP0+r\x1b\\",
+  "XTGETTCAP overlong name invalid");
+ok(ask(dx, `\x1bP+q${Array(100).fill(hx("Co")).join(";")}\x1b\\`)
+  .split(";").length === 64, "XTGETTCAP name count bounded at 64");
+// other DCS strings stay swallowed, no reply, no screen text
+const dother = dcsTerm();
+ok(ask(dother, "\x1bP1;1|17/1b\x1b\\") === "", "DCS UDK swallowed");
+ok(ask(dother, `\x1bP+p${hx("Co")}=${hx("8")}\x1b\\`) === "", "DCS XTSETTCAP swallowed");
+ok(ask(dother, "\x1bP$q") === "" && ask(dother, "m\x1b\\") === "\x1bP1$r0m\x1b\\",
+  "DECRQSS split across chunks");
+ok(termText(dother) === "", "DCS queries print nothing");
+// split at every boundary, incl. inside ST
+const dsplitSrc = `\x1bP+q${hx("Co")}\x1b\\`;
+let dsplitOk = true;
+for (let cut = 1; cut < dsplitSrc.length; cut++) {
+  const t = dcsTerm();
+  feedTerm(t, dsplitSrc.slice(0, cut));
+  if (takeTermReplies(t) !== "") dsplitOk = false;
+  feedTerm(t, dsplitSrc.slice(cut));
+  if (takeTermReplies(t) !== `\x1bP1+r${hx("Co")}=${hx("256")}\x1b\\`) dsplitOk = false;
+}
+ok(dsplitOk, "XTGETTCAP split at every chunk boundary");
+// queries disturb nothing: screen, cursor, wrap-pending, style
+const dkeep = createTerm(10, 4);
+feedTerm(dkeep, "\x1b[31m0123456789"); // fills row, wrap pending
+const dkeepBefore = termText(dkeep);
+ok(dq(dkeep, "m") === "\x1bP1$r0;31m\x1b\\" && termText(dkeep) === dkeepBefore
+  && dkeep.wrapPending, "DECRQSS keeps screen + wrap-pending");
+feedTerm(dkeep, "X");
+ok(termText(dkeep) === "0123456789\nX", "wrap still happens after DECRQSS");
+ok(xq(dkeep, ["TN"]) !== "" && dkeep.row === 1 && dkeep.col === 1,
+  "XTGETTCAP keeps cursor");
+// reply queue stays bounded under query spam
+const dspam = dcsTerm();
+feedTerm(dspam, `\x1bP+q${hx("TN")}\x1b\\`.repeat(5000));
+ok(takeTermReplies(dspam).length <= 65536 + 64, "DCS reply queue capped");
+// overlong complete DCS: bounded invalid reply, no hang;
+// unterminated overlong DCS: dropped, next query fine
+const dbig = dcsTerm();
+ok(ask(dbig, `\x1bP+q${"41".repeat(40000)}\x1b\\`) === "\x1bP0+r\x1b\\",
+  "overlong DCS entry skipped, invalid reply");
+ok(ask(dbig, `\x1bP+q${"41".repeat(40000)}`) === "", "unterminated overlong DCS dropped");
+ok(ask(dbig, "\x1b\\") === "" && dq(dbig, "m") === "\x1bP1$r0m\x1b\\"
+  && termText(dbig) === "", "terminal clean after overlong DCS");
+// per-tab isolation: SGR/region answers follow each tab
+const dtabs = createTermTabs();
+const dtA = addTermTab(dtabs, { cols: 40, rows: 6 });
+const dtB = addTermTab(dtabs, { cols: 40, rows: 6 });
+feedTab(dtabs, dtA.key, "\x1b[31m\x1b[2;4r");
+feedTab(dtabs, dtB.key, "\x1b[32m");
+ok(dq(dtA.term, "m") === "\x1bP1$r0;31m\x1b\\"
+  && dq(dtB.term, "m") === "\x1bP1$r0;32m\x1b\\"
+  && dq(dtA.term, "r") === "\x1bP1$r2;4r\x1b\\"
+  && dq(dtB.term, "r") === "\x1bP1$r1;6r\x1b\\",
+  "DECRQSS per-tab SGR/region isolated");
 console.log(`cxu-web web-src tests: ${n} passed`);

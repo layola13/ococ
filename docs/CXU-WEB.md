@@ -426,6 +426,43 @@ setupTabStops(newCols) 两 buffer：从新宽前最后一个停
 4241、隔离 HOME、密码鉴权）shell 与 bundle 字节一致、
 /cxu-web/api/status 与 /api/pty 无 token 401、basic
 status 200、PTY create running、DELETE 204。
+终端 DECRQSS/XTGETTCAP 查询应答已补（2026-12-29，划掉
+残留「查询未答：DECRQSS/XTGETTCAP」）：xterm ctlseqs
+语义，应答走既有有界 reply 队列同一 WS 输入通道按标签
+回写，不污染屏幕/光标/wrap-pending/滚动，DCS 分片到达
+（含 ST 分片、任意切分点）正确应答，畸形/未知/超长
+有界不乱答不崩，其他 DCS（UDK/XTSETTCAP 等）照旧吞。
+DECRQSS（DCS $ q Pt ST）只答真跟踪状态：m SGR（0 起
++ bold/dim/italic/underline + fg/bg，颜色按设置形态回报
+31/91/38;5;n/38;2;r;g;b——内部新增 sgrFg/sgrBg 记录
+设置形态，等值于调色板的真彩不降格成索引，DECSC/DECRC
+保存恢复、DECSTR/RIS 清除；blink/inverse/invisible/
+strike/下划线样式与颜色等未实现属性永不出现在回报，
+探针程序据此知未生效）、r DECSTBM 滚动区、s DECSLRM
+左右边距（均 per-buffer、alt 切换随状态走）、SP q
+DECSCUSR 光标样式；其余 ctlseqs Pt（" q DECSCA 保护
+属性未跟踪、" p DECSCL 不可设、t DECSLPP、$ | DECSCPP、
+$ } DECSASD、$ ~ DECSSDT、) { DECSTGLT、* x DECSACE、
+* | DECSNLS）与未知/畸形 Pt 一律答无效 DCS 0 $ r ST
+（现行 ctlseqs 口径，无效应答不回显 Pt）。XTGETTCAP
+（DCS + q Pt ST，hex 名分号分隔）能力表只放真支持且与
+既有声明一致的：TN/name=xterm-256color（与 PTY 后端
+TERM 一致）、Co/colors=256、RGB=8/8/8 与布尔 Tc（真彩
+SGR 真渲染；DA1 仍只声明 ?62;22 ANSI 色不虚报），混合
+查询只回真支持项、全不支持/空/畸形 hex 答 DCS 0 + r
+ST，名字大小写敏感（co 是列数不答），单名/名数有界
+（≤64 名、每名 ≤64 字符，畸形条目跳过）；不报 Ms
+（OSC 52 查询未答）、Smulx/Setulc（下划线样式/颜色未
+实现）、Sync（2026 DECRQM 答 4）、pairs（fg/bg 组合
+无 pair 上限）、键/尺寸能力（不在 ctlseqs XTGETTCAP
+范围，尺寸走 XTWINOPS 18t）。web-src 测试 602 项
+（+95，红探针先行 9/9 无应答转绿），bundle 312,725B
+重建两次字节一致（sha256 e1956915…），serve 真起
+（127.0.0.1:4243、隔离 HOME、密码鉴权）shell 与
+bundle 字节一致、/cxu-web/api/status 与 /api/pty 无
+token 401、basic status 200、PTY create running、
+DELETE 204。残留：DECSCA/DECSCL 等上列 Pt 答无效、
+OSC 52/kitty 键盘/鼠标仍未答（§8）、浏览器真机未验。
 终端 PTY 同会话重连已补（2026-12-28，划掉连通性扫描残留
 「PTY 无同会话重连」）：后端 meta cursor 不再只回放后发一
 次——replay 前发 replay_start、每 replay/live chunk 后发
@@ -623,5 +660,9 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   宽度按 1 列；查询未答
   明列：XTWINOPS 13t 窗口位置/15t 屏幕像素/14;2t 窗口像素
   （浏览器内无真值，不编造）、OSC 52 剪贴板查询（浏览器
-  剪贴板不可同步读）、kitty 键盘协议 CSI ?u、DECRQSS/
-  XTGETTCAP、鼠标模式（DECRQM 答 4）。
+  剪贴板不可同步读）、kitty 键盘协议 CSI ?u、鼠标模式
+  （DECRQM 答 4）；DECRQSS/XTGETTCAP 已答（见 §7），其中
+  DECRQSS 的 DECSCA/DECSCL/DECSLPP/DECSCPP/DECSASD/
+  DECSSDT/DECSTGLT/DECSACE/DECSNLS 无真状态答无效，
+  XTGETTCAP 的 Ms/Smulx/Setulc/Sync/pairs 等未实现能力
+  不报（答无效）。

@@ -239,6 +239,11 @@ export function createTerm(cols, screenRows) {
     reverseVideo: false, insertMode: false, newlineMode: false,
     title: "", iconLabel: "", fg: TERM_FG, bg: TERM_BG,
     cursorColor: null, cursorStyle: 0, palette: {}, cellPx: null,
+    // How the current SGR fg/bg were set ("31", "38;5;196",
+    // "38;2;r;g;b"), for DECRQSS m: the style itself only
+    // keeps the rendered CSS color, which cannot tell a
+    // palette index from an equal-valued truecolor.
+    sgrFg: null, sgrBg: null,
     savedModes: {},
   };
 }
@@ -740,6 +745,7 @@ function saveCursor(term) {
   term.saved = { row: term.row,
     col: Math.min(effCol(term), term.cols - 1),
     style: { ...term.style }, alt: term.alt,
+    sgrFg: term.sgrFg ?? null, sgrBg: term.sgrBg ?? null,
     originMode: term.originMode, wrapMode: term.wrapMode,
     marginMode: !!term.marginMode, margins: { ...marginsOf(term) } };
 }
@@ -749,6 +755,8 @@ function restoreCursor(term) {
   term.row = term.alt ? Math.min(s.row, term.screenRows - 1) : s.row;
   term.col = Math.min(s.col, term.cols - 1);
   term.style = { ...s.style };
+  if (s.sgrFg !== undefined) term.sgrFg = s.sgrFg;
+  if (s.sgrBg !== undefined) term.sgrBg = s.sgrBg;
   if (s.originMode !== undefined) term.originMode = s.originMode;
   if (s.wrapMode !== undefined) term.wrapMode = s.wrapMode;
   if (s.marginMode !== undefined) {
@@ -1053,7 +1061,8 @@ function applySgr(term, params) {
   const ps = params.length ? params : [0];
   for (let i = 0; i < ps.length; i++) {
     const p = ps[i];
-    if (p === 0) term.style = blankStyle();
+    const clamp255 = (v) => Math.max(0, Math.min(255, v | 0));
+    if (p === 0) { term.style = blankStyle(); term.sgrFg = null; term.sgrBg = null; }
     else if (p === 1) term.style.bold = true;
     else if (p === 2) term.style.dim = true;
     else if (p === 3) term.style.italic = true;
@@ -1061,16 +1070,20 @@ function applySgr(term, params) {
     else if (p === 22) { term.style.bold = false; term.style.dim = false; }
     else if (p === 23) term.style.italic = false;
     else if (p === 24) term.style.underline = false;
-    else if (p >= 30 && p <= 37) term.style.fg = paletteColor(term, p - 30);
-    else if (p >= 90 && p <= 97) term.style.fg = paletteColor(term, p - 90 + 8);
-    else if (p >= 40 && p <= 47) term.style.bg = paletteColor(term, p - 40);
-    else if (p >= 100 && p <= 107) term.style.bg = paletteColor(term, p - 100 + 8);
-    else if (p === 39) term.style.fg = null;
-    else if (p === 49) term.style.bg = null;
+    else if (p >= 30 && p <= 37) { term.style.fg = paletteColor(term, p - 30); term.sgrFg = String(p); }
+    else if (p >= 90 && p <= 97) { term.style.fg = paletteColor(term, p - 90 + 8); term.sgrFg = String(p); }
+    else if (p >= 40 && p <= 47) { term.style.bg = paletteColor(term, p - 40); term.sgrBg = String(p); }
+    else if (p >= 100 && p <= 107) { term.style.bg = paletteColor(term, p - 100 + 8); term.sgrBg = String(p); }
+    else if (p === 39) { term.style.fg = null; term.sgrFg = null; }
+    else if (p === 49) { term.style.bg = null; term.sgrBg = null; }
     else if ((p === 38 || p === 48) && ps[i + 1] === 5 && ps[i + 2] != null) {
-      term.style[p === 38 ? "fg" : "bg"] = paletteColor(term, ps[i + 2]); i += 2;
+      const idx = clamp255(ps[i + 2]);
+      term.style[p === 38 ? "fg" : "bg"] = paletteColor(term, idx);
+      term[p === 38 ? "sgrFg" : "sgrBg"] = `${p};5;${idx}`; i += 2;
     } else if ((p === 38 || p === 48) && ps[i + 1] === 2 && ps[i + 4] != null) {
-      term.style[p === 38 ? "fg" : "bg"] = `rgb(${ps[i + 2]},${ps[i + 3]},${ps[i + 4]})`; i += 4;
+      const r = clamp255(ps[i + 2]), g = clamp255(ps[i + 3]), b = clamp255(ps[i + 4]);
+      term.style[p === 38 ? "fg" : "bg"] = `rgb(${r},${g},${b})`;
+      term[p === 38 ? "sgrFg" : "sgrBg"] = `${p};2;${r};${g};${b}`; i += 4;
     }
   }
 }
@@ -1275,7 +1288,8 @@ function applyCsi(term, params, prefix, inter, final) {
       const v = params[0] || 0;
       if (v >= 0 && v <= 6) term.cursorStyle = v;
     } else if (inter === "!" && final === "p" && !priv) { // DECSTR soft reset
-      term.style = blankStyle(); term.region = null; term.originMode = false;
+      term.style = blankStyle(); term.sgrFg = null; term.sgrBg = null;
+      term.region = null; term.originMode = false;
       term.marginMode = false; term.margins = fullMargins(term);
       term.tabStops = defaultTabStops(term.cols);
       term.wrapMode = true; term.insertMode = false; term.newlineMode = false;
@@ -1570,6 +1584,127 @@ function applyOsc(term, body, termSeq) {
   }
 }
 
+// --- DCS queries: DECRQSS / XTGETTCAP ---
+// xterm ctlseqs semantics. Replies queue through the same
+// bounded reply() channel as DSR/DA and never touch the
+// screen, cursor, wrap-pending or scroll state. Only state
+// this terminal really tracks is reported; everything else
+// is the invalid reply (current ctlseqs: DCS 0 $ r ST /
+// DCS 0 + r ST, the request Pt is not echoed back).
+// DECRQSS (DCS $ q Pt ST): valid Pt here are m (SGR),
+// r (DECSTBM), s (DECSLRM) and SP q (DECSCUSR), answered
+// with the CSI string that would set the current value.
+// The other ctlseqs Pt values have no state here and are
+// answered invalid, never invented: " q DECSCA (protection
+// attribute not tracked), " p DECSCL (conformance level
+// not settable), t DECSLPP, $ | DECSCPP, $ } DECSASD,
+// $ ~ DECSSDT, ) { DECSTGLT, * x DECSACE, * | DECSNLS,
+// and any unknown/malformed Pt.
+function cssTriple(css) {
+  if (!css) return null;
+  let m = /^#([0-9a-f]{6})$/i.exec(css);
+  if (m) return [0, 2, 4].map((k) => parseInt(m[1].slice(k, k + 2), 16));
+  m = /^rgb\((\d+),(\d+),(\d+)\)$/.exec(css);
+  if (m) return [1, 2, 3].map((k) =>
+    Math.max(0, Math.min(255, parseInt(m[k], 10))));
+  return null;
+}
+// SGR color parameter for a rendered CSS color, used only
+// when no recorded spec exists: the first palette entry
+// with the same rendered value (basic codes preferred),
+// else the exact truecolor. Semicolon form throughout:
+// that is the form this terminal's own SGR parser accepts.
+function sgrColorParam(term, css, bg) {
+  const t = cssTriple(css);
+  if (!t) return null;
+  for (let n = 0; n < 256; n++) {
+    const p = cssTriple(paletteColor(term, n));
+    if (p && p[0] === t[0] && p[1] === t[1] && p[2] === t[2]) {
+      if (n < 8) return String((bg ? 40 : 30) + n);
+      if (n < 16) return String((bg ? 100 : 90) + n - 8);
+      return `${bg ? 48 : 38};5;${n}`;
+    }
+  }
+  return `${bg ? 48 : 38};2;${t[0]};${t[1]};${t[2]}`;
+}
+function sgrReport(term) {
+  const st = term.style, parts = ["0"];
+  if (st.bold) parts.push("1");
+  if (st.dim) parts.push("2");
+  if (st.italic) parts.push("3");
+  if (st.underline) parts.push("4");
+  // Attributes this terminal does not implement (blink,
+  // inverse, invisible, strikethrough, underline styles /
+  // color...) are never in the style, so never reported:
+  // a program probing them learns they did not take.
+  const fg = term.sgrFg || sgrColorParam(term, st.fg, false);
+  const bg = term.sgrBg || sgrColorParam(term, st.bg, true);
+  if (fg) parts.push(fg);
+  if (bg) parts.push(bg);
+  return parts.join(";") + "m";
+}
+// XTGETTCAP (DCS + q Pt ST): Pt is ;-separated hex-encoded
+// capability names; the reply carries hex(name)=hex(value)
+// for each name really supported here, in request order,
+// or the invalid reply when none are. The table is kept
+// consistent with the DA1 claim (?62;22, ANSI color) and
+// the PTY backend's TERM=xterm-256color: 256 palette
+// colors and truecolor SGR are really rendered (RGB is
+// the ncurses direct-color value, bits per channel; Tc
+// is its boolean form, empty value). Nothing else is
+// claimed: no Ms (OSC 52 clipboard query unanswered),
+// no Smulx/Setulc (underline styles/color unimplemented),
+// no Sync (2026 permanently reset in DECRQM), no pairs
+// (fg/bg combos are not pair-limited here), no key or
+// size capabilities (outside the ctlseqs XTGETTCAP scope;
+// size is XTWINOPS 18t). Names are case-sensitive: co is
+// columns, not colors, and is not answered.
+const XTGETTCAP = {
+  TN: "xterm-256color", name: "xterm-256color",
+  Co: "256", colors: "256",
+  RGB: "8/8/8", Tc: "",
+};
+const hexEncode = (s) => [...s]
+  .map((c) => c.charCodeAt(0).toString(16).padStart(2, "0")).join("");
+function applyDcs(term, body) {
+  if (body.startsWith("$q")) { // DECRQSS
+    const pt = body.slice(2);
+    let value = null;
+    if (pt === "m") value = sgrReport(term);
+    else if (pt === "r") {
+      const r = regionOf(term);
+      value = `${r.top + 1};${r.bottom + 1}r`;
+    } else if (pt === "s") {
+      const m = marginsOf(term);
+      value = `${m.left + 1};${m.right + 1}s`;
+    } else if (pt === " q") {
+      value = `${Math.max(0, Math.min(6, term.cursorStyle | 0))} q`;
+    }
+    reply(term, value === null ? "\x1bP0$r\x1b\\" : `\x1bP1$r${value}\x1b\\`);
+    return;
+  }
+  if (body.startsWith("+q")) { // XTGETTCAP
+    const pairs = [];
+    // Bounded work: at most 64 names, each at most 64
+    // decoded characters; malformed entries (empty, odd
+    // length, non-hex) are skipped, never answered.
+    for (const entry of body.slice(2).split(";").slice(0, 64)) {
+      if (entry.length < 2 || entry.length > 128 || entry.length % 2
+          || !/^[0-9a-fA-F]+$/.test(entry)) continue;
+      let name = "";
+      for (let k = 0; k < entry.length; k += 2)
+        name += String.fromCharCode(parseInt(entry.slice(k, k + 2), 16));
+      if (Object.prototype.hasOwnProperty.call(XTGETTCAP, name))
+        pairs.push(`${hexEncode(name)}=${hexEncode(XTGETTCAP[name])}`);
+    }
+    reply(term, pairs.length
+      ? `\x1bP1+r${pairs.join(";")}\x1b\\` : "\x1bP0+r\x1b\\");
+    return;
+  }
+  // Every other DCS (UDK, XTSETTCAP +p, XTGETXRES +Q,
+  // graphics...) is swallowed exactly as before.
+}
+
 // Feed one output chunk; incomplete escape sequences (and a
 // split surrogate pair) at the chunk tail are held in
 // term.pending for the next chunk.
@@ -1605,6 +1740,10 @@ export function feedTerm(term, chunk) {
           // OSC title/color/palette queries; reply uses the
           // same terminator the query used (BEL or ST).
           applyOsc(term, rest.slice(2, end), rest[end] === "\x07" ? "\x07" : "\x1b\\");
+        } else if (kind === "P") {
+          // DCS queries (DECRQSS / XTGETTCAP); other DCS
+          // strings stay swallowed inside applyDcs.
+          applyDcs(term, rest.slice(2, end));
         }
         i += end + (rest[end] === "\x07" ? 1 : 2); continue;
       }
