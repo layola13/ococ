@@ -333950,5 +333950,792 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r725 native=google={\"thoughtSignature\":\"rs725\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs725\"} | Tool_call c725 f {} native=google={\"thoughtSignature\":\"cs725\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D726 Ai_core seventy-second deep boundary
+     remainder (self-select): rotation D723 Ai_core
+     seventy-first/D724 Provider_openai seventy-first/
+     D725 Provider_gemini seventy-first, next Ai_core
+     seventy-second; D725 delivered.
+     explore measured Ai_core 3060
+     lines with seventy-one prior faces still has
+     a full remainder (167/256 values differ from D723
+     after rotation numeric normalization, generic-
+     numeric 149/256), so no fallback. Pins flipped
+     spellings/shapes vs D723 with 726/1452 values
+     (gen726 flips 190/190 gen572 pairs reverse b->a,
+     opposite D723 direction, same as D720; pair142
+     forward per D723 state, see gen726.py):
+     token/visible arithmetic edges, tool-result/
+     is-value shapes, sanitize surrogate/overlong,
+     Allow combos, repair, parse-partial and allow
+     cross gates, merge, cost-matches ops,
+     override/factor, estimate, facts/trim/encode/
+     valid-url/query/endpoint, normalize, fold,
+     secret/auth headers, media kind/detect/
+     data-url/base64/make/inline/source/asset,
+     gateway/cache resolve/select/manual/
+     breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A726 = Ai_core in
+   let module M726 = Ai_core.Media in
+   let module C726 = Ai_core.Cache_policy in
+   let js726 = Json.to_string in
+   let parse726 s726 =
+     match Json.parse s726 with Ok j726 -> j726 | Error _ -> failwith s726
+   in
+   let b726 = string_of_bool in
+   let mjs726 =
+     let rec go726 = function
+       | Message.Null -> "null"
+       | Message.Bool x726 -> string_of_bool x726
+       | Message.Int i726 -> string_of_int i726
+       | Message.Float f726 -> string_of_float f726
+       | Message.String s726 -> "\"" ^ s726 ^ "\""
+       | Message.Array xs726 ->
+           "[" ^ String.concat "," (List.map go726 xs726) ^ "]"
+       | Message.Object fs726 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k726, v726) -> "\"" ^ k726 ^ "\":" ^ go726 v726) fs726)
+           ^ "}"
+     in
+     go726
+   in
+   let fo726 = function None -> "None" | Some f726 -> string_of_float f726 in
+   let hex726 s726 =
+     String.concat ""
+       (List.init (String.length s726)
+          (fun i726 -> Printf.sprintf "%02x" (Char.code s726.[i726])))
+   in
+   let collected726 = ref [] in
+   let p726 _label726 v726 = collected726 := v726 :: !collected726 in
+  (
+  (* token *)
+  p726 "sub zero neg" (fo726 (A726.subtract_tokens (Some (-726.)) (Some 726.)));
+  p726 "sub inf neginf" (fo726 (A726.subtract_tokens (Some infinity) (Some infinity)));
+  p726 "sub nan" (fo726 (A726.subtract_tokens (Some 726.) (Some nan)));
+  p726 "sub tiny" (fo726 (A726.subtract_tokens (Some 726.5) (Some 1452.)));
+  p726 "sum frac pair" (fo726 (A726.sum_tokens [Some 0.726; Some 0.431; Some (-1.)]));
+  p726 "sum big" (fo726 (A726.sum_tokens [Some 1e308; Some (-1e308)]));
+  p726 "sum two none" (fo726 (A726.sum_tokens [None; Some 726.; None]));
+  p726 "sum cancel" (fo726 (A726.sum_tokens [Some (-726.); Some 726.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p726 "visible neg o" (string_of_float (A726.visible_output_tokens (usage (Some 2178.) (Some 726.))));
+  p726 "visible r half" (string_of_float (A726.visible_output_tokens (usage (Some 0.) (Some (-726.)))));
+  p726 "visible neg pos r" (string_of_float (A726.visible_output_tokens (usage None (Some 726.))));
+  p726 "visible none r" (string_of_float (A726.visible_output_tokens (usage (Some (-1452.)) (Some (-726.)))));
+  (* tool result *)
+  p726 "trv text type" (js726 (A726.tool_result_value ~result_type:"json" (Json.Array [])));
+  p726 "trv default type" (js726 (A726.tool_result_value (Json.Object [("a726", Json.Bool true)])));
+  p726 "trv empty type" (js726 (A726.tool_result_value ~result_type:"content" (Json.String "x726")));
+  p726 "trv caps error" (js726 (A726.tool_result_value ~result_type:"Error" (Json.Number "726")));
+  List.iter (fun s -> p726 ("is_trv2 "^s) (b726 (A726.is_tool_result_value (parse726 s))))
+    [{|{"type":"error","value":726}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"726"}|}; {|{"type":"content","value":[{"type":"file","id":"f726"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":726}]}|};
+     {|{"type":726,"value":"x"}|};
+     {|[]|}; {|"x726"|}; {|{"value":726}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p726 ("san2 "^l) (hex726 (A726.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y726\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p726 "sanjson str top" (js726 (A726.sanitize_json (Json.String "\xed\xa0\x80b726")));
+  p726 "sanjson key surrogate" (js726 (A726.sanitize_json (Json.Object [("\xed\xb0\x80k726",Json.Number "1452")])));
+  p726 "sanjson nested arr" (js726 (A726.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b726",Json.Array [Json.Object [("c726",Json.String "726\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p726 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A726.Allow.all land lnot A726.Allow.atom) (A726.Allow.atom land A726.Allow.collection) (A726.Allow.special lor A726.Allow.bool) 726 (A726.Allow.neg_infinity lor A726.Allow.infinity) (A726.Allow.obj land A726.Allow.arr) (A726.Allow.str land A726.Allow.bool) (A726.Allow.num lor A726.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p726 ("repair2 "^String.escaped s) (String.escaped (A726.repair_json s)))
+    [{|{"j":[726,],}|}; "{'k':1452}"; {|"\ud800\udc00"|}; {|"\u726x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js726 (match allow with None -> A726.parse_partial s | Some a -> A726.parse_partial ~allow:a s)
+    with A726.Partial_json m -> "Partial:"^m | A726.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p726 ("pp2 "^String.escaped s) (pp s))
+    ["0b726"; "[726,1452}"; {|{"a":726]|}; "\"x726\"y"; "[726;1452]"; "nul726"; "tru726"; "fals726";
+     "[726.]"; "-.726"; "726e-"; "726."; "\"s726"; "[726,1452,]"; {|{a:726}|};
+     "[726e-999]"; "\n [ 726 ] \n"];
+  p726 "pp allow num str2" (pp ~allow:A726.Allow.num "\"s726\"");
+  p726 "pp allow str num2" (pp ~allow:A726.Allow.str "726");
+  p726 "pp allow arr obj2" (pp ~allow:A726.Allow.arr "true");
+  p726 "pp allow obj arr2" (pp ~allow:A726.Allow.obj "[726]");
+  p726 "pp allow inf neg2" (pp ~allow:A726.Allow.infinity "Infinity");
+  p726 "pp allow neginf pos2" (pp ~allow:A726.Allow.neg_infinity "-Infinity");
+  p726 "pp allow zero arr2" (pp ~allow:0 "726");
+  p726 "pp allow atom arr2" (pp ~allow:A726.Allow.atom "[726]");
+  (* merge *)
+  p726 "merge patch scalar over obj" (js726 (A726.merge_json (parse726 {|{"a":{"b":726,"c":1452}}|}) (parse726 {|{"a":1452}|})));
+  p726 "merge arr over arr" (js726 (A726.merge_json (parse726 {|{"a":[726,1452]}|}) (parse726 {|{"a":[1452]}|})));
+  p726 "merge empty obj patch" (js726 (A726.merge_json (parse726 {|{"a":726,"b":1452}|}) (parse726 {|{"c":2178}|})));
+  p726 "merge null base" (js726 (A726.merge_json (Json.Array [Json.Number "726"]) (parse726 {|{"a":726}|})));
+  p726 "merge deep keep sibling" (js726 (A726.merge_json (parse726 {|{"a":{"b":{"d":726},"c":1452}}|}) (parse726 {|{"a":{"b":{"d":1452}}}|})));
+  p726 "merge when in patch only" (js726 (A726.merge_json (parse726 {|{"a":726}|}) (parse726 {|{"when":{"x":726},"a":1452}|})));
+  p726 "merge num base obj patch" (js726 (A726.merge_json (Json.Number "726") (parse726 {|{"a":726}|})));
+  (* cost_matches *)
+  let cm w facts = match A726.cost_matches (parse726 w) facts with None -> "None" | Some v -> b726 v in
+  p726 "cm any empty2" (cm {|{"all":[]}|} []);
+  p726 "cm all both true" (cm {|{"all":[{"x":{"equals":726}},{"y":{"equals":1452}}]}|} [("x",A726.Fact_number 726.);("y",A726.Fact_number 1452.)]);
+  p726 "cm any missing fact" (cm {|{"any":[{"x":{"equals":726}},{"y":{"equals":1452}}]}|} [("x",A726.Fact_number 726.)]);
+  p726 "cm not missing" (cm {|{"not":{"x":{"equals":726}}}|} []);
+  p726 "cm not scalar" (cm {|{"not":726}|} []);
+  p726 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A726.Fact_number 726.)]);
+  p726 "cm equals num vs str" (cm {|{"x":{"equals":"s726"}}|} [("x",A726.Fact_number 726.)]);
+  p726 "cm in nums" (cm {|{"x":{"in":["a726","b726"]}}|} [("x",A726.Fact_string "c726")]);
+  p726 "cm lt str bound" (cm {|{"x":{"lt":"1452"}}|} [("x",A726.Fact_number 726.)]);
+  p726 "cm gte eq bound" (cm {|{"x":{"gte":1452}}|} [("x",A726.Fact_number 1452.)]);
+  p726 "cm lte over" (cm {|{"x":{"lte":726}}|} [("x",A726.Fact_number 1452.)]);
+  p726 "cm unknown key cond" (cm {|{"x":{"between":726}}|} [("x",A726.Fact_number 1452.)]);
+  (* override/factor *)
+  p726 "override overrides null" (js726 (A726.cost_override (parse726 {|{"price":726,"overrides":"x726"}|}) []));
+  p726 "override string item" (js726 (A726.cost_override (parse726 {|{"price":726,"overrides":[726]}|}) []));
+  p726 "override no when match" (js726 (A726.cost_override (parse726 {|{"price":726,"overrides":[{"price":1452},{"when":{},"price":2178}]}|}) []));
+  p726 "override when missing fact" (js726 (A726.cost_override (parse726 {|{"price":726,"overrides":[{"when":{"x":{"equals":726}},"price":1452},{"price":2178}]}|}) [("x",A726.Fact_number 726.)]));
+  let cf f path = string_of_float (A726.cost_factor_at (parse726 f) path) in
+  p726 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p726 "cf deep num" (cf {|{"a":{"b":1452}}|} ["a";"b";"c"]);
+  p726 "cf scalar mid path" (cf {|{"a":[726]}|} ["a";"b"]);
+  p726 "cf numeric string" (cf {|{"a":"726.5x"}|} ["a"]);
+  p726 "cf empty path obj" (cf {|{"a":726}|} []);
+  p726 "cf arr leaf" (cf {|{"a":[726,1452]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A726.estimate_cost (parse726 cost) u facts) in
+  let u = A726.empty_cost_usage in
+  p726 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1452.; cache_read_input_tokens=Some 726.} []);
+  p726 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-726.)} []);
+  p726 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1452.; reasoning_tokens=Some 726.} []);
+  p726 "est websearch zero" (est {|{"webSearch":{"price":726}}|} {u with web_searches=Some 0.} []);
+  p726 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":726}]}|}
+    {u with input_tokens=Some 726.} [("x",A726.Fact_number 2.)]);
+  p726 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":726}}}|} {u with media=[("audio","input",[("minutes",1452.)])]} []);
+  p726 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1452000.; input_tokens=Some 1452.} []);
+  p726 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A726.Fact_string s->s|A726.Fact_number n->string_of_float n|A726.Fact_bool x->b726 x))
+    (A726.cost_facts ~usage:usg ~body:(parse726 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p726 "facts tier string" (facts {|{"service_tier":"priority726","speed":"slow726"}|} Turn.empty_usage None);
+  p726 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "726h"));
+  p726 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1452.; cacheReadInputTokens=Some 726.} None);
+  p726 "trim no slash" (String.escaped (A726.trim_base_url "http://h726/api"));
+  p726 "trim empty" (String.escaped (A726.trim_base_url ""));
+  p726 "encode reserved" (A726.encode_uri_component "a/b?c#d");
+  p726 "encode tilde bang" (A726.encode_uri_component "~726._-");
+  p726 "encode space pct" (A726.encode_uri_component "x y%z726");
+  List.iter (fun s -> p726 ("valid2 "^s) (b726 (A726.valid_url s)))
+    ["https://h726:443/x"; "ws://h/x726"; "http://h/%zz"; "http://-h726";
+     "https://h/p?726"; "http://[::1]:726"; "http://h:726x"; "http://h..726"];
+  p726 "query append second" (A726.apply_query "http://h/p?x=726#frag" [("z",[""])]);
+  p726 "query empty val" (A726.apply_query "http://h/p" [("b",["v726"])]);
+  p726 "query dup keys list" (A726.apply_query "http://h/p?a=0&a=1" [("a",["726"]);("b",["1452"])]);
+  p726 "query multi vals2" (A726.apply_query "http://h/p" [("a",["726";"1452"]);("b",[])]);
+  p726 "render slash path" (match A726.endpoint_render ~base_url:"http://h/api" ~path:"/v726" () with Ok s->s|Error e->e);
+  p726 "render query list" (match A726.endpoint_render ~base_url:"http://h" ~path:"/v726/" ~query:[("a",["726";"1452"])] () with Ok s->s|Error e->e);
+  p726 "render no base path" (match A726.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A726.history_message = { role; content } in
+  let call id name ns pe = A726.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A726.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A726.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A726.History_text t -> "text:"^t | A726.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A726.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js726 r.result | A726.History_file j -> "file:"^js726 j) m.content)^"]") msgs) in
+  let txt v = parse726 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p726 "norm call result same msg" (show (A726.normalize_tool_history [msg "user" [A726.History_text "first726"]; msg "assistant" [call "c726" "f726" None false];
+    msg "tool" [res "c726" "f726" None false (txt "ok726")]]));
+  p726 "norm pe call only" (show (A726.normalize_tool_history [msg "assistant" [call "726" "h726" None true]; msg "tool" [res "726" "h726" None true (txt "ok726")]]));
+  p726 "norm dup result" (show (A726.normalize_tool_history [msg "assistant" [call "726" "f" None false; call "1452" "g" None false];
+    msg "tool" [res "726" "f" None false (txt "a726"); res "1452" "g" None false (txt "dup726")]]));
+  p726 "norm system only" (show (A726.normalize_tool_history [msg "developer" [A726.History_text "dev726"]]));
+  p726 "norm file part" (show (A726.normalize_tool_history [msg "user" [A726.History_file (parse726 {|{"uri":"u726.pdf","mime":"application/pdf"}|})]]));
+  p726 "norm ns mismatch" (show (A726.normalize_tool_history [msg "assistant" [call "726" "f" (Some "a726") false];
+    msg "tool" [res "726" "f" (Some "b726") false (txt "x726")]]));
+  p726 "norm assistant mid" (show (A726.normalize_tool_history [msg "user" [A726.History_text "mid726"]; msg "tool" [res "726" "f" None false (txt "x726")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A726.Fold_text t -> "T:"^t.text | A726.Fold_reasoning r -> "R:"^r.text
+    | A726.Fold_tool_call c -> "C:"^c.id^":"^c.name | A726.Fold_tool_result r -> "Res:"^r.id
+    | A726.Fold_compaction c -> "Comp:"^c.provider) (A726.fold_content st)) in
+  let fold evs = let st = A726.fold_empty () in List.iter (fun e -> ignore (A726.fold_reduce st e)) evs; st in
+  p726 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="726";text="a726";native=None};
+    Turn.Reasoning_delta{id="726";text="r726";native=None}; Turn.Text_delta{id="726";text="b726";native=None}]));
+  p726 "fold complete stop" (match A726.fold_complete (fold [Turn.Text_delta{id="1";text="yo726";native=None};
+    Turn.Text_delta{id="2";text="more726";native=None}]) with Some _ -> "some" | None -> "none");
+  p726 "fold partial reasoning" (match A726.partial_of_fold (fold [Turn.Text_delta{id="726";text="part726";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p726 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t726a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t726a";name="g726";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A726.fold_tool_call) -> c.id) (A726.fold_tool_calls st)));
+  p726 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost726";native=None}]));
+  p726 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin726";native=None}; Turn.Text_delta{id="1";text="b726";native=None}]));
+  p726 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r726";native=None}]));
+  (* secret/auth *)
+  let module Au726 = A726.Auth in
+  p726 "secret placeholder2" (b726 (A726.Secret.is_placeholder (A726.Secret.make "changeme726")) ^ b726 (A726.Secret.is_placeholder (A726.Secret.make "726"))
+    ^ A726.Secret.to_string (A726.Secret.make "sk-real") ^ js726 (A726.Secret.to_json (A726.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au726.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p726 "auth get header exact" (match Au726.get_header [("X-A","726");("x-a","1452")] "X-A" with Some v -> v | None -> "none");
+  p726 "auth set replace dup" (hdrs (Au726.set_header [("X-A","726");("x-a","1452")] "X-C" "2178"));
+  p726 "auth remove exact" (hdrs (Au726.remove_header [("X-A","726");("X-B","1452")] "X-A"));
+  p726 "auth bearer value" (apply (Au726.bearer " ") []);
+  p726 "auth header empty name" (apply (Au726.header "" "v726") []);
+  p726 "auth api_key env first" (apply (Au726.from_authentication ~env:(fun n -> if n="K1" then Some "v726" else None) (Au726.api_key ["K1";"K2"]) None) []);
+  p726 "auth api_key env none" (apply (Au726.from_authentication ~env:(fun _ -> Some "env726") (Au726.api_key ["K726"]) (Some None)) []);
+  p726 "auth api_key explicit none" (apply (Au726.from_authentication ~env:(fun _ -> Some "env726") (Au726.api_key ["K"]) (Some (Some ""))) []);
+  p726 "auth custom error" (apply (Au726.custom (fun _ -> Error (Au726.missing ""))) [("a726","b726")]);
+  p726 "auth and_then both ok" (apply (Au726.and_then (Au726.header "a" "726") (Au726.header "b" "1452")) []);
+  p726 "auth or_else second" (apply (Au726.or_else (Au726.header "b" "726") (Au726.header "c" "1452")) []);
+  p726 "auth to_ai_error named" (let (t,m) = Au726.to_ai_error (Au726.missing "") in t^":"^m);
+  p726 "auth config env set" (apply (Au726.credential_bearer (Au726.config ~env:(fun _ -> None) "K726")) []);
+  (* media *)
+  p726 "kind forms4" (String.concat "," (List.map M726.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p726 ("detect2 "^l) (match M726.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf726","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p726 ("ext2 "^s) (match M726.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p726 "filetype upper ext" (match M726.file_media_type "junk726" "photo726.JPG" with Some t -> t | None -> "none");
+  p726 "filetype dotfile" (match M726.file_media_type "junk726" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M726.media_type ^ "|" ^ (match a.M726.source with M726.Bytes r -> "bytes:"^hex726 r.data | M726.Base64 r -> "b64:"^r.data | M726.Url r -> "url:"^r.url | M726.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M726.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p726 ("dataurl4 "^s) (tryasset (fun () -> M726.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/726"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi726"];
+  p726 "parse data url b64" (match M726.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p726 ("isb64d "^String.escaped s) (b726 (M726.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p726 ("decodeheadd "^String.escaped s) (hex726 (M726.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p726 "b64 encode3" (String.concat "," (List.map M726.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "726"]));
+  p726 "make string url" (tryasset (fun () -> M726.make (M726.String_input "https://h/x726.png")));
+  p726 "make bytes png" (tryasset (fun () -> M726.make (M726.Bytes_input "\x89PNG726")));
+  p726 "image data url" (tryasset (fun () -> M726.image (M726.String_input "https://h/x726.gif")));
+  p726 "inline bytes2" (match M726.inline (M726.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p726 "inline url" (match M726.inline (M726.url ~media_type:"image/png" "https://h/i726.png") with Some _ -> "some" | None -> "none");
+  p726 "is_image forms2" (String.concat "," (List.map (fun mt -> b726 (M726.is_image_asset (M726.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p726 "source b64 json" (js726 (M726.source_to_json (M726.Bytes {data="";media_type="image/png"})));
+  p726 "source ref json" (js726 (M726.source_to_json (M726.Url {url="https://h/y726.png";media_type=None;expires_at=None})));
+  p726 "source of json ref" (match M726.source_of_json (parse726 {|{"type":"ref","provider":"google","id":"f726"}|}) with Some s -> js726 (M726.source_to_json s) | None -> "none");
+  p726 "asset json plain" (js726 (M726.asset_to_json (M726.url ~media_type:"image/png" "https://h/a726.png")));
+  p726 "local https ok" (match M726.local_file_rejection (M726.url "https://h/x726.png") with Some m -> m | None -> "none");
+  p726 "expires set" (fo726 (M726.expires_at (M726.url "https://h/x")));
+  p726 "from tool file https" (asset (M726.from_tool_file ~uri:"https://h/t726.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C726.No_explicit -> "none" | C726.Explicit_all -> "all" | C726.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p726 ("gateway4 "^s) (expl (C726.gateway_cache s)))
+    ["anthropic/claude-726"; "openai/gpt-726"; "google/gemini-726"; "mistral/x726"; "groq/x726"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C726.r_tools r.C726.r_system
+    (match r.C726.r_messages with None -> "none" | Some C726.Latest_user_message -> "user" | Some C726.Latest_assistant -> "asst" | Some (C726.Tail n) -> "tail"^string_of_int n) in
+  p726 "resolve object tail" (resolved (C726.resolve (Some (C726.Object {tools=Some true;system=Some true;messages=Some (Some (C726.Tail 3));ttl=Some "5m"}))));
+  p726 "resolve object none-msg" (resolved (C726.resolve (Some (C726.Object {tools=Some true;system=Some true;messages=Some (Some C726.Latest_user_message);ttl=Some "1h"}))));
+  p726 "resolve absent" (resolved (C726.resolve (Some (C726.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p726 "select no-explicit auto" (resolved (C726.select_policy C726.Explicit_all None));
+  p726 "select targets auto2" (resolved (C726.select_policy (C726.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C726.part = { kind; cache } in
+  let hint ttl : C726.hint = { ttl } in
+  let req tools system messages cache explicit : C726.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p726:C726.part) = p726.kind^(match p726.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C726.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C726.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C726.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C726.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C726.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C726.messages)^"]" in
+  let msgc role kinds : C726.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p726 "cache auto tools sys" (showreq (C726.apply (req [C726.Namespace{name="ns726";tools=[C726.Tool{name="a726";cache=None}]};C726.Tool{name="b726";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C726.Auto) C726.Explicit_all)));
+  p726 "cache manual tool hint2" (showreq (C726.with_manual (req [C726.Tool{name="t726";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C726.Explicit_all)
+    {C726.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p726 "cache manual mixed oob" (showreq (C726.with_manual (req [] [] [] None C726.Explicit_all)
+    {C726.tool_hints=[(726,hint None)];system_hints=[(-1,hint None)];message_hints=[((726,0),hint None)]}));
+  p726 "breakpoints cap0" (let bp = C726.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C726.max_breakpoints);
+  p726 "cache control hint5m" (let bp = C726.new_breakpoints () in
+    match C726.cache_control bp (Some (hint None)) with Some j -> mjs726 j | None -> "none");
+  p726 "cache control drain" (let bp = C726.new_breakpoints ~cap:1 () in
+    let first = C726.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C726.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p726 "places none policy" (b726 (C726.places_markers (req [] [] [] (Some C726.Auto) C726.Explicit_all)));
+  p726 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs726 v) (C726.openai_ttl_fields C726.Explicit_all (Some (C726.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p726 "manual of applied2" (let r = C726.apply (req [C726.Tool{name="t726";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C726.Auto) C726.Explicit_all) in
+    let m = C726.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p726 "partial to json2" (js726 (A726.partial_to_json {A726.text="hi726"}));
+  p726 "partial of json text" (match A726.partial_of_json (parse726 {|{"text":"","extra":726}|}) with Some x -> x.text | None -> "none");
+  p726 "partial of json scalar" (match A726.partial_of_json (parse726 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p726 "with partial set" (let e = {A726.reason_tag="Y726";message="m726";partial=None} in
+    match (A726.with_partial e (Some {A726.text="new726"})).partial with Some x -> x.text | None -> "none");
+  p726 "with partial keep" (let e = {A726.reason_tag="Y726";message="m726";partial=Some {A726.text="old726"}} in
+    match (A726.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E726 = A726.Extraction in
+  p726 "ext consts2" (E726.provider ^ "|" ^ E726.route_name ^ "|" ^ string_of_int (List.length E726.answer_types));
+  p726 "ext endpoint plain" (E726.endpoint_path "a/b/c726" ^ "|" ^ E726.endpoint_path "/");
+  p726 "ext body plain" (js726 (E726.body ~model_id:"m726" ~input:"input726" ~fields:[("h726", parse726 {|{"type":"text"}|});("i726", parse726 {|{"type":"list"}|})] ()));
+  p726 "ext validate bogus" (match E726.validate_fields [("f726", parse726 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p726 "ext is answer3" (String.concat "," (List.map (fun t -> b726 (E726.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E726.decode_answer t (parse726 s) with Ok j -> js726 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p726 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x726"}|}); ("number",{|{"value":726.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[726]}|});
+     ("estimate",{|{"value":726}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E726.decode_response ~fields (parse726 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js726 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo726 u.inputTokens^"/"^fo726 u.outputTokens^"/"^fo726 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p726 "ext resp two fields" (resp [("f",parse726 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b726"}},"usage":{"inputTokens":726,"outputTokens":1452,"totalTokens":2178}}}|});
+  p726 "ext resp extra answer" (resp [("f",parse726 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x726"}}}}|});
+  p726 "ext resp empty env" (resp [("f",parse726 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp726 = A726.Compaction in
+  p726 "comp part full" (match Cp726.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q726");("id",Message.String "i726");("encrypted",Message.String "enc726")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p726 "comp part summary only2" (match Cp726.part_of_json (Message.Object [("provider",Message.String "p726")]) with
+    Some c -> c.provider | None -> "none");
+  p726 "comp part null" (match Cp726.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p726 "comp resp with usage" (match Cp726.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 1452)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b726 (u <> None) | None -> "none");
+  p726 "comp resp scalar" (match Cp726.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p726 "comp can forms2" (String.concat "," (List.map (fun m -> b726 (Cp726.can_compact ?mechanism:m Cp726.no_compact_api))
+    [Some "trigger"; Some "auto726"; None]));
+  p726 "comp unsupported trigger2" (match Cp726.unsupported_compaction ~provider:"p726" ~route:"r726" ~mechanism:"trigger726" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p726 "comp unsupported endpoint2" (match Cp726.unsupported_compaction ~provider:"p726" ~route:"r726" ~mechanism:"auto726" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re726 = A726.Request_encoding in
+  p726 "enc of valid2" (String.concat "," (List.map (fun s -> match Re726.of_string s with Some e -> Re726.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none726"]));
+  p726 "enc threshold2" (string_of_int (Re726.fast_gzip_threshold mod 726));
+  p726 "enc headers gzip" (let (hs, body) = Re726.headers ~encoding:Re726.Gzip "hi726" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p726 "enc compress small" (match Re726.compress "x726" (Some Re726.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p726 "enc compress none enc" (match Re726.compress "" (Some Re726.None_encoding) with Some _ -> "some" | None -> "none");
+  p726 "enc decompress plain" (match Re726.decompress Re726.Zstd "not-zstd726" with Some s -> s | None -> "none");
+  (* route *)
+  let module R726 = A726.Route_adapter in
+  let proto : (Json.t, string, int) R726.protocol = { id="p1452";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R726.http ~name:"n726" ~kind:"k726" ~protocol:proto ~path:"/v726/" in
+  let model = { R726.id="m726"; provider="prov726"; api } in
+  let reqh = R726.request ~model:{model with api=R726.with_base_url api "http://h"} ~prompt:"yo726" in
+  p726 "route compile slash" (match R726.compile reqh with Ok pr -> pr.url ^ " " ^ js726 pr.body | Error e -> e.message);
+  p726 "route terminal ok" (match R726.require_terminal ~route:"r726"
+      [Turn.Text_delta{id="1";text="only726";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p726 "route terminal no finish" (match R726.require_terminal ~route:"r726"
+      [Turn.Text_delta{id="1";text="hi726";native=None}; Turn.Text_delta{id="2";text="more726";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p726 "route stream empty" (match R726.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p726 "route generate finish2" (match R726.generate ~send:(fun ~url:_ ~body:_ -> "x726\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all726 = List.rev !collected726 in
+   let slice726 a726 b726 =
+     List.filteri (fun i726 _ -> i726 >= a726 && i726 < b726) all726
+   in
+   check "D726 1 token sub sum"
+     (slice726 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.157";
+        "0.";
+        "726.";
+        "0.5" ])
+   ;
+   check "D726 2 visible tool-result"
+     (slice726 8 16 =
+      [
+        "1452.";
+        "726.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a726\":true}}";
+        "{\"type\":\"content\",\"value\":\"x726\"}";
+        "{\"type\":\"Error\",\"value\":726}" ])
+   ;
+   check "D726 3 is-value sanitize"
+     (slice726 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D726 4 sanitize json allow repair"
+     (slice726 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D726 5 repair parse-partial"
+     (slice726 32 40 =
+      [
+        "79373236090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b726\"";
+        "{\"\239\191\189k726\":1452}";
+        "{\"a\":[{\"b726\":[{\"c726\":\"726\239\191\189\"}]}]}";
+        "12 0 496 726 384 0 0 10";
+        "{\\\"j\\\":[726,],}" ])
+   ;
+   check "D726 6 parse-partial shapes"
+     (slice726 40 48 =
+      [
+        "{'k':1452}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u726x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[726,1452]";
+        "{\"a\":726}" ])
+   ;
+   check "D726 7 parse-partial allow merge"
+     (slice726 48 56 =
+      [
+        "\"x726\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "726" ])
+   ;
+   check "D726 8 merge cost-matches"
+     (slice726 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s726\"";
+        "[726,1452]";
+        "{}";
+        "[726e-999]";
+        "[726]";
+        "\"s726\"";
+        "726" ])
+   ;
+   check "D726 9 cost-matches ops"
+     (slice726 64 72 =
+      [
+        "true";
+        "[726]";
+        "Infinity";
+        "-Infinity";
+        "726";
+        "[726]";
+        "{\"a\":1452}";
+        "{\"a\":[1452]}" ])
+   ;
+   check "D726 10 override factor"
+     (slice726 72 80 =
+      [
+        "{\"a\":726,\"b\":1452,\"c\":2178}";
+        "{\"a\":726}";
+        "{\"a\":{\"b\":{\"d\":1452},\"c\":1452}}";
+        "{\"a\":1452,\"when\":{\"x\":726}}";
+        "{\"a\":726}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D726 11 factor estimate"
+     (slice726 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D726 12 estimate facts trim encode"
+     (slice726 88 96 =
+      [
+        "false";
+        "{\"price\":726,\"overrides\":\"x726\"}";
+        "{\"price\":726,\"overrides\":[726]}";
+        "{\"price\":2178,\"overrides\":[{\"price\":1452},{\"when\":{},\"price\":2178}],\"when\":{}}";
+        "{\"price\":1452,\"overrides\":[{\"when\":{\"x\":{\"equals\":726}},\"price\":1452},{\"price\":2178}],\"when\":{\"x\":{\"equals\":726}}}";
+        "1.";
+        "1452.";
+        "1." ])
+   ;
+   check "D726 13 encode valid-url"
+     (slice726 96 104 =
+      [
+        "1.";
+        "726.";
+        "1.";
+        "726.";
+        "0.";
+        "1452.";
+        "0.";
+        "726." ])
+   ;
+   check "D726 14 valid-url query endpoint"
+     (slice726 104 112 =
+      [
+        "0.";
+        "1452.";
+        "nan";
+        "serviceTier=priority726,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=726h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1452.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h726/api";
+        "" ])
+   ;
+   check "D726 15 endpoint normalize"
+     (slice726 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~726._-";
+        "x%20y%25z726";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D726 16 normalize fold"
+     (slice726 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=726#frag&z=";
+        "http://h/p?b=v726";
+        "http://h/p?a=726&b=1452";
+        "http://h/p?a=726&a=1452";
+        "http://h/api/v726" ])
+   ;
+   check "D726 17 fold secret auth"
+     (slice726 128 136 =
+      [
+        "http://h/v726/?a=726&a=1452";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first726] | assistant:[call:c726/f726] | tool:[res:c726/f726={\"type\":\"text\",\"value\":\"ok726\"}]";
+        "assistant:[call:726/h726] | tool:[res:726/h726={\"type\":\"text\",\"value\":\"ok726\"}]";
+        "assistant:[call:726/f,call:1452/g] | tool:[res:726/f={\"type\":\"text\",\"value\":\"a726\"},res:1452/g={\"type\":\"text\",\"value\":\"dup726\"}]";
+        "developer:[text:dev726]";
+        "user:[file:{\"uri\":\"u726.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:726/f] | tool:[res:726/f={\"type\":\"text\",\"value\":\"x726\"}]" ])
+   ;
+   check "D726 18 auth headers api-key"
+     (slice726 136 144 =
+      [
+        "user:[text:mid726] | tool:[res:726/f={\"type\":\"text\",\"value\":\"x726\"}]";
+        "T:a726b726,R:r726";
+        "none";
+        "Some:part726";
+        "t726a,t726a";
+        "T:ghost726";
+        "T:fin726b726";
+        "R:r726" ])
+   ;
+   check "D726 19 auth custom media kind"
+     (slice726 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "726";
+        "X-A=726,x-a=1452,x-c=2178";
+        "X-B=1452";
+        "Ok authorization=Bearer  ";
+        "Ok =v726";
+        "Ok authorization=Bearer v726";
+        "Ok " ])
+   ;
+   check "D726 20 media detect extension"
+     (slice726 152 160 =
+      [
+        "Ok authorization=Bearer env726";
+        "Err :Missing auth credential: ";
+        "Ok a=726,b=1452";
+        "Ok b=726";
+        "Authentication:Missing auth credential: ";
+        "Err K726:K726 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D726 21 media data-url base64"
+     (slice726 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D726 22 base64 make inline"
+     (slice726 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/726";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D726 23 inline source asset"
+     (slice726 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D726 24 asset gateway resolve"
+     (slice726 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,NzI2";
+        "application/octet-stream|url:https://h/x726.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x726.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D726 25 resolve select cache"
+     (slice726 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y726.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f726\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a726.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t726.png";
+        "all" ])
+   ;
+   check "D726 26 cache manual breakpoints"
+     (slice726 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D726 27 breakpoints places partial"
+     (slice726 208 216 =
+      [
+        "true false none";
+        "tools[ns726(1),b726*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t726*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D726 28 partial extraction"
+     (slice726 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi726\"}";
+        "";
+        "none";
+        "new726";
+        "old726";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D726 29 extraction decode response"
+     (slice726 224 232 =
+      [
+        "/a/b/c726|//";
+        "{\"model\":\"m726\",\"state\":\"input726\",\"fields\":{\"h726\":{\"type\":\"text\"},\"i726\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x726\"}";
+        "{\"value\":726.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[726]}" ])
+   ;
+   check "D726 30 compaction encoding"
+     (slice726 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b726\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q726/i726";
+        "none";
+        "none" ])
+   ;
+   check "D726 31 encoding route"
+     (slice726 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger726";
+        "Unknown compaction mechanism: auto726";
+        "gzip,zstd,none,none";
+        "464";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D726 32 route terminal stream"
+     (slice726 248 256 =
+      [
+        "17";
+        "none";
+        "none";
+        "http://h/v726/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
