@@ -12026,6 +12026,364 @@ let a2c_web_search_native schema =
       | _ -> None)
   | _ -> None
 
+(* Anthropic web fetch tool (types web_fetch_20250910
+   basic, web_fetch_20260209 with dynamic filtering,
+   web_fetch_20260309 with cache bypass and
+   web_fetch_20260318 with response inclusion control,
+   name web_fetch): a server tool needing no beta
+   header upstream (the historical web-fetch-2025-09-10
+   beta is gone). The definition carries optional
+   max_uses (fetches per turn), allowed_domains /
+   blocked_domains (bare domains, not both),
+   url_sources ({client_tool_results:{type:none}}
+   excludes URLs appearing only in client tool
+   results), citations ({enabled}, off by default),
+   max_content_tokens and allowed_callers on every
+   version (20260209 and later default it to the code
+   execution caller, direct calls opt back in with
+   ["direct"]), use_cache (true by default, false
+   bypasses the cache) on web_fetch_20260309 and
+   later, response_inclusion (full by default,
+   excluded drops consumed result pairs) on
+   web_fetch_20260318, plus the generic tool properties
+   cache_control, defer_loading and strict; there is no
+   description or input_schema, the executor emits a
+   server_tool_use named web_fetch with input {url},
+   and the answer returns as a web_fetch_tool_result.
+   Those blocks already ride the server-tool paths
+   above. What does not survive a protocol crossing on
+   its own is the definition: flattening it to a bare
+   function named web_fetch drops the version and
+   every configuration field, and flattening a function
+   named web_fetch back to a custom Anthropic tool
+   loses the web fetch semantics upstream. It therefore
+   rides the same canonical form as the web search
+   tool: the synthesised schema's required url property
+   is the real call input and its description carries
+   the exact definition version, while the remaining
+   properties carry the definition configuration
+   exactly -- max_uses and max_content_tokens as
+   minimum=maximum, the domain and caller arrays and
+   the url_sources / citations objects as single-value
+   enums, use_cache as a single-value boolean enum,
+   response_inclusion as a single-value enum -- marked
+   as configuration, not call input. The Anthropic emit
+   restores the verbatim definition (cache_control and
+   the other generic fields included); a function
+   declaration matching that shape exactly is recognised
+   on re-entry and restored natively at the version the
+   url description carries, with its configuration. A
+   custom tool merely named web_fetch, a near-miss
+   schema, and an unknown version marker are never
+   rewritten. Generic fields, unknown fields and
+   malformed configuration values survive only the
+   verbatim path, not a function round trip. *)
+let a2c_web_fetch_tool_types =
+  [ "web_fetch_20250910"; "web_fetch_20260209";
+    "web_fetch_20260309"; "web_fetch_20260318" ]
+
+let a2c_web_fetch_url_description type_ =
+  "URL to fetch (Anthropic " ^ type_ ^ ")"
+
+let a2c_web_fetch_max_uses_description =
+  "Maximum web fetches in a single turn (Anthropic \
+   web_fetch); definition configuration, not call input"
+
+let a2c_web_fetch_allowed_domains_description =
+  "Only fetch from these domains (Anthropic web_fetch); \
+   definition configuration, not call input"
+
+let a2c_web_fetch_blocked_domains_description =
+  "Never fetch from these domains (Anthropic \
+   web_fetch); definition configuration, not call input"
+
+let a2c_web_fetch_url_sources_description =
+  "Sources contributing fetchable URLs (Anthropic \
+   web_fetch); definition configuration, not call input"
+
+let a2c_web_fetch_citations_description =
+  "Citations for fetched content (Anthropic web_fetch); \
+   definition configuration, not call input"
+
+let a2c_web_fetch_max_content_tokens_description =
+  "Maximum fetched content length in tokens (Anthropic \
+   web_fetch); definition configuration, not call input"
+
+let a2c_web_fetch_allowed_callers_description =
+  "Callers allowed to invoke web fetch (Anthropic \
+   web_fetch); definition configuration, not call input"
+
+let a2c_web_fetch_use_cache_description =
+  "Whether cached fetched content may be returned \
+   (Anthropic web_fetch); definition configuration, not \
+   call input"
+
+let a2c_web_fetch_response_inclusion_description =
+  "Response inclusion for consumed fetch results \
+   (Anthropic web_fetch); definition configuration, not \
+   call input"
+
+let a2c_web_fetch_bool_config_property description value =
+  Json.Object
+    [ ("type", Json.String "boolean");
+      ("description", Json.String description);
+      ("enum", Json.Array [ Json.Bool value ]) ]
+
+(* the synthesised function declaration for a native web
+   fetch definition *)
+let a2c_web_fetch_function tool type_ =
+  let array_property field description =
+    match a2c_web_search_string_array tool field with
+    | Some items ->
+        [ ( field,
+            a2c_web_search_array_config_property description
+              items ) ]
+    | None -> []
+  in
+  let int_property field description =
+    match a2c_advisor_exact_int (get field tool) with
+    | Some value ->
+        [ ( field,
+            a2c_advisor_int_config_property description value
+          ) ]
+    | None -> []
+  in
+  let object_property field description =
+    match get field tool with
+    | Some (Json.Object _ as value) ->
+        [ ( field,
+            a2c_web_search_object_config_property description
+              value ) ]
+    | _ -> []
+  in
+  let properties =
+    [ ( "url",
+        Json.Object
+          [ ("type", Json.String "string");
+            ( "description",
+              Json.String
+                (a2c_web_fetch_url_description type_) ) ] )
+    ]
+    @ int_property "max_uses"
+        a2c_web_fetch_max_uses_description
+    @ array_property "allowed_domains"
+        a2c_web_fetch_allowed_domains_description
+    @ array_property "blocked_domains"
+        a2c_web_fetch_blocked_domains_description
+    @ object_property "url_sources"
+        a2c_web_fetch_url_sources_description
+    @ object_property "citations"
+        a2c_web_fetch_citations_description
+    @ int_property "max_content_tokens"
+        a2c_web_fetch_max_content_tokens_description
+    @ array_property "allowed_callers"
+        a2c_web_fetch_allowed_callers_description
+    @ (match get_bool "use_cache" tool with
+       | Some use_cache ->
+           [ ( "use_cache",
+               a2c_web_fetch_bool_config_property
+                 a2c_web_fetch_use_cache_description
+                 use_cache ) ]
+       | None -> [])
+    @
+    match get_string "response_inclusion" tool with
+    | Some inclusion when inclusion <> "" ->
+        [ ( "response_inclusion",
+            a2c_advisor_string_config_property
+              a2c_web_fetch_response_inclusion_description
+              inclusion ) ]
+    | _ -> []
+  in
+  let description =
+    "Fetch the full content of a web page or PDF \
+     document at a URL that appeared in the conversation \
+     and cite sources when citations are enabled. Call \
+     with a URL string only; the other schema properties \
+     are definition configuration (Anthropic " ^ type_
+    ^ "), not call input."
+  in
+  ( description,
+    Json.Object
+      [ ("type", Json.String "object");
+        ("properties", Json.Object properties);
+        ("required", Json.Array [ Json.String "url" ]) ] )
+
+(* the boolean a synthesised boolean configuration
+   property carries, if it has exactly the synthesised
+   shape *)
+let a2c_web_fetch_bool_config property description =
+  match property with
+  | Json.Object fields
+    when a2c_advisor_fields_exact fields
+           [ "type"; "description"; "enum" ]
+         && get_string "type" property = Some "boolean"
+         && get_string "description" property
+            = Some description -> (
+      match get "enum" property with
+      | Some (Json.Array [ Json.Bool value ]) -> Some value
+      | _ -> None)
+  | _ -> None
+
+(* the native web fetch definition for a function
+   declaration matching the synthesised web fetch
+   schema shape exactly, version marker included, if
+   any *)
+let a2c_web_fetch_native schema =
+  match schema with
+  | Json.Object fields
+    when a2c_advisor_fields_exact fields
+           [ "type"; "properties"; "required" ]
+         && get_string "type" schema = Some "object"
+         && get "required" schema
+            = Some (Json.Array [ Json.String "url" ]) -> (
+      match get "properties" schema with
+      | Some (Json.Object properties)
+        when properties <> []
+             && List.length properties
+                = List.length
+                    (List.sort_uniq compare
+                       (List.map fst properties))
+             && List.for_all
+                  (fun (name, _) ->
+                    List.mem name
+                      [ "url"; "max_uses";
+                        "allowed_domains"; "blocked_domains";
+                        "url_sources"; "citations";
+                        "max_content_tokens";
+                        "allowed_callers"; "use_cache";
+                        "response_inclusion" ])
+                  properties ->
+          let type_ =
+            match List.assoc_opt "url" properties with
+            | Some (Json.Object url_fields as url)
+              when a2c_advisor_fields_exact url_fields
+                     [ "type"; "description" ]
+                   && get_string "type" url
+                      = Some "string" ->
+                List.find_opt
+                  (fun type_ ->
+                    get_string "description" url
+                    = Some
+                        (a2c_web_fetch_url_description
+                           type_))
+                  a2c_web_fetch_tool_types
+            | _ -> None
+          in
+          let optional name parse =
+            match List.assoc_opt name properties with
+            | None -> Some None
+            | Some property ->
+                Option.map
+                  (fun value -> Some value)
+                  (parse property)
+          in
+          let max_uses =
+            optional "max_uses" (fun property ->
+                a2c_advisor_int_config property
+                  a2c_web_fetch_max_uses_description)
+          in
+          let allowed_domains =
+            optional "allowed_domains" (fun property ->
+                a2c_web_search_array_config property
+                  a2c_web_fetch_allowed_domains_description)
+          in
+          let blocked_domains =
+            optional "blocked_domains" (fun property ->
+                a2c_web_search_array_config property
+                  a2c_web_fetch_blocked_domains_description)
+          in
+          let url_sources =
+            optional "url_sources" (fun property ->
+                a2c_web_search_object_config property
+                  a2c_web_fetch_url_sources_description)
+          in
+          let citations =
+            optional "citations" (fun property ->
+                a2c_web_search_object_config property
+                  a2c_web_fetch_citations_description)
+          in
+          let max_content_tokens =
+            optional "max_content_tokens" (fun property ->
+                a2c_advisor_int_config property
+                  a2c_web_fetch_max_content_tokens_description)
+          in
+          let allowed_callers =
+            optional "allowed_callers" (fun property ->
+                a2c_web_search_array_config property
+                  a2c_web_fetch_allowed_callers_description)
+          in
+          let use_cache =
+            optional "use_cache" (fun property ->
+                a2c_web_fetch_bool_config property
+                  a2c_web_fetch_use_cache_description)
+          in
+          let response_inclusion =
+            optional "response_inclusion" (fun property ->
+                a2c_advisor_string_config property
+                  a2c_web_fetch_response_inclusion_description)
+          in
+          (match
+             ( type_, max_uses, allowed_domains,
+               blocked_domains, url_sources, citations,
+               max_content_tokens, allowed_callers, use_cache,
+               response_inclusion )
+           with
+           | ( Some type_, Some max_uses,
+               Some allowed_domains, Some blocked_domains,
+               Some url_sources, Some citations,
+               Some max_content_tokens, Some allowed_callers,
+               Some use_cache, Some response_inclusion ) ->
+               Some
+                 (Json.Object
+                    ([ ("type", Json.String type_);
+                       ("name", Json.String "web_fetch") ]
+                    @ (match max_uses with
+                       | Some max_uses ->
+                           [ ("max_uses", num_int max_uses) ]
+                       | None -> [])
+                    @ (match allowed_domains with
+                       | Some domains ->
+                           [ ( "allowed_domains",
+                               Json.Array domains ) ]
+                       | None -> [])
+                    @ (match blocked_domains with
+                       | Some domains ->
+                           [ ( "blocked_domains",
+                               Json.Array domains ) ]
+                       | None -> [])
+                    @ (match url_sources with
+                       | Some sources ->
+                           [ ("url_sources", sources) ]
+                       | None -> [])
+                    @ (match citations with
+                       | Some citations ->
+                           [ ("citations", citations) ]
+                       | None -> [])
+                    @ (match max_content_tokens with
+                       | Some tokens ->
+                           [ ( "max_content_tokens",
+                               num_int tokens ) ]
+                       | None -> [])
+                    @ (match allowed_callers with
+                       | Some callers ->
+                           [ ( "allowed_callers",
+                               Json.Array callers ) ]
+                       | None -> [])
+                    @ (match use_cache with
+                       | Some use_cache ->
+                           [ ( "use_cache",
+                               Json.Bool use_cache ) ]
+                       | None -> [])
+                    @
+                    match response_inclusion with
+                    | Some inclusion ->
+                        [ ( "response_inclusion",
+                            Json.String inclusion ) ]
+                    | None -> []))
+           | _ -> None)
+      | _ -> None)
+  | _ -> None
+
 (* OpenAI Responses video_read tool (type video_read,
    no name): a native tool reading metadata, frames
    and audio from input_video_reference blocks in user
@@ -12237,9 +12595,9 @@ let a2c_client_tools =
    ride the description, since a function declaration
    has no definition fields for them, a
    computer_20251124 entry selects the zoom schema
-   exactly when enable_zoom is true, and advisor and
-   web search entries synthesise their per-definition
-   schemas above *)
+   exactly when enable_zoom is true, and advisor, web
+   search and web fetch entries synthesise their
+   per-definition schemas above *)
 let a2c_client_tool_function tool name =
   match get_string "type" tool with
   | Some "video_read" when name = "video_read" -> (
@@ -12254,6 +12612,10 @@ let a2c_client_tool_function tool name =
     when List.mem type_ a2c_web_search_tool_types
          && name = "web_search" ->
       Some (a2c_web_search_function tool type_)
+  | Some type_
+    when List.mem type_ a2c_web_fetch_tool_types
+         && name = "web_fetch" ->
+      Some (a2c_web_fetch_function tool type_)
   | Some type_ ->
       let candidates =
         List.filter
@@ -12302,14 +12664,16 @@ let a2c_client_tool_function tool name =
    if any: the bare definition, except computer, whose
    required display fields are restored from the
    description geometry (and whose zoom schema must
-   agree with enable_zoom), and advisor and web search,
-   whose configuration is restored from the schema
-   properties *)
+   agree with enable_zoom), and advisor, web search and
+   web fetch, whose configuration is restored from the
+   schema properties *)
 let a2c_client_tool_native name description schema =
   match
     if name = "advisor" then a2c_advisor_native schema
     else if name = "web_search" then
       a2c_web_search_native schema
+    else if name = "web_fetch" then
+      a2c_web_fetch_native schema
     else if name = "video_read" then
       a2c_video_read_native schema
     else None

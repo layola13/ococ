@@ -5774,6 +5774,285 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
     check "xp web search anthropic passthrough verbatim"
       (reply = anthropic_web_search);
 
+    (* Anthropic web fetch tool (types
+       web_fetch_20250910 basic, web_fetch_20260209
+       dynamic filtering, web_fetch_20260309 cache
+       bypass, web_fetch_20260318 response inclusion,
+       name web_fetch): a server tool, no beta header
+       (the historical web-fetch-2025-09-10 beta is
+       gone). Optional max_uses, allowed_domains /
+       blocked_domains (not both), url_sources
+       {client_tool_results:{type:none}}, citations
+       {enabled}, max_content_tokens and allowed_callers
+       on every version, use_cache on 20260309+,
+       response_inclusion on 20260318, plus the generic
+       cache_control / defer_loading / strict; no
+       description or input_schema, the call is a
+       server_tool_use named web_fetch with input {url}
+       and the answer returns as web_fetch_tool_result
+       (covered above). Flattening the definition to a
+       bare function named web_fetch drops the version
+       and every configuration field, so it rides the
+       canonical form: verbatim definition kept,
+       Chat/Responses/Gemini get a function declaration
+       whose required url property is the real call
+       input (its description carries the exact version)
+       and whose remaining properties carry the
+       definition configuration exactly (max_uses and
+       max_content_tokens as minimum=maximum, the
+       domain/caller arrays and the url_sources /
+       citations objects as single-value enums,
+       use_cache as a single-value boolean enum,
+       response_inclusion as a single-value enum), and
+       a function declaration matching that shape
+       exactly is recognised on re-entry and restored
+       natively. A custom tool merely named web_fetch
+       and near-miss schemas are never rewritten *)
+    let web_fetch_schema =
+      {|{"type":"object","properties":{"url":{"type":"string","description":"URL to fetch (Anthropic web_fetch_20260318)"},"max_uses":{"type":"integer","description":"Maximum web fetches in a single turn (Anthropic web_fetch); definition configuration, not call input","minimum":5,"maximum":5},"allowed_domains":{"type":"array","description":"Only fetch from these domains (Anthropic web_fetch); definition configuration, not call input","items":{"type":"string"},"enum":[["example.com","docs.example.com/blog"]]},"url_sources":{"type":"object","description":"Sources contributing fetchable URLs (Anthropic web_fetch); definition configuration, not call input","enum":[{"client_tool_results":{"type":"none"}}]},"citations":{"type":"object","description":"Citations for fetched content (Anthropic web_fetch); definition configuration, not call input","enum":[{"enabled":true}]},"max_content_tokens":{"type":"integer","description":"Maximum fetched content length in tokens (Anthropic web_fetch); definition configuration, not call input","minimum":100000,"maximum":100000},"allowed_callers":{"type":"array","description":"Callers allowed to invoke web fetch (Anthropic web_fetch); definition configuration, not call input","items":{"type":"string"},"enum":[["direct"]]},"use_cache":{"type":"boolean","description":"Whether cached fetched content may be returned (Anthropic web_fetch); definition configuration, not call input","enum":[false]},"response_inclusion":{"type":"string","description":"Response inclusion for consumed fetch results (Anthropic web_fetch); definition configuration, not call input","enum":["excluded"]}},"required":["url"]}|}
+    in
+    let anthropic_web_fetch =
+      {|{"model":"m1","max_tokens":64,"tools":[{"type":"web_fetch_20260318","name":"web_fetch","max_uses":5,"allowed_domains":["example.com","docs.example.com/blog"],"url_sources":{"client_tool_results":{"type":"none"}},"citations":{"enabled":true},"max_content_tokens":100000,"allowed_callers":["direct"],"use_cache":false,"response_inclusion":"excluded","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":"fetch https://example.com/article"},{"role":"assistant","content":[{"type":"server_tool_use","id":"srvtoolu_wf","name":"web_fetch","input":{"url":"https://example.com/article"}},{"type":"web_fetch_tool_result","tool_use_id":"srvtoolu_wf","content":{"type":"web_fetch_result","url":"https://example.com/article","retrieved_at":"2026-12-02T03:04:05Z","content":{"type":"document","title":"Article Title","citations":{"enabled":true},"source":{"type":"text","media_type":"text/plain","data":"fetched article body"}}}}]},{"role":"user","content":"continue"}]}|}
+    in
+    let reply =
+      post_path "a2c1" "/v1/messages" anthropic_web_fetch
+    in
+    check "xp web fetch tool -> chat function declaration"
+      (contains (a2c_capture ()) {|"name": "web_fetch"|}
+       && contains (a2c_capture ()) "Fetch the full content"
+       && contains (a2c_capture ())
+            "Call with a URL string only"
+       && contains (a2c_capture ())
+            "URL to fetch (Anthropic web_fetch_20260318)"
+       && contains (a2c_capture ()) {|"required": [|}
+       && contains (a2c_capture ()) {|"max_uses"|}
+       && contains (a2c_capture ()) {|"minimum": 5|}
+       && contains (a2c_capture ()) {|"allowed_domains"|}
+       && contains (a2c_capture ()) "docs.example.com/blog"
+       && contains (a2c_capture ()) {|"url_sources"|}
+       && contains (a2c_capture ()) {|"client_tool_results"|}
+       && contains (a2c_capture ()) {|"citations"|}
+       && contains (a2c_capture ()) {|"max_content_tokens"|}
+       && contains (a2c_capture ()) {|"minimum": 100000|}
+       && contains (a2c_capture ()) {|"allowed_callers"|}
+       && contains (a2c_capture ()) {|"use_cache"|}
+       && contains (a2c_capture ()) {|"response_inclusion"|}
+       && contains (a2c_capture ()) {|"excluded"|}
+       && not
+            (contains (a2c_capture ())
+               {|"type": "web_fetch_20260318"|})
+       && contains (a2c_capture ())
+            "https://example.com/article"
+       && contains (a2c_capture ()) "fetched article body"
+       && contains reply "hello text");
+    let reply =
+      post_path "xpchatresp" "/v1/messages"
+        anthropic_web_fetch
+    in
+    check "xp web fetch tool -> responses declaration"
+      (contains (xp_capture ()) {|"name": "web_fetch"|}
+       && contains (xp_capture ()) "Fetch the full content"
+       && contains (xp_capture ())
+            "Call with a URL string only"
+       && contains (xp_capture ()) {|"max_uses"|}
+       && contains (xp_capture ()) {|"allowed_domains"|}
+       && contains (xp_capture ()) {|"url_sources"|}
+       && contains (xp_capture ()) {|"citations"|}
+       && contains (xp_capture ()) {|"max_content_tokens"|}
+       && contains (xp_capture ()) {|"use_cache"|}
+       && contains (xp_capture ()) {|"response_inclusion"|}
+       && not
+            (contains (xp_capture ())
+               {|"type": "web_fetch_20260318"|})
+       && contains (xp_capture ())
+            "https://example.com/article"
+       && contains (xp_capture ()) "fetched article body"
+       && contains reply "resp hello");
+    let reply =
+      post_path "xpgem1" "/v1/messages" anthropic_web_fetch
+    in
+    check "xp web fetch tool -> gemini declaration"
+      (contains (xp_capture ()) {|"functionDeclarations"|}
+       && contains (xp_capture ()) {|"name": "web_fetch"|}
+       && contains (xp_capture ()) "Fetch the full content"
+       && contains (xp_capture ())
+            "Call with a URL string only"
+       && contains (xp_capture ()) {|"max_uses"|}
+       && contains (xp_capture ()) {|"allowed_domains"|}
+       && contains (xp_capture ()) {|"url_sources"|}
+       && contains (xp_capture ()) {|"citations"|}
+       && contains (xp_capture ()) {|"max_content_tokens"|}
+       && contains (xp_capture ()) {|"use_cache"|}
+       && contains (xp_capture ()) {|"response_inclusion"|}
+       && not
+            (contains (xp_capture ())
+               {|"type": "web_fetch_20260318"|})
+       && contains (xp_capture ())
+            "https://example.com/article"
+       && contains (xp_capture ()) "fetched article body"
+       && contains reply "gem hello");
+    (* streaming request carries the same declaration *)
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"stream":true,"tools":[{"type":"web_fetch_20250910","name":"web_fetch","max_uses":2}],"messages":[{"role":"user","content":"fetch it"}]}|}
+    in
+    check "xp web fetch tool -> chat stream declaration"
+      (contains (a2c_capture ()) {|"name": "web_fetch"|}
+       && contains (a2c_capture ())
+            "URL to fetch (Anthropic web_fetch_20250910)"
+       && contains (a2c_capture ()) {|"minimum": 2|}
+       && contains reply "event: message_start");
+    (* function form re-entry restores the native
+       definition with version and every configuration
+       field; the call itself carries only the url *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","tools":[{"type":"function","function":{"name":"web_fetch","description":"Web fetch tool","parameters":|}
+        ^ web_fetch_schema
+        ^ {|}}],"messages":[{"role":"user","content":"fetch it"},{"role":"assistant","content":null,"tool_calls":[{"id":"call_wf0","type":"function","function":{"name":"web_fetch","arguments":"{\"url\":\"https://example.com/article\"}"}}]},{"role":"tool","tool_call_id":"call_wf0","content":"Article Title https://example.com/article"}]}|})
+    in
+    check "xp web fetch fn -> anthropic native restore"
+      (contains (xp_capture ())
+         {|"type": "web_fetch_20260318"|}
+       && contains (xp_capture ()) {|"name": "web_fetch"|}
+       && contains (xp_capture ()) {|"max_uses": 5|}
+       && contains (xp_capture ()) {|"allowed_domains": [|}
+       && contains (xp_capture ()) "docs.example.com/blog"
+       && contains (xp_capture ()) {|"url_sources": {|}
+       && contains (xp_capture ()) {|"client_tool_results"|}
+       && contains (xp_capture ()) {|"citations": {|}
+       && contains (xp_capture ())
+            {|"max_content_tokens": 100000|}
+       && contains (xp_capture ()) {|"allowed_callers": [|}
+       && contains (xp_capture ()) {|"use_cache": false|}
+       && contains (xp_capture ())
+            {|"response_inclusion": "excluded"|}
+       && not (contains (xp_capture ()) {|"input_schema"|})
+       && contains (xp_capture ())
+            {|"url": "https://example.com/article"|}
+       && contains (xp_capture ()) "Article Title"
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpant1" "/v1/responses"
+        ({|{"model":"m1","tools":[{"type":"function","name":"web_fetch","description":"Web fetch tool","parameters":|}
+        ^ web_fetch_schema
+        ^ {|}],"input":[{"type":"message","role":"user","content":"fetch it"},{"type":"function_call","call_id":"call_wf0","name":"web_fetch","arguments":"{\"url\":\"https://example.com/article\"}"},{"type":"function_call_output","call_id":"call_wf0","output":"Article Title https://example.com/article"}]}|})
+    in
+    check "xp web fetch responses fn -> anthropic native"
+      (contains (xp_capture ())
+         {|"type": "web_fetch_20260318"|}
+       && contains (xp_capture ()) {|"max_uses": 5|}
+       && contains (xp_capture ()) "docs.example.com/blog"
+       && contains (xp_capture ()) {|"use_cache": false|}
+       && contains (xp_capture ())
+            {|"response_inclusion": "excluded"|}
+       && not (contains (xp_capture ()) {|"input_schema"|})
+       && contains (xp_capture ())
+            {|"url": "https://example.com/article"|}
+       && contains (xp_capture ()) "Article Title"
+       && contains reply "ant hello");
+    (* tolerated Anthropic definition on a Chat request
+       restores verbatim, generic fields included *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"web_fetch_20260309","name":"web_fetch","blocked_domains":["private.example.com"],"use_cache":false,"cache_control":{"type":"ephemeral"},"defer_loading":true,"strict":true}],"messages":[{"role":"user","content":"fetch it"}]}|}
+    in
+    check "xp web fetch definition verbatim -> anthropic"
+      (contains (xp_capture ())
+         {|"type": "web_fetch_20260309"|}
+       && contains (xp_capture ()) {|"blocked_domains": [|}
+       && contains (xp_capture ()) "private.example.com"
+       && contains (xp_capture ()) {|"use_cache": false|}
+       && contains (xp_capture ()) {|"cache_control"|}
+       && contains (xp_capture ()) {|"defer_loading": true|}
+       && contains (xp_capture ()) {|"strict": true|}
+       && not (contains (xp_capture ()) {|"input_schema"|})
+       && contains reply "ant hello");
+    (* url-only schema restores the minimal definition
+       at the version the url description carries, no
+       invented configuration *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"function","function":{"name":"web_fetch","description":"Web fetch tool","parameters":{"type":"object","properties":{"url":{"type":"string","description":"URL to fetch (Anthropic web_fetch_20260209)"}},"required":["url"]}}}],"messages":[{"role":"user","content":"fetch it"}]}|}
+    in
+    check "xp web fetch url-only fn -> anthropic minimal"
+      (contains (xp_capture ())
+         {|"type": "web_fetch_20260209"|}
+       && not (contains (xp_capture ()) {|"max_uses"|})
+       && not (contains (xp_capture ()) {|"allowed_domains"|})
+       && not (contains (xp_capture ()) {|"url_sources"|})
+       && not (contains (xp_capture ()) {|"use_cache"|})
+       && not (contains (xp_capture ()) {|"input_schema"|})
+       && contains reply "ant hello");
+    (* a custom tool merely named web_fetch keeps its
+       own description/schema on every wire *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"function","function":{"name":"web_fetch","description":"custom fetch","parameters":{"type":"object","properties":{"url":{"type":"string"}},"required":["url"]}}}],"messages":[{"role":"user","content":"fetch it"}]}|}
+    in
+    check "xp custom web_fetch tool -> anthropic custom"
+      (not (contains (xp_capture ()) "web_fetch_202")
+       && contains (xp_capture ()) "custom fetch"
+       && contains (xp_capture ()) {|"input_schema"|}
+       && contains (xp_capture ()) {|"url"|}
+       && contains reply "ant hello");
+    (* near-miss schema (exact url marker plus an extra
+       call-input property) is not the synthesised
+       declaration and stays custom *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"function","function":{"name":"web_fetch","description":"Web fetch tool","parameters":{"type":"object","properties":{"url":{"type":"string","description":"URL to fetch (Anthropic web_fetch_20250910)"},"prompt":{"type":"string"}},"required":["url"]}}}],"messages":[{"role":"user","content":"fetch it"}]}|}
+    in
+    check "xp near-miss web fetch schema -> custom"
+      (not
+         (contains (xp_capture ())
+            {|"type": "web_fetch_20250910"|})
+       && contains (xp_capture ()) {|"input_schema"|}
+       && contains reply "ant hello");
+    (* synthesised shape without the required url is
+       not recognised either *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"function","function":{"name":"web_fetch","description":"Web fetch tool","parameters":{"type":"object","properties":{"url":{"type":"string","description":"URL to fetch (Anthropic web_fetch_20250910)"}}}}}],"messages":[{"role":"user","content":"fetch it"}]}|}
+    in
+    check "xp web fetch schema w/o required -> custom"
+      (not
+         (contains (xp_capture ())
+            {|"type": "web_fetch_20250910"|})
+       && contains (xp_capture ()) {|"input_schema"|}
+       && contains reply "ant hello");
+    (* unknown version marker is not recognised *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"function","function":{"name":"web_fetch","description":"Web fetch tool","parameters":{"type":"object","properties":{"url":{"type":"string","description":"URL to fetch (Anthropic web_fetch_20250101)"}},"required":["url"]}}}],"messages":[{"role":"user","content":"fetch it"}]}|}
+    in
+    check "xp web fetch unknown version -> custom"
+      (not
+         (contains (xp_capture ())
+            {|"type": "web_fetch_20250101"|})
+       && contains (xp_capture ()) {|"input_schema"|}
+       && contains reply "ant hello");
+    (* versioned type under a wrong name is not the web
+       fetch tool and gets no synthesised declaration *)
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"tools":[{"type":"web_fetch_20250910","name":"fetch_web","max_uses":2}],"messages":[{"role":"user","content":"fetch it"}]}|}
+    in
+    check "xp web fetch wrong name -> not synthesised"
+      (contains (a2c_capture ()) {|"name": "fetch_web"|}
+       && not
+            (contains (a2c_capture ())
+               "Call with a URL string only")
+       && not
+            (contains (a2c_capture ())
+               "Fetch the full content")
+       && contains reply "hello text");
+    (* same-protocol Anthropic passthrough is verbatim *)
+    let reply = post_messages "ant1" anthropic_web_fetch in
+    check "xp web fetch anthropic passthrough verbatim"
+      (reply = anthropic_web_fetch);
+
+
     (* OpenAI Responses video understanding: the
        video_read tool {type:video_read,
        execution:client|server} (no name) reads
