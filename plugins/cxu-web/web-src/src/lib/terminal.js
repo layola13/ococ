@@ -289,11 +289,25 @@ function fixLine(line) {
     else if (isWideHead(line, c) && !isCont(line, c + 1)) line[c] = { ch: " ", st: null };
   }
 }
+// A row with .wrapped === true is an autowrap continuation
+// of the row above (xterm BufferLine.isWrapped): the two
+// are one logical line and resize reflow joins/splits them
+// together. Explicit LF/CR lines carry no flag and never
+// merge. Erasing a whole row, overwriting a continuation
+// row from column 0, or shifting rows so a continuation's
+// predecessor changes clears the flag (content stays, it
+// just becomes its own logical line).
+const clearWrapped = (row) => { if (row) delete row.wrapped; };
 function scrollRegion(term, top, bottom, n, down) {
   n = Math.min(n, bottom - top + 1);
   for (let k = 0; k < n; k++) {
-    if (down) { term.rows.splice(bottom, 1); term.rows.splice(top, 0, []); }
-    else { term.rows.splice(top, 1); term.rows.splice(bottom, 0, []); }
+    if (down) {
+      term.rows.splice(bottom, 1); term.rows.splice(top, 0, []);
+      clearWrapped(term.rows[top + 1]); // predecessor is now the blank
+    } else {
+      term.rows.splice(top, 1); term.rows.splice(bottom, 0, []);
+      clearWrapped(term.rows[top]); // its predecessor scrolled off
+    }
   }
   while (term.rows.length < term.screenRows) term.rows.push([]);
   term.rows.length = Math.min(term.rows.length, term.screenRows);
@@ -335,9 +349,13 @@ function putChar(term, ch) {
     const cell = attachCell(term);
     if (cell) { cell.ch += ch; return; }
   }
+  let wrappedNow = false;
   if (term.wrapPending) {
     term.wrapPending = false;
-    if (term.wrapMode) { term.col = 0; lineFeed(term); }
+    if (term.wrapMode) {
+      term.col = 0; lineFeed(term); wrappedNow = true;
+      curLine(term).wrapped = true;
+    }
   }
   if (term.col >= term.cols) term.col = term.cols - 1;
   if (w === 2 && term.col === term.cols - 1) {
@@ -347,10 +365,16 @@ function putChar(term, ch) {
     const line = curLine(term);
     while (line.length < term.col) line.push({ ch: " ", st: null });
     clearPairAt(line, term.col);
-    line[term.col] = { ch: " ", st: { ...term.style } };
+    // pad: filler blank, not typed content; reflow drops it
+    // instead of turning it into a real space.
+    line[term.col] = { ch: " ", st: { ...term.style }, pad: true };
     if (!term.wrapMode) return;
-    term.col = 0; lineFeed(term);
+    term.col = 0; lineFeed(term); wrappedNow = true;
+    curLine(term).wrapped = true;
   }
+  // Printing from column 0 other than via autowrap (CR/CUP
+  // then print) starts a new logical line on this row.
+  if (term.col === 0 && !wrappedNow) clearWrapped(curLine(term));
   const line = curLine(term);
   while (line.length < term.col) line.push({ ch: " ", st: null });
   if (term.insertMode) { // ANSI mode 4: shift right, drop tail
@@ -438,12 +462,144 @@ function normalizeScreen(term, rows) {
   }
   return rows;
 }
-// Resize: alt screen (and a stashed alt screen) is padded /
-// truncated to the new geometry, wide chars cut by the new
-// right edge are blanked whole; main scrollback history is
-// kept as-is (no reflow), only the cursor is clamped.
+// --- Main-buffer resize reflow (xterm semantics) ---
+// Logical lines (a row plus its .wrapped continuations) are
+// re-wrapped at the new width: narrowing splits, widening
+// rejoins, explicit LF/CR lines never merge. Wide chars
+// never split (a pad blank fills a 1-column remainder, as
+// in putChar, and pad blanks from the old layout are dropped
+// rather than becoming spaces). Cell styles travel with
+// their cells. Cursor/saved-cursor positions map by logical
+// offset within their line, wrap-pending preserved when the
+// offset lands exactly on the new right edge. The alt
+// buffer does not reflow (xterm): it is padded/truncated.
+// Trailing plain blanks of a logical line are trimmed
+// (background-styled blanks are content and stay); the
+// scrollback cap still applies, dropping oldest rows.
+const cellWidth = (cell) => (cell.ch === "" ? 0 : charWidth(cell.ch));
+const isPlainBlank = (cell) => cell.ch === " " && !(cell.st && cell.st.bg);
+function reflowRows(rows, newCols, points) {
+  for (const row of rows) fixLine(row);
+  const out = [];
+  const mapped = points.map(() => null);
+  let i = 0;
+  while (i < rows.length) {
+    let j = i + 1;
+    while (j < rows.length && rows[j].wrapped) j++;
+    // Collect the logical line's cells and each row's
+    // starting logical offset / contributed width.
+    const cells = [], rowStart = [], rowWidth = [];
+    let width = 0;
+    for (let r = i; r < j; r++) {
+      rowStart.push(width);
+      let kept = rows[r].slice();
+      if (r < j - 1) { // wraps to next: drop the pad blank
+        if (kept.length && kept[kept.length - 1].pad) kept.pop();
+      } else {
+        while (kept.length && (kept[kept.length - 1].pad
+          || isPlainBlank(kept[kept.length - 1]))) kept.pop();
+      }
+      let w = 0;
+      for (const cell of kept) w += cellWidth(cell);
+      rowWidth.push(w); width += w;
+      cells.push(...kept);
+    }
+    // Lay the cells out at the new width, recording the
+    // display position of every logical offset boundary.
+    const laid = [[]], bounds = new Map();
+    let lr = 0, lc = 0, offset = 0;
+    for (let k = 0; k < cells.length; k++) {
+      const cell = cells[k];
+      if (cell.ch === "") continue; // continuation, with head
+      const w = cellWidth(cell) || 1;
+      if (lc >= newCols) { laid.push([]); lr++; lc = 0; }
+      if (w === 2 && lc === newCols - 1 && newCols > 1) {
+        laid[lr].push({ ch: " ", st: cell.st ? { ...cell.st } : null, pad: true });
+        laid.push([]); lr++; lc = 0;
+      }
+      bounds.set(offset, { row: lr, col: lc });
+      if (w === 2) bounds.set(offset + 1, { row: lr, col: lc }); // on the head
+      laid[lr].push(cell);
+      if (w === 2) {
+        const cont = cells[k + 1];
+        laid[lr].push(cont && cont.ch === "" ? cont : { ch: "", st: cell.st });
+      }
+      lc += w; offset += w;
+      bounds.set(offset, { row: lr, col: lc });
+    }
+    const groupStart = out.length;
+    points.forEach((pt, pi) => {
+      if (pt.row < i || pt.row >= j) return;
+      const local = pt.row - i;
+      // Cursor past a shortened non-final row clamps to that
+      // row's end; past the final row it keeps its offset.
+      const col = local < j - i - 1
+        ? Math.min(pt.col, rowWidth[local]) : pt.col;
+      const at = rowStart[local] + col;
+      let pos;
+      if (at <= offset && bounds.has(at)) pos = { ...bounds.get(at) };
+      else { // beyond the text: advance from the end position
+        const v = lr * newCols + lc + Math.max(0, at - offset);
+        pos = { row: Math.floor(v / newCols), col: v % newCols };
+      }
+      let pending = false;
+      if (pos.col === newCols) pending = true; // after a full row
+      else if (pt.pending && pos.col === 0 && pos.row > 0 && at > 0) {
+        pos = { row: pos.row - 1, col: newCols }; pending = true;
+      }
+      while (laid.length <= pos.row) laid.push([]);
+      mapped[pi] = { row: groupStart + pos.row, col: pos.col, pending };
+    });
+    laid.forEach((row, k) => { if (k > 0) row.wrapped = true; });
+    out.push(...laid);
+    i = j;
+  }
+  if (!out.length) out.push([]);
+  if (out.length > MAX_ROWS) {
+    const drop = out.length - MAX_ROWS;
+    out.splice(0, drop);
+    clearWrapped(out[0]);
+    for (const m of mapped) if (m) m.row = Math.max(0, m.row - drop);
+  }
+  return { rows: out, mapped };
+}
+// Reflow one main-buffer state (the term itself, or the
+// stashed main while alt is active) plus a main saved cursor.
+function reflowMain(term, state, newCols) {
+  const oldLen = state.rows.length;
+  // Cursor/saved rows can sit past the last row (DL to the
+  // end, CUP into empty space): pad so they map, not crash.
+  const padTo = Math.max(state.row,
+    term.saved && !term.saved.alt ? term.saved.row : 0);
+  while (state.rows.length <= padTo) state.rows.push([]);
+  const points = [{ row: state.row, col: state.col, pending: state.wrapPending }];
+  const savedMain = term.saved && !term.saved.alt ? term.saved : null;
+  if (savedMain) points.push({ row: savedMain.row, col: savedMain.col, pending: false });
+  const { rows, mapped } = reflowRows(state.rows, newCols, points);
+  state.rows = rows;
+  state.row = mapped[0].row; state.col = mapped[0].col;
+  state.wrapPending = mapped[0].pending;
+  if (savedMain) {
+    savedMain.row = mapped[1].row;
+    savedMain.col = Math.min(mapped[1].col, newCols - 1);
+  }
+  // scrollTop is a pixel offset owned by the component;
+  // scale it with the row count so the same content stays
+  // in view (null = stick to bottom, untouched).
+  if (typeof state.scrollTop === "number" && oldLen > 0
+      && rows.length !== oldLen) {
+    state.scrollTop = Math.round(state.scrollTop * rows.length / oldLen);
+  }
+}
+// Resize: the main buffer (active, or stashed under alt)
+// reflows at the new column width; the alt screen (and a
+// stashed alt screen) is padded / truncated to the new
+// geometry, wide chars cut by the new right edge blanked
+// whole. A rows-only change does not touch main content.
 export function resizeTerm(term, cols, screenRows) {
-  term.cols = clampInt(cols, term.cols, 1, 1000);
+  const newCols = clampInt(cols, term.cols, 1, 1000);
+  const colsChanged = newCols !== term.cols;
+  term.cols = newCols;
   term.screenRows = clampInt(screenRows, term.screenRows, 1, 500);
   if (term.alt) {
     normalizeScreen(term, term.rows);
@@ -452,9 +608,21 @@ export function resizeTerm(term, cols, screenRows) {
       term.region.bottom = Math.min(term.region.bottom, term.screenRows - 1);
       if (term.region.top >= term.region.bottom) term.region = null;
     }
+    if (colsChanged && term.main) reflowMain(term, term.main, newCols);
+  } else if (colsChanged) {
+    reflowMain(term, term, newCols);
   }
   if (term.altSaved) normalizeScreen(term, term.altSaved.rows);
-  if (term.col > term.cols - 1) { term.col = term.cols - 1; term.wrapPending = false; }
+  if (term.saved && term.saved.col > term.cols - 1) {
+    term.saved.col = term.cols - 1;
+  }
+  if (term.wrapPending && term.col === term.cols) {
+    // pending wrap exactly at the new right edge: keep it
+  } else if (term.col > term.cols - 1) {
+    term.col = term.cols - 1; term.wrapPending = false;
+  } else if (term.wrapPending) {
+    term.wrapPending = false; // widened: room after the char
+  }
   return term;
 }
 
@@ -699,11 +867,13 @@ function applyCsi(term, params, prefix, inter, final) {
       } else if (mode === 0) {
         blankCell(line, term.col);
         line.length = Math.min(line.length, term.col);
+        if (term.col === 0) clearWrapped(line);
         if (term.alt) for (let r = term.row + 1; r < term.rows.length; r++) term.rows[r] = [];
         else term.rows.length = term.row + 1;
       } else if (mode === 1) {
         for (let r = 0; r < term.row; r++) term.rows[r] = [];
         for (let c = 0; c <= term.col && c < line.length; c++) blankCell(line, c);
+        clearWrapped(line); // rows above are blank now
       }
       break;
     }
@@ -712,9 +882,18 @@ function applyCsi(term, params, prefix, inter, final) {
       if (mode === 0) {
         blankCell(line, term.col);
         line.length = Math.min(line.length, term.col);
+        if (term.col === 0) { // whole line gone: detach both sides
+          clearWrapped(line); clearWrapped(term.rows[term.row + 1]);
+        }
       } else if (mode === 1) {
         for (let c = 0; c <= term.col && c < line.length; c++) blankCell(line, c);
-      } else if (mode === 2) term.rows[term.row] = [];
+        if (term.col >= line.length - 1) {
+          clearWrapped(line); clearWrapped(term.rows[term.row + 1]);
+        }
+      } else if (mode === 2) {
+        term.rows[term.row] = [];
+        clearWrapped(term.rows[term.row + 1]);
+      }
       break;
     }
     case "H": case "f": term.row = n(0, 1) - 1; term.col = n(1, 1) - 1; clampRow(); clampCol(); break;
@@ -728,15 +907,24 @@ function applyCsi(term, params, prefix, inter, final) {
     case "d": term.row = n(0, 1) - 1; clampRow(); break;
     case "s": if (params.length <= 1) saveCursor(term); break; // Pl;Pr s margins unimplemented
     case "u": if (params.length === 0) restoreCursor(term); break; // Ps u is kitty pop
-    case "X":
-      for (let c = term.col; c < term.col + n(0, 1) && c < line.length; c++) blankCell(line, c);
+    case "X": {
+      const count = n(0, 1);
+      for (let c = term.col; c < term.col + count && c < line.length; c++) blankCell(line, c);
+      if (term.col === 0 && count >= line.length) {
+        clearWrapped(line); clearWrapped(term.rows[term.row + 1]);
+      }
       break;
+    }
     case "P": line.splice(term.col, n(0, 1)); fixLine(line); break;
     case "@":
       for (let k = 0; k < n(0, 1); k++) line.splice(term.col, 0, { ch: " ", st: null });
       fixLine(line); break;
     case "L": case "M": {
       const count = n(0, 1);
+      // IL pushes the cursor row down behind a blank, DL
+      // pulls the row below up behind a new predecessor:
+      // either way that row stops being a continuation.
+      if (final === "L") clearWrapped(term.rows[term.row]);
       if (term.alt) {
         const { top, bottom } = regionOf(term);
         if (term.row >= top && term.row <= bottom) {
@@ -746,11 +934,13 @@ function applyCsi(term, params, prefix, inter, final) {
           }
           normalizeScreen(term, term.rows);
         }
+        if (final === "M") clearWrapped(term.rows[term.row]);
       } else if (final === "L") {
         for (let k = 0; k < count; k++) term.rows.splice(term.row, 0, []);
       } else {
         term.rows.splice(term.row, count);
         if (!term.rows.length) term.rows = [[]];
+        clearWrapped(term.rows[term.row]);
       }
       break;
     }
@@ -905,6 +1095,7 @@ export function feedTerm(term, chunk) {
   if (!term.alt && term.rows.length > MAX_ROWS) {
     const drop = term.rows.length - MAX_ROWS;
     term.rows.splice(0, drop); term.row = Math.max(0, term.row - drop);
+    clearWrapped(term.rows[0]); // its predecessor was dropped
     if (term.saved && !term.saved.alt) term.saved.row = Math.max(0, term.saved.row - drop);
   }
   return term;

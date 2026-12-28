@@ -380,4 +380,182 @@ ok(ask(qord, "\x1b[5n\x1b[6n\x1b[c") === "\x1b[0n\x1b[1;1R\x1b[?62;22c", "multip
 const qcap = createTerm(80, 24);
 feedTerm(qcap, "\x1b[6n".repeat(20000));
 ok(takeTermReplies(qcap).length <= 65536 + 8, "reply queue capped");
+// --- main-buffer resize reflow (red probe first: 80->40 left
+// an 80-char row overflowing 40 cols, 40->120 never rejoined
+// wrapped rows [40,40,20,4] instead of [100,4]) ---
+const rf1 = createTerm(80, 24);
+feedTerm(rf1, "A".repeat(70) + "B".repeat(30) + "\r\nnext");
+resizeTerm(rf1, 40, 24);
+ok(termText(rf1) === "A".repeat(40) + "\n" + "A".repeat(30) + "B".repeat(10)
+  + "\n" + "B".repeat(20) + "\nnext", "reflow narrow splits wrapped line, content intact");
+resizeTerm(rf1, 120, 24);
+ok(termText(rf1) === "A".repeat(70) + "B".repeat(30) + "\nnext",
+  "reflow widen rejoins wrapped rows");
+resizeTerm(rf1, 80, 24);
+ok(termText(rf1).split("\n").map((x) => x.length).join() === "80,20,4",
+  "reflow round-trip back to original width");
+const rf2 = createTerm(10, 6);
+feedTerm(rf2, "0123456789\r\nabc\r\n0123456789ABCDE");
+resizeTerm(rf2, 40, 6);
+ok(termText(rf2) === "0123456789\nabc\n0123456789ABCDE",
+  "explicit LF lines never merge on widen");
+const rf3 = createTerm(5, 6);
+feedTerm(rf3, "abcd\u4e2dx");
+ok(termText(rf3) === "abcd\n\u4e2dx", "wide wrap pad blank before reflow");
+resizeTerm(rf3, 10, 6);
+ok(termText(rf3) === "abcd\u4e2dx", "reflow widen drops pad, no spurious space");
+resizeTerm(rf3, 3, 6);
+ok(termText(rf3) === "abc\nd\u4e2d\nx", "reflow narrow wide char exact fit not split");
+resizeTerm(rf3, 4, 6);
+ok(termText(rf3) === "abcd\n\u4e2dx", "reflow narrow pad blank at 1-col remainder");
+resizeTerm(rf3, 10, 6);
+ok(termText(rf3) === "abcd\u4e2dx", "reflow wide round-trip intact");
+const rf4 = createTerm(10, 6);
+feedTerm(rf4, "\x1b[31m" + "R".repeat(15) + "\x1b[32m" + "G".repeat(15) + "\x1b[0m");
+resizeTerm(rf4, 20, 6);
+const rf4spans = termLines(rf4).flat().filter((x) => x.text.trim());
+ok(rf4spans.filter((x) => x.text.includes("R"))
+    .map((x) => x.text).join("") === "R".repeat(15)
+  && rf4spans.filter((x) => x.text.includes("G"))
+    .map((x) => x.text).join("") === "G".repeat(15)
+  && rf4spans[0].style.fg !== rf4spans[rf4spans.length - 1].style.fg
+  && rf4spans.every((x) => !x.text.includes("R") || !x.text.includes("G")),
+  "reflow styles travel with cells, no bleed");
+resizeTerm(rf4, 7, 6);
+ok(termText(rf4).replace(/\n/g, "") === "R".repeat(15) + "G".repeat(15)
+  && termLines(rf4).flat().filter((x) => x.text.includes("G"))
+    .every((x) => x.style.fg === rf4spans[rf4spans.length - 1].style.fg),
+  "reflow narrow keeps style boundary");
+const rf5 = createTerm(10, 6);
+feedTerm(rf5, "0123456789ABCDE\r\ntail\x1b[1;8H"); // cursor row0 col7
+resizeTerm(rf5, 5, 6);
+ok(rf5.row === 1 && rf5.col === 2, "reflow cursor maps by logical offset");
+resizeTerm(rf5, 20, 6);
+ok(rf5.row === 0 && rf5.col === 7 && termText(rf5).startsWith("0123456789ABCDE"),
+  "reflow cursor maps back on widen");
+const rf6 = createTerm(5, 6);
+feedTerm(rf6, "abcde"); // wrap-pending at right edge
+ok(rf6.wrapPending && rf6.col === 5, "wrap-pending before resize");
+resizeTerm(rf6, 10, 6);
+ok(!rf6.wrapPending && rf6.col === 5 && rf6.row === 0,
+  "reflow widen clears pending, cursor after text");
+feedTerm(rf6, "Z");
+ok(termText(rf6) === "abcdeZ", "print after widened pending stays on line");
+const rf7 = createTerm(10, 6);
+feedTerm(rf7, "0123456789"); // pending, exactly fills
+resizeTerm(rf7, 5, 6);
+ok(rf7.wrapPending && rf7.col === 5 && rf7.row === 1,
+  "reflow narrow pending lands on new right edge");
+feedTerm(rf7, "Z");
+ok(termText(rf7) === "01234\n56789\nZ", "print after narrow pending wraps");
+const rf8 = createTerm(10, 3); // small screen: wrapped line in scrollback
+feedTerm(rf8, "S".repeat(25) + "\r\nl2\r\nl3\r\nl4\r\nl5");
+resizeTerm(rf8, 30, 3);
+ok(termText(rf8) === "S".repeat(25) + "\nl2\nl3\nl4\nl5",
+  "reflow rejoins wrapped line inside scrollback");
+resizeTerm(rf8, 10, 3);
+ok(termText(rf8).split("\n").length === 7
+  && termText(rf8).replace(/\n/g, "").startsWith("S".repeat(25)),
+  "reflow re-splits scrollback line");
+const rf9 = createTerm(10, 6);
+feedTerm(rf9, "0123456789ABCDE\x1b[?1049h\x1b[HALT-CONTENT-HERE");
+resizeTerm(rf9, 5, 6);
+ok(rf9.alt && rf9.rows.length === 6
+  && termText(rf9).split("\n")[0] === "ALT-C", "alt resize truncates, no reflow");
+feedTerm(rf9, "\x1b[?1049l");
+ok(termText(rf9) === "01234\n56789\nABCDE",
+  "main stashed under alt reflowed during alt resize");
+const rft = createTermTabs();
+const rfA = addTermTab(rft, { cols: 10, rows: 6 });
+const rfB = addTermTab(rft, { cols: 10, rows: 6 });
+feedTab(rft, rfA.key, "A".repeat(25));
+feedTab(rft, rfB.key, "B".repeat(25));
+resizeTerm(rfA.term, 30, 6);
+ok(termText(rfA.term) === "A".repeat(25)
+  && termText(rfB.term).split("\n").length === 3,
+  "reflow per tab isolated");
+const rf10 = createTerm(10, 6);
+feedTerm(rf10, "0123456789ABCDE\x1b[2;1H\x1b[2K"); // erase continuation row
+resizeTerm(rf10, 30, 6);
+ok(termText(rf10) === "0123456789\n", "erased continuation detaches, no merge");
+const rf11 = createTerm(10, 6);
+feedTerm(rf11, "0123456789ABCDE\x1b[2;1H\rXYZ"); // overwrite continuation col0
+resizeTerm(rf11, 30, 6);
+ok(termText(rf11) === "0123456789\nXYZDE", "overwrite continuation from col0 detaches");
+const rf12 = createTerm(10, 6);
+feedTerm(rf12, "0123456789ABCDE\x1b[1;1H\x1b[K"); // erase head line whole
+resizeTerm(rf12, 30, 6);
+ok(termText(rf12) === "\nABCDE", "erasing head detaches continuation below");
+const rf13 = createTerm(10, 6);
+feedTerm(rf13, "0123456789ABCDE\x1b[2;1H\x1b[M"); // delete continuation row
+resizeTerm(rf13, 30, 6);
+ok(termText(rf13) === "0123456789\n" && rf13.row === 1,
+  "DL removes continuation, head + cursor row intact");
+const rf14 = createTerm(10, 6);
+feedTerm(rf14, "one\r\n" + "T".repeat(25) + "\r\nend");
+rf14.scrollTop = 300;
+resizeTerm(rf14, 30, 6); // 5 rows -> 3 rows
+ok(rf14.scrollTop === 180, "reflow scrollTop scales with row count");
+const rf15 = createTerm(10, 6);
+feedTerm(rf15, "0123456789ABCDE\x1b[s\r\ntail"); // saved row1 col5, offset 15
+resizeTerm(rf15, 5, 6);
+ok(rf15.saved.row === 2 && rf15.saved.col === 4,
+  "reflow saved cursor maps by logical offset");
+const rf16 = createTerm(10, 6);
+feedTerm(rf16, "ab\x1b[41m   \x1b[0m\r\ncd"); // bg blanks are content
+resizeTerm(rf16, 4, 6);
+ok(termLines(rf16)[0].some((x) => x.style && x.style.bg),
+  "reflow keeps background-styled trailing blanks");
+const rf17 = createTerm(10, 6);
+feedTerm(rf17, "hello     \r\nx"); // plain trailing spaces trimmed
+resizeTerm(rf17, 20, 6);
+ok(termText(rf17) === "hello\nx", "reflow trims plain trailing blanks");
+const rf18 = createTerm(10, 6);
+feedTerm(rf18, "0123456789ABCDE");
+resizeTerm(rf18, 1, 6);
+ok(termText(rf18).split("\n").length === 15
+  && termText(rf18).replace(/\n/g, "") === "0123456789ABCDE",
+  "reflow to 1 column does not crash or lose content");
+resizeTerm(rf18, 100000, 6);
+ok(rf18.cols === 1000 && termText(rf18) === "0123456789ABCDE",
+  "reflow huge width clamped, content rejoined");
+resizeTerm(rf18, 0, 0);
+ok(rf18.cols === 1000 && rf18.screenRows === 6,
+  "resize zero dims keep current geometry");
+const rf19 = createTerm(10, 6);
+feedTerm(rf19, "\u4e2d\u6587\u5b57"); // wide only, 6 cols
+resizeTerm(rf19, 4, 6);
+ok(termText(rf19) === "\u4e2d\u6587\n\u5b57", "reflow wide-only line splits on char boundary");
+resizeTerm(rf19, 1, 6);
+ok(termText(rf19).replace(/\n/g, "") === "\u4e2d\u6587\u5b57",
+  "reflow wide chars at 1 column survive");
+const rf20 = createTerm(10, 24);
+feedTerm(rf20, ("W".repeat(20) + "\r\n").repeat(900)); // 1800 rows
+resizeTerm(rf20, 5, 24); // would be 3600 rows
+ok(rf20.rows.length <= 2000 && rf20.row < rf20.rows.length,
+  "reflow respects scrollback cap, cursor in range");
+const rf21 = createTerm(10, 6);
+feedTerm(rf21, "0123456789ABCDE\x1b[?7l"); // autowrap off after wrap
+resizeTerm(rf21, 30, 6);
+ok(termText(rf21) === "0123456789ABCDE", "reflow independent of autowrap mode");
+const rf22 = createTerm(10, 6);
+feedTerm(rf22, "a\r\nb\x1b[1;1H\x1b[L"); // IL at top
+resizeTerm(rf22, 30, 6);
+ok(termText(rf22) === "\na\nb", "IL blank row survives reflow unmerged");
+const rf23 = createTerm(10, 6);
+feedTerm(rf23, "hi   \r\nx");
+resizeTerm(rf23, 10, 12); // rows only
+ok(rf23.rows[0].length === 5 && termText(rf23) === "hi\nx",
+  "rows-only resize does not reflow or trim main");
+const rf24 = createTerm(10, 6);
+feedTerm(rf24, "0123456789ABCDE");
+resizeTerm(rf24, 20, 6);
+feedTerm(rf24, "FGHIJK");
+ok(termText(rf24) === "0123456789ABCDEFGHIJ\nK",
+  "printing continues and wraps at new width after reflow");
+const rf25 = createTerm(10, 6);
+feedTerm(rf25, "0123456789");
+resizeTerm(rf25, 5, 6);
+ok(ask(rf25, "\x1b[6n") === "\x1b[2;5R",
+  "CPR after reflow reports pending at new last column");
 console.log(`cxu-web web-src tests: ${n} passed`);

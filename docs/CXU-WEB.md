@@ -314,8 +314,8 @@ web-src/src/lib/terminal.js（createTermTabs 等）带单测。
 1047（切 alt 清屏/退出清 alt）、47（切 alt 不保存光标、alt
 内容跨切换保留）、1048 保存/恢复光标+样式，xterm 语义；每
 标签独立 alt 缓冲，alt 内清屏/擦行/CR/SGR/滚动区（DECSTBM）/
-LF 屏内滚动照常，resize 同步 alt 与主缓冲（主 scrollback 不
-reflow），重复进入/未进入退出等畸形序列不丢主缓冲。宽字符：
+LF 屏内滚动照常，resize 同步 alt 与主缓冲，重复进入/未进入
+退出等畸形序列不丢主缓冲。宽字符：
 EastAsianWidth W/F 与常见 emoji 2 列、组合/零宽/VS/肤色/ZWJ
 序列 0 列（自写紧凑范围表、无新依赖，Ambiguous 按 1 列），
 自动换行不劈宽字符（行尾剩 1 列整字换行留空），覆写/擦除
@@ -341,7 +341,20 @@ DECREQTPARM、OSC 10/11/12 颜色与 OSC 4 调色板查询/设置
 XTRESTORE、DECSCUSR 光标样式、DECSTR 软复位。分片到达的
 查询（跨 chunk，含 OSC）正确应答，畸形/未知查询不答不乱
 答，应答队列有界。未答明列 §8。
-仍残留：图片粘贴/文件拖放未做、浏览器真机未验，明列 §8。
+终端主缓冲 resize reflow 已补（2026-12-28）：xterm 语义——
+自动换行续接行带 wrapped 标记（BufferLine.isWrapped 同义），
+列宽变化时主缓冲（含 scrollback）逻辑行按新宽重折：变窄拆
+行、变宽并回，显式 LF/CR 行永不合并；宽字符不劈（行尾剩
+1 列 pad 空格填充，旧 pad 重折时丢弃不变成真空格），SGR
+样式随 cell 走，光标/保存光标按逻辑行内偏移映射、wrap-
+pending 落新右边缘时保留，scrollTop 按行数比例缩放，
+scrollback 2000 行上限仍生效（超限丢最旧行）。alt 缓冲不
+reflow（xterm 同），仍 pad/截断，alt 期间 resize 时其下主
+缓冲照常 reflow、退出即见新折行。擦除整行/覆写续行首列/
+IL/DL/滚动区移行使续行前驱变化时清除 wrapped 标记（内容
+保留、变独立逻辑行）；多标签各自独立 reflow；1 列/超大
+尺寸钳制不崩。仍残留：图片粘贴/文件拖放未做、浏览器真机
+未验，明列 §8。
 
 ## 8. React 前端 1:1 对照（用户 2026-12-28 20:23 CST）
 
@@ -353,8 +366,9 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
 - 源码 `plugins/cxu-web/web-src/`：React 19.2.0 + ReactDOM 19.2.0
   （与 cxu `apps/web/package.json` 同版），esbuild 0.25.0 预编译
   bundle 内联进 `assets/index.html` 单文件；构建期工具不进包、
-  运行时零 Bun/Node。产物 291,655B（build 打印 290,557 字符、
-  gzipSync 93,357B、gzip -c 92,733B；DSR/DA 前 284,360B，
+  运行时零 Bun/Node。产物 294,201B（build 打印 293,103 字符、
+  gzipSync 94,373B、gzip -c 93,690B；reflow 前 291,655B，增量
+  +2,546B 为 wrapped 标记+reflow 逻辑；DSR/DA 前 284,360B，
   增量 +7,295B 为查询应答+模式跟踪；alt-screen+宽字符前
   274,471B，增量 +9,889B 为宽度范围表+alt 状态机；多标签前
   270,566B，
@@ -385,7 +399,7 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   模型/agent 切换、附件 data URI+画廊 lightbox、@提及、splitview
   双栏独立会话、theme/lang、explorer、relay 只读（key 剥离）、
   git 只读、settings+密码 Basic、移动端抽屉，全部保留。
-- 验证：web-src 纯逻辑单测 186 项（markdown/diff/归一化/SSE
+- 验证：web-src 纯逻辑单测 228 项（markdown/diff/归一化/SSE
   classify/主题迁移 + 终端 ANSI 解析/SGR/清屏/擦行/退格/256 色/
   真彩/OSC/分片转义/按键映射/帧编解码/尺寸 + 多标签状态机
   22 项：缓冲/cursor 隔离、切换后台缓冲、关非活动/关活动左右
@@ -397,7 +411,14 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   CPR 主/alt/wrap-pending/分片/每标签、DA1/2/3/DECID、DEC
   私有 DSR 全表、DECRQM 真状态/0/3/4 区分、插入/LNM/应用键/
   bracketed paste/focus 行为、XTWINOPS/XTVERSION/OSC 颜色、
-  畸形不答、队列上限）；bundle JS 语法
+  畸形不答、队列上限 + 主缓冲 reflow 42 项：变窄拆行/变宽
+  并行/往返、显式 LF 不合并、宽字符 pad 丢弃与不劈、样式
+  随行、光标/保存光标偏移映射、wrap-pending 变窄变宽、
+  scrollback 内 reflow、alt 截断不 reflow 且其下主缓冲
+  reflow、多标签隔离、擦除/覆写/DL/IL 续行标记清除、
+  scrollTop 缩放、bg 空格保留/普通尾空格修剪、1 列/超大
+  钳制、scrollback 上限、rows-only 不动内容、reflow 后
+  继续打印换行、CPR pending）；bundle JS 语法
   检查；serve 真起 curl 127.0.0.1：shell 200（270,566B、含
   「新建终端」/「No terminal session」文案）、/api/pty 与
   /cxu-web/api/* 未授权 401、授权 status 200；node 全局
@@ -422,7 +443,13 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   alt 内 6n、退出后 6n，程序实际读回应答字节串
   ESC[2;3R ESC[0n ESC[?62;22c ESC[?25;1$y ESC[8;24;80t
   OSC11 rgb:0b0b/0e0e/1414 BEL ESC[3;5R（alt）ESC[2;3R
-  （恢复主光标）；PUT resize 200、DELETE 204。浏览器真机
+  （恢复主光标）；PUT resize 200、DELETE 204。reflow 轮
+  （2026-12-28）serve 真起（127.0.0.1:4199、临时 HOME、
+  未授权 401、shell 294,201B）+ node 同一状态机真连 PTY：
+  80 列打印 A×70+B×30 超宽长行（行长 80/20），PUT resize
+  变窄 40 后最大行长 40、A/B 行 40/40/20 且内容连续完整，
+  再 PUT 变宽 120 后 A×70+B×30 并回单行、DONE 标记仍独立
+  行；DELETE 204、列表空。浏览器真机
   未验（无 headless），
   终端 tab 的浏览器内点击/输入/渲染未亲验。
 - 未对齐明列：MUI 组件库未引入（cxu 用 MUI 7，本前端用同布局/
@@ -432,9 +459,10 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   按 §7 去掉；主题背景媒体/Pet/Three/Monaco 不搬；语言仅
   简体中文/English（cxu 10 语种，其余语种文案未搬）；虚拟滚动、
   楼层导航、行内搜索未做；终端多标签、alt-screen、宽字符
-  已做（见 §7），但终端图片粘贴/文件拖放未做、浏览器真机
+  已做（见 §7），终端主缓冲 resize reflow 已做（见 §7），
+  但终端图片粘贴/文件拖放未做、浏览器真机
   未验；终端残留小项：origin mode 未模拟（DECRQM ?6 答 4）、
-  主缓冲 resize 不 reflow、Ambiguous 宽度按 1 列；查询未答
+  Ambiguous 宽度按 1 列；查询未答
   明列：XTWINOPS 13t 窗口位置/15t 屏幕像素/14;2t 窗口像素
   （浏览器内无真值，不编造）、OSC 52 剪贴板查询（浏览器
   剪贴板不可同步读）、kitty 键盘协议 CSI ?u、DECRQSS/
