@@ -30140,7 +30140,10 @@ fsync 语义未改。
   子快照同覆）；phase293 补 Duck_domain 内
   最后一个直接物化入口
   account_state_set（其余 domain 入口经已接
-  线入口触 lazy 表）；表级内部 fold 未经任何
+  线入口触 lazy 表）；phase294 公开入口首触
+  全扫补钉 kv/keyed 更新删除/key-hash 同步/
+  evict/qualified/import/pragma 写（经已接线
+  入口 exact、无新接线）；表级内部 fold 未经任何
   db 感知入口时仍拒、为明列界）。
 
 ### 正确性维度（本阶段亲测）
@@ -32981,3 +32984,134 @@ writer max 与 phase269 mixed writer max
 隔离复跑 phase255 53/53、phase269 32/32
 全绿（OPENCODE_DUCK_DAEMON=off，不冒充
 单次顺序全量）。TMPDIR 钉 .tmp293 并清理。
+
+## 第二百九十四阶段（2026-12-29，挂着项继续清：identical rename 公开入口首触全扫补钉 kv/keyed 更新删除/key-hash 同步/evict/qualified/import/pragma 写；热峰/checkpoint/CJK/fts_create/大 base load 复测守成；保持 PIE）
+
+用户定调：继续完成 Linux 版本，全面超越
+sqlite；落后如实列，不声称全面超越。两真
+阻塞（真实 opencode.db 本体差分、Win/mac
+CI 实跑）执行等用户裁定，本阶段不触发 CI、
+不碰真实库/真实密钥，主库 ack 前 fsync
+语义未改。合成 20000 行小形与大形，预热
+2 + 测 5 中位。
+
+一、公开入口首触全扫（只钉不改）。
+
+phase287-293 逐入口接线后，本阶段把剩余
+公开入口在 identical rename 后首触逐个
+亲测：kv_get/kv_scan_prefix/kv_set（既有+
+新键、save 落地重载 exact）/kv_delete；
+update_by_key/delete_by_key 首触 exact 且
+save 落地；list_key_hashes 首触 20000 对
+exact；sync_hashes 同对 unchanged=20000、
+sync-first 空候选 deleted=20000 exact；
+evict_tables+checkpoint_evict 后 fold exact；
+index_stats 首触后 fold exact；import_rows
+首触 save 落地行数 exact；pragma
+user_version 写后读 7 exact；
+account_state_get 首触 exact；attach 后
+attached 文件 identical rename、qualified
+get_row 首触 exact。全部经已接线入口
+（select_all/delete_where/base_fd/stale_base）
+exact，无新接线、无代码改动。不同内容
+rename（同尺寸中段翻转）在 kv_get/
+update_by_key/list_key_hashes 仍
+replaced-under-us 拒绝且文件不动。
+phase291 fkchk/integrity/表级 fkchk/sync/
+reindex、phase290 p15_put、phase293
+account_state_set 与邻域（嵌套 savepoint/
+二次 rename/BEGIN-COMMIT/attach-in-txn/
+双 db 值/analyze/explain/索引 lookup）复钉
+全 exact。代价 A/B（kv_get 首触，交替
+reps，预热 2+测 5 中位）：plain 中位
+0.04ms 对 identical-rename 中位 0.98ms
+（差约 0.9ms，为 4.6MiB base 全区哈希
+量级、不拆分归因）；acctset plain 0.05 对
+renamed 0.98ms、fkchk plain 1.21 对
+renamed 1.09ms 同量级。
+
+二、其余挂着项复测守成（只量不攻）。
+
+热态树 Pss 中位 25751KiB（约 25.1MiB），
+create 中位 123.6ms、first 约 6.1ms，幅度
+仍高于 sqlite 进程口径，未清，守成门
+<40MiB 粗回归界（Pss 共享敏感，历轮
+25-31MiB 波动；本轮 loadavg 约 0.4）。
+fts_create 委托中位 123.6ms 对 sqlite
+external-content FTS5 rebuild 中位 178.0ms
+（WAL+synchronous=FULL 含 commit fsync，
+预热 2+测 5）：本轮 duck 低约 54.4ms，
+sqlite 侧波动大、历轮互有高低，不报稳定
+反超，口径差异明记，挂着不摘。
+checkpoint 尾界默认倍数单 rep：8x50 写
+p50/p95/max 36.8/207.8/358.7ms、
+checkpoints 11、file 5413910B、reload
+2.3ms，默认 16 不变（phase278 A/B 有据；
+p95 本轮偏高、单 rep 不作趋势）。
+CJK 小样本同 phase279-293：含 CJK 叶查询
+duck 21,7,19,22,17,20 为 sqlite 22,17,7,20
+超集，database 序两侧一致（17,19,20,0），
+偏离未清（CJK 子串层为 phase202 有意设计，
+清掉即删功能，维护模式不动）。
+大 base load 全区哈希：load 中位 off
+0.32ms / on 5.26ms（20MiB 一次性约
++4.9ms），append save off 27.83 / on
+29.29ms（增量记录、fsync 方差内）。指纹
+失配比对 O(base) 界不变。
+
+收尾清单状态更新（phase275 三档，清单
+正文同步更新）：真阻塞两项不变（本体
+差分脚本待裁定运行、CI 草案待裁定
+触发）；identical rename 公开入口首触
+全扫补钉（phase294，无新接线），余表级
+内部 fold 一项；热态峰幅度、checkpoint
+16x、含 CJK 叶查询超集、fts_create/build
+口径仍挂；其余挂着项（resolve miss 双
+hash、encode estimate、persist write、
+daemon 单独 RSS、churn reload、混合 p95、
+geopoly 无 oracle、真断电、多机）状态
+不变。
+
+仍落后项（不掩盖）：热态树 Pss 幅度未清
+（本轮约 25.1MiB、历轮至约 30.4MiB）；
+checkpoint 尾界 16x 不变；含 CJK 叶查询
+超集偏离在；fts_create/build 口径未摘挂
+（本轮 123.6 对 178.0、历轮互有高低不报
+稳定反超）；大 base load 全区哈希约
++4.9ms/20MiB、指纹失配比对 O(base)；
+粗粒度 fs 年轻 base 每 save 一遍比对、
+亚毫秒同 tick 与未 msync mmap 翻转、
+sealed 同尺寸原地翻转（unseal 认证拒绝）
+为明列界；identical rename 重绑定界
+（off 臂/torn/表级内部 fold 未经入口）
+明列；其余挂着项同 phase275 清单。真
+阻塞仍在，先于性能。
+
+未验证/诚实界：真实 opencode.db 本体
+差分未运行；FTS 真实语料同序未验；
+Windows/macOS 真机与 CI 实跑未清；
+粗粒度时间戳 fs 真机未验（本机 ns 时间戳）；
+真断电耐久未验（kill-9 亲测，ack 前
+fsync 未改）；geopoly 无 oracle；全量
+runtest 未跑（本地只跑 test_duck_*）；
+多机共享同一库文件不支持；不声称 lion
+合并门槛满足，不声称全面超越 sqlite。
+
+验证：新增 test_duck_phase294 76/76
+（docs/PIE、phase291-293 复钉、kv 四入口/
+keyed 更新删除/list+sync key-hash/evict/
+index_stats/import_rows/pragma 写/
+account_state_get/qualified get_row 首触
+exact、kv/update/keyhash 不同内容拒绝、
+off 臂界、kv/acctset/fkchk 代价 A/B、大
+base load A/B、热峰/fts_create 对照/
+checkpoint/CJK 守成）；相关 phase283
+41/41、284 54/54、285 63/63、286 76/76、
+287 86/86、288 30/30（全量并行中 big
+append save 计时项 29/30、隔离复跑全绿）、
+289 24/24、290 30/30、291 28/28、292
+45/45、293 57/57。全量 test_duck_* 276
+文件四并行亲跑 275 pass、1 fail（phase288
+计时项，隔离复跑 30/30 全绿；
+OPENCODE_DUCK_DAEMON=off，不冒充单次
+顺序全量）。TMPDIR 钉 .tmp294 并清理。
