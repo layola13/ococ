@@ -334,6 +334,17 @@ let () =
       ("swarm.state.error", "error");
       ("swarm.state.killed", "killed");
       ("swarm.state.retired", "retired");
+      ("swarm.board.roster", "Roster");
+      ("swarm.board.posts", "Posts");
+      ("swarm.board.message", "Message");
+      ("swarm.board.controls", "Controls");
+      ("swarm.board.noMembers", "no members yet (add a worker below)");
+      ("swarm.board.noPosts", "no posts yet (posts, claims, reviews, wakeups land here)");
+      ("swarm.board.keyPane", "tab switch pane");
+      ("swarm.board.keyExpand", "space expand");
+      ("swarm.board.keyFilter", "p filter");
+      ("swarm.board.keyFollow", "f follow");
+      ("swarm.board.keyZoom", "z zoom");
     ];
   register_embedded_pack "zh"
     [
@@ -394,6 +405,17 @@ let () =
       ("swarm.state.error", "出错");
       ("swarm.state.killed", "已终止");
       ("swarm.state.retired", "已退役");
+      ("swarm.board.roster", "成员");
+      ("swarm.board.posts", "帖子");
+      ("swarm.board.message", "消息");
+      ("swarm.board.controls", "控制");
+      ("swarm.board.noMembers", "暂无成员（在下方添加 worker）");
+      ("swarm.board.noPosts", "暂无帖子（帖子/认领/评审/唤醒会出现在这里）");
+      ("swarm.board.keyPane", "tab 切换段");
+      ("swarm.board.keyExpand", "space 展开");
+      ("swarm.board.keyFilter", "p 过滤");
+      ("swarm.board.keyFollow", "f 跟随");
+      ("swarm.board.keyZoom", "z 缩放");
     ]
 
 let i18n_external_stamp : (float * int) list ref = ref []

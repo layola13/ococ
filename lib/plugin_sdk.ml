@@ -1206,6 +1206,215 @@ let dialog_select_full ~title ?placeholder ?current ?filter options =
 let dialog_select ~title ?placeholder ?current ?filter options =
   fst (dialog_select_full ~title ?placeholder ?current ?filter options)
 
+(* Keyed select (generic panel interface, user 2026-12-28
+   agy swarm board): footer actions with key binds
+   (tab/space/p/f/z style) on top of dialog_select. The
+   host already presents DialogSelect actions and round-
+   trips a bound key as {type:dialog_action,seq,index,
+   selected}; the native SDK never exposed it, so a bound
+   key reached nobody. An action answers the round-trip,
+   clears exactly this dialog, and returns to the caller,
+   whose loop reopens with fresh rows/state (the presented
+   rows are immutable, so staying open could never redraw
+   a follow/filter/zoom change). [watch] is polled on a
+   side thread while the dialog is open; when it turns
+   true the dialog clears itself and returns `Refresh --
+   the live-follow path (new board posts redraw without a
+   keypress). Plugins inherit this interface; no plugin
+   invents its own key channel. *)
+type dialog_action_spec = { bind : string; title : string }
+
+let dialog_select_actions ~title ?placeholder ?current ?filter
+    ?size ?watch ~actions options =
+  let fields =
+    [
+      ("kind", Json.String "select");
+      ("title", Json.String title);
+      ( "options",
+        Json.Array
+          (List.map
+             (fun (o : dialog_option) ->
+               Json.Object
+                 (("title", Json.String o.title)
+                  :: (match o.description with
+                      | Some d -> [ ("description", Json.String d) ]
+                      | None -> [])
+                  @ (match o.category with
+                     | Some c -> [ ("category", Json.String c) ]
+                     | None -> [])
+                  @
+                  if o.disabled then [ ("disabled", Json.Bool true) ]
+                  else []))
+             options) );
+      ( "actions",
+        Json.Array
+          (List.map
+             (fun (a : dialog_action_spec) ->
+               Json.Object
+                 [
+                   ("bind", Json.String a.bind);
+                   ("title", Json.String a.title);
+                   ("selection", Json.String "none");
+                 ])
+             actions) );
+      ("returnFilter", Json.Bool true);
+    ]
+    @ (match placeholder with
+       | Some p -> [ ("placeholder", Json.String p) ]
+       | None -> [])
+    @ (match current with
+       | Some i -> [ ("currentIndex", Json.Number (string_of_int i)) ]
+       | None -> [])
+    @ (match filter with
+       | Some text -> [ ("filter", Json.String text) ]
+       | None -> [])
+    @ (match size with
+       | Some size -> [ ("size", Json.String size) ]
+       | None -> [])
+  in
+  let seq = dialog_emit fields in
+  let settled = ref false in
+  (match watch with
+   | None -> ()
+   | Some watch ->
+       ignore
+         (Thread.create
+            (fun () ->
+              let rec poll () =
+                if not !settled then begin
+                  Thread.delay 0.25;
+                  if (not !settled) && (try watch () with _ -> false)
+                  then
+                    emit
+                      (Json.Object
+                         [
+                           ("type", Json.String "dialog_clear");
+                           ( "seq",
+                             Json.Number (string_of_int seq) );
+                         ])
+                  else poll ()
+                end
+              in
+              poll ())
+            ()));
+  let is_mine kind json =
+    string_field "type" json = Some kind
+    &&
+    match Json.find "seq" json with
+    | Some (Json.Number n) -> int_of_string_opt n = Some seq
+    | _ -> false
+  in
+  let await () =
+    let next =
+      if !reader_started then
+        take_matching (fun json ->
+            is_mine "dialog_result" json
+            || is_mine "dialog_action" json)
+      else
+        (* pre-serve direct reads (frontend modes): same
+           demux by hand, foreign frames stay stashed *)
+        let rec read () =
+          match input_line stdin with
+          | exception End_of_file -> None
+          | line -> (
+              match Json.parse line with
+              | Ok json
+                when is_mine "dialog_result" json
+                     || is_mine "dialog_action" json ->
+                  Some json
+              | Ok json ->
+                  Queue.push json stashed;
+                  read ()
+              | Error _ -> read ())
+        in
+        read ()
+    in
+    match next with
+    | None ->
+        settled := true;
+        `Cancelled ""
+    | Some json when is_mine "dialog_action" json ->
+        let index =
+          match Json.find "index" json with
+          | Some (Json.Number n) ->
+              Option.value (int_of_string_opt n) ~default:(-1)
+          | _ -> -1
+        in
+        let selected =
+          match Json.find "selected" json with
+          | Some (Json.Number n) -> int_of_string_opt n
+          | _ -> None
+        in
+        (* settle the host round-trip, then clear exactly
+           this dialog; the host answers dialog_result null
+           for the clear, consumed here so it never leaks
+           into the caller's next dialog *)
+        (* direct fd write for both lines: channel emits
+           left the clear buffered behind the round-trip
+           result (mock host never saw it, panel hung) *)
+        let payload =
+          Json.to_string
+            (Json.Object
+               [
+                 ("type", Json.String "dialog_action_result");
+                 ("seq", Json.Number (string_of_int seq));
+               ])
+          ^ "\n"
+          ^ Json.to_string
+              (Json.Object
+                 [
+                   ("type", Json.String "dialog_clear");
+                   ("seq", Json.Number (string_of_int seq));
+                 ])
+          ^ "\n"
+        in
+        Mutex.lock emit_mutex;
+        (try
+           flush stdout;
+           let bytes = Bytes.of_string payload in
+           let rec write_all offset =
+             if offset < Bytes.length bytes then
+               let written =
+                 Unix.write Unix.stdout bytes offset
+                   (Bytes.length bytes - offset)
+               in
+               write_all (offset + written)
+           in
+           write_all 0
+         with exn ->
+           Mutex.unlock emit_mutex;
+           raise exn);
+        Mutex.unlock emit_mutex;
+        settled := true;
+        ignore (dialog_await seq);
+        `Action (index, selected)
+    | Some json -> (
+        settled := true;
+        match Option.value (Json.find "value" json) ~default:Json.Null with
+        | Json.Object fields -> (
+            let filter_text =
+              Option.value
+                (string_field "filter" (Json.Object fields))
+                ~default:""
+            in
+            match List.assoc_opt "index" fields with
+            | Some (Json.Number n) -> (
+                match int_of_string_opt n with
+                | Some index -> `Selected (index, filter_text)
+                | None -> `Cancelled filter_text)
+            | _ ->
+                (* esc/cancel answers {index:null,filter}; a
+                   watch clear answers a bare null below --
+                   never conflate them or esc would reopen *)
+                `Cancelled filter_text)
+        | Json.Number n -> (
+            match int_of_string_opt n with
+            | Some index -> `Selected (index, "")
+            | None -> `Cancelled "")
+        | _ -> if watch <> None then `Refresh else `Cancelled "")
+  in
+  await ()
+
 (* Returns entered text, None on esc/cancel. *)
 let dialog_prompt ~title ?description ?placeholder ?value
     ?(secret = false) ?(multiline = false) () =

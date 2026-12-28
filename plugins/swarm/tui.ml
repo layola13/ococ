@@ -1477,79 +1477,6 @@ let add_worker_form () =
 
 (* ---------- board / wave ---------- *)
 
-let board_panel ?(visible_workers = None) snap =
-  let tail =
-    let entries =
-      match visible_workers with
-      | None -> snap.board
-      | Some workers ->
-          (* from_/task_id alone missed this session's own
-             notifications: gate verdicts post from the
-             reviewer, landed/interrupted from the
-             coordinator, host worker-done from "host" --
-             all carry the worker in meta (name and/or
-             sessionID) *)
-          let names = List.map (fun w -> w.name) workers in
-          let session_ids =
-            List.filter_map
-              (fun w ->
-                if w.session_id = "" then None else Some w.session_id)
-              workers
-          in
-          List.filter
-            (fun (e : S.board_entry) ->
-              List.mem e.from_ names
-              || List.mem e.task_id names
-              || (match S.jstr "worker" e.meta with
-                  | Some name -> List.mem name names
-                  | None -> false)
-              || match S.jstr "sessionID" e.meta with
-                 | Some id -> List.mem id session_ids
-                 | None -> false)
-            snap.board
-    in
-    let n = List.length entries in
-    List.filteri (fun i _ -> i >= n - 30) entries |> List.rev
-  in
-  match tail with
-  | [] ->
-      dialog_alert ~title:"swarm board"
-        ~message:"board is empty (posts, claims, reviews, wakeups land here)"
-        ()
-  | entries ->
-      let rows =
-        List.map
-          (fun (e : S.board_entry) ->
-            ( Printf.sprintf "#%d [%s] %s" e.seq e.kind
-                (trunc 60 e.text),
-              (if e.from_ = "" then "" else e.from_ ^ " ")
-              ^ (if e.to_ = "" then "" else "-> " ^ e.to_ ^ " ")
-              ^ e.channel ))
-          entries
-        @ [ ("Back", "") ]
-      in
-      (match
-         dialog_select ~title:"swarm board (latest first)"
-           (List.map (fun (t, d) -> opt ~description:d t) rows)
-       with
-      | Some index when index < List.length entries ->
-          let e = List.nth entries index in
-          dialog_alert
-            ~title:(Printf.sprintf "board #%d [%s]" e.seq e.kind)
-            ~message:
-              (String.concat "\n"
-                 [
-                   "channel: " ^ e.channel;
-                   "from: " ^ e.from_ ^ "  to: " ^ e.to_;
-                   (if e.task_id = "" then "" else "task: " ^ e.task_id);
-                   (if e.claim_ref = "" then ""
-                    else "claim ref: " ^ e.claim_ref);
-                   "";
-                   e.text;
-                 ])
-            ()
-      | _ -> ())
-
 let wave_lines ?workers snap =
   let snap =
     match workers with
@@ -1610,16 +1537,32 @@ let wave_lines ?workers snap =
                   s.event)
               schedules)
 
-(* ---------- main panel ---------- *)
+(* ---------- main panel: agy-style swarm board ----------
+   User 2026-12-28: agy /swarm board confirmed working,
+   copy its shape -- title Swarm board "name" · N posts ·
+   [follow: on/off]; Roster (members, waiting, model,
+   status dots, killed); Posts (#seq time author @to
+   summary, selected highlighted); Message (selected post
+   full text); footer Post x/y + tab switch pane · enter
+   hide message · space expand · p filter · f follow ·
+   z zoom · esc back. Zoom expands each roster member
+   (role/model/conversation id) and the title carries the
+   visible range (2-4 of 10). Data is the real board/pool
+   snapshot, session-scoped by default as before; the
+   management rows (add/wave/quota/settings/sidebar)
+   stay as a Controls section so no function is lost.
+   Keys ride the generic dialog_select_actions interface;
+   follow redraws live via its watch (new board seq). *)
 
 let swarm_panel () =
-  (* Session-scoped by default (user 2026-12-26): a new
-     conversation must not show the previous conversation's
-     workers as residue. Workers bind to their coordinator
-     session at create/dispatch; legacy unbound and other
-     sessions' workers appear only in the explicit global
-     view, labelled. *)
   let session_id = current_session_id () in
+  let follow = ref true in
+  let zoom = ref false in
+  let expanded = ref false in
+  let show_message = ref true in
+  let board_filter = ref "" in
+  let pane = ref `Posts in
+  let selected_seq = ref None in
   let rec loop ?current ?(global = false) () =
     match load_async () with
     | None -> Ok []
@@ -1631,159 +1574,479 @@ let swarm_panel () =
             snap.workers
         in
         let visible = if global then snap.workers else own in
-        let active =
-          List.filter (fun w -> w.state <> "retired") visible
+        let members =
+          List.filter (fun w -> w.state <> "retired" && w.state <> "killed") visible
         in
-        (* pool occupancy matches wave_lines / pool_cap_of:
-           pending-pool placeholders hold no slot, and the cap
-           is max maxWorkers threads -- the wave row/title
-           used raw active / maxWorkers and could read
-           e.g. 20 active / 8 max with threads=32 *)
-        let pool_cap = max snap.cfg.S.max_workers snap.cfg.S.threads in
-        let pool_active =
+        let killed =
           List.filter
-            (fun w ->
-              not (w.state = "queued" && w.isolation = "pending-pool"))
-            active
+            (fun w -> w.state = "killed" || w.state = "retired")
+            visible
+          |> List.map (fun w -> w.name)
         in
-        let running =
-          List.length (List.filter (fun w -> w.state = "running") active)
+        let killed =
+          killed
+          @ List.filter (fun n -> not (List.mem n killed)) snap.retired
         in
-        let owner_label w =
-          if not global then ""
-          else if session_id <> "" && w.coordinator_session_id = session_id
-          then " · this session"
-          else if w.coordinator_session_id = "" then " · legacy/unbound"
-          else " · other session"
+        let waiting =
+          List.length
+            (List.filter
+               (fun w ->
+                 w.state = "queued" || w.state = "idle"
+                 || w.state = "creating")
+               members)
         in
-        let worker_rows =
+        let models =
+          List.map (fun w -> or_default w.model) members
+          |> List.sort_uniq String.compare
+        in
+        let model_label =
+          match models with
+          | [] -> ""
+          | [ one ] -> " · all on " ^ one
+          | _ -> " · mixed models"
+        in
+        (* board scoped like the old panel: this session's
+           workers (from/to/task/meta), global = everything *)
+        let scoped_board =
+          if global then snap.board
+          else
+            let names = List.map (fun w -> w.name) visible in
+            let session_ids =
+              List.filter_map
+                (fun w ->
+                  if w.session_id = "" then None else Some w.session_id)
+                visible
+            in
+            List.filter
+              (fun (e : S.board_entry) ->
+                List.mem e.from_ names || List.mem e.to_ names
+                || List.mem e.task_id names
+                || (match S.jstr "worker" e.meta with
+                    | Some name -> List.mem name names
+                    | None -> false)
+                || match S.jstr "sessionID" e.meta with
+                   | Some id -> List.mem id session_ids
+                   | None -> false)
+              snap.board
+        in
+        let contains_ci hay needle =
+          let hay = String.lowercase_ascii hay in
+          let needle = String.lowercase_ascii needle in
+          let nh = String.length hay and nn = String.length needle in
+          let rec go i =
+            i + nn <= nh
+            && (String.sub hay i nn = needle || go (i + 1))
+          in
+          nn = 0 || go 0
+        in
+        let posts =
+          if !board_filter = "" then scoped_board
+          else
+            List.filter
+              (fun (e : S.board_entry) ->
+                contains_ci e.text !board_filter
+                || contains_ci e.from_ !board_filter
+                || contains_ci e.to_ !board_filter
+                || contains_ci e.kind !board_filter)
+              scoped_board
+        in
+        (* follow pins selection to the latest post; otherwise
+           keep the user's selected seq across redraws *)
+        let selected_post =
+          match posts with
+          | [] -> None
+          | _ ->
+              if !follow then Some (List.nth posts (List.length posts - 1))
+              else
+                (match !selected_seq with
+                 | Some seq -> (
+                     match
+                       List.find_opt
+                         (fun (e : S.board_entry) -> e.seq = seq)
+                         posts
+                     with
+                     | Some _ as found -> found
+                     | None ->
+                         Some (List.nth posts (List.length posts - 1)))
+                 | None -> Some (List.nth posts (List.length posts - 1)))
+        in
+        (match selected_post with
+         | Some e -> selected_seq := Some e.seq
+         | None -> ());
+        let time_label ms =
+          if ms <= 0 then "--:--"
+          else
+            let tm = Unix.localtime (float_of_int ms /. 1000.0) in
+            Printf.sprintf "%02d:%02d" tm.Unix.tm_hour tm.Unix.tm_min
+        in
+        let state_dot state =
+          match state with
+          | "running" -> "●"
+          | "creating" | "queued" -> "◐"
+          | "done" -> "✓"
+          | "error" | "killed" -> "✗"
+          | _ -> "○"
+        in
+        let roster_header =
+          Printf.sprintf "%s · %d members, %d waiting%s"
+            (S.t "swarm.board.roster")
+            (List.length members) waiting model_label
+        in
+        let roster_rows =
           List.map
             (fun w ->
+              let status = state_label_or_raw w.state in
+              let detail =
+                if !zoom then
+                  Printf.sprintf "role %s · model %s · conversation %s"
+                    (if w.role = "" then "-" else w.role)
+                    (or_default w.model)
+                    (if w.session_id = "" then "-" else w.session_id)
+                else
+                  (if w.role = "" then "" else w.role ^ " · ")
+                  ^ or_default w.model
+                  ^ if w.task = "" then ""
+                    else " · " ^ trunc 50 w.task
+              in
               ( `Worker w.name,
-                Printf.sprintf "%s %s %s · %s" w.name (state_marker w.state) w.role
-                  (or_default w.model),
-                (if w.model_rule = "" then ""
-                 else "rule " ^ w.model_rule ^ " · ")
-                ^ (if w.worktree = "" then "(repo dir)"
-                   else trunc 70 w.worktree)
-                ^ (if w.task = "" then "" else " · " ^ trunc 50 w.task)
-                ^ owner_label w ))
-            visible
+                Printf.sprintf "%s %s  %s" (state_dot w.state) w.name
+                  status,
+                detail,
+                roster_header ))
+            members
+          @ (match killed with
+             | [] -> []
+             | names ->
+                 [
+                   ( `Noop,
+                     Printf.sprintf "· killed (%d): %s"
+                       (List.length names)
+                       (String.concat ", " names),
+                     "",
+                     roster_header );
+                 ])
+          @ (if members = [] then
+               [
+                 ( `Noop,
+                   S.t "swarm.board.noMembers",
+                   "",
+                   roster_header );
+               ]
+             else [])
         in
-        let scope_row =
-          if global then
-            ( `Scope,
-              S.t "swarm.panel.showSession",
-              Printf.sprintf "%d worker(s) in this session"
-                (List.length own) )
+        (* pixel bee (user 2026-12-28, self-drawn terminal
+           art after the agy board mark, not their asset):
+           wings, yellow body, black stripes; rows truncate
+           harmlessly on narrow terminals, footer/sidebar
+           degrade to the single bee glyph *)
+        let bee_rows =
+          [
+            (`Noop, "  \\  /", "", roster_header);
+            (`Noop, " \u{2584}\u{2588}\u{2588}\u{2584}  swarm", "", roster_header);
+            (`Noop, " \u{2588}\u{25ac}\u{2588}\u{25ac}\u{2588}", "", roster_header);
+            (`Noop, "  \u{2580}\u{2588}\u{2580}", "", roster_header);
+          ]
+        in
+        let posts_header =
+          Printf.sprintf "%s · %d total%s" (S.t "swarm.board.posts")
+            (List.length posts)
+            (if !board_filter = "" then ""
+             else " · filter: " ^ !board_filter)
+        in
+        let post_rows =
+          List.map
+            (fun (e : S.board_entry) ->
+              let marker =
+                match selected_post with
+                | Some sel when sel.seq = e.seq -> "> "
+                | _ -> "  "
+              in
+              ( `Post e.seq,
+                Printf.sprintf "%s#%d %s %s %s%s" marker e.seq
+                  (time_label e.board_created_at)
+                  (if e.from_ = "" then "-" else e.from_)
+                  (if e.to_ = "" then "" else "@" ^ e.to_ ^ " ")
+                  (trunc (if !zoom then 140 else 90)
+                     (String.map
+                        (fun c -> if c = '\n' then ' ' else c)
+                        e.text)),
+                e.kind
+                ^ (if e.channel = "" then "" else " · " ^ e.channel),
+                posts_header ))
+            posts
+          @ (if posts = [] then
+               [
+                 ( `Noop,
+                   S.t "swarm.board.noPosts",
+                   "",
+                   posts_header );
+               ]
+             else [])
+        in
+        let message_rows =
+          if not !show_message then []
           else
-            ( `Scope,
-              S.t "swarm.panel.showAll",
-              Printf.sprintf
-                "%d other-session/legacy worker(s) hidden"
-                (List.length other) )
+            match selected_post with
+            | None -> []
+            | Some e ->
+                let header =
+                  Printf.sprintf "%s · #%d %s · %s"
+                    (S.t "swarm.board.message") e.seq
+                    (if e.from_ = "" then "-" else e.from_)
+                    (time_label e.board_created_at)
+                in
+                let lines = String.split_on_char '\n' e.text in
+                let limit = if !zoom || !expanded then 200 else 8 in
+                let shown, more =
+                  if List.length lines <= limit then (lines, 0)
+                  else
+                    ( List.filteri (fun i _ -> i < limit) lines,
+                      List.length lines - limit )
+                in
+                List.map
+                  (fun line -> (`Noop, line, "", header))
+                  shown
+                @ (if more > 0 then
+                     [
+                       ( `Noop,
+                         Printf.sprintf "… +%d lines (space/z expand)"
+                           more,
+                         "",
+                         header );
+                     ]
+                   else [])
         in
-        let rows =
-          worker_rows
-          @ [
-              scope_row;
-              ( `Add,
-                S.t "swarm.panel.addWorker",
-                "name / role / model / task form; own git worktree" );
-              ( `Board,
-                S.t "swarm.panel.board",
-                (if global then
-                   string_of_int (List.length snap.board)
-                   ^ " entries (post/claim/review/wakeup)"
-                 else "this session's workers only") );
-              ( `Wave,
-                S.t "swarm.panel.wave",
-                Printf.sprintf
-                  "%d running / threads %s · %d queued · %d active / %d max"
-                  running
-                  (threads_label snap.cfg.S.threads)
-                  (List.length
-                     (List.filter (fun w -> w.state = "queued") active))
-                  (List.length pool_active) pool_cap );
-              ( `Quota,
-                S.t ~values:[ ("status", quota_status snap) ]
-                  "swarm.panel.quota",
-                "last host quota.query result; unknown stays unknown" );
-              ( `Settings,
-                S.t "swarm.panel.settings",
-                "maxWorkers, threads, role/tier models, allocation rules" );
-              (`Refresh, S.t "swarm.panel.refresh", S.state_path ());
-              ( `Sidebar,
-                (if sidebar_collapsed () then "Sidebar: expand swarm ▼"
-                 else "Sidebar: collapse swarm ▶"),
-                "right sidebar worker list, persisted" );
-              (`SidebarUp, "Sidebar: move swarm ↑", "accordion order");
-              (`SidebarDown, "Sidebar: move swarm ↓", "accordion order");
-              (`Close, S.t "swarm.panel.close", "");
-            ]
+        let pool_cap = max snap.cfg.S.max_workers snap.cfg.S.threads in
+        let running =
+          List.length (List.filter (fun w -> w.state = "running") members)
+        in
+        let controls_header = S.t "swarm.board.controls" in
+        let control_rows =
+          [
+            ( `Scope,
+              (if global then S.t "swarm.panel.showSession"
+               else S.t "swarm.panel.showAll"),
+              Printf.sprintf "%d other-session/legacy hidden · quota %s"
+                (List.length other) (quota_status snap),
+              controls_header );
+            ( `Add,
+              S.t "swarm.panel.addWorker",
+              "name / role / model / task form; own git worktree",
+              controls_header );
+            ( `Wave,
+              S.t "swarm.panel.wave",
+              Printf.sprintf "%d running / threads %s · pool cap %d"
+                running
+                (threads_label snap.cfg.S.threads)
+                pool_cap,
+              controls_header );
+            ( `Quota,
+              S.t ~values:[ ("status", quota_status snap) ]
+                "swarm.panel.quota",
+              "last host quota.query result; unknown stays unknown",
+              controls_header );
+            ( `Settings,
+              S.t "swarm.panel.settings",
+              "maxWorkers, threads, role/tier models, allocation rules",
+              controls_header );
+            ( `Refresh,
+              S.t "swarm.panel.refresh",
+              S.state_path (),
+              controls_header );
+            ( `Sidebar,
+              (if sidebar_collapsed () then "Sidebar: expand swarm ▼"
+               else "Sidebar: collapse swarm ▶"),
+              "right sidebar worker list, persisted",
+              controls_header );
+            (`SidebarUp, "Sidebar: move swarm ↑", "accordion order", controls_header);
+            (`SidebarDown, "Sidebar: move swarm ↓", "accordion order", controls_header);
+            (`Close, S.t "swarm.panel.close", "", controls_header);
+          ]
+        in
+        let rows = bee_rows @ roster_rows @ post_rows @ message_rows @ control_rows in
+        let pane_first pane_name =
+          let rec find i = function
+            | [] -> 0
+            | (action, _, _, _) :: rest ->
+                let hit =
+                  match (pane_name, action) with
+                  | `Roster, `Worker _ -> true
+                  | `Posts, `Post _ -> true
+                  | `Message, `Noop -> i >= List.length bee_rows + List.length roster_rows + List.length post_rows
+                  | _ -> false
+                in
+                if hit then i else find (i + 1) rest
+          in
+          find 0 rows
+        in
+        let current_index =
+          match current with
+          | Some i -> i
+          | None -> (
+              match selected_post with
+              | Some e ->
+                  let rec find i = function
+                    | [] -> pane_first !pane
+                    | (`Post seq, _, _, _) :: _ when seq = e.seq -> i
+                    | _ :: rest -> find (i + 1) rest
+                  in
+                  find 0 rows
+              | None -> 0)
+        in
+        (* visible range indicator (agy zoom title 2-4 of 10):
+           window of roster members around the selection *)
+        let range_label =
+          let total = List.length members in
+          if total = 0 then ""
+          else
+            let sel =
+              max 0 (min (total - 1) current_index)
+            in
+            let lo = max 1 (sel - 1) in
+            let hi = min total (lo + 2) in
+            Printf.sprintf " · %d-%d of %d" lo hi total
+        in
+        let post_label =
+          match selected_post with
+          | None -> "Post 0/0"
+          | Some e ->
+              let rec index i = function
+                | [] -> i
+                | (p : S.board_entry) :: rest ->
+                    if p.seq = e.seq then i + 1 else index (i + 1) rest
+              in
+              Printf.sprintf "Post %d/%d (seq #%d by %s)" (index 0 posts)
+                (List.length posts) e.seq
+                (if e.from_ = "" then "-" else e.from_)
         in
         let title =
-          Printf.sprintf
-            "swarm — %s %d/%d workers, %d running, quota %s"
-            (if global then "all sessions"
-             else if session_id = "" then "no session"
-             else "this session")
-            (List.length pool_active) pool_cap running
-            (quota_status snap)
+          Printf.sprintf "Swarm board \"swarm\" · %d posts · [follow: %s]%s%s"
+            (List.length posts)
+            (if !follow then "on" else "off")
+            (if !zoom then range_label else "")
+            (if !board_filter = "" then ""
+             else " · filter: " ^ !board_filter)
+        in
+        let last_seq =
+          match List.rev snap.board with
+          | (e : S.board_entry) :: _ -> e.seq
+          | [] -> 0
+        in
+        let watch =
+          if not !follow then None
+          else
+            Some
+              (fun () ->
+                let st = S.read_snapshot_fast () in
+                match List.rev st.board with
+                | (e : S.board_entry) :: _ -> e.seq > last_seq
+                | [] -> false)
+        in
+        let actions =
+          [
+            { bind = "tab"; title = S.t "swarm.board.keyPane" };
+            { bind = "space"; title = S.t "swarm.board.keyExpand" };
+            { bind = "p"; title = S.t "swarm.board.keyFilter" };
+            { bind = "f"; title = S.t "swarm.board.keyFollow" };
+            { bind = "z"; title = S.t "swarm.board.keyZoom" };
+          ]
         in
         (match
-           dialog_select ?current ~title
-             ~placeholder:"pool / board / wave / quota / settings"
+           dialog_select_actions ~title
+             ~placeholder:post_label ~current:current_index ~size:"xlarge" ?watch
+             ~actions
              (List.map
-                (fun (_, t, d) ->
-                  opt ~description:d ~category:"swarm" t)
+                (fun (_, t, d, category) ->
+                  opt ~description:d ~category t)
                 rows)
          with
-        | None -> Ok []
-        | Some index -> (
-            let action, _, _ = List.nth rows index in
-            let again () = loop ~current:index ~global () in
-            match action with
-            | `Worker name -> (
-                match worker_panel name with
-                | `Opened -> Ok []
-                | `Back -> again ())
-            | `Scope -> loop ~global:(not global) ()
-            | `Add ->
-                add_worker_form ();
-                again ()
-            | `Board ->
-                board_panel
-                  ~visible_workers:(if global then None else Some visible)
-                  snap;
-                again ()
-            | `Wave ->
-                dialog_alert ~title:"swarm wave"
-                  ~message:
-                    (String.concat "\n" (wave_lines ~workers:visible snap))
-                  ();
-                again ()
-            | `Quota ->
-                dialog_alert ~title:"swarm quota"
-                  ~message:(String.concat "\n" (quota_lines snap))
-                  ();
-                again ()
-            | `Settings ->
-                settings_panel ();
-                again ()
-            | `Refresh -> again ()
-            | `Sidebar ->
-                toggle_sidebar ();
-                again ()
-            | `SidebarUp ->
-                move_sidebar (-1);
-                again ()
-            | `SidebarDown ->
-                move_sidebar 1;
-                again ()
-            | `Close -> Ok []))
+         | `Cancelled _ -> Ok []
+         | `Refresh -> loop ~global ()
+         | `Action (index, selected) -> (
+             (match selected with
+              | Some i -> (
+                  match List.nth_opt rows i with
+                  | Some (`Post seq, _, _, _) -> selected_seq := Some seq
+                  | _ -> ())
+              | None -> ());
+             match index with
+             | 0 ->
+                 pane :=
+                   (match !pane with
+                    | `Roster -> `Posts
+                    | `Posts -> `Message
+                    | `Message -> `Roster);
+                 loop ~current:(pane_first !pane) ~global ()
+             | 1 ->
+                 expanded := not !expanded;
+                 show_message := true;
+                 loop ~current:current_index ~global ()
+             | 2 -> (
+                 match
+                   dialog_prompt
+                     ~title:(S.t "swarm.board.keyFilter")
+                     ~description:
+                       "substring on author/@to/kind/text; empty clears"
+                     ~value:!board_filter ()
+                 with
+                 | Some text ->
+                     board_filter := String.trim text;
+                     loop ~global ()
+                 | None -> loop ~current:current_index ~global ())
+             | 3 ->
+                 follow := not !follow;
+                 loop ~current:current_index ~global ()
+             | 4 ->
+                 zoom := not !zoom;
+                 loop ~current:current_index ~global ()
+             | _ -> loop ~current:current_index ~global ())
+         | `Selected (index, _) -> (
+             let action, _, _, _ = List.nth rows index in
+             let again () = loop ~current:index ~global () in
+             match action with
+             | `Worker name -> (
+                 match worker_panel name with
+                 | `Opened -> Ok []
+                 | `Back -> again ())
+             | `Post seq ->
+                 (* enter: hide/show message (agy), selection sticks *)
+                 selected_seq := Some seq;
+                 follow := false;
+                 show_message := not !show_message;
+                 loop ~current:index ~global ()
+             | `Noop -> again ()
+             | `Scope -> loop ~global:(not global) ()
+             | `Add ->
+                 add_worker_form ();
+                 again ()
+             | `Wave ->
+                 dialog_alert ~title:"swarm wave"
+                   ~message:
+                     (String.concat "\n" (wave_lines ~workers:members snap))
+                   ();
+                 again ()
+             | `Quota ->
+                 dialog_alert ~title:"swarm quota"
+                   ~message:(String.concat "\n" (quota_lines snap))
+                   ();
+                 again ()
+             | `Settings ->
+                 settings_panel ();
+                 again ()
+             | `Refresh -> again ()
+             | `Sidebar ->
+                 toggle_sidebar ();
+                 again ()
+             | `SidebarUp ->
+                 move_sidebar (-1);
+                 again ()
+             | `SidebarDown ->
+                 move_sidebar 1;
+                 again ()
+             | `Close -> Ok []))
   in
   loop ()
+
 
 (* footer indicator while workers run: spinner + count,
    gone when done (user 2026-12-26 background animation) *)
@@ -1864,7 +2127,7 @@ let compute_slot_texts () =
         [
           ( "append",
             "prompt.footer.indicator",
-            Printf.sprintf "\027[36;1m%s swarm %d\027[0m" glyph
+            Printf.sprintf "\027[33;1m\240\159\144\157%s swarm %d\027[0m" glyph
               active );
         ]
     in
@@ -1874,7 +2137,7 @@ let compute_slot_texts () =
       else
         let collapsed = sidebar_collapsed () in
         let header =
-          Printf.sprintf "\027[1mSwarm\027[0m %s  %d active / %d"
+          Printf.sprintf "\240\159\144\157 \027[1mSwarm\027[0m %s  %d active / %d"
             (if collapsed then "▶" else "▼")
             active (List.length visible)
         in
@@ -1922,7 +2185,102 @@ let compute_slot_texts () =
             String.concat "\n" (header :: rows) );
         ]
     in
-    indicator @ sidebar
+    (* home preview (user 2026-12-28, agy home): 4 lines
+       under the composer -- coordinator latest post +
+       posts count, then 3 worker action/elapsed rows,
+       more-fold line after; no swarm, no rows. Rides the
+       same cached slot poll, never blocks first frame. *)
+    let preview_visible =
+      if visible <> [] then visible
+      else
+        List.filter
+          (fun (w : S.worker) ->
+            w.state = "running" || w.state = "creating"
+            || w.state = "queued")
+          st.workers
+    in
+    let preview =
+      if preview_visible = [] then []
+      else
+        let names = List.map (fun (w : S.worker) -> w.name) preview_visible in
+        let board =
+          List.filter
+            (fun (e : S.board_entry) ->
+              List.mem e.from_ names || List.mem e.to_ names
+              || List.mem e.task_id names
+              || e.from_ = "coordinator")
+            st.board
+        in
+        let latest = match List.rev board with e :: _ -> Some e | [] -> None in
+        let one_line text =
+          trunc 72
+            (String.map (fun c -> if c = '\n' then ' ' else c) text)
+        in
+        let coord_line =
+          if board = [] then
+            Printf.sprintf "\240\159\144\157 Swarm · %d workers · /swarm"
+              (List.length preview_visible)
+          else
+            (match latest with
+             | Some e ->
+                 Printf.sprintf "\240\159\144\157 Swarm · %s: %s · %d posts"
+                   (if e.from_ = "" then "coordinator" else e.from_)
+                   (one_line e.text) (List.length board)
+             | None -> "")
+        in
+        let rank (w : S.worker) =
+          match w.state with
+          | "running" | "creating" -> 0
+          | "queued" -> 1
+          | "error" | "killed" -> 2
+          | _ -> 3
+        in
+        let ordered =
+          List.stable_sort (fun a b -> compare (rank a) (rank b)) preview_visible
+        in
+        let elapsed (w : S.worker) =
+          match w.started_at with
+          | Some started when started > 0 ->
+              let secs =
+                max 0
+                  (int_of_float (Unix.gettimeofday ())
+                   - started / 1000)
+              in
+              Printf.sprintf " %d:%02d" (secs / 60) (secs mod 60)
+          | _ -> ""
+        in
+        let worker_lines =
+          List.map
+            (fun (w : S.worker) ->
+              let action =
+                let tail =
+                  match List.rev (String.split_on_char '\n' w.output_tail) with
+                  | last :: _ -> String.trim last
+                  | [] -> ""
+                in
+                if tail <> "" then tail
+                else if w.task <> "" then w.task
+                else state_label_or_raw w.state
+              in
+              Printf.sprintf "  Agent(%s) %s%s" w.name
+                (one_line action) (elapsed w))
+            (List.filteri (fun i _ -> i < 3) ordered)
+        in
+        let more =
+          if List.length preview_visible > 3 then
+            [
+              Printf.sprintf "  \226\134\147 %d more (/swarm)"
+                (List.length preview_visible - 3);
+            ]
+          else []
+        in
+        [
+          ( "append",
+            "home.preview",
+            String.concat "\n" (coord_line :: worker_lines @ more) );
+        ]
+    in
+    indicator @ sidebar @ preview
   with _ -> []
 
 let slot_texts () =
@@ -1949,10 +2307,10 @@ let () =
       in
       [
         {
-          icon = "⠋";
+          icon = "\240\159\144\157";
           name = "swarm";
           meaning =
-            "Swarm workers are running (spinner + active count)";
+            "Bee: swarm workers are running (bee + spinner + active count)";
           command = "/swarm";
           state = (if running then "running" else "idle");
         };
@@ -2023,7 +2381,7 @@ let () =
           };
         ];
       toasts = [];
-      slots = [ "append:prompt.footer.indicator"; "append:sidebar.content" ];
+      slots = [ "append:prompt.footer.indicator"; "append:sidebar.content"; "append:home.preview" ];
       slot_texts = slot_texts ();
       on_cleanup = (fun () -> ());
     }

@@ -21787,9 +21787,15 @@ let content_lines_inner ?color ?terminal_width ?terminal_height ~width
             in
             [ Tui.pad width rendered ]
       in
+      (* home.preview slot (user 2026-12-28, agy home swarm
+         preview): plugin claims render under the composer
+         footer, centered like the prompt; no claim, no rows *)
+      let home_preview =
+        center_prompt (slot_compose state "home.preview" [])
+      in
       let block =
         logo @ [ Tui.pad width "" ] @ update_line @ [ Tui.pad width "" ]
-        @ composer @ prompt @ prompt_footer
+        @ composer @ prompt @ prompt_footer @ home_preview
       in
       (* feature-plugins/home/footer: paddingTop/Bottom 1 around
          the version row at the bottom right *)
@@ -28961,6 +28967,11 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                                     | Some i -> String.sub text 0 i
                                     | None -> text)
                                in
+                               let head =
+                                 if String.starts_with ~prefix:"\240\159\144\157 " head
+                                 then String.sub head 5 (String.length head - 5)
+                                 else head
+                               in
                                List.exists
                                  (fun mark ->
                                    String.starts_with
@@ -29001,6 +29012,11 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                                   in
                                   drop 0
                                 in
+                                let trimmed =
+                                  if String.starts_with ~prefix:"\240\159\144\157 " trimmed
+                                  then String.sub trimmed 5 (String.length trimmed - 5)
+                                  else trimmed
+                                in
                                 let header name =
                                   List.exists
                                     (fun mark ->
@@ -29016,7 +29032,41 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                                 then Some "plugin.command:cxu-replay"
                                 else None)
                in
-               match plugin_sidebar_command with
+               let home_preview_command =
+                 if
+                   (not (is_home state)) || state.dialog <> None
+                   || state.panel <> None
+                   || not
+                        (List.exists
+                           (fun (_, path, text) ->
+                             path = "home.preview" && String.trim text <> "")
+                           state.screens.plugin_slot_texts)
+                 then None
+                 else
+                   let lines =
+                     render_lines ~color:false ~width:w ~height:h state
+                   in
+                   match List.nth_opt lines y with
+                   | Some line
+                     when String.starts_with
+                            ~prefix:"\240\159\144\157 Swarm"
+                            (let t = Tui_util.strip_ansi line in
+                             let rec drop i =
+                               if
+                                 i < String.length t
+                                 && (t.[i] = ' ' || t.[i] = '\t')
+                               then drop (i + 1)
+                               else String.sub t i (String.length t - i)
+                             in
+                             drop 0) ->
+                       Some "plugin.command:swarm"
+                   | _ -> None
+               in
+               match
+                 (match home_preview_command with
+                  | Some _ as c -> c
+                  | None -> plugin_sidebar_command)
+               with
                | Some command -> (state, Command command)
                | None -> (
                match sidebar_hit with
