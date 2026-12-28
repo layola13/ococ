@@ -1241,9 +1241,13 @@ type ctx = {
   declared : string list; (* occx tools the client declared *)
   agent_ids : string list; (* spawn_agent ids seen in history *)
   cwd : string option; (* from environment_context / cd history *)
+  dropped_reasoning : int;
+      (* history reasoning items dropped for lack of encrypted_content;
+         surfaced to the client as x-openairouter-dropped-reasoning *)
 }
 
-let empty_ctx = { declared = []; agent_ids = []; cwd = None }
+let empty_ctx =
+  { declared = []; agent_ids = []; cwd = None; dropped_reasoning = 0 }
 let declared ctx name = ctx.declared = [] || List.mem name ctx.declared
 
 type emission = {
@@ -3063,6 +3067,7 @@ let is_git_directory directory =
 let translate_input ~extra_search items =
   let agent_ids = ref [] in
   let cwd = ref None in
+  let dropped_reasoning = ref 0 in
   let call_map = Hashtbl.create 64 in
   (* group expansion outputs: base upstream id -> merged outputs *)
   let group_outputs = Hashtbl.create 16 in
@@ -3197,7 +3202,17 @@ let translate_input ~extra_search items =
                  | Some dir -> cwd := Some dir
                  | None -> ());
                 [ item |> set_field "role" (jstr role) ])
-        | "reasoning" -> [] (* foreign encrypted reasoning cannot replay *)
+        | "reasoning" -> (
+            (* Upstream is always Responses-shaped here (cxu gateway
+               translates cross-protocol), so a signed reasoning item
+               replays verbatim. Without encrypted_content there is
+               nothing the upstream can verify: drop it, but count it
+               so the drop is surfaced, never silent. *)
+            match get_str "encrypted_content" item with
+            | Some encrypted when encrypted <> "" -> [ item ]
+            | _ ->
+                incr dropped_reasoning;
+                [])
         | "function_call" ->
             let occx_name =
               match get_str "namespace" item with
@@ -3289,7 +3304,13 @@ let translate_input ~extra_search items =
         | _ -> item)
       translated
   in
-  (translated, { declared = []; agent_ids = !agent_ids; cwd = !cwd })
+  ( translated,
+    {
+      declared = [];
+      agent_ids = !agent_ids;
+      cwd = !cwd;
+      dropped_reasoning = !dropped_reasoning;
+    } )
 
 let system_instructions ~model_id ~tool_names ~cwd =
   let directory = Option.value cwd ~default:(Sys.getcwd ()) in
@@ -3358,6 +3379,9 @@ let translate_request ~upstream_model request =
     [
       "temperature"; "top_p"; "max_output_tokens"; "reasoning"; "text";
       "parallel_tool_calls"; "truncation"; "service_tier";
+      (* include carries reasoning.encrypted_content: without it the
+         upstream never returns signed reasoning to replay *)
+      "include";
     ]
   in
   let fields =
@@ -3929,6 +3953,10 @@ let handle_responses fd request =
              transport_note :=
                "x-openairouter-transport: " ^ result.transport ^ "\r\n"
                ^ "x-openairouter-upstream: " ^ route.kind ^ "\r\n"
+               ^ (if ctx.dropped_reasoning > 0 then
+                    "x-openairouter-dropped-reasoning: "
+                    ^ string_of_int ctx.dropped_reasoning ^ "\r\n"
+                  else "")
                ^ (if route.kind = "free" && result.transport = "curl"
                   then
                     "x-openairouter-fingerprint: missing (sqrequest not \
@@ -3974,6 +4002,12 @@ let handle_responses fd request =
                 ("x-openairouter-transport", result.transport);
                 ("x-openairouter-upstream", route.kind);
               ]
+              @ (if ctx.dropped_reasoning > 0 then
+                   [
+                     ( "x-openairouter-dropped-reasoning",
+                       string_of_int ctx.dropped_reasoning );
+                   ]
+                 else [])
               @
               if route.kind = "free" && result.transport = "curl" then
                 [
