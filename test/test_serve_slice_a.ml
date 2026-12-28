@@ -384865,5 +384865,811 @@ finish") reqh with
         "Provider:The provider response ended unexpectedly.";
         "ok parts=1" ]))
   ;
+  (* D790 Provider_openai ninety-third deep
+     boundary remainder: rotation D787 openai
+     ninety-second/D788 gemini ninety-second/
+     D789 ai_core ninety-third, next openai
+     ninety-third; self-take continuation,
+     D787/D788/D789 delivered awaiting muse
+     booking, member msgs record-only.
+     explore measured Provider_openai 2004
+     lines with ninety-two prior faces still
+     has a full remainder (160/256 values
+     differ from D787 after rotation numeric
+     normalization, generic-numeric 137/256),
+     so Provider_openai ninety-third is taken.
+     Pins flipped spellings/shapes with
+     790/1580 values (255/255 gen573 shapes
+     flipped reverse b->a, same as D784
+     direction, opposite D787, no exceptions):
+     consts order and model body, json float,
+     message_of_json, json_of_message, opt/int
+     field, native header, audio, media,
+     lower_user_content, wrap, assistant,
+     tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body790.inc /
+     labels790.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P790 = Provider_openai in
+  let js790 = P790.json_to_string in
+  let obj790 f790 = Message.Object f790 in
+  let str790 s790 = Message.String s790 in
+  let so790 = function None -> "None" | Some s790 -> "Some " ^ s790 in
+  let fo790 = function
+    | None -> "None" | Some f790 -> "Some " ^ string_of_float f790 in
+  let io790 = function
+    | None -> "None" | Some i790 -> "Some " ^ string_of_int i790 in
+  let b790 = string_of_bool in
+  let req790 ?(provider790 = "openai") ?(base_url790 = "")
+      ?(model790 = "m790") msgs790 =
+    { (P790.default_request ~provider:provider790 ~model:model790 msgs790)
+      with P790.base_url = base_url790 } in
+  let err790 (e790 : P790.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e790.problem e790.message (io790 e790.status) (so790 e790.code)
+      (so790 e790.body)
+      (match e790.http with
+       | None -> "None"
+       | Some h790 ->
+           h790.Provider_error.url ^ "/" ^ string_of_int h790.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k790, v790) -> k790 ^ "=" ^ v790) h790.headers))
+      (io790 e790.retry_after_ms) (so790 e790.cause) in
+  let usage790 = function
+    | None -> "None"
+    | Some (u790 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo790 u790.inputTokens) (fo790 u790.outputTokens)
+          (fo790 u790.nonCachedInputTokens) (fo790 u790.cacheReadInputTokens)
+          (fo790 u790.cacheWriteInputTokens) (fo790 u790.reasoningTokens)
+          (fo790 u790.totalTokens) (fo790 u790.cost_usd)
+          (match u790.cost_source with None -> "-" | Some s790 -> s790) in
+  let ev790 = function
+    | Turn.Text_start t790 -> "Text_start " ^ t790.id
+    | Turn.Text_delta t790 -> "Text_delta " ^ t790.id ^ " " ^ t790.text
+    | Turn.Text_end t790 -> "Text_end " ^ t790.id
+    | Turn.Reasoning_start t790 -> "Reasoning_start " ^ t790.id
+    | Turn.Reasoning_delta t790 ->
+        "Reasoning_delta " ^ t790.id ^ " " ^ t790.text
+    | Turn.Reasoning_end t790 -> "Reasoning_end " ^ t790.id
+    | Turn.Tool_input_start t790 -> "Tool_input_start " ^ t790.id ^ " " ^ t790.name
+    | Turn.Tool_input_delta t790 ->
+        "Tool_input_delta " ^ t790.id ^ " " ^ t790.name ^ " " ^ t790.text
+    | Turn.Tool_input_end t790 -> "Tool_input_end " ^ t790.id ^ " " ^ t790.name
+    | Turn.Tool_input_error t790 ->
+        "Tool_input_error " ^ t790.id ^ " " ^ t790.name ^ " raw=" ^ t790.raw
+    | Turn.Tool_call t790 ->
+        "Tool_call " ^ t790.id ^ " " ^ t790.name ^ " " ^ js790 t790.input
+        ^ " pe=" ^ (match t790.providerExecuted with
+                    | None -> "-" | Some x790 -> b790 x790)
+        ^ " nat=" ^ (match t790.native with
+                     | None -> "-" | Some ns790 -> js790 (obj790 ns790))
+    | Turn.Finish t790 ->
+        "Finish " ^ Turn.finish_reason_to_string t790.finish.Turn.reason
+        ^ " raw=" ^ Option.value t790.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage790 t790.usage
+    | Turn.Raw r790 -> "Raw " ^ js790 r790
+    | _ -> "Other" in
+  let evs790 = function
+    | Ok es790 ->
+        "Ok[" ^ string_of_int (List.length es790) ^ "] "
+        ^ String.concat " | " (List.map ev790 es790)
+    | Error e790 -> "Error " ^ err790 e790 in
+  let seq790 ?(require790 = true) ?(raw790 = false) payloads790 =
+    let parser790 =
+      P790.create_parser ~require_finish_reason:require790
+        ~include_raw:raw790 () in
+    let steps790 =
+      List.map (fun p790 -> evs790 (P790.step parser790 p790)) payloads790 in
+    String.concat " ;; " steps790
+    ^ " ;; finish: " ^ evs790 (P790.finish_events parser790) in
+  let sse790 ?(require790 = true) ?(raw790 = false) body790 =
+    evs790
+      (P790.parse_sse ~require_finish_reason:require790 ~include_raw:raw790
+         body790) in
+  let expl790 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t790 ->
+        "targets[" ^ String.concat "," t790.targets ^ "]cap="
+        ^ io790 t790.max_breakpoints in
+  let asset790 source790 mt790 : Ai_core.Media.asset =
+    { source = source790; media_type = mt790 } in
+  let bytes790 mt790 data790 =
+    asset790 (Ai_core.Media.Bytes { data = data790; media_type = mt790 }) mt790 in
+  let b64_790 mt790 data790 =
+    asset790 (Ai_core.Media.Base64 { data = data790; media_type = mt790 }) mt790 in
+  let url790 mt790 u790 =
+    asset790
+      (Ai_core.Media.Url { url = u790; media_type = Some mt790; expires_at = None })
+      mt790 in
+  let ref790 mt790 =
+    asset790
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt790 })
+      mt790 in
+  let try790 f790 = try js790 (f790 ()) with Failure m790 -> "Failure:" ^ m790 in
+  let text790 t790 = Ai_core.Content_part.Text t790 in
+  let med790 ?filename790 a790 =
+    Ai_core.Content_part.Media { asset = a790; filename = filename790; native = None } in
+  let marker790 = Some (obj790 [ ("type", str790 "ephemeral") ]) in
+  let asst790 ?(text790 = "") ?reasoning790 ?(parts790 = []) ?(calls790 = []) () =
+    P790.Assistant
+      { text = text790; reasoning = reasoning790; reasoning_parts = parts790;
+        tool_calls = calls790 } in
+  let call790 id790 name790 input790 : P790.tool_call =
+    { id = id790; name = name790; input = input790; native = None } in
+  let tool790 name790 =
+    P790.make_tool ~name:name790 ~description:"d" ~input_schema:(obj790 []) () in
+  let body790 r790 = try790 (fun () -> P790.body r790) in
+  let schema790 =
+    obj790
+      [ ("type", str790 "object");
+        ("properties", obj790 [ ("input", obj790 [ ("type", str790 "string") ]) ]);
+        ("required", Message.Array [ str790 "input" ]) ] in
+  let ff790 name790 =
+    P790.make_tool ~name:name790 ~description:"d" ~input_schema:schema790
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl790 r790 = expl790 (P790.explicit_of_request r790) in
+  let fr790 r790 =
+    match P790.map_finish_reason r790 with
+    | Ok f790 -> Turn.finish_reason_to_string f790
+    | Error e790 -> "Error:" ^ e790.problem ^ ":" ^ e790.message in
+   let collected790 = ref [] in
+   let p790 _label790 value790 = collected790 := value790 :: !collected790 in
+  (
+  p790 "consts rev" (P790.adapter ^ "|" ^ P790.path ^ "|" ^ P790.default_base_url);
+  p790 "body empty model slash" (body790 (req790 ~model790:"790~Model?790&z=1580" []));
+  p790 "js float 0" (js790 (Message.Float (790.875)));
+  p790 "js float 1" (js790 (Message.Float (-790.790)));
+  p790 "js float 2" (js790 (Message.Float (-7.90e12)));
+  p790 "js float 3" (js790 (Message.Float (1.580e13)));
+  p790 "js float 4" (js790 (Message.Float (1580.790)));
+  p790 "js float 5" (js790 (Message.Float (3e-323)));
+  p790 "js float 6" (js790 (Message.Float (-7.90e-308)));
+  p790 "js float 7" (js790 (Message.Float (1.7976931348623157e308)));
+  p790 "mj '00'" (js790 (P790.message_of_json (Json.Number "00790")));
+  p790 "mj '-00'" (js790 (P790.message_of_json (Json.Number "-790.5")));
+  p790 "mj '+2'" (js790 (P790.message_of_json (Json.Number "790e-3")));
+  p790 "mj '007'" (js790 (P790.message_of_json (Json.Number "790__790")));
+  p790 "mj '2.'" (js790 (P790.message_of_json (Json.Number ".790e2")));
+  p790 "mj '.25'" (js790 (P790.message_of_json (Json.Number "+.790")));
+  p790 "mj '2e'" (js790 (P790.message_of_json (Json.Number "790E")));
+  p790 "mj '2e-'" (js790 (P790.message_of_json (Json.Number "790E-")));
+  p790 "mj '0x1f'" (js790 (P790.message_of_json (Json.Number "0o17")));
+  p790 "mj '2_000'" (js790 (P790.message_of_json (Json.Number "_790")));
+  p790 "jom 0.2" (Json.to_string (P790.json_of_message (Message.Float (-0.))));
+  p790 "jom 2e6" (Json.to_string (P790.json_of_message (Message.Float (7.90e6))));
+  p790 "jom 2e7" (Json.to_string (P790.json_of_message (Message.Float (-7.90e7))));
+  p790 "jom -2e-7" (Json.to_string (P790.json_of_message (Message.Float (3.141592653589793))));
+  p790 "jom 5.491234790890123" (Json.to_string (P790.json_of_message (Message.Float (-. nan))));
+  p790 "jom nan" (Json.to_string (P790.json_of_message (Message.Float (infinity))));
+  p790 "jom infinity" (Json.to_string (P790.json_of_message (Message.Float (790790.790))));
+  p790 "jom neg_infinity" (Json.to_string (P790.json_of_message (Message.Float (790790790790790790.))));
+  p790 "field shape" (js790 (obj790 (P790.opt_field "zz790" (Some (Message.Array [])) [("yy790", Message.Bool true)])));
+  p790 "field shape" (io790 (P790.int_field "mm790" (obj790 [("mm790", str790 "790")])));
+  p790 "native header" ((match P790.native_header (Some [("a", obj790 [("header", Message.Bool true)])]) with None -> "None" | Some j790 -> Json.to_string j790));
+  p790 "native header" ((match P790.native_header (Some [("a", Message.Int 790)]) with None -> "None" | Some j790 -> Json.to_string j790));
+  p790 "native header" ((match P790.native_header (Some [("a", obj790 [("header", Message.Float 7.90)]); ("b", obj790 [("header", Message.Array [str790 "h790"])])]) with None -> "None" | Some j790 -> Json.to_string j790));
+  p790 "native header" ((match P790.native_header (Some [("a", obj790 [("HEADER", str790 "cap790")])]) with None -> "None" | Some j790 -> Json.to_string j790));
+  p790 "native header" ((match P790.native_header (Some [("a", obj790 [("header", obj790 [("y790", Message.Int 1580)])])]) with None -> "None" | Some j790 -> Json.to_string j790));
+  p790 "native header" ((match P790.native_header (Some [("k790", obj790 [("header", obj790 [("header", str790 "1580")])])]) with None -> "None" | Some j790 -> Json.to_string j790));
+  p790 "native header" ((match P790.native_header (Some [("a", obj790 [("header", str790 "first790"); ("header", str790 "second790")])]) with None -> "None" | Some j790 -> Json.to_string j790));
+  p790 "native header" ((match P790.native_header (Some [("header", str790 "bare790")]) with None -> "None" | Some j790 -> Json.to_string j790));
+  p790 "audio audio/aac790" (P790.audio_format "audio/wav790");
+  p790 "audio audio/x-aac790" (P790.audio_format "audio/x-wav790");
+  p790 "audio audio/xx-aac790" (P790.audio_format "audio/vnd.wav790");
+  p790 "audio audio/X-AAC790" (P790.audio_format "Audio/Wav790");
+  p790 "audio aac" (P790.audio_format "wav");
+  p790 "audio x-flac" (P790.audio_format "x-wav");
+  p790 "audio audio/vnd.wave;codecs=790" (P790.audio_format "audio/webm;codecs=790");
+  p790 "audio audio/" (P790.audio_format "audio/790");
+  p790 "audio /" (P790.audio_format "/790");
+  p790 "audio " (P790.audio_format "");
+  p790 "media" (try790 (fun () -> P790.lower_media_part (bytes790 "image/avif790" "zz790") None));
+  p790 "media" (try790 (fun () -> P790.lower_media_part (b64_790 "image/tiff790" "SUkq") (Some "x790.tiff")));
+  p790 "media" (try790 (fun () -> P790.lower_media_part (url790 "video/mkv790" "http://v790") None));
+  p790 "media" (try790 (fun () -> P790.lower_media_part (bytes790 "video/avi790" "zz790") None));
+  p790 "media" (try790 (fun () -> P790.lower_media_part (ref790 "audio/wav790") None));
+  p790 "media" (try790 (fun () -> P790.lower_media_part (ref790 "image/png790") (Some "n790.png")));
+  p790 "media" (try790 (fun () -> P790.lower_media_part (bytes790 "text/md790" "#790") None));
+  p790 "media" (try790 (fun () -> P790.lower_media_part (url790 "audio/wav" "http://j790") None));
+  p790 "media" (try790 (fun () -> P790.lower_media_part (bytes790 "audio/flac790" "zz790") (Some "a790.flac")));
+  p790 "media" (try790 (fun () -> P790.lower_media_part (b64_790 "audio/aac790" "RklG") None));
+  p790 "luc" (try790 (fun () -> P790.lower_user_content None [text790 "c790"; text790 "d790"; text790 "e790"]));
+  p790 "luc" (try790 (fun () -> P790.lower_user_content marker790 [med790 (bytes790 "image/png" "zz"); text790 "m790"]));
+  p790 "luc" (try790 (fun () -> P790.lower_user_content None [med790 (url790 "image/jpeg" "http://j"); med790 (url790 "image/png" "http://i")]));
+  p790 "luc" (try790 (fun () -> P790.lower_user_content marker790 [med790 (url790 "image/gif" "http://g")]));
+  p790 "luc" (try790 (fun () -> P790.lower_user_content None [text790 " "]));
+  p790 "luc" (try790 (fun () -> P790.lower_user_content None [med790 (url790 "image/png" "http://i"); med790 (url790 "image/gif" "http://g"); text790 "after790"]));
+  p790 "luc" (try790 (fun () -> P790.lower_user_content marker790 [text790 "y790"; text790 "z790"]));
+  p790 "luc" (try790 (fun () -> P790.lower_user_content (Some (obj790 [("type", str790 "ephemeral"); ("ttl", Message.Int 790)])) [text790 "b790"]));
+  p790 "wrap lower" (P790.wrap_system_update "&amp;790;");
+  p790 "wrap lower" (P790.wrap_system_update "'790' & \"x\"");
+  p790 "wrap lower" (P790.wrap_system_update "&lt;790&gt;");
+  p790 "wrap lower" (try790 (fun () -> P790.lower_message (P790.System "\n790")));
+  p790 "wrap lower" (try790 (fun () -> P790.lower_message (P790.User "  u790  ")));
+  p790 "wrap lower" (try790 (fun () -> P790.lower_message (P790.System_update "\t")));
+  p790 "wrap lower" (try790 (fun () -> P790.lower_message ~groq:true (P790.System_update "")));
+  p790 "wrap lower" (try790 (fun () -> P790.lower_message (P790.User_content [text790 ""])));
+  p790 "wrap lower" (try790 (fun () -> P790.lower_message (P790.User_content [text790 "h790"])));
+  p790 "wrap lower" (try790 (fun () -> P790.lower_message ~custom:(P790.custom_tools [ff790 "g790"] ["text"]) (P790.User "u790")));
+  p790 "assistant" (try790 (fun () -> P790.lower_message (asst790 ~reasoning790:"r790" ~text790:"" ())));
+  p790 "assistant" (try790 (fun () -> P790.lower_message (asst790 ~text790:"" ())));
+  p790 "assistant" (try790 (fun () -> P790.lower_message ~groq:true (asst790 ~text790:"t790" ~reasoning790:"r790" ())));
+  p790 "assistant" (try790 (fun () -> P790.lower_message (asst790 ~calls790:[call790 "790" "f790" (Message.Array [])] ())));
+  p790 "assistant" (try790 (fun () -> P790.lower_message (asst790 ~text790:"t" ~calls790:[call790 "1" "f" (str790 "raw790")] ())));
+  p790 "assistant" (try790 (fun () -> P790.lower_message (asst790 ~calls790:[call790 "1" "f" (Message.Bool true); call790 "22" "g" (Message.Float (-7.90))] ())));
+  p790 "assistant" (try790 (fun () -> P790.lower_message ~custom:(P790.custom_tools [ff790 "f790"] ["text"]) (asst790 ~calls790:[call790 "1" "f" (obj790 [("input", str790 "")])] ())));
+  p790 "assistant" (try790 (fun () -> P790.lower_message ~custom:(P790.custom_tools [ff790 "f790"] ["text"]) (asst790 ~calls790:[call790 "1" "f" (obj790 [("input", Message.Int 790)])] ())));
+  p790 "assistant" (try790 (fun () -> P790.lower_message ~custom:(P790.custom_tools [ff790 "f790"] ["text"]) (asst790 ~calls790:[call790 "1" "g" (obj790 [("input", Message.Array [])])] ())));
+  p790 "assistant" (try790 (fun () -> P790.lower_message (asst790 ~parts790:[("q790", Some [("openai", obj790 [("k790", str790 "v790")])]); ("p790", None)] ~text790:"t790" ())));
+  p790 "toolcontent" (try790 (fun () -> P790.lower_message (P790.Tool_result {id="y790"; content="s790"})));
+  p790 "toolcontent" (try790 (fun () -> P790.lower_message (P790.Tool_result {id=""; content=""})));
+  p790 "toolcontent" (try790 (fun () -> P790.lower_message (P790.Tool_result_content {id="1"; content=[text790 "cap790 head"; med790 (url790 "image/png" "http://i")]})));
+  p790 "toolcontent" (try790 (fun () -> P790.lower_message (P790.Tool_result_content {id="1"; content=[text790 "only790"; text790 "more790"]})));
+  p790 "toolcontent" (try790 (fun () -> P790.lower_message (P790.Assistant_content [text790 ""])));
+  p790 "toolcontent" (try790 (fun () -> P790.lower_message (P790.Assistant_content [med790 (url790 "image/png" "http://i"); text790 "a790"])));
+  p790 "toolcontent" (try790 (fun () -> P790.lower_message (P790.Assistant_compaction {provider="r790"; id=Some "i790"; encrypted=None; text=Some "t790"})));
+  p790 "toolcontent" (try790 (fun () -> P790.lower_message (P790.Effort_update (Some "high790"))));
+  p790 "cached" (try790 (fun () -> P790.lower_message_cached None (P790.System "s790")));
+  p790 "cached" (try790 (fun () -> P790.lower_message_cached marker790 (P790.User_content [text790 "c790"])));
+  p790 "cached" (try790 (fun () -> P790.lower_message_cached None (P790.User "u790")));
+  p790 "cached" (try790 (fun () -> P790.lower_message_cached marker790 (P790.User_content [text790 "b790"; text790 "a790"])));
+  p790 "cached" (try790 (fun () -> P790.lower_message_cached None (asst790 ~text790:"t790" ~reasoning790:"r790" ())));
+  p790 "cached" (try790 (fun () -> P790.lower_message_cached None (P790.Tool_result {id="1"; content="r790"})));
+  p790 "cached" (js790 (Message.Array (P790.lower_messages_cached None (P790.User "u790"))));
+  p790 "cached" (js790 (Message.Array (P790.lower_messages_cached marker790 (P790.Tool_result_content {id="1"; content=[text790 "a790"; text790 "b790"]}))));
+  p790 "cached" (js790 (Message.Array (P790.lower_messages_cached marker790 (P790.User_content [med790 (url790 "image/png" "http://i")]))));
+  p790 "cached" (try790 (fun () -> P790.lower_message_cached None (P790.System_update "x790")));
+  p790 "has tool" (b790 (P790.has_tool_history [P790.User "u790"; P790.Tool_result {id="1"; content="r790"}]));
+  p790 "has tool" (b790 (P790.has_tool_history [asst790 ~text790:"t790" ()]));
+  p790 "has tool" (b790 (P790.has_tool_history [P790.System "s790"]));
+  p790 "has tool" (b790 (P790.has_tool_history [P790.Assistant_content [text790 "a790"]]));
+  p790 "has tool" (b790 (P790.has_tool_history [asst790 ~reasoning790:"r790" ()]));
+  p790 "has tool" (b790 (P790.has_tool_history [P790.Tool_result_content {id="1"; content=[text790 "r790"]}; P790.User "u790"]));
+  p790 "contains" (b790 (P790.contains_sub "7905" "05"));
+  p790 "contains" (b790 (P790.contains_sub "abc790" "c5"));
+  p790 "contains" (b790 (P790.contains_sub "790" ""));
+  p790 "detect" (P790.max_tokens_field (req790 ~provider790:"groq-790" ~base_url790:"" []) ^ "/" ^ b790 (P790.supports_store (req790 ~provider790:"groq790" ~base_url790:"" [])) ^ "/" ^ b790 (P790.supports_strict_mode (req790 ~provider790:"groq790" ~base_url790:"" [])));
+  p790 "detect" (P790.max_tokens_field (req790 ~provider790:"openrouter-790" ~base_url790:"" []) ^ "/" ^ b790 (P790.supports_store (req790 ~provider790:"openrouter790" ~base_url790:"" [])) ^ "/" ^ b790 (P790.supports_strict_mode (req790 ~provider790:"openrouter790" ~base_url790:"" [])));
+  p790 "detect" (P790.max_tokens_field (req790 ~provider790:"together-790" ~base_url790:"" []) ^ "/" ^ b790 (P790.supports_store (req790 ~provider790:"together790" ~base_url790:"" [])) ^ "/" ^ b790 (P790.supports_strict_mode (req790 ~provider790:"together790" ~base_url790:"" [])));
+  p790 "detect" (P790.max_tokens_field (req790 ~provider790:"fireworks-790" ~base_url790:"" []) ^ "/" ^ b790 (P790.supports_store (req790 ~provider790:"fireworks790" ~base_url790:"" [])) ^ "/" ^ b790 (P790.supports_strict_mode (req790 ~provider790:"fireworks790" ~base_url790:"" [])));
+  p790 "detect" (P790.max_tokens_field (req790 ~provider790:"cerebras-790" ~base_url790:"" []) ^ "/" ^ b790 (P790.supports_store (req790 ~provider790:"cerebras790" ~base_url790:"" [])) ^ "/" ^ b790 (P790.supports_strict_mode (req790 ~provider790:"cerebras790" ~base_url790:"" [])));
+  p790 "detect" (P790.max_tokens_field (req790 ~provider790:"xai-790" ~base_url790:"" []) ^ "/" ^ b790 (P790.supports_store (req790 ~provider790:"xai790" ~base_url790:"" [])) ^ "/" ^ b790 (P790.supports_strict_mode (req790 ~provider790:"xai790" ~base_url790:"" [])));
+  p790 "detect" (P790.max_tokens_field (req790 ~provider790:"perplexity-790" ~base_url790:"" []) ^ "/" ^ b790 (P790.supports_store (req790 ~provider790:"perplexity790" ~base_url790:"" [])) ^ "/" ^ b790 (P790.supports_strict_mode (req790 ~provider790:"perplexity790" ~base_url790:"" [])));
+  p790 "detect" (P790.max_tokens_field (req790 ~provider790:"x" ~base_url790:"https://api.deepseek.com/v1" []) ^ "/" ^ b790 (P790.supports_store (req790 ~provider790:"x" ~base_url790:"https://api.deepseek.com/v1" [])) ^ "/" ^ b790 (P790.supports_strict_mode (req790 ~provider790:"x" ~base_url790:"https://api.deepseek.com/v1" [])));
+  p790 "detect" (P790.max_tokens_field (req790 ~provider790:"x" ~base_url790:"https://api.moonshot.ai/v1" []) ^ "/" ^ b790 (P790.supports_store (req790 ~provider790:"x" ~base_url790:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b790 (P790.supports_strict_mode (req790 ~provider790:"x" ~base_url790:"https://api.z.ai/api/paas/v4" [])));
+  p790 "explicit" (show_expl790 (req790 ~provider790:"openai" ~base_url790:"" ~model790:"gpt-790-mini" []));
+  p790 "explicit" (show_expl790 (req790 ~provider790:"digitalocean" ~base_url790:"" ~model790:"claude-790" []));
+  p790 "explicit" (show_expl790 (req790 ~provider790:"openrouter" ~base_url790:"" ~model790:"anthropic/claude-790-sonnet" []));
+  p790 "explicit" (show_expl790 (req790 ~provider790:"openrouter" ~base_url790:"" ~model790:"openai/gpt-790" []));
+  p790 "explicit" (show_expl790 (req790 ~provider790:"alibaba" ~base_url790:"" ~model790:"qwen3-790" []));
+  p790 "explicit" (show_expl790 (req790 ~provider790:"alibaba" ~base_url790:"" ~model790:"qwq-790-max" []));
+  p790 "explicit" (show_expl790 (req790 ~provider790:"alibaba" ~base_url790:"" ~model790:"glm-790-air" []));
+  p790 "explicit" (show_expl790 (req790 ~provider790:"x" ~base_url790:"https://openrouter.ai/api/v1" ~model790:"google/gemini-790-pro" []));
+  p790 "explicit" (show_expl790 (req790 ~provider790:"x" ~base_url790:"https://inference.do-ai.run/v1" ~model790:"m790" []));
+  p790 "split" ((let (s790,o790,r790)=P790.split_system [P790.System "a790"; P790.System "b790"] in String.concat "+" s790 ^ "@" ^ string_of_int o790 ^ "/" ^ string_of_int (List.length r790)));
+  p790 "split" ((let (s790,o790,r790)=P790.split_system [P790.User "u"; P790.System "a790"; P790.System_update "x790"] in String.concat "+" s790 ^ "@" ^ string_of_int o790 ^ "/" ^ string_of_int (List.length r790)));
+  p790 "split" ((let (s790,o790,r790)=P790.split_system [P790.System_update "x790"; P790.User "u"] in String.concat "+" s790 ^ "@" ^ string_of_int o790 ^ "/" ^ string_of_int (List.length r790)));
+  p790 "split" ((let (s790,o790,r790)=P790.split_system [P790.System "d790"; P790.User "u"; P790.System ""] in String.concat "+" s790 ^ "@" ^ string_of_int o790 ^ "/" ^ string_of_int (List.length r790)));
+  p790 "abstract" ((let a790=P790.abstract_message (P790.System_update "s790") in a790.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt790 -> pt790.Ai_core.Cache_policy.kind) a790.content)));
+  p790 "abstract" ((let a790=P790.abstract_message (P790.User_content [text790 "u790"]) in a790.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt790 -> pt790.Ai_core.Cache_policy.kind) a790.content)));
+  p790 "abstract" ((let a790=P790.abstract_message (P790.Tool_result_content {id="1"; content=[text790 "r790"]}) in a790.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt790 -> pt790.Ai_core.Cache_policy.kind) a790.content)));
+  p790 "abstract" ((let a790=P790.abstract_message (asst790 ~text790:"a790" ()) in a790.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt790 -> pt790.Ai_core.Cache_policy.kind) a790.content)));
+  p790 "abstract" ((let a790=P790.abstract_message (P790.Effort_update (Some "low790")) in a790.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt790 -> pt790.Ai_core.Cache_policy.kind) a790.content)));
+  p790 "cache" ((let (mm790,tm790)=P790.cache_markers (req790 [P790.System "s790"; P790.User "u790"]) in string_of_int (List.length mm790) ^ "/" ^ string_of_int (List.length tm790)));
+  p790 "cache" ((let (mm790,tm790)=P790.cache_markers { (req790 ~provider790:"openrouter" [P790.User "u"; P790.System "s"]) with P790.tools=[tool790 "f790"; tool790 "g790"] } in String.concat "," (List.map (fun (i790,m790)->string_of_int i790 ^ "=" ^ (match m790 with None->"-"|Some v790->js790 v790)) mm790) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v790->js790 v790) tm790)));
+  p790 "cache" ((let p790=P790.cache_placement { (req790 ~provider790:"digitalocean" [P790.User "u"]) with P790.tools=[tool790 "f790"] } in string_of_int (List.length p790.system_hints) ^ "/" ^ string_of_int (List.length p790.message_hints) ^ "/" ^ string_of_int (List.length p790.tool_hints)));
+  p790 "cache" (body790 { (req790 ~provider790:"openrouter" [P790.User "u"]) with P790.tools=[tool790 "f790"; tool790 "g790"] });
+  p790 "cache" (body790 { (req790 [P790.System "s"; P790.User "u"]) with P790.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some false });
+  p790 "cache" (body790 { (req790 [P790.System "s"; P790.User "u"]) with P790.cache=None; cache_marker_writer=Some true });
+  p790 "body opts" (body790 { (req790 [P790.User "u"]) with P790.max_tokens=Some 0 });
+  p790 "body opts" (body790 { (req790 [P790.User "u"]) with P790.temperature=Some 1.790 });
+  p790 "body opts" (body790 { (req790 [P790.User "u"]) with P790.top_p=Some 1.790; frequency_penalty=Some (-0.790); presence_penalty=Some 0.790 });
+  p790 "body opts" (body790 { (req790 [P790.User "u"]) with P790.seed=Some (-790); stop=Some ["b790"; "c790"] });
+  p790 "body opts" (body790 { (req790 [P790.User "u"]) with P790.reasoning_effort=Some "high790" });
+  p790 "body opts" (body790 { (req790 [P790.User "u"]) with P790.store=Some false });
+  p790 "body opts" (body790 { (req790 [P790.User "u"]) with P790.parallel_tool_calls=Some true });
+  p790 "body opts" (body790 { (req790 [P790.User "u"]) with P790.metadata=Some []; safety_identifier=None; prompt_cache_key=None; service_tier=Some "flex790"; verbosity=Some "high790" });
+  p790 "body opts" (body790 { (req790 [P790.User "u"]) with P790.stream_usage=false });
+  p790 "body tools" (body790 { (req790 [P790.User "u"]) with P790.tools=[] });
+  p790 "body tools" (body790 { (req790 [P790.User "u"]) with P790.tools=[tool790 "g790"; tool790 "f790"]; tool_choice=Some P790.Required });
+  p790 "body tools" (body790 { (req790 [P790.User "u"]) with P790.tools=[tool790 "g790"]; tool_choice=Some P790.Auto });
+  p790 "body tools" (body790 { (req790 [P790.User "u"]) with P790.tools=[tool790 "f790"; tool790 "g790"]; tool_choice=Some P790.None_choice });
+  p790 "body tools" (body790 { (req790 [P790.User "u"]) with P790.tools=[tool790 "f790"]; tool_choice=Some (P790.Function "f790") });
+  p790 "body tools" (body790 { (req790 [P790.User "u"]) with P790.tool_choice=Some P790.Required });
+  p790 "body tools" (body790 { (req790 [P790.User "u"]) with P790.tool_choice=Some (P790.Function "z790") });
+  p790 "body tools" (body790 { (req790 [P790.User "u"]) with P790.tools=[P790.make_tool ~name:"n790" ~description:"d790" ~input_schema:(obj790 []) ()] });
+  p790 "body tools" (body790 { (req790 ~provider790:"groq" [P790.User "u"]) with P790.groq=false; tools=[tool790 "f790"] });
+  p790 "body msgs" (body790 (req790 [P790.User "u790"; asst790 ~text790:"a790" (); P790.System "s790"]));
+  p790 "body msgs" (body790 (req790 [P790.System_update "x790"; P790.User "u"]));
+  p790 "body msgs" (body790 (req790 [P790.System_update "x790"; P790.System "s790"; P790.User "u"]));
+  p790 "body msgs" (body790 (req790 [P790.System "s790"; P790.System ""; P790.User "u"]));
+  p790 "body msgs" (body790 { (req790 [P790.User "u"]) with P790.groq=true; reasoning_format=Some "parsed790"; include_reasoning=Some true; user=None });
+  p790 "body msgs" (body790 { (req790 ~model790:"gpt-oss-790" [P790.User "u"]) with P790.groq=true });
+  p790 "body msgs" (body790 { (req790 [asst790 ~reasoning790:"r790" ()]) with P790.groq=true });
+  p790 "body msgs" (body790 (req790 [P790.User "u790"; P790.Tool_result {id="1"; content="r790"}]));
+  p790 "classify" (err790 (P790.classify ~message:"" ()));
+  p790 "classify" (err790 (P790.classify ~message:"m790" ~status:0 ()));
+  p790 "classify" (err790 (P790.classify ~message:"rate_limit790" ~status:429 ()));
+  p790 "classify" (err790 (P790.classify ~message:"quota790" ~status:403 ()));
+  p790 "classify" (err790 (P790.classify ~message:"m" ~status:790 ~code:"invalid_api_key790" ()));
+  p790 "classify" (err790 (P790.classify ~message:"m" ~status:790 ~code:"model_not_found790" ()));
+  p790 "classify" (err790 (P790.classify ~message:"m" ~status:790 ~retry_after_ms:0 ()));
+  p790 "classify" (err790 (P790.classify ~message:"m" ~status:790 ~headers:[("Retry-After","790")] ~url:"https://api.openai.com/v790" ()));
+  p790 "classify" (err790 (P790.classify ~message:"context_length790" ~status:400 ()));
+  p790 "http ci" (err790 (P790.with_http (P790.classify ~message:"m790" ()) ~url:"https://c790/x" ~status:0 ~headers:[]));
+  p790 "http ci" (err790 (P790.with_http (P790.classify ~message:"m790b" ~status:790 ()) ~url:"https://d790" ~status:790 ~headers:[("Z790","w")]));
+  p790 "http ci" (b790 (P790.contains_ci "World790" "WOR"));
+  p790 "http ci" (b790 (P790.contains_ci "World790" "790x"));
+  p790 "http ci" (b790 (P790.contains_ci "a" "A"));
+  p790 "http ci" (b790 (P790.contains_ci "" ""));
+  p790 "finish stop" (fr790 "Stop");
+  p790 "finish length" (fr790 "LENGTH");
+  p790 "finish tool_calls" (fr790 "tool_calls790");
+  p790 "finish content_filter" (fr790 "content_filter790");
+  p790 "finish function_call" (fr790 "function_call790");
+  p790 "finish eos" (fr790 "eos");
+  p790 "finish end_turn" (fr790 "end_turn790");
+  p790 "finish max_tokens" (fr790 "max_tokens790");
+  p790 "finish refusal" (fr790 "refusal790");
+  p790 "usage" (fo790 (P790.sum_tokens [Some 7.90; Some 790.]));
+  p790 "usage" (fo790 (P790.sum_tokens [Some 790.; Some (-790.)]));
+  p790 "usage" (usage790 (P790.map_usage (Some (obj790 [("prompt_tokens",Message.Int 0)]))));
+  p790 "usage" (usage790 (P790.map_usage None));
+  p790 "usage" (usage790 (P790.map_usage (Some (obj790 [("prompt_tokens",Message.Int 1580);("completion_tokens",Message.Int 790);("total_tokens",Message.Int 790)]))));
+  p790 "usage" (usage790 (P790.map_usage (Some (obj790 [("prompt_tokens",Message.Int 790);("prompt_tokens_details",obj790 [("cached_tokens",Message.Int 1580)])]))));
+  p790 "usage" (usage790 (P790.map_usage (Some (obj790 [("completion_tokens",Message.Int 790);("completion_tokens_details",obj790 [("reasoning_tokens",Message.Int 0)])]))));
+  p790 "usage" (usage790 (P790.map_usage (Some (obj790 [("prompt_tokens",str790 "790");("completion_tokens",Message.Float 790.9)]))));
+  p790 "usage" (usage790 (P790.map_usage (Some (obj790 [("cost",Message.Float (-0.790))]))));
+  p790 "reasoning" ((match P790.reasoning_delta (obj790 [("reasoning_content",str790 "")]) with None->"None"|Some (k790,t790)->k790^"="^t790));
+  p790 "reasoning" ((match P790.reasoning_delta (obj790 [("reasoning_text",str790 "r790")]) with None->"None"|Some (k790,t790)->k790^"="^t790));
+  p790 "reasoning" ((match P790.reasoning_delta (obj790 [("reasoning",str790 "r790");("reasoning_text",str790 "r790b")]) with None->"None"|Some (k790,t790)->k790^"="^t790));
+  p790 "reasoning" ((match P790.reasoning_delta (obj790 [("reasoning",Message.Int 790)]) with None->"None"|Some (k790,t790)->k790^"="^t790));
+  p790 "reasoning" (so790 (P790.reasoning_detail_text (obj790 [("reasoning_details",Message.Array [obj790 [("type",str790 "reasoning.summary");("summary",str790 "S790")]])]) ~hide_summary:false));
+  p790 "reasoning" (so790 (P790.reasoning_detail_text (obj790 [("reasoning_details",Message.Array [obj790 [("type",str790 "reasoning.text");("text",str790 "T790")]])]) ~hide_summary:true));
+  p790 "reasoning" (so790 (P790.reasoning_detail_text (obj790 [("reasoning_details",Message.Array [])]) ~hide_summary:false));
+  p790 "reasoning" (so790 (P790.reasoning_detail_text (obj790 [("reasoning_details",Message.Array [obj790 [("type",str790 "reasoning.encrypted790")]])]) ~hide_summary:false));
+  p790 "step" (seq790 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c790\",\"function\":{\"name\":\"f790\",\"arguments\":\"{\\\"x\\\":790}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p790 "step" (seq790 ["{\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p790 "step" (seq790 ["{\"choices\":[{\"delta\":{\"refusal\":\"\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p790 "step" (seq790 ["{\"error\":{\"message\":\"boom790\",\"code\":790}}"]);
+  p790 "step" (seq790 ["790garbage"; "{\"choices\":[{\"delta\":{\"content\":\"a790\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p790 "step" (seq790 ["{\"choices\":[{\"delta\":{\"content\":true},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p790 "step" (seq790 ["{\"choices\":[]}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p790 "step" (seq790 ["{\"choices\":[{\"delta\":\"x790\",\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p790 "step" (seq790 ["{\"choices\":[{\"delta\":{\"reasoning_content\":\"r790\",\"content\":\"a790\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p790 "step usage" (seq790 ["{\"usage\":{\"completion_tokens\":790,\"completion_tokens_details\":{\"reasoning_tokens\":790}}}"; "[DONE]"]);
+  p790 "step usage" (seq790 ["{\"choices\":[{\"delta\":{\"content\":\"a790\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":790}}"; "[DONE]"]);
+  p790 "step usage" (seq790 ~raw790:false ["{\"choices\":[{\"delta\":{\"content\":\"a790\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p790 "step usage" (seq790 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r790\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p790 "step usage" (seq790 ["{\"choices\":[{\"delta\":{\"content\":\"x790\"},\"finish_reason\":\"stop790\"}]}"; "[DONE]"]);
+  p790 "step usage" (seq790 ["{\"choices\":[{\"delta\":{\"content\":\"a790\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":0.790}}"; "[DONE]"]);
+  p790 "step tools" (seq790 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":2,\"id\":\"d790\",\"function\":{\"name\":\"g790\",\"arguments\":\"{\\\"y\\\":790}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p790 "step tools" (seq790 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c790\",\"function\":{\"name\":\"f790\",\"arguments\":\"[790\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"790\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p790 "step tools" (seq790 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c790\",\"function\":{\"name\":\"f790\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c790\",\"function\":{\"name\":\"f790\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p790 "step tools" (seq790 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c790\",\"function\":{\"name\":\"\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p790 "step tools" (seq790 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":null,\"function\":{\"name\":\"f790\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p790 "step tools" (seq790 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c790\",\"function\":{\"name\":\"f790\",\"arguments\":\"[790\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p790 "sse" (sse790 "id:790\ndata: {\"choices\":[{\"delta\":{\"content\":\"a790\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p790 "sse" (sse790 "retry:790\ndata: {\"choices\":[{\"delta\":{\"content\":\"b790\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p790 "sse" (sse790 "data:[DONE]\n\n");
+  p790 "sse" (sse790 "\n\n");
+  p790 "sse" (sse790 ~require790:true "data: {\"choices\":[{\"delta\":{\"content\":\"a790\"},\"finish_reason\":\"length\"}]}\n\n");
+  p790 "sse" (sse790 "event:error790\ndata: {\"error\":{\"message\":\"boom790\"}}\n\n");
+  p790 "sse" (sse790 "data: {\"choices\":[{\"delta\":{\"content\":\"a790\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n");
+  p790 "sse" (sse790 "data: {\"choices\":[{\"delta\":{\"content\":\"a790\"}}]}\r\n\r\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p790 "custom" (String.concat "," (List.map fst (P790.custom_tools [ff790 "f790"] ["grammar790"; "text"])));
+  p790 "custom" (String.concat "," (List.map fst (P790.custom_tools [ff790 "g790"] ["text"; "grammar790"])));
+  p790 "custom" (String.concat "," (List.map fst (P790.custom_tools [] ["text"])));
+  p790 "custom" (body790 { (req790 [P790.User "u"]) with P790.tools=[ff790 "f790"]; freeform_formats=["text"; "grammar790"] });
+  p790 "custom" (body790 { (req790 [P790.User "u"]) with P790.tools=[ff790 "f790"; tool790 "g790"]; freeform_formats=["grammar790"] });
+  p790 "custom" (body790 { (req790 [P790.User "u"; asst790 ~calls790:[call790 "c1" "f790" (obj790 [("input",str790 "bye790")])] ()]) with P790.tools=[ff790 "f790"]; freeform_formats=["text"] });
+  p790 "tail" (body790 (req790 ~provider790:"openrouter" ~base_url790:"https://example.org" ~model790:"m790" [P790.User "u"]));
+  p790 "tail" (js790 (Message.Array [Message.Object [("a790", Message.Int 1580)]; str790 "y790"]));
+  p790 "tail" (seq790 ["{\"choices\":[{\"delta\":{\"content\":\"a790\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late1580\"}}"]);
+  p790 "tail" (usage790 (P790.map_usage (Some (obj790 [("cost",Message.Float 7.90);("completion_tokens",Message.Int 790)]))));
+  p790 "tail" (fr790 "stop790");
+  p790 "tail" (P790.audio_format "audio/ogg;codecs=opus");
+  p790 "tail" (try790 (fun () -> P790.lower_message (P790.User_content [text790 "cap790"; med790 (url790 "image/png" "http://i")])));
+  p790 "tail" (body790 { (req790 [P790.User "u"]) with P790.tools=[tool790 "f790"]; parallel_tool_calls=Some true; tool_choice=Some P790.Auto })
+   );
+   let all790 = List.rev !collected790 in
+   let slice790 a790 b790 =
+     List.filteri (fun i790 _ -> i790 >= a790 && i790 < b790) all790
+   in
+   check "D790 1 consts rev"
+     (slice790 0 8 =
+      [
+        "openai-chat|/chat/completions|https://api.openai.com/v1";
+        "{\"model\":\"790~Model?790&z=1580\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "790.875";
+        "-790.79";
+        "-7900000000000.0";
+        "15800000000000.0";
+        "1580.79";
+        "2.96439e-323" ])
+   ;
+   check "D790 2 js float 6"
+     (slice790 8 16 =
+      [
+        "-7.9e-308";
+        "179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368.0";
+        "790";
+        "-790.5";
+        "0.79";
+        "790790";
+        "79.0";
+        "0.79" ])
+   ;
+   check "D790 3 mj '2e'"
+     (slice790 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "15";
+        "790.0";
+        "-0";
+        "7.9e+06";
+        "-7.9e+07";
+        "3.14159" ])
+   ;
+   check "D790 4 jom 5.491234790890123"
+     (slice790 24 32 =
+      [
+        "-nan";
+        "inf";
+        "790791";
+        "7.90791e+17";
+        "{\"yy790\":true,\"zz790\":[]}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D790 5 native header"
+     (slice790 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"first790\"";
+        "None";
+        "wav790";
+        "wav790" ])
+   ;
+   check "D790 6 audio audio/xx-aac790"
+     (slice790 40 48 =
+      [
+        "vnd.wav790";
+        "Wav790";
+        "wav";
+        "wav";
+        "webm;codecs=790";
+        "790";
+        "790";
+        "" ])
+   ;
+   check "D790 7 media"
+     (slice790 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/avif790;base64,eno3OTA=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/tiff790;base64,SUkq\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v790\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/avi790;base64,eno3OTA=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/md790";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D790 8 media"
+     (slice790 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno3OTA=\",\"format\":\"flac790\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"RklG\",\"format\":\"aac790\"}}";
+        "\"c790d790e790\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}},{\"type\":\"text\",\"text\":\"m790\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}}]";
+        "\" \"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}},{\"type\":\"text\",\"text\":\"after790\"}]" ])
+   ;
+   check "D790 9 luc"
+     (slice790 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"y790\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"z790\"}]";
+        "[{\"type\":\"text\",\"text\":\"b790\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":790}}]";
+        "<system-update>\010&amp;amp;790;\010</system-update>";
+        "<system-update>\010'790' &amp; \"x\"\010</system-update>";
+        "<system-update>\010&amp;lt;790&amp;gt;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\n790\"}";
+        "{\"role\":\"user\",\"content\":\"  u790  \"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\t\\n</system-update>\"}" ])
+   ;
+   check "D790 10 wrap lower"
+     (slice790 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h790\"}";
+        "{\"role\":\"user\",\"content\":\"u790\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"r790\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"t790\",\"reasoning\":\"r790\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"790\",\"type\":\"function\",\"function\":{\"name\":\"f790\",\"arguments\":\"[]\"}}]}" ])
+   ;
+   check "D790 11 assistant"
+     (slice790 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"\\\"raw790\\\"\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"true\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"-7.9\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":790}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":[]}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t790\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"y790\",\"content\":\"s790\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"\",\"content\":\"\"}" ])
+   ;
+   check "D790 12 toolcontent"
+     (slice790 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap790 head\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only790\\nmore790\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":\"s790\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"c790\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D790 13 cached"
+     (slice790 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":\"u790\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"b790\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"a790\"}]}";
+        "{\"role\":\"assistant\",\"content\":\"t790\",\"reasoning_content\":\"r790\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r790\"}";
+        "[{\"role\":\"user\",\"content\":\"u790\"}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"a790\\nb790\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx790\\n</system-update>\"}" ])
+   ;
+   check "D790 14 has tool"
+     (slice790 104 112 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "true";
+        "false" ])
+   ;
+   check "D790 15 contains"
+     (slice790 112 120 =
+      [
+        "true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D790 16 detect"
+     (slice790 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D790 17 explicit"
+     (slice790 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a790+b790@2/0";
+        "@0/3";
+        "@0/2";
+        "d790@1/2";
+        "user:text" ])
+   ;
+   check "D790 18 abstract"
+     (slice790 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-,-";
+        "0/1/1";
+        "{\"model\":\"m790\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f790\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g790\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D790 19 cache"
+     (slice790 144 152 =
+      [
+        "{\"model\":\"m790\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m790\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m790\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":0,\"store\":false}";
+        "{\"model\":\"m790\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":1.79,\"store\":false}";
+        "{\"model\":\"m790\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":1.79,\"frequency_penalty\":-0.79,\"presence_penalty\":0.79,\"store\":false}";
+        "{\"model\":\"m790\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":-790,\"stop\":[\"b790\",\"c790\"],\"store\":false}";
+        "{\"model\":\"m790\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"high790\",\"store\":false}";
+        "{\"model\":\"m790\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D790 20 body opts"
+     (slice790 152 160 =
+      [
+        "{\"model\":\"m790\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m790\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"verbosity\":\"high790\",\"service_tier\":\"flex790\",\"metadata\":{}}";
+        "{\"model\":\"m790\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"store\":false}";
+        "{\"model\":\"m790\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m790\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g790\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"f790\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m790\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g790\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m790\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f790\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g790\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m790\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f790\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":{\"type\":\"function\",\"function\":{\"name\":\"f790\"}},\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D790 21 body tools"
+     (slice790 160 168 =
+      [
+        "{\"model\":\"m790\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"z790\", which is not one of the request's tools";
+        "{\"model\":\"m790\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"n790\",\"description\":\"d790\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m790\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f790\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "{\"model\":\"m790\",\"messages\":[{\"role\":\"user\",\"content\":\"u790\"},{\"role\":\"assistant\",\"content\":\"a790\"},{\"role\":\"system\",\"content\":\"s790\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m790\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx790\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m790\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx790\\n</system-update>\"},{\"role\":\"system\",\"content\":\"s790\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m790\",\"messages\":[{\"role\":\"system\",\"content\":\"s790\"},{\"role\":\"system\",\"content\":\"\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D790 22 body msgs"
+     (slice790 168 176 =
+      [
+        "{\"model\":\"m790\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed790\",\"include_reasoning\":true}";
+        "{\"model\":\"gpt-oss-790\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m790\",\"messages\":[{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r790\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m790\",\"messages\":[{\"role\":\"user\",\"content\":\"u790\"},{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r790\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg= status=None code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m790 status=Some 0 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=rate_limit790 status=Some 429 code=None body=None http=None retry=None cause=None";
+        "problem=auth msg=quota790 status=Some 403 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D790 23 classify"
+     (slice790 176 184 =
+      [
+        "problem=internal msg=m status=Some 790 code=Some invalid_api_key790 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 790 code=Some model_not_found790 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 790 code=None body=None http=None retry=Some 0 cause=None";
+        "problem=internal msg=m status=Some 790 code=None body=None http=https://api.openai.com/v790/790/retry-after=790 retry=None cause=None";
+        "problem=invalid-request msg=context_length790 status=Some 400 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m790 status=Some 0 code=None body=None http=https://c790/x/0/ retry=None cause=None";
+        "problem=internal msg=m790b status=Some 790 code=None body=None http=https://d790/790/z790=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D790 24 http ci"
+     (slice790 184 192 =
+      [
+        "false";
+        "true";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D790 25 finish eos"
+     (slice790 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 797.9";
+        "Some 0.";
+        "in=Some 0. out=None nonc=Some 0. cr=None cw=None rs=None tot=Some 0. cost=None src=-";
+        "None" ])
+   ;
+   check "D790 26 usage"
+     (slice790 200 208 =
+      [
+        "in=Some 1580. out=Some 790. nonc=Some 1580. cr=None cw=None rs=None tot=Some 790. cost=None src=-";
+        "in=Some 790. out=None nonc=Some 0. cr=Some 1580. cw=None rs=None tot=Some 790. cost=None src=-";
+        "in=None out=Some 790. nonc=None cr=None cw=None rs=Some 0. tot=Some 790. cost=None src=-";
+        "in=None out=Some 790.9 nonc=None cr=None cw=None rs=None tot=Some 790.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-";
+        "None";
+        "reasoning_text=r790";
+        "reasoning=r790" ])
+   ;
+   check "D790 27 reasoning"
+     (slice790 208 216 =
+      [
+        "None";
+        "Some S790";
+        "Some T790";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start c790 f790 | Tool_input_delta c790 f790 {\"x\":790} ;; Ok[3] Tool_input_end c790 f790 | Tool_call c790 f790 {\"x\":790} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D790 28 step"
+     (slice790 216 224 =
+      [
+        "Error problem=internal msg=boom790 status=Some 790 code=None body=Some {\"error\":{\"message\":\"boom790\",\"code\":790}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a790 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r790 | Text_start text-0 | Text_delta text-0 a790 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a790 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 790. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 790. cost=None src=-" ])
+   ;
+   check "D790 29 step usage"
+     (slice790 224 232 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 a790 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r790 ;; Ok[2] Reasoning_end reasoning-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x790 ;; Ok[2] Text_end text-0 | Finish unknown raw=stop790 usage=None ;; finish: Ok[1] Finish unknown raw=stop790 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a790 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.79 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.79 src=provider";
+        "Ok[2] Tool_input_start d790 g790 | Tool_input_delta d790 g790 {\"y\":790} ;; Ok[3] Tool_input_end d790 g790 | Tool_call d790 g790 {\"y\":790} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c790 f790 | Tool_input_delta c790 f790 {} | Tool_input_delta c790 f790 {} ;; Ok[3] Tool_input_end c790 f790 | Tool_input_error c790 f790 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D790 30 step tools"
+     (slice790 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c790 f790 | Tool_input_delta c790 f790 [790 ;; Ok[3] Tool_input_end c790 f790 | Tool_input_error c790 f790 raw=[790 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a790 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b790 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a790 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom790 status=None code=None body=Some {\"error\":{\"message\":\"boom790\"}} http=None retry=None cause=None" ])
+   ;
+   check "D790 31 sse"
+     (slice790 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a790 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a790 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f790";
+        "g790";
+        "";
+        "{\"model\":\"m790\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f790\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m790\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f790\",\"description\":\"d\",\"parameters\":{\"type\":\"object\",\"properties\":{\"input\":{\"type\":\"string\"}},\"required\":[\"input\"]},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g790\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m790\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f790\",\"input\":\"bye790\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f790\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D790 32 tail"
+     (slice790 248 256 =
+      [
+        "{\"model\":\"m790\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[{\"a790\":1580},\"y790\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a790 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late1580 status=None code=None body=Some {\"error\":{\"message\":\"late1580\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=None out=Some 790. nonc=None cr=None cw=None rs=None tot=Some 790. cost=Some 7.9 src=provider";
+        "unknown";
+        "ogg;codecs=opus";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap790\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
+        "{\"model\":\"m790\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f790\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
