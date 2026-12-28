@@ -384076,5 +384076,794 @@ finish") reqh with
         "Ok[1] Tool_call c788 f {} native=google={\"thoughtSignature\":\"cs788\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r788 native=google={\"thoughtSignature\":\"rs788\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs788\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D789 Ai_core ninety-third deep boundary
+     remainder: rotation D786 Ai_core
+     ninety-second/D787 Provider_openai
+     ninety-second/D788 Provider_gemini
+     ninety-second, next Ai_core ninety-third;
+     self-take continuation, muse routine ping
+     104445 folded in, member msgs record-only.
+     explore measured Ai_core 3060 lines with
+     ninety-two prior faces still has a full
+     remainder (167/256 values differ from D786
+     after rotation numeric normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D786 with
+     789/1578 values (gen789 flips 190/190 gen572
+     pairs forward a->b, same as D783, opposite
+     D786 direction; pair142 reverse per D786
+     state, see gen789.py): token/visible
+     arithmetic edges, tool-result/is-value
+     shapes, sanitize surrogate/overlong, Allow
+     combos, repair, parse-partial and allow
+     cross gates, merge, cost-matches ops,
+     override/factor, estimate, facts/trim/encode/
+     valid-url/query/endpoint, normalize, fold,
+     secret/auth headers, media kind/detect/
+     data-url/base64/make/inline/source/asset,
+     gateway/cache resolve/select/manual/
+     breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A789 = Ai_core in
+   let module M789 = Ai_core.Media in
+   let module C789 = Ai_core.Cache_policy in
+   let js789 = Json.to_string in
+   let parse789 s789 =
+     match Json.parse s789 with Ok j789 -> j789 | Error _ -> failwith s789
+   in
+   let b789 = string_of_bool in
+   let mjs789 =
+     let rec go789 = function
+       | Message.Null -> "null"
+       | Message.Bool x789 -> string_of_bool x789
+       | Message.Int i789 -> string_of_int i789
+       | Message.Float f789 -> string_of_float f789
+       | Message.String s789 -> "\"" ^ s789 ^ "\""
+       | Message.Array xs789 ->
+           "[" ^ String.concat "," (List.map go789 xs789) ^ "]"
+       | Message.Object fs789 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k789, v789) -> "\"" ^ k789 ^ "\":" ^ go789 v789) fs789)
+           ^ "}"
+     in
+     go789
+   in
+   let fo789 = function None -> "None" | Some f789 -> string_of_float f789 in
+   let hex789 s789 =
+     String.concat ""
+       (List.init (String.length s789)
+          (fun i789 -> Printf.sprintf "%02x" (Char.code s789.[i789])))
+   in
+   let collected789 = ref [] in
+   let p789 _label789 v789 = collected789 := v789 :: !collected789 in
+  (
+  (* token *)
+  p789 "sub zero neg" (fo789 (A789.subtract_tokens (Some 0.) (Some (-789.))));
+  p789 "sub inf neginf" (fo789 (A789.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p789 "sub nan" (fo789 (A789.subtract_tokens (Some nan) (Some nan)));
+  p789 "sub tiny" (fo789 (A789.subtract_tokens (Some 1578.) (Some 789.5)));
+  p789 "sum frac pair" (fo789 (A789.sum_tokens [Some 789.5; Some (-789.5); None]));
+  p789 "sum big" (fo789 (A789.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p789 "sum two none" (fo789 (A789.sum_tokens [None; None]));
+  p789 "sum cancel" (fo789 (A789.sum_tokens [Some 1.789; Some (-0.789); Some 1578.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p789 "visible neg o" (string_of_float (A789.visible_output_tokens (usage (Some 1578.) (Some 1578.))));
+  p789 "visible r half" (string_of_float (A789.visible_output_tokens (usage (Some (-789.)) (Some 0.))));
+  p789 "visible neg pos r" (string_of_float (A789.visible_output_tokens (usage None None)));
+  p789 "visible none r" (string_of_float (A789.visible_output_tokens (usage (Some 789.) (Some (-1578.)))));
+  (* tool result *)
+  p789 "trv text type" (js789 (A789.tool_result_value ~result_type:"error" (Json.String "e789")));
+  p789 "trv default type" (js789 (A789.tool_result_value (Json.Array [Json.Number "789"])));
+  p789 "trv empty type" (js789 (A789.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p789 "trv caps error" (js789 (A789.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p789 ("is_trv2 "^s) (b789 (A789.is_tool_result_value (parse789 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"789"}|};
+     {|{"type":"content","value":789}|}; {|{"type":"content","value":[{"type":"file","uri":"u789"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|789|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p789 ("san2 "^l) (hex789 (A789.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny789");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p789 "sanjson str top" (js789 (A789.sanitize_json (Json.String "a789\xed\xb0\x80")));
+  p789 "sanjson key surrogate" (js789 (A789.sanitize_json (Json.Object [("k789\xed\xa0\x80",Json.String "v789")])));
+  p789 "sanjson nested arr" (js789 (A789.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b789",Json.Array [Json.Object [("c789",Json.String "\xed\xb0\x80789")]])]])])));
+  (* allow *)
+  p789 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A789.Allow.atom lor A789.Allow.collection) (A789.Allow.all land A789.Allow.special) (A789.Allow.bool land A789.Allow.str) (lnot 789) (A789.Allow.infinity land A789.Allow.neg_infinity) (A789.Allow.arr lor A789.Allow.obj) (A789.Allow.num land A789.Allow.bool) (A789.Allow.str lor A789.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p789 ("repair2 "^String.escaped s) (String.escaped (A789.repair_json s)))
+    [{|{"i":789,}|}; "{'j':1578}"; {|"\udc00\ud800"|}; {|"\u789"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js789 (match allow with None -> A789.parse_partial s | Some a -> A789.parse_partial ~allow:a s)
+    with A789.Partial_json m -> "Partial:"^m | A789.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p789 ("pp2 "^String.escaped s) (pp s))
+    ["0x789"; "[789,1578)"; {|{"a":789)}|}; "\"x789\"z"; "[789:1578]"; "null789"; "true789"; "false789";
+     "[.789]"; "+789"; "789e+"; ".789"; "\"t789"; "[789,1578;]"; {|{'a':789}|};
+     "[789e999]"; "\t[789]\r"];
+  p789 "pp allow num str2" (pp ~allow:A789.Allow.num "true");
+  p789 "pp allow str num2" (pp ~allow:A789.Allow.str "null");
+  p789 "pp allow arr obj2" (pp ~allow:A789.Allow.arr "{\"a\":789}");
+  p789 "pp allow obj arr2" (pp ~allow:A789.Allow.obj "\"s789\"");
+  p789 "pp allow inf neg2" (pp ~allow:A789.Allow.infinity "-Infinity");
+  p789 "pp allow neginf pos2" (pp ~allow:A789.Allow.neg_infinity "Infinity");
+  p789 "pp allow zero arr2" (pp ~allow:0 "true");
+  p789 "pp allow atom arr2" (pp ~allow:A789.Allow.atom "{\"a\":789}");
+  (* merge *)
+  p789 "merge patch scalar over obj" (js789 (A789.merge_json (parse789 {|{"a":789}|}) (parse789 {|{"a":{"b":1578}}|})));
+  p789 "merge arr over arr" (js789 (A789.merge_json (parse789 {|{"a":[789]}|}) (parse789 {|{"a":789}|})));
+  p789 "merge empty obj patch" (js789 (A789.merge_json (parse789 {|{"a":789}|}) (parse789 {|{}|})));
+  p789 "merge null base" (js789 (A789.merge_json Json.Null (parse789 {|{"a":789}|})));
+  p789 "merge deep keep sibling" (js789 (A789.merge_json (parse789 {|{"a":{"b":789,"c":1578}}|}) (parse789 {|{"a":{"c":2367}}|})));
+  p789 "merge when in patch only" (js789 (A789.merge_json (parse789 {|{"when":{"x":789},"a":789}|}) (parse789 {|{"a":1578}|})));
+  p789 "merge num base obj patch" (js789 (A789.merge_json (Json.String "s789") (parse789 {|{"a":789}|})));
+  (* cost_matches *)
+  let cm w facts = match A789.cost_matches (parse789 w) facts with None -> "None" | Some v -> b789 v in
+  p789 "cm any empty2" (cm {|{"any":[]}|} []);
+  p789 "cm all both true" (cm {|{"all":[{"x":{"equals":789}},{"y":{"equals":1578}}]}|} [("x",A789.Fact_number 789.);("y",A789.Fact_number 789.)]);
+  p789 "cm any missing fact" (cm {|{"any":[{"x":{"equals":789}},{"y":{"equals":1578}}]}|} [("y",A789.Fact_number 1578.)]);
+  p789 "cm not missing" (cm {|{"not":{"x":{"equals":789}}}|} [("x",A789.Fact_number 789.)]);
+  p789 "cm not scalar" (cm {|{"not":"x789"}|} []);
+  p789 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A789.Fact_number 789.)]);
+  p789 "cm equals num vs str" (cm {|{"x":{"equals":789}}|} [("x",A789.Fact_string "789")]);
+  p789 "cm in nums" (cm {|{"x":{"in":[789,1578]}}|} [("x",A789.Fact_number 1578.)]);
+  p789 "cm lt str bound" (cm {|{"x":{"lt":789}}|} [("x",A789.Fact_number 789.)]);
+  p789 "cm gte eq bound" (cm {|{"x":{"gte":1578}}|} [("x",A789.Fact_number 789.)]);
+  p789 "cm lte over" (cm {|{"x":{"lte":1578}}|} [("x",A789.Fact_number 1578.)]);
+  p789 "cm unknown key cond" (cm {|{"x":{"neq":789}}|} [("x",A789.Fact_number 1578.)]);
+  (* override/factor *)
+  p789 "override overrides null" (js789 (A789.cost_override (parse789 {|{"price":789,"overrides":null}|}) []));
+  p789 "override string item" (js789 (A789.cost_override (parse789 {|{"price":789,"overrides":["x789"]}|}) []));
+  p789 "override no when match" (js789 (A789.cost_override (parse789 {|{"price":789,"overrides":[{"when":{"x":{"equals":1}},"price":1578},{"price":2367}]}|}) []));
+  p789 "override when missing fact" (js789 (A789.cost_override (parse789 {|{"price":789,"overrides":[{"when":{"x":{"equals":789}},"price":1578},{"price":2367}]}|}) []));
+  let cf f path = string_of_float (A789.cost_factor_at (parse789 f) path) in
+  p789 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p789 "cf deep num" (cf {|{"a":{"b":1578}}|} ["a";"b"]);
+  p789 "cf scalar mid path" (cf {|{"a":789}|} ["a";"b"]);
+  p789 "cf numeric string" (cf {|{"a":"x789"}|} ["a"]);
+  p789 "cf empty path obj" (cf {|789|} []);
+  p789 "cf arr leaf" (cf {|{"a":[789,1578]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A789.estimate_cost (parse789 cost) u facts) in
+  let u = A789.empty_cost_usage in
+  p789 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1578.; cache_read_input_tokens=Some 1578.} []);
+  p789 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p789 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 789.; reasoning_tokens=Some 1578.} []);
+  p789 "est websearch zero" (est {|{"webSearch":{"price":789}}|} {u with web_searches=Some 2.} []);
+  p789 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":789}]}|}
+    {u with input_tokens=Some 789.} [("x",A789.Fact_number 1.)]);
+  p789 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":789}}}|} {u with media=[("audio","input",[("seconds",1578.)])]} []);
+  p789 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 789000.; input_tokens=Some 1578.} []);
+  p789 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A789.Fact_string s->s|A789.Fact_number n->string_of_float n|A789.Fact_bool x->b789 x))
+    (A789.cost_facts ~usage:usg ~body:(parse789 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p789 "facts tier string" (facts {|{"service_tier":"flex789","speed":"fast789"}|} Turn.empty_usage None);
+  p789 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p789 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1578.; cacheReadInputTokens=Some 1578.} None);
+  p789 "trim no slash" (String.escaped (A789.trim_base_url "http://h789/api/"));
+  p789 "trim empty" (String.escaped (A789.trim_base_url "/"));
+  p789 "encode reserved" (A789.encode_uri_component "a+b=c&d");
+  p789 "encode tilde bang" (A789.encode_uri_component "!789*()");
+  p789 "encode space pct" (A789.encode_uri_component "x@y:z789");
+  List.iter (fun s -> p789 ("valid2 "^s) (b789 (A789.valid_url s)))
+    ["http://h789:80/x"; "wss://h/x789"; "https://h/%2"; "http://h789-";
+     "https://h/p#789"; "http://[::1]"; "http://h:0"; "http://.h789"];
+  p789 "query append second" (A789.apply_query "http://h/p#frag" [("z",["789"])]);
+  p789 "query empty val" (A789.apply_query "http://h/p?b=0" [("b",[""])]);
+  p789 "query dup keys list" (A789.apply_query "http://h/p?a=0" [("a",["789";"1578"])]);
+  p789 "query multi vals2" (A789.apply_query "http://h/p" [("a",[]);("b",["789"])]);
+  p789 "render slash path" (match A789.endpoint_render ~base_url:"http://h/api/" ~path:"v789" () with Ok s->s|Error e->e);
+  p789 "render query list" (match A789.endpoint_render ~base_url:"http://h/" ~path:"/v789" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p789 "render no base path" (match A789.endpoint_render ~base_url:"" ~path:"/v789" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A789.history_message = { role; content } in
+  let call id name ns pe = A789.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A789.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A789.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A789.History_text t -> "text:"^t | A789.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A789.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js789 r.result | A789.History_file j -> "file:"^js789 j) m.content)^"]") msgs) in
+  let txt v = parse789 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p789 "norm call result same msg" (show (A789.normalize_tool_history [msg "assistant" [A789.History_text "first789"]; msg "assistant" [call "c789" "f789" None false];
+    msg "tool" [res "c789" "f789" None false (txt "ok789")]]));
+  p789 "norm pe call only" (show (A789.normalize_tool_history [msg "assistant" [call "789" "h789" (Some "ns789") true]; msg "tool" [res "789" "h789" (Some "ns789") true (txt "ok789")]]));
+  p789 "norm dup result" (show (A789.normalize_tool_history [msg "assistant" [call "789" "f" None false; call "1578" "g" None true];
+    msg "tool" [res "789" "f" None false (txt "a789"); res "1578" "g" None true (txt "dup789")]]));
+  p789 "norm system only" (show (A789.normalize_tool_history [msg "system" [A789.History_text "dev789"]]));
+  p789 "norm file part" (show (A789.normalize_tool_history [msg "user" [A789.History_file (parse789 {|{"uri":"u789.png","mime":"image/png"}|})]]));
+  p789 "norm ns mismatch" (show (A789.normalize_tool_history [msg "assistant" [call "789" "f" (Some "a789") false];
+    msg "tool" [res "789" "f" None false (txt "x789")]]));
+  p789 "norm assistant mid" (show (A789.normalize_tool_history [msg "assistant" [A789.History_text "mid789"]; msg "tool" [res "789" "f" None false (txt "x789")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A789.Fold_text t -> "T:"^t.text | A789.Fold_reasoning r -> "R:"^r.text
+    | A789.Fold_tool_call c -> "C:"^c.id^":"^c.name | A789.Fold_tool_result r -> "Res:"^r.id
+    | A789.Fold_compaction c -> "Comp:"^c.provider) (A789.fold_content st)) in
+  let fold evs = let st = A789.fold_empty () in List.iter (fun e -> ignore (A789.fold_reduce st e)) evs; st in
+  p789 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="789";text="a789";native=None};
+    Turn.Reasoning_delta{id="1578";text="r789";native=None}; Turn.Text_delta{id="789";text="b789";native=None}]));
+  p789 "fold complete stop" (match A789.fold_complete (fold [Turn.Text_delta{id="1";text="yo789";native=None};
+    Turn.Text_delta{id="1";text="more789";native=None}]) with Some _ -> "some" | None -> "none");
+  p789 "fold partial reasoning" (match A789.partial_of_fold (fold [Turn.Reasoning_delta{id="789";text="part789";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p789 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t789a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t789b";name="g789";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A789.fold_tool_call) -> c.id) (A789.fold_tool_calls st)));
+  p789 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p789 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b789";native=None}]));
+  p789 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au789 = A789.Auth in
+  p789 "secret placeholder2" (b789 (A789.Secret.is_placeholder (A789.Secret.make "placeholder789")) ^ b789 (A789.Secret.is_placeholder (A789.Secret.make ""))
+    ^ A789.Secret.to_string (A789.Secret.make "sk-789") ^ js789 (A789.Secret.to_json (A789.Secret.make "sk-789")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au789.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p789 "auth get header exact" (match Au789.get_header [("X-A","789");("x-a","1578")] "x-a" with Some v -> v | None -> "none");
+  p789 "auth set replace dup" (hdrs (Au789.set_header [("X-A","789");("x-a","1578")] "X-A" "2367"));
+  p789 "auth remove exact" (hdrs (Au789.remove_header [("X-A","789");("X-B","1578")] "x-b"));
+  p789 "auth bearer value" (apply (Au789.bearer "tok789") []);
+  p789 "auth header empty name" (apply (Au789.header "X-789" "") []);
+  p789 "auth api_key env first" (apply (Au789.from_authentication ~env:(fun n -> if n="K2" then Some "v789" else None) (Au789.api_key ["K1";"K2"]) None) []);
+  p789 "auth api_key env none" (apply (Au789.from_authentication ~env:(fun _ -> Some "env789") (Au789.api_key ["K789"]) None) []);
+  p789 "auth api_key explicit none" (apply (Au789.from_authentication ~env:(fun _ -> Some "env789") (Au789.api_key ["K"]) (Some (Some "tok789"))) []);
+  p789 "auth custom error" (apply (Au789.custom (fun hs -> Ok hs)) [("a789","b789")]);
+  p789 "auth and_then both ok" (apply (Au789.and_then (Au789.header "a" "789") (Au789.header "a" "1578")) []);
+  p789 "auth or_else second" (apply (Au789.or_else (Au789.custom (fun _ -> Error (Au789.missing "x789"))) (Au789.header "c" "1578")) []);
+  p789 "auth to_ai_error named" (let (t,m) = Au789.to_ai_error (Au789.missing "K789") in t^":"^m);
+  p789 "auth config env set" (apply (Au789.credential_bearer (Au789.config ~env:(fun _ -> Some "env789") "K789")) []);
+  (* media *)
+  p789 "kind forms4" (String.concat "," (List.map M789.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p789 ("detect2 "^l) (match M789.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf789","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p789 ("ext2 "^s) (match M789.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p789 "filetype upper ext" (match M789.file_media_type "junk789" "photo789.PNG" with Some t -> t | None -> "none");
+  p789 "filetype dotfile" (match M789.file_media_type "junk789" "noext789" with Some t -> t | None -> "none");
+  let asset a = a.M789.media_type ^ "|" ^ (match a.M789.source with M789.Bytes r -> "bytes:"^hex789 r.data | M789.Base64 r -> "b64:"^r.data | M789.Url r -> "url:"^r.url | M789.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M789.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p789 ("dataurl4 "^s) (tryasset (fun () -> M789.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p789 "parse data url b64" (match M789.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p789 ("isb64d "^String.escaped s) (b789 (M789.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p789 ("decodeheadd "^String.escaped s) (hex789 (M789.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p789 "b64 encode3" (String.concat "," (List.map M789.base64_encode [""; "a"; "ab"; "\x00\x01"; "1578"]));
+  p789 "make string url" (tryasset (fun () -> M789.make (M789.String_input "https://h/x789.jpg")));
+  p789 "make bytes png" (tryasset (fun () -> M789.make (M789.Bytes_input "GIF89a789")));
+  p789 "image data url" (tryasset (fun () -> M789.image (M789.String_input "https://h/x789.mp4")));
+  p789 "inline bytes2" (match M789.inline (M789.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p789 "inline url" (match M789.inline (M789.url ~media_type:"video/mp4" "https://h/i789.mp4") with Some _ -> "some" | None -> "none");
+  p789 "is_image forms2" (String.concat "," (List.map (fun mt -> b789 (M789.is_image_asset (M789.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p789 "source b64 json" (js789 (M789.source_to_json (M789.Base64 {data="QQ==";media_type="image/gif"})));
+  p789 "source ref json" (js789 (M789.source_to_json (M789.Ref {provider="openai";id="f789";media_type=Some "image/png"})));
+  p789 "source of json ref" (match M789.source_of_json (parse789 {|{"type":"url","url":"https://h/z789.png"}|}) with Some s -> js789 (M789.source_to_json s) | None -> "none");
+  p789 "asset json plain" (js789 (M789.asset_to_json (M789.bytes ~media_type:"image/gif" "GIF89a")));
+  p789 "local https ok" (match M789.local_file_rejection (M789.url "file:///tmp/x789.png") with Some m -> m | None -> "none");
+  p789 "expires set" (fo789 (M789.expires_at (M789.url ~expires_at:789. "https://h/x")));
+  p789 "from tool file https" (asset (M789.from_tool_file ~uri:"https://h/t789.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C789.No_explicit -> "none" | C789.Explicit_all -> "all" | C789.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p789 ("gateway4 "^s) (expl (C789.gateway_cache s)))
+    ["anthropic/claude-789"; "azure/gpt-789"; "vertex/gemini-789"; "cohere/x789"; "xai/x789"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C789.r_tools r.C789.r_system
+    (match r.C789.r_messages with None -> "none" | Some C789.Latest_user_message -> "user" | Some C789.Latest_assistant -> "asst" | Some (C789.Tail n) -> "tail"^string_of_int n) in
+  p789 "resolve object tail" (resolved (C789.resolve (Some (C789.Object {tools=Some true;system=Some true;messages=Some (Some (C789.Tail 0));ttl=Some "1h"}))));
+  p789 "resolve object none-msg" (resolved (C789.resolve (Some (C789.Object {tools=Some true;system=Some true;messages=Some (Some C789.Latest_assistant);ttl=Some "24h"}))));
+  p789 "resolve absent" (resolved (C789.resolve None));
+  p789 "select no-explicit auto" (resolved (C789.select_policy C789.No_explicit None));
+  p789 "select targets auto2" (resolved (C789.select_policy (C789.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C789.part = { kind; cache } in
+  let hint ttl : C789.hint = { ttl } in
+  let req tools system messages cache explicit : C789.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p789:C789.part) = p789.kind^(match p789.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C789.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C789.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C789.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C789.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C789.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C789.messages)^"]" in
+  let msgc role kinds : C789.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p789 "cache auto tools sys" (showreq (C789.apply (req [C789.Tool{name="b789";cache=None};C789.Namespace{name="ns789";tools=[C789.Tool{name="a789";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C789.Auto) C789.Explicit_all)));
+  p789 "cache manual tool hint2" (showreq (C789.with_manual (req [C789.Tool{name="t789";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C789.Explicit_all)
+    {C789.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p789 "cache manual mixed oob" (showreq (C789.with_manual (req [] [] [] None C789.Explicit_all)
+    {C789.tool_hints=[(-1,hint None)];system_hints=[(789,hint None)];message_hints=[((0,789),hint None)]}));
+  p789 "breakpoints cap0" (let bp = C789.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C789.max_breakpoints);
+  p789 "cache control hint5m" (let bp = C789.new_breakpoints () in
+    match C789.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs789 j | None -> "none");
+  p789 "cache control drain" (let bp = C789.new_breakpoints ~cap:2 () in
+    let first = C789.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C789.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p789 "places none policy" (b789 (C789.places_markers (req [] [] [] None C789.No_explicit)));
+  p789 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs789 v) (C789.openai_ttl_fields C789.Explicit_all (Some (C789.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p789 "manual of applied2" (let r = C789.apply (req [C789.Tool{name="t789";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C789.Auto) C789.Explicit_all) in
+    let m = C789.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p789 "partial to json2" (js789 (A789.partial_to_json {A789.text=""}));
+  p789 "partial of json text" (match A789.partial_of_json (parse789 {|{"text":"hi789"}|}) with Some x -> x.text | None -> "none");
+  p789 "partial of json scalar" (match A789.partial_of_json (parse789 {|{"text":789}|}) with Some x -> x.text | None -> "none");
+  p789 "with partial set" (let e = {A789.reason_tag="Y789";message="m789";partial=None} in
+    match (A789.with_partial e (Some {A789.text=""})).partial with Some x -> x.text | None -> "none");
+  p789 "with partial keep" (let e = {A789.reason_tag="Y789";message="m789";partial=Some {A789.text=""}} in
+    match (A789.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E789 = A789.Extraction in
+  p789 "ext consts2" (E789.provider ^ "|" ^ E789.route_name ^ "|" ^ string_of_int (List.length E789.answer_types));
+  p789 "ext endpoint plain" (E789.endpoint_path "/a/b789/" ^ "|" ^ E789.endpoint_path "");
+  p789 "ext body plain" (js789 (E789.body ~model_id:"m789" ~input:"" ~fields:[] ()));
+  p789 "ext validate bogus" (match E789.validate_fields [("f789", parse789 {|{"type":"bogus789"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p789 "ext is answer3" (String.concat "," (List.map (fun t -> b789 (E789.is_answer_type t)) ["boolean";"estimate";"bogus789";""]));
+  let dec t s = match E789.decode_answer t (parse789 s) with Ok j -> js789 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p789 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":789}|}); ("number",{|{"value":"789"}|});
+     ("date",{|{"value":789}|}); ("list",{|{"value":"x789"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E789.decode_response ~fields (parse789 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js789 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo789 u.inputTokens^"/"^fo789 u.outputTokens^"/"^fo789 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p789 "ext resp two fields" (resp [("f",parse789 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b789"}}}}|});
+  p789 "ext resp extra answer" (resp [("f",parse789 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":789}}}}|});
+  p789 "ext resp empty env" (resp [("f",parse789 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp789 = A789.Compaction in
+  p789 "comp part full" (match Cp789.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q789");("encrypted",Message.String "enc789")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p789 "comp part summary only2" (match Cp789.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p789")]) with
+    Some c -> c.provider | None -> "none");
+  p789 "comp part null" (match Cp789.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p789 "comp resp with usage" (match Cp789.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b789 (u <> None) | None -> "none");
+  p789 "comp resp scalar" (match Cp789.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p789 "comp can forms2" (String.concat "," (List.map (fun m -> b789 (Cp789.can_compact ?mechanism:m Cp789.no_compact_api))
+    [Some "endpoint"; Some "trigger789"; Some ""]));
+  p789 "comp unsupported trigger2" (match Cp789.unsupported_compaction ~provider:"p789" ~route:"r789" ~mechanism:"endpoint789" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p789 "comp unsupported endpoint2" (match Cp789.unsupported_compaction ~provider:"p789" ~route:"r789" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re789 = A789.Request_encoding in
+  p789 "enc of valid2" (String.concat "," (List.map (fun s -> match Re789.of_string s with Some e -> Re789.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p789 "enc threshold2" (string_of_int (Re789.fast_gzip_threshold / 789));
+  p789 "enc headers gzip" (let (hs, body) = Re789.headers ~encoding:Re789.Zstd "hi789" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p789 "enc compress small" (match Re789.compress "x789" (Some Re789.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p789 "enc compress none enc" (match Re789.compress "x789" (Some Re789.None_encoding) with Some _ -> "some" | None -> "none");
+  p789 "enc decompress plain" (match Re789.decompress Re789.Gzip "not-gzip789" with Some s -> s | None -> "none");
+  (* route *)
+  let module R789 = A789.Route_adapter in
+  let proto : (Json.t, string, int) R789.protocol = { id="p789";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R789.http ~name:"n789" ~kind:"k789" ~protocol:proto ~path:"v789" in
+  let model = { R789.id="m789"; provider="prov789"; api } in
+  let reqh = R789.request ~model:{model with api=R789.with_base_url api "http://h/base789/"} ~prompt:"hi789" in
+  p789 "route compile slash" (match R789.compile reqh with Ok pr -> pr.url ^ " " ^ js789 pr.body | Error e -> e.message);
+  p789 "route terminal ok" (match R789.require_terminal ~route:"r789"
+      [Turn.Text_delta{id="1";text="hi789";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p789 "route terminal no finish" (match R789.require_terminal ~route:"r789"
+      [Turn.Text_delta{id="1";text="hi789";native=None}; Turn.Text_delta{id="2";text="more789";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p789 "route stream empty" (match R789.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p789 "route generate finish2" (match R789.generate ~send:(fun ~url:_ ~body:_ -> "a789\nb789\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all789 = List.rev !collected789 in
+   let slice789 a789 b789 =
+     List.filteri (fun i789 _ -> i789 >= a789 && i789 < b789) all789
+   in
+   check "D789 1 token sub sum"
+     (slice789 0 8 =
+      [
+        "789.";
+        "0.";
+        "nan";
+        "788.5";
+        "0.";
+        "-inf";
+        "None";
+        "1579." ])
+   ;
+   check "D789 2 visible tool-result"
+     (slice789 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "2367.";
+        "{\"type\":\"error\",\"value\":\"e789\"}";
+        "{\"type\":\"json\",\"value\":[789]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D789 3 is-value sanitize"
+     (slice789 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D789 4 sanitize json allow repair"
+     (slice789 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D789 5 repair parse-partial"
+     (slice789 32 40 =
+      [
+        "780d0a79373839";
+        "0b1b";
+        "e29da4";
+        "\"a789\239\191\189\"";
+        "{\"k789\239\191\189\":\"v789\"}";
+        "{\"a\":[{\"b789\":[{\"c789\":\"\239\191\189789\"}]}]}";
+        "511 496 0 -790 0 12 0 13";
+        "{\\\"i\\\":789,}" ])
+   ;
+   check "D789 6 parse-partial shapes"
+     (slice789 40 48 =
+      [
+        "{'j':1578}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u789\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[789]";
+        "{}" ])
+   ;
+   check "D789 7 parse-partial allow merge"
+     (slice789 48 56 =
+      [
+        "\"x789\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "789" ])
+   ;
+   check "D789 8 merge cost-matches"
+     (slice789 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t789\"";
+        "[789]";
+        "{}";
+        "[789e999]";
+        "[789]";
+        "true";
+        "null" ])
+   ;
+   check "D789 9 cost-matches ops"
+     (slice789 64 72 =
+      [
+        "{\"a\":789}";
+        "\"s789\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":789}";
+        "{\"a\":{\"b\":1578}}";
+        "{\"a\":789}" ])
+   ;
+   check "D789 10 override factor"
+     (slice789 72 80 =
+      [
+        "{\"a\":789}";
+        "{\"a\":789}";
+        "{\"a\":{\"b\":789,\"c\":2367}}";
+        "{\"when\":{\"x\":789},\"a\":1578}";
+        "{\"a\":789}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D789 11 factor estimate"
+     (slice789 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D789 12 estimate facts trim encode"
+     (slice789 88 96 =
+      [
+        "false";
+        "{\"price\":789,\"overrides\":null}";
+        "{\"price\":789,\"overrides\":[\"x789\"]}";
+        "{\"price\":789,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1578},{\"price\":2367}]}";
+        "{\"price\":789,\"overrides\":[{\"when\":{\"x\":{\"equals\":789}},\"price\":1578},{\"price\":2367}]}";
+        "1.";
+        "1578.";
+        "789." ])
+   ;
+   check "D789 13 encode valid-url"
+     (slice789 96 104 =
+      [
+        "1.";
+        "789.";
+        "1.";
+        "0.";
+        "0.";
+        "1578.";
+        "1.578";
+        "1578." ])
+   ;
+   check "D789 14 valid-url query endpoint"
+     (slice789 104 112 =
+      [
+        "1245042.";
+        "789.";
+        "inf";
+        "serviceTier=flex789,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1578.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h789/api";
+        "" ])
+   ;
+   check "D789 15 endpoint normalize"
+     (slice789 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!789*()";
+        "x%40y%3Az789";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D789 16 normalize fold"
+     (slice789 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=789";
+        "http://h/p?b=";
+        "http://h/p?a=789&a=1578";
+        "http://h/p?b=789";
+        "http://h/apiv789" ])
+   ;
+   check "D789 17 fold secret auth"
+     (slice789 128 136 =
+      [
+        "http://h/v789?";
+        "InvalidRequest: Invalid request URL: /v789";
+        "assistant:[text:first789] | assistant:[call:c789/f789] | tool:[res:c789/f789={\"type\":\"text\",\"value\":\"ok789\"}]";
+        "assistant:[call:789/h789] | tool:[res:789/h789={\"type\":\"text\",\"value\":\"ok789\"}]";
+        "assistant:[call:789/f,call:1578/g] | tool:[res:789/f={\"type\":\"text\",\"value\":\"a789\"},res:1578/g={\"type\":\"text\",\"value\":\"dup789\"}]";
+        "system:[text:dev789]";
+        "user:[file:{\"uri\":\"u789.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:789/f] | tool:[res:789/f={\"type\":\"text\",\"value\":\"x789\"}]" ])
+   ;
+   check "D789 18 auth headers api-key"
+     (slice789 136 144 =
+      [
+        "assistant:[text:mid789] | tool:[res:789/f={\"type\":\"text\",\"value\":\"x789\"}]";
+        "T:a789b789,R:r789";
+        "none";
+        "None";
+        "t789a,t789b";
+        "";
+        "T:ab789";
+        "R:r" ])
+   ;
+   check "D789 19 auth custom media kind"
+     (slice789 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "789";
+        "x-a=2367";
+        "X-A=789";
+        "Ok authorization=Bearer tok789";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v789";
+        "Ok authorization=Bearer env789" ])
+   ;
+   check "D789 20 media detect extension"
+     (slice789 152 160 =
+      [
+        "Ok authorization=Bearer tok789";
+        "Ok a789=b789";
+        "Ok a=1578";
+        "Ok c=1578";
+        "Authentication:Missing auth credential: K789";
+        "Ok authorization=Bearer env789";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D789 21 media data-url base64"
+     (slice789 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D789 22 base64 make inline"
+     (slice789 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D789 23 inline source asset"
+     (slice789 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D789 24 asset gateway resolve"
+     (slice789 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTU3OA==";
+        "application/octet-stream|url:https://h/x789.jpg";
+        "image/gif|bytes:474946383961373839";
+        "application/octet-stream|url:https://h/x789.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D789 25 resolve select cache"
+     (slice789 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f789\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z789.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "789.";
+        "audio/mpeg|url:https://h/t789.mp3";
+        "all" ])
+   ;
+   check "D789 26 cache manual breakpoints"
+     (slice789 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D789 27 breakpoints places partial"
+     (slice789 208 216 =
+      [
+        "false true none";
+        "tools[b789,ns789(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t789] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D789 28 partial extraction"
+     (slice789 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi789";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D789 29 extraction decode response"
+     (slice789 224 232 =
+      [
+        "//a/b789/|/";
+        "{\"model\":\"m789\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D789 30 compaction encoding"
+     (slice789 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b789\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q789/-";
+        "none";
+        "none" ])
+   ;
+   check "D789 31 encoding route"
+     (slice789 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint789";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "2657";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D789 32 route terminal stream"
+     (slice789 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base789/v789 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
