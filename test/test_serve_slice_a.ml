@@ -314123,5 +314123,795 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap700\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m700\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f700\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D701 Provider_gemini sixty-third deep
+     boundary remainder: rotation
+     D698 gemini sixty-second/D699 ai_core
+     sixty-third/D700 openai sixty-third;
+     D700 delivered sent102755, muse102761
+     booked continue D701.
+     explore measured Provider_gemini 1117 lines
+     with sixty-two prior faces still has a
+     full remainder (180/256 values differ from
+     D698 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     sixty-third is taken. Pins flipped
+     spellings/shapes (701/1402 numerics, gen701
+     flips 215/215 gen574 pairs forward a->b,
+     opposite D698 direction, same as D695):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D698 spellings.
+     codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M701 = struct
+   module G701 = Provider_gemini let js701 = Provider_openai.json_to_string let obj701 f701 = Message.Object f701
+   let str701 s701 = Message.String s701 let b701 = string_of_bool
+   let asset701 source701 media_type701 : Ai_core.Media.asset = { source = source701; media_type = media_type701 }
+   let url701 url media_type701 = asset701 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type701 let ref701 provider id media_type701 =
+   asset701 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type701 let b64_701 data media_type701 =
+   asset701 (Ai_core.Media.Base64 { data; media_type = media_type701 }) media_type701
+   let bytes701 data media_type701 = asset701 (Ai_core.Media.Bytes { data; media_type = media_type701 })
+   media_type701 let try701 f701 = try js701 (f701 ()) with Failure m701 -> "Failure: " ^ m701
+   let req701 ?(model701 = "gemini-3-pro") msgs701 =
+   G701.default_request ~provider:"google" ~model:model701 msgs701 let contents701 ?model701 msgs701 =
+   js701 (Message.Array (G701.lower_contents (req701 ?model701 msgs701))) let call701 id701 name701 ?signature701
+   ?(input701 = obj701 [ ("a", Message.Int 1) ]) () : G701.tool_call =
+   { id = id701; name = name701; input = input701; signature = signature701 }
+   let asst701 ?(text701 = "") ?text_signature701 ?reasoning701 ?reasoning_signature701 ?(tool_calls701 = []) () =
+   G701.Assistant { text = text701; text_signature = text_signature701;
+   reasoning = reasoning701; reasoning_signature = reasoning_signature701; tool_calls = tool_calls701 }
+   let mcp701 asset701 = Ai_core.Content_part.Media { asset = asset701; filename = None; native = None }
+   let tcp701 t701 = Ai_core.Content_part.Text t701 let tool701 name701 : G701.tool =
+   Provider_openai.make_tool ~name:name701 ~description:("d-" ^ name701)
+   ~input_schema:(obj701 [ ("type", str701 "object") ]) () let err701 (e701 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e701.problem e701.message
+   (match e701.status with None -> "-" | Some i701 -> string_of_int i701) (Option.value e701.code ~default:"-")
+   (Option.value e701.body ~default:"-") (Option.value e701.cause ~default:"-") let native701 = function
+   | None -> "None" | Some l701 -> String.concat "," (List.map (fun (k701, v701) -> k701 ^ "=" ^ js701 v701) l701)
+   let usage701 = function | None -> "None" | Some u701 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u701.Turn.inputTokens with
+   | None -> "-" | Some f701 -> string_of_float f701) (match u701.outputTokens with
+   | None -> "-" | Some f701 -> string_of_float f701) (match u701.nonCachedInputTokens with
+   | None -> "-" | Some f701 -> string_of_float f701) (match u701.cacheReadInputTokens with
+   | None -> "-" | Some f701 -> string_of_float f701) (match u701.reasoningTokens with
+   | None -> "-" | Some f701 -> string_of_float f701) (match u701.totalTokens with
+   | None -> "-" | Some f701 -> string_of_float f701) (match u701.cost_usd with
+   | None -> "-" | Some f701 -> string_of_float f701) (Option.value u701.cost_source ~default:"-")
+   let norm_id701 id701 = if String.length id701 > 5 && String.sub id701 0 5 = "tool_" then "tool_GEN" else id701
+   let ev701 = function | Turn.Text_start t701 -> "Text_start " ^ t701.id | Turn.Text_delta t701 ->
+   "Text_delta " ^ t701.id ^ " " ^ t701.text ^ " native=" ^ native701 t701.native
+   | Turn.Text_end t701 -> "Text_end " ^ t701.id ^ " native=" ^ native701 t701.native
+   | Turn.Reasoning_start t701 -> "Reasoning_start " ^ t701.id | Turn.Reasoning_delta t701 ->
+   "Reasoning_delta " ^ t701.id ^ " " ^ t701.text ^ " native=" ^ native701 t701.native | Turn.Reasoning_end t701 ->
+   "Reasoning_end " ^ t701.id ^ " native=" ^ native701 t701.native | Turn.Tool_call t701 ->
+   "Tool_call " ^ norm_id701 t701.id ^ " " ^ t701.name ^ " " ^ js701 t701.input
+   ^ " native=" ^ native701 t701.native | Turn.Finish t701 ->
+   "Finish " ^ Turn.finish_reason_to_string t701.finish.reason
+   ^ " raw=" ^ Option.value t701.finish.raw ~default:"-" ^ " usage=" ^ usage701 t701.usage
+   ^ " native=" ^ native701 t701.native | Turn.Raw r701 -> "Raw " ^ js701 r701 | _ -> "Other" let evs701 = function
+   | Error e701 -> "Error " ^ err701 e701 | Ok es701 -> Printf.sprintf "Ok[%d] %s" (List.length es701)
+   (String.concat " | " (List.map ev701 es701))
+   let step1_701 payload701 = evs701 (G701.step (G701.create_parser ()) payload701) let seq701 payloads701 =
+   let parser701 = G701.create_parser () in
+   let steps701 = List.map (fun p701 -> evs701 (G701.step parser701 p701)) payloads701 in
+   String.concat " ;; " steps701 ^ " ;; finish: " ^ evs701 (Ok (G701.finish_events parser701))
+   let seqnr701 items701 = let parser701 = G701.create_parser () in let steps701 = List.map (fun item701 ->
+   match item701 with | `S s701 -> evs701 (G701.step parser701 s701)
+   | `N -> "next:" ^ evs701 (Ok (G701.next_request parser701))) items701 in String.concat " ;; " steps701
+   ^ " ;; finish: " ^ evs701 (Ok (G701.finish_events parser701)) let cand701 parts701 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts701 let gen701 r701 =
+   js701 (Option.value (G701.generation_config r701) ~default:Message.Null)
+   let body701 r701 = js701 (G701.body r701) let contains701 needle701 hay701 =
+   let n701 = String.length needle701 and h701 = String.length hay701 in let rec go701 i701 = i701 + n701 <= h701
+   && (String.sub hay701 i701 n701 = needle701 || go701 (i701 + 1)) in go701 0 let collected701 = ref []
+   let p701 _label701 value701 = let buf701 = Buffer.create (String.length value701) in String.iter (function
+   | '\n' -> Buffer.add_string buf701 "\\n" | '\t' -> Buffer.add_string buf701 "\\t"
+   | '\r' -> Buffer.add_string buf701 "\\r" | c701 -> Buffer.add_char buf701 c701) value701;
+   collected701 := Buffer.contents buf701 :: !collected701
+   let () =
+   (* A path consts (8) *)
+   p701 "path slash" (G701.path "m701;x"); p701 "path paren" (G701.path "m701(y)");
+   p701 "path star" (G701.path "m701&x"); p701 "path dquote" (G701.path "m701%q");
+   p701 "path models nested" (G701.path "models//m701");
+   p701 "consts base sentinel min" (G701.skip_thought_signature_validator ^ "|" ^ string_of_int (G701.min_thinking_budget + 1402)
+   ^ "|" ^ G701.default_base_url);
+   p701 "native keys order" (String.concat ";" (List.rev G701.native_keys));
+   p701 "lower starts edges" (G701.lower "GeMiNi701" ^ " " ^ b701 (G701.starts_with "gemini-701" "gemini")
+   ^ " " ^ b701 (G701.starts_with "" "") ^ " " ^ b701 (G701.starts_with "g701" "g701x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p701 ("routes " ^ m) (b701 (G701.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.701"; "gemini-2.5-pro-701x"; "gemini-2.5-flash_701"; "gemini-2.5;701";
+   "gemini-2.5,701"; "gemini-2.5(701)"; "gemini-2.5[701]"; "gemini-2.5<701>";
+   "gemini-2.5.7011"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash701"; "gemini-live701-2.5"; "Gemini-2.5-Pro701"; "gemini-2.5\t701" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p701 ("omits " ^ m) (b701 (G701.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-701x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-701-pro"; "gemma-6"; "gemini-1402"; "gemini-701 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro701"; "gemini-live-3-pro-701" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p701 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G701.fit_thinking_budget b m)))
+   [ (1402, Some 701); (701, Some 1402); (701, Some 576); (701, Some 566);
+   (32768, None); (32767, None); (-701, Some 701); (5, Some 701);
+   (701, Some (-1402)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p701 "escape quotes" (G701.escape_system_update_text "\"701\"&<>");
+   p701 "escape double amp" (G701.escape_system_update_text "&quot;701&quot;");
+   p701 "wrap space only" (String.escaped (G701.wrap_system_update " \t "));
+   p701 "wrap crlf" (String.escaped (G701.wrap_system_update "\ra701\nb701"));
+   p701 "text part sig empty" (js701 (G701.text_part ~signature:" " "v701 "));
+   p701 "text part empty sig" (js701 (G701.text_part ~signature:"s701" ""));
+   p701 "lower tool schema string" (js701 (G701.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str701 "701" ]) ())));
+   p701 "lower tool schema null" (js701 (G701.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p701 "lower tool schema float" (js701 (G701.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str701 "701") ())));
+   p701 "tool config required" (js701 (G701.lower_tool_config (G701.Function "f701 ")));
+   p701 "tool config none" (js701 (G701.lower_tool_config G701.Auto));
+   p701 "tool config function spaces" (js701 (G701.lower_tool_config (G701.Function " f701")));
+   p701 "escape unicode lt" (G701.escape_system_update_text "\240\159\152\128&701");
+   p701 "wrap nested tags" (G701.wrap_system_update "<<701>>");
+   p701 "lower tool desc empty" (js701 (G701.lower_tool
+   (Provider_openai.make_tool ~name:"f701" ~description:"" ~input_schema:(obj701 [ ("type", str701 "string701") ]) ())));
+   p701 "lower content part text" (js701 (G701.lower_content_part (tcp701 " ")));
+   (* F media part (16) *)
+   p701 "media video Gs mixed" (try701 (fun () -> G701.media_part (url701 "gs://b701/v701.avi" "video/x-msvideo")));
+   p701 "media image https url" (try701 (fun () -> G701.media_part (url701 "https://h701/i701.gif?x=701" "image/gif")));
+   p701 "media pdf http url" (try701 (fun () -> G701.media_part (url701 "http://h701/a701.wav" "audio/wav")));
+   p701 "media data uri video" (try701 (fun () -> G701.media_part (url701 "data:audio/mpeg;base64,AA701" "audio/mpeg")));
+   p701 "media ref google video" (try701 (fun () -> G701.media_part (ref701 "google" "files/701" "image/png")));
+   p701 "media bytes wav" (try701 (fun () -> G701.media_part (bytes701 "\137PNG701" "image/png")));
+   p701 "media b64 pdf" (try701 (fun () -> G701.media_part (b64_701 "AA701" "application/json")));
+   p701 "media url audio mp3" (try701 (fun () -> G701.media_part (url701 "gs://b701/a701.mp3" "audio/mpeg")));
+   p701 "media type svg" (try701 (fun () -> G701.media_part (b64_701 "AA701" "image/bmp")));
+   p701 "media type empty" (try701 (fun () -> G701.media_part (b64_701 "====" "image/png")));
+   p701 "media type slash only" (try701 (fun () -> G701.media_part (b64_701 "AA701" "/png")));
+   p701 "media bytes empty video" (try701 (fun () -> G701.media_part (bytes701 "" "audio/ogg")));
+   p701 "media ref other provider" (try701 (fun () -> G701.media_part (ref701 "anthropic" "file-701" "application/pdf")));
+   p701 "media gs pdf url" (try701 (fun () -> G701.media_part (url701 "gs://b701/d701.csv" "text/csv")));
+   p701 "media b64 webp" (try701 (fun () -> G701.media_part (b64_701 "AA701" "image/x-icon")));
+   p701 "media video gs query" (try701 (fun () -> G701.media_part (url701 "gs://b701/v701.mp4?x=701#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p701 "contents system only" (contents701 [ G701.System "s701"; G701.System "t701"; G701.System "u701" ]);
+   p701 "contents user assistant" (contents701 [ G701.User "u701"; G701.User "v701" ]);
+   p701 "contents reasoning sig" (contents701 [ asst701 ~reasoning701:"r701" () ]);
+   p701 "contents text sig reasoning sig" (contents701 [ asst701 ~text701:"t701" ~reasoning701:"r701" () ]);
+   p701 "contents user content media only" (contents701
+   [ G701.User_content [ mcp701 (b64_701 "AA701" "image/png"); tcp701 "x701" ] ]);
+   p701 "contents assistant content text only" ((try contents701 [ G701.Assistant_content [ mcp701 (b64_701 "AA701" "image/png") ] ] with Failure m701 -> "Failure: " ^ m701));
+   p701 "contents result then assistant" (contents701
+   [ G701.Tool_result { id = "c701"; name = "f"; content = "r701" }; asst701 ~text701:"a701" () ]);
+   p701 "contents system user system user" (contents701
+   [ G701.System "s701"; asst701 ~text701:"a701" (); G701.System "t701" ]);
+   p701 "contents reasoning sig only empty" (contents701 [ asst701 ~text_signature701:"ts701" ~reasoning_signature701:"rs701" () ]);
+   p701 "contents empty assistant" (contents701 [ G701.User "" ]);
+   p701 "contents user spaces" (contents701 [ G701.System "" ]);
+   p701 "contents system tab merge" (contents701 [ G701.User "\r701\t" ]);
+   p701 "contents two results diff" (contents701
+   [ G701.Tool_result { id = "c1"; name = "f"; content = "r701" };
+   G701.Tool_result { id = "c2"; name = "f"; content = "s701" } ]);
+   p701 "contents user content empty" (contents701 [ G701.User_content [] ]);
+   p701 "contents assistant content empty" (contents701 [ G701.Assistant_content [] ]);
+   p701 "contents live3 call keep" (contents701 ~model701:"gemini-4-pro"
+   [ asst701 ~tool_calls701:[ call701 "id701" "f" () ] () ]);
+   p701 "contents gemini2 call omit" (contents701 ~model701:"gemini-2-flash"
+   [ asst701 ~tool_calls701:[ call701 "id701" "f" () ] () ]);
+   p701 "contents user emoji" (contents701 [ G701.System "\240\159\152\128701 & \"q\"" ]);
+   p701 "contents system tags" (contents701 [ G701.User " 701 " ]);
+   p701 "contents assistant text spaces" (contents701 [ asst701 ~reasoning701:"\n701\t" () ]);
+   (* H calls results tool content (24) *)
+   p701 "calls four unsigned" (contents701 [ asst701 ~tool_calls701:
+   [ call701 "c1" "a" ~signature701:"s1" (); call701 "c2" "b" ~signature701:"s2" () ] () ]);
+   p701 "calls signed first only" (contents701 [ asst701 ~tool_calls701:
+   [ call701 "c1" "a" (); call701 "c2" "b" (); call701 "c3" "c" ~signature701:"s701" () ] () ]);
+   p701 "calls signed last only" (contents701 [ asst701 ~tool_calls701:
+   [ call701 "c1" "a" ~signature701:" " (); call701 "c2" "b" ~signature701:"\t" () ] () ]);
+   p701 "call input string" (contents701 [ asst701 ~tool_calls701:[ call701 "c701" "f" ~input701:(str701 "701") () ] () ]);
+   p701 "call input int" (contents701 [ asst701 ~tool_calls701:[ call701 "c701" "f" ~input701:(Message.Int 701) () ] () ]);
+   p701 "call input bool" (contents701 [ asst701 ~tool_calls701:[ call701 "c701" "f" ~input701:(Message.Bool true) () ] () ]);
+   p701 "call input nested array" (contents701 [ asst701 ~tool_calls701:[ call701 "c701" "f"
+   ~input701:(Message.Array [ Message.Int 701; str701 "x701" ]) () ] () ]);
+   p701 "result spaces content" (contents701 [ G701.Tool_result { id = "c701"; name = "f"; content = " " } ]);
+   p701 "result json like" (contents701 [ G701.Tool_result { id = "c701"; name = "f"; content = "{\"x\":701}" } ]);
+   p701 "results same id diff name" (contents701
+   [ G701.Tool_result { id = "c701"; name = "f"; content = "r701" };
+   G701.Tool_result { id = "c701"; name = "g"; content = "r701" } ]);
+   p701 "tool content media only modern" (contents701 [ G701.Tool_result_content { id = "c701"; name = "f";
+   content = [ mcp701 (b64_701 "AA701" "image/png") ] } ]);
+   p701 "tool content legacy text only" (contents701 ~model701:"gemini-2.5-pro"
+   [ G701.Tool_result_content { id = "c701"; name = "f"; content = [ tcp701 "a701"; mcp701 (b64_701 "AA701" "image/png") ] } ]);
+   p701 "pending flush by user" ((try contents701 [ G701.Tool_result_content { id = "c701"; name = "f";
+   content = [ mcp701 (url701 "gs://b701/v701.mp4" "video/mp4") ] }; asst701 ~text701:"next701" () ] with Failure m701 -> "Failure: " ^ m701));
+   p701 "pending flush by result" (contents701 [ G701.Tool_result_content { id = "c701"; name = "f";
+   content = [ mcp701 (b64_701 "AA701" "image/png") ] };
+   G701.User "u701" ]);
+   p701 "result omit gemini2" (contents701 ~model701:"gemini-2.5-flash"
+   [ G701.Tool_result { id = "c701"; name = "f"; content = "r701" } ]);
+   p701 "result keep gemini3" (contents701 ~model701:"gemini-4-pro"
+   [ G701.Tool_result { id = "c701"; name = "f"; content = "r701" } ]);
+   p701 "call name unicode" (contents701 [ asst701 ~tool_calls701:[ call701 "c701" "f701/g" () ] () ]);
+   p701 "call id spaces" (contents701 [ asst701 ~tool_calls701:[ call701 " c701 " "f701" () ] () ]);
+   p701 "result name empty" (contents701 [ G701.Tool_result { id = "c701"; name = ""; content = "r701" } ]);
+   p701 "tool content three texts" (contents701 [ G701.Tool_result_content { id = "c701"; name = "f";
+   content = [ mcp701 (b64_701 "AA701" "image/png"); mcp701 (b64_701 "BB701" "image/jpeg") ] } ]);
+   p701 "tool content media text media" (contents701 [ G701.Tool_result_content { id = "c701"; name = "f";
+   content = [ tcp701 "pre701"; mcp701 (b64_701 "AA701" "image/png") ] } ]);
+   p701 "tool content legacy bytes text" ((try contents701 ~model701:"gemini-2.5-flash"
+   [ G701.Tool_result_content { id = "c701"; name = "f"; content =
+   [ tcp701 "head701"; mcp701 (url701 "gs://b701/a701.mp3" "audio/mpeg") ] } ] with Failure m701 -> "Failure: " ^ m701));
+   p701 "tool content modern ref inline" ((try contents701 [ G701.Tool_result_content { id = "c701"; name = "f";
+   content = [ mcp701 (ref701 "google" "files/701" "image/png"); tcp701 "cap701" ] } ] with Failure m701 -> "Failure: " ^ m701));
+   p701 "calls text reasoning calls" (contents701 [ asst701 ~text701:"t701"
+   ~tool_calls701:[ call701 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req701 [ G701.User "hi701" ] in
+   p701 "gen temp zero" (gen701 { req0 with temperature = Some 0.701 });
+   p701 "gen temp negative" (gen701 { req0 with temperature = Some (-1.) });
+   p701 "gen top p one" (gen701 { req0 with top_p = Some 1. });
+   p701 "gen top k zero" (gen701 { req0 with top_k = Some 0 });
+   p701 "gen seed negative" (gen701 { req0 with seed = Some (-701) });
+   p701 "gen max zero" (gen701 { req0 with max_tokens = Some 0 });
+   p701 "gen penalties zero" (gen701 { req0 with frequency_penalty = Some (-0.701); presence_penalty = Some 0.701 });
+   p701 "gen stop empty list" (gen701 { req0 with stop = Some [ ""; "" ] });
+   p701 "gen stop one empty" (gen701 { req0 with stop = Some [ "a701"; "a701"; "b701" ] });
+   p701 "gen budget zero" (gen701 { req0 with options = { G701.default_options with thinking_config =
+   Some { G701.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p701 "gen budget negative" (gen701 { req0 with options = { G701.default_options with thinking_config =
+   Some { G701.thinking_budget = Some (-701); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p701 "gen include false" (gen701 { req0 with options = { G701.default_options with thinking_config =
+   Some { G701.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p701 "gen level high" (gen701 { req0 with options = { G701.default_options with thinking_config =
+   Some { G701.thinking_budget = None; include_thoughts = None; thinking_level = Some "low701" } } });
+   p701 "gen level High caps" (gen701 { req0 with options = { G701.default_options with thinking_config =
+   Some { G701.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p701 "gen level empty" (gen701 { req0 with options = { G701.default_options with thinking_config =
+   Some { G701.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p701 "body cached spaces" (body701 { req0 with options = { G701.default_options with cached_content = Some "cachedContents/abc701" } });
+   p701 "body tier flex" (body701 { req0 with options = { G701.default_options with service_tier = Some "flex701" } });
+   p701 "body tier unknown" (body701 { req0 with options = { G701.default_options with service_tier = Some "priority" } });
+   p701 "body labels empty key val" (body701 { req0 with options = { G701.default_options with
+   labels = [ ("", "v701"); ("k701", "") ] } });
+   p701 "body safety array" (body701 { req0 with options = { G701.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p701 "body safety null" (body701 { req0 with options = { G701.default_options with
+   safety_settings = Some Message.Null } });
+   p701 "body safety int" (body701 { req0 with options = { G701.default_options with
+   safety_settings = Some (Message.Int 701) } });
+   p701 "body system one empty" (body701 { req0 with system = [ ""; "" ] });
+   p701 "body tools two" (body701 { req0 with tools = [ tool701 "f701"; tool701 "g701" ] });
+   p701 "body choice required no tools" (body701 { req0 with tool_choice = Some G701.Auto });
+   p701 "body choice auto tools" (body701 { req0 with tools = [ tool701 "f701" ]; tool_choice = Some (G701.Function "f701") });
+   p701 "body model legacy" (body701 (req701 ~model701:"gemini-2.0-flash" [ G701.User "hi701" ]));
+   p701 "gen all fields" (gen701 { req0 with max_tokens = Some 1402; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 701; stop = Some [ "x701" ] });
+   (* J error of event (16) *)
+   let eoe s = err701 (G701.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p701 "err code 400 plain" (eoe {|{"error":{"message":"ia701","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p701 "err code 401" (eoe {|{"error":{"message":"ua701","code":401,"status":"UNAUTHENTICATED"}}|});
+   p701 "err code 403 plain" (eoe {|{"error":{"message":"pd701","code":403}}|});
+   p701 "err code 429 plain" (eoe {|{"error":{"message":"rl701","code":429}}|});
+   p701 "err code 500 plain" (eoe {|{"error":{"message":"int701","code":500}}|});
+   p701 "err code 502" (eoe {|{"error":{"message":"bg701","code":502}}|});
+   p701 "err code 503 no status" (eoe {|{"error":{"message":"de701","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p701 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc701","code":499}}|});
+   p701 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p701 "err code string numeric" (eoe {|{"error":{"message":"m701","code":"429"}}|});
+   p701 "err code float" (eoe {|{"error":{"message":"m701","code":400.5}}|});
+   p701 "err null fields" (eoe {|{"error":[]}|});
+   p701 "err empty object" (eoe {|{"error":701}|});
+   p701 "err details message" (eoe {|{"error":{"message":"m701","code":400,"details":[{"x":701}]}}|});
+   p701 "err status lowercase" (eoe {|{"error":{"message":"m701","code":400,"status":"invalid_argument"}}|});
+   p701 "err top level string" (eoe {|"e701"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G701.map_finish_reason r tc) in
+   p701 "fin stop no tools" (fin (Some "STOP") false);
+   p701 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p701 "fin safety no tools" (fin (Some "SAFETY") true);
+   p701 "fin recitation" (fin (Some "RECITATION") false);
+   p701 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p701 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p701 "fin spii" (fin (Some "SPII") false);
+   p701 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p701 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p701 "fin other" (fin (Some "OTHER") false);
+   p701 "fin unspecified no tools" (fin None false);
+   p701 "terminal stop" (match G701.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p701 "terminal max tokens" (match G701.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p701 "terminal other" (match G701.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p701 "terminal none" (match G701.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p701 "filtered recitation" (b701 (G701.content_filtered (Some "IMAGE_SAFETY")));
+   p701 "filtered blocklist" (b701 (G701.content_filtered (Some "SPII")));
+   p701 "filtered spii" (b701 (G701.content_filtered (Some "BLOCKLIST")));
+   p701 "filtered none" (b701 (G701.content_filtered (Some "MAX_TOKENS")));
+   p701 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G701.content_filter_reasons)
+   (List.length G701.error_finish_reasons) (List.length G701.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage701 (G701.map_usage (Stream.Json.parse_opt s)) in
+   p701 "usage prompt only" (mu {|{"promptTokenCount":1402,"candidatesTokenCount":701}|});
+   p701 "usage candidates only" (mu {|{"candidatesTokenCount":1402,"thoughtsTokenCount":701}|});
+   p701 "usage total only" (mu {|{"totalTokenCount":1402,"promptTokenCount":701}|});
+   p701 "usage thoughts only" (mu {|{"promptTokenCount":701,"cachedContentTokenCount":1402,"thoughtsTokenCount":701}|});
+   p701 "usage cached only" (mu {|{"toolUsePromptTokenCount":701,"thoughtsTokenCount":701,"candidatesTokenCount":701}|});
+   p701 "usage tooluse only" (mu {|{"promptTokenCount":-701,"candidatesTokenCount":701}|});
+   p701 "usage negative prompt" (mu {|{"totalTokenCount":701.9,"promptTokenCount":1402.5}|});
+   p701 "usage float counts" (mu {|{"promptTokenCount":701,"cost":701}|});
+   p701 "usage cost string" (mu {|{"trafficType":"ON_DEMAND701","promptTokenCount":701}|});
+   p701 "usage empty object" (mu {|null|});
+   p701 "usage null json" (mu {|{"promptTokenCount":701,"candidatesTokenCount":701,"totalTokenCount":1402,"cachedContentTokenCount":701,"thoughtsTokenCount":701,"toolUsePromptTokenCount":701,"cost":0.701}|});
+   p701 "usage extra fields" (mu {|{"candidatesTokenCount":701,"totalTokenCount":701}|});
+   let cont ss = usage701 (G701.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p701 "continued empty" (cont [ {|{"candidatesTokenCount":701,"cost":1.701}|} ]);
+   p701 "continued single" (cont [ {|{"promptTokenCount":701,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1402,"candidatesTokenCount":6}|}; {|{"promptTokenCount":701,"candidatesTokenCount":7}|} ]);
+   p701 "continued three cost" (cont
+   [ {|{"promptTokenCount":701,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p701 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":701,"totalTokenCount":1402}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":701}|} ]);
+   p701 "continued cached sum" (cont
+   [ {|{"promptTokenCount":701,"cost":0.701}|}; {|{"promptTokenCount":1402,"cost":0.444}|} ]);
+   p701 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":701}|}; {|{"candidatesTokenCount":1402}|} ]);
+   p701 "sum tokens empty" (match G701.sum_tokens [ Some 1402.; Some (-701.) ] with None -> "none" | Some f -> string_of_float f);
+   p701 "sum tokens single neg" (match G701.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p701 "step text finish same" (seq701
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi701","thought":true}]}}]}|} ]);
+   p701 "step call finish same" (seq701
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre701"},{"functionCall":{"id":"c701","name":"f","args":{"x":701}}}]}}]}|} ]);
+   p701 "step reasoning only frame" (step1_701 (cand701 {|{"thoughtSignature":"ts701"}|}));
+   p701 "step two calls same frame" (step1_701 (cand701
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":701}}}|}));
+   p701 "step thought sig only part" (step1_701 (cand701 {|{"text":"t701","thought":true,"thoughtSignature":"sig701"}|}));
+   p701 "step text empty no thought" (seq701 [ cand701 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p701 "step call args string" (step1_701 (cand701 {|{"functionCall":{"id":"c701","name":"f","args":"701"}}|}));
+   p701 "step call args int" (step1_701 (cand701 {|{"functionCall":{"id":"c701","name":"f","args":[701]}}|}));
+   p701 "step call args null" (step1_701 (cand701 {|{"functionCall":{"id":"c701","name":"f","args":null}}|}));
+   p701 "step call args array" (step1_701 (cand701 {|{"functionCall":{"id":701,"name":"f","args":{}}}|}));
+   p701 "step call id numeric" (step1_701 (cand701 {|{"functionCall":{"id":"c701","name":701,"args":{}}}|}));
+   p701 "step call name numeric" (step1_701 (cand701 {|{"functionCall":{"id":"c701","name":"f"}}|}));
+   p701 "step executable code part" (step1_701 (cand701 {|{"executableCode":{"language":"PYTHON","code":"x=701"}}|}));
+   p701 "step inline missing mime" (step1_701 (cand701 {|{"inlineData":{"data":"AA701"}}|}));
+   p701 "step inline missing data" (step1_701 (cand701 {|{"inlineData":{"mimeType":"image/png","data":701}}|}));
+   p701 "step file data part" (step1_701 (cand701 {|{"fileData":{"fileUri":"gs://b701/v701.mp4"}}|}));
+   p701 "step candidate index" (step1_701
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p701 "step finish numeric" (seq701 [ {|{"candidates":[{"finishReason":701}]}|} ]);
+   p701 "step usage only frame" (seq701 [ {|{"usageMetadata":"u701"}|} ]);
+   p701 "step feedback other" (seq701 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p701 "step error code string" (step1_701 {|{"error":{"message":"m701","code":503,"status":"UNAVAILABLE"}}|});
+   p701 "step candidates empty" (seq701 [ {|{"candidates":[{}]}|} ]);
+   p701 "step candidates null" (seq701 [ {|{"candidates":[701]}|} ]);
+   p701 "step top array" (step1_701 {|[]|});
+   p701 "step top number" (step1_701 {|701|});
+   p701 "step role MODEL caps" (step1_701 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi701"}]}}]}|});
+   p701 "step text thought false" (step1_701 (cand701 {|{"text":"hi701","thought":"true"}|}));
+   p701 "step text thought string" (step1_701 (cand701 {|{"text":"hi701"},{"functionCall":{"id":"c701","name":"f","args":{}},"thoughtSignature":"cs701"}|}));
+   (* N seq finish next sse (16) *)
+   p701 "seq text then error" (seq701 [ cand701 {|{"text":"hi701","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p701 "seq call finish max" (seq701 [ cand701 {|{"functionCall":{"id":"c701","name":"f","args":{}}}|};
+   {|{"error":{"message":"m701","code":500}}|} ]);
+   p701 "seq next before any" (seqnr701 [ `N; `S {|{"text":"hi701"}|}; `N ]);
+   p701 "seq next after finish" (seqnr701 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late701"}|} ]);
+   p701 "sse crlf" (evs701 (G701.parse_sse ("data: " ^ cand701 {|{"text":"hi701"}|} ^ "\r\n\r\n")));
+   p701 "sse multiline data" (evs701 (G701.parse_sse ("event: message701\ndata: " ^ cand701 {|{"text":"hi701"}|} ^ "\n\n")));
+   p701 "sse done marker" (evs701 (G701.parse_sse "data: [DONE] \n\n"));
+   p701 "sse empty body" (evs701 (G701.parse_sse ": only701\n\n"));
+   p701 "sse include raw error" (evs701 (G701.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m701\",\"code\":503}}\n\n"));
+   p701 "seq two finishes" (seq701 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p701 "seq feedback then finish" (seq701 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p701 "seq usage twice finish" (seq701
+   [ {|{"usageMetadata":{"promptTokenCount":701,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":1402,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p701 "sse custom route valid" (evs701 (G701.parse_sse ~route:"vertex/generate701"
+   ("data: " ^ cand701 {|{"text":"hi701"}|} ^ "\n\n")));
+   p701 "sse custom metadata key" (evs701 (G701.parse_sse ~metadata_key:"vertex701"
+   ("data: " ^ cand701 {|{"text":"hi701"}|} ^ "\n\n")));
+   p701 "seq reasoning call sig" (seq701 [ cand701 {|{"text":"r701","thought":true,"thoughtSignature":"rs701"}|};
+   cand701 {|{"functionCall":{"id":"c701","name":"f","args":{}},"thoughtSignature":"cs701"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p701 "finish events empty parser" (evs701 (Ok (G701.finish_events (G701.create_parser ()))))
+   end in
+   let all701 = List.rev !M701.collected701 in
+   let slice701 a701 b701 =
+     List.filteri (fun i701 _ -> i701 >= a701 && i701 < b701) all701
+   in
+   check "D701 1 path consts"
+     (slice701 0 8 =
+      [
+        "/models/m701;x:streamGenerateContent?alt=sse";
+        "/models/m701(y):streamGenerateContent?alt=sse";
+        "/models/m701&x:streamGenerateContent?alt=sse";
+        "/models/m701%q:streamGenerateContent?alt=sse";
+        "/models/models//m701:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|1914|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini701 false true true" ])
+   ;
+   check "D701 2 legacy suffix punct"
+     (slice701 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D701 3 legacy version caps"
+     (slice701 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D701 4 omits majors"
+     (slice701 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D701 5 omits live gemma"
+     (slice701 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D701 6 fit escape wrap"
+     (slice701 40 48 =
+      [
+        "512";
+        "701";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-701";
+        "5" ])
+   ;
+   check "D701 7 escape tool schema"
+     (slice701 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"701\"&amp;&lt;&gt;";
+        "&amp;quot;701&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra701\\nb701\\n</system-update>" ])
+   ;
+   check "D701 8 tool config media"
+     (slice701 56 64 =
+      [
+        "{\"text\":\"v701 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s701\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"701\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"701\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f701 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f701\"]}}" ])
+   ;
+   check "D701 9 media ref bytes"
+     (slice701 64 72 =
+      [
+        "\240\159\152\128&amp;701";
+        "<system-update>\\n&lt;&lt;701&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f701\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string701\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b701/v701.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D701 10 media types gs"
+     (slice701 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/701\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzcwMQ==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA701\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA701\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA701\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D701 11 contents system sig"
+     (slice701 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA701\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b701/v701.mp4?x=701#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns701\\n</system-update>\"},{\"text\":\"<system-update>\\nt701\\n</system-update>\"},{\"text\":\"<system-update>\\nu701\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u701\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v701\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r701\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r701\",\"thought\":true},{\"text\":\"t701\"}]}]" ])
+   ;
+   check "D701 12 contents empty lists"
+     (slice701 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA701\"}},{\"text\":\"x701\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA701\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c701\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r701\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a701\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns701\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a701\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt701\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r701\\t\"}]}]" ])
+   ;
+   check "D701 13 contents omit emoji"
+     (slice701 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r701\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s701\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id701\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\128701 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 701 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n701\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D701 14 calls signed inputs"
+     (slice701 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s701\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c701\",\"name\":\"f\",\"args\":\"701\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c701\",\"name\":\"f\",\"args\":701},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c701\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c701\",\"name\":\"f\",\"args\":[701,\"x701\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c701\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D701 15 call inputs results"
+     (slice701 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c701\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":701}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c701\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r701\"}}},{\"functionResponse\":{\"id\":\"c701\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r701\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c701\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA701\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a701\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA701\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c701\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b701/v701.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next701\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c701\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA701\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u701\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r701\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c701\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r701\"}}}]}]" ])
+   ;
+   check "D701 16 tool content pending"
+     (slice701 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c701\",\"name\":\"f701/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c701 \",\"name\":\"f701\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c701\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r701\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c701\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA701\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB701\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c701\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre701\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA701\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c701\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap701\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/701\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t701\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D701 17 result omit keep"
+     (slice701 128 136 =
+      [
+        "{\"temperature\":0.701}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-701}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-0.701,\"presencePenalty\":0.701}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D701 18 tool content order"
+     (slice701 136 144 =
+      [
+        "{\"stopSequences\":[\"a701\",\"a701\",\"b701\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-701,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low701\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc701\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi701\"}]}]}" ])
+   ;
+   check "D701 19 gen temp top seed"
+     (slice701 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi701\"}]}],\"serviceTier\":\"flex701\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi701\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi701\"}]}],\"labels\":{\"\":\"v701\",\"k701\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi701\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi701\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi701\"}]}],\"safetySettings\":701}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi701\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi701\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f701\",\"description\":\"d-f701\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g701\",\"description\":\"d-g701\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D701 20 gen budget level body"
+     (slice701 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi701\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi701\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f701\",\"description\":\"d-f701\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f701\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi701\"}]}]}";
+        "{\"maxOutputTokens\":1402,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":701,\"stopSequences\":[\"x701\"]}";
+        "problem=invalid-request message=ia701 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia701\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua701 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua701\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd701 status=403 code=- body={\"error\":{\"message\":\"pd701\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl701 status=429 code=- body={\"error\":{\"message\":\"rl701\",\"code\":429}} cause=-" ])
+   ;
+   check "D701 21 body tier labels safety"
+     (slice701 160 168 =
+      [
+        "problem=internal message=int701 status=500 code=- body={\"error\":{\"message\":\"int701\",\"code\":500}} cause=-";
+        "problem=internal message=bg701 status=502 code=- body={\"error\":{\"message\":\"bg701\",\"code\":502}} cause=-";
+        "problem=internal message=de701 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de701\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc701 status=499 code=- body={\"error\":{\"message\":\"cc701\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m701 status=- code=429 body={\"error\":{\"message\":\"m701\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m701 status=400 code=- body={\"error\":{\"message\":\"m701\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D701 22 body system tools choice"
+     (slice701 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":701} cause=-";
+        "problem=invalid-request message=m701 status=400 code=- body={\"error\":{\"message\":\"m701\",\"code\":400,\"details\":[{\"x\":701}]}} cause=-";
+        "problem=invalid-request message=m701 status=400 code=invalid_argument body={\"error\":{\"message\":\"m701\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e701\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D701 23 error codes status"
+     (slice701 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D701 24 error fields top"
+     (slice701 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D701 25 finish mapping terminal"
+     (slice701 192 200 =
+      [
+        "in=1402. out=701. noncached=1402. cached=- reasoning=- total=2103. cost=- src=-";
+        "in=- out=2103. noncached=- cached=- reasoning=701. total=2103. cost=- src=-";
+        "in=701. out=- noncached=701. cached=- reasoning=- total=1402. cost=- src=-";
+        "in=701. out=- noncached=0. cached=1402. reasoning=701. total=701. cost=- src=-";
+        "in=701. out=1402. noncached=701. cached=- reasoning=701. total=2103. cost=- src=-";
+        "in=-701. out=701. noncached=-701. cached=- reasoning=- total=0. cost=- src=-";
+        "in=1402.5 out=- noncached=1402.5 cached=- reasoning=- total=701.9 cost=- src=-";
+        "in=701. out=- noncached=701. cached=- reasoning=- total=701. cost=701. src=provider" ])
+   ;
+   check "D701 26 filtered usage single"
+     (slice701 200 208 =
+      [
+        "in=701. out=- noncached=701. cached=- reasoning=- total=701. cost=- src=-";
+        "None";
+        "in=1402. out=1402. noncached=701. cached=701. reasoning=701. total=1402. cost=0.701 src=provider";
+        "in=- out=701. noncached=- cached=- reasoning=- total=701. cost=- src=-";
+        "in=- out=701. noncached=- cached=- reasoning=- total=701. cost=1.701 src=provider";
+        "in=701. out=18. noncached=701. cached=- reasoning=- total=719. cost=- src=-";
+        "in=701. out=3. noncached=601. cached=100. reasoning=- total=704. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=751. total=- cost=- src=-" ])
+   ;
+   check "D701 27 usage combos continued"
+     (slice701 208 216 =
+      [
+        "in=701. out=- noncached=701. cached=- reasoning=- total=701. cost=1.145 src=provider";
+        "in=- out=2103. noncached=- cached=- reasoning=- total=2103. cost=- src=-";
+        "701.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi701 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre701 native=None | Text_end text-0 native=None | Tool_call c701 f {\"x\":701} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":701} native=None" ])
+   ;
+   check "D701 28 continued sum parser"
+     (slice701 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t701 native=google={\"thoughtSignature\":\"sig701\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c701 f \"701\" native=None";
+        "Ok[1] Tool_call c701 f [701] native=None";
+        "Ok[1] Tool_call c701 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c701 f {} native=None" ])
+   ;
+   check "D701 29 parser calls args"
+     (slice701 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA701\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":701}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D701 30 parser parts candidates"
+     (slice701 232 240 =
+      [
+        "Error problem=internal message=m701 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m701\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi701 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi701 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi701 native=None | Text_end text-0 native=None | Tool_call c701 f {} native=google={\"thoughtSignature\":\"cs701\"}" ])
+   ;
+   check "D701 31 seq next sse"
+     (slice701 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi701 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c701 f {} native=None ;; Error problem=internal message=m701 status=500 code=- body={\"error\":{\"message\":\"m701\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi701 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi701 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D701 32 sse seq text finish"
+     (slice701 248 256 =
+      [
+        "Error problem=internal message=m701 status=503 code=- body={\"error\":{\"message\":\"m701\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=1402. out=2. noncached=1402. cached=- reasoning=- total=1404. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi701 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi701 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r701 native=google={\"thoughtSignature\":\"rs701\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs701\"} | Tool_call c701 f {} native=google={\"thoughtSignature\":\"cs701\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
