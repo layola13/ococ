@@ -291933,5 +291933,806 @@ finish") reqh with
         "ok 1";
         "ok parts=1" ]))
   ;
+  (* D673 Provider_openai fifty-fourth deep boundary
+     remainder (self-select): rotation D670 openai
+     fifty-third/D671 gemini fifty-third/D672 ai_core
+     fifty-fourth, next openai fifty-fourth;
+     explore measured Provider_openai 2004 lines
+     with fifty-three prior faces still has a full
+     remainder (160/256 values differ from D670
+     after rotation numeric normalization,
+     generic-numeric 137/256), so Provider_openai
+     fifty-fourth is taken. Pins flipped
+     spellings/shapes with 673/1346 values
+     (255/255 gen573 shapes flipped forward a->b,
+     opposite D670 direction, same as D667): consts order and
+     model body, json float, message_of_json,
+     json_of_message, opt/int field, native header,
+     audio, media, lower_user_content, wrap,
+     assistant, tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body673.inc /
+     labels673.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P673 = Provider_openai in
+  let js673 = P673.json_to_string in
+  let obj673 f673 = Message.Object f673 in
+  let str673 s673 = Message.String s673 in
+  let so673 = function None -> "None" | Some s673 -> "Some " ^ s673 in
+  let fo673 = function
+    | None -> "None" | Some f673 -> "Some " ^ string_of_float f673 in
+  let io673 = function
+    | None -> "None" | Some i673 -> "Some " ^ string_of_int i673 in
+  let b673 = string_of_bool in
+  let req673 ?(provider673 = "openai") ?(base_url673 = "")
+      ?(model673 = "m673") msgs673 =
+    { (P673.default_request ~provider:provider673 ~model:model673 msgs673)
+      with P673.base_url = base_url673 } in
+  let err673 (e673 : P673.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e673.problem e673.message (io673 e673.status) (so673 e673.code)
+      (so673 e673.body)
+      (match e673.http with
+       | None -> "None"
+       | Some h673 ->
+           h673.Provider_error.url ^ "/" ^ string_of_int h673.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k673, v673) -> k673 ^ "=" ^ v673) h673.headers))
+      (io673 e673.retry_after_ms) (so673 e673.cause) in
+  let usage673 = function
+    | None -> "None"
+    | Some (u673 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo673 u673.inputTokens) (fo673 u673.outputTokens)
+          (fo673 u673.nonCachedInputTokens) (fo673 u673.cacheReadInputTokens)
+          (fo673 u673.cacheWriteInputTokens) (fo673 u673.reasoningTokens)
+          (fo673 u673.totalTokens) (fo673 u673.cost_usd)
+          (match u673.cost_source with None -> "-" | Some s673 -> s673) in
+  let ev673 = function
+    | Turn.Text_start t673 -> "Text_start " ^ t673.id
+    | Turn.Text_delta t673 -> "Text_delta " ^ t673.id ^ " " ^ t673.text
+    | Turn.Text_end t673 -> "Text_end " ^ t673.id
+    | Turn.Reasoning_start t673 -> "Reasoning_start " ^ t673.id
+    | Turn.Reasoning_delta t673 ->
+        "Reasoning_delta " ^ t673.id ^ " " ^ t673.text
+    | Turn.Reasoning_end t673 -> "Reasoning_end " ^ t673.id
+    | Turn.Tool_input_start t673 -> "Tool_input_start " ^ t673.id ^ " " ^ t673.name
+    | Turn.Tool_input_delta t673 ->
+        "Tool_input_delta " ^ t673.id ^ " " ^ t673.name ^ " " ^ t673.text
+    | Turn.Tool_input_end t673 -> "Tool_input_end " ^ t673.id ^ " " ^ t673.name
+    | Turn.Tool_input_error t673 ->
+        "Tool_input_error " ^ t673.id ^ " " ^ t673.name ^ " raw=" ^ t673.raw
+    | Turn.Tool_call t673 ->
+        "Tool_call " ^ t673.id ^ " " ^ t673.name ^ " " ^ js673 t673.input
+        ^ " pe=" ^ (match t673.providerExecuted with
+                    | None -> "-" | Some x673 -> b673 x673)
+        ^ " nat=" ^ (match t673.native with
+                     | None -> "-" | Some ns673 -> js673 (obj673 ns673))
+    | Turn.Finish t673 ->
+        "Finish " ^ Turn.finish_reason_to_string t673.finish.Turn.reason
+        ^ " raw=" ^ Option.value t673.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage673 t673.usage
+    | Turn.Raw r673 -> "Raw " ^ js673 r673
+    | _ -> "Other" in
+  let evs673 = function
+    | Ok es673 ->
+        "Ok[" ^ string_of_int (List.length es673) ^ "] "
+        ^ String.concat " | " (List.map ev673 es673)
+    | Error e673 -> "Error " ^ err673 e673 in
+  let seq673 ?(require673 = true) ?(raw673 = false) payloads673 =
+    let parser673 =
+      P673.create_parser ~require_finish_reason:require673
+        ~include_raw:raw673 () in
+    let steps673 =
+      List.map (fun p673 -> evs673 (P673.step parser673 p673)) payloads673 in
+    String.concat " ;; " steps673
+    ^ " ;; finish: " ^ evs673 (P673.finish_events parser673) in
+  let sse673 ?(require673 = true) ?(raw673 = false) body673 =
+    evs673
+      (P673.parse_sse ~require_finish_reason:require673 ~include_raw:raw673
+         body673) in
+  let expl673 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t673 ->
+        "targets[" ^ String.concat "," t673.targets ^ "]cap="
+        ^ io673 t673.max_breakpoints in
+  let asset673 source673 mt673 : Ai_core.Media.asset =
+    { source = source673; media_type = mt673 } in
+  let bytes673 mt673 data673 =
+    asset673 (Ai_core.Media.Bytes { data = data673; media_type = mt673 }) mt673 in
+  let b64_673 mt673 data673 =
+    asset673 (Ai_core.Media.Base64 { data = data673; media_type = mt673 }) mt673 in
+  let url673 mt673 u673 =
+    asset673
+      (Ai_core.Media.Url { url = u673; media_type = Some mt673; expires_at = None })
+      mt673 in
+  let ref673 mt673 =
+    asset673
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt673 })
+      mt673 in
+  let try673 f673 = try js673 (f673 ()) with Failure m673 -> "Failure:" ^ m673 in
+  let text673 t673 = Ai_core.Content_part.Text t673 in
+  let med673 ?filename673 a673 =
+    Ai_core.Content_part.Media { asset = a673; filename = filename673; native = None } in
+  let marker673 = Some (obj673 [ ("type", str673 "ephemeral") ]) in
+  let asst673 ?(text673 = "") ?reasoning673 ?(parts673 = []) ?(calls673 = []) () =
+    P673.Assistant
+      { text = text673; reasoning = reasoning673; reasoning_parts = parts673;
+        tool_calls = calls673 } in
+  let call673 id673 name673 input673 : P673.tool_call =
+    { id = id673; name = name673; input = input673; native = None } in
+  let tool673 name673 =
+    P673.make_tool ~name:name673 ~description:"d" ~input_schema:(obj673 []) () in
+  let body673 r673 = try673 (fun () -> P673.body r673) in
+  let schema673 =
+    obj673
+      [ ("type", str673 "object");
+        ("properties", obj673 [ ("input", obj673 [ ("type", str673 "string") ]) ]);
+        ("required", Message.Array [ str673 "input" ]) ] in
+  let ff673 name673 =
+    P673.make_tool ~name:name673 ~description:"d" ~input_schema:schema673
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl673 r673 = expl673 (P673.explicit_of_request r673) in
+  let fr673 r673 =
+    match P673.map_finish_reason r673 with
+    | Ok f673 -> Turn.finish_reason_to_string f673
+    | Error e673 -> "Error:" ^ e673.problem ^ ":" ^ e673.message in
+   let collected673 = ref [] in
+   let p673 _label673 value673 = collected673 := value673 :: !collected673 in
+  (
+  p673 "consts rev" (P673.path ^ "|" ^ P673.default_base_url ^ "|" ^ P673.adapter);
+  p673 "body empty model slash" (body673 (req673 ~model673:"673@Model:673;z=1346" []));
+  p673 "js float 0" (js673 (Message.Float (673.375)));
+  p673 "js float 1" (js673 (Message.Float (-0.673)));
+  p673 "js float 2" (js673 (Message.Float (6.73e11)));
+  p673 "js float 3" (js673 (Message.Float (-1.346e14)));
+  p673 "js float 4" (js673 (Message.Float (673.1346)));
+  p673 "js float 5" (js673 (Message.Float (2e-323)));
+  p673 "js float 6" (js673 (Message.Float (6.73e-308)));
+  p673 "js float 7" (js673 (Message.Float (2.2250738585072014e-308)));
+  p673 "mj '00'" (js673 (P673.message_of_json (Json.Number "67300")));
+  p673 "mj '-00'" (js673 (P673.message_of_json (Json.Number "+673.5")));
+  p673 "mj '+2'" (js673 (P673.message_of_json (Json.Number "673E3")));
+  p673 "mj '007'" (js673 (P673.message_of_json (Json.Number "673_000_673")));
+  p673 "mj '2.'" (js673 (P673.message_of_json (Json.Number "673.e2")));
+  p673 "mj '.25'" (js673 (P673.message_of_json (Json.Number "-.673")));
+  p673 "mj '2e'" (js673 (P673.message_of_json (Json.Number "673e")));
+  p673 "mj '2e-'" (js673 (P673.message_of_json (Json.Number "673e+")));
+  p673 "mj '0x1f'" (js673 (P673.message_of_json (Json.Number "0b101")));
+  p673 "mj '2_000'" (js673 (P673.message_of_json (Json.Number "673_")));
+  p673 "jom 0.2" (Json.to_string (P673.json_of_message (Message.Float (0.))));
+  p673 "jom 2e6" (Json.to_string (P673.json_of_message (Message.Float (-6.73e5))));
+  p673 "jom 2e7" (Json.to_string (P673.json_of_message (Message.Float (6.73e-7))));
+  p673 "jom -2e-7" (Json.to_string (P673.json_of_message (Message.Float (2.718281828459045))));
+  p673 "jom 5.491234673890123" (Json.to_string (P673.json_of_message (Message.Float (nan))));
+  p673 "jom nan" (Json.to_string (P673.json_of_message (Message.Float (neg_infinity))));
+  p673 "jom infinity" (Json.to_string (P673.json_of_message (Message.Float (673.673))));
+  p673 "jom neg_infinity" (Json.to_string (P673.json_of_message (Message.Float (-673673673673673673.))));
+  p673 "field shape" (js673 (obj673 (P673.opt_field "aa673" (Some Message.Null) [("bb673", Message.Int 673)])));
+  p673 "field shape" (io673 (P673.int_field "nn673" (obj673 [("nn673", Message.Bool false)])));
+  p673 "native header" ((match P673.native_header (Some [("a", obj673 [("header", Message.Array [])])]) with None -> "None" | Some j673 -> Json.to_string j673));
+  p673 "native header" ((match P673.native_header (Some [("a", str673 "header")]) with None -> "None" | Some j673 -> Json.to_string j673));
+  p673 "native header" ((match P673.native_header (Some [("a", obj673 [("header", Message.Int 1346)]); ("b", obj673 [("header", Message.Array [str673 "h673"])])]) with None -> "None" | Some j673 -> Json.to_string j673));
+  p673 "native header" ((match P673.native_header (Some [("a", obj673 [("Header", str673 "cap673")])]) with None -> "None" | Some j673 -> Json.to_string j673));
+  p673 "native header" ((match P673.native_header (Some [("a", obj673 [("header", obj673 [("z673", str673 "nested673")])])]) with None -> "None" | Some j673 -> Json.to_string j673));
+  p673 "native header" ((match P673.native_header (Some [("k673", obj673 [("header", obj673 [])])]) with None -> "None" | Some j673 -> Json.to_string j673));
+  p673 "native header" ((match P673.native_header (Some [("a", obj673 [("header", Message.Null); ("header", str673 "second673")])]) with None -> "None" | Some j673 -> Json.to_string j673));
+  p673 "native header" ((match P673.native_header (Some [("header", obj673 [("header", str673 "deep673")])]) with None -> "None" | Some j673 -> Json.to_string j673));
+  p673 "audio audio/aac673" (P673.audio_format "audio/opus673");
+  p673 "audio audio/x-aac673" (P673.audio_format "audio/x-opus673");
+  p673 "audio audio/xx-aac673" (P673.audio_format "audio/vnd.opus673");
+  p673 "audio audio/X-AAC673" (P673.audio_format "Audio/Opus673");
+  p673 "audio aac" (P673.audio_format "opus");
+  p673 "audio x-flac" (P673.audio_format "x-opus");
+  p673 "audio audio/vnd.wave;codecs=673" (P673.audio_format "audio/ogg; codecs=673");
+  p673 "audio audio/" (P673.audio_format "audio673");
+  p673 "audio /" (P673.audio_format "673/");
+  p673 "audio " (P673.audio_format " ");
+  p673 "media" (try673 (fun () -> P673.lower_media_part (bytes673 "image/jxl673" "zz673") None));
+  p673 "media" (try673 (fun () -> P673.lower_media_part (b64_673 "image/bmp673" "Qk0=") (Some "x673.bmp")));
+  p673 "media" (try673 (fun () -> P673.lower_media_part (url673 "video/webm673" "http://v673") None));
+  p673 "media" (try673 (fun () -> P673.lower_media_part (bytes673 "video/mov673" "zz673") None));
+  p673 "media" (try673 (fun () -> P673.lower_media_part (ref673 "audio/mpeg673") None));
+  p673 "media" (try673 (fun () -> P673.lower_media_part (ref673 "image/gif673") (Some "n673.gif")));
+  p673 "media" (try673 (fun () -> P673.lower_media_part (bytes673 "text/csv673" "a,673") None));
+  p673 "media" (try673 (fun () -> P673.lower_media_part (url673 "audio/mpeg" "http://j673") None));
+  p673 "media" (try673 (fun () -> P673.lower_media_part (bytes673 "audio/aac673" "zz673") (Some "a673.aac")));
+  p673 "media" (try673 (fun () -> P673.lower_media_part (b64_673 "audio/opus673" "T2dn") None));
+  p673 "luc" (try673 (fun () -> P673.lower_user_content None [text673 "a673"; text673 "b673"]));
+  p673 "luc" (try673 (fun () -> P673.lower_user_content marker673 [text673 "m673"; med673 (bytes673 "image/png" "zz")]));
+  p673 "luc" (try673 (fun () -> P673.lower_user_content None [med673 (url673 "image/png" "http://i"); med673 (url673 "image/jpeg" "http://j")]));
+  p673 "luc" (try673 (fun () -> P673.lower_user_content marker673 []));
+  p673 "luc" (try673 (fun () -> P673.lower_user_content None [text673 ""]));
+  p673 "luc" (try673 (fun () -> P673.lower_user_content None [med673 (url673 "image/png" "http://i"); text673 "after673"]));
+  p673 "luc" (try673 (fun () -> P673.lower_user_content marker673 [text673 "x673"]));
+  p673 "luc" (try673 (fun () -> P673.lower_user_content (Some (obj673 [("type", str673 "ephemeral"); ("ttl", str673 "673")])) [text673 "b673"]));
+  p673 "wrap lower" (P673.wrap_system_update "&673;");
+  p673 "wrap lower" (P673.wrap_system_update "\"673\" & 'x'");
+  p673 "wrap lower" (P673.wrap_system_update "&quot;673&quot;");
+  p673 "wrap lower" (try673 (fun () -> P673.lower_message (P673.System "\r673")));
+  p673 "wrap lower" (try673 (fun () -> P673.lower_message (P673.User "\t u673 \n")));
+  p673 "wrap lower" (try673 (fun () -> P673.lower_message (P673.System_update "  ")));
+  p673 "wrap lower" (try673 (fun () -> P673.lower_message ~groq:true (P673.System_update "x673")));
+  p673 "wrap lower" (try673 (fun () -> P673.lower_message (P673.User_content [])));
+  p673 "wrap lower" (try673 (fun () -> P673.lower_message (P673.User_content [text673 "h673"; text673 "i673"])));
+  p673 "wrap lower" (try673 (fun () -> P673.lower_message ~custom:(P673.custom_tools [ff673 "f673"] ["grammar673"]) (P673.User "u673")));
+  p673 "assistant" (try673 (fun () -> P673.lower_message (asst673 ~text673:"a673" ~reasoning673:"r673" ())));
+  p673 "assistant" (try673 (fun () -> P673.lower_message (asst673 ~reasoning673:"" ())));
+  p673 "assistant" (try673 (fun () -> P673.lower_message ~groq:true (asst673 ~reasoning673:"r673" ())));
+  p673 "assistant" (try673 (fun () -> P673.lower_message (asst673 ~calls673:[call673 "673" "f673" (Message.Array [Message.Int 673])] ())));
+  p673 "assistant" (try673 (fun () -> P673.lower_message (asst673 ~text673:"t" ~calls673:[call673 "1" "f" (obj673 [("n673", str673 "v673")])] ())));
+  p673 "assistant" (try673 (fun () -> P673.lower_message (asst673 ~calls673:[call673 "1" "f" (Message.Float 6.73); call673 "22" "g" (Message.Bool false)] ())));
+  p673 "assistant" (try673 (fun () -> P673.lower_message ~custom:(P673.custom_tools [ff673 "f673"] ["text"]) (asst673 ~calls673:[call673 "1" "f" (obj673 [("input", str673 "hi673")])] ())));
+  p673 "assistant" (try673 (fun () -> P673.lower_message ~custom:(P673.custom_tools [ff673 "f673"] ["text"]) (asst673 ~calls673:[call673 "1" "f" (obj673 [("input", Message.Null)])] ())));
+  p673 "assistant" (try673 (fun () -> P673.lower_message ~custom:(P673.custom_tools [ff673 "f673"] ["text"]) (asst673 ~calls673:[call673 "1" "g" (obj673 [("input", obj673 [])])] ())));
+  p673 "assistant" (try673 (fun () -> P673.lower_message (asst673 ~parts673:[("p673", None); ("q673", Some [("openai", obj673 [("k673", str673 "v673")])])] ~text673:"t673" ())));
+  p673 "toolcontent" (try673 (fun () -> P673.lower_message (P673.Tool_result {id="x673"; content="r673"})));
+  p673 "toolcontent" (try673 (fun () -> P673.lower_message (P673.Tool_result {id=" "; content=" "})));
+  p673 "toolcontent" (try673 (fun () -> P673.lower_message (P673.Tool_result_content {id="1"; content=[med673 (url673 "image/png" "http://i"); text673 "cap673 tail"]})));
+  p673 "toolcontent" (try673 (fun () -> P673.lower_message (P673.Tool_result_content {id="1"; content=[text673 "only673"]})));
+  p673 "toolcontent" (try673 (fun () -> P673.lower_message (P673.Assistant_content [])));
+  p673 "toolcontent" (try673 (fun () -> P673.lower_message (P673.Assistant_content [text673 "a673"; med673 (url673 "image/png" "http://i")])));
+  p673 "toolcontent" (try673 (fun () -> P673.lower_message (P673.Assistant_compaction {provider="r673"; id=None; encrypted=Some "e673"; text=None})));
+  p673 "toolcontent" (try673 (fun () -> P673.lower_message (P673.Effort_update (Some "low673"))));
+  p673 "cached" (try673 (fun () -> P673.lower_message_cached marker673 (P673.System "s673")));
+  p673 "cached" (try673 (fun () -> P673.lower_message_cached None (P673.User_content [text673 "c673"])));
+  p673 "cached" (try673 (fun () -> P673.lower_message_cached marker673 (P673.User "u673")));
+  p673 "cached" (try673 (fun () -> P673.lower_message_cached marker673 (P673.User_content [text673 "a673"; text673 "b673"])));
+  p673 "cached" (try673 (fun () -> P673.lower_message_cached marker673 (asst673 ~text673:"t673" ~reasoning673:"r673" ())));
+  p673 "cached" (try673 (fun () -> P673.lower_message_cached marker673 (P673.Tool_result {id="1"; content="r673"})));
+  p673 "cached" (js673 (Message.Array (P673.lower_messages_cached marker673 (P673.User "u673"))));
+  p673 "cached" (js673 (Message.Array (P673.lower_messages_cached None (P673.Tool_result_content {id="1"; content=[text673 "a673"; text673 "b673"]}))));
+  p673 "cached" (js673 (Message.Array (P673.lower_messages_cached None (P673.User_content [med673 (url673 "image/png" "http://i")]))));
+  p673 "cached" (try673 (fun () -> P673.lower_message_cached marker673 (P673.System_update "x673")));
+  p673 "has tool" (b673 (P673.has_tool_history [P673.Tool_result {id="1"; content="r673"}]));
+  p673 "has tool" (b673 (P673.has_tool_history [asst673 ~calls673:[call673 "1" "f673" (obj673 [])] ()]));
+  p673 "has tool" (b673 (P673.has_tool_history [P673.System_update "x673"]));
+  p673 "has tool" (b673 (P673.has_tool_history [P673.Assistant_content [med673 (url673 "image/png" "http://i")]]));
+  p673 "has tool" (b673 (P673.has_tool_history [asst673 ~parts673:[("p673", None)] ()]));
+  p673 "has tool" (b673 (P673.has_tool_history [P673.User "u673"; P673.Tool_result_content {id="1"; content=[text673 "r673"]}]));
+  p673 "contains" (b673 (P673.contains_sub "6735" "55"));
+  p673 "contains" (b673 (P673.contains_sub "abc" "c673"));
+  p673 "contains" (b673 (P673.contains_sub "" "673"));
+  p673 "detect" (P673.max_tokens_field (req673 ~provider673:"groq673" ~base_url673:"" []) ^ "/" ^ b673 (P673.supports_store (req673 ~provider673:"groq673" ~base_url673:"" [])) ^ "/" ^ b673 (P673.supports_strict_mode (req673 ~provider673:"groq673" ~base_url673:"" [])));
+  p673 "detect" (P673.max_tokens_field (req673 ~provider673:"openrouter673" ~base_url673:"" []) ^ "/" ^ b673 (P673.supports_store (req673 ~provider673:"openrouter673" ~base_url673:"" [])) ^ "/" ^ b673 (P673.supports_strict_mode (req673 ~provider673:"openrouter673" ~base_url673:"" [])));
+  p673 "detect" (P673.max_tokens_field (req673 ~provider673:"together673" ~base_url673:"" []) ^ "/" ^ b673 (P673.supports_store (req673 ~provider673:"together673" ~base_url673:"" [])) ^ "/" ^ b673 (P673.supports_strict_mode (req673 ~provider673:"together673" ~base_url673:"" [])));
+  p673 "detect" (P673.max_tokens_field (req673 ~provider673:"fireworks673" ~base_url673:"" []) ^ "/" ^ b673 (P673.supports_store (req673 ~provider673:"fireworks673" ~base_url673:"" [])) ^ "/" ^ b673 (P673.supports_strict_mode (req673 ~provider673:"fireworks673" ~base_url673:"" [])));
+  p673 "detect" (P673.max_tokens_field (req673 ~provider673:"cerebras673" ~base_url673:"" []) ^ "/" ^ b673 (P673.supports_store (req673 ~provider673:"cerebras673" ~base_url673:"" [])) ^ "/" ^ b673 (P673.supports_strict_mode (req673 ~provider673:"cerebras673" ~base_url673:"" [])));
+  p673 "detect" (P673.max_tokens_field (req673 ~provider673:"xai673" ~base_url673:"" []) ^ "/" ^ b673 (P673.supports_store (req673 ~provider673:"xai673" ~base_url673:"" [])) ^ "/" ^ b673 (P673.supports_strict_mode (req673 ~provider673:"xai673" ~base_url673:"" [])));
+  p673 "detect" (P673.max_tokens_field (req673 ~provider673:"perplexity673" ~base_url673:"" []) ^ "/" ^ b673 (P673.supports_store (req673 ~provider673:"perplexity673" ~base_url673:"" [])) ^ "/" ^ b673 (P673.supports_strict_mode (req673 ~provider673:"perplexity673" ~base_url673:"" [])));
+  p673 "detect" (P673.max_tokens_field (req673 ~provider673:"x" ~base_url673:"https://api.z.ai/api/paas/v4" []) ^ "/" ^ b673 (P673.supports_store (req673 ~provider673:"x" ~base_url673:"https://api.deepseek.com/v1" [])) ^ "/" ^ b673 (P673.supports_strict_mode (req673 ~provider673:"x" ~base_url673:"https://api.deepseek.com/v1" [])));
+  p673 "detect" (P673.max_tokens_field (req673 ~provider673:"x" ~base_url673:"https://api.moonshot.cn/v1" []) ^ "/" ^ b673 (P673.supports_store (req673 ~provider673:"x" ~base_url673:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b673 (P673.supports_strict_mode (req673 ~provider673:"x" ~base_url673:"https://api.z.ai/api/paas/v4" [])));
+  p673 "explicit" (show_expl673 (req673 ~provider673:"openai" ~base_url673:"" ~model673:"gpt-673" []));
+  p673 "explicit" (show_expl673 (req673 ~provider673:"digitalocean" ~base_url673:"" ~model673:"m673" []));
+  p673 "explicit" (show_expl673 (req673 ~provider673:"openrouter" ~base_url673:"" ~model673:"anthropic/claude-673" []));
+  p673 "explicit" (show_expl673 (req673 ~provider673:"openrouter" ~base_url673:"" ~model673:"openai/gpt-673-mini" []));
+  p673 "explicit" (show_expl673 (req673 ~provider673:"alibaba" ~base_url673:"" ~model673:"qwen3-673-max" []));
+  p673 "explicit" (show_expl673 (req673 ~provider673:"alibaba" ~base_url673:"" ~model673:"qwq-673" []));
+  p673 "explicit" (show_expl673 (req673 ~provider673:"alibaba" ~base_url673:"" ~model673:"glm-673" []));
+  p673 "explicit" (show_expl673 (req673 ~provider673:"x" ~base_url673:"https://openrouter.ai/api/v1" ~model673:"google/gemini-673" []));
+  p673 "explicit" (show_expl673 (req673 ~provider673:"x" ~base_url673:"https://inference.do-ai.run/v1" ~model673:"claude673" []));
+  p673 "split" ((let (s673,o673,r673)=P673.split_system [P673.System "a673"] in String.concat "+" s673 ^ "@" ^ string_of_int o673 ^ "/" ^ string_of_int (List.length r673)));
+  p673 "split" ((let (s673,o673,r673)=P673.split_system [P673.System_update "x673"; P673.System "a673"; P673.User "u"] in String.concat "+" s673 ^ "@" ^ string_of_int o673 ^ "/" ^ string_of_int (List.length r673)));
+  p673 "split" ((let (s673,o673,r673)=P673.split_system [P673.User "u"; P673.System_update "x673"] in String.concat "+" s673 ^ "@" ^ string_of_int o673 ^ "/" ^ string_of_int (List.length r673)));
+  p673 "split" ((let (s673,o673,r673)=P673.split_system [P673.System ""; P673.User "u"; P673.System "d673"] in String.concat "+" s673 ^ "@" ^ string_of_int o673 ^ "/" ^ string_of_int (List.length r673)));
+  p673 "abstract" ((let a673=P673.abstract_message (P673.System "s673") in a673.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt673 -> pt673.Ai_core.Cache_policy.kind) a673.content)));
+  p673 "abstract" ((let a673=P673.abstract_message (P673.User "u673") in a673.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt673 -> pt673.Ai_core.Cache_policy.kind) a673.content)));
+  p673 "abstract" ((let a673=P673.abstract_message (P673.Tool_result {id="1"; content="r673"}) in a673.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt673 -> pt673.Ai_core.Cache_policy.kind) a673.content)));
+  p673 "abstract" ((let a673=P673.abstract_message (P673.Assistant_content [text673 "a673"]) in a673.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt673 -> pt673.Ai_core.Cache_policy.kind) a673.content)));
+  p673 "abstract" ((let a673=P673.abstract_message (P673.Effort_update None) in a673.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt673 -> pt673.Ai_core.Cache_policy.kind) a673.content)));
+  p673 "cache" ((let (mm673,tm673)=P673.cache_markers (req673 [P673.User "u673"]) in string_of_int (List.length mm673) ^ "/" ^ string_of_int (List.length tm673)));
+  p673 "cache" ((let (mm673,tm673)=P673.cache_markers { (req673 ~provider673:"openrouter" [P673.System "s"; P673.User "u"]) with P673.tools=[tool673 "f673"] } in String.concat "," (List.map (fun (i673,m673)->string_of_int i673 ^ "=" ^ (match m673 with None->"-"|Some v673->js673 v673)) mm673) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v673->js673 v673) tm673)));
+  p673 "cache" ((let p673=P673.cache_placement { (req673 ~provider673:"digitalocean" [P673.System "s"; P673.User "u"]) with P673.tools=[tool673 "f673"; tool673 "g673"] } in string_of_int (List.length p673.system_hints) ^ "/" ^ string_of_int (List.length p673.message_hints) ^ "/" ^ string_of_int (List.length p673.tool_hints)));
+  p673 "cache" (body673 { (req673 ~provider673:"openrouter" [P673.System "s"; P673.User "u"]) with P673.tools=[tool673 "f673"] });
+  p673 "cache" (body673 { (req673 [P673.System "s"; P673.User "u"]) with P673.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some true });
+  p673 "cache" (body673 { (req673 [P673.System "s"; P673.User "u"]) with P673.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=None });
+  p673 "body opts" (body673 { (req673 [P673.User "u"]) with P673.max_tokens=Some 673 });
+  p673 "body opts" (body673 { (req673 [P673.User "u"]) with P673.temperature=Some 0.673 });
+  p673 "body opts" (body673 { (req673 [P673.User "u"]) with P673.top_p=Some 0.673; frequency_penalty=Some 0.673; presence_penalty=Some (-0.673) });
+  p673 "body opts" (body673 { (req673 [P673.User "u"]) with P673.seed=Some 673; stop=Some ["b673"] });
+  p673 "body opts" (body673 { (req673 [P673.User "u"]) with P673.reasoning_effort=Some "low673" });
+  p673 "body opts" (body673 { (req673 [P673.User "u"]) with P673.store=Some true });
+  p673 "body opts" (body673 { (req673 [P673.User "u"]) with P673.parallel_tool_calls=Some false });
+  p673 "body opts" (body673 { (req673 [P673.User "u"]) with P673.metadata=Some [("k673","v673")]; safety_identifier=Some "s673"; prompt_cache_key=Some "k673"; service_tier=Some "default673"; verbosity=Some "low673" });
+  p673 "body opts" (body673 { (req673 [P673.User "u"]) with P673.stream_usage=true });
+  p673 "body tools" (body673 { (req673 [P673.User "u"]) with P673.tools=[tool673 "f673"] });
+  p673 "body tools" (body673 { (req673 [P673.User "u"]) with P673.tools=[tool673 "f673"; tool673 "g673"]; tool_choice=Some P673.Auto });
+  p673 "body tools" (body673 { (req673 [P673.User "u"]) with P673.tools=[tool673 "f673"; tool673 "g673"]; tool_choice=Some P673.Required });
+  p673 "body tools" (body673 { (req673 [P673.User "u"]) with P673.tools=[tool673 "f673"]; tool_choice=Some P673.None_choice });
+  p673 "body tools" (body673 { (req673 [P673.User "u"]) with P673.tools=[tool673 "f673"]; tool_choice=Some (P673.Function "g673") });
+  p673 "body tools" (body673 { (req673 [P673.User "u"]) with P673.tool_choice=Some P673.Auto });
+  p673 "body tools" (body673 { (req673 [P673.User "u"]) with P673.tool_choice=Some P673.None_choice });
+  p673 "body tools" (body673 { (req673 [P673.User "u"]) with P673.tools=[P673.make_tool ~name:"" ~description:"" ~input_schema:Message.Null ()] });
+  p673 "body tools" (body673 { (req673 ~provider673:"groq" [P673.User "u"]) with P673.groq=true; tools=[tool673 "f673"] });
+  p673 "body msgs" (body673 (req673 [P673.System "s673"; P673.User "u673"; asst673 ~text673:"a673" (); P673.User "v673"]));
+  p673 "body msgs" (body673 (req673 [P673.User "u"; P673.System_update "x673"; P673.User "v673"]));
+  p673 "body msgs" (body673 (req673 [P673.System "s673"; P673.System_update "x673"; P673.User "u"]));
+  p673 "body msgs" (body673 (req673 [P673.System ""; P673.System "s673"; P673.User "u"]));
+  p673 "body msgs" (body673 { (req673 [P673.User "u"]) with P673.groq=true; reasoning_format=Some "raw"; include_reasoning=Some false; user=Some "u673" });
+  p673 "body msgs" (body673 { (req673 ~model673:"gpt-oss-673b" [P673.User "u"]) with P673.groq=true });
+  p673 "body msgs" (body673 { (req673 [asst673 ~text673:"t673" ~reasoning673:"r673" ()]) with P673.groq=true });
+  p673 "body msgs" (body673 (req673 [P673.Tool_result {id="1"; content="r673"}; P673.User "u673"]));
+  p673 "classify" (err673 (P673.classify ~message:"m673" ()));
+  p673 "classify" (err673 (P673.classify ~message:"" ~status:673 ()));
+  p673 "classify" (err673 (P673.classify ~message:"Rate limit exceeded673" ()));
+  p673 "classify" (err673 (P673.classify ~message:"insufficient quota673" ~status:402 ()));
+  p673 "classify" (err673 (P673.classify ~message:"m" ~status:673 ~code:"invalid api key673" ()));
+  p673 "classify" (err673 (P673.classify ~message:"m" ~status:673 ~code:"model not found673" ()));
+  p673 "classify" (err673 (P673.classify ~message:"m" ~status:673 ~retry_after_ms:673 ()));
+  p673 "classify" (err673 (P673.classify ~message:"m" ~status:673 ~headers:[("retry-after","673")] ~url:"https://api.openai.com/v673" ()));
+  p673 "classify" (err673 (P673.classify ~message:"Context length exceeded673" ~status:673 ()));
+  p673 "http ci" (err673 (P673.with_http (P673.classify ~message:"m673" ()) ~url:"https://c673" ~status:673 ~headers:[]));
+  p673 "http ci" (err673 (P673.with_http (P673.classify ~message:"m673b" ~status:673 ()) ~url:"https://d673" ~status:(-673) ~headers:[("Z673","w")]));
+  p673 "http ci" (b673 (P673.contains_ci "World673" "ORL"));
+  p673 "http ci" (b673 (P673.contains_ci "World673" "orld673 "));
+  p673 "http ci" (b673 (P673.contains_ci "" "a"));
+  p673 "http ci" (b673 (P673.contains_ci "xyz673" ""));
+  p673 "finish stop" (fr673 "STOP");
+  p673 "finish length" (fr673 "Length");
+  p673 "finish tool_calls" (fr673 "tool-calls");
+  p673 "finish content_filter" (fr673 "content-filter");
+  p673 "finish function_call" (fr673 "function-call");
+  p673 "finish eos" (fr673 "EOS");
+  p673 "finish end_turn" (fr673 "end-turn");
+  p673 "finish max_tokens" (fr673 "max-tokens");
+  p673 "finish refusal" (fr673 "Refusal");
+  p673 "usage" (fo673 (P673.sum_tokens [Some 673.; Some 6.73]));
+  p673 "usage" (fo673 (P673.sum_tokens [Some (-673.); Some 673.]));
+  p673 "usage" (usage673 (P673.map_usage None));
+  p673 "usage" (usage673 (P673.map_usage (Some (obj673 []))));
+  p673 "usage" (usage673 (P673.map_usage (Some (obj673 [("prompt_tokens",Message.Int 673);("completion_tokens",Message.Int 673);("total_tokens",Message.Int 1346)]))));
+  p673 "usage" (usage673 (P673.map_usage (Some (obj673 [("prompt_tokens",Message.Int 673);("prompt_tokens_details",obj673 [("cached_tokens",Message.Int 673)])]))));
+  p673 "usage" (usage673 (P673.map_usage (Some (obj673 [("completion_tokens",Message.Int 673);("completion_tokens_details",obj673 [("reasoning_tokens",Message.Int 673)])]))));
+  p673 "usage" (usage673 (P673.map_usage (Some (obj673 [("prompt_tokens",Message.Float 673.9);("completion_tokens",str673 "673")]))));
+  p673 "usage" (usage673 (P673.map_usage (Some (obj673 [("cost",Message.Float 0.673)]))));
+  p673 "reasoning" ((match P673.reasoning_delta (obj673 [("reasoning_content",str673 "r673")]) with None->"None"|Some (k673,t673)->k673^"="^t673));
+  p673 "reasoning" ((match P673.reasoning_delta (obj673 [("reasoning",str673 "r673")]) with None->"None"|Some (k673,t673)->k673^"="^t673));
+  p673 "reasoning" ((match P673.reasoning_delta (obj673 [("reasoning_text",str673 "r673b");("reasoning",str673 "r673")]) with None->"None"|Some (k673,t673)->k673^"="^t673));
+  p673 "reasoning" ((match P673.reasoning_delta (obj673 []) with None->"None"|Some (k673,t673)->k673^"="^t673));
+  p673 "reasoning" (so673 (P673.reasoning_detail_text (obj673 [("reasoning_details",Message.Array [obj673 [("type",str673 "reasoning.text");("text",str673 "T673")]])]) ~hide_summary:false));
+  p673 "reasoning" (so673 (P673.reasoning_detail_text (obj673 [("reasoning_details",Message.Array [obj673 [("type",str673 "summary");("summary",str673 "S673")]])]) ~hide_summary:true));
+  p673 "reasoning" (so673 (P673.reasoning_detail_text (obj673 [("reasoning_details",str673 "x673")]) ~hide_summary:false));
+  p673 "reasoning" (so673 (P673.reasoning_detail_text (obj673 [("reasoning_details",Message.Array [obj673 [("type",str673 "other673")]])]) ~hide_summary:false));
+  p673 "step" (seq673 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"e673\",\"function\":{\"name\":\"g673\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p673 "step" (seq673 ["{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p673 "step" (seq673 ["{\"choices\":[{\"delta\":{\"refusal\":\"no673\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p673 "step" (seq673 ["{\"error\":{\"message\":\"boom673\",\"code\":\"c673\"}}"]);
+  p673 "step" (seq673 ["garbage673"; "{\"choices\":[{\"delta\":{\"content\":\"a673\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p673 "step" (seq673 ["{\"choices\":[{\"delta\":{\"content\":673},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p673 "step" (seq673 ["{\"choices\":null}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p673 "step" (seq673 ["{\"choices\":[{\"delta\":null,\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p673 "step" (seq673 ["{\"choices\":[{\"delta\":{\"content\":\"a673\",\"reasoning_content\":\"r673\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p673 "step usage" (seq673 ["{\"usage\":{\"prompt_tokens\":673,\"prompt_tokens_details\":{\"cached_tokens\":673}}}"; "[DONE]"]);
+  p673 "step usage" (seq673 ["{\"choices\":[{\"delta\":{\"content\":\"a673\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":1346}}"; "[DONE]"]);
+  p673 "step usage" (seq673 ~raw673:true ["{\"choices\":[{\"delta\":{\"content\":\"a673\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p673 "step usage" (seq673 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r673\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p673 "step usage" (seq673 ["{\"choices\":[{\"delta\":{\"content\":\"x673\"},\"finish_reason\":\"eos673\"}]}"; "[DONE]"]);
+  p673 "step usage" (seq673 ["{\"choices\":[{\"delta\":{\"content\":\"a673\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":6.73}}"; "[DONE]"]);
+  p673 "step tools" (seq673 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":1,\"id\":\"d673\",\"function\":{\"name\":\"g673\",\"arguments\":\"{\\\"y\\\":673}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p673 "step tools" (seq673 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c673\",\"function\":{\"name\":\"f673\",\"arguments\":\"{\\\"x673\\\":\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"673\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p673 "step tools" (seq673 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c673\",\"function\":{\"name\":\"f673\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c673\",\"function\":{\"name\":\"f673\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p673 "step tools" (seq673 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c673\",\"function\":{\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p673 "step tools" (seq673 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":673,\"function\":{\"name\":\"f673\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p673 "step tools" (seq673 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c673\",\"function\":{\"name\":\"f673\",\"arguments\":\"not json673\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p673 "sse" (sse673 "id: 673\ndata: {\"choices\":[{\"delta\":{\"content\":\"a673\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p673 "sse" (sse673 "retry: 673\ndata: {\"choices\":[{\"delta\":{\"content\":\"b673\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p673 "sse" (sse673 "data: [DONE] \n\n");
+  p673 "sse" (sse673 "");
+  p673 "sse" (sse673 ~require673:false "data: {\"choices\":[{\"delta\":{\"content\":\"a673\"},\"finish_reason\":\"length\"}]}\n\n");
+  p673 "sse" (sse673 "event: error673\ndata: {\"error\":{\"message\":\"boom673\"}}\n\n");
+  p673 "sse" (sse673 "data: {\"choices\":[{\"delta\":{\"content\":\"a673\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]");
+  p673 "sse" (sse673 "data: {\"choices\":[{\"delta\":{\"content\":\"a673\"}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p673 "custom" (String.concat "," (List.map fst (P673.custom_tools [ff673 "f673"] ["text"; "grammar673"])));
+  p673 "custom" (String.concat "," (List.map fst (P673.custom_tools [ff673 "f673"; ff673 "g673"] ["text"])));
+  p673 "custom" (String.concat "," (List.map fst (P673.custom_tools [ff673 "f673"] [])));
+  p673 "custom" (body673 { (req673 [P673.User "u"]) with P673.tools=[ff673 "f673"]; freeform_formats=["grammar673"; "text"] });
+  p673 "custom" (body673 { (req673 [P673.User "u"]) with P673.tools=[tool673 "g673"; ff673 "f673"]; freeform_formats=["text"] });
+  p673 "custom" (body673 { (req673 [P673.User "u"; asst673 ~calls673:[call673 "c1" "f673" (obj673 [("input",str673 "hi673")])] ()]) with P673.tools=[ff673 "f673"]; freeform_formats=["text"] });
+  p673 "tail" (body673 (req673 ~provider673:"openrouter" ~base_url673:"https://example.org/v673" ~model673:"org673/m673" [P673.User "u"]));
+  p673 "tail" (js673 (Message.Array [Message.Array [Message.Int 673]; Message.Null; str673 "y673"]));
+  p673 "tail" (seq673 ["{\"choices\":[{\"delta\":{\"content\":\"a673\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late673\"}}"]);
+  p673 "tail" (usage673 (P673.map_usage (Some (obj673 [("cost",Message.Float 0.673);("prompt_tokens",Message.Int 1346)]))));
+  p673 "tail" (fr673 "length673");
+  p673 "tail" (P673.audio_format "audio/ogg; codecs=opus673");
+  p673 "tail" (try673 (fun () -> P673.lower_message (P673.User_content [med673 (url673 "image/png" "http://i"); text673 "cap673"])));
+  p673 "tail" (body673 { (req673 [P673.User "u"]) with P673.tools=[tool673 "f673"]; parallel_tool_calls=Some false; tool_choice=Some P673.None_choice })
+   );
+   let all673 = List.rev !collected673 in
+   let slice673 a673 b673 =
+     List.filteri (fun i673 _ -> i673 >= a673 && i673 < b673) all673
+   in
+   check "D673 1 consts rev"
+     (slice673 0 8 =
+      [
+        "/chat/completions|https://api.openai.com/v1|openai-chat";
+        "{\"model\":\"673@Model:673;z=1346\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "673.375";
+        "-0.673";
+        "673000000000.0";
+        "-134600000000000.0";
+        "673.135";
+        "1.97626e-323" ])
+   ;
+   check "D673 2 js float 6"
+     (slice673 8 16 =
+      [
+        "6.73e-308";
+        "2.22507e-308";
+        "67300";
+        "673.5";
+        "673000.0";
+        "673000673";
+        "67300.0";
+        "-0.673" ])
+   ;
+   check "D673 3 mj '2e'"
+     (slice673 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "5";
+        "673";
+        "0";
+        "-673000";
+        "6.73e-07";
+        "2.71828" ])
+   ;
+   check "D673 4 jom 5.491234673890123"
+     (slice673 24 32 =
+      [
+        "nan";
+        "-inf";
+        "673.673";
+        "-6.73674e+17";
+        "{\"bb673\":673,\"aa673\":null}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D673 5 native header"
+     (slice673 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"deep673\"";
+        "opus673";
+        "opus673" ])
+   ;
+   check "D673 6 audio audio/xx-aac673"
+     (slice673 40 48 =
+      [
+        "vnd.opus673";
+        "Opus673";
+        "opus";
+        "opus";
+        "ogg; codecs=673";
+        "audio673";
+        "";
+        " " ])
+   ;
+   check "D673 7 media"
+     (slice673 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/jxl673;base64,eno2NzM=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/bmp673;base64,Qk0=\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v673\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/mov673;base64,eno2NzM=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/csv673";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D673 8 media"
+     (slice673 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno2NzM=\",\"format\":\"aac673\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"T2dn\",\"format\":\"opus673\"}}";
+        "\"a673b673\"";
+        "[{\"type\":\"text\",\"text\":\"m673\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}}]";
+        "[]";
+        "\"\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"after673\"}]" ])
+   ;
+   check "D673 9 luc"
+     (slice673 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"x673\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"text\",\"text\":\"b673\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"673\"}}]";
+        "<system-update>\010&amp;673;\010</system-update>";
+        "<system-update>\010\"673\" &amp; 'x'\010</system-update>";
+        "<system-update>\010&amp;quot;673&amp;quot;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\r673\"}";
+        "{\"role\":\"user\",\"content\":\"\\t u673 \\n\"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n  \\n</system-update>\"}" ])
+   ;
+   check "D673 10 wrap lower"
+     (slice673 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx673\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h673i673\"}";
+        "{\"role\":\"user\",\"content\":\"u673\"}";
+        "{\"role\":\"assistant\",\"content\":\"a673\",\"reasoning_content\":\"r673\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r673\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"673\",\"type\":\"function\",\"function\":{\"name\":\"f673\",\"arguments\":\"[673]\"}}]}" ])
+   ;
+   check "D673 11 assistant"
+     (slice673 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"n673\\\":\\\"v673\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"6.73\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"false\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"hi673\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":null}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":{}}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t673\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"x673\",\"content\":\"r673\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\" \",\"content\":\" \"}" ])
+   ;
+   check "D673 12 toolcontent"
+     (slice673 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap673 tail\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only673\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"s673\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":\"c673\"}" ])
+   ;
+   check "D673 13 cached"
+     (slice673 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u673\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"a673\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"b673\"}]}";
+        "{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"t673\",\"cache_control\":{\"type\":\"ephemeral\"}}],\"reasoning_content\":\"r673\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"r673\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u673\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"a673\\nb673\"}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"<system-update>\\nx673\\n</system-update>\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D673 14 has tool"
+     (slice673 104 112 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false" ])
+   ;
+   check "D673 15 contains"
+     (slice673 112 120 =
+      [
+        "false";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D673 16 detect"
+     (slice673 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_completion_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D673 17 explicit"
+     (slice673 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a673@1/0";
+        "@0/3";
+        "@0/2";
+        "@1/2";
+        "system:text" ])
+   ;
+   check "D673 18 abstract"
+     (slice673 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-";
+        "1/1/1";
+        "{\"model\":\"m673\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f673\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D673 19 cache"
+     (slice673 144 152 =
+      [
+        "{\"model\":\"m673\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m673\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m673\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":673,\"store\":false}";
+        "{\"model\":\"m673\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":0.673,\"store\":false}";
+        "{\"model\":\"m673\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":0.673,\"frequency_penalty\":0.673,\"presence_penalty\":-0.673,\"store\":false}";
+        "{\"model\":\"m673\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":673,\"stop\":[\"b673\"],\"store\":false}";
+        "{\"model\":\"m673\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"low673\",\"store\":false}";
+        "{\"model\":\"m673\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":true}" ])
+   ;
+   check "D673 20 body opts"
+     (slice673 152 160 =
+      [
+        "{\"model\":\"m673\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m673\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"prompt_cache_key\":\"k673\",\"verbosity\":\"low673\",\"service_tier\":\"default673\",\"metadata\":{\"k673\":\"v673\"},\"safety_identifier\":\"s673\"}";
+        "{\"model\":\"m673\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m673\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f673\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m673\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f673\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g673\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m673\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f673\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g673\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m673\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f673\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"g673\", which is not one of the request's tools" ])
+   ;
+   check "D673 21 body tools"
+     (slice673 160 168 =
+      [
+        "{\"model\":\"m673\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m673\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m673\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"\",\"description\":\"\",\"parameters\":null,\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m673\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f673\",\"description\":\"d\",\"parameters\":{}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m673\",\"messages\":[{\"role\":\"system\",\"content\":\"s673\"},{\"role\":\"user\",\"content\":\"u673\"},{\"role\":\"assistant\",\"content\":\"a673\"},{\"role\":\"user\",\"content\":\"v673\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m673\",\"messages\":[{\"role\":\"user\",\"content\":\"u\\n<system-update>\\nx673\\n</system-update>\"},{\"role\":\"user\",\"content\":\"v673\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m673\",\"messages\":[{\"role\":\"system\",\"content\":\"s673\"},{\"role\":\"user\",\"content\":\"<system-update>\\nx673\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m673\",\"messages\":[{\"role\":\"system\",\"content\":\"\"},{\"role\":\"system\",\"content\":\"s673\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D673 22 body msgs"
+     (slice673 168 176 =
+      [
+        "{\"model\":\"m673\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"raw\",\"include_reasoning\":false,\"user\":\"u673\"}";
+        "{\"model\":\"gpt-oss-673b\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m673\",\"messages\":[{\"role\":\"assistant\",\"content\":\"t673\",\"reasoning\":\"r673\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m673\",\"messages\":[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r673\"},{\"role\":\"user\",\"content\":\"u673\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg=m673 status=None code=None body=None http=None retry=None cause=None";
+        "problem=internal msg= status=Some 673 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=Rate limit exceeded673 status=None code=None body=None http=None retry=None cause=None";
+        "problem=quota msg=insufficient quota673 status=Some 402 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D673 23 classify"
+     (slice673 176 184 =
+      [
+        "problem=internal msg=m status=Some 673 code=Some invalid api key673 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 673 code=Some model not found673 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 673 code=None body=None http=None retry=Some 673 cause=None";
+        "problem=internal msg=m status=Some 673 code=None body=None http=https://api.openai.com/v673/673/retry-after=673 retry=None cause=None";
+        "problem=internal msg=Context length exceeded673 status=Some 673 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m673 status=Some 673 code=None body=None http=https://c673/673/ retry=None cause=None";
+        "problem=internal msg=m673b status=Some 673 code=None body=None http=https://d673/-673/z673=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D673 24 http ci"
+     (slice673 184 192 =
+      [
+        "false";
+        "false";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D673 25 finish eos"
+     (slice673 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 679.73";
+        "Some 0.";
+        "None";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-" ])
+   ;
+   check "D673 26 usage"
+     (slice673 200 208 =
+      [
+        "in=Some 673. out=Some 673. nonc=Some 673. cr=None cw=None rs=None tot=Some 1346. cost=None src=-";
+        "in=Some 673. out=None nonc=Some 0. cr=Some 673. cw=None rs=None tot=Some 673. cost=None src=-";
+        "in=None out=Some 673. nonc=None cr=None cw=None rs=Some 673. tot=Some 673. cost=None src=-";
+        "in=Some 673.9 out=None nonc=Some 673.9 cr=None cw=None rs=None tot=Some 673.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.673 src=provider";
+        "reasoning_content=r673";
+        "reasoning=r673";
+        "reasoning=r673" ])
+   ;
+   check "D673 27 reasoning"
+     (slice673 208 216 =
+      [
+        "None";
+        "Some T673";
+        "None";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start e673 g673 | Tool_input_delta e673 g673 {} ;; Ok[3] Tool_input_end e673 g673 | Tool_call e673 g673 {} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 no673 ;; Ok[2] Text_end text-0 | Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D673 28 step"
+     (slice673 216 224 =
+      [
+        "Error problem=unknown msg=boom673 status=None code=Some c673 body=Some {\"error\":{\"message\":\"boom673\",\"code\":\"c673\"}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a673 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r673 | Text_start text-0 | Text_delta text-0 a673 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a673 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1346. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1346. cost=None src=-" ])
+   ;
+   check "D673 29 step usage"
+     (slice673 224 232 =
+      [
+        "Ok[3] Raw {\"choices\":[{\"delta\":{\"content\":\"a673\"},\"finish_reason\":\"stop\"}]} | Text_start text-0 | Text_delta text-0 a673 ;; Ok[3] Raw \"[DONE]\" | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r673 ;; Ok[2] Reasoning_end reasoning-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x673 ;; Ok[2] Text_end text-0 | Finish unknown raw=eos673 usage=None ;; finish: Ok[1] Finish unknown raw=eos673 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a673 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 6.73 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 6.73 src=provider";
+        "Ok[2] Tool_input_start d673 g673 | Tool_input_delta d673 g673 {\"y\":673} ;; Ok[3] Tool_input_end d673 g673 | Tool_call d673 g673 {\"y\":673} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c673 f673 | Tool_input_delta c673 f673 {} | Tool_input_delta c673 f673 {} ;; Ok[3] Tool_input_end c673 f673 | Tool_input_error c673 f673 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D673 30 step tools"
+     (slice673 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c673 f673 | Tool_input_delta c673 f673 not json673 ;; Ok[3] Tool_input_end c673 f673 | Tool_input_error c673 f673 raw=not json673 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a673 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b673 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a673 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom673 status=None code=None body=Some {\"error\":{\"message\":\"boom673\"}} http=None retry=None cause=None" ])
+   ;
+   check "D673 31 sse"
+     (slice673 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a673 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a673 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f673";
+        "f673,g673";
+        "";
+        "{\"model\":\"m673\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f673\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m673\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g673\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"custom\",\"custom\":{\"name\":\"f673\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m673\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f673\",\"input\":\"hi673\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f673\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D673 32 tail"
+     (slice673 248 256 =
+      [
+        "{\"model\":\"org673/m673\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[[673],null,\"y673\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a673 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late673 status=None code=None body=Some {\"error\":{\"message\":\"late673\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=Some 1346. out=None nonc=Some 1346. cr=None cw=None rs=None tot=Some 1346. cost=Some 0.673 src=provider";
+        "unknown";
+        "ogg; codecs=opus673";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap673\"}]}";
+        "{\"model\":\"m673\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f673\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
