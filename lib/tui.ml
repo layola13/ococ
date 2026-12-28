@@ -1266,7 +1266,9 @@ let footer_indicator_visible ?(hints = true) ?(live_width = 0) ?cost
    is visible without /memory status. Off shows nothing (clear
    presence = on). Narrow terminals keep the icon only. *)
 let memory_indicator_label ~terminal_width =
-  if terminal_width >= 60 then "🧠 memory" else "🧠"
+  (* label only on wide rows; at 80 columns the icon alone
+     keeps the status group from crowding the main hints *)
+  if terminal_width > 80 then "🧠 memory" else "🧠"
 
 let footer_line ?color ?(prefix = []) ?(live_width = 0) ?cost ?(hints = true)
     ?(memory = false) ?(indicators = [])
@@ -1309,6 +1311,28 @@ let footer_line ?color ?(prefix = []) ?(live_width = 0) ?cost ?(hints = true)
   let indicators =
     List.filter (fun text -> String.trim text <> "") indicators
   in
+  (* Info-bar hierarchy (user 2026-12-28: the indicator row
+     read as one flat, uneven strip): plugin claims form one
+     secondary status group. Plain icon tokens are padded to
+     a uniform two-cell grid (emoji are two cells, symbols
+     like infinity/lightning/P one) and joined with a single
+     space, so baselines and rhythm match; claims carrying
+     their own ANSI (priten blue P, swarm spinner) pass
+     through untouched. The group is dimmed/muted when
+     styled and separated from the main hints (usage/agents/
+     commands) by a muted rule, keeping the main cluster
+     the highest layer. *)
+  let normalize_indicator text =
+    if String.contains text '\027' then text
+    else
+      text |> String.split_on_char ' '
+      |> List.filter (fun token -> token <> "")
+      |> List.map (fun token ->
+             let w = text_width token in
+             if w = 1 then token ^ " " else token)
+      |> String.concat " "
+  in
+  let indicators = List.map normalize_indicator indicators in
   (* All plugins on at once (access+relay icons, savmtool,
      savm-safe, priten) plus memory can exceed a narrow row
      (splitview column, small terminal): shed indicators from
@@ -1335,9 +1359,14 @@ let footer_line ?color ?(prefix = []) ?(live_width = 0) ?cost ?(hints = true)
     keep 0 indicators
   in
   let indicators_width =
-    List.fold_left
-      (fun acc text -> acc + text_width text + 2)
-      0 indicators
+    match indicators with
+    | [] -> 0
+    | _ ->
+        List.fold_left
+          (fun acc text -> acc + text_width text + 1)
+          0 indicators
+        - 1
+        + 3 (* muted separator before the main cluster *)
   in
   let budget =
     Tui_util.prompt_footer_room terminal_width
@@ -1392,10 +1421,11 @@ let footer_line ?color ?(prefix = []) ?(live_width = 0) ?cost ?(hints = true)
        else agents_fit
   in
   let show_commands = show_details && shortcuts && commands <> None in
-  let right_parts =
-    (if memory_visible = "" then [] else [ memory_visible ])
-    @ indicators
-    @ (if busy then
+  let status_parts =
+    (if memory_visible = "" then [] else [ memory_visible ]) @ indicators
+  in
+  let main_parts =
+    (if busy then
        List.filter (fun text -> text <> "") [ prefix_visible; usage_visible ]
      else if show_agents then
        [ hint_text (Option.get agents_key) "agents" ]
@@ -1403,10 +1433,19 @@ let footer_line ?color ?(prefix = []) ?(live_width = 0) ?cost ?(hints = true)
     @
     if show_commands then [ snd (Option.get commands) ] else []
   in
+  let join_groups status main =
+    match (status, main) with
+    | "", _ -> main
+    | _, "" -> status
+    | _ -> status ^ " │ " ^ main
+  in
   let hints_visible =
     match state.mode with
     | Shell -> shell_footer_hints terminal_width
-    | Normal -> String.concat "  " right_parts
+    | Normal ->
+        join_groups
+          (String.concat " " status_parts)
+          (String.concat "  " main_parts)
   in
   let prefix_styled = String.concat "  " (List.map snd prefix) in
   (* prompt_footer.rs hint(): shortcut key text.base, label
@@ -1429,30 +1468,53 @@ let footer_line ?color ?(prefix = []) ?(live_width = 0) ?cost ?(hints = true)
             (if terminal_width < 44 then "shell"
              else I18n.tr "exit shell mode")
     | Normal ->
-        let parts =
-          (if memory_visible = "" then []
-           else
-             [
-               styled ?color state
-                 ~fg:theme.text_feedback_success.base memory_visible;
-             ])
-          @ indicators
-          @ (if busy then
-             List.filter
-               (fun text -> text <> "")
-               [
-                 prefix_styled;
-                 (if usage_visible = "" then "" else usage_styled);
-               ]
-           else if show_agents then
-             [ hint_styled (Option.get agents_key) "agents" ]
-           else [])
-          @
-          if show_commands then
-            [ hint_styled (fst (Option.get commands)) "commands" ]
-          else []
+        let memory_styled =
+          if memory_visible = "" then []
+          else if memory_visible = "🧠" then
+            [
+              styled ?color state
+                ~fg:theme.text_feedback_success.base memory_visible;
+            ]
+          else
+            [
+              styled ?color state
+                ~fg:theme.text_feedback_success.base "🧠"
+              ^ styled ?color state ~fg:theme.text_muted " memory";
+            ]
         in
-        String.concat "  " parts
+        let indicator_styled text =
+          if String.contains text '\027' then text
+          else
+            styled ?color state ~dim:true ~fg:theme.text_muted text
+        in
+        let status_styled =
+          String.concat " "
+            (memory_styled @ List.map indicator_styled indicators)
+        in
+        let main_styled =
+          String.concat "  "
+            ((if busy then
+                List.filter
+                  (fun text -> text <> "")
+                  [
+                    prefix_styled;
+                    (if usage_visible = "" then "" else usage_styled);
+                  ]
+              else if show_agents then
+                [ hint_styled (Option.get agents_key) "agents" ]
+              else [])
+            @
+            if show_commands then
+              [ hint_styled (fst (Option.get commands)) "commands" ]
+            else [])
+        in
+        (match (status_styled, main_styled) with
+        | "", _ -> main_styled
+        | _, "" -> status_styled
+        | _ ->
+            status_styled ^ " "
+            ^ styled ?color state ~fg:theme.text_muted "│"
+            ^ " " ^ main_styled)
   in
   (* prompt footer: location left, hints right *)
   let location, location_styled =

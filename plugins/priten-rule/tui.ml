@@ -172,6 +172,18 @@ let indicator_slot_texts () =
 
 let () =
   set_slot_texts_provider indicator_slot_texts;
+  set_indicator_meta_provider (fun () ->
+      [
+        {
+          icon = "P";
+          name = "priten-rule";
+          meaning = "Pirten 100-call handoff rule is on (blue P)";
+          command = "/priten-rule on|off|status";
+          state =
+            (if (Priten_common.load_config_cached ()).enabled then "on"
+             else "off");
+        };
+      ]);
   serve_tui
     {
       id = "priten-rule";

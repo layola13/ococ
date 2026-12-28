@@ -5260,7 +5260,10 @@ let access_indicator () =
     | "readonlyAsk" -> "🔒"
     | "fullAsk" -> "🔓"
     | "dangerBypass" -> "⚠"
-    | _ -> "📁"
+    (* workspace tier: single-width muted symbol instead of
+       the saturated yellow folder block, which dominated
+       the info-bar status group (user 2026-12-28) *)
+    | _ -> "⌂"
   in
   match relay_indicator () with
   | "" -> access
