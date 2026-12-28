@@ -12829,6 +12829,137 @@ let a2c_code_execution_native schema =
       else None)
     a2c_code_execution_tool_types
 
+(* Anthropic tool search tool (types
+   tool_search_tool_regex_20251119, name
+   tool_search_tool_regex, and
+   tool_search_tool_bm25_20251119, name
+   tool_search_tool_bm25; the undated type aliases
+   tool_search_tool_regex / tool_search_tool_bm25
+   resolve to the latest dated version): a server
+   tool needing no beta header upstream. The
+   definition requires no additional parameters
+   beyond the generic cache_control / strict /
+   defer_loading / allowed_callers; there is no
+   description or input_schema. Sibling tools carry
+   defer_loading:true so only the search tool and
+   non-deferred tools load up front (the search tool
+   itself is never deferred, at least one tool stays
+   non-deferred, and a deferred tool cannot carry
+   cache_control). The executor emits a
+   server_tool_use named after the variant with
+   input {pattern, limit?} (regex, Python re.search
+   patterns, case-insensitive, 200 characters max)
+   or {query, limit?} (BM25 natural language, 500
+   characters max), limit 1 to 10000 default 5, and
+   the answer returns as a tool_search_tool_result.
+   Those blocks already ride the server-tool paths
+   above. What does not survive a protocol crossing
+   on its own is the definition: flattening it to a
+   bare function drops the variant/version, and
+   flattening a function named after a variant back
+   to a custom Anthropic tool loses the tool search
+   semantics upstream. It therefore rides the same
+   canonical form as the code execution tool: the
+   synthesised schema's required pattern / query
+   property is the real call input and its
+   description carries the exact type (dated version
+   or undated alias, as given), while limit is the
+   remaining call input. The Anthropic emit restores
+   the verbatim definition (cache_control and the
+   other generic fields included); a function
+   declaration matching a synthesised schema exactly
+   is recognised on re-entry and restored natively
+   at the type the pattern / query description
+   carries. A custom tool merely named after a
+   variant, a near-miss schema, an unknown version
+   marker and a mismatched type/name pair are never
+   rewritten. Generic fields and sibling
+   defer_loading survive only the verbatim path, not
+   a function round trip. *)
+let a2c_tool_search_tools =
+  [ ("tool_search_tool_regex_20251119",
+     "tool_search_tool_regex");
+    ("tool_search_tool_regex", "tool_search_tool_regex");
+    ("tool_search_tool_bm25_20251119",
+     "tool_search_tool_bm25");
+    ("tool_search_tool_bm25", "tool_search_tool_bm25") ]
+
+(* the synthesised function declaration for a native
+   tool search definition *)
+let a2c_tool_search_function type_ name =
+  let field, max_length, field_description =
+    if name = "tool_search_tool_regex" then
+      ( "pattern",
+        200,
+        "Python regex pattern matched case-insensitively \
+         against tool names, descriptions, argument \
+         names and argument descriptions; maximum 200 \
+         characters (Anthropic " ^ type_ ^ ")" )
+    else
+      ( "query",
+        500,
+        "Natural language search query matched against \
+         tool names, descriptions, argument names and \
+         argument descriptions; maximum 500 characters \
+         (Anthropic " ^ type_ ^ ")" )
+  in
+  let description =
+    "Search the available tool catalog for tools \
+     matching "
+    ^ (if name = "tool_search_tool_regex" then
+         "a Python regex pattern (case-insensitive, \
+          maximum 200 characters)"
+       else
+         "a natural language query (maximum 500 \
+          characters)")
+    ^ "; matching tools are loaded and return as the \
+       tool result. Call with "
+    ^ field
+    ^ " and optionally limit (1 to 10000, default 5). \
+       (Anthropic " ^ type_ ^ ".)"
+  in
+  ( description,
+    Json.Object
+      [ ("type", Json.String "object");
+        ( "properties",
+          Json.Object
+            [ ( field,
+                Json.Object
+                  [ ("type", Json.String "string");
+                    ( "description",
+                      Json.String field_description );
+                    ("maxLength", num_int max_length) ] );
+              ( "limit",
+                Json.Object
+                  [ ("type", Json.String "integer");
+                    ( "description",
+                      Json.String
+                        "Maximum matching tools to \
+                         return (1 to 10000, default \
+                         5)" );
+                    ("minimum", num_int 1);
+                    ("maximum", num_int 10000) ] ) ] );
+        ("required", Json.Array [ Json.String field ]) ] )
+
+(* the native tool search definition for a function
+   declaration matching a synthesised tool search
+   schema exactly, type marker included, if any *)
+let a2c_tool_search_native name schema =
+  List.find_map
+    (fun (type_, tool_name) ->
+      if tool_name = name then
+        let _, synthesised =
+          a2c_tool_search_function type_ name
+        in
+        if a2c_json_equal schema synthesised then
+          Some
+            (Json.Object
+               [ ("type", Json.String type_);
+                 ("name", Json.String name) ])
+        else None
+      else None)
+    a2c_tool_search_tools
+
 (* Anthropic computer toolset (type
    computer_toolset_20260801, the stable successor of
    the beta computer_20251124 / computer_20250124
@@ -13368,9 +13499,9 @@ let a2c_client_tools =
    has no definition fields for them, a
    computer_20251124 entry selects the zoom schema
    exactly when enable_zoom is true, and advisor, web
-   search, web fetch, code execution and computer
-   toolset entries synthesise their per-definition
-   schemas above *)
+   search, web fetch, code execution, tool search and
+   computer toolset entries synthesise their
+   per-definition schemas above *)
 let a2c_client_tool_function tool name =
   match get_string "type" tool with
   | Some "video_read" when name = "video_read" -> (
@@ -13393,6 +13524,9 @@ let a2c_client_tool_function tool name =
     when List.mem type_ a2c_code_execution_tool_types
          && name = "code_execution" ->
       Some (a2c_code_execution_function type_)
+  | Some type_
+    when List.mem (type_, name) a2c_tool_search_tools ->
+      Some (a2c_tool_search_function type_ name)
   | Some type_
     when type_ = a2c_computer_toolset_type
          && name = "computer_toolset" ->
@@ -13446,9 +13580,9 @@ let a2c_client_tool_function tool name =
    required display fields are restored from the
    description geometry (and whose zoom schema must
    agree with enable_zoom), and advisor, web search,
-   web fetch, code execution and computer toolset,
-   whose configuration is restored from the schema
-   properties *)
+   web fetch, code execution, tool search and
+   computer toolset, whose configuration is restored
+   from the schema properties *)
 let a2c_client_tool_native name description schema =
   match
     if name = "advisor" then a2c_advisor_native schema
@@ -13458,6 +13592,10 @@ let a2c_client_tool_native name description schema =
       a2c_web_fetch_native schema
     else if name = "code_execution" then
       a2c_code_execution_native schema
+    else if
+      name = "tool_search_tool_regex"
+      || name = "tool_search_tool_bm25"
+    then a2c_tool_search_native name schema
     else if name = "computer_toolset" then
       a2c_computer_toolset_native schema
     else if name = "video_read" then
