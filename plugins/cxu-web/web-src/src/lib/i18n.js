@@ -26,7 +26,7 @@ export const I18N = {
     serverInfo: "服务", directory: "目录", config: "服务配置", noMatch: "没有匹配的结果",
     terminal: "终端", newTerminal: "新建终端", closeTerminal: "关闭终端",
     termEmpty: "暂无终端会话", termHint: "点击终端后输入，Ctrl+C 中断；可粘贴文本。",
-    termStarting: "终端启动中…", termConnected: "已连接", termClosed: "终端已断开",
+    termStarting: "终端启动中…", termConnected: "已连接", termReconnecting: "正在重连…", termClosed: "终端已断开",
     termFailed: "终端启动失败", termNoId: "创建终端未返回 id", termTabs: "终端标签" },
   en: { sessions: "History", newChat: "New Chat", searchHistory: "Search history", showArchived: "Show archived",
     emptyHistory: "Codex history will appear here after threads are created.", emptySearch: "No history rows match this search.",
@@ -52,7 +52,7 @@ export const I18N = {
     serverInfo: "Server", directory: "Directory", config: "Server config", noMatch: "No matching results",
     terminal: "Terminal", newTerminal: "New terminal", closeTerminal: "Close terminal",
     termEmpty: "No terminal session", termHint: "Click the terminal and type. Ctrl+C interrupts; paste works.",
-    termStarting: "Starting terminal…", termConnected: "Connected", termClosed: "Terminal disconnected",
+    termStarting: "Starting terminal…", termConnected: "Connected", termReconnecting: "Reconnecting…", termClosed: "Terminal disconnected",
     termFailed: "Terminal failed to start", termNoId: "Terminal creation returned no id", termTabs: "Terminal tabs" },
 };
 export const store = {

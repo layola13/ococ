@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { api, asArray, errText, pick, unwrap } from "../lib/api.js";
 import { diffLines } from "../lib/markdown.js";
 import { normRelay } from "../lib/normalize.js";
-import { termLines, styleCss, keyToPty, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, createTermTabs, addTermTab, findTermTab, activeTermTab, isTabLive, setTabSession, setTabStatus, failTermTab, restartTermTab, tabFrame, selectTermTab, closeTermTab, termTabTitle, resizeTerm, takeTermReplies, setTermCellSize, pasteText, focusEvent } from "../lib/terminal.js";
+import { termLines, styleCss, keyToPty, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, createTermTabs, addTermTab, findTermTab, activeTermTab, isTabLive, setTabSession, failTermTab, restartTermTab, tabFrame, planTermReconnect, planTermRetry, markTabConnected, selectTermTab, closeTermTab, termTabTitle, resizeTerm, takeTermReplies, setTermCellSize, pasteText, focusEvent } from "../lib/terminal.js";
 
 // Mirrors cxu RightWorkspacePanel retained tabs: relay
 // (read-only), Git review (read-only), workspace explorer,
@@ -216,74 +216,125 @@ function SettingsTab({ t, theme, themes, setTheme, lang, setLang, split, setSpli
 // (x-opencode-ticket: 1), WS /api/pty/:id/connect?ticket=
 // &cursor=, PUT resize, DELETE. Multiple independent tabs:
 // the pure state machine (lib/terminal.js) owns per-tab
-// buffer/status/cursor; this holder owns sockets keyed by
-// tab key. Switching right-panel tabs or terminal tabs
-// kills nothing; background tabs keep buffering. Closing a
-// tab closes only its socket and DELETEs only its session.
+// buffer/status/cursor; this holder owns sockets, reconnect
+// timers and generations keyed by tab key. Switching
+// right-panel tabs or terminal tabs kills nothing; background
+// tabs keep buffering. A dropped socket auto-reconnects to
+// the SAME session with the tab's byte cursor (backend
+// replays only output missed while disconnected, per-tab, no
+// crosstalk); only a dead session is DELETEd and recreated on
+// retry, so shells never leak. Closing a tab cancels its
+// timer, closes only its socket and DELETEs only its session.
 const termHolder = { state: createTermTabs(), sockets: new Map(),
-  listeners: new Set(), raf: 0 };
+  timers: new Map(), gens: new Map(), listeners: new Set(), raf: 0 };
 function termNotify() {
   if (termHolder.raf) return;
   const fire = () => { termHolder.raf = 0; termHolder.listeners.forEach((fn) => fn()); };
   termHolder.raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame(fire) : setTimeout(fire, 16);
 }
-async function termConnect(t, key, size) {
+const termGen = (key) => termHolder.gens.get(key) || 0;
+function termBumpGen(key) {
+  const gen = termGen(key) + 1;
+  termHolder.gens.set(key, gen);
+  return gen;
+}
+function termClearTimer(key) {
+  const timer = termHolder.timers.get(key);
+  if (timer) { clearTimeout(timer); termHolder.timers.delete(key); }
+}
+const termDelete = (id) => {
+  if (id) api(`/api/pty/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {});
+};
+// Plan + schedule one reconnect cycle for this tab only.
+// Dead/give-up parks the tab in "closed" (id kept) so manual
+// retry can DELETE-or-reattach without leaking.
+function termScheduleReconnect(t, key, gen, closeCode) {
   const h = termHolder;
-  const alive = () => findTermTab(h.state, key);
+  const plan = planTermReconnect(h.state, key, closeCode);
+  if (plan.action === "reconnect") {
+    termClearTimer(key);
+    h.timers.set(key, setTimeout(() => {
+      h.timers.delete(key);
+      if (termGen(key) === gen) termAttach(t, key, gen);
+    }, plan.delay));
+  } else if (plan.action !== "gone") {
+    const tab = findTermTab(h.state, key);
+    if (tab) tab.error = t("termClosed");
+  }
+  termNotify();
+  return plan;
+}
+async function termAttach(t, key, gen) {
+  const h = termHolder;
+  const tab = findTermTab(h.state, key);
+  if (!tab || !tab.id || termGen(key) !== gen) return;
+  const id = tab.id;
+  const size = tab.size;
+  let token;
+  try {
+    token = unwrap(await api(`/api/pty/${encodeURIComponent(id)}/connect-token`,
+      { method: "POST", headers: { "x-opencode-ticket": "1" }, body: "{}" }));
+    if (!token || !token.ticket) throw new Error(t("termNoId"));
+  } catch (e) {
+    if (termGen(key) !== gen || !findTermTab(h.state, key)) return;
+    // 404: session vanished -> dead. Anything else (network,
+    // 5xx, auth) is transient: same-session reconnect cycle.
+    termScheduleReconnect(t, key, gen, e && e.status === 404 ? 4404 : 1006);
+    return;
+  }
+  if (termGen(key) !== gen || !findTermTab(h.state, key)) return;
+  const ws = new WebSocket(ptyConnectUrl(location, id, token.ticket, tab.cursor));
+  ws.binaryType = "arraybuffer";
+  h.sockets.set(key, ws);
+  ws.onopen = () => {
+    if (termGen(key) !== gen || !findTermTab(h.state, key)) {
+      try { ws.close(); } catch { /* stale socket */ }
+      return;
+    }
+    markTabConnected(h.state, key);
+    // Backend pty.create ignores size (spawns 80x24); force
+    // the measured size once (re)connected or grids misalign
+    // until the container happens to resize.
+    if (size) api(`/api/pty/${encodeURIComponent(id)}`,
+      { method: "PUT", body: JSON.stringify({ size }) }).catch(() => {});
+    termNotify();
+  };
+  ws.onmessage = (msg) => {
+    if (h.sockets.get(key) !== ws) return; // stale socket, drop
+    const tabNow = tabFrame(h.state, key, parsePtyFrame(msg.data));
+    if (tabNow) {
+      // DSR/DA/DECRQM replies go back on this tab's own
+      // socket, the same channel keyboard input uses.
+      const replies = takeTermReplies(tabNow.term);
+      if (replies && ws.readyState === WebSocket.OPEN) ws.send(replies);
+      termNotify();
+    }
+  };
+  ws.onerror = () => { /* onclose decides reconnect vs dead */ };
+  ws.onclose = (ev) => {
+    if (h.sockets.get(key) === ws) h.sockets.delete(key);
+    if (termGen(key) !== gen || !findTermTab(h.state, key)) return;
+    termScheduleReconnect(t, key, gen, ev && ev.code);
+  };
+}
+async function termCreate(t, key, size, gen) {
+  const h = termHolder;
   try {
     const created = unwrap(await api("/api/pty", { method: "POST", body: JSON.stringify({ size }) }));
     const id = created && created.id;
     if (!id) throw new Error(t("termNoId"));
-    if (!alive()) { // tab closed while starting: don't leak the session
-      api(`/api/pty/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {});
+    if (termGen(key) !== gen || !findTermTab(h.state, key)) {
+      termDelete(id); // tab closed/replaced while starting: no leak
       return;
     }
     setTabSession(h.state, key, { id, cwd: created.cwd, command: created.command,
       title: created.title, size });
     termNotify();
-    const token = unwrap(await api(`/api/pty/${encodeURIComponent(id)}/connect-token`,
-      { method: "POST", headers: { "x-opencode-ticket": "1" }, body: "{}" }));
-    if (!token || !token.ticket) throw new Error(t("termNoId"));
-    if (!alive()) {
-      api(`/api/pty/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {});
-      return;
-    }
-    const ws = new WebSocket(ptyConnectUrl(location, id, token.ticket, 0));
-    ws.binaryType = "arraybuffer";
-    h.sockets.set(key, ws);
-    ws.onopen = () => {
-      if (!alive()) return;
-      setTabStatus(h.state, key, "connected");
-      // Backend pty.create ignores size (spawns 80x24); force
-      // the measured size once connected or grids misalign
-      // until the container happens to resize.
-      if (size) api(`/api/pty/${encodeURIComponent(id)}`,
-        { method: "PUT", body: JSON.stringify({ size }) }).catch(() => {});
-      termNotify();
-    };
-    ws.onmessage = (msg) => {
-      const tab = tabFrame(h.state, key, parsePtyFrame(msg.data));
-      if (tab) {
-        // DSR/DA/DECRQM replies go back on this tab's own
-        // socket, the same channel keyboard input uses.
-        const replies = takeTermReplies(tab.term);
-        if (replies && ws.readyState === WebSocket.OPEN) ws.send(replies);
-        termNotify();
-      }
-    };
-    ws.onerror = () => {
-      const tab = alive();
-      if (tab && tab.status !== "closed") { tab.error = t("termClosed"); termNotify(); }
-    };
-    ws.onclose = () => {
-      if (h.sockets.get(key) === ws) h.sockets.delete(key);
-      const tab = alive();
-      if (tab) { tab.id = null; setTabStatus(h.state, key, "closed"); termNotify(); }
-    };
+    termAttach(t, key, gen);
   } catch (e) {
-    const tab = alive();
-    if (tab) {
-      if (tab.id) api(`/api/pty/${encodeURIComponent(tab.id)}`, { method: "DELETE" }).catch(() => {});
+    const tab = findTermTab(h.state, key);
+    if (tab && termGen(key) === gen) {
+      termDelete(tab.id);
       failTermTab(h.state, key, errText(e)); // only this tab; others untouched
       termNotify();
     }
@@ -291,23 +342,46 @@ async function termConnect(t, key, size) {
 }
 function termNew(t, size) {
   const tab = addTermTab(termHolder.state, size);
+  const gen = termBumpGen(tab.key);
   termNotify();
-  termConnect(t, tab.key, size);
+  termCreate(t, tab.key, size, gen);
   return tab;
 }
 function termRetry(t, key, size) {
-  if (!restartTermTab(termHolder.state, key, size)) return;
+  const h = termHolder;
+  const plan = planTermRetry(h.state, key);
+  if (plan.action === "gone" || plan.action === "live") return;
+  const gen = termBumpGen(key);
+  termClearTimer(key);
+  const ws = h.sockets.get(key);
+  h.sockets.delete(key);
+  try { ws && ws.close(); } catch { /* already closed */ }
+  if (plan.action === "reattach") {
+    // Same session, buffer and cursor kept: replay fills only
+    // what was missed. Adopt the measured size for the PUT.
+    const tab = findTermTab(h.state, key);
+    if (tab && size) { tab.size = size; resizeTerm(tab.term, size.cols, size.rows); }
+    termNotify();
+    termAttach(t, key, gen);
+    return;
+  }
+  // Dead or never-created: DELETE the old session (no leak),
+  // then a fresh one in the same tab slot.
+  restartTermTab(h.state, key, size);
   termNotify();
-  termConnect(t, key, size);
+  termDelete(plan.deleteId);
+  termCreate(t, key, size, gen);
 }
 function termClose(key) {
   const h = termHolder;
   const removed = closeTermTab(h.state, key); // first: late frames drop
   if (!removed) return;
+  termBumpGen(key); // pending attach/reconnect for this tab dies
+  termClearTimer(key);
   const ws = h.sockets.get(key);
   h.sockets.delete(key);
   try { ws && ws.close(); } catch { /* already closed */ }
-  if (removed.id) api(`/api/pty/${encodeURIComponent(removed.id)}`, { method: "DELETE" }).catch(() => {});
+  termDelete(removed.id);
   termNotify();
 }
 function measureTermPx(el) {
@@ -395,6 +469,7 @@ function TerminalTab({ t }) {
     return () => { clearTimeout(timer); ro.disconnect(); };
   }, [h, activeKey]);
   const statusText = (tab) => tab.status === "starting" ? t("termStarting")
+    : tab.status === "reconnecting" ? t("termReconnecting")
     : tab.status === "connected" ? t("termConnected")
     : tab.status === "closed" ? t("termClosed")
     : tab.status === "error" ? t("termFailed") : "";
@@ -430,7 +505,7 @@ function TerminalTab({ t }) {
         ? <div className="empty">{t("termEmpty")}</div>
         : <>
           <div className="term-bar">
-            <span className={"pill " + (active.status === "connected" ? "ok" : active.status === "starting" ? "warn" : "bad")}>
+            <span className={"pill " + (active.status === "connected" ? "ok" : active.status === "starting" || active.status === "reconnecting" ? "warn" : "bad")}>
               {statusText(active)}</span>
             {active.size && isTabLive(active) && <span className="pill">{active.size.cols}×{active.size.rows}</span>}
             <span className="hint">{t("termHint")}</span>

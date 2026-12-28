@@ -185,5 +185,5 @@ details.raw pre{background:var(--code);border:1px solid var(--divider);border-ra
 .term-tab-new{border:1px dashed var(--divider);border-radius:8px;background:transparent;color:inherit;padding:5px 10px;cursor:pointer;font:inherit}
 .term-dot{width:7px;height:7px;border-radius:50%;background:var(--muted);flex:none}
 .term-dot.connected{background:#22c55e}
-.term-dot.starting{background:#eab308}
+.term-dot.starting,.term-dot.reconnecting{background:#eab308}
 .term-dot.error,.term-dot.closed{background:#ef4444}

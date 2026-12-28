@@ -353,7 +353,22 @@ reflow（xterm 同），仍 pad/截断，alt 期间 resize 时其下主
 缓冲照常 reflow、退出即见新折行。擦除整行/覆写续行首列/
 IL/DL/滚动区移行使续行前驱变化时清除 wrapped 标记（内容
 保留、变独立逻辑行）；多标签各自独立 reflow；1 列/超大
-尺寸钳制不崩。仍残留：图片粘贴/文件拖放未做、浏览器真机
+尺寸钳制不崩。
+终端 PTY 同会话重连已补（2026-12-28，划掉连通性扫描残留
+「PTY 无同会话重连」）：后端 meta cursor 不再只回放后发一
+次——replay 前发 replay_start、每 replay/live chunk 后发
+其末端字节 cursor（同 \0{cursor} 帧形，既有客户端只更新
+cursor 不受影响）；前端 tab cursor 按已显示 UTF-8 字节
+推进、meta 为准校正，断线保留 session id/缓冲/cursor，
+退避（250ms 起翻倍、上限 5s、至多 10 次）自动重连同一
+PTY 带 cursor，后端只补发断线期间输出、不重复已显示；
+多标签每标签独立 timer/generation/重连不串话，迟到
+socket 帧丢弃，关标签取消 timer 并 DELETE 自己会话。
+会话已死（WS 4404/1000 或 connect-token 404）才标记
+dead，手动 retry 先同会话重连、dead 才 DELETE 旧会话
+再新建（旧 retry 无条件新建且旧会话不 DELETE 泄漏已
+修）；重连耗尽停 closed 保留 id/cursor 供手动 retry
+同会话再试。仍残留：图片粘贴/文件拖放未做、浏览器真机
 未验，明列 §8。
 
 ## 8. React 前端 1:1 对照（用户 2026-12-28 20:23 CST）
@@ -366,8 +381,10 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
 - 源码 `plugins/cxu-web/web-src/`：React 19.2.0 + ReactDOM 19.2.0
   （与 cxu `apps/web/package.json` 同版），esbuild 0.25.0 预编译
   bundle 内联进 `assets/index.html` 单文件；构建期工具不进包、
-  运行时零 Bun/Node。产物 294,201B（build 打印 293,103 字符、
-  gzipSync 94,373B、gzip -c 93,690B；reflow 前 291,655B，增量
+  运行时零 Bun/Node。产物 300,690B（build 打印 299,575 字符、
+  gzipSync 96,352B、gzip -c 95,596B；同会话重连前 298,677B，
+  增量 +2,013B 为重连计划/接线/文案；reflow 时 294,201B，
+  reflow 前 291,655B，增量
   +2,546B 为 wrapped 标记+reflow 逻辑；DSR/DA 前 284,360B，
   增量 +7,295B 为查询应答+模式跟踪；alt-screen+宽字符前
   274,471B，增量 +9,889B 为宽度范围表+alt 状态机；多标签前
@@ -399,7 +416,7 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   模型/agent 切换、附件 data URI+画廊 lightbox、@提及、splitview
   双栏独立会话、theme/lang、explorer、relay 只读（key 剥离）、
   git 只读、settings+密码 Basic、移动端抽屉，全部保留。
-- 验证：web-src 纯逻辑单测 228 项（markdown/diff/归一化/SSE
+- 验证：web-src 纯逻辑单测 263 项（markdown/diff/归一化/SSE
   classify/主题迁移 + 终端 ANSI 解析/SGR/清屏/擦行/退格/256 色/
   真彩/OSC/分片转义/按键映射/帧编解码/尺寸 + 多标签状态机
   22 项：缓冲/cursor 隔离、切换后台缓冲、关非活动/关活动左右
@@ -418,7 +435,14 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   reflow、多标签隔离、擦除/覆写/DL/IL 续行标记清除、
   scrollTop 缩放、bg 空格保留/普通尾空格修剪、1 列/超大
   钳制、scrollback 上限、rows-only 不动内容、reflow 后
-  继续打印换行、CPR pending）；bundle JS 语法
+  继续打印换行、CPR pending + 同会话重连 25 项：live 帧
+  cursor 字节推进含多字节、meta 校正、截断 replay_start
+  重定基、瞬断同 id/cursor/缓冲保留、退避翻倍封顶、耗尽
+  停 closed 不丢会话、手动 retry 同会话优先、4404/1000
+  dead 后 recreate+DELETE 旧 id、多标签隔离、重连中关
+  标签返回 id 且迟到计划 gone）；后端 test_pty 增 live
+  cursor=attach cursor+已收字节、断开期间输出只补发
+  未显示段；bundle JS 语法
   检查；serve 真起 curl 127.0.0.1：shell 200（270,566B、含
   「新建终端」/「No terminal session」文案）、/api/pty 与
   /cxu-web/api/* 未授权 401、授权 status 200；node 全局
@@ -449,7 +473,16 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   80 列打印 A×70+B×30 超宽长行（行长 80/20），PUT resize
   变窄 40 后最大行长 40、A/B 行 40/40/20 且内容连续完整，
   再 PUT 变宽 120 后 A×70+B×30 并回单行、DONE 标记仍独立
-  行；DELETE 204、列表空。浏览器真机
+  行；DELETE 204、列表空。同会话重连轮（2026-12-28）
+  serve 真起（127.0.0.1:4231、临时 HOME、密码鉴权：未
+  授权 401）+ node 同一状态机真连两个 PTY：live 后
+  cursor=已显示字节（107=107，meta 帧随 live 到达），
+  断开 WS 期间后台 printf 产出、重连同 id 带 cursor
+  补齐恰一次、已显示 BEFORE 不重复、另一标签未受
+  影响且仍连接，重连后 live 正常；exit 后 close 1000
+  判 dead、retry DELETE 旧会话 204 再新建新 id 可用，
+  双标签 DELETE 清理后 /api/pty 列表空（无泄漏）。
+  浏览器真机
   未验（无 headless），
   终端 tab 的浏览器内点击/输入/渲染未亲验。
 - 未对齐明列：MUI 组件库未引入（cxu 用 MUI 7，本前端用同布局/
@@ -460,6 +493,7 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   简体中文/English（cxu 10 语种，其余语种文案未搬）；虚拟滚动、
   楼层导航、行内搜索未做；终端多标签、alt-screen、宽字符
   已做（见 §7），终端主缓冲 resize reflow 已做（见 §7），
+  终端 PTY 同会话重连已做（见 §7），
   但终端图片粘贴/文件拖放未做、浏览器真机
   未验；终端残留小项：origin mode 未模拟（DECRQM ?6 答 4）、
   Ambiguous 宽度按 1 列；查询未答

@@ -172,7 +172,7 @@ let main () =
   let attachment =
     match
       Pty.attach registry info.Pty.id ~cursor:None
-        ~on_data:(Buffer.add_string received)
+        ~on_data:(fun chunk _cursor -> Buffer.add_string received chunk)
         ~on_end:(fun _ -> ())
     with
     | Ok attachment -> attachment

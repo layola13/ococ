@@ -5,7 +5,7 @@ import { markdown, diffLines, esc } from "./src/lib/markdown.js";
 import { classifyEvent, normModels, normRelay, normSession, msgParts, toolSummary } from "./src/lib/normalize.js";
 import { asArray, unwrap } from "./src/lib/api.js";
 import { themeById, THEMES } from "./src/lib/theme.js";
-import { createTerm, feedTerm, termText, termLines, keyToPty, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, color256, charWidth, resizeTerm, createTermTabs, addTermTab, setTabSession, setTabStatus, feedTab, tabFrame, selectTermTab, closeTermTab, activeTermTab, termTabTitle, failTermTab, restartTermTab, isTabLive, takeTermReplies, pasteText, focusEvent, setTermCellSize, TERM_FG, TERM_BG } from "./src/lib/terminal.js";
+import { createTerm, feedTerm, termText, termLines, keyToPty, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, color256, charWidth, resizeTerm, createTermTabs, addTermTab, setTabSession, setTabStatus, feedTab, tabFrame, selectTermTab, closeTermTab, activeTermTab, termTabTitle, failTermTab, restartTermTab, isTabLive, planTermReconnect, planTermRetry, markTabConnected, reconnectDelay, TERM_RECONNECT_MAX, takeTermReplies, pasteText, focusEvent, setTermCellSize, TERM_FG, TERM_BG } from "./src/lib/terminal.js";
 
 let n = 0;
 const ok = (cond, name) => { assert(cond, name); n++; };
@@ -570,4 +570,88 @@ feedTerm(rf25, "0123456789");
 resizeTerm(rf25, 5, 6);
 ok(ask(rf25, "\x1b[6n") === "\x1b[2;5R",
   "CPR after reflow reports pending at new last column");
+
+// --- terminal same-session reconnect ---
+const metaFrame = (cursor) => parsePtyFrame(new Uint8Array([0, ...new TextEncoder().encode(JSON.stringify({ cursor }))]));
+const rs = createTermTabs();
+const ra = addTermTab(rs); const rb = addTermTab(rs);
+setTabSession(rs, ra.key, { id: "pty-ra", cwd: "/w/a", command: "/bin/sh" });
+setTabSession(rs, rb.key, { id: "pty-rb", cwd: "/w/b", command: "/bin/sh" });
+markTabConnected(rs, ra.key); markTabConnected(rs, rb.key);
+tabFrame(rs, ra.key, metaFrame(10)); // replay end
+tabFrame(rs, ra.key, parsePtyFrame("LIVE\r\n")); // 6 live bytes
+ok(ra.cursor === 16, "reconnect: live frame advances cursor by bytes");
+tabFrame(rs, ra.key, parsePtyFrame("\u4e2d\u6587")); // 6 UTF-8 bytes, 2 chars
+ok(ra.cursor === 22, "reconnect: cursor counts UTF-8 bytes not chars");
+ok(parsePtyFrame("ab").bytes === 2 && parsePtyFrame(new TextEncoder().encode("xy")).bytes === 2,
+  "reconnect: parsePtyFrame reports byte length");
+tabFrame(rs, ra.key, metaFrame(22)); // trailing meta confirms
+ok(ra.cursor === 22, "reconnect: meta frame confirms cursor");
+tabFrame(rs, ra.key, parsePtyFrame("zz"));
+tabFrame(rs, ra.key, metaFrame(24));
+ok(ra.cursor === 24, "reconnect: meta is authoritative over estimate");
+// truncated replay: meta(replay_start) re-baselines before chunks
+const rt = addTermTab(rs);
+setTabSession(rs, rt.key, { id: "pty-rt", cwd: "/w", command: "/bin/sh" });
+rt.cursor = 5;
+tabFrame(rs, rt.key, metaFrame(100));
+tabFrame(rs, rt.key, parsePtyFrame("ab"));
+ok(rt.cursor === 102, "reconnect: replay_start meta re-baselines truncated replay");
+// transient drop: same id/cursor/buffer, backoff, still live
+const plan1 = planTermReconnect(rs, ra.key, 1006);
+ok(plan1.action === "reconnect" && plan1.id === "pty-ra" && plan1.cursor === 24 && plan1.delay === 250,
+  "reconnect: transient close plans same-session reconnect");
+ok(ra.status === "reconnecting" && isTabLive(ra) && ra.id === "pty-ra"
+  && termText(ra.term).includes("LIVE"), "reconnect: id/buffer kept while reconnecting");
+ok(rb.status === "connected" && rb.cursor === 0 && !termText(rb.term).includes("LIVE"),
+  "reconnect: other tab untouched");
+ok(reconnectDelay(0) === 250 && reconnectDelay(1) === 500 && reconnectDelay(2) === 1000
+  && reconnectDelay(9) === 5000 && reconnectDelay(99) === 5000, "reconnect: backoff doubles and caps");
+const plan2 = planTermReconnect(rs, ra.key, 1006);
+ok(plan2.action === "reconnect" && plan2.delay === 500 && plan2.attempt === 2,
+  "reconnect: failed cycle backs off further");
+markTabConnected(rs, ra.key);
+ok(ra.status === "connected" && ra.attempts === 0 && ra.error === null,
+  "reconnect: successful reconnect resets attempts");
+// give up after bound: parked closed, id kept, manual retry reattaches
+let giveup = null;
+for (let i = 0; i <= TERM_RECONNECT_MAX; i++) giveup = planTermReconnect(rs, ra.key, 1006);
+ok(giveup.action === "giveup" && ra.status === "closed" && ra.id === "pty-ra" && !ra.dead,
+  "reconnect: bounded attempts park closed without losing session");
+const retry1 = planTermRetry(rs, ra.key);
+ok(retry1.action === "reattach" && retry1.id === "pty-ra" && retry1.cursor === 24
+  && ra.attempts === 0 && termText(ra.term).includes("LIVE"),
+  "retry: manual retry reattaches same session first, buffer kept");
+ok(planTermRetry(rs, ra.key).action === "live", "retry: live tab retry is no-op");
+markTabConnected(rs, ra.key);
+// dead session: 4404/1000 -> recreate with deleteId, never reattach
+const deadPlan = planTermReconnect(rs, ra.key, 4404);
+ok(deadPlan.action === "dead" && ra.dead && ra.status === "closed" && ra.id === "pty-ra",
+  "reconnect: 4404 marks session dead, id kept for DELETE");
+const retry2 = planTermRetry(rs, ra.key);
+ok(retry2.action === "recreate" && retry2.deleteId === "pty-ra",
+  "retry: dead session recreates and DELETEs old (no leak)");
+ok(rb.status === "connected" && rb.id === "pty-rb", "reconnect: dead tab does not affect other tab");
+restartTermTab(rs, ra.key);
+ok(ra.id === null && ra.cursor === 0 && ra.attempts === 0 && !ra.dead && ra.status === "starting",
+  "retry: restart resets cursor/attempts/dead");
+ok(planTermRetry(rs, "nope").action === "gone" && planTermReconnect(rs, "nope", 1006).action === "gone",
+  "reconnect: unknown tab plans gone");
+const rc = addTermTab(rs);
+ok(planTermRetry(rs, rc.key).action === "live", "retry: starting tab is live");
+failTermTab(rs, rc.key, "boom");
+ok(planTermRetry(rs, rc.key).action === "create", "retry: no session creates fresh");
+// 1000 (session ended) is dead too; close during reconnecting returns id
+markTabConnected(rs, rb.key);
+ok(planTermReconnect(rs, rb.key, 1000).action === "dead" && rb.dead,
+  "reconnect: 1000 session-ended is dead");
+const rd = addTermTab(rs);
+setTabSession(rs, rd.key, { id: "pty-rd", cwd: "/w", command: "/bin/sh" });
+markTabConnected(rs, rd.key);
+planTermReconnect(rs, rd.key, 1006);
+const removedRd = closeTermTab(rs, rd.key);
+ok(removedRd.id === "pty-rd" && planTermReconnect(rs, rd.key, 1006).action === "gone",
+  "reconnect: close during reconnecting returns id for DELETE, late plan gone");
+ok(planTermReconnect(rs, rt.key, undefined).action === "reconnect",
+  "reconnect: missing close code treated transient");
 console.log(`cxu-web web-src tests: ${n} passed`);

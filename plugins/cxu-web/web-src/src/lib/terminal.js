@@ -1197,16 +1197,21 @@ export function focusEvent(term, focused) {
   return focused ? "\x1b[I" : "\x1b[O";
 }
 
-// WS frame -> {kind:"output",text} | {kind:"meta",cursor}.
-// Accepts string, ArrayBuffer, or Uint8Array (tests).
+// WS frame -> {kind:"output",text,bytes} | {kind:"meta",cursor}.
+// Accepts string, ArrayBuffer, or Uint8Array (tests). [bytes]
+// is the frame's UTF-8 byte length: the backend cursor counts
+// bytes, so a tab advances its cursor by bytes displayed even
+// if the trailing meta frame is lost in a disconnect; the meta
+// frame that follows each chunk then confirms it exactly.
 export function parsePtyFrame(data) {
-  if (typeof data === "string") return { kind: "output", text: data };
+  if (typeof data === "string")
+    return { kind: "output", text: data, bytes: new TextEncoder().encode(data).length };
   const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
   if (bytes[0] === 0) {
     try { return { kind: "meta", cursor: JSON.parse(new TextDecoder().decode(bytes.slice(1))).cursor }; }
     catch { return { kind: "meta", cursor: null }; }
   }
-  return { kind: "output", text: new TextDecoder().decode(bytes) };
+  return { kind: "output", text: new TextDecoder().decode(bytes), bytes: bytes.length };
 }
 export function ptyConnectUrl(loc, id, ticket, cursor) {
   const scheme = loc.protocol === "https:" ? "wss:" : "ws:";
@@ -1238,6 +1243,7 @@ export function addTermTab(state, size) {
     key: "term-" + seq, seq, id: null,
     term: createTerm(size && size.cols, size && size.rows),
     status: "starting", error: null, cursor: 0, size: size || null,
+    attempts: 0, dead: false,
     cwd: "", command: "", title: "",
   };
   state.tabs.push(tab);
@@ -1246,11 +1252,12 @@ export function addTermTab(state, size) {
 }
 export const findTermTab = (state, key) => state.tabs.find((x) => x.key === key) || null;
 export const activeTermTab = (state) => findTermTab(state, state.activeKey);
-export const isTabLive = (tab) => !!tab && (tab.status === "starting" || tab.status === "connected");
+export const isTabLive = (tab) => !!tab && (tab.status === "starting"
+  || tab.status === "connected" || tab.status === "reconnecting");
 export function setTabSession(state, key, session) {
   const tab = findTermTab(state, key);
   if (!tab || !session) return null;
-  tab.id = session.id || null;
+  tab.id = session.id || null; tab.dead = false;
   tab.cwd = session.cwd || "";
   tab.command = session.command || "";
   tab.title = session.title || "";
@@ -1270,6 +1277,7 @@ export function failTermTab(state, key, error) {
   const tab = findTermTab(state, key);
   if (!tab) return null;
   tab.status = "error"; tab.error = error || null; tab.id = null;
+  tab.attempts = 0; tab.dead = false;
   return tab;
 }
 // Retry reuses the same tab (same seq/title slot) with a
@@ -1281,6 +1289,7 @@ export function restartTermTab(state, key, size) {
   tab.size = size || null;
   tab.status = "starting"; tab.error = null;
   tab.id = null; tab.cursor = 0; tab.cwd = ""; tab.command = ""; tab.title = "";
+  tab.attempts = 0; tab.dead = false;
   state.activeKey = tab.key;
   return tab;
 }
@@ -1296,8 +1305,66 @@ export function tabFrame(state, key, frame) {
   const tab = findTermTab(state, key);
   if (!tab || !frame) return null;
   if (frame.kind === "meta") { if (frame.cursor != null) tab.cursor = frame.cursor; }
-  else feedTerm(tab.term, frame.text);
+  else {
+    feedTerm(tab.term, frame.text);
+    // Advance by displayed bytes so a drop between this frame
+    // and its trailing meta cannot replay it as a duplicate;
+    // the meta (when it arrives) is authoritative.
+    tab.cursor += frame.bytes != null ? frame.bytes
+      : new TextEncoder().encode(frame.text || "").length;
+  }
   return tab;
+}
+// --- Same-session reconnect planning (pure) ---
+// A dropped socket keeps the tab's session id, buffer and byte
+// cursor; reconnecting reattaches to the same PTY with
+// ?cursor= so the backend replays only output produced while
+// disconnected. Only a dead session (server close 4404 =
+// exited/vanished, 1000 = session ended) or a tab with no
+// session falls back to delete + recreate, so retry never
+// leaks the old shell. Transient drops retry with backoff up
+// to a bound, then park in "closed" (id/cursor kept) for a
+// manual retry that reattaches the same session first.
+export const TERM_RECONNECT_MAX = 10;
+export const reconnectDelay = (attempt) =>
+  Math.min(5000, 250 * 2 ** Math.max(0, attempt || 0));
+export function markTabConnected(state, key) {
+  const tab = findTermTab(state, key);
+  if (!tab) return null;
+  tab.status = "connected"; tab.attempts = 0; tab.dead = false; tab.error = null;
+  return tab;
+}
+export function planTermReconnect(state, key, closeCode) {
+  const tab = findTermTab(state, key);
+  if (!tab) return { action: "gone" };
+  if (!tab.id) { tab.status = "closed"; return { action: "closed" }; }
+  if (closeCode === 4404 || closeCode === 1000) {
+    tab.dead = true; tab.status = "closed"; tab.attempts = 0;
+    return { action: "dead", id: tab.id, cursor: tab.cursor };
+  }
+  if (tab.attempts >= TERM_RECONNECT_MAX) {
+    tab.status = "closed";
+    return { action: "giveup", id: tab.id, cursor: tab.cursor };
+  }
+  const delay = reconnectDelay(tab.attempts);
+  tab.attempts += 1;
+  tab.status = "reconnecting";
+  return { action: "reconnect", id: tab.id, cursor: tab.cursor,
+    delay, attempt: tab.attempts };
+}
+// Manual retry: reattach the same session (buffer/cursor kept)
+// unless it is known dead, in which case the caller DELETEs
+// deleteId and creates fresh; no session creates fresh.
+export function planTermRetry(state, key) {
+  const tab = findTermTab(state, key);
+  if (!tab) return { action: "gone" };
+  if (isTabLive(tab)) return { action: "live", id: tab.id };
+  if (tab.id && !tab.dead) {
+    tab.attempts = 0; tab.error = null; tab.status = "reconnecting";
+    return { action: "reattach", id: tab.id, cursor: tab.cursor };
+  }
+  if (tab.id && tab.dead) return { action: "recreate", deleteId: tab.id };
+  return { action: "create" };
 }
 export function selectTermTab(state, key) {
   if (!findTermTab(state, key)) return activeTermTab(state);

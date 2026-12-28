@@ -227,7 +227,14 @@ let empty_response status =
 (* Ordinary PTY connect (handlers/pty.ts): origin check, ticket or
    server auth, existence 404 before upgrade, cursor replay in
    64KiB chunks, 0x00 cursor meta frame, then live output; exited
-   or vanished sessions close 4404 after upgrade. *)
+   or vanished sessions close 4404 after upgrade. Meta frames
+   also precede the replay (its start offset, past the requested
+   cursor when the retained buffer trimmed) and follow every
+   replay/live chunk (offset just past it), so a client always
+   knows the exact byte cursor of what it displayed and can
+   reconnect to the same session with [?cursor=] and receive
+   only the output it missed. Clients that only read the final
+   replay meta see the same frame shape throughout. *)
 let connect_pty ~registry ~tickets ~password ~directory request pty_id fd =
   if not (origin_allowed request) then Error (empty_response 403)
   else
@@ -270,7 +277,10 @@ let connect_pty ~registry ~tickets ~password ~directory request pty_id fd =
           in
           let attachment =
             Pty.attach registry pty_id ~cursor
-              ~on_data:(fun chunk -> enqueue (Websocket.text_frame chunk))
+              ~on_data:(fun chunk end_cursor ->
+                enqueue (Websocket.text_frame chunk);
+                enqueue
+                  (Websocket.binary_frame (Pty.meta_frame end_cursor)))
               ~on_end:(fun _ ->
                 match !conn_ref with
                 | Some conn -> queue_close conn 1000 ""
@@ -280,8 +290,16 @@ let connect_pty ~registry ~tickets ~password ~directory request pty_id fd =
             match attachment with
             | Ok attachment ->
                 attachment_ref := Some attachment;
+                enqueue
+                  (Websocket.binary_frame
+                     (Pty.meta_frame attachment.Pty.replay_start));
+                let offset = ref attachment.Pty.replay_start in
                 List.iter
-                  (fun chunk -> enqueue (Websocket.text_frame chunk))
+                  (fun chunk ->
+                    enqueue (Websocket.text_frame chunk);
+                    offset := !offset + String.length chunk;
+                    enqueue
+                      (Websocket.binary_frame (Pty.meta_frame !offset)))
                   (Pty.chunks attachment.Pty.replay);
                 enqueue
                   (Websocket.binary_frame (Pty.meta_frame attachment.cursor));

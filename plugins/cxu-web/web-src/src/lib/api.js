@@ -17,7 +17,9 @@ export async function api(path, opts = {}) {
   if (text) { try { body = JSON.parse(text); } catch { body = text; } }
   if (!res.ok) {
     const detail = typeof body === "string" ? body : (body && (body.message || body.error || JSON.stringify(body))) || "";
-    throw new Error(path + " → HTTP " + res.status + (detail ? " " + String(detail).slice(0, 300) : ""));
+    const err = new Error(path + " → HTTP " + res.status + (detail ? " " + String(detail).slice(0, 300) : ""));
+    err.status = res.status; // callers distinguish 404 (gone) from transient
+    throw err;
   }
   return body;
 }
