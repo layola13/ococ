@@ -367365,5 +367365,797 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r767 native=google={\"thoughtSignature\":\"rs767\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs767\"} | Tool_call c767 f {} native=google={\"thoughtSignature\":\"cs767\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D768 Ai_core eighty-sixth deep boundary
+     remainder: rotation D765 Ai_core
+     eighty-fifth/D766 Provider_openai
+     eighty-fifth/D767 Provider_gemini
+     eighty-fifth, next Ai_core eighty-sixth;
+     self-take continuation, muse104016 routine
+     report covered by D767, D767 sent104026
+     awaiting muse booking, member msgs
+     record-only.
+     explore measured Ai_core 3060 lines with
+     eighty-five prior faces still has a full
+     remainder (167/256 values differ from D765
+     after rotation numeric normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D765 with
+     768/1536 values (gen768 flips 190/190 gen572
+     pairs reverse b->a, opposite D765 direction,
+     same as D762; pair142 forward per D765
+     state, see gen768.py): token/visible
+     arithmetic edges, tool-result/is-value
+     shapes, sanitize surrogate/overlong, Allow
+     combos, repair, parse-partial and allow
+     cross gates, merge, cost-matches ops,
+     override/factor, estimate, facts/trim/encode/
+     valid-url/query/endpoint, normalize, fold,
+     secret/auth headers, media kind/detect/
+     data-url/base64/make/inline/source/asset,
+     gateway/cache resolve/select/manual/
+     breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A768 = Ai_core in
+   let module M768 = Ai_core.Media in
+   let module C768 = Ai_core.Cache_policy in
+   let js768 = Json.to_string in
+   let parse768 s768 =
+     match Json.parse s768 with Ok j768 -> j768 | Error _ -> failwith s768
+   in
+   let b768 = string_of_bool in
+   let mjs768 =
+     let rec go768 = function
+       | Message.Null -> "null"
+       | Message.Bool x768 -> string_of_bool x768
+       | Message.Int i768 -> string_of_int i768
+       | Message.Float f768 -> string_of_float f768
+       | Message.String s768 -> "\"" ^ s768 ^ "\""
+       | Message.Array xs768 ->
+           "[" ^ String.concat "," (List.map go768 xs768) ^ "]"
+       | Message.Object fs768 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k768, v768) -> "\"" ^ k768 ^ "\":" ^ go768 v768) fs768)
+           ^ "}"
+     in
+     go768
+   in
+   let fo768 = function None -> "None" | Some f768 -> string_of_float f768 in
+   let hex768 s768 =
+     String.concat ""
+       (List.init (String.length s768)
+          (fun i768 -> Printf.sprintf "%02x" (Char.code s768.[i768])))
+   in
+   let collected768 = ref [] in
+   let p768 _label768 v768 = collected768 := v768 :: !collected768 in
+  (
+  (* token *)
+  p768 "sub zero neg" (fo768 (A768.subtract_tokens (Some (-768.)) (Some 768.)));
+  p768 "sub inf neginf" (fo768 (A768.subtract_tokens (Some infinity) (Some infinity)));
+  p768 "sub nan" (fo768 (A768.subtract_tokens (Some 768.) (Some nan)));
+  p768 "sub tiny" (fo768 (A768.subtract_tokens (Some 768.5) (Some 1536.)));
+  p768 "sum frac pair" (fo768 (A768.sum_tokens [Some 0.768; Some 0.431; Some (-1.)]));
+  p768 "sum big" (fo768 (A768.sum_tokens [Some 1e308; Some (-1e308)]));
+  p768 "sum two none" (fo768 (A768.sum_tokens [None; Some 768.; None]));
+  p768 "sum cancel" (fo768 (A768.sum_tokens [Some (-768.); Some 768.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p768 "visible neg o" (string_of_float (A768.visible_output_tokens (usage (Some 2304.) (Some 768.))));
+  p768 "visible r half" (string_of_float (A768.visible_output_tokens (usage (Some 0.) (Some (-768.)))));
+  p768 "visible neg pos r" (string_of_float (A768.visible_output_tokens (usage None (Some 768.))));
+  p768 "visible none r" (string_of_float (A768.visible_output_tokens (usage (Some (-1536.)) (Some (-768.)))));
+  (* tool result *)
+  p768 "trv text type" (js768 (A768.tool_result_value ~result_type:"json" (Json.Array [])));
+  p768 "trv default type" (js768 (A768.tool_result_value (Json.Object [("a768", Json.Bool true)])));
+  p768 "trv empty type" (js768 (A768.tool_result_value ~result_type:"content" (Json.String "x768")));
+  p768 "trv caps error" (js768 (A768.tool_result_value ~result_type:"Error" (Json.Number "768")));
+  List.iter (fun s -> p768 ("is_trv2 "^s) (b768 (A768.is_tool_result_value (parse768 s))))
+    [{|{"type":"error","value":768}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"768"}|}; {|{"type":"content","value":[{"type":"file","id":"f768"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":768}]}|};
+     {|{"type":768,"value":"x"}|};
+     {|[]|}; {|"x768"|}; {|{"value":768}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p768 ("san2 "^l) (hex768 (A768.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y768\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p768 "sanjson str top" (js768 (A768.sanitize_json (Json.String "\xed\xa0\x80b768")));
+  p768 "sanjson key surrogate" (js768 (A768.sanitize_json (Json.Object [("\xed\xb0\x80k768",Json.Number "1536")])));
+  p768 "sanjson nested arr" (js768 (A768.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b768",Json.Array [Json.Object [("c768",Json.String "768\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p768 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A768.Allow.all land lnot A768.Allow.atom) (A768.Allow.atom land A768.Allow.collection) (A768.Allow.special lor A768.Allow.bool) 768 (A768.Allow.neg_infinity lor A768.Allow.infinity) (A768.Allow.obj land A768.Allow.arr) (A768.Allow.str land A768.Allow.bool) (A768.Allow.num lor A768.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p768 ("repair2 "^String.escaped s) (String.escaped (A768.repair_json s)))
+    [{|{"j":[768,],}|}; "{'k':1536}"; {|"\ud800\udc00"|}; {|"\u768x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js768 (match allow with None -> A768.parse_partial s | Some a -> A768.parse_partial ~allow:a s)
+    with A768.Partial_json m -> "Partial:"^m | A768.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p768 ("pp2 "^String.escaped s) (pp s))
+    ["0b768"; "[768,1536}"; {|{"a":768]|}; "\"x768\"y"; "[768;1536]"; "nul768"; "tru768"; "fals768";
+     "[768.]"; "-.768"; "768e-"; "768."; "\"s768"; "[768,1536,]"; {|{a:768}|};
+     "[768e-999]"; "\n [ 768 ] \n"];
+  p768 "pp allow num str2" (pp ~allow:A768.Allow.num "\"s768\"");
+  p768 "pp allow str num2" (pp ~allow:A768.Allow.str "768");
+  p768 "pp allow arr obj2" (pp ~allow:A768.Allow.arr "true");
+  p768 "pp allow obj arr2" (pp ~allow:A768.Allow.obj "[768]");
+  p768 "pp allow inf neg2" (pp ~allow:A768.Allow.infinity "Infinity");
+  p768 "pp allow neginf pos2" (pp ~allow:A768.Allow.neg_infinity "-Infinity");
+  p768 "pp allow zero arr2" (pp ~allow:0 "768");
+  p768 "pp allow atom arr2" (pp ~allow:A768.Allow.atom "[768]");
+  (* merge *)
+  p768 "merge patch scalar over obj" (js768 (A768.merge_json (parse768 {|{"a":{"b":768,"c":1536}}|}) (parse768 {|{"a":1536}|})));
+  p768 "merge arr over arr" (js768 (A768.merge_json (parse768 {|{"a":[768,1536]}|}) (parse768 {|{"a":[1536]}|})));
+  p768 "merge empty obj patch" (js768 (A768.merge_json (parse768 {|{"a":768,"b":1536}|}) (parse768 {|{"c":2304}|})));
+  p768 "merge null base" (js768 (A768.merge_json (Json.Array [Json.Number "768"]) (parse768 {|{"a":768}|})));
+  p768 "merge deep keep sibling" (js768 (A768.merge_json (parse768 {|{"a":{"b":{"d":768},"c":1536}}|}) (parse768 {|{"a":{"b":{"d":1536}}}|})));
+  p768 "merge when in patch only" (js768 (A768.merge_json (parse768 {|{"a":768}|}) (parse768 {|{"when":{"x":768},"a":1536}|})));
+  p768 "merge num base obj patch" (js768 (A768.merge_json (Json.Number "768") (parse768 {|{"a":768}|})));
+  (* cost_matches *)
+  let cm w facts = match A768.cost_matches (parse768 w) facts with None -> "None" | Some v -> b768 v in
+  p768 "cm any empty2" (cm {|{"all":[]}|} []);
+  p768 "cm all both true" (cm {|{"all":[{"x":{"equals":768}},{"y":{"equals":1536}}]}|} [("x",A768.Fact_number 768.);("y",A768.Fact_number 1536.)]);
+  p768 "cm any missing fact" (cm {|{"any":[{"x":{"equals":768}},{"y":{"equals":1536}}]}|} [("x",A768.Fact_number 768.)]);
+  p768 "cm not missing" (cm {|{"not":{"x":{"equals":768}}}|} []);
+  p768 "cm not scalar" (cm {|{"not":768}|} []);
+  p768 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A768.Fact_number 768.)]);
+  p768 "cm equals num vs str" (cm {|{"x":{"equals":"s768"}}|} [("x",A768.Fact_number 768.)]);
+  p768 "cm in nums" (cm {|{"x":{"in":["a768","b768"]}}|} [("x",A768.Fact_string "c768")]);
+  p768 "cm lt str bound" (cm {|{"x":{"lt":"1536"}}|} [("x",A768.Fact_number 768.)]);
+  p768 "cm gte eq bound" (cm {|{"x":{"gte":1536}}|} [("x",A768.Fact_number 1536.)]);
+  p768 "cm lte over" (cm {|{"x":{"lte":768}}|} [("x",A768.Fact_number 1536.)]);
+  p768 "cm unknown key cond" (cm {|{"x":{"between":768}}|} [("x",A768.Fact_number 1536.)]);
+  (* override/factor *)
+  p768 "override overrides null" (js768 (A768.cost_override (parse768 {|{"price":768,"overrides":"x768"}|}) []));
+  p768 "override string item" (js768 (A768.cost_override (parse768 {|{"price":768,"overrides":[768]}|}) []));
+  p768 "override no when match" (js768 (A768.cost_override (parse768 {|{"price":768,"overrides":[{"price":1536},{"when":{},"price":2304}]}|}) []));
+  p768 "override when missing fact" (js768 (A768.cost_override (parse768 {|{"price":768,"overrides":[{"when":{"x":{"equals":768}},"price":1536},{"price":2304}]}|}) [("x",A768.Fact_number 768.)]));
+  let cf f path = string_of_float (A768.cost_factor_at (parse768 f) path) in
+  p768 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p768 "cf deep num" (cf {|{"a":{"b":1536}}|} ["a";"b";"c"]);
+  p768 "cf scalar mid path" (cf {|{"a":[768]}|} ["a";"b"]);
+  p768 "cf numeric string" (cf {|{"a":"768.5x"}|} ["a"]);
+  p768 "cf empty path obj" (cf {|{"a":768}|} []);
+  p768 "cf arr leaf" (cf {|{"a":[768,1536]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A768.estimate_cost (parse768 cost) u facts) in
+  let u = A768.empty_cost_usage in
+  p768 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1536.; cache_read_input_tokens=Some 768.} []);
+  p768 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-768.)} []);
+  p768 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1536.; reasoning_tokens=Some 768.} []);
+  p768 "est websearch zero" (est {|{"webSearch":{"price":768}}|} {u with web_searches=Some 0.} []);
+  p768 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":768}]}|}
+    {u with input_tokens=Some 768.} [("x",A768.Fact_number 2.)]);
+  p768 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":768}}}|} {u with media=[("audio","input",[("minutes",1536.)])]} []);
+  p768 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1536000.; input_tokens=Some 1536.} []);
+  p768 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A768.Fact_string s->s|A768.Fact_number n->string_of_float n|A768.Fact_bool x->b768 x))
+    (A768.cost_facts ~usage:usg ~body:(parse768 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p768 "facts tier string" (facts {|{"service_tier":"priority768","speed":"slow768"}|} Turn.empty_usage None);
+  p768 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "768h"));
+  p768 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1536.; cacheReadInputTokens=Some 768.} None);
+  p768 "trim no slash" (String.escaped (A768.trim_base_url "http://h768/api"));
+  p768 "trim empty" (String.escaped (A768.trim_base_url ""));
+  p768 "encode reserved" (A768.encode_uri_component "a/b?c#d");
+  p768 "encode tilde bang" (A768.encode_uri_component "~768._-");
+  p768 "encode space pct" (A768.encode_uri_component "x y%z768");
+  List.iter (fun s -> p768 ("valid2 "^s) (b768 (A768.valid_url s)))
+    ["https://h768:443/x"; "ws://h/x768"; "http://h/%zz"; "http://-h768";
+     "https://h/p?768"; "http://[::1]:768"; "http://h:768x"; "http://h..768"];
+  p768 "query append second" (A768.apply_query "http://h/p?x=768#frag" [("z",[""])]);
+  p768 "query empty val" (A768.apply_query "http://h/p" [("b",["v768"])]);
+  p768 "query dup keys list" (A768.apply_query "http://h/p?a=0&a=1" [("a",["768"]);("b",["1536"])]);
+  p768 "query multi vals2" (A768.apply_query "http://h/p" [("a",["768";"1536"]);("b",[])]);
+  p768 "render slash path" (match A768.endpoint_render ~base_url:"http://h/api" ~path:"/v768" () with Ok s->s|Error e->e);
+  p768 "render query list" (match A768.endpoint_render ~base_url:"http://h" ~path:"/v768/" ~query:[("a",["768";"1536"])] () with Ok s->s|Error e->e);
+  p768 "render no base path" (match A768.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A768.history_message = { role; content } in
+  let call id name ns pe = A768.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A768.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A768.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A768.History_text t -> "text:"^t | A768.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A768.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js768 r.result | A768.History_file j -> "file:"^js768 j) m.content)^"]") msgs) in
+  let txt v = parse768 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p768 "norm call result same msg" (show (A768.normalize_tool_history [msg "user" [A768.History_text "first768"]; msg "assistant" [call "c768" "f768" None false];
+    msg "tool" [res "c768" "f768" None false (txt "ok768")]]));
+  p768 "norm pe call only" (show (A768.normalize_tool_history [msg "assistant" [call "768" "h768" None true]; msg "tool" [res "768" "h768" None true (txt "ok768")]]));
+  p768 "norm dup result" (show (A768.normalize_tool_history [msg "assistant" [call "768" "f" None false; call "1536" "g" None false];
+    msg "tool" [res "768" "f" None false (txt "a768"); res "1536" "g" None false (txt "dup768")]]));
+  p768 "norm system only" (show (A768.normalize_tool_history [msg "developer" [A768.History_text "dev768"]]));
+  p768 "norm file part" (show (A768.normalize_tool_history [msg "user" [A768.History_file (parse768 {|{"uri":"u768.pdf","mime":"application/pdf"}|})]]));
+  p768 "norm ns mismatch" (show (A768.normalize_tool_history [msg "assistant" [call "768" "f" (Some "a768") false];
+    msg "tool" [res "768" "f" (Some "b768") false (txt "x768")]]));
+  p768 "norm assistant mid" (show (A768.normalize_tool_history [msg "user" [A768.History_text "mid768"]; msg "tool" [res "768" "f" None false (txt "x768")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A768.Fold_text t -> "T:"^t.text | A768.Fold_reasoning r -> "R:"^r.text
+    | A768.Fold_tool_call c -> "C:"^c.id^":"^c.name | A768.Fold_tool_result r -> "Res:"^r.id
+    | A768.Fold_compaction c -> "Comp:"^c.provider) (A768.fold_content st)) in
+  let fold evs = let st = A768.fold_empty () in List.iter (fun e -> ignore (A768.fold_reduce st e)) evs; st in
+  p768 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="768";text="a768";native=None};
+    Turn.Reasoning_delta{id="768";text="r768";native=None}; Turn.Text_delta{id="768";text="b768";native=None}]));
+  p768 "fold complete stop" (match A768.fold_complete (fold [Turn.Text_delta{id="1";text="yo768";native=None};
+    Turn.Text_delta{id="2";text="more768";native=None}]) with Some _ -> "some" | None -> "none");
+  p768 "fold partial reasoning" (match A768.partial_of_fold (fold [Turn.Text_delta{id="768";text="part768";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p768 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t768a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t768a";name="g768";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A768.fold_tool_call) -> c.id) (A768.fold_tool_calls st)));
+  p768 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost768";native=None}]));
+  p768 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin768";native=None}; Turn.Text_delta{id="1";text="b768";native=None}]));
+  p768 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r768";native=None}]));
+  (* secret/auth *)
+  let module Au768 = A768.Auth in
+  p768 "secret placeholder2" (b768 (A768.Secret.is_placeholder (A768.Secret.make "changeme768")) ^ b768 (A768.Secret.is_placeholder (A768.Secret.make "768"))
+    ^ A768.Secret.to_string (A768.Secret.make "sk-real") ^ js768 (A768.Secret.to_json (A768.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au768.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p768 "auth get header exact" (match Au768.get_header [("X-A","768");("x-a","1536")] "X-A" with Some v -> v | None -> "none");
+  p768 "auth set replace dup" (hdrs (Au768.set_header [("X-A","768");("x-a","1536")] "X-C" "2304"));
+  p768 "auth remove exact" (hdrs (Au768.remove_header [("X-A","768");("X-B","1536")] "X-A"));
+  p768 "auth bearer value" (apply (Au768.bearer " ") []);
+  p768 "auth header empty name" (apply (Au768.header "" "v768") []);
+  p768 "auth api_key env first" (apply (Au768.from_authentication ~env:(fun n -> if n="K1" then Some "v768" else None) (Au768.api_key ["K1";"K2"]) None) []);
+  p768 "auth api_key env none" (apply (Au768.from_authentication ~env:(fun _ -> Some "env768") (Au768.api_key ["K768"]) (Some None)) []);
+  p768 "auth api_key explicit none" (apply (Au768.from_authentication ~env:(fun _ -> Some "env768") (Au768.api_key ["K"]) (Some (Some ""))) []);
+  p768 "auth custom error" (apply (Au768.custom (fun _ -> Error (Au768.missing ""))) [("a768","b768")]);
+  p768 "auth and_then both ok" (apply (Au768.and_then (Au768.header "a" "768") (Au768.header "b" "1536")) []);
+  p768 "auth or_else second" (apply (Au768.or_else (Au768.header "b" "768") (Au768.header "c" "1536")) []);
+  p768 "auth to_ai_error named" (let (t,m) = Au768.to_ai_error (Au768.missing "") in t^":"^m);
+  p768 "auth config env set" (apply (Au768.credential_bearer (Au768.config ~env:(fun _ -> None) "K768")) []);
+  (* media *)
+  p768 "kind forms4" (String.concat "," (List.map M768.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p768 ("detect2 "^l) (match M768.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf768","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p768 ("ext2 "^s) (match M768.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p768 "filetype upper ext" (match M768.file_media_type "junk768" "photo768.JPG" with Some t -> t | None -> "none");
+  p768 "filetype dotfile" (match M768.file_media_type "junk768" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M768.media_type ^ "|" ^ (match a.M768.source with M768.Bytes r -> "bytes:"^hex768 r.data | M768.Base64 r -> "b64:"^r.data | M768.Url r -> "url:"^r.url | M768.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M768.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p768 ("dataurl4 "^s) (tryasset (fun () -> M768.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/768"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi768"];
+  p768 "parse data url b64" (match M768.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p768 ("isb64d "^String.escaped s) (b768 (M768.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p768 ("decodeheadd "^String.escaped s) (hex768 (M768.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p768 "b64 encode3" (String.concat "," (List.map M768.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "768"]));
+  p768 "make string url" (tryasset (fun () -> M768.make (M768.String_input "https://h/x768.png")));
+  p768 "make bytes png" (tryasset (fun () -> M768.make (M768.Bytes_input "\x89PNG768")));
+  p768 "image data url" (tryasset (fun () -> M768.image (M768.String_input "https://h/x768.gif")));
+  p768 "inline bytes2" (match M768.inline (M768.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p768 "inline url" (match M768.inline (M768.url ~media_type:"image/png" "https://h/i768.png") with Some _ -> "some" | None -> "none");
+  p768 "is_image forms2" (String.concat "," (List.map (fun mt -> b768 (M768.is_image_asset (M768.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p768 "source b64 json" (js768 (M768.source_to_json (M768.Bytes {data="";media_type="image/png"})));
+  p768 "source ref json" (js768 (M768.source_to_json (M768.Url {url="https://h/y768.png";media_type=None;expires_at=None})));
+  p768 "source of json ref" (match M768.source_of_json (parse768 {|{"type":"ref","provider":"google","id":"f768"}|}) with Some s -> js768 (M768.source_to_json s) | None -> "none");
+  p768 "asset json plain" (js768 (M768.asset_to_json (M768.url ~media_type:"image/png" "https://h/a768.png")));
+  p768 "local https ok" (match M768.local_file_rejection (M768.url "https://h/x768.png") with Some m -> m | None -> "none");
+  p768 "expires set" (fo768 (M768.expires_at (M768.url "https://h/x")));
+  p768 "from tool file https" (asset (M768.from_tool_file ~uri:"https://h/t768.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C768.No_explicit -> "none" | C768.Explicit_all -> "all" | C768.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p768 ("gateway4 "^s) (expl (C768.gateway_cache s)))
+    ["anthropic/claude-768"; "openai/gpt-768"; "google/gemini-768"; "mistral/x768"; "groq/x768"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C768.r_tools r.C768.r_system
+    (match r.C768.r_messages with None -> "none" | Some C768.Latest_user_message -> "user" | Some C768.Latest_assistant -> "asst" | Some (C768.Tail n) -> "tail"^string_of_int n) in
+  p768 "resolve object tail" (resolved (C768.resolve (Some (C768.Object {tools=Some true;system=Some true;messages=Some (Some (C768.Tail 3));ttl=Some "5m"}))));
+  p768 "resolve object none-msg" (resolved (C768.resolve (Some (C768.Object {tools=Some true;system=Some true;messages=Some (Some C768.Latest_user_message);ttl=Some "1h"}))));
+  p768 "resolve absent" (resolved (C768.resolve (Some (C768.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p768 "select no-explicit auto" (resolved (C768.select_policy C768.Explicit_all None));
+  p768 "select targets auto2" (resolved (C768.select_policy (C768.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C768.part = { kind; cache } in
+  let hint ttl : C768.hint = { ttl } in
+  let req tools system messages cache explicit : C768.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p768:C768.part) = p768.kind^(match p768.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C768.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C768.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C768.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C768.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C768.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C768.messages)^"]" in
+  let msgc role kinds : C768.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p768 "cache auto tools sys" (showreq (C768.apply (req [C768.Namespace{name="ns768";tools=[C768.Tool{name="a768";cache=None}]};C768.Tool{name="b768";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C768.Auto) C768.Explicit_all)));
+  p768 "cache manual tool hint2" (showreq (C768.with_manual (req [C768.Tool{name="t768";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C768.Explicit_all)
+    {C768.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p768 "cache manual mixed oob" (showreq (C768.with_manual (req [] [] [] None C768.Explicit_all)
+    {C768.tool_hints=[(768,hint None)];system_hints=[(-1,hint None)];message_hints=[((768,0),hint None)]}));
+  p768 "breakpoints cap0" (let bp = C768.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C768.max_breakpoints);
+  p768 "cache control hint5m" (let bp = C768.new_breakpoints () in
+    match C768.cache_control bp (Some (hint None)) with Some j -> mjs768 j | None -> "none");
+  p768 "cache control drain" (let bp = C768.new_breakpoints ~cap:1 () in
+    let first = C768.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C768.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p768 "places none policy" (b768 (C768.places_markers (req [] [] [] (Some C768.Auto) C768.Explicit_all)));
+  p768 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs768 v) (C768.openai_ttl_fields C768.Explicit_all (Some (C768.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p768 "manual of applied2" (let r = C768.apply (req [C768.Tool{name="t768";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C768.Auto) C768.Explicit_all) in
+    let m = C768.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p768 "partial to json2" (js768 (A768.partial_to_json {A768.text="hi768"}));
+  p768 "partial of json text" (match A768.partial_of_json (parse768 {|{"text":"","extra":768}|}) with Some x -> x.text | None -> "none");
+  p768 "partial of json scalar" (match A768.partial_of_json (parse768 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p768 "with partial set" (let e = {A768.reason_tag="Y768";message="m768";partial=None} in
+    match (A768.with_partial e (Some {A768.text="new768"})).partial with Some x -> x.text | None -> "none");
+  p768 "with partial keep" (let e = {A768.reason_tag="Y768";message="m768";partial=Some {A768.text="old768"}} in
+    match (A768.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E768 = A768.Extraction in
+  p768 "ext consts2" (E768.provider ^ "|" ^ E768.route_name ^ "|" ^ string_of_int (List.length E768.answer_types));
+  p768 "ext endpoint plain" (E768.endpoint_path "a/b/c768" ^ "|" ^ E768.endpoint_path "/");
+  p768 "ext body plain" (js768 (E768.body ~model_id:"m768" ~input:"input768" ~fields:[("h768", parse768 {|{"type":"text"}|});("i768", parse768 {|{"type":"list"}|})] ()));
+  p768 "ext validate bogus" (match E768.validate_fields [("f768", parse768 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p768 "ext is answer3" (String.concat "," (List.map (fun t -> b768 (E768.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E768.decode_answer t (parse768 s) with Ok j -> js768 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p768 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x768"}|}); ("number",{|{"value":768.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[768]}|});
+     ("estimate",{|{"value":768}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E768.decode_response ~fields (parse768 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js768 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo768 u.inputTokens^"/"^fo768 u.outputTokens^"/"^fo768 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p768 "ext resp two fields" (resp [("f",parse768 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b768"}},"usage":{"inputTokens":768,"outputTokens":1536,"totalTokens":2304}}}|});
+  p768 "ext resp extra answer" (resp [("f",parse768 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x768"}}}}|});
+  p768 "ext resp empty env" (resp [("f",parse768 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp768 = A768.Compaction in
+  p768 "comp part full" (match Cp768.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q768");("id",Message.String "i768");("encrypted",Message.String "enc768")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p768 "comp part summary only2" (match Cp768.part_of_json (Message.Object [("provider",Message.String "p768")]) with
+    Some c -> c.provider | None -> "none");
+  p768 "comp part null" (match Cp768.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p768 "comp resp with usage" (match Cp768.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 1536)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b768 (u <> None) | None -> "none");
+  p768 "comp resp scalar" (match Cp768.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p768 "comp can forms2" (String.concat "," (List.map (fun m -> b768 (Cp768.can_compact ?mechanism:m Cp768.no_compact_api))
+    [Some "trigger"; Some "auto768"; None]));
+  p768 "comp unsupported trigger2" (match Cp768.unsupported_compaction ~provider:"p768" ~route:"r768" ~mechanism:"trigger768" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p768 "comp unsupported endpoint2" (match Cp768.unsupported_compaction ~provider:"p768" ~route:"r768" ~mechanism:"auto768" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re768 = A768.Request_encoding in
+  p768 "enc of valid2" (String.concat "," (List.map (fun s -> match Re768.of_string s with Some e -> Re768.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none768"]));
+  p768 "enc threshold2" (string_of_int (Re768.fast_gzip_threshold mod 768));
+  p768 "enc headers gzip" (let (hs, body) = Re768.headers ~encoding:Re768.Gzip "hi768" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p768 "enc compress small" (match Re768.compress "x768" (Some Re768.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p768 "enc compress none enc" (match Re768.compress "" (Some Re768.None_encoding) with Some _ -> "some" | None -> "none");
+  p768 "enc decompress plain" (match Re768.decompress Re768.Zstd "not-zstd768" with Some s -> s | None -> "none");
+  (* route *)
+  let module R768 = A768.Route_adapter in
+  let proto : (Json.t, string, int) R768.protocol = { id="p1536";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R768.http ~name:"n768" ~kind:"k768" ~protocol:proto ~path:"/v768/" in
+  let model = { R768.id="m768"; provider="prov768"; api } in
+  let reqh = R768.request ~model:{model with api=R768.with_base_url api "http://h"} ~prompt:"yo768" in
+  p768 "route compile slash" (match R768.compile reqh with Ok pr -> pr.url ^ " " ^ js768 pr.body | Error e -> e.message);
+  p768 "route terminal ok" (match R768.require_terminal ~route:"r768"
+      [Turn.Text_delta{id="1";text="only768";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p768 "route terminal no finish" (match R768.require_terminal ~route:"r768"
+      [Turn.Text_delta{id="1";text="hi768";native=None}; Turn.Text_delta{id="2";text="more768";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p768 "route stream empty" (match R768.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p768 "route generate finish2" (match R768.generate ~send:(fun ~url:_ ~body:_ -> "x768\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all768 = List.rev !collected768 in
+   let slice768 a768 b768 =
+     List.filteri (fun i768 _ -> i768 >= a768 && i768 < b768) all768
+   in
+   check "D768 1 token sub sum"
+     (slice768 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.199";
+        "0.";
+        "768.";
+        "0.5" ])
+   ;
+   check "D768 2 visible tool-result"
+     (slice768 8 16 =
+      [
+        "1536.";
+        "768.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a768\":true}}";
+        "{\"type\":\"content\",\"value\":\"x768\"}";
+        "{\"type\":\"Error\",\"value\":768}" ])
+   ;
+   check "D768 3 is-value sanitize"
+     (slice768 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D768 4 sanitize json allow repair"
+     (slice768 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D768 5 repair parse-partial"
+     (slice768 32 40 =
+      [
+        "79373638090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b768\"";
+        "{\"\239\191\189k768\":1536}";
+        "{\"a\":[{\"b768\":[{\"c768\":\"768\239\191\189\"}]}]}";
+        "12 0 496 768 384 0 0 10";
+        "{\\\"j\\\":[768,],}" ])
+   ;
+   check "D768 6 parse-partial shapes"
+     (slice768 40 48 =
+      [
+        "{'k':1536}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u768x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[768,1536]";
+        "{\"a\":768}" ])
+   ;
+   check "D768 7 parse-partial allow merge"
+     (slice768 48 56 =
+      [
+        "\"x768\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "768" ])
+   ;
+   check "D768 8 merge cost-matches"
+     (slice768 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s768\"";
+        "[768,1536]";
+        "{}";
+        "[768e-999]";
+        "[768]";
+        "\"s768\"";
+        "768" ])
+   ;
+   check "D768 9 cost-matches ops"
+     (slice768 64 72 =
+      [
+        "true";
+        "[768]";
+        "Infinity";
+        "-Infinity";
+        "768";
+        "[768]";
+        "{\"a\":1536}";
+        "{\"a\":[1536]}" ])
+   ;
+   check "D768 10 override factor"
+     (slice768 72 80 =
+      [
+        "{\"a\":768,\"b\":1536,\"c\":2304}";
+        "{\"a\":768}";
+        "{\"a\":{\"b\":{\"d\":1536},\"c\":1536}}";
+        "{\"a\":1536,\"when\":{\"x\":768}}";
+        "{\"a\":768}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D768 11 factor estimate"
+     (slice768 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D768 12 estimate facts trim encode"
+     (slice768 88 96 =
+      [
+        "false";
+        "{\"price\":768,\"overrides\":\"x768\"}";
+        "{\"price\":768,\"overrides\":[768]}";
+        "{\"price\":2304,\"overrides\":[{\"price\":1536},{\"when\":{},\"price\":2304}],\"when\":{}}";
+        "{\"price\":1536,\"overrides\":[{\"when\":{\"x\":{\"equals\":768}},\"price\":1536},{\"price\":2304}],\"when\":{\"x\":{\"equals\":768}}}";
+        "1.";
+        "1536.";
+        "1." ])
+   ;
+   check "D768 13 encode valid-url"
+     (slice768 96 104 =
+      [
+        "1.";
+        "768.";
+        "1.";
+        "768.";
+        "0.";
+        "1536.";
+        "0.";
+        "768." ])
+   ;
+   check "D768 14 valid-url query endpoint"
+     (slice768 104 112 =
+      [
+        "0.";
+        "1536.";
+        "nan";
+        "serviceTier=priority768,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=768h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1536.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h768/api";
+        "" ])
+   ;
+   check "D768 15 endpoint normalize"
+     (slice768 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~768._-";
+        "x%20y%25z768";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D768 16 normalize fold"
+     (slice768 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=768#frag&z=";
+        "http://h/p?b=v768";
+        "http://h/p?a=768&b=1536";
+        "http://h/p?a=768&a=1536";
+        "http://h/api/v768" ])
+   ;
+   check "D768 17 fold secret auth"
+     (slice768 128 136 =
+      [
+        "http://h/v768/?a=768&a=1536";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first768] | assistant:[call:c768/f768] | tool:[res:c768/f768={\"type\":\"text\",\"value\":\"ok768\"}]";
+        "assistant:[call:768/h768] | tool:[res:768/h768={\"type\":\"text\",\"value\":\"ok768\"}]";
+        "assistant:[call:768/f,call:1536/g] | tool:[res:768/f={\"type\":\"text\",\"value\":\"a768\"},res:1536/g={\"type\":\"text\",\"value\":\"dup768\"}]";
+        "developer:[text:dev768]";
+        "user:[file:{\"uri\":\"u768.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:768/f] | tool:[res:768/f={\"type\":\"text\",\"value\":\"x768\"}]" ])
+   ;
+   check "D768 18 auth headers api-key"
+     (slice768 136 144 =
+      [
+        "user:[text:mid768] | tool:[res:768/f={\"type\":\"text\",\"value\":\"x768\"}]";
+        "T:a768b768,R:r768";
+        "none";
+        "Some:part768";
+        "t768a,t768a";
+        "T:ghost768";
+        "T:fin768b768";
+        "R:r768" ])
+   ;
+   check "D768 19 auth custom media kind"
+     (slice768 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "768";
+        "X-A=768,x-a=1536,x-c=2304";
+        "X-B=1536";
+        "Ok authorization=Bearer  ";
+        "Ok =v768";
+        "Ok authorization=Bearer v768";
+        "Ok " ])
+   ;
+   check "D768 20 media detect extension"
+     (slice768 152 160 =
+      [
+        "Ok authorization=Bearer env768";
+        "Err :Missing auth credential: ";
+        "Ok a=768,b=1536";
+        "Ok b=768";
+        "Authentication:Missing auth credential: ";
+        "Err K768:K768 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D768 21 media data-url base64"
+     (slice768 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D768 22 base64 make inline"
+     (slice768 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/768";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D768 23 inline source asset"
+     (slice768 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D768 24 asset gateway resolve"
+     (slice768 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,NzY4";
+        "application/octet-stream|url:https://h/x768.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x768.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D768 25 resolve select cache"
+     (slice768 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y768.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f768\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a768.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t768.png";
+        "all" ])
+   ;
+   check "D768 26 cache manual breakpoints"
+     (slice768 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D768 27 breakpoints places partial"
+     (slice768 208 216 =
+      [
+        "true false none";
+        "tools[ns768(1),b768*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t768*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D768 28 partial extraction"
+     (slice768 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi768\"}";
+        "";
+        "none";
+        "new768";
+        "old768";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D768 29 extraction decode response"
+     (slice768 224 232 =
+      [
+        "/a/b/c768|//";
+        "{\"model\":\"m768\",\"state\":\"input768\",\"fields\":{\"h768\":{\"type\":\"text\"},\"i768\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x768\"}";
+        "{\"value\":768.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[768]}" ])
+   ;
+   check "D768 30 compaction encoding"
+     (slice768 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b768\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q768/i768";
+        "none";
+        "none" ])
+   ;
+   check "D768 31 encoding route"
+     (slice768 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger768";
+        "Unknown compaction mechanism: auto768";
+        "gzip,zstd,none,none";
+        "512";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D768 32 route terminal stream"
+     (slice768 248 256 =
+      [
+        "17";
+        "none";
+        "none";
+        "http://h/v768/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
