@@ -322046,5 +322046,791 @@ finish") reqh with
         "Ok[1] Tool_call c710 f {} native=google={\"thoughtSignature\":\"cs710\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r710 native=google={\"thoughtSignature\":\"rs710\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs710\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D711 Ai_core sixty-seventh deep boundary
+     remainder (self-select): rotation D708 Ai_core
+     sixty-sixth/D709 Provider_openai sixty-sixth/
+     D710 Provider_gemini sixty-sixth, next Ai_core
+     sixty-seventh; D710 delivered.
+     explore measured Ai_core 3060
+     lines with sixty-six prior faces still has
+     a full remainder (167/256 values differ from D708
+     after rotation numeric normalization, generic-
+     numeric 149/256), so no fallback. Pins flipped
+     spellings/shapes vs D708 with 711/1422 values
+     (gen711 flips 190/190 gen572 pairs forward a->b,
+     opposite D708 direction, same as D705; pair142
+     reverse per D708 state, see gen711.py):
+     token/visible arithmetic edges, tool-result/
+     is-value shapes, sanitize surrogate/overlong,
+     Allow combos, repair, parse-partial and allow
+     cross gates, merge, cost-matches ops,
+     override/factor, estimate, facts/trim/encode/
+     valid-url/query/endpoint, normalize, fold,
+     secret/auth headers, media kind/detect/
+     data-url/base64/make/inline/source/asset,
+     gateway/cache resolve/select/manual/
+     breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A711 = Ai_core in
+   let module M711 = Ai_core.Media in
+   let module C711 = Ai_core.Cache_policy in
+   let js711 = Json.to_string in
+   let parse711 s711 =
+     match Json.parse s711 with Ok j711 -> j711 | Error _ -> failwith s711
+   in
+   let b711 = string_of_bool in
+   let mjs711 =
+     let rec go711 = function
+       | Message.Null -> "null"
+       | Message.Bool x711 -> string_of_bool x711
+       | Message.Int i711 -> string_of_int i711
+       | Message.Float f711 -> string_of_float f711
+       | Message.String s711 -> "\"" ^ s711 ^ "\""
+       | Message.Array xs711 ->
+           "[" ^ String.concat "," (List.map go711 xs711) ^ "]"
+       | Message.Object fs711 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k711, v711) -> "\"" ^ k711 ^ "\":" ^ go711 v711) fs711)
+           ^ "}"
+     in
+     go711
+   in
+   let fo711 = function None -> "None" | Some f711 -> string_of_float f711 in
+   let hex711 s711 =
+     String.concat ""
+       (List.init (String.length s711)
+          (fun i711 -> Printf.sprintf "%02x" (Char.code s711.[i711])))
+   in
+   let collected711 = ref [] in
+   let p711 _label711 v711 = collected711 := v711 :: !collected711 in
+  (
+  (* token *)
+  p711 "sub zero neg" (fo711 (A711.subtract_tokens (Some 0.) (Some (-711.))));
+  p711 "sub inf neginf" (fo711 (A711.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p711 "sub nan" (fo711 (A711.subtract_tokens (Some nan) (Some nan)));
+  p711 "sub tiny" (fo711 (A711.subtract_tokens (Some 1422.) (Some 711.5)));
+  p711 "sum frac pair" (fo711 (A711.sum_tokens [Some 711.5; Some (-711.5); None]));
+  p711 "sum big" (fo711 (A711.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p711 "sum two none" (fo711 (A711.sum_tokens [None; None]));
+  p711 "sum cancel" (fo711 (A711.sum_tokens [Some 1.711; Some (-0.711); Some 1422.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p711 "visible neg o" (string_of_float (A711.visible_output_tokens (usage (Some 1422.) (Some 1422.))));
+  p711 "visible r half" (string_of_float (A711.visible_output_tokens (usage (Some (-711.)) (Some 0.))));
+  p711 "visible neg pos r" (string_of_float (A711.visible_output_tokens (usage None None)));
+  p711 "visible none r" (string_of_float (A711.visible_output_tokens (usage (Some 711.) (Some (-1422.)))));
+  (* tool result *)
+  p711 "trv text type" (js711 (A711.tool_result_value ~result_type:"error" (Json.String "e711")));
+  p711 "trv default type" (js711 (A711.tool_result_value (Json.Array [Json.Number "711"])));
+  p711 "trv empty type" (js711 (A711.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p711 "trv caps error" (js711 (A711.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p711 ("is_trv2 "^s) (b711 (A711.is_tool_result_value (parse711 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"711"}|};
+     {|{"type":"content","value":711}|}; {|{"type":"content","value":[{"type":"file","uri":"u711"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|711|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p711 ("san2 "^l) (hex711 (A711.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny711");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p711 "sanjson str top" (js711 (A711.sanitize_json (Json.String "a711\xed\xb0\x80")));
+  p711 "sanjson key surrogate" (js711 (A711.sanitize_json (Json.Object [("k711\xed\xa0\x80",Json.String "v711")])));
+  p711 "sanjson nested arr" (js711 (A711.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b711",Json.Array [Json.Object [("c711",Json.String "\xed\xb0\x80711")]])]])])));
+  (* allow *)
+  p711 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A711.Allow.atom lor A711.Allow.collection) (A711.Allow.all land A711.Allow.special) (A711.Allow.bool land A711.Allow.str) (lnot 711) (A711.Allow.infinity land A711.Allow.neg_infinity) (A711.Allow.arr lor A711.Allow.obj) (A711.Allow.num land A711.Allow.bool) (A711.Allow.str lor A711.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p711 ("repair2 "^String.escaped s) (String.escaped (A711.repair_json s)))
+    [{|{"i":711,}|}; "{'j':1422}"; {|"\udc00\ud800"|}; {|"\u711"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js711 (match allow with None -> A711.parse_partial s | Some a -> A711.parse_partial ~allow:a s)
+    with A711.Partial_json m -> "Partial:"^m | A711.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p711 ("pp2 "^String.escaped s) (pp s))
+    ["0x711"; "[711,1422)"; {|{"a":711)}|}; "\"x711\"z"; "[711:1422]"; "null711"; "true711"; "false711";
+     "[.711]"; "+711"; "711e+"; ".711"; "\"t711"; "[711,1422;]"; {|{'a':711}|};
+     "[711e999]"; "\t[711]\r"];
+  p711 "pp allow num str2" (pp ~allow:A711.Allow.num "true");
+  p711 "pp allow str num2" (pp ~allow:A711.Allow.str "null");
+  p711 "pp allow arr obj2" (pp ~allow:A711.Allow.arr "{\"a\":711}");
+  p711 "pp allow obj arr2" (pp ~allow:A711.Allow.obj "\"s711\"");
+  p711 "pp allow inf neg2" (pp ~allow:A711.Allow.infinity "-Infinity");
+  p711 "pp allow neginf pos2" (pp ~allow:A711.Allow.neg_infinity "Infinity");
+  p711 "pp allow zero arr2" (pp ~allow:0 "true");
+  p711 "pp allow atom arr2" (pp ~allow:A711.Allow.atom "{\"a\":711}");
+  (* merge *)
+  p711 "merge patch scalar over obj" (js711 (A711.merge_json (parse711 {|{"a":711}|}) (parse711 {|{"a":{"b":1422}}|})));
+  p711 "merge arr over arr" (js711 (A711.merge_json (parse711 {|{"a":[711]}|}) (parse711 {|{"a":711}|})));
+  p711 "merge empty obj patch" (js711 (A711.merge_json (parse711 {|{"a":711}|}) (parse711 {|{}|})));
+  p711 "merge null base" (js711 (A711.merge_json Json.Null (parse711 {|{"a":711}|})));
+  p711 "merge deep keep sibling" (js711 (A711.merge_json (parse711 {|{"a":{"b":711,"c":1422}}|}) (parse711 {|{"a":{"c":2133}}|})));
+  p711 "merge when in patch only" (js711 (A711.merge_json (parse711 {|{"when":{"x":711},"a":711}|}) (parse711 {|{"a":1422}|})));
+  p711 "merge num base obj patch" (js711 (A711.merge_json (Json.String "s711") (parse711 {|{"a":711}|})));
+  (* cost_matches *)
+  let cm w facts = match A711.cost_matches (parse711 w) facts with None -> "None" | Some v -> b711 v in
+  p711 "cm any empty2" (cm {|{"any":[]}|} []);
+  p711 "cm all both true" (cm {|{"all":[{"x":{"equals":711}},{"y":{"equals":1422}}]}|} [("x",A711.Fact_number 711.);("y",A711.Fact_number 711.)]);
+  p711 "cm any missing fact" (cm {|{"any":[{"x":{"equals":711}},{"y":{"equals":1422}}]}|} [("y",A711.Fact_number 1422.)]);
+  p711 "cm not missing" (cm {|{"not":{"x":{"equals":711}}}|} [("x",A711.Fact_number 711.)]);
+  p711 "cm not scalar" (cm {|{"not":"x711"}|} []);
+  p711 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A711.Fact_number 711.)]);
+  p711 "cm equals num vs str" (cm {|{"x":{"equals":711}}|} [("x",A711.Fact_string "711")]);
+  p711 "cm in nums" (cm {|{"x":{"in":[711,1422]}}|} [("x",A711.Fact_number 1422.)]);
+  p711 "cm lt str bound" (cm {|{"x":{"lt":711}}|} [("x",A711.Fact_number 711.)]);
+  p711 "cm gte eq bound" (cm {|{"x":{"gte":1422}}|} [("x",A711.Fact_number 711.)]);
+  p711 "cm lte over" (cm {|{"x":{"lte":1422}}|} [("x",A711.Fact_number 1422.)]);
+  p711 "cm unknown key cond" (cm {|{"x":{"neq":711}}|} [("x",A711.Fact_number 1422.)]);
+  (* override/factor *)
+  p711 "override overrides null" (js711 (A711.cost_override (parse711 {|{"price":711,"overrides":null}|}) []));
+  p711 "override string item" (js711 (A711.cost_override (parse711 {|{"price":711,"overrides":["x711"]}|}) []));
+  p711 "override no when match" (js711 (A711.cost_override (parse711 {|{"price":711,"overrides":[{"when":{"x":{"equals":1}},"price":1422},{"price":2133}]}|}) []));
+  p711 "override when missing fact" (js711 (A711.cost_override (parse711 {|{"price":711,"overrides":[{"when":{"x":{"equals":711}},"price":1422},{"price":2133}]}|}) []));
+  let cf f path = string_of_float (A711.cost_factor_at (parse711 f) path) in
+  p711 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p711 "cf deep num" (cf {|{"a":{"b":1422}}|} ["a";"b"]);
+  p711 "cf scalar mid path" (cf {|{"a":711}|} ["a";"b"]);
+  p711 "cf numeric string" (cf {|{"a":"x711"}|} ["a"]);
+  p711 "cf empty path obj" (cf {|711|} []);
+  p711 "cf arr leaf" (cf {|{"a":[711,1422]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A711.estimate_cost (parse711 cost) u facts) in
+  let u = A711.empty_cost_usage in
+  p711 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1422.; cache_read_input_tokens=Some 1422.} []);
+  p711 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p711 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 711.; reasoning_tokens=Some 1422.} []);
+  p711 "est websearch zero" (est {|{"webSearch":{"price":711}}|} {u with web_searches=Some 2.} []);
+  p711 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":711}]}|}
+    {u with input_tokens=Some 711.} [("x",A711.Fact_number 1.)]);
+  p711 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":711}}}|} {u with media=[("audio","input",[("seconds",1422.)])]} []);
+  p711 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 711000.; input_tokens=Some 1422.} []);
+  p711 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A711.Fact_string s->s|A711.Fact_number n->string_of_float n|A711.Fact_bool x->b711 x))
+    (A711.cost_facts ~usage:usg ~body:(parse711 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p711 "facts tier string" (facts {|{"service_tier":"flex711","speed":"fast711"}|} Turn.empty_usage None);
+  p711 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p711 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1422.; cacheReadInputTokens=Some 1422.} None);
+  p711 "trim no slash" (String.escaped (A711.trim_base_url "http://h711/api/"));
+  p711 "trim empty" (String.escaped (A711.trim_base_url "/"));
+  p711 "encode reserved" (A711.encode_uri_component "a+b=c&d");
+  p711 "encode tilde bang" (A711.encode_uri_component "!711*()");
+  p711 "encode space pct" (A711.encode_uri_component "x@y:z711");
+  List.iter (fun s -> p711 ("valid2 "^s) (b711 (A711.valid_url s)))
+    ["http://h711:80/x"; "wss://h/x711"; "https://h/%2"; "http://h711-";
+     "https://h/p#711"; "http://[::1]"; "http://h:0"; "http://.h711"];
+  p711 "query append second" (A711.apply_query "http://h/p#frag" [("z",["711"])]);
+  p711 "query empty val" (A711.apply_query "http://h/p?b=0" [("b",[""])]);
+  p711 "query dup keys list" (A711.apply_query "http://h/p?a=0" [("a",["711";"1422"])]);
+  p711 "query multi vals2" (A711.apply_query "http://h/p" [("a",[]);("b",["711"])]);
+  p711 "render slash path" (match A711.endpoint_render ~base_url:"http://h/api/" ~path:"v711" () with Ok s->s|Error e->e);
+  p711 "render query list" (match A711.endpoint_render ~base_url:"http://h/" ~path:"/v711" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p711 "render no base path" (match A711.endpoint_render ~base_url:"" ~path:"/v711" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A711.history_message = { role; content } in
+  let call id name ns pe = A711.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A711.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A711.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A711.History_text t -> "text:"^t | A711.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A711.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js711 r.result | A711.History_file j -> "file:"^js711 j) m.content)^"]") msgs) in
+  let txt v = parse711 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p711 "norm call result same msg" (show (A711.normalize_tool_history [msg "assistant" [A711.History_text "first711"]; msg "assistant" [call "c711" "f711" None false];
+    msg "tool" [res "c711" "f711" None false (txt "ok711")]]));
+  p711 "norm pe call only" (show (A711.normalize_tool_history [msg "assistant" [call "711" "h711" (Some "ns711") true]; msg "tool" [res "711" "h711" (Some "ns711") true (txt "ok711")]]));
+  p711 "norm dup result" (show (A711.normalize_tool_history [msg "assistant" [call "711" "f" None false; call "1422" "g" None true];
+    msg "tool" [res "711" "f" None false (txt "a711"); res "1422" "g" None true (txt "dup711")]]));
+  p711 "norm system only" (show (A711.normalize_tool_history [msg "system" [A711.History_text "dev711"]]));
+  p711 "norm file part" (show (A711.normalize_tool_history [msg "user" [A711.History_file (parse711 {|{"uri":"u711.png","mime":"image/png"}|})]]));
+  p711 "norm ns mismatch" (show (A711.normalize_tool_history [msg "assistant" [call "711" "f" (Some "a711") false];
+    msg "tool" [res "711" "f" None false (txt "x711")]]));
+  p711 "norm assistant mid" (show (A711.normalize_tool_history [msg "assistant" [A711.History_text "mid711"]; msg "tool" [res "711" "f" None false (txt "x711")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A711.Fold_text t -> "T:"^t.text | A711.Fold_reasoning r -> "R:"^r.text
+    | A711.Fold_tool_call c -> "C:"^c.id^":"^c.name | A711.Fold_tool_result r -> "Res:"^r.id
+    | A711.Fold_compaction c -> "Comp:"^c.provider) (A711.fold_content st)) in
+  let fold evs = let st = A711.fold_empty () in List.iter (fun e -> ignore (A711.fold_reduce st e)) evs; st in
+  p711 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="711";text="a711";native=None};
+    Turn.Reasoning_delta{id="1422";text="r711";native=None}; Turn.Text_delta{id="711";text="b711";native=None}]));
+  p711 "fold complete stop" (match A711.fold_complete (fold [Turn.Text_delta{id="1";text="yo711";native=None};
+    Turn.Text_delta{id="1";text="more711";native=None}]) with Some _ -> "some" | None -> "none");
+  p711 "fold partial reasoning" (match A711.partial_of_fold (fold [Turn.Reasoning_delta{id="711";text="part711";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p711 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t711a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t711b";name="g711";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A711.fold_tool_call) -> c.id) (A711.fold_tool_calls st)));
+  p711 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p711 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b711";native=None}]));
+  p711 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au711 = A711.Auth in
+  p711 "secret placeholder2" (b711 (A711.Secret.is_placeholder (A711.Secret.make "placeholder711")) ^ b711 (A711.Secret.is_placeholder (A711.Secret.make ""))
+    ^ A711.Secret.to_string (A711.Secret.make "sk-711") ^ js711 (A711.Secret.to_json (A711.Secret.make "sk-711")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au711.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p711 "auth get header exact" (match Au711.get_header [("X-A","711");("x-a","1422")] "x-a" with Some v -> v | None -> "none");
+  p711 "auth set replace dup" (hdrs (Au711.set_header [("X-A","711");("x-a","1422")] "X-A" "2133"));
+  p711 "auth remove exact" (hdrs (Au711.remove_header [("X-A","711");("X-B","1422")] "x-b"));
+  p711 "auth bearer value" (apply (Au711.bearer "tok711") []);
+  p711 "auth header empty name" (apply (Au711.header "X-711" "") []);
+  p711 "auth api_key env first" (apply (Au711.from_authentication ~env:(fun n -> if n="K2" then Some "v711" else None) (Au711.api_key ["K1";"K2"]) None) []);
+  p711 "auth api_key env none" (apply (Au711.from_authentication ~env:(fun _ -> Some "env711") (Au711.api_key ["K711"]) None) []);
+  p711 "auth api_key explicit none" (apply (Au711.from_authentication ~env:(fun _ -> Some "env711") (Au711.api_key ["K"]) (Some (Some "tok711"))) []);
+  p711 "auth custom error" (apply (Au711.custom (fun hs -> Ok hs)) [("a711","b711")]);
+  p711 "auth and_then both ok" (apply (Au711.and_then (Au711.header "a" "711") (Au711.header "a" "1422")) []);
+  p711 "auth or_else second" (apply (Au711.or_else (Au711.custom (fun _ -> Error (Au711.missing "x711"))) (Au711.header "c" "1422")) []);
+  p711 "auth to_ai_error named" (let (t,m) = Au711.to_ai_error (Au711.missing "K711") in t^":"^m);
+  p711 "auth config env set" (apply (Au711.credential_bearer (Au711.config ~env:(fun _ -> Some "env711") "K711")) []);
+  (* media *)
+  p711 "kind forms4" (String.concat "," (List.map M711.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p711 ("detect2 "^l) (match M711.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf711","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p711 ("ext2 "^s) (match M711.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p711 "filetype upper ext" (match M711.file_media_type "junk711" "photo711.PNG" with Some t -> t | None -> "none");
+  p711 "filetype dotfile" (match M711.file_media_type "junk711" "noext711" with Some t -> t | None -> "none");
+  let asset a = a.M711.media_type ^ "|" ^ (match a.M711.source with M711.Bytes r -> "bytes:"^hex711 r.data | M711.Base64 r -> "b64:"^r.data | M711.Url r -> "url:"^r.url | M711.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M711.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p711 ("dataurl4 "^s) (tryasset (fun () -> M711.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p711 "parse data url b64" (match M711.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p711 ("isb64d "^String.escaped s) (b711 (M711.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p711 ("decodeheadd "^String.escaped s) (hex711 (M711.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p711 "b64 encode3" (String.concat "," (List.map M711.base64_encode [""; "a"; "ab"; "\x00\x01"; "1422"]));
+  p711 "make string url" (tryasset (fun () -> M711.make (M711.String_input "https://h/x711.jpg")));
+  p711 "make bytes png" (tryasset (fun () -> M711.make (M711.Bytes_input "GIF89a711")));
+  p711 "image data url" (tryasset (fun () -> M711.image (M711.String_input "https://h/x711.mp4")));
+  p711 "inline bytes2" (match M711.inline (M711.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p711 "inline url" (match M711.inline (M711.url ~media_type:"video/mp4" "https://h/i711.mp4") with Some _ -> "some" | None -> "none");
+  p711 "is_image forms2" (String.concat "," (List.map (fun mt -> b711 (M711.is_image_asset (M711.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p711 "source b64 json" (js711 (M711.source_to_json (M711.Base64 {data="QQ==";media_type="image/gif"})));
+  p711 "source ref json" (js711 (M711.source_to_json (M711.Ref {provider="openai";id="f711";media_type=Some "image/png"})));
+  p711 "source of json ref" (match M711.source_of_json (parse711 {|{"type":"url","url":"https://h/z711.png"}|}) with Some s -> js711 (M711.source_to_json s) | None -> "none");
+  p711 "asset json plain" (js711 (M711.asset_to_json (M711.bytes ~media_type:"image/gif" "GIF89a")));
+  p711 "local https ok" (match M711.local_file_rejection (M711.url "file:///tmp/x711.png") with Some m -> m | None -> "none");
+  p711 "expires set" (fo711 (M711.expires_at (M711.url ~expires_at:711. "https://h/x")));
+  p711 "from tool file https" (asset (M711.from_tool_file ~uri:"https://h/t711.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C711.No_explicit -> "none" | C711.Explicit_all -> "all" | C711.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p711 ("gateway4 "^s) (expl (C711.gateway_cache s)))
+    ["anthropic/claude-711"; "azure/gpt-711"; "vertex/gemini-711"; "cohere/x711"; "xai/x711"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C711.r_tools r.C711.r_system
+    (match r.C711.r_messages with None -> "none" | Some C711.Latest_user_message -> "user" | Some C711.Latest_assistant -> "asst" | Some (C711.Tail n) -> "tail"^string_of_int n) in
+  p711 "resolve object tail" (resolved (C711.resolve (Some (C711.Object {tools=Some true;system=Some true;messages=Some (Some (C711.Tail 0));ttl=Some "1h"}))));
+  p711 "resolve object none-msg" (resolved (C711.resolve (Some (C711.Object {tools=Some true;system=Some true;messages=Some (Some C711.Latest_assistant);ttl=Some "24h"}))));
+  p711 "resolve absent" (resolved (C711.resolve None));
+  p711 "select no-explicit auto" (resolved (C711.select_policy C711.No_explicit None));
+  p711 "select targets auto2" (resolved (C711.select_policy (C711.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C711.part = { kind; cache } in
+  let hint ttl : C711.hint = { ttl } in
+  let req tools system messages cache explicit : C711.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p711:C711.part) = p711.kind^(match p711.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C711.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C711.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C711.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C711.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C711.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C711.messages)^"]" in
+  let msgc role kinds : C711.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p711 "cache auto tools sys" (showreq (C711.apply (req [C711.Tool{name="b711";cache=None};C711.Namespace{name="ns711";tools=[C711.Tool{name="a711";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C711.Auto) C711.Explicit_all)));
+  p711 "cache manual tool hint2" (showreq (C711.with_manual (req [C711.Tool{name="t711";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C711.Explicit_all)
+    {C711.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p711 "cache manual mixed oob" (showreq (C711.with_manual (req [] [] [] None C711.Explicit_all)
+    {C711.tool_hints=[(-1,hint None)];system_hints=[(711,hint None)];message_hints=[((0,711),hint None)]}));
+  p711 "breakpoints cap0" (let bp = C711.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C711.max_breakpoints);
+  p711 "cache control hint5m" (let bp = C711.new_breakpoints () in
+    match C711.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs711 j | None -> "none");
+  p711 "cache control drain" (let bp = C711.new_breakpoints ~cap:2 () in
+    let first = C711.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C711.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p711 "places none policy" (b711 (C711.places_markers (req [] [] [] None C711.No_explicit)));
+  p711 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs711 v) (C711.openai_ttl_fields C711.Explicit_all (Some (C711.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p711 "manual of applied2" (let r = C711.apply (req [C711.Tool{name="t711";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C711.Auto) C711.Explicit_all) in
+    let m = C711.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p711 "partial to json2" (js711 (A711.partial_to_json {A711.text=""}));
+  p711 "partial of json text" (match A711.partial_of_json (parse711 {|{"text":"hi711"}|}) with Some x -> x.text | None -> "none");
+  p711 "partial of json scalar" (match A711.partial_of_json (parse711 {|{"text":711}|}) with Some x -> x.text | None -> "none");
+  p711 "with partial set" (let e = {A711.reason_tag="Y711";message="m711";partial=None} in
+    match (A711.with_partial e (Some {A711.text=""})).partial with Some x -> x.text | None -> "none");
+  p711 "with partial keep" (let e = {A711.reason_tag="Y711";message="m711";partial=Some {A711.text=""}} in
+    match (A711.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E711 = A711.Extraction in
+  p711 "ext consts2" (E711.provider ^ "|" ^ E711.route_name ^ "|" ^ string_of_int (List.length E711.answer_types));
+  p711 "ext endpoint plain" (E711.endpoint_path "/a/b711/" ^ "|" ^ E711.endpoint_path "");
+  p711 "ext body plain" (js711 (E711.body ~model_id:"m711" ~input:"" ~fields:[] ()));
+  p711 "ext validate bogus" (match E711.validate_fields [("f711", parse711 {|{"type":"bogus711"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p711 "ext is answer3" (String.concat "," (List.map (fun t -> b711 (E711.is_answer_type t)) ["boolean";"estimate";"bogus711";""]));
+  let dec t s = match E711.decode_answer t (parse711 s) with Ok j -> js711 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p711 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":711}|}); ("number",{|{"value":"711"}|});
+     ("date",{|{"value":711}|}); ("list",{|{"value":"x711"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E711.decode_response ~fields (parse711 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js711 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo711 u.inputTokens^"/"^fo711 u.outputTokens^"/"^fo711 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p711 "ext resp two fields" (resp [("f",parse711 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b711"}}}}|});
+  p711 "ext resp extra answer" (resp [("f",parse711 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":711}}}}|});
+  p711 "ext resp empty env" (resp [("f",parse711 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp711 = A711.Compaction in
+  p711 "comp part full" (match Cp711.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q711");("encrypted",Message.String "enc711")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p711 "comp part summary only2" (match Cp711.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p711")]) with
+    Some c -> c.provider | None -> "none");
+  p711 "comp part null" (match Cp711.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p711 "comp resp with usage" (match Cp711.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b711 (u <> None) | None -> "none");
+  p711 "comp resp scalar" (match Cp711.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p711 "comp can forms2" (String.concat "," (List.map (fun m -> b711 (Cp711.can_compact ?mechanism:m Cp711.no_compact_api))
+    [Some "endpoint"; Some "trigger711"; Some ""]));
+  p711 "comp unsupported trigger2" (match Cp711.unsupported_compaction ~provider:"p711" ~route:"r711" ~mechanism:"endpoint711" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p711 "comp unsupported endpoint2" (match Cp711.unsupported_compaction ~provider:"p711" ~route:"r711" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re711 = A711.Request_encoding in
+  p711 "enc of valid2" (String.concat "," (List.map (fun s -> match Re711.of_string s with Some e -> Re711.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p711 "enc threshold2" (string_of_int (Re711.fast_gzip_threshold / 711));
+  p711 "enc headers gzip" (let (hs, body) = Re711.headers ~encoding:Re711.Zstd "hi711" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p711 "enc compress small" (match Re711.compress "x711" (Some Re711.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p711 "enc compress none enc" (match Re711.compress "x711" (Some Re711.None_encoding) with Some _ -> "some" | None -> "none");
+  p711 "enc decompress plain" (match Re711.decompress Re711.Gzip "not-gzip711" with Some s -> s | None -> "none");
+  (* route *)
+  let module R711 = A711.Route_adapter in
+  let proto : (Json.t, string, int) R711.protocol = { id="p711";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R711.http ~name:"n711" ~kind:"k711" ~protocol:proto ~path:"v711" in
+  let model = { R711.id="m711"; provider="prov711"; api } in
+  let reqh = R711.request ~model:{model with api=R711.with_base_url api "http://h/base711/"} ~prompt:"hi711" in
+  p711 "route compile slash" (match R711.compile reqh with Ok pr -> pr.url ^ " " ^ js711 pr.body | Error e -> e.message);
+  p711 "route terminal ok" (match R711.require_terminal ~route:"r711"
+      [Turn.Text_delta{id="1";text="hi711";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p711 "route terminal no finish" (match R711.require_terminal ~route:"r711"
+      [Turn.Text_delta{id="1";text="hi711";native=None}; Turn.Text_delta{id="2";text="more711";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p711 "route stream empty" (match R711.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p711 "route generate finish2" (match R711.generate ~send:(fun ~url:_ ~body:_ -> "a711\nb711\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all711 = List.rev !collected711 in
+   let slice711 a711 b711 =
+     List.filteri (fun i711 _ -> i711 >= a711 && i711 < b711) all711
+   in
+   check "D711 1 token sub sum"
+     (slice711 0 8 =
+      [
+        "711.";
+        "0.";
+        "nan";
+        "710.5";
+        "0.";
+        "-inf";
+        "None";
+        "1423." ])
+   ;
+   check "D711 2 visible tool-result"
+     (slice711 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "2133.";
+        "{\"type\":\"error\",\"value\":\"e711\"}";
+        "{\"type\":\"json\",\"value\":[711]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D711 3 is-value sanitize"
+     (slice711 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D711 4 sanitize json allow repair"
+     (slice711 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D711 5 repair parse-partial"
+     (slice711 32 40 =
+      [
+        "780d0a79373131";
+        "0b1b";
+        "e29da4";
+        "\"a711\239\191\189\"";
+        "{\"k711\239\191\189\":\"v711\"}";
+        "{\"a\":[{\"b711\":[{\"c711\":\"\239\191\189711\"}]}]}";
+        "511 496 0 -712 0 12 0 13";
+        "{\\\"i\\\":711,}" ])
+   ;
+   check "D711 6 parse-partial shapes"
+     (slice711 40 48 =
+      [
+        "{'j':1422}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u711\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[711]";
+        "{}" ])
+   ;
+   check "D711 7 parse-partial allow merge"
+     (slice711 48 56 =
+      [
+        "\"x711\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "711" ])
+   ;
+   check "D711 8 merge cost-matches"
+     (slice711 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t711\"";
+        "[711]";
+        "{}";
+        "[711e999]";
+        "[711]";
+        "true";
+        "null" ])
+   ;
+   check "D711 9 cost-matches ops"
+     (slice711 64 72 =
+      [
+        "{\"a\":711}";
+        "\"s711\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":711}";
+        "{\"a\":{\"b\":1422}}";
+        "{\"a\":711}" ])
+   ;
+   check "D711 10 override factor"
+     (slice711 72 80 =
+      [
+        "{\"a\":711}";
+        "{\"a\":711}";
+        "{\"a\":{\"b\":711,\"c\":2133}}";
+        "{\"when\":{\"x\":711},\"a\":1422}";
+        "{\"a\":711}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D711 11 factor estimate"
+     (slice711 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D711 12 estimate facts trim encode"
+     (slice711 88 96 =
+      [
+        "false";
+        "{\"price\":711,\"overrides\":null}";
+        "{\"price\":711,\"overrides\":[\"x711\"]}";
+        "{\"price\":711,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1422},{\"price\":2133}]}";
+        "{\"price\":711,\"overrides\":[{\"when\":{\"x\":{\"equals\":711}},\"price\":1422},{\"price\":2133}]}";
+        "1.";
+        "1422.";
+        "711." ])
+   ;
+   check "D711 13 encode valid-url"
+     (slice711 96 104 =
+      [
+        "1.";
+        "711.";
+        "1.";
+        "0.";
+        "0.";
+        "1422.";
+        "1.422";
+        "1422." ])
+   ;
+   check "D711 14 valid-url query endpoint"
+     (slice711 104 112 =
+      [
+        "1011042.";
+        "711.";
+        "inf";
+        "serviceTier=flex711,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1422.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h711/api";
+        "" ])
+   ;
+   check "D711 15 endpoint normalize"
+     (slice711 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!711*()";
+        "x%40y%3Az711";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D711 16 normalize fold"
+     (slice711 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=711";
+        "http://h/p?b=";
+        "http://h/p?a=711&a=1422";
+        "http://h/p?b=711";
+        "http://h/apiv711" ])
+   ;
+   check "D711 17 fold secret auth"
+     (slice711 128 136 =
+      [
+        "http://h/v711?";
+        "InvalidRequest: Invalid request URL: /v711";
+        "assistant:[text:first711] | assistant:[call:c711/f711] | tool:[res:c711/f711={\"type\":\"text\",\"value\":\"ok711\"}]";
+        "assistant:[call:711/h711] | tool:[res:711/h711={\"type\":\"text\",\"value\":\"ok711\"}]";
+        "assistant:[call:711/f,call:1422/g] | tool:[res:711/f={\"type\":\"text\",\"value\":\"a711\"},res:1422/g={\"type\":\"text\",\"value\":\"dup711\"}]";
+        "system:[text:dev711]";
+        "user:[file:{\"uri\":\"u711.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:711/f] | tool:[res:711/f={\"type\":\"text\",\"value\":\"x711\"}]" ])
+   ;
+   check "D711 18 auth headers api-key"
+     (slice711 136 144 =
+      [
+        "assistant:[text:mid711] | tool:[res:711/f={\"type\":\"text\",\"value\":\"x711\"}]";
+        "T:a711b711,R:r711";
+        "none";
+        "None";
+        "t711a,t711b";
+        "";
+        "T:ab711";
+        "R:r" ])
+   ;
+   check "D711 19 auth custom media kind"
+     (slice711 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "711";
+        "x-a=2133";
+        "X-A=711";
+        "Ok authorization=Bearer tok711";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v711";
+        "Ok authorization=Bearer env711" ])
+   ;
+   check "D711 20 media detect extension"
+     (slice711 152 160 =
+      [
+        "Ok authorization=Bearer tok711";
+        "Ok a711=b711";
+        "Ok a=1422";
+        "Ok c=1422";
+        "Authentication:Missing auth credential: K711";
+        "Ok authorization=Bearer env711";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D711 21 media data-url base64"
+     (slice711 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D711 22 base64 make inline"
+     (slice711 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D711 23 inline source asset"
+     (slice711 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D711 24 asset gateway resolve"
+     (slice711 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTQyMg==";
+        "application/octet-stream|url:https://h/x711.jpg";
+        "image/gif|bytes:474946383961373131";
+        "application/octet-stream|url:https://h/x711.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D711 25 resolve select cache"
+     (slice711 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f711\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z711.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "711.";
+        "audio/mpeg|url:https://h/t711.mp3";
+        "all" ])
+   ;
+   check "D711 26 cache manual breakpoints"
+     (slice711 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D711 27 breakpoints places partial"
+     (slice711 208 216 =
+      [
+        "false true none";
+        "tools[b711,ns711(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t711] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D711 28 partial extraction"
+     (slice711 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi711";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D711 29 extraction decode response"
+     (slice711 224 232 =
+      [
+        "//a/b711/|/";
+        "{\"model\":\"m711\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D711 30 compaction encoding"
+     (slice711 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b711\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q711/-";
+        "none";
+        "none" ])
+   ;
+   check "D711 31 encoding route"
+     (slice711 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint711";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "2949";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D711 32 route terminal stream"
+     (slice711 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base711/v711 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
