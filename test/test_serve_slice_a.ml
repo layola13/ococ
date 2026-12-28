@@ -369753,5 +369753,795 @@ finish") reqh with
         "Ok[1] Tool_call c770 f {} native=google={\"thoughtSignature\":\"cs770\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r770 native=google={\"thoughtSignature\":\"rs770\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs770\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D771 Ai_core eighty-seventh deep boundary
+     remainder: rotation D768 Ai_core
+     eighty-sixth/D769 Provider_openai
+     eighty-sixth/D770 Provider_gemini
+     eighty-sixth, next Ai_core eighty-seventh;
+     self-take continuation, muse104071 D768
+     booked, D770 sent104077 awaiting muse
+     booking, member msgs record-only.
+     explore measured Ai_core 3060 lines with
+     eighty-six prior faces still has a full
+     remainder (167/256 values differ from D768
+     after rotation numeric normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D768 with
+     771/1542 values (gen771 flips 190/190 gen572
+     pairs forward a->b, same as D765 direction,
+     opposite D768; pair142 reverse per D768
+     state, see gen771.py): token/visible
+     arithmetic edges, tool-result/is-value
+     shapes, sanitize surrogate/overlong, Allow
+     combos, repair, parse-partial and allow
+     cross gates, merge, cost-matches ops,
+     override/factor, estimate, facts/trim/encode/
+     valid-url/query/endpoint, normalize, fold,
+     secret/auth headers, media kind/detect/
+     data-url/base64/make/inline/source/asset,
+     gateway/cache resolve/select/manual/
+     breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A771 = Ai_core in
+   let module M771 = Ai_core.Media in
+   let module C771 = Ai_core.Cache_policy in
+   let js771 = Json.to_string in
+   let parse771 s771 =
+     match Json.parse s771 with Ok j771 -> j771 | Error _ -> failwith s771
+   in
+   let b771 = string_of_bool in
+   let mjs771 =
+     let rec go771 = function
+       | Message.Null -> "null"
+       | Message.Bool x771 -> string_of_bool x771
+       | Message.Int i771 -> string_of_int i771
+       | Message.Float f771 -> string_of_float f771
+       | Message.String s771 -> "\"" ^ s771 ^ "\""
+       | Message.Array xs771 ->
+           "[" ^ String.concat "," (List.map go771 xs771) ^ "]"
+       | Message.Object fs771 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k771, v771) -> "\"" ^ k771 ^ "\":" ^ go771 v771) fs771)
+           ^ "}"
+     in
+     go771
+   in
+   let fo771 = function None -> "None" | Some f771 -> string_of_float f771 in
+   let hex771 s771 =
+     String.concat ""
+       (List.init (String.length s771)
+          (fun i771 -> Printf.sprintf "%02x" (Char.code s771.[i771])))
+   in
+   let collected771 = ref [] in
+   let p771 _label771 v771 = collected771 := v771 :: !collected771 in
+  (
+  (* token *)
+  p771 "sub zero neg" (fo771 (A771.subtract_tokens (Some 0.) (Some (-771.))));
+  p771 "sub inf neginf" (fo771 (A771.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p771 "sub nan" (fo771 (A771.subtract_tokens (Some nan) (Some nan)));
+  p771 "sub tiny" (fo771 (A771.subtract_tokens (Some 1542.) (Some 771.5)));
+  p771 "sum frac pair" (fo771 (A771.sum_tokens [Some 771.5; Some (-771.5); None]));
+  p771 "sum big" (fo771 (A771.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p771 "sum two none" (fo771 (A771.sum_tokens [None; None]));
+  p771 "sum cancel" (fo771 (A771.sum_tokens [Some 1.771; Some (-0.771); Some 1542.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p771 "visible neg o" (string_of_float (A771.visible_output_tokens (usage (Some 1542.) (Some 1542.))));
+  p771 "visible r half" (string_of_float (A771.visible_output_tokens (usage (Some (-771.)) (Some 0.))));
+  p771 "visible neg pos r" (string_of_float (A771.visible_output_tokens (usage None None)));
+  p771 "visible none r" (string_of_float (A771.visible_output_tokens (usage (Some 771.) (Some (-1542.)))));
+  (* tool result *)
+  p771 "trv text type" (js771 (A771.tool_result_value ~result_type:"error" (Json.String "e771")));
+  p771 "trv default type" (js771 (A771.tool_result_value (Json.Array [Json.Number "771"])));
+  p771 "trv empty type" (js771 (A771.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p771 "trv caps error" (js771 (A771.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p771 ("is_trv2 "^s) (b771 (A771.is_tool_result_value (parse771 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"771"}|};
+     {|{"type":"content","value":771}|}; {|{"type":"content","value":[{"type":"file","uri":"u771"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|771|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p771 ("san2 "^l) (hex771 (A771.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny771");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p771 "sanjson str top" (js771 (A771.sanitize_json (Json.String "a771\xed\xb0\x80")));
+  p771 "sanjson key surrogate" (js771 (A771.sanitize_json (Json.Object [("k771\xed\xa0\x80",Json.String "v771")])));
+  p771 "sanjson nested arr" (js771 (A771.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b771",Json.Array [Json.Object [("c771",Json.String "\xed\xb0\x80771")]])]])])));
+  (* allow *)
+  p771 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A771.Allow.atom lor A771.Allow.collection) (A771.Allow.all land A771.Allow.special) (A771.Allow.bool land A771.Allow.str) (lnot 771) (A771.Allow.infinity land A771.Allow.neg_infinity) (A771.Allow.arr lor A771.Allow.obj) (A771.Allow.num land A771.Allow.bool) (A771.Allow.str lor A771.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p771 ("repair2 "^String.escaped s) (String.escaped (A771.repair_json s)))
+    [{|{"i":771,}|}; "{'j':1542}"; {|"\udc00\ud800"|}; {|"\u771"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js771 (match allow with None -> A771.parse_partial s | Some a -> A771.parse_partial ~allow:a s)
+    with A771.Partial_json m -> "Partial:"^m | A771.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p771 ("pp2 "^String.escaped s) (pp s))
+    ["0x771"; "[771,1542)"; {|{"a":771)}|}; "\"x771\"z"; "[771:1542]"; "null771"; "true771"; "false771";
+     "[.771]"; "+771"; "771e+"; ".771"; "\"t771"; "[771,1542;]"; {|{'a':771}|};
+     "[771e999]"; "\t[771]\r"];
+  p771 "pp allow num str2" (pp ~allow:A771.Allow.num "true");
+  p771 "pp allow str num2" (pp ~allow:A771.Allow.str "null");
+  p771 "pp allow arr obj2" (pp ~allow:A771.Allow.arr "{\"a\":771}");
+  p771 "pp allow obj arr2" (pp ~allow:A771.Allow.obj "\"s771\"");
+  p771 "pp allow inf neg2" (pp ~allow:A771.Allow.infinity "-Infinity");
+  p771 "pp allow neginf pos2" (pp ~allow:A771.Allow.neg_infinity "Infinity");
+  p771 "pp allow zero arr2" (pp ~allow:0 "true");
+  p771 "pp allow atom arr2" (pp ~allow:A771.Allow.atom "{\"a\":771}");
+  (* merge *)
+  p771 "merge patch scalar over obj" (js771 (A771.merge_json (parse771 {|{"a":771}|}) (parse771 {|{"a":{"b":1542}}|})));
+  p771 "merge arr over arr" (js771 (A771.merge_json (parse771 {|{"a":[771]}|}) (parse771 {|{"a":771}|})));
+  p771 "merge empty obj patch" (js771 (A771.merge_json (parse771 {|{"a":771}|}) (parse771 {|{}|})));
+  p771 "merge null base" (js771 (A771.merge_json Json.Null (parse771 {|{"a":771}|})));
+  p771 "merge deep keep sibling" (js771 (A771.merge_json (parse771 {|{"a":{"b":771,"c":1542}}|}) (parse771 {|{"a":{"c":2313}}|})));
+  p771 "merge when in patch only" (js771 (A771.merge_json (parse771 {|{"when":{"x":771},"a":771}|}) (parse771 {|{"a":1542}|})));
+  p771 "merge num base obj patch" (js771 (A771.merge_json (Json.String "s771") (parse771 {|{"a":771}|})));
+  (* cost_matches *)
+  let cm w facts = match A771.cost_matches (parse771 w) facts with None -> "None" | Some v -> b771 v in
+  p771 "cm any empty2" (cm {|{"any":[]}|} []);
+  p771 "cm all both true" (cm {|{"all":[{"x":{"equals":771}},{"y":{"equals":1542}}]}|} [("x",A771.Fact_number 771.);("y",A771.Fact_number 771.)]);
+  p771 "cm any missing fact" (cm {|{"any":[{"x":{"equals":771}},{"y":{"equals":1542}}]}|} [("y",A771.Fact_number 1542.)]);
+  p771 "cm not missing" (cm {|{"not":{"x":{"equals":771}}}|} [("x",A771.Fact_number 771.)]);
+  p771 "cm not scalar" (cm {|{"not":"x771"}|} []);
+  p771 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A771.Fact_number 771.)]);
+  p771 "cm equals num vs str" (cm {|{"x":{"equals":771}}|} [("x",A771.Fact_string "771")]);
+  p771 "cm in nums" (cm {|{"x":{"in":[771,1542]}}|} [("x",A771.Fact_number 1542.)]);
+  p771 "cm lt str bound" (cm {|{"x":{"lt":771}}|} [("x",A771.Fact_number 771.)]);
+  p771 "cm gte eq bound" (cm {|{"x":{"gte":1542}}|} [("x",A771.Fact_number 771.)]);
+  p771 "cm lte over" (cm {|{"x":{"lte":1542}}|} [("x",A771.Fact_number 1542.)]);
+  p771 "cm unknown key cond" (cm {|{"x":{"neq":771}}|} [("x",A771.Fact_number 1542.)]);
+  (* override/factor *)
+  p771 "override overrides null" (js771 (A771.cost_override (parse771 {|{"price":771,"overrides":null}|}) []));
+  p771 "override string item" (js771 (A771.cost_override (parse771 {|{"price":771,"overrides":["x771"]}|}) []));
+  p771 "override no when match" (js771 (A771.cost_override (parse771 {|{"price":771,"overrides":[{"when":{"x":{"equals":1}},"price":1542},{"price":2313}]}|}) []));
+  p771 "override when missing fact" (js771 (A771.cost_override (parse771 {|{"price":771,"overrides":[{"when":{"x":{"equals":771}},"price":1542},{"price":2313}]}|}) []));
+  let cf f path = string_of_float (A771.cost_factor_at (parse771 f) path) in
+  p771 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p771 "cf deep num" (cf {|{"a":{"b":1542}}|} ["a";"b"]);
+  p771 "cf scalar mid path" (cf {|{"a":771}|} ["a";"b"]);
+  p771 "cf numeric string" (cf {|{"a":"x771"}|} ["a"]);
+  p771 "cf empty path obj" (cf {|771|} []);
+  p771 "cf arr leaf" (cf {|{"a":[771,1542]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A771.estimate_cost (parse771 cost) u facts) in
+  let u = A771.empty_cost_usage in
+  p771 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1542.; cache_read_input_tokens=Some 1542.} []);
+  p771 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p771 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 771.; reasoning_tokens=Some 1542.} []);
+  p771 "est websearch zero" (est {|{"webSearch":{"price":771}}|} {u with web_searches=Some 2.} []);
+  p771 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":771}]}|}
+    {u with input_tokens=Some 771.} [("x",A771.Fact_number 1.)]);
+  p771 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":771}}}|} {u with media=[("audio","input",[("seconds",1542.)])]} []);
+  p771 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 771000.; input_tokens=Some 1542.} []);
+  p771 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A771.Fact_string s->s|A771.Fact_number n->string_of_float n|A771.Fact_bool x->b771 x))
+    (A771.cost_facts ~usage:usg ~body:(parse771 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p771 "facts tier string" (facts {|{"service_tier":"flex771","speed":"fast771"}|} Turn.empty_usage None);
+  p771 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p771 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1542.; cacheReadInputTokens=Some 1542.} None);
+  p771 "trim no slash" (String.escaped (A771.trim_base_url "http://h771/api/"));
+  p771 "trim empty" (String.escaped (A771.trim_base_url "/"));
+  p771 "encode reserved" (A771.encode_uri_component "a+b=c&d");
+  p771 "encode tilde bang" (A771.encode_uri_component "!771*()");
+  p771 "encode space pct" (A771.encode_uri_component "x@y:z771");
+  List.iter (fun s -> p771 ("valid2 "^s) (b771 (A771.valid_url s)))
+    ["http://h771:80/x"; "wss://h/x771"; "https://h/%2"; "http://h771-";
+     "https://h/p#771"; "http://[::1]"; "http://h:0"; "http://.h771"];
+  p771 "query append second" (A771.apply_query "http://h/p#frag" [("z",["771"])]);
+  p771 "query empty val" (A771.apply_query "http://h/p?b=0" [("b",[""])]);
+  p771 "query dup keys list" (A771.apply_query "http://h/p?a=0" [("a",["771";"1542"])]);
+  p771 "query multi vals2" (A771.apply_query "http://h/p" [("a",[]);("b",["771"])]);
+  p771 "render slash path" (match A771.endpoint_render ~base_url:"http://h/api/" ~path:"v771" () with Ok s->s|Error e->e);
+  p771 "render query list" (match A771.endpoint_render ~base_url:"http://h/" ~path:"/v771" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p771 "render no base path" (match A771.endpoint_render ~base_url:"" ~path:"/v771" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A771.history_message = { role; content } in
+  let call id name ns pe = A771.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A771.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A771.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A771.History_text t -> "text:"^t | A771.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A771.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js771 r.result | A771.History_file j -> "file:"^js771 j) m.content)^"]") msgs) in
+  let txt v = parse771 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p771 "norm call result same msg" (show (A771.normalize_tool_history [msg "assistant" [A771.History_text "first771"]; msg "assistant" [call "c771" "f771" None false];
+    msg "tool" [res "c771" "f771" None false (txt "ok771")]]));
+  p771 "norm pe call only" (show (A771.normalize_tool_history [msg "assistant" [call "771" "h771" (Some "ns771") true]; msg "tool" [res "771" "h771" (Some "ns771") true (txt "ok771")]]));
+  p771 "norm dup result" (show (A771.normalize_tool_history [msg "assistant" [call "771" "f" None false; call "1542" "g" None true];
+    msg "tool" [res "771" "f" None false (txt "a771"); res "1542" "g" None true (txt "dup771")]]));
+  p771 "norm system only" (show (A771.normalize_tool_history [msg "system" [A771.History_text "dev771"]]));
+  p771 "norm file part" (show (A771.normalize_tool_history [msg "user" [A771.History_file (parse771 {|{"uri":"u771.png","mime":"image/png"}|})]]));
+  p771 "norm ns mismatch" (show (A771.normalize_tool_history [msg "assistant" [call "771" "f" (Some "a771") false];
+    msg "tool" [res "771" "f" None false (txt "x771")]]));
+  p771 "norm assistant mid" (show (A771.normalize_tool_history [msg "assistant" [A771.History_text "mid771"]; msg "tool" [res "771" "f" None false (txt "x771")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A771.Fold_text t -> "T:"^t.text | A771.Fold_reasoning r -> "R:"^r.text
+    | A771.Fold_tool_call c -> "C:"^c.id^":"^c.name | A771.Fold_tool_result r -> "Res:"^r.id
+    | A771.Fold_compaction c -> "Comp:"^c.provider) (A771.fold_content st)) in
+  let fold evs = let st = A771.fold_empty () in List.iter (fun e -> ignore (A771.fold_reduce st e)) evs; st in
+  p771 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="771";text="a771";native=None};
+    Turn.Reasoning_delta{id="1542";text="r771";native=None}; Turn.Text_delta{id="771";text="b771";native=None}]));
+  p771 "fold complete stop" (match A771.fold_complete (fold [Turn.Text_delta{id="1";text="yo771";native=None};
+    Turn.Text_delta{id="1";text="more771";native=None}]) with Some _ -> "some" | None -> "none");
+  p771 "fold partial reasoning" (match A771.partial_of_fold (fold [Turn.Reasoning_delta{id="771";text="part771";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p771 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t771a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t771b";name="g771";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A771.fold_tool_call) -> c.id) (A771.fold_tool_calls st)));
+  p771 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p771 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b771";native=None}]));
+  p771 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au771 = A771.Auth in
+  p771 "secret placeholder2" (b771 (A771.Secret.is_placeholder (A771.Secret.make "placeholder771")) ^ b771 (A771.Secret.is_placeholder (A771.Secret.make ""))
+    ^ A771.Secret.to_string (A771.Secret.make "sk-771") ^ js771 (A771.Secret.to_json (A771.Secret.make "sk-771")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au771.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p771 "auth get header exact" (match Au771.get_header [("X-A","771");("x-a","1542")] "x-a" with Some v -> v | None -> "none");
+  p771 "auth set replace dup" (hdrs (Au771.set_header [("X-A","771");("x-a","1542")] "X-A" "2313"));
+  p771 "auth remove exact" (hdrs (Au771.remove_header [("X-A","771");("X-B","1542")] "x-b"));
+  p771 "auth bearer value" (apply (Au771.bearer "tok771") []);
+  p771 "auth header empty name" (apply (Au771.header "X-771" "") []);
+  p771 "auth api_key env first" (apply (Au771.from_authentication ~env:(fun n -> if n="K2" then Some "v771" else None) (Au771.api_key ["K1";"K2"]) None) []);
+  p771 "auth api_key env none" (apply (Au771.from_authentication ~env:(fun _ -> Some "env771") (Au771.api_key ["K771"]) None) []);
+  p771 "auth api_key explicit none" (apply (Au771.from_authentication ~env:(fun _ -> Some "env771") (Au771.api_key ["K"]) (Some (Some "tok771"))) []);
+  p771 "auth custom error" (apply (Au771.custom (fun hs -> Ok hs)) [("a771","b771")]);
+  p771 "auth and_then both ok" (apply (Au771.and_then (Au771.header "a" "771") (Au771.header "a" "1542")) []);
+  p771 "auth or_else second" (apply (Au771.or_else (Au771.custom (fun _ -> Error (Au771.missing "x771"))) (Au771.header "c" "1542")) []);
+  p771 "auth to_ai_error named" (let (t,m) = Au771.to_ai_error (Au771.missing "K771") in t^":"^m);
+  p771 "auth config env set" (apply (Au771.credential_bearer (Au771.config ~env:(fun _ -> Some "env771") "K771")) []);
+  (* media *)
+  p771 "kind forms4" (String.concat "," (List.map M771.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p771 ("detect2 "^l) (match M771.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf771","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p771 ("ext2 "^s) (match M771.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p771 "filetype upper ext" (match M771.file_media_type "junk771" "photo771.PNG" with Some t -> t | None -> "none");
+  p771 "filetype dotfile" (match M771.file_media_type "junk771" "noext771" with Some t -> t | None -> "none");
+  let asset a = a.M771.media_type ^ "|" ^ (match a.M771.source with M771.Bytes r -> "bytes:"^hex771 r.data | M771.Base64 r -> "b64:"^r.data | M771.Url r -> "url:"^r.url | M771.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M771.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p771 ("dataurl4 "^s) (tryasset (fun () -> M771.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p771 "parse data url b64" (match M771.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p771 ("isb64d "^String.escaped s) (b771 (M771.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p771 ("decodeheadd "^String.escaped s) (hex771 (M771.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p771 "b64 encode3" (String.concat "," (List.map M771.base64_encode [""; "a"; "ab"; "\x00\x01"; "1542"]));
+  p771 "make string url" (tryasset (fun () -> M771.make (M771.String_input "https://h/x771.jpg")));
+  p771 "make bytes png" (tryasset (fun () -> M771.make (M771.Bytes_input "GIF89a771")));
+  p771 "image data url" (tryasset (fun () -> M771.image (M771.String_input "https://h/x771.mp4")));
+  p771 "inline bytes2" (match M771.inline (M771.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p771 "inline url" (match M771.inline (M771.url ~media_type:"video/mp4" "https://h/i771.mp4") with Some _ -> "some" | None -> "none");
+  p771 "is_image forms2" (String.concat "," (List.map (fun mt -> b771 (M771.is_image_asset (M771.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p771 "source b64 json" (js771 (M771.source_to_json (M771.Base64 {data="QQ==";media_type="image/gif"})));
+  p771 "source ref json" (js771 (M771.source_to_json (M771.Ref {provider="openai";id="f771";media_type=Some "image/png"})));
+  p771 "source of json ref" (match M771.source_of_json (parse771 {|{"type":"url","url":"https://h/z771.png"}|}) with Some s -> js771 (M771.source_to_json s) | None -> "none");
+  p771 "asset json plain" (js771 (M771.asset_to_json (M771.bytes ~media_type:"image/gif" "GIF89a")));
+  p771 "local https ok" (match M771.local_file_rejection (M771.url "file:///tmp/x771.png") with Some m -> m | None -> "none");
+  p771 "expires set" (fo771 (M771.expires_at (M771.url ~expires_at:771. "https://h/x")));
+  p771 "from tool file https" (asset (M771.from_tool_file ~uri:"https://h/t771.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C771.No_explicit -> "none" | C771.Explicit_all -> "all" | C771.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p771 ("gateway4 "^s) (expl (C771.gateway_cache s)))
+    ["anthropic/claude-771"; "azure/gpt-771"; "vertex/gemini-771"; "cohere/x771"; "xai/x771"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C771.r_tools r.C771.r_system
+    (match r.C771.r_messages with None -> "none" | Some C771.Latest_user_message -> "user" | Some C771.Latest_assistant -> "asst" | Some (C771.Tail n) -> "tail"^string_of_int n) in
+  p771 "resolve object tail" (resolved (C771.resolve (Some (C771.Object {tools=Some true;system=Some true;messages=Some (Some (C771.Tail 0));ttl=Some "1h"}))));
+  p771 "resolve object none-msg" (resolved (C771.resolve (Some (C771.Object {tools=Some true;system=Some true;messages=Some (Some C771.Latest_assistant);ttl=Some "24h"}))));
+  p771 "resolve absent" (resolved (C771.resolve None));
+  p771 "select no-explicit auto" (resolved (C771.select_policy C771.No_explicit None));
+  p771 "select targets auto2" (resolved (C771.select_policy (C771.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C771.part = { kind; cache } in
+  let hint ttl : C771.hint = { ttl } in
+  let req tools system messages cache explicit : C771.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p771:C771.part) = p771.kind^(match p771.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C771.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C771.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C771.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C771.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C771.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C771.messages)^"]" in
+  let msgc role kinds : C771.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p771 "cache auto tools sys" (showreq (C771.apply (req [C771.Tool{name="b771";cache=None};C771.Namespace{name="ns771";tools=[C771.Tool{name="a771";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C771.Auto) C771.Explicit_all)));
+  p771 "cache manual tool hint2" (showreq (C771.with_manual (req [C771.Tool{name="t771";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C771.Explicit_all)
+    {C771.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p771 "cache manual mixed oob" (showreq (C771.with_manual (req [] [] [] None C771.Explicit_all)
+    {C771.tool_hints=[(-1,hint None)];system_hints=[(771,hint None)];message_hints=[((0,771),hint None)]}));
+  p771 "breakpoints cap0" (let bp = C771.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C771.max_breakpoints);
+  p771 "cache control hint5m" (let bp = C771.new_breakpoints () in
+    match C771.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs771 j | None -> "none");
+  p771 "cache control drain" (let bp = C771.new_breakpoints ~cap:2 () in
+    let first = C771.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C771.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p771 "places none policy" (b771 (C771.places_markers (req [] [] [] None C771.No_explicit)));
+  p771 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs771 v) (C771.openai_ttl_fields C771.Explicit_all (Some (C771.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p771 "manual of applied2" (let r = C771.apply (req [C771.Tool{name="t771";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C771.Auto) C771.Explicit_all) in
+    let m = C771.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p771 "partial to json2" (js771 (A771.partial_to_json {A771.text=""}));
+  p771 "partial of json text" (match A771.partial_of_json (parse771 {|{"text":"hi771"}|}) with Some x -> x.text | None -> "none");
+  p771 "partial of json scalar" (match A771.partial_of_json (parse771 {|{"text":771}|}) with Some x -> x.text | None -> "none");
+  p771 "with partial set" (let e = {A771.reason_tag="Y771";message="m771";partial=None} in
+    match (A771.with_partial e (Some {A771.text=""})).partial with Some x -> x.text | None -> "none");
+  p771 "with partial keep" (let e = {A771.reason_tag="Y771";message="m771";partial=Some {A771.text=""}} in
+    match (A771.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E771 = A771.Extraction in
+  p771 "ext consts2" (E771.provider ^ "|" ^ E771.route_name ^ "|" ^ string_of_int (List.length E771.answer_types));
+  p771 "ext endpoint plain" (E771.endpoint_path "/a/b771/" ^ "|" ^ E771.endpoint_path "");
+  p771 "ext body plain" (js771 (E771.body ~model_id:"m771" ~input:"" ~fields:[] ()));
+  p771 "ext validate bogus" (match E771.validate_fields [("f771", parse771 {|{"type":"bogus771"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p771 "ext is answer3" (String.concat "," (List.map (fun t -> b771 (E771.is_answer_type t)) ["boolean";"estimate";"bogus771";""]));
+  let dec t s = match E771.decode_answer t (parse771 s) with Ok j -> js771 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p771 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":771}|}); ("number",{|{"value":"771"}|});
+     ("date",{|{"value":771}|}); ("list",{|{"value":"x771"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E771.decode_response ~fields (parse771 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js771 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo771 u.inputTokens^"/"^fo771 u.outputTokens^"/"^fo771 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p771 "ext resp two fields" (resp [("f",parse771 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b771"}}}}|});
+  p771 "ext resp extra answer" (resp [("f",parse771 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":771}}}}|});
+  p771 "ext resp empty env" (resp [("f",parse771 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp771 = A771.Compaction in
+  p771 "comp part full" (match Cp771.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q771");("encrypted",Message.String "enc771")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p771 "comp part summary only2" (match Cp771.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p771")]) with
+    Some c -> c.provider | None -> "none");
+  p771 "comp part null" (match Cp771.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p771 "comp resp with usage" (match Cp771.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b771 (u <> None) | None -> "none");
+  p771 "comp resp scalar" (match Cp771.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p771 "comp can forms2" (String.concat "," (List.map (fun m -> b771 (Cp771.can_compact ?mechanism:m Cp771.no_compact_api))
+    [Some "endpoint"; Some "trigger771"; Some ""]));
+  p771 "comp unsupported trigger2" (match Cp771.unsupported_compaction ~provider:"p771" ~route:"r771" ~mechanism:"endpoint771" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p771 "comp unsupported endpoint2" (match Cp771.unsupported_compaction ~provider:"p771" ~route:"r771" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re771 = A771.Request_encoding in
+  p771 "enc of valid2" (String.concat "," (List.map (fun s -> match Re771.of_string s with Some e -> Re771.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p771 "enc threshold2" (string_of_int (Re771.fast_gzip_threshold / 771));
+  p771 "enc headers gzip" (let (hs, body) = Re771.headers ~encoding:Re771.Zstd "hi771" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p771 "enc compress small" (match Re771.compress "x771" (Some Re771.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p771 "enc compress none enc" (match Re771.compress "x771" (Some Re771.None_encoding) with Some _ -> "some" | None -> "none");
+  p771 "enc decompress plain" (match Re771.decompress Re771.Gzip "not-gzip771" with Some s -> s | None -> "none");
+  (* route *)
+  let module R771 = A771.Route_adapter in
+  let proto : (Json.t, string, int) R771.protocol = { id="p771";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R771.http ~name:"n771" ~kind:"k771" ~protocol:proto ~path:"v771" in
+  let model = { R771.id="m771"; provider="prov771"; api } in
+  let reqh = R771.request ~model:{model with api=R771.with_base_url api "http://h/base771/"} ~prompt:"hi771" in
+  p771 "route compile slash" (match R771.compile reqh with Ok pr -> pr.url ^ " " ^ js771 pr.body | Error e -> e.message);
+  p771 "route terminal ok" (match R771.require_terminal ~route:"r771"
+      [Turn.Text_delta{id="1";text="hi771";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p771 "route terminal no finish" (match R771.require_terminal ~route:"r771"
+      [Turn.Text_delta{id="1";text="hi771";native=None}; Turn.Text_delta{id="2";text="more771";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p771 "route stream empty" (match R771.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p771 "route generate finish2" (match R771.generate ~send:(fun ~url:_ ~body:_ -> "a771\nb771\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all771 = List.rev !collected771 in
+   let slice771 a771 b771 =
+     List.filteri (fun i771 _ -> i771 >= a771 && i771 < b771) all771
+   in
+   check "D771 1 token sub sum"
+     (slice771 0 8 =
+      [
+        "771.";
+        "0.";
+        "nan";
+        "770.5";
+        "0.";
+        "-inf";
+        "None";
+        "1543." ])
+   ;
+   check "D771 2 visible tool-result"
+     (slice771 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "2313.";
+        "{\"type\":\"error\",\"value\":\"e771\"}";
+        "{\"type\":\"json\",\"value\":[771]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D771 3 is-value sanitize"
+     (slice771 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D771 4 sanitize json allow repair"
+     (slice771 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D771 5 repair parse-partial"
+     (slice771 32 40 =
+      [
+        "780d0a79373731";
+        "0b1b";
+        "e29da4";
+        "\"a771\239\191\189\"";
+        "{\"k771\239\191\189\":\"v771\"}";
+        "{\"a\":[{\"b771\":[{\"c771\":\"\239\191\189771\"}]}]}";
+        "511 496 0 -772 0 12 0 13";
+        "{\\\"i\\\":771,}" ])
+   ;
+   check "D771 6 parse-partial shapes"
+     (slice771 40 48 =
+      [
+        "{'j':1542}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u771\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[771]";
+        "{}" ])
+   ;
+   check "D771 7 parse-partial allow merge"
+     (slice771 48 56 =
+      [
+        "\"x771\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "771" ])
+   ;
+   check "D771 8 merge cost-matches"
+     (slice771 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t771\"";
+        "[771]";
+        "{}";
+        "[771e999]";
+        "[771]";
+        "true";
+        "null" ])
+   ;
+   check "D771 9 cost-matches ops"
+     (slice771 64 72 =
+      [
+        "{\"a\":771}";
+        "\"s771\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":771}";
+        "{\"a\":{\"b\":1542}}";
+        "{\"a\":771}" ])
+   ;
+   check "D771 10 override factor"
+     (slice771 72 80 =
+      [
+        "{\"a\":771}";
+        "{\"a\":771}";
+        "{\"a\":{\"b\":771,\"c\":2313}}";
+        "{\"when\":{\"x\":771},\"a\":1542}";
+        "{\"a\":771}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D771 11 factor estimate"
+     (slice771 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D771 12 estimate facts trim encode"
+     (slice771 88 96 =
+      [
+        "false";
+        "{\"price\":771,\"overrides\":null}";
+        "{\"price\":771,\"overrides\":[\"x771\"]}";
+        "{\"price\":771,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1542},{\"price\":2313}]}";
+        "{\"price\":771,\"overrides\":[{\"when\":{\"x\":{\"equals\":771}},\"price\":1542},{\"price\":2313}]}";
+        "1.";
+        "1542.";
+        "771." ])
+   ;
+   check "D771 13 encode valid-url"
+     (slice771 96 104 =
+      [
+        "1.";
+        "771.";
+        "1.";
+        "0.";
+        "0.";
+        "1542.";
+        "1.542";
+        "1542." ])
+   ;
+   check "D771 14 valid-url query endpoint"
+     (slice771 104 112 =
+      [
+        "1188882.";
+        "771.";
+        "inf";
+        "serviceTier=flex771,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1542.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h771/api";
+        "" ])
+   ;
+   check "D771 15 endpoint normalize"
+     (slice771 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!771*()";
+        "x%40y%3Az771";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D771 16 normalize fold"
+     (slice771 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=771";
+        "http://h/p?b=";
+        "http://h/p?a=771&a=1542";
+        "http://h/p?b=771";
+        "http://h/apiv771" ])
+   ;
+   check "D771 17 fold secret auth"
+     (slice771 128 136 =
+      [
+        "http://h/v771?";
+        "InvalidRequest: Invalid request URL: /v771";
+        "assistant:[text:first771] | assistant:[call:c771/f771] | tool:[res:c771/f771={\"type\":\"text\",\"value\":\"ok771\"}]";
+        "assistant:[call:771/h771] | tool:[res:771/h771={\"type\":\"text\",\"value\":\"ok771\"}]";
+        "assistant:[call:771/f,call:1542/g] | tool:[res:771/f={\"type\":\"text\",\"value\":\"a771\"},res:1542/g={\"type\":\"text\",\"value\":\"dup771\"}]";
+        "system:[text:dev771]";
+        "user:[file:{\"uri\":\"u771.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:771/f] | tool:[res:771/f={\"type\":\"text\",\"value\":\"x771\"}]" ])
+   ;
+   check "D771 18 auth headers api-key"
+     (slice771 136 144 =
+      [
+        "assistant:[text:mid771] | tool:[res:771/f={\"type\":\"text\",\"value\":\"x771\"}]";
+        "T:a771b771,R:r771";
+        "none";
+        "None";
+        "t771a,t771b";
+        "";
+        "T:ab771";
+        "R:r" ])
+   ;
+   check "D771 19 auth custom media kind"
+     (slice771 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "771";
+        "x-a=2313";
+        "X-A=771";
+        "Ok authorization=Bearer tok771";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v771";
+        "Ok authorization=Bearer env771" ])
+   ;
+   check "D771 20 media detect extension"
+     (slice771 152 160 =
+      [
+        "Ok authorization=Bearer tok771";
+        "Ok a771=b771";
+        "Ok a=1542";
+        "Ok c=1542";
+        "Authentication:Missing auth credential: K771";
+        "Ok authorization=Bearer env771";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D771 21 media data-url base64"
+     (slice771 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D771 22 base64 make inline"
+     (slice771 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D771 23 inline source asset"
+     (slice771 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D771 24 asset gateway resolve"
+     (slice771 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTU0Mg==";
+        "application/octet-stream|url:https://h/x771.jpg";
+        "image/gif|bytes:474946383961373731";
+        "application/octet-stream|url:https://h/x771.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D771 25 resolve select cache"
+     (slice771 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f771\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z771.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "771.";
+        "audio/mpeg|url:https://h/t771.mp3";
+        "all" ])
+   ;
+   check "D771 26 cache manual breakpoints"
+     (slice771 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D771 27 breakpoints places partial"
+     (slice771 208 216 =
+      [
+        "false true none";
+        "tools[b771,ns771(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t771] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D771 28 partial extraction"
+     (slice771 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi771";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D771 29 extraction decode response"
+     (slice771 224 232 =
+      [
+        "//a/b771/|/";
+        "{\"model\":\"m771\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D771 30 compaction encoding"
+     (slice771 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b771\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q771/-";
+        "none";
+        "none" ])
+   ;
+   check "D771 31 encoding route"
+     (slice771 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint771";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "2720";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D771 32 route terminal stream"
+     (slice771 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base771/v771 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
