@@ -373738,5 +373738,796 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap775\"}]}";
         "{\"model\":\"m775\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f775\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D776 Provider_gemini eighty-eighth deep
+     boundary remainder: rotation
+     D773 gemini eighty-seventh/D774 ai_core
+     eighty-eighth/D775 openai eighty-eighth;
+     self-take continuation, member msgs
+     record-only.
+     explore measured Provider_gemini 1117 lines
+     with eighty-seven prior faces still has a
+     full remainder (180/256 values differ from
+     D773 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     eighty-eighth is taken. Pins flipped
+     spellings/shapes (776/1552 numerics, gen776
+     flips 215/215 gen574 pairs backward b->a,
+     same as D770 direction, opposite D773):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D773 spellings.
+     codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M776 = struct
+   module G776 = Provider_gemini let js776 = Provider_openai.json_to_string let obj776 f776 = Message.Object f776
+   let str776 s776 = Message.String s776 let b776 = string_of_bool
+   let asset776 source776 media_type776 : Ai_core.Media.asset = { source = source776; media_type = media_type776 }
+   let url776 url media_type776 = asset776 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type776 let ref776 provider id media_type776 =
+   asset776 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type776 let b64_776 data media_type776 =
+   asset776 (Ai_core.Media.Base64 { data; media_type = media_type776 }) media_type776
+   let bytes776 data media_type776 = asset776 (Ai_core.Media.Bytes { data; media_type = media_type776 })
+   media_type776 let try776 f776 = try js776 (f776 ()) with Failure m776 -> "Failure: " ^ m776
+   let req776 ?(model776 = "gemini-3-pro") msgs776 =
+   G776.default_request ~provider:"google" ~model:model776 msgs776 let contents776 ?model776 msgs776 =
+   js776 (Message.Array (G776.lower_contents (req776 ?model776 msgs776))) let call776 id776 name776 ?signature776
+   ?(input776 = obj776 [ ("a", Message.Int 1) ]) () : G776.tool_call =
+   { id = id776; name = name776; input = input776; signature = signature776 }
+   let asst776 ?(text776 = "") ?text_signature776 ?reasoning776 ?reasoning_signature776 ?(tool_calls776 = []) () =
+   G776.Assistant { text = text776; text_signature = text_signature776;
+   reasoning = reasoning776; reasoning_signature = reasoning_signature776; tool_calls = tool_calls776 }
+   let mcp776 asset776 = Ai_core.Content_part.Media { asset = asset776; filename = None; native = None }
+   let tcp776 t776 = Ai_core.Content_part.Text t776 let tool776 name776 : G776.tool =
+   Provider_openai.make_tool ~name:name776 ~description:("d-" ^ name776)
+   ~input_schema:(obj776 [ ("type", str776 "object") ]) () let err776 (e776 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e776.problem e776.message
+   (match e776.status with None -> "-" | Some i776 -> string_of_int i776) (Option.value e776.code ~default:"-")
+   (Option.value e776.body ~default:"-") (Option.value e776.cause ~default:"-") let native776 = function
+   | None -> "None" | Some l776 -> String.concat "," (List.map (fun (k776, v776) -> k776 ^ "=" ^ js776 v776) l776)
+   let usage776 = function | None -> "None" | Some u776 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u776.Turn.inputTokens with
+   | None -> "-" | Some f776 -> string_of_float f776) (match u776.outputTokens with
+   | None -> "-" | Some f776 -> string_of_float f776) (match u776.nonCachedInputTokens with
+   | None -> "-" | Some f776 -> string_of_float f776) (match u776.cacheReadInputTokens with
+   | None -> "-" | Some f776 -> string_of_float f776) (match u776.reasoningTokens with
+   | None -> "-" | Some f776 -> string_of_float f776) (match u776.totalTokens with
+   | None -> "-" | Some f776 -> string_of_float f776) (match u776.cost_usd with
+   | None -> "-" | Some f776 -> string_of_float f776) (Option.value u776.cost_source ~default:"-")
+   let norm_id776 id776 = if String.length id776 > 5 && String.sub id776 0 5 = "tool_" then "tool_GEN" else id776
+   let ev776 = function | Turn.Text_start t776 -> "Text_start " ^ t776.id | Turn.Text_delta t776 ->
+   "Text_delta " ^ t776.id ^ " " ^ t776.text ^ " native=" ^ native776 t776.native
+   | Turn.Text_end t776 -> "Text_end " ^ t776.id ^ " native=" ^ native776 t776.native
+   | Turn.Reasoning_start t776 -> "Reasoning_start " ^ t776.id | Turn.Reasoning_delta t776 ->
+   "Reasoning_delta " ^ t776.id ^ " " ^ t776.text ^ " native=" ^ native776 t776.native | Turn.Reasoning_end t776 ->
+   "Reasoning_end " ^ t776.id ^ " native=" ^ native776 t776.native | Turn.Tool_call t776 ->
+   "Tool_call " ^ norm_id776 t776.id ^ " " ^ t776.name ^ " " ^ js776 t776.input
+   ^ " native=" ^ native776 t776.native | Turn.Finish t776 ->
+   "Finish " ^ Turn.finish_reason_to_string t776.finish.reason
+   ^ " raw=" ^ Option.value t776.finish.raw ~default:"-" ^ " usage=" ^ usage776 t776.usage
+   ^ " native=" ^ native776 t776.native | Turn.Raw r776 -> "Raw " ^ js776 r776 | _ -> "Other" let evs776 = function
+   | Error e776 -> "Error " ^ err776 e776 | Ok es776 -> Printf.sprintf "Ok[%d] %s" (List.length es776)
+   (String.concat " | " (List.map ev776 es776))
+   let step1_776 payload776 = evs776 (G776.step (G776.create_parser ()) payload776) let seq776 payloads776 =
+   let parser776 = G776.create_parser () in
+   let steps776 = List.map (fun p776 -> evs776 (G776.step parser776 p776)) payloads776 in
+   String.concat " ;; " steps776 ^ " ;; finish: " ^ evs776 (Ok (G776.finish_events parser776))
+   let seqnr776 items776 = let parser776 = G776.create_parser () in let steps776 = List.map (fun item776 ->
+   match item776 with | `S s776 -> evs776 (G776.step parser776 s776)
+   | `N -> "next:" ^ evs776 (Ok (G776.next_request parser776))) items776 in String.concat " ;; " steps776
+   ^ " ;; finish: " ^ evs776 (Ok (G776.finish_events parser776)) let cand776 parts776 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts776 let gen776 r776 =
+   js776 (Option.value (G776.generation_config r776) ~default:Message.Null)
+   let body776 r776 = js776 (G776.body r776) let contains776 needle776 hay776 =
+   let n776 = String.length needle776 and h776 = String.length hay776 in let rec go776 i776 = i776 + n776 <= h776
+   && (String.sub hay776 i776 n776 = needle776 || go776 (i776 + 1)) in go776 0 let collected776 = ref []
+   let p776 _label776 value776 = let buf776 = Buffer.create (String.length value776) in String.iter (function
+   | '\n' -> Buffer.add_string buf776 "\\n" | '\t' -> Buffer.add_string buf776 "\\t"
+   | '\r' -> Buffer.add_string buf776 "\\r" | c776 -> Buffer.add_char buf776 c776) value776;
+   collected776 := Buffer.contents buf776 :: !collected776
+   let () =
+   (* A path consts (8) *)
+   p776 "path slash" (G776.path "m776:x"); p776 "path paren" (G776.path "m776{y}");
+   p776 "path star" (G776.path "m776@x"); p776 "path dquote" (G776.path "m776~q");
+   p776 "path models nested" (G776.path "models/m776/");
+   p776 "consts base sentinel min" (G776.default_base_url ^ "@" ^ string_of_int (G776.min_thinking_budget - 776)
+   ^ "@" ^ G776.skip_thought_signature_validator);
+   p776 "native keys order" (String.concat "|" G776.native_keys);
+   p776 "lower starts edges" (G776.lower "776GeMiNi" ^ " " ^ b776 (G776.starts_with "gemini" "gemini-776")
+   ^ " " ^ b776 (G776.starts_with "g" "") ^ " " ^ b776 (G776.starts_with "g" "g776"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p776 ("routes " ^ m) (b776 (G776.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-776x"; "gemini-2.5-pro776x"; "gemini-2.5_flash-776"; "gemini-2.5@776";
+   "gemini-2.5#776"; "gemini-2.5$776"; "gemini-2.5*776"; "gemini-2.5!776";
+   "gemini-2.5.7760"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash776"; "gemini-776-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r776" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p776 ("omits " ^ m) (b776 (G776.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-776-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-776-flash"; "gemma-5"; "gemini-1552-pro"; " gemini-776";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash776"; "gemini-live-3-flash-776" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p776 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G776.fit_thinking_budget b m)))
+   [ (1552, Some 563); (776, Some 1145); (776, Some 573); (776, Some 563);
+   (16384, None); (16383, None); (-776, Some 1552); (4, Some 776);
+   (776, Some (-776)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p776 "escape quotes" (G776.escape_system_update_text "'776'&");
+   p776 "escape double amp" (G776.escape_system_update_text "&lt;776&gt;");
+   p776 "wrap space only" (String.escaped (G776.wrap_system_update "\t"));
+   p776 "wrap crlf" (String.escaped (G776.wrap_system_update "a776\tb776\t"));
+   p776 "text part sig empty" (js776 (G776.text_part ~signature:"\n" "v776"));
+   p776 "text part empty sig" (js776 (G776.text_part ~signature:"" "x776"));
+   p776 "lower tool schema string" (js776 (G776.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj776 [ ("n776", Message.Int 776) ]) ())));
+   p776 "lower tool schema null" (js776 (G776.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p776 "lower tool schema float" (js776 (G776.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-7.76)) ())));
+   p776 "tool config required" (js776 (G776.lower_tool_config (G776.Function "")));
+   p776 "tool config none" (js776 (G776.lower_tool_config G776.None_choice));
+   p776 "tool config function spaces" (js776 (G776.lower_tool_config G776.Required));
+   p776 "escape unicode lt" (G776.escape_system_update_text "776>\240\159\152\128");
+   p776 "wrap nested tags" (G776.wrap_system_update "</system-update>776<system-update>");
+   p776 "lower tool desc empty" (js776 (G776.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d776" ~input_schema:(obj776 [ ("type", str776 "776") ]) ())));
+   p776 "lower content part text" (js776 (G776.lower_content_part (tcp776 "x776")));
+   (* F media part (16) *)
+   p776 "media video Gs mixed" (try776 (fun () -> G776.media_part (url776 "gs://b776/v776.mov" "video/quicktime")));
+   p776 "media image https url" (try776 (fun () -> G776.media_part (url776 "https://h776/i776.png#776" "image/png")));
+   p776 "media pdf http url" (try776 (fun () -> G776.media_part (url776 "http://h776/a776.flac" "audio/flac")));
+   p776 "media data uri video" (try776 (fun () -> G776.media_part (url776 "data:video/mp4;base64,AA776" "video/mp4")));
+   p776 "media ref google video" (try776 (fun () -> G776.media_part (ref776 "google" "files/776" "video/mp4")));
+   p776 "media bytes wav" (try776 (fun () -> G776.media_part (bytes776 "GIF776" "image/gif")));
+   p776 "media b64 pdf" (try776 (fun () -> G776.media_part (b64_776 "BB776" "application/pdf")));
+   p776 "media url audio mp3" (try776 (fun () -> G776.media_part (url776 "gs://b776/a776.ogg" "audio/ogg")));
+   p776 "media type svg" (try776 (fun () -> G776.media_part (b64_776 "AA776" "image/svg+xml")));
+   p776 "media type empty" (try776 (fun () -> G776.media_part (b64_776 "" "image/png")));
+   p776 "media type slash only" (try776 (fun () -> G776.media_part (b64_776 "AA776" "image/")));
+   p776 "media bytes empty video" (try776 (fun () -> G776.media_part (bytes776 "x776" "audio/wav")));
+   p776 "media ref other provider" (try776 (fun () -> G776.media_part (ref776 "openai" "file-776" "image/png")));
+   p776 "media gs pdf url" (try776 (fun () -> G776.media_part (url776 "gs://b776/d776.txt" "text/plain")));
+   p776 "media b64 webp" (try776 (fun () -> G776.media_part (b64_776 "AA776" "image/webp")));
+   p776 "media video gs query" (try776 (fun () -> G776.media_part (url776 "gs://b776/v776.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p776 "contents system only" (contents776 [ G776.System "s776"; G776.User "u776"; G776.System "t776" ]);
+   p776 "contents user assistant" (contents776 [ G776.User "u776"; asst776 ~text776:"a776" () ]);
+   p776 "contents reasoning sig" (contents776 [ asst776 ~reasoning776:"r776" ~reasoning_signature776:"rs776" () ]);
+   p776 "contents text sig reasoning sig" (contents776 [ asst776 ~text776:"t776" ~text_signature776:"ts776" () ]);
+   p776 "contents user content media only" (contents776
+   [ G776.User_content [ tcp776 "x776"; mcp776 (b64_776 "AA776" "image/png") ] ]);
+   p776 "contents assistant content text only" ((try contents776 [ G776.Assistant_content [ tcp776 "a776"; mcp776 (b64_776 "AA776" "image/png") ] ] with Failure m776 -> "Failure: " ^ m776));
+   p776 "contents result then assistant" (contents776
+   [ G776.User "u776"; G776.Tool_result { id = "c776"; name = "f"; content = "r776" } ]);
+   p776 "contents system user system user" (contents776
+   [ asst776 ~text776:"a776" (); G776.System "s776"; G776.User "u776" ]);
+   p776 "contents reasoning sig only empty" (contents776 [ asst776 ~text776:"" ~reasoning776:"" () ]);
+   p776 "contents empty assistant" (contents776 [ asst776 () ]);
+   p776 "contents user spaces" (contents776 [ G776.User "   " ]);
+   p776 "contents system tab merge" (contents776 [ G776.System "\t776\r" ]);
+   p776 "contents two results diff" (contents776
+   [ G776.Tool_result { id = "c1"; name = "f"; content = "r776" };
+   G776.Tool_result { id = "c2"; name = "g776"; content = "s776" } ]);
+   p776 "contents user content empty" (contents776 [ G776.User_content [ tcp776 "" ] ]);
+   p776 "contents assistant content empty" (contents776 [ G776.Assistant_content [ tcp776 "" ] ]);
+   p776 "contents live3 call keep" (contents776 ~model776:"gemini-3-flash"
+   [ asst776 ~tool_calls776:[ call776 "id776" "f" () ] () ]);
+   p776 "contents gemini2 call omit" (contents776 ~model776:"gemini-2.5-flash"
+   [ asst776 ~tool_calls776:[ call776 "id776" "f" () ] () ]);
+   p776 "contents user emoji" (contents776 [ G776.User "\240\159\152\128776 <x>" ]);
+   p776 "contents system tags" (contents776 [ G776.System " 776 " ]);
+   p776 "contents assistant text spaces" (contents776 [ asst776 ~text776:"\t776\n" () ]);
+   (* H calls results tool content (24) *)
+   p776 "calls four unsigned" (contents776 [ asst776 ~tool_calls776:
+   [ call776 "c1" "a" (); call776 "c2" "b" (); call776 "c3" "c" (); call776 "c4" "d" () ] () ]);
+   p776 "calls signed first only" (contents776 [ asst776 ~tool_calls776:
+   [ call776 "c1" "a" ~signature776:"s776" (); call776 "c2" "b" (); call776 "c3" "c" () ] () ]);
+   p776 "calls signed last only" (contents776 [ asst776 ~tool_calls776:
+   [ call776 "c1" "a" ~signature776:"" (); call776 "c2" "b" ~signature776:"s776" () ] () ]);
+   p776 "call input string" (contents776 [ asst776 ~tool_calls776:[ call776 "c776" "f" ~input776:(str776 "") () ] () ]);
+   p776 "call input int" (contents776 [ asst776 ~tool_calls776:[ call776 "c776" "f" ~input776:(Message.Float 7.76) () ] () ]);
+   p776 "call input bool" (contents776 [ asst776 ~tool_calls776:[ call776 "c776" "f" ~input776:(Message.Bool false) () ] () ]);
+   p776 "call input nested array" (contents776 [ asst776 ~tool_calls776:[ call776 "c776" "f"
+   ~input776:(obj776 [ ("x776", Message.Array [ Message.Int 1552 ]) ]) () ] () ]);
+   p776 "result spaces content" (contents776 [ G776.Tool_result { id = "c776"; name = "f"; content = "" } ]);
+   p776 "result json like" (contents776 [ G776.Tool_result { id = "c776"; name = "f"; content = "[776]" } ]);
+   p776 "results same id diff name" (contents776
+   [ G776.Tool_result { id = "c776"; name = "f"; content = "r776" };
+   G776.Tool_result { id = "c776"; name = "f"; content = "s776" } ]);
+   p776 "tool content media only modern" (contents776 [ G776.Tool_result_content { id = "c776"; name = "f";
+   content = [ tcp776 ""; mcp776 (b64_776 "AA776" "image/png") ] } ]);
+   p776 "tool content legacy text only" (contents776 ~model776:"gemini-2.5-pro"
+   [ G776.Tool_result_content { id = "c776"; name = "f"; content = [ mcp776 (b64_776 "AA776" "image/png"); tcp776 "a776" ] } ]);
+   p776 "pending flush by user" ((try contents776 [ G776.Tool_result_content { id = "c776"; name = "f";
+   content = [ mcp776 (url776 "gs://b776/v776.mov" "video/quicktime") ] }; G776.User "next776" ] with Failure m776 -> "Failure: " ^ m776));
+   p776 "pending flush by result" (contents776 [ G776.Tool_result_content { id = "c776"; name = "f";
+   content = [ mcp776 (b64_776 "AA776" "image/png") ] };
+   G776.Tool_result { id = "c2"; name = "g"; content = "r776" } ]);
+   p776 "result omit gemini2" (contents776 ~model776:"gemini-2-flash"
+   [ G776.Tool_result { id = "c776"; name = "f"; content = "r776" } ]);
+   p776 "result keep gemini3" (contents776 ~model776:"gemini-3-pro"
+   [ G776.Tool_result { id = "c776"; name = "f"; content = "r776" } ]);
+   p776 "call name unicode" (contents776 [ asst776 ~tool_calls776:[ call776 "c776" "f776.g" () ] () ]);
+   p776 "call id spaces" (contents776 [ asst776 ~tool_calls776:[ call776 "" "f776" () ] () ]);
+   p776 "result name empty" (contents776 [ G776.Tool_result { id = ""; name = "f776"; content = "r776" } ]);
+   p776 "tool content three texts" (contents776 [ G776.Tool_result_content { id = "c776"; name = "f";
+   content = [ tcp776 "a776"; tcp776 "b776"; tcp776 "c776" ] } ]);
+   p776 "tool content media text media" (contents776 [ G776.Tool_result_content { id = "c776"; name = "f";
+   content = [ mcp776 (b64_776 "AA776" "image/png"); tcp776 "post776"; mcp776 (b64_776 "BB776" "image/jpeg") ] } ]);
+   p776 "tool content legacy bytes text" ((try contents776 ~model776:"gemini-2.5-flash"
+   [ G776.Tool_result_content { id = "c776"; name = "f"; content =
+   [ mcp776 (bytes776 "x776" "audio/wav"); tcp776 "tail776" ] } ] with Failure m776 -> "Failure: " ^ m776));
+   p776 "tool content modern ref inline" ((try contents776 [ G776.Tool_result_content { id = "c776"; name = "f";
+   content = [ tcp776 "cap776"; mcp776 (ref776 "google" "files/776" "image/png") ] } ] with Failure m776 -> "Failure: " ^ m776));
+   p776 "calls text reasoning calls" (contents776 [ asst776 ~text776:"t776" ~reasoning776:"r776"
+   ~tool_calls776:[ call776 "c1" "a" ~signature776:"s776" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req776 [ G776.User "hi776" ] in
+   p776 "gen temp zero" (gen776 { req0 with temperature = Some 2.776 });
+   p776 "gen temp negative" (gen776 { req0 with temperature = Some 0. });
+   p776 "gen top p one" (gen776 { req0 with top_p = Some 0.776 });
+   p776 "gen top k zero" (gen776 { req0 with top_k = Some 776 });
+   p776 "gen seed negative" (gen776 { req0 with seed = Some 1552 });
+   p776 "gen max zero" (gen776 { req0 with max_tokens = Some (-776) });
+   p776 "gen penalties zero" (gen776 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p776 "gen stop empty list" (gen776 { req0 with stop = Some [] });
+   p776 "gen stop one empty" (gen776 { req0 with stop = Some [ "776" ] });
+   p776 "gen budget zero" (gen776 { req0 with options = { G776.default_options with thinking_config =
+   Some { G776.thinking_budget = Some 776; include_thoughts = Some true; thinking_level = None } } });
+   p776 "gen budget negative" (gen776 { req0 with options = { G776.default_options with thinking_config =
+   Some { G776.thinking_budget = Some 1552; include_thoughts = None; thinking_level = Some "high" } } });
+   p776 "gen include false" (gen776 { req0 with options = { G776.default_options with thinking_config =
+   Some { G776.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium776" } } });
+   p776 "gen level high" (gen776 { req0 with options = { G776.default_options with thinking_config =
+   Some { G776.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH776" } } });
+   p776 "gen level High caps" (gen776 { req0 with options = { G776.default_options with thinking_config =
+   Some { G776.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p776 "gen level empty" (gen776 { req0 with options = { G776.default_options with thinking_config =
+   Some { G776.thinking_budget = None; include_thoughts = None; thinking_level = Some "776" } } });
+   p776 "body cached spaces" (body776 { req0 with options = { G776.default_options with cached_content = Some "" } });
+   p776 "body tier flex" (body776 { req0 with options = { G776.default_options with service_tier = Some "standard776" } });
+   p776 "body tier unknown" (body776 { req0 with options = { G776.default_options with service_tier = Some "" } });
+   p776 "body labels empty key val" (body776 { req0 with options = { G776.default_options with
+   labels = [ ("k776", "v776"); ("k776", "w776") ] } });
+   p776 "body safety array" (body776 { req0 with options = { G776.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 776 ]) } });
+   p776 "body safety null" (body776 { req0 with options = { G776.default_options with
+   safety_settings = Some (str776 "776") } });
+   p776 "body safety int" (body776 { req0 with options = { G776.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p776 "body system one empty" (body776 { req0 with system = [ "s776" ] });
+   p776 "body tools two" (body776 { req0 with tools = [ tool776 "f776" ] });
+   p776 "body choice required no tools" (body776 { req0 with tool_choice = Some G776.Required });
+   p776 "body choice auto tools" (body776 { req0 with tools = [ tool776 "f776"; tool776 "g776" ]; tool_choice = Some G776.None_choice });
+   p776 "body model legacy" (body776 (req776 ~model776:"gemini-776" [ G776.User "hi776" ]));
+   p776 "gen all fields" (gen776 { req0 with max_tokens = Some 776; temperature = Some 7.76;
+   top_p = Some (-0.776); top_k = Some 1552; seed = Some (-1552); stop = Some [ ""; "x776" ] });
+   (* J error of event (16) *)
+   let eoe s = err776 (G776.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p776 "err code 400 plain" (eoe {|{"error":{"message":"ia776","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p776 "err code 401" (eoe {|{"error":{"message":"ua776","code":401,"status":"PERMISSION_DENIED"}}|});
+   p776 "err code 403 plain" (eoe {|{"error":{"message":"pd776","code":403,"status":"PERMISSION_DENIED776"}}|});
+   p776 "err code 429 plain" (eoe {|{"error":{"message":"rl776","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p776 "err code 500 plain" (eoe {|{"error":{"message":"int776","code":501}}|});
+   p776 "err code 502" (eoe {|{"error":{"message":"bg776","code":503}}|});
+   p776 "err code 503 no status" (eoe {|{"error":{"message":"de776","code":504,"status":"UNAVAILABLE"}}|});
+   p776 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc776","code":404}}|});
+   p776 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p776 "err code string numeric" (eoe {|{"error":{"message":"m776","code":"400"}}|});
+   p776 "err code float" (eoe {|{"error":{"message":"m776","code":429.9}}|});
+   p776 "err null fields" (eoe {|{"error":true}|});
+   p776 "err empty object" (eoe {|{"error":null}|});
+   p776 "err details message" (eoe {|{"error":{"message":"m776","code":400,"details":{"x":776}}}|});
+   p776 "err status lowercase" (eoe {|{"error":{"message":"m776","code":400,"status":""}}|});
+   p776 "err top level string" (eoe {|776|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G776.map_finish_reason r tc) in
+   p776 "fin stop no tools" (fin (Some "STOP") true);
+   p776 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p776 "fin safety no tools" (fin (Some "SAFETY") false);
+   p776 "fin recitation" (fin (Some "RECITATION776") false);
+   p776 "fin blocklist" (fin (Some "blocklist") true);
+   p776 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p776 "fin spii" (fin (Some "SPII776") true);
+   p776 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p776 "fin image other" (fin (Some "IMAGE_OTHER776") false);
+   p776 "fin other" (fin (Some "") false);
+   p776 "fin unspecified no tools" (fin None true);
+   p776 "terminal stop" (match G776.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p776 "terminal max tokens" (match G776.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p776 "terminal other" (match G776.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p776 "terminal none" (match G776.terminal_finish_reason (Some "776") with None -> "none" | Some s -> s);
+   p776 "filtered recitation" (b776 (G776.content_filtered (Some "RECITATION")));
+   p776 "filtered blocklist" (b776 (G776.content_filtered (Some "PROHIBITED_CONTENT")));
+   p776 "filtered spii" (b776 (G776.content_filtered (Some "STOP")));
+   p776 "filtered none" (b776 (G776.content_filtered None));
+   p776 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G776.error_finish_reasons)
+   (List.length G776.recoverable_finish_reasons) (List.length G776.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage776 (G776.map_usage (Stream.Json.parse_opt s)) in
+   p776 "usage prompt only" (mu {|{"promptTokenCount":776}|});
+   p776 "usage candidates only" (mu {|{"candidatesTokenCount":776}|});
+   p776 "usage total only" (mu {|{"totalTokenCount":776}|});
+   p776 "usage thoughts only" (mu {|{"thoughtsTokenCount":776}|});
+   p776 "usage cached only" (mu {|{"cachedContentTokenCount":776}|});
+   p776 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":1552}|});
+   p776 "usage negative prompt" (mu {|{"promptTokenCount":-1552,"candidatesTokenCount":-776}|});
+   p776 "usage float counts" (mu {|{"promptTokenCount":776.5,"candidatesTokenCount":1552.5}|});
+   p776 "usage cost string" (mu {|{"cost":"776","promptTokenCount":776}|});
+   p776 "usage empty object" (mu {|{}|});
+   p776 "usage null json" (mu {|{"trafficType":"776","promptTokenCount":1552}|});
+   p776 "usage extra fields" (mu {|{"promptTokenCount":776,"candidatesTokenCount":776,"totalTokenCount":776,"cachedContentTokenCount":1552,"thoughtsTokenCount":1552,"toolUsePromptTokenCount":776,"cost":7.76}|});
+   let cont ss = usage776 (G776.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p776 "continued empty" (cont []);
+   p776 "continued single" (cont [ {|{"candidatesTokenCount":776,"cost":1.776}|} ]);
+   p776 "continued three cost" (cont
+   [ {|{"promptTokenCount":776,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1552,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":776,"candidatesTokenCount":7}|} ]);
+   p776 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":1552,"cachedContentTokenCount":776,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":776,"candidatesTokenCount":2}|} ]);
+   p776 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":1552,"totalTokenCount":776}|}; {|{"thoughtsTokenCount":776,"totalTokenCount":1552}|} ]);
+   p776 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":776,"cost":2.776}|}; {|{"promptTokenCount":1552,"cost":0.776}|} ]);
+   p776 "sum tokens empty" (match G776.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p776 "sum tokens single neg" (match G776.sum_tokens [ Some (-776.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p776 "step text finish same" (seq776
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi776"}]}}]}|} ]);
+   p776 "step call finish same" (seq776
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c776","name":"f","args":{"x":776}}},{"text":"post776"}]}}]}|} ]);
+   p776 "step reasoning only frame" (step1_776 (cand776 {|{"text":"t776","thoughtSignature":"ts776"}|}));
+   p776 "step two calls same frame" (step1_776 (cand776
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":776}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p776 "step thought sig only part" (step1_776 (cand776 {|{"text":"t776","thought":false,"thoughtSignature":"sig776"}|}));
+   p776 "step text empty no thought" (seq776 [ cand776 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p776 "step call args string" (step1_776 (cand776 {|{"functionCall":{"id":"c776","name":"f","args":776}}|}));
+   p776 "step call args int" (step1_776 (cand776 {|{"functionCall":{"id":"c776","name":"f","args":true}}|}));
+   p776 "step call args null" (step1_776 (cand776 {|{"functionCall":{"id":"c776","name":"f","args":"x776"}}|}));
+   p776 "step call args array" (step1_776 (cand776 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p776 "step call id numeric" (step1_776 (cand776 {|{"functionCall":{"id":"c776","args":{}}}|}));
+   p776 "step call name numeric" (step1_776 (cand776 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p776 "step executable code part" (step1_776 (cand776 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK776","output":"776"}}|}));
+   p776 "step inline missing mime" (step1_776 (cand776 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p776 "step inline missing data" (step1_776 (cand776 {|{"inlineData":{"mimeType":776,"data":"AA776"}}|}));
+   p776 "step file data part" (step1_776 (cand776 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b776/v776.mov"}}|}));
+   p776 "step candidate index" (step1_776
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p776 "step finish numeric" (seq776 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p776 "step usage only frame" (seq776 [ {|{"usageMetadata":{"promptTokenCount":776}}|} ]);
+   p776 "step feedback other" (seq776 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p776 "step error code string" (step1_776 {|{"error":{"message":"m776","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p776 "step candidates empty" (seq776 [ {|{"candidates":[]}|} ]);
+   p776 "step candidates null" (seq776 [ {|{"candidates":null}|} ]);
+   p776 "step top array" (step1_776 {|{}|});
+   p776 "step top number" (step1_776 {|"x776"|});
+   p776 "step role MODEL caps" (step1_776 {|{"candidates":[{"content":{"role":"MODEL776","parts":[{"text":"hi776"}]}}]}|});
+   p776 "step text thought false" (step1_776 (cand776 {|{"text":"hi776","thought":false}|}));
+   p776 "step text thought string" (step1_776 (cand776 {|{"functionCall":{"id":"c776","name":"f","args":{}},"thoughtSignature":"cs776"},{"text":"hi776"}|}));
+   (* N seq finish next sse (16) *)
+   p776 "seq text then error" (seq776 [ cand776 {|{"text":"hi776"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p776 "seq call finish max" (seq776 [ cand776 {|{"functionCall":{"id":"c776","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p776 "seq next before any" (seqnr776 [ `S {|{"text":"hi776"}|}; `N ]);
+   p776 "seq next after finish" (seqnr776 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p776 "sse crlf" (evs776 (G776.parse_sse ("data: " ^ cand776 {|{"text":"hi776"}|} ^ "\n")));
+   p776 "sse multiline data" (evs776 (G776.parse_sse ("id: 776\ndata: " ^ cand776 {|{"text":"hi776"}|} ^ "\n\n")));
+   p776 "sse done marker" (evs776 (G776.parse_sse "data: [DONE]\n\n"));
+   p776 "sse empty body" (evs776 (G776.parse_sse ""));
+   p776 "sse include raw error" (evs776 (G776.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m776\",\"code\":500}}\n\n"));
+   p776 "seq two finishes" (seq776 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p776 "seq feedback then finish" (seq776 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p776 "seq usage twice finish" (seq776
+   [ {|{"usageMetadata":{"promptTokenCount":1552,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":776,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p776 "sse custom route valid" (evs776 (G776.parse_sse ~route:"google/generate776"
+   ("data: " ^ cand776 {|{"text":"hi776"}|} ^ "\n\n")));
+   p776 "sse custom metadata key" (evs776 (G776.parse_sse ~metadata_key:"google776"
+   ("data: " ^ cand776 {|{"text":"hi776"}|} ^ "\n\n")));
+   p776 "seq reasoning call sig" (seq776 [ cand776 {|{"functionCall":{"id":"c776","name":"f","args":{}},"thoughtSignature":"cs776"}|};
+   cand776 {|{"text":"r776","thought":true,"thoughtSignature":"rs776"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p776 "finish events empty parser" (evs776 (Ok (G776.next_request (G776.create_parser ()))))
+   end in
+   let all776 = List.rev !M776.collected776 in
+   let slice776 a776 b776 =
+     List.filteri (fun i776 _ -> i776 >= a776 && i776 < b776) all776
+   in
+   check "D776 1 path consts"
+     (slice776 0 8 =
+      [
+        "/models/m776:x:streamGenerateContent?alt=sse";
+        "/models/m776{y}:streamGenerateContent?alt=sse";
+        "/models/m776@x:streamGenerateContent?alt=sse";
+        "/models/m776~q:streamGenerateContent?alt=sse";
+        "/models/models/m776/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-264@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "776gemini true false true" ])
+   ;
+   check "D776 2 legacy suffix punct"
+     (slice776 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D776 3 legacy version caps"
+     (slice776 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D776 4 omits majors"
+     (slice776 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D776 5 omits live gemma"
+     (slice776 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D776 6 fit escape wrap"
+     (slice776 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-776";
+        "4" ])
+   ;
+   check "D776 7 escape tool schema"
+     (slice776 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'776'&amp;";
+        "&amp;lt;776&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na776\\tb776\\t\\n</system-update>" ])
+   ;
+   check "D776 8 tool config media"
+     (slice776 56 64 =
+      [
+        "{\"text\":\"v776\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x776\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n776\":776}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-7.76}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D776 9 media ref bytes"
+     (slice776 64 72 =
+      [
+        "776&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;776&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d776\",\"parametersJsonSchema\":{\"type\":\"776\"}}";
+        "{\"text\":\"x776\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b776/v776.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D776 10 media types gs"
+     (slice776 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/776\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGNzc2\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB776\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA776\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA776\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDc3Ng==\"}}" ])
+   ;
+   check "D776 11 contents system sig"
+     (slice776 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA776\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b776/v776.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns776\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u776\"},{\"text\":\"<system-update>\\nt776\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u776\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a776\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r776\",\"thought\":true,\"thoughtSignature\":\"rs776\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t776\",\"thoughtSignature\":\"ts776\"}]}]" ])
+   ;
+   check "D776 12 contents empty lists"
+     (slice776 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x776\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA776\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a776\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA776\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u776\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c776\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r776\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a776\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns776\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u776\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t776\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D776 13 contents omit emoji"
+     (slice776 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r776\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g776\",\"response\":{\"name\":\"g776\",\"content\":\"s776\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id776\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\128776 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 776 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t776\\n\"}]}]" ])
+   ;
+   check "D776 14 calls signed inputs"
+     (slice776 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s776\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s776\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c776\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c776\",\"name\":\"f\",\"args\":7.76},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c776\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c776\",\"name\":\"f\",\"args\":{\"x776\":[1552]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c776\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D776 15 call inputs results"
+     (slice776 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c776\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[776]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c776\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r776\"}}},{\"functionResponse\":{\"id\":\"c776\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s776\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c776\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA776\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a776\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA776\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c776\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b776/v776.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next776\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c776\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA776\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r776\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r776\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c776\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r776\"}}}]}]" ])
+   ;
+   check "D776 16 tool content pending"
+     (slice776 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c776\",\"name\":\"f776.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f776\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f776\",\"response\":{\"name\":\"f776\",\"content\":\"r776\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c776\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a776\\nb776\\nc776\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c776\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post776\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA776\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB776\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail776\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDc3Ng==\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c776\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap776\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/776\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r776\",\"thought\":true},{\"text\":\"t776\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s776\"}]}]" ])
+   ;
+   check "D776 17 result omit keep"
+     (slice776 128 136 =
+      [
+        "{\"temperature\":2.776}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":0.776}";
+        "{\"topK\":776}";
+        "{\"seed\":1552}";
+        "{\"maxOutputTokens\":-776}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D776 18 tool content order"
+     (slice776 136 144 =
+      [
+        "{\"stopSequences\":[\"776\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":776,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1552,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium776\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH776\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"776\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi776\"}]}]}" ])
+   ;
+   check "D776 19 gen temp top seed"
+     (slice776 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi776\"}]}],\"serviceTier\":\"standard776\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi776\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi776\"}]}],\"labels\":{\"k776\":\"v776\",\"k776\":\"w776\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi776\"}]}],\"safetySettings\":[776]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi776\"}]}],\"safetySettings\":\"776\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi776\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi776\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s776\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi776\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f776\",\"description\":\"d-f776\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D776 20 gen budget level body"
+     (slice776 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi776\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi776\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f776\",\"description\":\"d-f776\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g776\",\"description\":\"d-g776\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi776\"}]}]}";
+        "{\"maxOutputTokens\":776,\"temperature\":7.76,\"topP\":-0.776,\"topK\":1552,\"seed\":-1552,\"stopSequences\":[\"\",\"x776\"]}";
+        "problem=invalid-request message=ia776 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia776\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua776 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua776\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd776 status=403 code=PERMISSION_DENIED776 body={\"error\":{\"message\":\"pd776\",\"code\":403,\"status\":\"PERMISSION_DENIED776\"}} cause=-";
+        "problem=rate-limit message=rl776 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl776\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D776 21 body tier labels safety"
+     (slice776 160 168 =
+      [
+        "problem=internal message=int776 status=501 code=- body={\"error\":{\"message\":\"int776\",\"code\":501}} cause=-";
+        "problem=internal message=bg776 status=503 code=- body={\"error\":{\"message\":\"bg776\",\"code\":503}} cause=-";
+        "problem=internal message=de776 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de776\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc776 status=404 code=- body={\"error\":{\"message\":\"cc776\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m776 status=- code=400 body={\"error\":{\"message\":\"m776\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m776 status=429 code=- body={\"error\":{\"message\":\"m776\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D776 22 body system tools choice"
+     (slice776 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m776 status=400 code=- body={\"error\":{\"message\":\"m776\",\"code\":400,\"details\":{\"x\":776}}} cause=-";
+        "problem=invalid-request message=m776 status=400 code= body={\"error\":{\"message\":\"m776\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=776 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D776 23 error codes status"
+     (slice776 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D776 24 error fields top"
+     (slice776 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "776";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D776 25 finish mapping terminal"
+     (slice776 192 200 =
+      [
+        "in=776. out=- noncached=776. cached=- reasoning=- total=776. cost=- src=-";
+        "in=- out=776. noncached=- cached=- reasoning=- total=776. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=776. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=776. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=776. reasoning=- total=- cost=- src=-";
+        "in=1552. out=- noncached=1552. cached=- reasoning=- total=1552. cost=- src=-";
+        "in=-1552. out=-776. noncached=-1552. cached=- reasoning=- total=-2328. cost=- src=-";
+        "in=776.5 out=1552.5 noncached=776.5 cached=- reasoning=- total=2329. cost=- src=-" ])
+   ;
+   check "D776 26 filtered usage single"
+     (slice776 200 208 =
+      [
+        "in=776. out=- noncached=776. cached=- reasoning=- total=776. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=1552. out=- noncached=1552. cached=- reasoning=- total=1552. cost=- src=-";
+        "in=1552. out=2328. noncached=0. cached=1552. reasoning=1552. total=776. cost=7.76 src=provider";
+        "None";
+        "in=- out=776. noncached=- cached=- reasoning=- total=776. cost=1.776 src=provider";
+        "in=776. out=18. noncached=776. cached=- reasoning=- total=794. cost=- src=-";
+        "in=1552. out=3. noncached=776. cached=776. reasoning=- total=1555. cost=- src=-" ])
+   ;
+   check "D776 27 usage combos continued"
+     (slice776 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=2328. total=- cost=- src=-";
+        "in=776. out=- noncached=776. cached=- reasoning=- total=776. cost=3.552 src=provider";
+        "none";
+        "-776.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi776 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c776 f {\"x\":776} native=None | Text_start text-0 | Text_delta text-0 post776 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t776 native=google={\"thoughtSignature\":\"ts776\"}";
+        "Ok[2] Tool_call c1 f {\"y\":776} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D776 28 continued sum parser"
+     (slice776 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t776 native=google={\"thoughtSignature\":\"sig776\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c776 f 776 native=None";
+        "Ok[1] Tool_call c776 f true native=None";
+        "Ok[1] Tool_call c776 f \"x776\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D776 29 parser calls args"
+     (slice776 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":776,\"data\":\"AA776\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=776. out=- noncached=776. cached=- reasoning=- total=776. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D776 30 parser parts candidates"
+     (slice776 232 240 =
+      [
+        "Error problem=rate-limit message=m776 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m776\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi776 native=None";
+        "Ok[3] Tool_call c776 f {} native=google={\"thoughtSignature\":\"cs776\"} | Text_start text-0 | Text_delta text-0 hi776 native=None" ])
+   ;
+   check "D776 31 seq next sse"
+     (slice776 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi776 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c776 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi776 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D776 32 sse seq text finish"
+     (slice776 248 256 =
+      [
+        "Error problem=internal message=m776 status=500 code=- body={\"error\":{\"message\":\"m776\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=776. out=1. noncached=776. cached=- reasoning=- total=777. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi776 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi776 native=None";
+        "Ok[1] Tool_call c776 f {} native=google={\"thoughtSignature\":\"cs776\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r776 native=google={\"thoughtSignature\":\"rs776\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs776\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
