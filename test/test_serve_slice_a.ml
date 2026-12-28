@@ -366575,5 +366575,795 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap766\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m766\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f766\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D767 Provider_gemini eighty-fifth deep
+     boundary remainder: rotation
+     D764 gemini eighty-fourth/D765 ai_core
+     eighty-fifth/D766 openai eighty-fifth;
+     self-take continuation, member msgs
+     record-only.
+     explore measured Provider_gemini 1117 lines
+     with eighty-four prior faces still has a
+     full remainder (180/256 values differ from
+     D764 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     eighty-fifth is taken. Pins flipped
+     spellings/shapes (767/1534 numerics, gen767
+     flips 215/215 gen574 pairs forward a->b,
+     same as D761 direction, opposite D764):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D764 spellings.
+     codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M767 = struct
+   module G767 = Provider_gemini let js767 = Provider_openai.json_to_string let obj767 f767 = Message.Object f767
+   let str767 s767 = Message.String s767 let b767 = string_of_bool
+   let asset767 source767 media_type767 : Ai_core.Media.asset = { source = source767; media_type = media_type767 }
+   let url767 url media_type767 = asset767 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type767 let ref767 provider id media_type767 =
+   asset767 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type767 let b64_767 data media_type767 =
+   asset767 (Ai_core.Media.Base64 { data; media_type = media_type767 }) media_type767
+   let bytes767 data media_type767 = asset767 (Ai_core.Media.Bytes { data; media_type = media_type767 })
+   media_type767 let try767 f767 = try js767 (f767 ()) with Failure m767 -> "Failure: " ^ m767
+   let req767 ?(model767 = "gemini-3-pro") msgs767 =
+   G767.default_request ~provider:"google" ~model:model767 msgs767 let contents767 ?model767 msgs767 =
+   js767 (Message.Array (G767.lower_contents (req767 ?model767 msgs767))) let call767 id767 name767 ?signature767
+   ?(input767 = obj767 [ ("a", Message.Int 1) ]) () : G767.tool_call =
+   { id = id767; name = name767; input = input767; signature = signature767 }
+   let asst767 ?(text767 = "") ?text_signature767 ?reasoning767 ?reasoning_signature767 ?(tool_calls767 = []) () =
+   G767.Assistant { text = text767; text_signature = text_signature767;
+   reasoning = reasoning767; reasoning_signature = reasoning_signature767; tool_calls = tool_calls767 }
+   let mcp767 asset767 = Ai_core.Content_part.Media { asset = asset767; filename = None; native = None }
+   let tcp767 t767 = Ai_core.Content_part.Text t767 let tool767 name767 : G767.tool =
+   Provider_openai.make_tool ~name:name767 ~description:("d-" ^ name767)
+   ~input_schema:(obj767 [ ("type", str767 "object") ]) () let err767 (e767 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e767.problem e767.message
+   (match e767.status with None -> "-" | Some i767 -> string_of_int i767) (Option.value e767.code ~default:"-")
+   (Option.value e767.body ~default:"-") (Option.value e767.cause ~default:"-") let native767 = function
+   | None -> "None" | Some l767 -> String.concat "," (List.map (fun (k767, v767) -> k767 ^ "=" ^ js767 v767) l767)
+   let usage767 = function | None -> "None" | Some u767 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u767.Turn.inputTokens with
+   | None -> "-" | Some f767 -> string_of_float f767) (match u767.outputTokens with
+   | None -> "-" | Some f767 -> string_of_float f767) (match u767.nonCachedInputTokens with
+   | None -> "-" | Some f767 -> string_of_float f767) (match u767.cacheReadInputTokens with
+   | None -> "-" | Some f767 -> string_of_float f767) (match u767.reasoningTokens with
+   | None -> "-" | Some f767 -> string_of_float f767) (match u767.totalTokens with
+   | None -> "-" | Some f767 -> string_of_float f767) (match u767.cost_usd with
+   | None -> "-" | Some f767 -> string_of_float f767) (Option.value u767.cost_source ~default:"-")
+   let norm_id767 id767 = if String.length id767 > 5 && String.sub id767 0 5 = "tool_" then "tool_GEN" else id767
+   let ev767 = function | Turn.Text_start t767 -> "Text_start " ^ t767.id | Turn.Text_delta t767 ->
+   "Text_delta " ^ t767.id ^ " " ^ t767.text ^ " native=" ^ native767 t767.native
+   | Turn.Text_end t767 -> "Text_end " ^ t767.id ^ " native=" ^ native767 t767.native
+   | Turn.Reasoning_start t767 -> "Reasoning_start " ^ t767.id | Turn.Reasoning_delta t767 ->
+   "Reasoning_delta " ^ t767.id ^ " " ^ t767.text ^ " native=" ^ native767 t767.native | Turn.Reasoning_end t767 ->
+   "Reasoning_end " ^ t767.id ^ " native=" ^ native767 t767.native | Turn.Tool_call t767 ->
+   "Tool_call " ^ norm_id767 t767.id ^ " " ^ t767.name ^ " " ^ js767 t767.input
+   ^ " native=" ^ native767 t767.native | Turn.Finish t767 ->
+   "Finish " ^ Turn.finish_reason_to_string t767.finish.reason
+   ^ " raw=" ^ Option.value t767.finish.raw ~default:"-" ^ " usage=" ^ usage767 t767.usage
+   ^ " native=" ^ native767 t767.native | Turn.Raw r767 -> "Raw " ^ js767 r767 | _ -> "Other" let evs767 = function
+   | Error e767 -> "Error " ^ err767 e767 | Ok es767 -> Printf.sprintf "Ok[%d] %s" (List.length es767)
+   (String.concat " | " (List.map ev767 es767))
+   let step1_767 payload767 = evs767 (G767.step (G767.create_parser ()) payload767) let seq767 payloads767 =
+   let parser767 = G767.create_parser () in
+   let steps767 = List.map (fun p767 -> evs767 (G767.step parser767 p767)) payloads767 in
+   String.concat " ;; " steps767 ^ " ;; finish: " ^ evs767 (Ok (G767.finish_events parser767))
+   let seqnr767 items767 = let parser767 = G767.create_parser () in let steps767 = List.map (fun item767 ->
+   match item767 with | `S s767 -> evs767 (G767.step parser767 s767)
+   | `N -> "next:" ^ evs767 (Ok (G767.next_request parser767))) items767 in String.concat " ;; " steps767
+   ^ " ;; finish: " ^ evs767 (Ok (G767.finish_events parser767)) let cand767 parts767 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts767 let gen767 r767 =
+   js767 (Option.value (G767.generation_config r767) ~default:Message.Null)
+   let body767 r767 = js767 (G767.body r767) let contains767 needle767 hay767 =
+   let n767 = String.length needle767 and h767 = String.length hay767 in let rec go767 i767 = i767 + n767 <= h767
+   && (String.sub hay767 i767 n767 = needle767 || go767 (i767 + 1)) in go767 0 let collected767 = ref []
+   let p767 _label767 value767 = let buf767 = Buffer.create (String.length value767) in String.iter (function
+   | '\n' -> Buffer.add_string buf767 "\\n" | '\t' -> Buffer.add_string buf767 "\\t"
+   | '\r' -> Buffer.add_string buf767 "\\r" | c767 -> Buffer.add_char buf767 c767) value767;
+   collected767 := Buffer.contents buf767 :: !collected767
+   let () =
+   (* A path consts (8) *)
+   p767 "path slash" (G767.path "m767;x"); p767 "path paren" (G767.path "m767(y)");
+   p767 "path star" (G767.path "m767&x"); p767 "path dquote" (G767.path "m767%q");
+   p767 "path models nested" (G767.path "models//m767");
+   p767 "consts base sentinel min" (G767.skip_thought_signature_validator ^ "|" ^ string_of_int (G767.min_thinking_budget + 1534)
+   ^ "|" ^ G767.default_base_url);
+   p767 "native keys order" (String.concat ";" (List.rev G767.native_keys));
+   p767 "lower starts edges" (G767.lower "GeMiNi767" ^ " " ^ b767 (G767.starts_with "gemini-767" "gemini")
+   ^ " " ^ b767 (G767.starts_with "" "") ^ " " ^ b767 (G767.starts_with "g767" "g767x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p767 ("routes " ^ m) (b767 (G767.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.767"; "gemini-2.5-pro-767x"; "gemini-2.5-flash_767"; "gemini-2.5;767";
+   "gemini-2.5,767"; "gemini-2.5(767)"; "gemini-2.5[767]"; "gemini-2.5<767>";
+   "gemini-2.5.7671"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash767"; "gemini-live767-2.5"; "Gemini-2.5-Pro767"; "gemini-2.5\t767" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p767 ("omits " ^ m) (b767 (G767.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-767x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-767-pro"; "gemma-6"; "gemini-1534"; "gemini-767 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro767"; "gemini-live-3-pro-767" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p767 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G767.fit_thinking_budget b m)))
+   [ (1534, Some 767); (767, Some 1534); (767, Some 576); (767, Some 566);
+   (32768, None); (32767, None); (-767, Some 767); (5, Some 767);
+   (767, Some (-1534)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p767 "escape quotes" (G767.escape_system_update_text "\"767\"&<>");
+   p767 "escape double amp" (G767.escape_system_update_text "&quot;767&quot;");
+   p767 "wrap space only" (String.escaped (G767.wrap_system_update " \t "));
+   p767 "wrap crlf" (String.escaped (G767.wrap_system_update "\ra767\nb767"));
+   p767 "text part sig empty" (js767 (G767.text_part ~signature:" " "v767 "));
+   p767 "text part empty sig" (js767 (G767.text_part ~signature:"s767" ""));
+   p767 "lower tool schema string" (js767 (G767.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str767 "767" ]) ())));
+   p767 "lower tool schema null" (js767 (G767.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p767 "lower tool schema float" (js767 (G767.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str767 "767") ())));
+   p767 "tool config required" (js767 (G767.lower_tool_config (G767.Function "f767 ")));
+   p767 "tool config none" (js767 (G767.lower_tool_config G767.Auto));
+   p767 "tool config function spaces" (js767 (G767.lower_tool_config (G767.Function " f767")));
+   p767 "escape unicode lt" (G767.escape_system_update_text "\240\159\152\128&767");
+   p767 "wrap nested tags" (G767.wrap_system_update "<<767>>");
+   p767 "lower tool desc empty" (js767 (G767.lower_tool
+   (Provider_openai.make_tool ~name:"f767" ~description:"" ~input_schema:(obj767 [ ("type", str767 "string767") ]) ())));
+   p767 "lower content part text" (js767 (G767.lower_content_part (tcp767 " ")));
+   (* F media part (16) *)
+   p767 "media video Gs mixed" (try767 (fun () -> G767.media_part (url767 "gs://b767/v767.avi" "video/x-msvideo")));
+   p767 "media image https url" (try767 (fun () -> G767.media_part (url767 "https://h767/i767.gif?x=767" "image/gif")));
+   p767 "media pdf http url" (try767 (fun () -> G767.media_part (url767 "http://h767/a767.wav" "audio/wav")));
+   p767 "media data uri video" (try767 (fun () -> G767.media_part (url767 "data:audio/mpeg;base64,AA767" "audio/mpeg")));
+   p767 "media ref google video" (try767 (fun () -> G767.media_part (ref767 "google" "files/767" "image/png")));
+   p767 "media bytes wav" (try767 (fun () -> G767.media_part (bytes767 "\137PNG767" "image/png")));
+   p767 "media b64 pdf" (try767 (fun () -> G767.media_part (b64_767 "AA767" "application/json")));
+   p767 "media url audio mp3" (try767 (fun () -> G767.media_part (url767 "gs://b767/a767.mp3" "audio/mpeg")));
+   p767 "media type svg" (try767 (fun () -> G767.media_part (b64_767 "AA767" "image/bmp")));
+   p767 "media type empty" (try767 (fun () -> G767.media_part (b64_767 "====" "image/png")));
+   p767 "media type slash only" (try767 (fun () -> G767.media_part (b64_767 "AA767" "/png")));
+   p767 "media bytes empty video" (try767 (fun () -> G767.media_part (bytes767 "" "audio/ogg")));
+   p767 "media ref other provider" (try767 (fun () -> G767.media_part (ref767 "anthropic" "file-767" "application/pdf")));
+   p767 "media gs pdf url" (try767 (fun () -> G767.media_part (url767 "gs://b767/d767.csv" "text/csv")));
+   p767 "media b64 webp" (try767 (fun () -> G767.media_part (b64_767 "AA767" "image/x-icon")));
+   p767 "media video gs query" (try767 (fun () -> G767.media_part (url767 "gs://b767/v767.mp4?x=767#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p767 "contents system only" (contents767 [ G767.System "s767"; G767.System "t767"; G767.System "u767" ]);
+   p767 "contents user assistant" (contents767 [ G767.User "u767"; G767.User "v767" ]);
+   p767 "contents reasoning sig" (contents767 [ asst767 ~reasoning767:"r767" () ]);
+   p767 "contents text sig reasoning sig" (contents767 [ asst767 ~text767:"t767" ~reasoning767:"r767" () ]);
+   p767 "contents user content media only" (contents767
+   [ G767.User_content [ mcp767 (b64_767 "AA767" "image/png"); tcp767 "x767" ] ]);
+   p767 "contents assistant content text only" ((try contents767 [ G767.Assistant_content [ mcp767 (b64_767 "AA767" "image/png") ] ] with Failure m767 -> "Failure: " ^ m767));
+   p767 "contents result then assistant" (contents767
+   [ G767.Tool_result { id = "c767"; name = "f"; content = "r767" }; asst767 ~text767:"a767" () ]);
+   p767 "contents system user system user" (contents767
+   [ G767.System "s767"; asst767 ~text767:"a767" (); G767.System "t767" ]);
+   p767 "contents reasoning sig only empty" (contents767 [ asst767 ~text_signature767:"ts767" ~reasoning_signature767:"rs767" () ]);
+   p767 "contents empty assistant" (contents767 [ G767.User "" ]);
+   p767 "contents user spaces" (contents767 [ G767.System "" ]);
+   p767 "contents system tab merge" (contents767 [ G767.User "\r767\t" ]);
+   p767 "contents two results diff" (contents767
+   [ G767.Tool_result { id = "c1"; name = "f"; content = "r767" };
+   G767.Tool_result { id = "c2"; name = "f"; content = "s767" } ]);
+   p767 "contents user content empty" (contents767 [ G767.User_content [] ]);
+   p767 "contents assistant content empty" (contents767 [ G767.Assistant_content [] ]);
+   p767 "contents live3 call keep" (contents767 ~model767:"gemini-4-pro"
+   [ asst767 ~tool_calls767:[ call767 "id767" "f" () ] () ]);
+   p767 "contents gemini2 call omit" (contents767 ~model767:"gemini-2-flash"
+   [ asst767 ~tool_calls767:[ call767 "id767" "f" () ] () ]);
+   p767 "contents user emoji" (contents767 [ G767.System "\240\159\152\128767 & \"q\"" ]);
+   p767 "contents system tags" (contents767 [ G767.User " 767 " ]);
+   p767 "contents assistant text spaces" (contents767 [ asst767 ~reasoning767:"\n767\t" () ]);
+   (* H calls results tool content (24) *)
+   p767 "calls four unsigned" (contents767 [ asst767 ~tool_calls767:
+   [ call767 "c1" "a" ~signature767:"s1" (); call767 "c2" "b" ~signature767:"s2" () ] () ]);
+   p767 "calls signed first only" (contents767 [ asst767 ~tool_calls767:
+   [ call767 "c1" "a" (); call767 "c2" "b" (); call767 "c3" "c" ~signature767:"s767" () ] () ]);
+   p767 "calls signed last only" (contents767 [ asst767 ~tool_calls767:
+   [ call767 "c1" "a" ~signature767:" " (); call767 "c2" "b" ~signature767:"\t" () ] () ]);
+   p767 "call input string" (contents767 [ asst767 ~tool_calls767:[ call767 "c767" "f" ~input767:(str767 "767") () ] () ]);
+   p767 "call input int" (contents767 [ asst767 ~tool_calls767:[ call767 "c767" "f" ~input767:(Message.Int 767) () ] () ]);
+   p767 "call input bool" (contents767 [ asst767 ~tool_calls767:[ call767 "c767" "f" ~input767:(Message.Bool true) () ] () ]);
+   p767 "call input nested array" (contents767 [ asst767 ~tool_calls767:[ call767 "c767" "f"
+   ~input767:(Message.Array [ Message.Int 767; str767 "x767" ]) () ] () ]);
+   p767 "result spaces content" (contents767 [ G767.Tool_result { id = "c767"; name = "f"; content = " " } ]);
+   p767 "result json like" (contents767 [ G767.Tool_result { id = "c767"; name = "f"; content = "{\"x\":767}" } ]);
+   p767 "results same id diff name" (contents767
+   [ G767.Tool_result { id = "c767"; name = "f"; content = "r767" };
+   G767.Tool_result { id = "c767"; name = "g"; content = "r767" } ]);
+   p767 "tool content media only modern" (contents767 [ G767.Tool_result_content { id = "c767"; name = "f";
+   content = [ mcp767 (b64_767 "AA767" "image/png") ] } ]);
+   p767 "tool content legacy text only" (contents767 ~model767:"gemini-2.5-pro"
+   [ G767.Tool_result_content { id = "c767"; name = "f"; content = [ tcp767 "a767"; mcp767 (b64_767 "AA767" "image/png") ] } ]);
+   p767 "pending flush by user" ((try contents767 [ G767.Tool_result_content { id = "c767"; name = "f";
+   content = [ mcp767 (url767 "gs://b767/v767.mp4" "video/mp4") ] }; asst767 ~text767:"next767" () ] with Failure m767 -> "Failure: " ^ m767));
+   p767 "pending flush by result" (contents767 [ G767.Tool_result_content { id = "c767"; name = "f";
+   content = [ mcp767 (b64_767 "AA767" "image/png") ] };
+   G767.User "u767" ]);
+   p767 "result omit gemini2" (contents767 ~model767:"gemini-2.5-flash"
+   [ G767.Tool_result { id = "c767"; name = "f"; content = "r767" } ]);
+   p767 "result keep gemini3" (contents767 ~model767:"gemini-4-pro"
+   [ G767.Tool_result { id = "c767"; name = "f"; content = "r767" } ]);
+   p767 "call name unicode" (contents767 [ asst767 ~tool_calls767:[ call767 "c767" "f767/g" () ] () ]);
+   p767 "call id spaces" (contents767 [ asst767 ~tool_calls767:[ call767 " c767 " "f767" () ] () ]);
+   p767 "result name empty" (contents767 [ G767.Tool_result { id = "c767"; name = ""; content = "r767" } ]);
+   p767 "tool content three texts" (contents767 [ G767.Tool_result_content { id = "c767"; name = "f";
+   content = [ mcp767 (b64_767 "AA767" "image/png"); mcp767 (b64_767 "BB767" "image/jpeg") ] } ]);
+   p767 "tool content media text media" (contents767 [ G767.Tool_result_content { id = "c767"; name = "f";
+   content = [ tcp767 "pre767"; mcp767 (b64_767 "AA767" "image/png") ] } ]);
+   p767 "tool content legacy bytes text" ((try contents767 ~model767:"gemini-2.5-flash"
+   [ G767.Tool_result_content { id = "c767"; name = "f"; content =
+   [ tcp767 "head767"; mcp767 (url767 "gs://b767/a767.mp3" "audio/mpeg") ] } ] with Failure m767 -> "Failure: " ^ m767));
+   p767 "tool content modern ref inline" ((try contents767 [ G767.Tool_result_content { id = "c767"; name = "f";
+   content = [ mcp767 (ref767 "google" "files/767" "image/png"); tcp767 "cap767" ] } ] with Failure m767 -> "Failure: " ^ m767));
+   p767 "calls text reasoning calls" (contents767 [ asst767 ~text767:"t767"
+   ~tool_calls767:[ call767 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req767 [ G767.User "hi767" ] in
+   p767 "gen temp zero" (gen767 { req0 with temperature = Some 0.767 });
+   p767 "gen temp negative" (gen767 { req0 with temperature = Some (-1.) });
+   p767 "gen top p one" (gen767 { req0 with top_p = Some 1. });
+   p767 "gen top k zero" (gen767 { req0 with top_k = Some 0 });
+   p767 "gen seed negative" (gen767 { req0 with seed = Some (-767) });
+   p767 "gen max zero" (gen767 { req0 with max_tokens = Some 0 });
+   p767 "gen penalties zero" (gen767 { req0 with frequency_penalty = Some (-0.767); presence_penalty = Some 0.767 });
+   p767 "gen stop empty list" (gen767 { req0 with stop = Some [ ""; "" ] });
+   p767 "gen stop one empty" (gen767 { req0 with stop = Some [ "a767"; "a767"; "b767" ] });
+   p767 "gen budget zero" (gen767 { req0 with options = { G767.default_options with thinking_config =
+   Some { G767.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p767 "gen budget negative" (gen767 { req0 with options = { G767.default_options with thinking_config =
+   Some { G767.thinking_budget = Some (-767); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p767 "gen include false" (gen767 { req0 with options = { G767.default_options with thinking_config =
+   Some { G767.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p767 "gen level high" (gen767 { req0 with options = { G767.default_options with thinking_config =
+   Some { G767.thinking_budget = None; include_thoughts = None; thinking_level = Some "low767" } } });
+   p767 "gen level High caps" (gen767 { req0 with options = { G767.default_options with thinking_config =
+   Some { G767.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p767 "gen level empty" (gen767 { req0 with options = { G767.default_options with thinking_config =
+   Some { G767.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p767 "body cached spaces" (body767 { req0 with options = { G767.default_options with cached_content = Some "cachedContents/abc767" } });
+   p767 "body tier flex" (body767 { req0 with options = { G767.default_options with service_tier = Some "flex767" } });
+   p767 "body tier unknown" (body767 { req0 with options = { G767.default_options with service_tier = Some "priority" } });
+   p767 "body labels empty key val" (body767 { req0 with options = { G767.default_options with
+   labels = [ ("", "v767"); ("k767", "") ] } });
+   p767 "body safety array" (body767 { req0 with options = { G767.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p767 "body safety null" (body767 { req0 with options = { G767.default_options with
+   safety_settings = Some Message.Null } });
+   p767 "body safety int" (body767 { req0 with options = { G767.default_options with
+   safety_settings = Some (Message.Int 767) } });
+   p767 "body system one empty" (body767 { req0 with system = [ ""; "" ] });
+   p767 "body tools two" (body767 { req0 with tools = [ tool767 "f767"; tool767 "g767" ] });
+   p767 "body choice required no tools" (body767 { req0 with tool_choice = Some G767.Auto });
+   p767 "body choice auto tools" (body767 { req0 with tools = [ tool767 "f767" ]; tool_choice = Some (G767.Function "f767") });
+   p767 "body model legacy" (body767 (req767 ~model767:"gemini-2.0-flash" [ G767.User "hi767" ]));
+   p767 "gen all fields" (gen767 { req0 with max_tokens = Some 1534; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 767; stop = Some [ "x767" ] });
+   (* J error of event (16) *)
+   let eoe s = err767 (G767.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p767 "err code 400 plain" (eoe {|{"error":{"message":"ia767","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p767 "err code 401" (eoe {|{"error":{"message":"ua767","code":401,"status":"UNAUTHENTICATED"}}|});
+   p767 "err code 403 plain" (eoe {|{"error":{"message":"pd767","code":403}}|});
+   p767 "err code 429 plain" (eoe {|{"error":{"message":"rl767","code":429}}|});
+   p767 "err code 500 plain" (eoe {|{"error":{"message":"int767","code":500}}|});
+   p767 "err code 502" (eoe {|{"error":{"message":"bg767","code":502}}|});
+   p767 "err code 503 no status" (eoe {|{"error":{"message":"de767","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p767 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc767","code":499}}|});
+   p767 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p767 "err code string numeric" (eoe {|{"error":{"message":"m767","code":"429"}}|});
+   p767 "err code float" (eoe {|{"error":{"message":"m767","code":400.5}}|});
+   p767 "err null fields" (eoe {|{"error":[]}|});
+   p767 "err empty object" (eoe {|{"error":767}|});
+   p767 "err details message" (eoe {|{"error":{"message":"m767","code":400,"details":[{"x":767}]}}|});
+   p767 "err status lowercase" (eoe {|{"error":{"message":"m767","code":400,"status":"invalid_argument"}}|});
+   p767 "err top level string" (eoe {|"e767"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G767.map_finish_reason r tc) in
+   p767 "fin stop no tools" (fin (Some "STOP") false);
+   p767 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p767 "fin safety no tools" (fin (Some "SAFETY") true);
+   p767 "fin recitation" (fin (Some "RECITATION") false);
+   p767 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p767 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p767 "fin spii" (fin (Some "SPII") false);
+   p767 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p767 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p767 "fin other" (fin (Some "OTHER") false);
+   p767 "fin unspecified no tools" (fin None false);
+   p767 "terminal stop" (match G767.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p767 "terminal max tokens" (match G767.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p767 "terminal other" (match G767.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p767 "terminal none" (match G767.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p767 "filtered recitation" (b767 (G767.content_filtered (Some "IMAGE_SAFETY")));
+   p767 "filtered blocklist" (b767 (G767.content_filtered (Some "SPII")));
+   p767 "filtered spii" (b767 (G767.content_filtered (Some "BLOCKLIST")));
+   p767 "filtered none" (b767 (G767.content_filtered (Some "MAX_TOKENS")));
+   p767 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G767.content_filter_reasons)
+   (List.length G767.error_finish_reasons) (List.length G767.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage767 (G767.map_usage (Stream.Json.parse_opt s)) in
+   p767 "usage prompt only" (mu {|{"promptTokenCount":1534,"candidatesTokenCount":767}|});
+   p767 "usage candidates only" (mu {|{"candidatesTokenCount":1534,"thoughtsTokenCount":767}|});
+   p767 "usage total only" (mu {|{"totalTokenCount":1534,"promptTokenCount":767}|});
+   p767 "usage thoughts only" (mu {|{"promptTokenCount":767,"cachedContentTokenCount":1534,"thoughtsTokenCount":767}|});
+   p767 "usage cached only" (mu {|{"toolUsePromptTokenCount":767,"thoughtsTokenCount":767,"candidatesTokenCount":767}|});
+   p767 "usage tooluse only" (mu {|{"promptTokenCount":-767,"candidatesTokenCount":767}|});
+   p767 "usage negative prompt" (mu {|{"totalTokenCount":767.9,"promptTokenCount":1534.5}|});
+   p767 "usage float counts" (mu {|{"promptTokenCount":767,"cost":767}|});
+   p767 "usage cost string" (mu {|{"trafficType":"ON_DEMAND767","promptTokenCount":767}|});
+   p767 "usage empty object" (mu {|null|});
+   p767 "usage null json" (mu {|{"promptTokenCount":767,"candidatesTokenCount":767,"totalTokenCount":1534,"cachedContentTokenCount":767,"thoughtsTokenCount":767,"toolUsePromptTokenCount":767,"cost":0.767}|});
+   p767 "usage extra fields" (mu {|{"candidatesTokenCount":767,"totalTokenCount":767}|});
+   let cont ss = usage767 (G767.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p767 "continued empty" (cont [ {|{"candidatesTokenCount":767,"cost":1.767}|} ]);
+   p767 "continued single" (cont [ {|{"promptTokenCount":767,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1534,"candidatesTokenCount":6}|}; {|{"promptTokenCount":767,"candidatesTokenCount":7}|} ]);
+   p767 "continued three cost" (cont
+   [ {|{"promptTokenCount":767,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p767 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":767,"totalTokenCount":1534}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":767}|} ]);
+   p767 "continued cached sum" (cont
+   [ {|{"promptTokenCount":767,"cost":0.767}|}; {|{"promptTokenCount":1534,"cost":0.444}|} ]);
+   p767 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":767}|}; {|{"candidatesTokenCount":1534}|} ]);
+   p767 "sum tokens empty" (match G767.sum_tokens [ Some 1534.; Some (-767.) ] with None -> "none" | Some f -> string_of_float f);
+   p767 "sum tokens single neg" (match G767.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p767 "step text finish same" (seq767
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi767","thought":true}]}}]}|} ]);
+   p767 "step call finish same" (seq767
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre767"},{"functionCall":{"id":"c767","name":"f","args":{"x":767}}}]}}]}|} ]);
+   p767 "step reasoning only frame" (step1_767 (cand767 {|{"thoughtSignature":"ts767"}|}));
+   p767 "step two calls same frame" (step1_767 (cand767
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":767}}}|}));
+   p767 "step thought sig only part" (step1_767 (cand767 {|{"text":"t767","thought":true,"thoughtSignature":"sig767"}|}));
+   p767 "step text empty no thought" (seq767 [ cand767 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p767 "step call args string" (step1_767 (cand767 {|{"functionCall":{"id":"c767","name":"f","args":"767"}}|}));
+   p767 "step call args int" (step1_767 (cand767 {|{"functionCall":{"id":"c767","name":"f","args":[767]}}|}));
+   p767 "step call args null" (step1_767 (cand767 {|{"functionCall":{"id":"c767","name":"f","args":null}}|}));
+   p767 "step call args array" (step1_767 (cand767 {|{"functionCall":{"id":767,"name":"f","args":{}}}|}));
+   p767 "step call id numeric" (step1_767 (cand767 {|{"functionCall":{"id":"c767","name":767,"args":{}}}|}));
+   p767 "step call name numeric" (step1_767 (cand767 {|{"functionCall":{"id":"c767","name":"f"}}|}));
+   p767 "step executable code part" (step1_767 (cand767 {|{"executableCode":{"language":"PYTHON","code":"x=767"}}|}));
+   p767 "step inline missing mime" (step1_767 (cand767 {|{"inlineData":{"data":"AA767"}}|}));
+   p767 "step inline missing data" (step1_767 (cand767 {|{"inlineData":{"mimeType":"image/png","data":767}}|}));
+   p767 "step file data part" (step1_767 (cand767 {|{"fileData":{"fileUri":"gs://b767/v767.mp4"}}|}));
+   p767 "step candidate index" (step1_767
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p767 "step finish numeric" (seq767 [ {|{"candidates":[{"finishReason":767}]}|} ]);
+   p767 "step usage only frame" (seq767 [ {|{"usageMetadata":"u767"}|} ]);
+   p767 "step feedback other" (seq767 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p767 "step error code string" (step1_767 {|{"error":{"message":"m767","code":503,"status":"UNAVAILABLE"}}|});
+   p767 "step candidates empty" (seq767 [ {|{"candidates":[{}]}|} ]);
+   p767 "step candidates null" (seq767 [ {|{"candidates":[767]}|} ]);
+   p767 "step top array" (step1_767 {|[]|});
+   p767 "step top number" (step1_767 {|767|});
+   p767 "step role MODEL caps" (step1_767 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi767"}]}}]}|});
+   p767 "step text thought false" (step1_767 (cand767 {|{"text":"hi767","thought":"true"}|}));
+   p767 "step text thought string" (step1_767 (cand767 {|{"text":"hi767"},{"functionCall":{"id":"c767","name":"f","args":{}},"thoughtSignature":"cs767"}|}));
+   (* N seq finish next sse (16) *)
+   p767 "seq text then error" (seq767 [ cand767 {|{"text":"hi767","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p767 "seq call finish max" (seq767 [ cand767 {|{"functionCall":{"id":"c767","name":"f","args":{}}}|};
+   {|{"error":{"message":"m767","code":500}}|} ]);
+   p767 "seq next before any" (seqnr767 [ `N; `S {|{"text":"hi767"}|}; `N ]);
+   p767 "seq next after finish" (seqnr767 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late767"}|} ]);
+   p767 "sse crlf" (evs767 (G767.parse_sse ("data: " ^ cand767 {|{"text":"hi767"}|} ^ "\r\n\r\n")));
+   p767 "sse multiline data" (evs767 (G767.parse_sse ("event: message767\ndata: " ^ cand767 {|{"text":"hi767"}|} ^ "\n\n")));
+   p767 "sse done marker" (evs767 (G767.parse_sse "data: [DONE] \n\n"));
+   p767 "sse empty body" (evs767 (G767.parse_sse ": only767\n\n"));
+   p767 "sse include raw error" (evs767 (G767.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m767\",\"code\":503}}\n\n"));
+   p767 "seq two finishes" (seq767 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p767 "seq feedback then finish" (seq767 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p767 "seq usage twice finish" (seq767
+   [ {|{"usageMetadata":{"promptTokenCount":767,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":1534,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p767 "sse custom route valid" (evs767 (G767.parse_sse ~route:"vertex/generate767"
+   ("data: " ^ cand767 {|{"text":"hi767"}|} ^ "\n\n")));
+   p767 "sse custom metadata key" (evs767 (G767.parse_sse ~metadata_key:"vertex767"
+   ("data: " ^ cand767 {|{"text":"hi767"}|} ^ "\n\n")));
+   p767 "seq reasoning call sig" (seq767 [ cand767 {|{"text":"r767","thought":true,"thoughtSignature":"rs767"}|};
+   cand767 {|{"functionCall":{"id":"c767","name":"f","args":{}},"thoughtSignature":"cs767"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p767 "finish events empty parser" (evs767 (Ok (G767.finish_events (G767.create_parser ()))))
+   end in
+   let all767 = List.rev !M767.collected767 in
+   let slice767 a767 b767 =
+     List.filteri (fun i767 _ -> i767 >= a767 && i767 < b767) all767
+   in
+   check "D767 1 path consts"
+     (slice767 0 8 =
+      [
+        "/models/m767;x:streamGenerateContent?alt=sse";
+        "/models/m767(y):streamGenerateContent?alt=sse";
+        "/models/m767&x:streamGenerateContent?alt=sse";
+        "/models/m767%q:streamGenerateContent?alt=sse";
+        "/models/models//m767:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|2046|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini767 false true true" ])
+   ;
+   check "D767 2 legacy suffix punct"
+     (slice767 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D767 3 legacy version caps"
+     (slice767 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D767 4 omits majors"
+     (slice767 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D767 5 omits live gemma"
+     (slice767 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D767 6 fit escape wrap"
+     (slice767 40 48 =
+      [
+        "512";
+        "767";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-767";
+        "5" ])
+   ;
+   check "D767 7 escape tool schema"
+     (slice767 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"767\"&amp;&lt;&gt;";
+        "&amp;quot;767&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra767\\nb767\\n</system-update>" ])
+   ;
+   check "D767 8 tool config media"
+     (slice767 56 64 =
+      [
+        "{\"text\":\"v767 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s767\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"767\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"767\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f767 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f767\"]}}" ])
+   ;
+   check "D767 9 media ref bytes"
+     (slice767 64 72 =
+      [
+        "\240\159\152\128&amp;767";
+        "<system-update>\\n&lt;&lt;767&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f767\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string767\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b767/v767.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D767 10 media types gs"
+     (slice767 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/767\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzc2Nw==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA767\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA767\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA767\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D767 11 contents system sig"
+     (slice767 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA767\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b767/v767.mp4?x=767#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns767\\n</system-update>\"},{\"text\":\"<system-update>\\nt767\\n</system-update>\"},{\"text\":\"<system-update>\\nu767\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u767\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v767\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r767\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r767\",\"thought\":true},{\"text\":\"t767\"}]}]" ])
+   ;
+   check "D767 12 contents empty lists"
+     (slice767 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA767\"}},{\"text\":\"x767\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA767\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c767\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r767\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a767\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns767\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a767\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt767\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r767\\t\"}]}]" ])
+   ;
+   check "D767 13 contents omit emoji"
+     (slice767 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r767\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s767\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id767\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\128767 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 767 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n767\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D767 14 calls signed inputs"
+     (slice767 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s767\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c767\",\"name\":\"f\",\"args\":\"767\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c767\",\"name\":\"f\",\"args\":767},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c767\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c767\",\"name\":\"f\",\"args\":[767,\"x767\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c767\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D767 15 call inputs results"
+     (slice767 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c767\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":767}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c767\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r767\"}}},{\"functionResponse\":{\"id\":\"c767\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r767\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c767\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA767\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a767\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA767\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c767\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b767/v767.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next767\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c767\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA767\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u767\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r767\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c767\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r767\"}}}]}]" ])
+   ;
+   check "D767 16 tool content pending"
+     (slice767 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c767\",\"name\":\"f767/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c767 \",\"name\":\"f767\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c767\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r767\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c767\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA767\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB767\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c767\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre767\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA767\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c767\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap767\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/767\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t767\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D767 17 result omit keep"
+     (slice767 128 136 =
+      [
+        "{\"temperature\":0.767}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-767}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-0.767,\"presencePenalty\":0.767}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D767 18 tool content order"
+     (slice767 136 144 =
+      [
+        "{\"stopSequences\":[\"a767\",\"a767\",\"b767\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-767,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low767\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc767\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi767\"}]}]}" ])
+   ;
+   check "D767 19 gen temp top seed"
+     (slice767 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi767\"}]}],\"serviceTier\":\"flex767\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi767\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi767\"}]}],\"labels\":{\"\":\"v767\",\"k767\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi767\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi767\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi767\"}]}],\"safetySettings\":767}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi767\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi767\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f767\",\"description\":\"d-f767\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g767\",\"description\":\"d-g767\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D767 20 gen budget level body"
+     (slice767 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi767\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi767\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f767\",\"description\":\"d-f767\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f767\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi767\"}]}]}";
+        "{\"maxOutputTokens\":1534,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":767,\"stopSequences\":[\"x767\"]}";
+        "problem=invalid-request message=ia767 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia767\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua767 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua767\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd767 status=403 code=- body={\"error\":{\"message\":\"pd767\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl767 status=429 code=- body={\"error\":{\"message\":\"rl767\",\"code\":429}} cause=-" ])
+   ;
+   check "D767 21 body tier labels safety"
+     (slice767 160 168 =
+      [
+        "problem=internal message=int767 status=500 code=- body={\"error\":{\"message\":\"int767\",\"code\":500}} cause=-";
+        "problem=internal message=bg767 status=502 code=- body={\"error\":{\"message\":\"bg767\",\"code\":502}} cause=-";
+        "problem=internal message=de767 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de767\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc767 status=499 code=- body={\"error\":{\"message\":\"cc767\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m767 status=- code=429 body={\"error\":{\"message\":\"m767\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m767 status=400 code=- body={\"error\":{\"message\":\"m767\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D767 22 body system tools choice"
+     (slice767 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":767} cause=-";
+        "problem=invalid-request message=m767 status=400 code=- body={\"error\":{\"message\":\"m767\",\"code\":400,\"details\":[{\"x\":767}]}} cause=-";
+        "problem=invalid-request message=m767 status=400 code=invalid_argument body={\"error\":{\"message\":\"m767\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e767\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D767 23 error codes status"
+     (slice767 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D767 24 error fields top"
+     (slice767 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D767 25 finish mapping terminal"
+     (slice767 192 200 =
+      [
+        "in=1534. out=767. noncached=1534. cached=- reasoning=- total=2301. cost=- src=-";
+        "in=- out=2301. noncached=- cached=- reasoning=767. total=2301. cost=- src=-";
+        "in=767. out=- noncached=767. cached=- reasoning=- total=1534. cost=- src=-";
+        "in=767. out=- noncached=0. cached=1534. reasoning=767. total=767. cost=- src=-";
+        "in=767. out=1534. noncached=767. cached=- reasoning=767. total=2301. cost=- src=-";
+        "in=-767. out=767. noncached=-767. cached=- reasoning=- total=0. cost=- src=-";
+        "in=1534.5 out=- noncached=1534.5 cached=- reasoning=- total=767.9 cost=- src=-";
+        "in=767. out=- noncached=767. cached=- reasoning=- total=767. cost=767. src=provider" ])
+   ;
+   check "D767 26 filtered usage single"
+     (slice767 200 208 =
+      [
+        "in=767. out=- noncached=767. cached=- reasoning=- total=767. cost=- src=-";
+        "None";
+        "in=1534. out=1534. noncached=767. cached=767. reasoning=767. total=1534. cost=0.767 src=provider";
+        "in=- out=767. noncached=- cached=- reasoning=- total=767. cost=- src=-";
+        "in=- out=767. noncached=- cached=- reasoning=- total=767. cost=1.767 src=provider";
+        "in=767. out=18. noncached=767. cached=- reasoning=- total=785. cost=- src=-";
+        "in=767. out=3. noncached=667. cached=100. reasoning=- total=770. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=817. total=- cost=- src=-" ])
+   ;
+   check "D767 27 usage combos continued"
+     (slice767 208 216 =
+      [
+        "in=767. out=- noncached=767. cached=- reasoning=- total=767. cost=1.211 src=provider";
+        "in=- out=2301. noncached=- cached=- reasoning=- total=2301. cost=- src=-";
+        "767.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi767 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre767 native=None | Text_end text-0 native=None | Tool_call c767 f {\"x\":767} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":767} native=None" ])
+   ;
+   check "D767 28 continued sum parser"
+     (slice767 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t767 native=google={\"thoughtSignature\":\"sig767\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c767 f \"767\" native=None";
+        "Ok[1] Tool_call c767 f [767] native=None";
+        "Ok[1] Tool_call c767 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c767 f {} native=None" ])
+   ;
+   check "D767 29 parser calls args"
+     (slice767 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA767\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":767}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D767 30 parser parts candidates"
+     (slice767 232 240 =
+      [
+        "Error problem=internal message=m767 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m767\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi767 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi767 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi767 native=None | Text_end text-0 native=None | Tool_call c767 f {} native=google={\"thoughtSignature\":\"cs767\"}" ])
+   ;
+   check "D767 31 seq next sse"
+     (slice767 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi767 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c767 f {} native=None ;; Error problem=internal message=m767 status=500 code=- body={\"error\":{\"message\":\"m767\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi767 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi767 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D767 32 sse seq text finish"
+     (slice767 248 256 =
+      [
+        "Error problem=internal message=m767 status=503 code=- body={\"error\":{\"message\":\"m767\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=1534. out=2. noncached=1534. cached=- reasoning=- total=1536. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi767 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi767 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r767 native=google={\"thoughtSignature\":\"rs767\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs767\"} | Tool_call c767 f {} native=google={\"thoughtSignature\":\"cs767\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
