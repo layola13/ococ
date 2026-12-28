@@ -30021,3 +30021,202 @@ reload/search、kill-9 重启）。全量
 test_duck_* 亲跑读数见提交信息
 （OPENCODE_DUCK_DAEMON=off 口径）。
 TMPDIR 钉 .tmp274 并清理。
+
+## 第二百七十五阶段（2026-12-28，lion 排序：先产 Linux 剩余项收尾清单三档；维度只做正确性——并发写冲突矩阵、stale_base 全入口、损坏拒绝、旧格式升级链；resolve miss 双 hash 最后评估；全量 flaky 定位隔离；保持 PIE）
+
+用户定调：继续完成 Linux 版本，全面超越
+sqlite；落后如实列，不声称全面超越。
+本阶段不做性能扩面，只做正确性维度与
+收尾清单；合成数据，不触发 CI、不碰
+真实库/真实密钥（sealed 用运行时生成的
+合成口令，只在内存与子进程环境中，
+不写任何文件/日志），主库 ack 前
+fsync 语义未改。
+
+### Linux 剩余项收尾清单
+
+真阻塞（不清不报对外可用）：
+- 真实 opencode.db 本体差分：本机真实库
+  为空壳，33/34 表生成库为合成真实形态，
+  本体全表逐格差分与 FTS 真实语料同序
+  未满足（CJK 为超集偏离）。
+- Win/mac CI 实跑：CI 草案已入仓仅手动
+  触发，未实跑；Windows/macOS 真机未验。
+
+守成（已胜或预算门盯住，不回退）：
+- 内存生产路由（reader 读 + daemon 写）
+  五项峰值低于 sqlite（phase228/229）；
+  热态峰/空闲地板预算门在 phase273。
+- FTS phrase 首搜/repeat、bm25 同序同分
+  （phase250-271）；packed 索引与 helper
+  隔离、idle demote。
+- 批量导入、文件大小、点查/更新/删除、
+  integrity-check spawn（phase249 起逐项
+  亲测已胜项）。
+- group commit 并发写同 ack 口径反超
+  sqlite WAL FULL（phase255 起）；kill-9
+  后 ack 写存活。
+- encode 两刀（fused token encode、pack11
+  radix）与 churn reload 预算门
+  （phase274，<120ms 门）。
+- 耐久：ack 前 fsync、sealed 信封、
+  跨文件两阶段提交、恢复族六入口。
+
+挂着（已知落后未清，如实列）：
+- resolve miss 双 hash（find_opt+add）：
+  本阶段评估见下。
+- encode estimate 步（Hashtbl.iter 约
+  1.1ms）与 token 段剩余约 2ms。
+- persist write 系统调用约 7.5ms
+  （overlay fs 口径）。
+- 热态树 Pss/helper VmHWM 幅度仍高于
+  sqlite 进程口径（预算门盯，幅度未清）；
+  全功能 daemon 单独 RSS 略高于 sqlite。
+- churn reload 约 15ms 量级远高于 sqlite
+  reopen 约 0.9ms（不同口径）。
+- 混合 reader p95 高于 sqlite 进程内
+  点查口径（IPC 地板）。
+- build 对比口径不同（embedded 无 ack
+  fsync、sqlite rebuild 含提交 fsync），
+  不报反超；委托 build 中位仍落后。
+- 事务/batch/idem 内 fts_create 仍进程内
+  build；qualified stream 与 sealed mount
+  仍排锁；checkpoint 尾界 16x。
+- geopoly 无差分 oracle（本机 sqlite 无
+  模块，期望人工推导）；真断电介质未验。
+- 多机共享同一库文件不支持（stale-base
+  拒绝只防静默覆盖，不做多机协调）；
+  same-size 不同内容替换 stale_base 不
+  检出（无保留 base digest，phase274
+  已明列的界）。
+
+### 正确性维度（本阶段亲测）
+
+并发写冲突矩阵（test_duck_phase275
+71 项亲测，合成数据）：
+- embedded x embedded 两进程 barrier
+  同载一文件并发 save：一 ack、一
+  stale-base 分类拒绝，ack 行保留、
+  拒绝行 absent，重载重试双落，
+  integrity clean。
+- daemon 4 client x50 distinct put +
+  50 same-key put：400 写全 ack，行数
+  exact 401，group commit commits 约
+  52-103/400（轮间波动），kill-9 后
+  integrity clean。wall 读数受同机
+  全量测试并发污染，只作量级记录、
+  不作吞吐结论。
+- daemon x 外部 embedded writer：外部
+  ack 后 daemon 写被 stale_base 分类
+  拒绝、外部行保留，daemon reload 后
+  重试落行，双行齐。
+- embedded x daemon：daemon ack 后
+  embedded save 拒绝，daemon 行保留，
+  重载重试落行。
+- 两 daemon 同一文件：第二 daemon
+  database is locked、不能 ack 写，
+  第一 daemon 不受影响，无 intruder 行。
+- daemon 事务 x 并发 writer：未提交行
+  不在 ack 文件态；并发 writer 阻塞
+  （不丢、不早拒），commit 后 ack，
+  双行齐；rollback + savepoint
+  rollback_to 全丢弃；kill-9 事务中途
+  未提交 absent、已提交完整。
+  注：事务 session 持写锁期间新连接
+  hello/identify 与读 op 同样排队
+  （读写锁语义），不是拒绝——客户端
+  须先连接或接受阻塞，记为已知语义。
+- savepoint rollback 后 stale save
+  拒绝，doomed/late 行 absent。
+
+stale_base 全入口：
+- embedded save 入口：拒绝语义如上。
+- daemon commit 入口：拒绝 + reload +
+  重试落行如上。
+- reader 入口：snapshot 打开后不静默
+  移动，reload op 见新 generation，
+  写 op 分类拒绝且文件不动。
+- FTS helper 入口：外部 writer 落新
+  文档后 daemon fts_search 新词
+  hits=1（re-sync），从不静默答陈旧
+  postings。
+
+损坏拒绝：magic/header/directory/mid/
+tail 五处翻字节、截断 1/3、1/2、-1、
+空文件：全部分类拒绝或诚实空，
+从不答错行，load 不动文件字节；
+sidecar 中段损坏搜索重建 exact。
+sealed：2 writer 并发全 ack、行数
+exact、FTS exact、事务 rollback
+丢弃、kill-9 重开完整；错误密钥与
+损坏 sealed 均统一拒绝（无行 served），
+拒绝后文件逐字不变，正确密钥仍可开。
+
+旧格式升级链：DUCKDB1/DUCKDB2 字节级
+构造加载、保存升级、重载 exact、
+.bak-v0 回滚副本保留；未来 schema
+version 9999 拒绝且文件逐字不动。
+
+resolve miss 双 hash 评估（最后做）：
+构成 profile（20k singleton 形，token
+materialize 两臂同，交替 A/B 预热 4 +
+测 10 中位，静默重跑）：现状
+find_opt+add+cell 中位约 6.90ms；
+hash-only（含 sprintf）约 3.12ms、
+add-only 约 4.70ms，find_opt 的第二
+次 hash 上限约 0.8ms 量级（与
+phase274 一致）。单 hash 原型
+（Hashtbl.hash 只算一次并存储、开放
+寻址探槽、等价 cell 分配，固定
+65536 容量）中位约 6.19ms，表面省
+约 0.7ms；但原型未含增长/rehash、
+hit 路径 cell cache、encode estimate
+迭代、lazy/demote 语义，固定容量
+瞬态数组约 1.5MiB，且现状臂轮间漂移
+本身达 7.46→6.90ms，收益在噪声带内、
+约占 build 1%。判定无净收益，明列
+放弃，不入仓（phase274 aux 强 hash
+为负、负结果缓存不做，两刀不重复）；
+resolve miss 双 hash 保留在挂着清单。
+
+全量 flaky 定位隔离（逐个点名）：
+本阶段全量 test_duck_* 258 文件
+（151 顺序 + 107 四并行，顺序段因
+扩面轮单测 60-90s 切并行、如实披露；
+OPENCODE_DUCK_DAEMON=off）258/258
+pass、0 fail，不冒充单次顺序全量。
+历史 flaky 逐个处置：
+- phase253 daemon small idle VmHWM
+  预算门：phase274 全量单样本
+  5276KiB 超 5248KiB 预算、复跑
+  4996KiB；本阶段三 rep 5132/5196/
+  5180KiB，修后样本含 5232KiB——
+  预算余量 <2%，分配器/页驻留方差
+  致单样本误红，非驻留回归。已修：
+  预算不变，改 3 次 fresh spawn 取
+  中位（修后两 rep 中位 5000/5160KiB，
+  41/41），真回归三样本全超仍红。
+- phase77 计时项：phase250 已隔离
+  （worst 单 save 改 median bulk save
+  对比），本阶段全量 + 3 rep 全过，
+  无新抖动。
+- phase273 热态峰预算门、phase274
+  churn reload 预算门：全量 + 各 3 rep
+  全过，本轮未抖，继续预算门盯。
+- phase275 自身矩阵一处（本阶段新发现
+  并已修）：embedded x embedded barrier
+  偶发拒绝码非预期——两条 stale 守卫
+  措辞不同（snapshot 路径 replaced
+  under us、append 路径 changed under
+  us），哪条先触发是竞态，测试只认前者
+  致约 1/4 误红；已放宽为同一拒绝契约
+  的 under us 并留错误原文，修后 6/6。
+其余文件本轮无 fail，无其他新 flaky
+点名。
+
+未验证/诚实界：真实 opencode.db 本体
+差分未满足；Win/mac 真机与 CI 实跑未清；
+真断电耐久未验（kill-9 亲测）；geopoly
+无 oracle；全量 runtest 未跑（本地只跑
+test_duck_*）；不声称 lion 合并门槛满足，
+不声称全面超越 sqlite。

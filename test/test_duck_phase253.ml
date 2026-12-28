@@ -605,23 +605,50 @@ let () =
          [ D.Text (key_of i); D.Text (body_of i) ])
   done;
   must (D.save_classified sdb small_file);
-  let ssock = Filename.concat dir "small.sock" in
-  let spid = spawn_daemon small_file ssock in
-  ignore (wait_until ~timeout_s:5.0 (fun () -> Sys.file_exists ssock));
-  (match Duck_serve.connect_tagged ssock (Some small_file) with
-   | Duck_serve.Connected c ->
-       ignore (Duck_serve.call c "ping" []);
-       (match vmhwm_kib spid with
-        | Some kib ->
-            Printf.printf
-              "bench253 daemon small idle VmHWM %dKiB\n%!" kib;
-            check "daemon small idle under 5248KiB budget"
-              (kib < 5248)
-        | None -> check "daemon small VmHWM readable" false);
-       ignore (Duck_serve.call c "shutdown" []);
-       Duck_serve.close_client c
-   | _ -> check "daemon small connect" false);
-  ignore (Unix.waitpid [] spid);
+  (* Phase 275 flaky isolation: a single VmHWM
+     sample against the 5248KiB budget flaked at
+     5276KiB in the phase-274 full run while the
+     same binary re-ran at 4996KiB and phase-275
+     reps read 5132/5196/5180KiB -- allocator/page
+     residency variance on a <2% margin, not a
+     residency regression.  Budget unchanged;
+     the gate now takes the median of three fresh
+     daemon spawns so one high sample cannot fail
+     the suite and a real regression (all three
+     samples over) still does. *)
+  let idle_samples =
+    List.init 3 (fun rep ->
+        let ssock =
+          Filename.concat dir
+            (Printf.sprintf "small%d.sock" rep)
+        in
+        let spid = spawn_daemon small_file ssock in
+        ignore
+          (wait_until ~timeout_s:5.0
+             (fun () -> Sys.file_exists ssock));
+        let kib =
+          match Duck_serve.connect_tagged ssock (Some small_file) with
+          | Duck_serve.Connected c ->
+              ignore (Duck_serve.call c "ping" []);
+              let kib = vmhwm_kib spid in
+              ignore (Duck_serve.call c "shutdown" []);
+              Duck_serve.close_client c;
+              kib
+          | _ -> None
+        in
+        ignore (Unix.waitpid [] spid);
+        kib)
+  in
+  (match idle_samples with
+   | [ Some a; Some b; Some c ] ->
+       let sorted = List.sort compare [ a; b; c ] in
+       let med = List.nth sorted 1 in
+       Printf.printf
+         "bench253 daemon small idle VmHWM samples=%d,%d,%d           median=%dKiB\n%!"
+         a b c med;
+       check "daemon small idle under 5248KiB budget (median of 3)"
+         (med < 5248)
+   | _ -> check "daemon small VmHWM readable" false);
 
   Printf.printf "phase253 %d/%d ok\n%!" (!total - !failures) !total;
   if !failures > 0 then exit 1
