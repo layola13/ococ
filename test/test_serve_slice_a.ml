@@ -411960,5 +411960,797 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap823\"}]}";
         "{\"model\":\"m823\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f823\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D824 Provider_gemini hundred-fourth deep
+     boundary remainder: rotation
+     D821 gemini hundred-third/D822 ai_core
+     hundred-fourth/D823 openai hundred-fourth;
+     self-take continuation, D821-D823
+     delivered awaiting muse booking,
+     member msgs record-only.
+     explore measured Provider_gemini 1117 lines
+     with one hundred three prior faces still has a
+     full remainder (180/256 values differ from
+     D821 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     hundred-fourth is taken. Pins flipped
+     spellings/shapes (824/1648 numerics, gen824
+     flips 215/215 gen574 pairs reverse b->a,
+     same as D818 direction, opposite D821):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D821 spellings.
+     codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M824 = struct
+   module G824 = Provider_gemini let js824 = Provider_openai.json_to_string let obj824 f824 = Message.Object f824
+   let str824 s824 = Message.String s824 let b824 = string_of_bool
+   let asset824 source824 media_type824 : Ai_core.Media.asset = { source = source824; media_type = media_type824 }
+   let url824 url media_type824 = asset824 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type824 let ref824 provider id media_type824 =
+   asset824 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type824 let b64_824 data media_type824 =
+   asset824 (Ai_core.Media.Base64 { data; media_type = media_type824 }) media_type824
+   let bytes824 data media_type824 = asset824 (Ai_core.Media.Bytes { data; media_type = media_type824 })
+   media_type824 let try824 f824 = try js824 (f824 ()) with Failure m824 -> "Failure: " ^ m824
+   let req824 ?(model824 = "gemini-3-pro") msgs824 =
+   G824.default_request ~provider:"google" ~model:model824 msgs824 let contents824 ?model824 msgs824 =
+   js824 (Message.Array (G824.lower_contents (req824 ?model824 msgs824))) let call824 id824 name824 ?signature824
+   ?(input824 = obj824 [ ("a", Message.Int 1) ]) () : G824.tool_call =
+   { id = id824; name = name824; input = input824; signature = signature824 }
+   let asst824 ?(text824 = "") ?text_signature824 ?reasoning824 ?reasoning_signature824 ?(tool_calls824 = []) () =
+   G824.Assistant { text = text824; text_signature = text_signature824;
+   reasoning = reasoning824; reasoning_signature = reasoning_signature824; tool_calls = tool_calls824 }
+   let mcp824 asset824 = Ai_core.Content_part.Media { asset = asset824; filename = None; native = None }
+   let tcp824 t824 = Ai_core.Content_part.Text t824 let tool824 name824 : G824.tool =
+   Provider_openai.make_tool ~name:name824 ~description:("d-" ^ name824)
+   ~input_schema:(obj824 [ ("type", str824 "object") ]) () let err824 (e824 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e824.problem e824.message
+   (match e824.status with None -> "-" | Some i824 -> string_of_int i824) (Option.value e824.code ~default:"-")
+   (Option.value e824.body ~default:"-") (Option.value e824.cause ~default:"-") let native824 = function
+   | None -> "None" | Some l824 -> String.concat "," (List.map (fun (k824, v824) -> k824 ^ "=" ^ js824 v824) l824)
+   let usage824 = function | None -> "None" | Some u824 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u824.Turn.inputTokens with
+   | None -> "-" | Some f824 -> string_of_float f824) (match u824.outputTokens with
+   | None -> "-" | Some f824 -> string_of_float f824) (match u824.nonCachedInputTokens with
+   | None -> "-" | Some f824 -> string_of_float f824) (match u824.cacheReadInputTokens with
+   | None -> "-" | Some f824 -> string_of_float f824) (match u824.reasoningTokens with
+   | None -> "-" | Some f824 -> string_of_float f824) (match u824.totalTokens with
+   | None -> "-" | Some f824 -> string_of_float f824) (match u824.cost_usd with
+   | None -> "-" | Some f824 -> string_of_float f824) (Option.value u824.cost_source ~default:"-")
+   let norm_id824 id824 = if String.length id824 > 5 && String.sub id824 0 5 = "tool_" then "tool_GEN" else id824
+   let ev824 = function | Turn.Text_start t824 -> "Text_start " ^ t824.id | Turn.Text_delta t824 ->
+   "Text_delta " ^ t824.id ^ " " ^ t824.text ^ " native=" ^ native824 t824.native
+   | Turn.Text_end t824 -> "Text_end " ^ t824.id ^ " native=" ^ native824 t824.native
+   | Turn.Reasoning_start t824 -> "Reasoning_start " ^ t824.id | Turn.Reasoning_delta t824 ->
+   "Reasoning_delta " ^ t824.id ^ " " ^ t824.text ^ " native=" ^ native824 t824.native | Turn.Reasoning_end t824 ->
+   "Reasoning_end " ^ t824.id ^ " native=" ^ native824 t824.native | Turn.Tool_call t824 ->
+   "Tool_call " ^ norm_id824 t824.id ^ " " ^ t824.name ^ " " ^ js824 t824.input
+   ^ " native=" ^ native824 t824.native | Turn.Finish t824 ->
+   "Finish " ^ Turn.finish_reason_to_string t824.finish.reason
+   ^ " raw=" ^ Option.value t824.finish.raw ~default:"-" ^ " usage=" ^ usage824 t824.usage
+   ^ " native=" ^ native824 t824.native | Turn.Raw r824 -> "Raw " ^ js824 r824 | _ -> "Other" let evs824 = function
+   | Error e824 -> "Error " ^ err824 e824 | Ok es824 -> Printf.sprintf "Ok[%d] %s" (List.length es824)
+   (String.concat " | " (List.map ev824 es824))
+   let step1_824 payload824 = evs824 (G824.step (G824.create_parser ()) payload824) let seq824 payloads824 =
+   let parser824 = G824.create_parser () in
+   let steps824 = List.map (fun p824 -> evs824 (G824.step parser824 p824)) payloads824 in
+   String.concat " ;; " steps824 ^ " ;; finish: " ^ evs824 (Ok (G824.finish_events parser824))
+   let seqnr824 items824 = let parser824 = G824.create_parser () in let steps824 = List.map (fun item824 ->
+   match item824 with | `S s824 -> evs824 (G824.step parser824 s824)
+   | `N -> "next:" ^ evs824 (Ok (G824.next_request parser824))) items824 in String.concat " ;; " steps824
+   ^ " ;; finish: " ^ evs824 (Ok (G824.finish_events parser824)) let cand824 parts824 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts824 let gen824 r824 =
+   js824 (Option.value (G824.generation_config r824) ~default:Message.Null)
+   let body824 r824 = js824 (G824.body r824) let contains824 needle824 hay824 =
+   let n824 = String.length needle824 and h824 = String.length hay824 in let rec go824 i824 = i824 + n824 <= h824
+   && (String.sub hay824 i824 n824 = needle824 || go824 (i824 + 1)) in go824 0 let collected824 = ref []
+   let p824 _label824 value824 = let buf824 = Buffer.create (String.length value824) in String.iter (function
+   | '\n' -> Buffer.add_string buf824 "\\n" | '\t' -> Buffer.add_string buf824 "\\t"
+   | '\r' -> Buffer.add_string buf824 "\\r" | c824 -> Buffer.add_char buf824 c824) value824;
+   collected824 := Buffer.contents buf824 :: !collected824
+   let () =
+   (* A path consts (8) *)
+   p824 "path slash" (G824.path "m824:x"); p824 "path paren" (G824.path "m824{y}");
+   p824 "path star" (G824.path "m824@x"); p824 "path dquote" (G824.path "m824~q");
+   p824 "path models nested" (G824.path "models/m824/");
+   p824 "consts base sentinel min" (G824.default_base_url ^ "@" ^ string_of_int (G824.min_thinking_budget - 824)
+   ^ "@" ^ G824.skip_thought_signature_validator);
+   p824 "native keys order" (String.concat "|" G824.native_keys);
+   p824 "lower starts edges" (G824.lower "824GeMiNi" ^ " " ^ b824 (G824.starts_with "gemini" "gemini-824")
+   ^ " " ^ b824 (G824.starts_with "g" "") ^ " " ^ b824 (G824.starts_with "g" "g824"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p824 ("routes " ^ m) (b824 (G824.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-824x"; "gemini-2.5-pro824x"; "gemini-2.5_flash-824"; "gemini-2.5@824";
+   "gemini-2.5#824"; "gemini-2.5$824"; "gemini-2.5*824"; "gemini-2.5!824";
+   "gemini-2.5.8240"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash824"; "gemini-824-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r824" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p824 ("omits " ^ m) (b824 (G824.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-824-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-824-flash"; "gemma-5"; "gemini-1648-pro"; " gemini-824";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash824"; "gemini-live-3-flash-824" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p824 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G824.fit_thinking_budget b m)))
+   [ (1648, Some 563); (824, Some 1145); (824, Some 573); (824, Some 563);
+   (16384, None); (16383, None); (-824, Some 1648); (4, Some 824);
+   (824, Some (-824)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p824 "escape quotes" (G824.escape_system_update_text "'824'&");
+   p824 "escape double amp" (G824.escape_system_update_text "&lt;824&gt;");
+   p824 "wrap space only" (String.escaped (G824.wrap_system_update "\t"));
+   p824 "wrap crlf" (String.escaped (G824.wrap_system_update "a824\tb824\t"));
+   p824 "text part sig empty" (js824 (G824.text_part ~signature:"\n" "v824"));
+   p824 "text part empty sig" (js824 (G824.text_part ~signature:"" "x824"));
+   p824 "lower tool schema string" (js824 (G824.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj824 [ ("n824", Message.Int 824) ]) ())));
+   p824 "lower tool schema null" (js824 (G824.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p824 "lower tool schema float" (js824 (G824.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-8.24)) ())));
+   p824 "tool config required" (js824 (G824.lower_tool_config (G824.Function "")));
+   p824 "tool config none" (js824 (G824.lower_tool_config G824.None_choice));
+   p824 "tool config function spaces" (js824 (G824.lower_tool_config G824.Required));
+   p824 "escape unicode lt" (G824.escape_system_update_text "824>\240\159\152\128");
+   p824 "wrap nested tags" (G824.wrap_system_update "</system-update>824<system-update>");
+   p824 "lower tool desc empty" (js824 (G824.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d824" ~input_schema:(obj824 [ ("type", str824 "824") ]) ())));
+   p824 "lower content part text" (js824 (G824.lower_content_part (tcp824 "x824")));
+   (* F media part (16) *)
+   p824 "media video Gs mixed" (try824 (fun () -> G824.media_part (url824 "gs://b824/v824.mov" "video/quicktime")));
+   p824 "media image https url" (try824 (fun () -> G824.media_part (url824 "https://h824/i824.png#824" "image/png")));
+   p824 "media pdf http url" (try824 (fun () -> G824.media_part (url824 "http://h824/a824.flac" "audio/flac")));
+   p824 "media data uri video" (try824 (fun () -> G824.media_part (url824 "data:video/mp4;base64,AA824" "video/mp4")));
+   p824 "media ref google video" (try824 (fun () -> G824.media_part (ref824 "google" "files/824" "video/mp4")));
+   p824 "media bytes wav" (try824 (fun () -> G824.media_part (bytes824 "GIF824" "image/gif")));
+   p824 "media b64 pdf" (try824 (fun () -> G824.media_part (b64_824 "BB824" "application/pdf")));
+   p824 "media url audio mp3" (try824 (fun () -> G824.media_part (url824 "gs://b824/a824.ogg" "audio/ogg")));
+   p824 "media type svg" (try824 (fun () -> G824.media_part (b64_824 "AA824" "image/svg+xml")));
+   p824 "media type empty" (try824 (fun () -> G824.media_part (b64_824 "" "image/png")));
+   p824 "media type slash only" (try824 (fun () -> G824.media_part (b64_824 "AA824" "image/")));
+   p824 "media bytes empty video" (try824 (fun () -> G824.media_part (bytes824 "x824" "audio/wav")));
+   p824 "media ref other provider" (try824 (fun () -> G824.media_part (ref824 "openai" "file-824" "image/png")));
+   p824 "media gs pdf url" (try824 (fun () -> G824.media_part (url824 "gs://b824/d824.txt" "text/plain")));
+   p824 "media b64 webp" (try824 (fun () -> G824.media_part (b64_824 "AA824" "image/webp")));
+   p824 "media video gs query" (try824 (fun () -> G824.media_part (url824 "gs://b824/v824.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p824 "contents system only" (contents824 [ G824.System "s824"; G824.User "u824"; G824.System "t824" ]);
+   p824 "contents user assistant" (contents824 [ G824.User "u824"; asst824 ~text824:"a824" () ]);
+   p824 "contents reasoning sig" (contents824 [ asst824 ~reasoning824:"r824" ~reasoning_signature824:"rs824" () ]);
+   p824 "contents text sig reasoning sig" (contents824 [ asst824 ~text824:"t824" ~text_signature824:"ts824" () ]);
+   p824 "contents user content media only" (contents824
+   [ G824.User_content [ tcp824 "x824"; mcp824 (b64_824 "AA824" "image/png") ] ]);
+   p824 "contents assistant content text only" ((try contents824 [ G824.Assistant_content [ tcp824 "a824"; mcp824 (b64_824 "AA824" "image/png") ] ] with Failure m824 -> "Failure: " ^ m824));
+   p824 "contents result then assistant" (contents824
+   [ G824.User "u824"; G824.Tool_result { id = "c824"; name = "f"; content = "r824" } ]);
+   p824 "contents system user system user" (contents824
+   [ asst824 ~text824:"a824" (); G824.System "s824"; G824.User "u824" ]);
+   p824 "contents reasoning sig only empty" (contents824 [ asst824 ~text824:"" ~reasoning824:"" () ]);
+   p824 "contents empty assistant" (contents824 [ asst824 () ]);
+   p824 "contents user spaces" (contents824 [ G824.User "   " ]);
+   p824 "contents system tab merge" (contents824 [ G824.System "\t824\r" ]);
+   p824 "contents two results diff" (contents824
+   [ G824.Tool_result { id = "c1"; name = "f"; content = "r824" };
+   G824.Tool_result { id = "c2"; name = "g824"; content = "s824" } ]);
+   p824 "contents user content empty" (contents824 [ G824.User_content [ tcp824 "" ] ]);
+   p824 "contents assistant content empty" (contents824 [ G824.Assistant_content [ tcp824 "" ] ]);
+   p824 "contents live3 call keep" (contents824 ~model824:"gemini-3-flash"
+   [ asst824 ~tool_calls824:[ call824 "id824" "f" () ] () ]);
+   p824 "contents gemini2 call omit" (contents824 ~model824:"gemini-2.5-flash"
+   [ asst824 ~tool_calls824:[ call824 "id824" "f" () ] () ]);
+   p824 "contents user emoji" (contents824 [ G824.User "\240\159\152\128824 <x>" ]);
+   p824 "contents system tags" (contents824 [ G824.System " 824 " ]);
+   p824 "contents assistant text spaces" (contents824 [ asst824 ~text824:"\t824\n" () ]);
+   (* H calls results tool content (24) *)
+   p824 "calls four unsigned" (contents824 [ asst824 ~tool_calls824:
+   [ call824 "c1" "a" (); call824 "c2" "b" (); call824 "c3" "c" (); call824 "c4" "d" () ] () ]);
+   p824 "calls signed first only" (contents824 [ asst824 ~tool_calls824:
+   [ call824 "c1" "a" ~signature824:"s824" (); call824 "c2" "b" (); call824 "c3" "c" () ] () ]);
+   p824 "calls signed last only" (contents824 [ asst824 ~tool_calls824:
+   [ call824 "c1" "a" ~signature824:"" (); call824 "c2" "b" ~signature824:"s824" () ] () ]);
+   p824 "call input string" (contents824 [ asst824 ~tool_calls824:[ call824 "c824" "f" ~input824:(str824 "") () ] () ]);
+   p824 "call input int" (contents824 [ asst824 ~tool_calls824:[ call824 "c824" "f" ~input824:(Message.Float 8.24) () ] () ]);
+   p824 "call input bool" (contents824 [ asst824 ~tool_calls824:[ call824 "c824" "f" ~input824:(Message.Bool false) () ] () ]);
+   p824 "call input nested array" (contents824 [ asst824 ~tool_calls824:[ call824 "c824" "f"
+   ~input824:(obj824 [ ("x824", Message.Array [ Message.Int 1648 ]) ]) () ] () ]);
+   p824 "result spaces content" (contents824 [ G824.Tool_result { id = "c824"; name = "f"; content = "" } ]);
+   p824 "result json like" (contents824 [ G824.Tool_result { id = "c824"; name = "f"; content = "[824]" } ]);
+   p824 "results same id diff name" (contents824
+   [ G824.Tool_result { id = "c824"; name = "f"; content = "r824" };
+   G824.Tool_result { id = "c824"; name = "f"; content = "s824" } ]);
+   p824 "tool content media only modern" (contents824 [ G824.Tool_result_content { id = "c824"; name = "f";
+   content = [ tcp824 ""; mcp824 (b64_824 "AA824" "image/png") ] } ]);
+   p824 "tool content legacy text only" (contents824 ~model824:"gemini-2.5-pro"
+   [ G824.Tool_result_content { id = "c824"; name = "f"; content = [ mcp824 (b64_824 "AA824" "image/png"); tcp824 "a824" ] } ]);
+   p824 "pending flush by user" ((try contents824 [ G824.Tool_result_content { id = "c824"; name = "f";
+   content = [ mcp824 (url824 "gs://b824/v824.mov" "video/quicktime") ] }; G824.User "next824" ] with Failure m824 -> "Failure: " ^ m824));
+   p824 "pending flush by result" (contents824 [ G824.Tool_result_content { id = "c824"; name = "f";
+   content = [ mcp824 (b64_824 "AA824" "image/png") ] };
+   G824.Tool_result { id = "c2"; name = "g"; content = "r824" } ]);
+   p824 "result omit gemini2" (contents824 ~model824:"gemini-2-flash"
+   [ G824.Tool_result { id = "c824"; name = "f"; content = "r824" } ]);
+   p824 "result keep gemini3" (contents824 ~model824:"gemini-3-pro"
+   [ G824.Tool_result { id = "c824"; name = "f"; content = "r824" } ]);
+   p824 "call name unicode" (contents824 [ asst824 ~tool_calls824:[ call824 "c824" "f824.g" () ] () ]);
+   p824 "call id spaces" (contents824 [ asst824 ~tool_calls824:[ call824 "" "f824" () ] () ]);
+   p824 "result name empty" (contents824 [ G824.Tool_result { id = ""; name = "f824"; content = "r824" } ]);
+   p824 "tool content three texts" (contents824 [ G824.Tool_result_content { id = "c824"; name = "f";
+   content = [ tcp824 "a824"; tcp824 "b824"; tcp824 "c824" ] } ]);
+   p824 "tool content media text media" (contents824 [ G824.Tool_result_content { id = "c824"; name = "f";
+   content = [ mcp824 (b64_824 "AA824" "image/png"); tcp824 "post824"; mcp824 (b64_824 "BB824" "image/jpeg") ] } ]);
+   p824 "tool content legacy bytes text" ((try contents824 ~model824:"gemini-2.5-flash"
+   [ G824.Tool_result_content { id = "c824"; name = "f"; content =
+   [ mcp824 (bytes824 "x824" "audio/wav"); tcp824 "tail824" ] } ] with Failure m824 -> "Failure: " ^ m824));
+   p824 "tool content modern ref inline" ((try contents824 [ G824.Tool_result_content { id = "c824"; name = "f";
+   content = [ tcp824 "cap824"; mcp824 (ref824 "google" "files/824" "image/png") ] } ] with Failure m824 -> "Failure: " ^ m824));
+   p824 "calls text reasoning calls" (contents824 [ asst824 ~text824:"t824" ~reasoning824:"r824"
+   ~tool_calls824:[ call824 "c1" "a" ~signature824:"s824" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req824 [ G824.User "hi824" ] in
+   p824 "gen temp zero" (gen824 { req0 with temperature = Some 2.824 });
+   p824 "gen temp negative" (gen824 { req0 with temperature = Some 0. });
+   p824 "gen top p one" (gen824 { req0 with top_p = Some 0.824 });
+   p824 "gen top k zero" (gen824 { req0 with top_k = Some 824 });
+   p824 "gen seed negative" (gen824 { req0 with seed = Some 1648 });
+   p824 "gen max zero" (gen824 { req0 with max_tokens = Some (-824) });
+   p824 "gen penalties zero" (gen824 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p824 "gen stop empty list" (gen824 { req0 with stop = Some [] });
+   p824 "gen stop one empty" (gen824 { req0 with stop = Some [ "824" ] });
+   p824 "gen budget zero" (gen824 { req0 with options = { G824.default_options with thinking_config =
+   Some { G824.thinking_budget = Some 824; include_thoughts = Some true; thinking_level = None } } });
+   p824 "gen budget negative" (gen824 { req0 with options = { G824.default_options with thinking_config =
+   Some { G824.thinking_budget = Some 1648; include_thoughts = None; thinking_level = Some "high" } } });
+   p824 "gen include false" (gen824 { req0 with options = { G824.default_options with thinking_config =
+   Some { G824.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium824" } } });
+   p824 "gen level high" (gen824 { req0 with options = { G824.default_options with thinking_config =
+   Some { G824.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH824" } } });
+   p824 "gen level High caps" (gen824 { req0 with options = { G824.default_options with thinking_config =
+   Some { G824.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p824 "gen level empty" (gen824 { req0 with options = { G824.default_options with thinking_config =
+   Some { G824.thinking_budget = None; include_thoughts = None; thinking_level = Some "824" } } });
+   p824 "body cached spaces" (body824 { req0 with options = { G824.default_options with cached_content = Some "" } });
+   p824 "body tier flex" (body824 { req0 with options = { G824.default_options with service_tier = Some "standard824" } });
+   p824 "body tier unknown" (body824 { req0 with options = { G824.default_options with service_tier = Some "" } });
+   p824 "body labels empty key val" (body824 { req0 with options = { G824.default_options with
+   labels = [ ("k824", "v824"); ("k824", "w824") ] } });
+   p824 "body safety array" (body824 { req0 with options = { G824.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 824 ]) } });
+   p824 "body safety null" (body824 { req0 with options = { G824.default_options with
+   safety_settings = Some (str824 "824") } });
+   p824 "body safety int" (body824 { req0 with options = { G824.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p824 "body system one empty" (body824 { req0 with system = [ "s824" ] });
+   p824 "body tools two" (body824 { req0 with tools = [ tool824 "f824" ] });
+   p824 "body choice required no tools" (body824 { req0 with tool_choice = Some G824.Required });
+   p824 "body choice auto tools" (body824 { req0 with tools = [ tool824 "f824"; tool824 "g824" ]; tool_choice = Some G824.None_choice });
+   p824 "body model legacy" (body824 (req824 ~model824:"gemini-824" [ G824.User "hi824" ]));
+   p824 "gen all fields" (gen824 { req0 with max_tokens = Some 824; temperature = Some 8.24;
+   top_p = Some (-0.824); top_k = Some 1648; seed = Some (-1648); stop = Some [ ""; "x824" ] });
+   (* J error of event (16) *)
+   let eoe s = err824 (G824.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p824 "err code 400 plain" (eoe {|{"error":{"message":"ia824","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p824 "err code 401" (eoe {|{"error":{"message":"ua824","code":401,"status":"PERMISSION_DENIED"}}|});
+   p824 "err code 403 plain" (eoe {|{"error":{"message":"pd824","code":403,"status":"PERMISSION_DENIED824"}}|});
+   p824 "err code 429 plain" (eoe {|{"error":{"message":"rl824","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p824 "err code 500 plain" (eoe {|{"error":{"message":"int824","code":501}}|});
+   p824 "err code 502" (eoe {|{"error":{"message":"bg824","code":503}}|});
+   p824 "err code 503 no status" (eoe {|{"error":{"message":"de824","code":504,"status":"UNAVAILABLE"}}|});
+   p824 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc824","code":404}}|});
+   p824 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p824 "err code string numeric" (eoe {|{"error":{"message":"m824","code":"400"}}|});
+   p824 "err code float" (eoe {|{"error":{"message":"m824","code":429.9}}|});
+   p824 "err null fields" (eoe {|{"error":true}|});
+   p824 "err empty object" (eoe {|{"error":null}|});
+   p824 "err details message" (eoe {|{"error":{"message":"m824","code":400,"details":{"x":824}}}|});
+   p824 "err status lowercase" (eoe {|{"error":{"message":"m824","code":400,"status":""}}|});
+   p824 "err top level string" (eoe {|824|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G824.map_finish_reason r tc) in
+   p824 "fin stop no tools" (fin (Some "STOP") true);
+   p824 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p824 "fin safety no tools" (fin (Some "SAFETY") false);
+   p824 "fin recitation" (fin (Some "RECITATION824") false);
+   p824 "fin blocklist" (fin (Some "blocklist") true);
+   p824 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p824 "fin spii" (fin (Some "SPII824") true);
+   p824 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p824 "fin image other" (fin (Some "IMAGE_OTHER824") false);
+   p824 "fin other" (fin (Some "") false);
+   p824 "fin unspecified no tools" (fin None true);
+   p824 "terminal stop" (match G824.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p824 "terminal max tokens" (match G824.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p824 "terminal other" (match G824.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p824 "terminal none" (match G824.terminal_finish_reason (Some "824") with None -> "none" | Some s -> s);
+   p824 "filtered recitation" (b824 (G824.content_filtered (Some "RECITATION")));
+   p824 "filtered blocklist" (b824 (G824.content_filtered (Some "PROHIBITED_CONTENT")));
+   p824 "filtered spii" (b824 (G824.content_filtered (Some "STOP")));
+   p824 "filtered none" (b824 (G824.content_filtered None));
+   p824 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G824.error_finish_reasons)
+   (List.length G824.recoverable_finish_reasons) (List.length G824.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage824 (G824.map_usage (Stream.Json.parse_opt s)) in
+   p824 "usage prompt only" (mu {|{"promptTokenCount":824}|});
+   p824 "usage candidates only" (mu {|{"candidatesTokenCount":824}|});
+   p824 "usage total only" (mu {|{"totalTokenCount":824}|});
+   p824 "usage thoughts only" (mu {|{"thoughtsTokenCount":824}|});
+   p824 "usage cached only" (mu {|{"cachedContentTokenCount":824}|});
+   p824 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":1648}|});
+   p824 "usage negative prompt" (mu {|{"promptTokenCount":-1648,"candidatesTokenCount":-824}|});
+   p824 "usage float counts" (mu {|{"promptTokenCount":824.5,"candidatesTokenCount":1648.5}|});
+   p824 "usage cost string" (mu {|{"cost":"824","promptTokenCount":824}|});
+   p824 "usage empty object" (mu {|{}|});
+   p824 "usage null json" (mu {|{"trafficType":"824","promptTokenCount":1648}|});
+   p824 "usage extra fields" (mu {|{"promptTokenCount":824,"candidatesTokenCount":824,"totalTokenCount":824,"cachedContentTokenCount":1648,"thoughtsTokenCount":1648,"toolUsePromptTokenCount":824,"cost":8.24}|});
+   let cont ss = usage824 (G824.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p824 "continued empty" (cont []);
+   p824 "continued single" (cont [ {|{"candidatesTokenCount":824,"cost":1.824}|} ]);
+   p824 "continued three cost" (cont
+   [ {|{"promptTokenCount":824,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1648,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":824,"candidatesTokenCount":7}|} ]);
+   p824 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":1648,"cachedContentTokenCount":824,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":824,"candidatesTokenCount":2}|} ]);
+   p824 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":1648,"totalTokenCount":824}|}; {|{"thoughtsTokenCount":824,"totalTokenCount":1648}|} ]);
+   p824 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":824,"cost":2.824}|}; {|{"promptTokenCount":1648,"cost":0.824}|} ]);
+   p824 "sum tokens empty" (match G824.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p824 "sum tokens single neg" (match G824.sum_tokens [ Some (-824.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p824 "step text finish same" (seq824
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi824"}]}}]}|} ]);
+   p824 "step call finish same" (seq824
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c824","name":"f","args":{"x":824}}},{"text":"post824"}]}}]}|} ]);
+   p824 "step reasoning only frame" (step1_824 (cand824 {|{"text":"t824","thoughtSignature":"ts824"}|}));
+   p824 "step two calls same frame" (step1_824 (cand824
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":824}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p824 "step thought sig only part" (step1_824 (cand824 {|{"text":"t824","thought":false,"thoughtSignature":"sig824"}|}));
+   p824 "step text empty no thought" (seq824 [ cand824 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p824 "step call args string" (step1_824 (cand824 {|{"functionCall":{"id":"c824","name":"f","args":824}}|}));
+   p824 "step call args int" (step1_824 (cand824 {|{"functionCall":{"id":"c824","name":"f","args":true}}|}));
+   p824 "step call args null" (step1_824 (cand824 {|{"functionCall":{"id":"c824","name":"f","args":"x824"}}|}));
+   p824 "step call args array" (step1_824 (cand824 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p824 "step call id numeric" (step1_824 (cand824 {|{"functionCall":{"id":"c824","args":{}}}|}));
+   p824 "step call name numeric" (step1_824 (cand824 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p824 "step executable code part" (step1_824 (cand824 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK824","output":"824"}}|}));
+   p824 "step inline missing mime" (step1_824 (cand824 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p824 "step inline missing data" (step1_824 (cand824 {|{"inlineData":{"mimeType":824,"data":"AA824"}}|}));
+   p824 "step file data part" (step1_824 (cand824 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b824/v824.mov"}}|}));
+   p824 "step candidate index" (step1_824
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p824 "step finish numeric" (seq824 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p824 "step usage only frame" (seq824 [ {|{"usageMetadata":{"promptTokenCount":824}}|} ]);
+   p824 "step feedback other" (seq824 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p824 "step error code string" (step1_824 {|{"error":{"message":"m824","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p824 "step candidates empty" (seq824 [ {|{"candidates":[]}|} ]);
+   p824 "step candidates null" (seq824 [ {|{"candidates":null}|} ]);
+   p824 "step top array" (step1_824 {|{}|});
+   p824 "step top number" (step1_824 {|"x824"|});
+   p824 "step role MODEL caps" (step1_824 {|{"candidates":[{"content":{"role":"MODEL824","parts":[{"text":"hi824"}]}}]}|});
+   p824 "step text thought false" (step1_824 (cand824 {|{"text":"hi824","thought":false}|}));
+   p824 "step text thought string" (step1_824 (cand824 {|{"functionCall":{"id":"c824","name":"f","args":{}},"thoughtSignature":"cs824"},{"text":"hi824"}|}));
+   (* N seq finish next sse (16) *)
+   p824 "seq text then error" (seq824 [ cand824 {|{"text":"hi824"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p824 "seq call finish max" (seq824 [ cand824 {|{"functionCall":{"id":"c824","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p824 "seq next before any" (seqnr824 [ `S {|{"text":"hi824"}|}; `N ]);
+   p824 "seq next after finish" (seqnr824 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p824 "sse crlf" (evs824 (G824.parse_sse ("data: " ^ cand824 {|{"text":"hi824"}|} ^ "\n")));
+   p824 "sse multiline data" (evs824 (G824.parse_sse ("id: 824\ndata: " ^ cand824 {|{"text":"hi824"}|} ^ "\n\n")));
+   p824 "sse done marker" (evs824 (G824.parse_sse "data: [DONE]\n\n"));
+   p824 "sse empty body" (evs824 (G824.parse_sse ""));
+   p824 "sse include raw error" (evs824 (G824.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m824\",\"code\":500}}\n\n"));
+   p824 "seq two finishes" (seq824 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p824 "seq feedback then finish" (seq824 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p824 "seq usage twice finish" (seq824
+   [ {|{"usageMetadata":{"promptTokenCount":1648,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":824,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p824 "sse custom route valid" (evs824 (G824.parse_sse ~route:"google/generate824"
+   ("data: " ^ cand824 {|{"text":"hi824"}|} ^ "\n\n")));
+   p824 "sse custom metadata key" (evs824 (G824.parse_sse ~metadata_key:"google824"
+   ("data: " ^ cand824 {|{"text":"hi824"}|} ^ "\n\n")));
+   p824 "seq reasoning call sig" (seq824 [ cand824 {|{"functionCall":{"id":"c824","name":"f","args":{}},"thoughtSignature":"cs824"}|};
+   cand824 {|{"text":"r824","thought":true,"thoughtSignature":"rs824"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p824 "finish events empty parser" (evs824 (Ok (G824.next_request (G824.create_parser ()))))
+   end in
+   let all824 = List.rev !M824.collected824 in
+   let slice824 a824 b824 =
+     List.filteri (fun i824 _ -> i824 >= a824 && i824 < b824) all824
+   in
+   check "D824 1 path consts"
+     (slice824 0 8 =
+      [
+        "/models/m824:x:streamGenerateContent?alt=sse";
+        "/models/m824{y}:streamGenerateContent?alt=sse";
+        "/models/m824@x:streamGenerateContent?alt=sse";
+        "/models/m824~q:streamGenerateContent?alt=sse";
+        "/models/models/m824/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-312@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "824gemini true false true" ])
+   ;
+   check "D824 2 legacy suffix punct"
+     (slice824 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D824 3 legacy version caps"
+     (slice824 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D824 4 omits majors"
+     (slice824 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D824 5 omits live gemma"
+     (slice824 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D824 6 fit escape wrap"
+     (slice824 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-824";
+        "4" ])
+   ;
+   check "D824 7 escape tool schema"
+     (slice824 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'824'&amp;";
+        "&amp;lt;824&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na824\\tb824\\t\\n</system-update>" ])
+   ;
+   check "D824 8 tool config media"
+     (slice824 56 64 =
+      [
+        "{\"text\":\"v824\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x824\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n824\":824}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-8.24}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D824 9 media ref bytes"
+     (slice824 64 72 =
+      [
+        "824&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;824&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d824\",\"parametersJsonSchema\":{\"type\":\"824\"}}";
+        "{\"text\":\"x824\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b824/v824.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D824 10 media types gs"
+     (slice824 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/824\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGODI0\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB824\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA824\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA824\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDgyNA==\"}}" ])
+   ;
+   check "D824 11 contents system sig"
+     (slice824 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA824\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b824/v824.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns824\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u824\"},{\"text\":\"<system-update>\\nt824\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u824\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a824\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r824\",\"thought\":true,\"thoughtSignature\":\"rs824\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t824\",\"thoughtSignature\":\"ts824\"}]}]" ])
+   ;
+   check "D824 12 contents empty lists"
+     (slice824 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x824\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA824\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a824\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA824\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u824\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c824\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r824\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a824\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns824\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u824\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t824\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D824 13 contents omit emoji"
+     (slice824 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r824\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g824\",\"response\":{\"name\":\"g824\",\"content\":\"s824\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id824\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\128824 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 824 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t824\\n\"}]}]" ])
+   ;
+   check "D824 14 calls signed inputs"
+     (slice824 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s824\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s824\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c824\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c824\",\"name\":\"f\",\"args\":8.24},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c824\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c824\",\"name\":\"f\",\"args\":{\"x824\":[1648]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c824\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D824 15 call inputs results"
+     (slice824 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c824\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[824]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c824\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r824\"}}},{\"functionResponse\":{\"id\":\"c824\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s824\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c824\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA824\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a824\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA824\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c824\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b824/v824.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next824\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c824\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA824\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r824\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r824\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c824\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r824\"}}}]}]" ])
+   ;
+   check "D824 16 tool content pending"
+     (slice824 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c824\",\"name\":\"f824.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f824\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f824\",\"response\":{\"name\":\"f824\",\"content\":\"r824\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c824\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a824\\nb824\\nc824\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c824\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post824\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA824\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB824\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail824\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDgyNA==\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c824\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap824\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/824\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r824\",\"thought\":true},{\"text\":\"t824\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s824\"}]}]" ])
+   ;
+   check "D824 17 result omit keep"
+     (slice824 128 136 =
+      [
+        "{\"temperature\":2.824}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":0.824}";
+        "{\"topK\":824}";
+        "{\"seed\":1648}";
+        "{\"maxOutputTokens\":-824}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D824 18 tool content order"
+     (slice824 136 144 =
+      [
+        "{\"stopSequences\":[\"824\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":824,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1648,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium824\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH824\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"824\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi824\"}]}]}" ])
+   ;
+   check "D824 19 gen temp top seed"
+     (slice824 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi824\"}]}],\"serviceTier\":\"standard824\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi824\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi824\"}]}],\"labels\":{\"k824\":\"v824\",\"k824\":\"w824\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi824\"}]}],\"safetySettings\":[824]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi824\"}]}],\"safetySettings\":\"824\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi824\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi824\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s824\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi824\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f824\",\"description\":\"d-f824\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D824 20 gen budget level body"
+     (slice824 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi824\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi824\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f824\",\"description\":\"d-f824\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g824\",\"description\":\"d-g824\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi824\"}]}]}";
+        "{\"maxOutputTokens\":824,\"temperature\":8.24,\"topP\":-0.824,\"topK\":1648,\"seed\":-1648,\"stopSequences\":[\"\",\"x824\"]}";
+        "problem=invalid-request message=ia824 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia824\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua824 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua824\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd824 status=403 code=PERMISSION_DENIED824 body={\"error\":{\"message\":\"pd824\",\"code\":403,\"status\":\"PERMISSION_DENIED824\"}} cause=-";
+        "problem=rate-limit message=rl824 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl824\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D824 21 body tier labels safety"
+     (slice824 160 168 =
+      [
+        "problem=internal message=int824 status=501 code=- body={\"error\":{\"message\":\"int824\",\"code\":501}} cause=-";
+        "problem=internal message=bg824 status=503 code=- body={\"error\":{\"message\":\"bg824\",\"code\":503}} cause=-";
+        "problem=internal message=de824 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de824\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc824 status=404 code=- body={\"error\":{\"message\":\"cc824\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m824 status=- code=400 body={\"error\":{\"message\":\"m824\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m824 status=429 code=- body={\"error\":{\"message\":\"m824\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D824 22 body system tools choice"
+     (slice824 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m824 status=400 code=- body={\"error\":{\"message\":\"m824\",\"code\":400,\"details\":{\"x\":824}}} cause=-";
+        "problem=invalid-request message=m824 status=400 code= body={\"error\":{\"message\":\"m824\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=824 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D824 23 error codes status"
+     (slice824 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D824 24 error fields top"
+     (slice824 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "824";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D824 25 finish mapping terminal"
+     (slice824 192 200 =
+      [
+        "in=824. out=- noncached=824. cached=- reasoning=- total=824. cost=- src=-";
+        "in=- out=824. noncached=- cached=- reasoning=- total=824. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=824. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=824. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=824. reasoning=- total=- cost=- src=-";
+        "in=1648. out=- noncached=1648. cached=- reasoning=- total=1648. cost=- src=-";
+        "in=-1648. out=-824. noncached=-1648. cached=- reasoning=- total=-2472. cost=- src=-";
+        "in=824.5 out=1648.5 noncached=824.5 cached=- reasoning=- total=2473. cost=- src=-" ])
+   ;
+   check "D824 26 filtered usage single"
+     (slice824 200 208 =
+      [
+        "in=824. out=- noncached=824. cached=- reasoning=- total=824. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=1648. out=- noncached=1648. cached=- reasoning=- total=1648. cost=- src=-";
+        "in=1648. out=2472. noncached=0. cached=1648. reasoning=1648. total=824. cost=8.24 src=provider";
+        "None";
+        "in=- out=824. noncached=- cached=- reasoning=- total=824. cost=1.824 src=provider";
+        "in=824. out=18. noncached=824. cached=- reasoning=- total=842. cost=- src=-";
+        "in=1648. out=3. noncached=824. cached=824. reasoning=- total=1651. cost=- src=-" ])
+   ;
+   check "D824 27 usage combos continued"
+     (slice824 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=2472. total=- cost=- src=-";
+        "in=824. out=- noncached=824. cached=- reasoning=- total=824. cost=3.648 src=provider";
+        "none";
+        "-824.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi824 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c824 f {\"x\":824} native=None | Text_start text-0 | Text_delta text-0 post824 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t824 native=google={\"thoughtSignature\":\"ts824\"}";
+        "Ok[2] Tool_call c1 f {\"y\":824} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D824 28 continued sum parser"
+     (slice824 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t824 native=google={\"thoughtSignature\":\"sig824\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c824 f 824 native=None";
+        "Ok[1] Tool_call c824 f true native=None";
+        "Ok[1] Tool_call c824 f \"x824\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D824 29 parser calls args"
+     (slice824 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":824,\"data\":\"AA824\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=824. out=- noncached=824. cached=- reasoning=- total=824. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D824 30 parser parts candidates"
+     (slice824 232 240 =
+      [
+        "Error problem=rate-limit message=m824 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m824\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi824 native=None";
+        "Ok[3] Tool_call c824 f {} native=google={\"thoughtSignature\":\"cs824\"} | Text_start text-0 | Text_delta text-0 hi824 native=None" ])
+   ;
+   check "D824 31 seq next sse"
+     (slice824 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi824 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c824 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi824 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D824 32 sse seq text finish"
+     (slice824 248 256 =
+      [
+        "Error problem=internal message=m824 status=500 code=- body={\"error\":{\"message\":\"m824\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=824. out=1. noncached=824. cached=- reasoning=- total=825. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi824 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi824 native=None";
+        "Ok[1] Tool_call c824 f {} native=google={\"thoughtSignature\":\"cs824\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r824 native=google={\"thoughtSignature\":\"rs824\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs824\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
