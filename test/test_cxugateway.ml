@@ -793,7 +793,8 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
        (contains reply "\"maxMessageTokens\":272000"
         && contains reply "\"context_window\":272000"
         && contains reply "\"contextWindow\":272000"
-        && contains reply "\"maxTokens\":272000"
+        && contains reply "\"maxTokens\":16000"
+        && contains reply "\"max_input_tokens\":256000"
         && contains reply "\"maxOutputTokens\":16000"
         && contains reply "\"max_output_tokens\":16000");
      (* single-model + Code Assist fixture shapes agy may
@@ -857,6 +858,59 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
              http://127.0.0.1:%d/cxu/relay/good/v1internal:fetchAvailableModels"
             gateway_port)
      in
+     (* agy /swarm summarization: internal model names must
+        exist in the catalog with a usable budget and map to
+        the active relay model at inference; maxTokens is the
+        output cap (pi/OpenAI semantics), so a summarization
+        budget of context-maxTokens must stay positive *)
+     ignore
+       (run_capture
+          (Printf.sprintf
+             "python3 -c %s %s"
+             (Filename.quote
+                "import json,sys; p=sys.argv[1]; d=json.load(open(p)); d['gateway']={'enabled':True,'token':'test-token'}; json.dump(d,open(p,'w'))")
+             (Filename.quote store_path)));
+     let reply =
+       curl
+         (Printf.sprintf
+            "-H 'Authorization: Bearer test-token' \
+             http://127.0.0.1:%d/api/relay-gateway/relay/good/v1/models"
+            gateway_port)
+     in
+     check "agy internal alias catalog"
+       (contains reply "\"id\":\"gemini-2.5-flash-lite\""
+        && contains reply "\"mapped_to\":\"m1\""
+        && contains reply "\"id\":\"claude-opus-4-5-thinking\"");
+     let reply =
+       curl
+         (Printf.sprintf
+            "-X POST -H 'Authorization: Bearer test-token' --data-binary '{}' \
+             http://127.0.0.1:%d/api/relay-gateway/relay/good/v1internal:fetchAvailableModels"
+            gateway_port)
+     in
+     check "agy internal alias code assist"
+       (contains reply "\"gemini-2.5-flash-lite\""
+        && contains reply "\"maxInputTokens\":983040");
+     let reply =
+       curl
+         (Printf.sprintf
+            "-X POST -H 'Content-Type: application/json' \
+             -H 'Authorization: Bearer test-token' \
+             --data-binary %s \
+             http://127.0.0.1:%d/api/relay-gateway/relay/nsraw1/v1/responses"
+            (Filename.quote
+               {|{"model":"gemini-2.5-flash-lite","input":"summarize"}|})
+            gateway_port)
+     in
+     check "agy internal model maps to relay model"
+       (contains reply "\"model\":\"m1\"");
+     ignore
+       (run_capture
+          (Printf.sprintf
+             "python3 -c %s %s"
+             (Filename.quote
+                "import json,sys; p=sys.argv[1]; d=json.load(open(p)); d.pop('gateway',None); json.dump(d,open(p,'w'))")
+             (Filename.quote store_path)));
      check "GET code assist 405" (status = "405");
      let status =
        curl
