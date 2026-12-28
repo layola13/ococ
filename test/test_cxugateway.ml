@@ -8102,6 +8102,140 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
     check "xp container_upload anthropic passthrough verbatim"
       (reply = anthropic_cu);
 
+    (* Anthropic top-level container parameter: officially
+       ContainerParams {id?, skills?: [{type:
+       anthropic|custom, skill_id, version?}] (max 20)} or
+       a bare container-id string or null, for the code
+       execution container (skills require the
+       code_execution tool; container_upload blocks put
+       Files API uploads into that same container). Chat /
+       Responses / Gemini have no spelling for it (the
+       Responses code_interpreter container is a different
+       provider container), so it rides the canonical form
+       verbatim: Anthropic emit restores it natively,
+       Chat/Responses carry a visible line with the
+       parameter verbatim as an annotation (re-entry
+       restores the top-level parameter), Gemini reads it
+       out visibly. A malformed container (bad skill entry,
+       non-object/non-string) is not the documented shape
+       and is never carried *)
+    let container_param =
+      {|{"id":"container_abc123","skills":[{"type":"anthropic","skill_id":"pptx","version":"20251013"},{"type":"custom","skill_id":"skill_01AbCd","version":"latest"}]}|}
+    in
+    let anthropic_container =
+      {|{"model":"m1","max_tokens":64,"container":|}
+      ^ container_param
+      ^ {|,"tools":[{"type":"code_execution_20250825","name":"code_execution"}],"messages":[{"role":"user","content":"make slides"}]}|}
+    in
+    let reply =
+      post_path "a2c1" "/v1/messages" anthropic_container
+    in
+    check "xp container -> chat visible + annotation"
+      (contains (a2c_capture ()) "[Anthropic container:"
+       && contains (a2c_capture ()) {|"annotations": [|}
+       && contains (a2c_capture ()) {|"type": "container"|}
+       && contains (a2c_capture ()) {|"id": "container_abc123"|}
+       && contains (a2c_capture ()) {|"skill_id": "pptx"|}
+       && contains (a2c_capture ()) {|"skill_id": "skill_01AbCd"|}
+       && contains (a2c_capture ()) "make slides"
+       && contains reply "hello text");
+    let reply =
+      post_path "xpchatresp" "/v1/messages" anthropic_container
+    in
+    check "xp container -> responses visible + ann."
+      (contains (xp_capture ()) "[Anthropic container:"
+       && contains (xp_capture ()) {|"annotations": [|}
+       && contains (xp_capture ()) {|"type": "container"|}
+       && contains (xp_capture ()) {|"skill_id": "pptx"|}
+       && contains reply "resp hello");
+    let reply =
+      post_path "xpgem1" "/v1/messages" anthropic_container
+    in
+    check "xp container -> gemini visible"
+      (contains (xp_capture ()) "[Anthropic container:"
+       && contains (xp_capture ()) "container_abc123"
+       && contains (xp_capture ()) "pptx"
+       && not (contains (xp_capture ()) {|"annotations"|})
+       && contains reply "gem hello");
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        ({|{"model":"m1","max_tokens":64,"stream":true,"container":|}
+         ^ container_param
+         ^ {|,"messages":[{"role":"user","content":"hi"}]}|})
+    in
+    check "xp container stream -> chat annotation"
+      (contains (a2c_capture ()) "[Anthropic container:"
+       && contains (a2c_capture ()) {|"type": "container"|}
+       && contains reply "event: message_start");
+    (* annotation re-entry restores the top-level parameter,
+       id and every skill verbatim, no visible line left *)
+    let container_ann =
+      {|{"type":"container","container":|} ^ container_param ^ "}"
+    in
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","messages":[{"role":"user","content":[{"type":"text","text":"[Anthropic container: x]","annotations":[|}
+         ^ container_ann
+         ^ {|]}]},{"role":"user","content":"make slides"}]}|})
+    in
+    check "xp container annotation -> anthropic native"
+      (contains (xp_capture ()) {|"container": {|}
+       && contains (xp_capture ()) {|"id": "container_abc123"|}
+       && contains (xp_capture ()) {|"skill_id": "pptx"|}
+       && contains (xp_capture ()) {|"version": "20251013"|}
+       && contains (xp_capture ()) {|"skill_id": "skill_01AbCd"|}
+       && not (contains (xp_capture ()) {|"annotations"|})
+       && not (contains (xp_capture ()) "[Anthropic container:")
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpant1" "/v1/responses"
+        ({|{"model":"m1","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"[Anthropic container: x]","annotations":[|}
+         ^ container_ann
+         ^ {|]}]},{"type":"message","role":"user","content":"make slides"}]}|})
+    in
+    check "xp container resp ann. -> anthropic native"
+      (contains (xp_capture ()) {|"container": {|}
+       && contains (xp_capture ()) {|"skill_id": "pptx"|}
+       && not (contains (xp_capture ()) "[Anthropic container:")
+       && contains reply "ant hello");
+    (* bare container-id string form *)
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"container":"container_xyz789","messages":[{"role":"user","content":"continue"}]}|}
+    in
+    check "xp container string -> chat visible + ann."
+      (contains (a2c_capture ()) "[Anthropic container:"
+       && contains (a2c_capture ())
+            {|"container": "container_xyz789"|}
+       && contains reply "hello text");
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":[{"type":"text","text":"[Anthropic container: x]","annotations":[{"type":"container","container":"container_xyz789"}]}]},{"role":"user","content":"continue"}]}|}
+    in
+    check "xp container string ann. -> anthropic native"
+      (contains (xp_capture ())
+         {|"container": "container_xyz789"|}
+       && not (contains (xp_capture ()) "[Anthropic container:")
+       && contains reply "ant hello");
+    (* malformed shapes are never carried, never crash *)
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"container":{"skills":[{"type":"anthropic"}]},"messages":[{"role":"user","content":"hi"}]}|}
+    in
+    check "xp container bad skill -> not carried"
+      (not (contains (a2c_capture ()) "[Anthropic container:")
+       && contains reply "hello text");
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":[{"type":"text","text":"hi","annotations":[{"type":"container","container":123}]}]}]}|}
+    in
+    check "xp container bad ann. -> not native"
+      (not (contains (xp_capture ()) {|"container":|})
+       && contains reply "ant hello");
+    (* same-protocol Anthropic passthrough is verbatim *)
+    let reply = post_messages "ant1" anthropic_container in
+    check "xp container anthropic passthrough verbatim"
+      (reply = anthropic_container);
     (* auto mode classifier billing: safeguards body field
        travels with the anthropic-beta header to an
        Anthropic upstream unchanged, safeguard_results
