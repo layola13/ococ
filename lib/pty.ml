@@ -1136,7 +1136,7 @@ module Persistent = struct
                   match int_of_string_opt tpgid with
                   | Some group when group > 0 -> (
                       match read (Printf.sprintf "/proc/%d/comm" group) with
-                      | Some comm -> Some (Http_server.trim comm)
+                      | Some comm -> Some (Lite_stub.Http.trim comm)
                       | None -> terminal.foreground)
                   | _ -> terminal.foreground)
               | _ -> terminal.foreground)
@@ -3398,7 +3398,7 @@ module Persistent = struct
                                                ~default:0;
                                            checkpoint =
                                              Option.value
-                                               (Machine_link.base64_decode
+                                               (Lite_stub.base64_decode
                                                   (Option.value
                                                      (jstr event
                                                         "checkpoint_base64")
@@ -3470,7 +3470,7 @@ module Persistent = struct
                          | _ -> false);
                       replay_data =
                         Option.value
-                          (Machine_link.base64_decode
+                          (Lite_stub.base64_decode
                              (Option.value (jstr initial "replay_base64")
                                 ~default:""))
                           ~default:"";
@@ -3919,7 +3919,7 @@ module Persistent = struct
                         (Option.value attachment_id ~default:"")
                       ~cols ~rows
                       (Option.value
-                         (Machine_link.base64_decode
+                         (Lite_stub.base64_decode
                             (Option.value (jstr request "data_base64")
                                ~default:""))
                          ~default:"")));
