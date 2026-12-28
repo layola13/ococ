@@ -371350,5 +371350,795 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap772\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m772\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f772\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D773 Provider_gemini eighty-seventh deep
+     boundary remainder: rotation
+     D770 gemini eighty-sixth/D771 ai_core
+     eighty-seventh/D772 openai eighty-seventh;
+     self-take continuation, member msgs
+     record-only.
+     explore measured Provider_gemini 1117 lines
+     with eighty-six prior faces still has a
+     full remainder (180/256 values differ from
+     D770 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     eighty-seventh is taken. Pins flipped
+     spellings/shapes (773/1546 numerics, gen773
+     flips 215/215 gen574 pairs forward a->b,
+     same as D767 direction, opposite D770):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D770 spellings.
+     codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M773 = struct
+   module G773 = Provider_gemini let js773 = Provider_openai.json_to_string let obj773 f773 = Message.Object f773
+   let str773 s773 = Message.String s773 let b773 = string_of_bool
+   let asset773 source773 media_type773 : Ai_core.Media.asset = { source = source773; media_type = media_type773 }
+   let url773 url media_type773 = asset773 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type773 let ref773 provider id media_type773 =
+   asset773 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type773 let b64_773 data media_type773 =
+   asset773 (Ai_core.Media.Base64 { data; media_type = media_type773 }) media_type773
+   let bytes773 data media_type773 = asset773 (Ai_core.Media.Bytes { data; media_type = media_type773 })
+   media_type773 let try773 f773 = try js773 (f773 ()) with Failure m773 -> "Failure: " ^ m773
+   let req773 ?(model773 = "gemini-3-pro") msgs773 =
+   G773.default_request ~provider:"google" ~model:model773 msgs773 let contents773 ?model773 msgs773 =
+   js773 (Message.Array (G773.lower_contents (req773 ?model773 msgs773))) let call773 id773 name773 ?signature773
+   ?(input773 = obj773 [ ("a", Message.Int 1) ]) () : G773.tool_call =
+   { id = id773; name = name773; input = input773; signature = signature773 }
+   let asst773 ?(text773 = "") ?text_signature773 ?reasoning773 ?reasoning_signature773 ?(tool_calls773 = []) () =
+   G773.Assistant { text = text773; text_signature = text_signature773;
+   reasoning = reasoning773; reasoning_signature = reasoning_signature773; tool_calls = tool_calls773 }
+   let mcp773 asset773 = Ai_core.Content_part.Media { asset = asset773; filename = None; native = None }
+   let tcp773 t773 = Ai_core.Content_part.Text t773 let tool773 name773 : G773.tool =
+   Provider_openai.make_tool ~name:name773 ~description:("d-" ^ name773)
+   ~input_schema:(obj773 [ ("type", str773 "object") ]) () let err773 (e773 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e773.problem e773.message
+   (match e773.status with None -> "-" | Some i773 -> string_of_int i773) (Option.value e773.code ~default:"-")
+   (Option.value e773.body ~default:"-") (Option.value e773.cause ~default:"-") let native773 = function
+   | None -> "None" | Some l773 -> String.concat "," (List.map (fun (k773, v773) -> k773 ^ "=" ^ js773 v773) l773)
+   let usage773 = function | None -> "None" | Some u773 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u773.Turn.inputTokens with
+   | None -> "-" | Some f773 -> string_of_float f773) (match u773.outputTokens with
+   | None -> "-" | Some f773 -> string_of_float f773) (match u773.nonCachedInputTokens with
+   | None -> "-" | Some f773 -> string_of_float f773) (match u773.cacheReadInputTokens with
+   | None -> "-" | Some f773 -> string_of_float f773) (match u773.reasoningTokens with
+   | None -> "-" | Some f773 -> string_of_float f773) (match u773.totalTokens with
+   | None -> "-" | Some f773 -> string_of_float f773) (match u773.cost_usd with
+   | None -> "-" | Some f773 -> string_of_float f773) (Option.value u773.cost_source ~default:"-")
+   let norm_id773 id773 = if String.length id773 > 5 && String.sub id773 0 5 = "tool_" then "tool_GEN" else id773
+   let ev773 = function | Turn.Text_start t773 -> "Text_start " ^ t773.id | Turn.Text_delta t773 ->
+   "Text_delta " ^ t773.id ^ " " ^ t773.text ^ " native=" ^ native773 t773.native
+   | Turn.Text_end t773 -> "Text_end " ^ t773.id ^ " native=" ^ native773 t773.native
+   | Turn.Reasoning_start t773 -> "Reasoning_start " ^ t773.id | Turn.Reasoning_delta t773 ->
+   "Reasoning_delta " ^ t773.id ^ " " ^ t773.text ^ " native=" ^ native773 t773.native | Turn.Reasoning_end t773 ->
+   "Reasoning_end " ^ t773.id ^ " native=" ^ native773 t773.native | Turn.Tool_call t773 ->
+   "Tool_call " ^ norm_id773 t773.id ^ " " ^ t773.name ^ " " ^ js773 t773.input
+   ^ " native=" ^ native773 t773.native | Turn.Finish t773 ->
+   "Finish " ^ Turn.finish_reason_to_string t773.finish.reason
+   ^ " raw=" ^ Option.value t773.finish.raw ~default:"-" ^ " usage=" ^ usage773 t773.usage
+   ^ " native=" ^ native773 t773.native | Turn.Raw r773 -> "Raw " ^ js773 r773 | _ -> "Other" let evs773 = function
+   | Error e773 -> "Error " ^ err773 e773 | Ok es773 -> Printf.sprintf "Ok[%d] %s" (List.length es773)
+   (String.concat " | " (List.map ev773 es773))
+   let step1_773 payload773 = evs773 (G773.step (G773.create_parser ()) payload773) let seq773 payloads773 =
+   let parser773 = G773.create_parser () in
+   let steps773 = List.map (fun p773 -> evs773 (G773.step parser773 p773)) payloads773 in
+   String.concat " ;; " steps773 ^ " ;; finish: " ^ evs773 (Ok (G773.finish_events parser773))
+   let seqnr773 items773 = let parser773 = G773.create_parser () in let steps773 = List.map (fun item773 ->
+   match item773 with | `S s773 -> evs773 (G773.step parser773 s773)
+   | `N -> "next:" ^ evs773 (Ok (G773.next_request parser773))) items773 in String.concat " ;; " steps773
+   ^ " ;; finish: " ^ evs773 (Ok (G773.finish_events parser773)) let cand773 parts773 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts773 let gen773 r773 =
+   js773 (Option.value (G773.generation_config r773) ~default:Message.Null)
+   let body773 r773 = js773 (G773.body r773) let contains773 needle773 hay773 =
+   let n773 = String.length needle773 and h773 = String.length hay773 in let rec go773 i773 = i773 + n773 <= h773
+   && (String.sub hay773 i773 n773 = needle773 || go773 (i773 + 1)) in go773 0 let collected773 = ref []
+   let p773 _label773 value773 = let buf773 = Buffer.create (String.length value773) in String.iter (function
+   | '\n' -> Buffer.add_string buf773 "\\n" | '\t' -> Buffer.add_string buf773 "\\t"
+   | '\r' -> Buffer.add_string buf773 "\\r" | c773 -> Buffer.add_char buf773 c773) value773;
+   collected773 := Buffer.contents buf773 :: !collected773
+   let () =
+   (* A path consts (8) *)
+   p773 "path slash" (G773.path "m773;x"); p773 "path paren" (G773.path "m773(y)");
+   p773 "path star" (G773.path "m773&x"); p773 "path dquote" (G773.path "m773%q");
+   p773 "path models nested" (G773.path "models//m773");
+   p773 "consts base sentinel min" (G773.skip_thought_signature_validator ^ "|" ^ string_of_int (G773.min_thinking_budget + 1546)
+   ^ "|" ^ G773.default_base_url);
+   p773 "native keys order" (String.concat ";" (List.rev G773.native_keys));
+   p773 "lower starts edges" (G773.lower "GeMiNi773" ^ " " ^ b773 (G773.starts_with "gemini-773" "gemini")
+   ^ " " ^ b773 (G773.starts_with "" "") ^ " " ^ b773 (G773.starts_with "g773" "g773x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p773 ("routes " ^ m) (b773 (G773.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.773"; "gemini-2.5-pro-773x"; "gemini-2.5-flash_773"; "gemini-2.5;773";
+   "gemini-2.5,773"; "gemini-2.5(773)"; "gemini-2.5[773]"; "gemini-2.5<773>";
+   "gemini-2.5.7731"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash773"; "gemini-live773-2.5"; "Gemini-2.5-Pro773"; "gemini-2.5\t773" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p773 ("omits " ^ m) (b773 (G773.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-773x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-773-pro"; "gemma-6"; "gemini-1546"; "gemini-773 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro773"; "gemini-live-3-pro-773" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p773 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G773.fit_thinking_budget b m)))
+   [ (1546, Some 773); (773, Some 1546); (773, Some 576); (773, Some 566);
+   (32768, None); (32767, None); (-773, Some 773); (5, Some 773);
+   (773, Some (-1546)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p773 "escape quotes" (G773.escape_system_update_text "\"773\"&<>");
+   p773 "escape double amp" (G773.escape_system_update_text "&quot;773&quot;");
+   p773 "wrap space only" (String.escaped (G773.wrap_system_update " \t "));
+   p773 "wrap crlf" (String.escaped (G773.wrap_system_update "\ra773\nb773"));
+   p773 "text part sig empty" (js773 (G773.text_part ~signature:" " "v773 "));
+   p773 "text part empty sig" (js773 (G773.text_part ~signature:"s773" ""));
+   p773 "lower tool schema string" (js773 (G773.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str773 "773" ]) ())));
+   p773 "lower tool schema null" (js773 (G773.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p773 "lower tool schema float" (js773 (G773.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str773 "773") ())));
+   p773 "tool config required" (js773 (G773.lower_tool_config (G773.Function "f773 ")));
+   p773 "tool config none" (js773 (G773.lower_tool_config G773.Auto));
+   p773 "tool config function spaces" (js773 (G773.lower_tool_config (G773.Function " f773")));
+   p773 "escape unicode lt" (G773.escape_system_update_text "\240\159\152\128&773");
+   p773 "wrap nested tags" (G773.wrap_system_update "<<773>>");
+   p773 "lower tool desc empty" (js773 (G773.lower_tool
+   (Provider_openai.make_tool ~name:"f773" ~description:"" ~input_schema:(obj773 [ ("type", str773 "string773") ]) ())));
+   p773 "lower content part text" (js773 (G773.lower_content_part (tcp773 " ")));
+   (* F media part (16) *)
+   p773 "media video Gs mixed" (try773 (fun () -> G773.media_part (url773 "gs://b773/v773.avi" "video/x-msvideo")));
+   p773 "media image https url" (try773 (fun () -> G773.media_part (url773 "https://h773/i773.gif?x=773" "image/gif")));
+   p773 "media pdf http url" (try773 (fun () -> G773.media_part (url773 "http://h773/a773.wav" "audio/wav")));
+   p773 "media data uri video" (try773 (fun () -> G773.media_part (url773 "data:audio/mpeg;base64,AA773" "audio/mpeg")));
+   p773 "media ref google video" (try773 (fun () -> G773.media_part (ref773 "google" "files/773" "image/png")));
+   p773 "media bytes wav" (try773 (fun () -> G773.media_part (bytes773 "\137PNG773" "image/png")));
+   p773 "media b64 pdf" (try773 (fun () -> G773.media_part (b64_773 "AA773" "application/json")));
+   p773 "media url audio mp3" (try773 (fun () -> G773.media_part (url773 "gs://b773/a773.mp3" "audio/mpeg")));
+   p773 "media type svg" (try773 (fun () -> G773.media_part (b64_773 "AA773" "image/bmp")));
+   p773 "media type empty" (try773 (fun () -> G773.media_part (b64_773 "====" "image/png")));
+   p773 "media type slash only" (try773 (fun () -> G773.media_part (b64_773 "AA773" "/png")));
+   p773 "media bytes empty video" (try773 (fun () -> G773.media_part (bytes773 "" "audio/ogg")));
+   p773 "media ref other provider" (try773 (fun () -> G773.media_part (ref773 "anthropic" "file-773" "application/pdf")));
+   p773 "media gs pdf url" (try773 (fun () -> G773.media_part (url773 "gs://b773/d773.csv" "text/csv")));
+   p773 "media b64 webp" (try773 (fun () -> G773.media_part (b64_773 "AA773" "image/x-icon")));
+   p773 "media video gs query" (try773 (fun () -> G773.media_part (url773 "gs://b773/v773.mp4?x=773#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p773 "contents system only" (contents773 [ G773.System "s773"; G773.System "t773"; G773.System "u773" ]);
+   p773 "contents user assistant" (contents773 [ G773.User "u773"; G773.User "v773" ]);
+   p773 "contents reasoning sig" (contents773 [ asst773 ~reasoning773:"r773" () ]);
+   p773 "contents text sig reasoning sig" (contents773 [ asst773 ~text773:"t773" ~reasoning773:"r773" () ]);
+   p773 "contents user content media only" (contents773
+   [ G773.User_content [ mcp773 (b64_773 "AA773" "image/png"); tcp773 "x773" ] ]);
+   p773 "contents assistant content text only" ((try contents773 [ G773.Assistant_content [ mcp773 (b64_773 "AA773" "image/png") ] ] with Failure m773 -> "Failure: " ^ m773));
+   p773 "contents result then assistant" (contents773
+   [ G773.Tool_result { id = "c773"; name = "f"; content = "r773" }; asst773 ~text773:"a773" () ]);
+   p773 "contents system user system user" (contents773
+   [ G773.System "s773"; asst773 ~text773:"a773" (); G773.System "t773" ]);
+   p773 "contents reasoning sig only empty" (contents773 [ asst773 ~text_signature773:"ts773" ~reasoning_signature773:"rs773" () ]);
+   p773 "contents empty assistant" (contents773 [ G773.User "" ]);
+   p773 "contents user spaces" (contents773 [ G773.System "" ]);
+   p773 "contents system tab merge" (contents773 [ G773.User "\r773\t" ]);
+   p773 "contents two results diff" (contents773
+   [ G773.Tool_result { id = "c1"; name = "f"; content = "r773" };
+   G773.Tool_result { id = "c2"; name = "f"; content = "s773" } ]);
+   p773 "contents user content empty" (contents773 [ G773.User_content [] ]);
+   p773 "contents assistant content empty" (contents773 [ G773.Assistant_content [] ]);
+   p773 "contents live3 call keep" (contents773 ~model773:"gemini-4-pro"
+   [ asst773 ~tool_calls773:[ call773 "id773" "f" () ] () ]);
+   p773 "contents gemini2 call omit" (contents773 ~model773:"gemini-2-flash"
+   [ asst773 ~tool_calls773:[ call773 "id773" "f" () ] () ]);
+   p773 "contents user emoji" (contents773 [ G773.System "\240\159\152\128773 & \"q\"" ]);
+   p773 "contents system tags" (contents773 [ G773.User " 773 " ]);
+   p773 "contents assistant text spaces" (contents773 [ asst773 ~reasoning773:"\n773\t" () ]);
+   (* H calls results tool content (24) *)
+   p773 "calls four unsigned" (contents773 [ asst773 ~tool_calls773:
+   [ call773 "c1" "a" ~signature773:"s1" (); call773 "c2" "b" ~signature773:"s2" () ] () ]);
+   p773 "calls signed first only" (contents773 [ asst773 ~tool_calls773:
+   [ call773 "c1" "a" (); call773 "c2" "b" (); call773 "c3" "c" ~signature773:"s773" () ] () ]);
+   p773 "calls signed last only" (contents773 [ asst773 ~tool_calls773:
+   [ call773 "c1" "a" ~signature773:" " (); call773 "c2" "b" ~signature773:"\t" () ] () ]);
+   p773 "call input string" (contents773 [ asst773 ~tool_calls773:[ call773 "c773" "f" ~input773:(str773 "773") () ] () ]);
+   p773 "call input int" (contents773 [ asst773 ~tool_calls773:[ call773 "c773" "f" ~input773:(Message.Int 773) () ] () ]);
+   p773 "call input bool" (contents773 [ asst773 ~tool_calls773:[ call773 "c773" "f" ~input773:(Message.Bool true) () ] () ]);
+   p773 "call input nested array" (contents773 [ asst773 ~tool_calls773:[ call773 "c773" "f"
+   ~input773:(Message.Array [ Message.Int 773; str773 "x773" ]) () ] () ]);
+   p773 "result spaces content" (contents773 [ G773.Tool_result { id = "c773"; name = "f"; content = " " } ]);
+   p773 "result json like" (contents773 [ G773.Tool_result { id = "c773"; name = "f"; content = "{\"x\":773}" } ]);
+   p773 "results same id diff name" (contents773
+   [ G773.Tool_result { id = "c773"; name = "f"; content = "r773" };
+   G773.Tool_result { id = "c773"; name = "g"; content = "r773" } ]);
+   p773 "tool content media only modern" (contents773 [ G773.Tool_result_content { id = "c773"; name = "f";
+   content = [ mcp773 (b64_773 "AA773" "image/png") ] } ]);
+   p773 "tool content legacy text only" (contents773 ~model773:"gemini-2.5-pro"
+   [ G773.Tool_result_content { id = "c773"; name = "f"; content = [ tcp773 "a773"; mcp773 (b64_773 "AA773" "image/png") ] } ]);
+   p773 "pending flush by user" ((try contents773 [ G773.Tool_result_content { id = "c773"; name = "f";
+   content = [ mcp773 (url773 "gs://b773/v773.mp4" "video/mp4") ] }; asst773 ~text773:"next773" () ] with Failure m773 -> "Failure: " ^ m773));
+   p773 "pending flush by result" (contents773 [ G773.Tool_result_content { id = "c773"; name = "f";
+   content = [ mcp773 (b64_773 "AA773" "image/png") ] };
+   G773.User "u773" ]);
+   p773 "result omit gemini2" (contents773 ~model773:"gemini-2.5-flash"
+   [ G773.Tool_result { id = "c773"; name = "f"; content = "r773" } ]);
+   p773 "result keep gemini3" (contents773 ~model773:"gemini-4-pro"
+   [ G773.Tool_result { id = "c773"; name = "f"; content = "r773" } ]);
+   p773 "call name unicode" (contents773 [ asst773 ~tool_calls773:[ call773 "c773" "f773/g" () ] () ]);
+   p773 "call id spaces" (contents773 [ asst773 ~tool_calls773:[ call773 " c773 " "f773" () ] () ]);
+   p773 "result name empty" (contents773 [ G773.Tool_result { id = "c773"; name = ""; content = "r773" } ]);
+   p773 "tool content three texts" (contents773 [ G773.Tool_result_content { id = "c773"; name = "f";
+   content = [ mcp773 (b64_773 "AA773" "image/png"); mcp773 (b64_773 "BB773" "image/jpeg") ] } ]);
+   p773 "tool content media text media" (contents773 [ G773.Tool_result_content { id = "c773"; name = "f";
+   content = [ tcp773 "pre773"; mcp773 (b64_773 "AA773" "image/png") ] } ]);
+   p773 "tool content legacy bytes text" ((try contents773 ~model773:"gemini-2.5-flash"
+   [ G773.Tool_result_content { id = "c773"; name = "f"; content =
+   [ tcp773 "head773"; mcp773 (url773 "gs://b773/a773.mp3" "audio/mpeg") ] } ] with Failure m773 -> "Failure: " ^ m773));
+   p773 "tool content modern ref inline" ((try contents773 [ G773.Tool_result_content { id = "c773"; name = "f";
+   content = [ mcp773 (ref773 "google" "files/773" "image/png"); tcp773 "cap773" ] } ] with Failure m773 -> "Failure: " ^ m773));
+   p773 "calls text reasoning calls" (contents773 [ asst773 ~text773:"t773"
+   ~tool_calls773:[ call773 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req773 [ G773.User "hi773" ] in
+   p773 "gen temp zero" (gen773 { req0 with temperature = Some 0.773 });
+   p773 "gen temp negative" (gen773 { req0 with temperature = Some (-1.) });
+   p773 "gen top p one" (gen773 { req0 with top_p = Some 1. });
+   p773 "gen top k zero" (gen773 { req0 with top_k = Some 0 });
+   p773 "gen seed negative" (gen773 { req0 with seed = Some (-773) });
+   p773 "gen max zero" (gen773 { req0 with max_tokens = Some 0 });
+   p773 "gen penalties zero" (gen773 { req0 with frequency_penalty = Some (-0.773); presence_penalty = Some 0.773 });
+   p773 "gen stop empty list" (gen773 { req0 with stop = Some [ ""; "" ] });
+   p773 "gen stop one empty" (gen773 { req0 with stop = Some [ "a773"; "a773"; "b773" ] });
+   p773 "gen budget zero" (gen773 { req0 with options = { G773.default_options with thinking_config =
+   Some { G773.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p773 "gen budget negative" (gen773 { req0 with options = { G773.default_options with thinking_config =
+   Some { G773.thinking_budget = Some (-773); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p773 "gen include false" (gen773 { req0 with options = { G773.default_options with thinking_config =
+   Some { G773.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p773 "gen level high" (gen773 { req0 with options = { G773.default_options with thinking_config =
+   Some { G773.thinking_budget = None; include_thoughts = None; thinking_level = Some "low773" } } });
+   p773 "gen level High caps" (gen773 { req0 with options = { G773.default_options with thinking_config =
+   Some { G773.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p773 "gen level empty" (gen773 { req0 with options = { G773.default_options with thinking_config =
+   Some { G773.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p773 "body cached spaces" (body773 { req0 with options = { G773.default_options with cached_content = Some "cachedContents/abc773" } });
+   p773 "body tier flex" (body773 { req0 with options = { G773.default_options with service_tier = Some "flex773" } });
+   p773 "body tier unknown" (body773 { req0 with options = { G773.default_options with service_tier = Some "priority" } });
+   p773 "body labels empty key val" (body773 { req0 with options = { G773.default_options with
+   labels = [ ("", "v773"); ("k773", "") ] } });
+   p773 "body safety array" (body773 { req0 with options = { G773.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p773 "body safety null" (body773 { req0 with options = { G773.default_options with
+   safety_settings = Some Message.Null } });
+   p773 "body safety int" (body773 { req0 with options = { G773.default_options with
+   safety_settings = Some (Message.Int 773) } });
+   p773 "body system one empty" (body773 { req0 with system = [ ""; "" ] });
+   p773 "body tools two" (body773 { req0 with tools = [ tool773 "f773"; tool773 "g773" ] });
+   p773 "body choice required no tools" (body773 { req0 with tool_choice = Some G773.Auto });
+   p773 "body choice auto tools" (body773 { req0 with tools = [ tool773 "f773" ]; tool_choice = Some (G773.Function "f773") });
+   p773 "body model legacy" (body773 (req773 ~model773:"gemini-2.0-flash" [ G773.User "hi773" ]));
+   p773 "gen all fields" (gen773 { req0 with max_tokens = Some 1546; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 773; stop = Some [ "x773" ] });
+   (* J error of event (16) *)
+   let eoe s = err773 (G773.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p773 "err code 400 plain" (eoe {|{"error":{"message":"ia773","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p773 "err code 401" (eoe {|{"error":{"message":"ua773","code":401,"status":"UNAUTHENTICATED"}}|});
+   p773 "err code 403 plain" (eoe {|{"error":{"message":"pd773","code":403}}|});
+   p773 "err code 429 plain" (eoe {|{"error":{"message":"rl773","code":429}}|});
+   p773 "err code 500 plain" (eoe {|{"error":{"message":"int773","code":500}}|});
+   p773 "err code 502" (eoe {|{"error":{"message":"bg773","code":502}}|});
+   p773 "err code 503 no status" (eoe {|{"error":{"message":"de773","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p773 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc773","code":499}}|});
+   p773 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p773 "err code string numeric" (eoe {|{"error":{"message":"m773","code":"429"}}|});
+   p773 "err code float" (eoe {|{"error":{"message":"m773","code":400.5}}|});
+   p773 "err null fields" (eoe {|{"error":[]}|});
+   p773 "err empty object" (eoe {|{"error":773}|});
+   p773 "err details message" (eoe {|{"error":{"message":"m773","code":400,"details":[{"x":773}]}}|});
+   p773 "err status lowercase" (eoe {|{"error":{"message":"m773","code":400,"status":"invalid_argument"}}|});
+   p773 "err top level string" (eoe {|"e773"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G773.map_finish_reason r tc) in
+   p773 "fin stop no tools" (fin (Some "STOP") false);
+   p773 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p773 "fin safety no tools" (fin (Some "SAFETY") true);
+   p773 "fin recitation" (fin (Some "RECITATION") false);
+   p773 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p773 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p773 "fin spii" (fin (Some "SPII") false);
+   p773 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p773 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p773 "fin other" (fin (Some "OTHER") false);
+   p773 "fin unspecified no tools" (fin None false);
+   p773 "terminal stop" (match G773.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p773 "terminal max tokens" (match G773.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p773 "terminal other" (match G773.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p773 "terminal none" (match G773.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p773 "filtered recitation" (b773 (G773.content_filtered (Some "IMAGE_SAFETY")));
+   p773 "filtered blocklist" (b773 (G773.content_filtered (Some "SPII")));
+   p773 "filtered spii" (b773 (G773.content_filtered (Some "BLOCKLIST")));
+   p773 "filtered none" (b773 (G773.content_filtered (Some "MAX_TOKENS")));
+   p773 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G773.content_filter_reasons)
+   (List.length G773.error_finish_reasons) (List.length G773.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage773 (G773.map_usage (Stream.Json.parse_opt s)) in
+   p773 "usage prompt only" (mu {|{"promptTokenCount":1546,"candidatesTokenCount":773}|});
+   p773 "usage candidates only" (mu {|{"candidatesTokenCount":1546,"thoughtsTokenCount":773}|});
+   p773 "usage total only" (mu {|{"totalTokenCount":1546,"promptTokenCount":773}|});
+   p773 "usage thoughts only" (mu {|{"promptTokenCount":773,"cachedContentTokenCount":1546,"thoughtsTokenCount":773}|});
+   p773 "usage cached only" (mu {|{"toolUsePromptTokenCount":773,"thoughtsTokenCount":773,"candidatesTokenCount":773}|});
+   p773 "usage tooluse only" (mu {|{"promptTokenCount":-773,"candidatesTokenCount":773}|});
+   p773 "usage negative prompt" (mu {|{"totalTokenCount":773.9,"promptTokenCount":1546.5}|});
+   p773 "usage float counts" (mu {|{"promptTokenCount":773,"cost":773}|});
+   p773 "usage cost string" (mu {|{"trafficType":"ON_DEMAND773","promptTokenCount":773}|});
+   p773 "usage empty object" (mu {|null|});
+   p773 "usage null json" (mu {|{"promptTokenCount":773,"candidatesTokenCount":773,"totalTokenCount":1546,"cachedContentTokenCount":773,"thoughtsTokenCount":773,"toolUsePromptTokenCount":773,"cost":0.773}|});
+   p773 "usage extra fields" (mu {|{"candidatesTokenCount":773,"totalTokenCount":773}|});
+   let cont ss = usage773 (G773.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p773 "continued empty" (cont [ {|{"candidatesTokenCount":773,"cost":1.773}|} ]);
+   p773 "continued single" (cont [ {|{"promptTokenCount":773,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1546,"candidatesTokenCount":6}|}; {|{"promptTokenCount":773,"candidatesTokenCount":7}|} ]);
+   p773 "continued three cost" (cont
+   [ {|{"promptTokenCount":773,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p773 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":773,"totalTokenCount":1546}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":773}|} ]);
+   p773 "continued cached sum" (cont
+   [ {|{"promptTokenCount":773,"cost":0.773}|}; {|{"promptTokenCount":1546,"cost":0.444}|} ]);
+   p773 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":773}|}; {|{"candidatesTokenCount":1546}|} ]);
+   p773 "sum tokens empty" (match G773.sum_tokens [ Some 1546.; Some (-773.) ] with None -> "none" | Some f -> string_of_float f);
+   p773 "sum tokens single neg" (match G773.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p773 "step text finish same" (seq773
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi773","thought":true}]}}]}|} ]);
+   p773 "step call finish same" (seq773
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre773"},{"functionCall":{"id":"c773","name":"f","args":{"x":773}}}]}}]}|} ]);
+   p773 "step reasoning only frame" (step1_773 (cand773 {|{"thoughtSignature":"ts773"}|}));
+   p773 "step two calls same frame" (step1_773 (cand773
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":773}}}|}));
+   p773 "step thought sig only part" (step1_773 (cand773 {|{"text":"t773","thought":true,"thoughtSignature":"sig773"}|}));
+   p773 "step text empty no thought" (seq773 [ cand773 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p773 "step call args string" (step1_773 (cand773 {|{"functionCall":{"id":"c773","name":"f","args":"773"}}|}));
+   p773 "step call args int" (step1_773 (cand773 {|{"functionCall":{"id":"c773","name":"f","args":[773]}}|}));
+   p773 "step call args null" (step1_773 (cand773 {|{"functionCall":{"id":"c773","name":"f","args":null}}|}));
+   p773 "step call args array" (step1_773 (cand773 {|{"functionCall":{"id":773,"name":"f","args":{}}}|}));
+   p773 "step call id numeric" (step1_773 (cand773 {|{"functionCall":{"id":"c773","name":773,"args":{}}}|}));
+   p773 "step call name numeric" (step1_773 (cand773 {|{"functionCall":{"id":"c773","name":"f"}}|}));
+   p773 "step executable code part" (step1_773 (cand773 {|{"executableCode":{"language":"PYTHON","code":"x=773"}}|}));
+   p773 "step inline missing mime" (step1_773 (cand773 {|{"inlineData":{"data":"AA773"}}|}));
+   p773 "step inline missing data" (step1_773 (cand773 {|{"inlineData":{"mimeType":"image/png","data":773}}|}));
+   p773 "step file data part" (step1_773 (cand773 {|{"fileData":{"fileUri":"gs://b773/v773.mp4"}}|}));
+   p773 "step candidate index" (step1_773
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p773 "step finish numeric" (seq773 [ {|{"candidates":[{"finishReason":773}]}|} ]);
+   p773 "step usage only frame" (seq773 [ {|{"usageMetadata":"u773"}|} ]);
+   p773 "step feedback other" (seq773 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p773 "step error code string" (step1_773 {|{"error":{"message":"m773","code":503,"status":"UNAVAILABLE"}}|});
+   p773 "step candidates empty" (seq773 [ {|{"candidates":[{}]}|} ]);
+   p773 "step candidates null" (seq773 [ {|{"candidates":[773]}|} ]);
+   p773 "step top array" (step1_773 {|[]|});
+   p773 "step top number" (step1_773 {|773|});
+   p773 "step role MODEL caps" (step1_773 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi773"}]}}]}|});
+   p773 "step text thought false" (step1_773 (cand773 {|{"text":"hi773","thought":"true"}|}));
+   p773 "step text thought string" (step1_773 (cand773 {|{"text":"hi773"},{"functionCall":{"id":"c773","name":"f","args":{}},"thoughtSignature":"cs773"}|}));
+   (* N seq finish next sse (16) *)
+   p773 "seq text then error" (seq773 [ cand773 {|{"text":"hi773","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p773 "seq call finish max" (seq773 [ cand773 {|{"functionCall":{"id":"c773","name":"f","args":{}}}|};
+   {|{"error":{"message":"m773","code":500}}|} ]);
+   p773 "seq next before any" (seqnr773 [ `N; `S {|{"text":"hi773"}|}; `N ]);
+   p773 "seq next after finish" (seqnr773 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late773"}|} ]);
+   p773 "sse crlf" (evs773 (G773.parse_sse ("data: " ^ cand773 {|{"text":"hi773"}|} ^ "\r\n\r\n")));
+   p773 "sse multiline data" (evs773 (G773.parse_sse ("event: message773\ndata: " ^ cand773 {|{"text":"hi773"}|} ^ "\n\n")));
+   p773 "sse done marker" (evs773 (G773.parse_sse "data: [DONE] \n\n"));
+   p773 "sse empty body" (evs773 (G773.parse_sse ": only773\n\n"));
+   p773 "sse include raw error" (evs773 (G773.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m773\",\"code\":503}}\n\n"));
+   p773 "seq two finishes" (seq773 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p773 "seq feedback then finish" (seq773 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p773 "seq usage twice finish" (seq773
+   [ {|{"usageMetadata":{"promptTokenCount":773,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":1546,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p773 "sse custom route valid" (evs773 (G773.parse_sse ~route:"vertex/generate773"
+   ("data: " ^ cand773 {|{"text":"hi773"}|} ^ "\n\n")));
+   p773 "sse custom metadata key" (evs773 (G773.parse_sse ~metadata_key:"vertex773"
+   ("data: " ^ cand773 {|{"text":"hi773"}|} ^ "\n\n")));
+   p773 "seq reasoning call sig" (seq773 [ cand773 {|{"text":"r773","thought":true,"thoughtSignature":"rs773"}|};
+   cand773 {|{"functionCall":{"id":"c773","name":"f","args":{}},"thoughtSignature":"cs773"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p773 "finish events empty parser" (evs773 (Ok (G773.finish_events (G773.create_parser ()))))
+   end in
+   let all773 = List.rev !M773.collected773 in
+   let slice773 a773 b773 =
+     List.filteri (fun i773 _ -> i773 >= a773 && i773 < b773) all773
+   in
+   check "D773 1 path consts"
+     (slice773 0 8 =
+      [
+        "/models/m773;x:streamGenerateContent?alt=sse";
+        "/models/m773(y):streamGenerateContent?alt=sse";
+        "/models/m773&x:streamGenerateContent?alt=sse";
+        "/models/m773%q:streamGenerateContent?alt=sse";
+        "/models/models//m773:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|2058|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini773 false true true" ])
+   ;
+   check "D773 2 legacy suffix punct"
+     (slice773 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D773 3 legacy version caps"
+     (slice773 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D773 4 omits majors"
+     (slice773 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D773 5 omits live gemma"
+     (slice773 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D773 6 fit escape wrap"
+     (slice773 40 48 =
+      [
+        "512";
+        "773";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-773";
+        "5" ])
+   ;
+   check "D773 7 escape tool schema"
+     (slice773 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"773\"&amp;&lt;&gt;";
+        "&amp;quot;773&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra773\\nb773\\n</system-update>" ])
+   ;
+   check "D773 8 tool config media"
+     (slice773 56 64 =
+      [
+        "{\"text\":\"v773 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s773\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"773\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"773\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f773 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f773\"]}}" ])
+   ;
+   check "D773 9 media ref bytes"
+     (slice773 64 72 =
+      [
+        "\240\159\152\128&amp;773";
+        "<system-update>\\n&lt;&lt;773&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f773\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string773\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b773/v773.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D773 10 media types gs"
+     (slice773 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/773\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzc3Mw==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA773\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA773\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA773\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D773 11 contents system sig"
+     (slice773 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA773\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b773/v773.mp4?x=773#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns773\\n</system-update>\"},{\"text\":\"<system-update>\\nt773\\n</system-update>\"},{\"text\":\"<system-update>\\nu773\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u773\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v773\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r773\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r773\",\"thought\":true},{\"text\":\"t773\"}]}]" ])
+   ;
+   check "D773 12 contents empty lists"
+     (slice773 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA773\"}},{\"text\":\"x773\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA773\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c773\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r773\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a773\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns773\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a773\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt773\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r773\\t\"}]}]" ])
+   ;
+   check "D773 13 contents omit emoji"
+     (slice773 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r773\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s773\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id773\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\128773 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 773 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n773\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D773 14 calls signed inputs"
+     (slice773 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s773\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c773\",\"name\":\"f\",\"args\":\"773\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c773\",\"name\":\"f\",\"args\":773},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c773\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c773\",\"name\":\"f\",\"args\":[773,\"x773\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c773\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D773 15 call inputs results"
+     (slice773 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c773\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":773}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c773\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r773\"}}},{\"functionResponse\":{\"id\":\"c773\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r773\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c773\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA773\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a773\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA773\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c773\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b773/v773.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next773\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c773\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA773\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u773\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r773\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c773\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r773\"}}}]}]" ])
+   ;
+   check "D773 16 tool content pending"
+     (slice773 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c773\",\"name\":\"f773/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c773 \",\"name\":\"f773\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c773\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r773\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c773\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA773\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB773\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c773\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre773\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA773\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c773\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap773\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/773\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t773\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D773 17 result omit keep"
+     (slice773 128 136 =
+      [
+        "{\"temperature\":0.773}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-773}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-0.773,\"presencePenalty\":0.773}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D773 18 tool content order"
+     (slice773 136 144 =
+      [
+        "{\"stopSequences\":[\"a773\",\"a773\",\"b773\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-773,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low773\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc773\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi773\"}]}]}" ])
+   ;
+   check "D773 19 gen temp top seed"
+     (slice773 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi773\"}]}],\"serviceTier\":\"flex773\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi773\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi773\"}]}],\"labels\":{\"\":\"v773\",\"k773\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi773\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi773\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi773\"}]}],\"safetySettings\":773}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi773\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi773\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f773\",\"description\":\"d-f773\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g773\",\"description\":\"d-g773\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D773 20 gen budget level body"
+     (slice773 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi773\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi773\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f773\",\"description\":\"d-f773\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f773\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi773\"}]}]}";
+        "{\"maxOutputTokens\":1546,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":773,\"stopSequences\":[\"x773\"]}";
+        "problem=invalid-request message=ia773 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia773\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua773 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua773\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd773 status=403 code=- body={\"error\":{\"message\":\"pd773\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl773 status=429 code=- body={\"error\":{\"message\":\"rl773\",\"code\":429}} cause=-" ])
+   ;
+   check "D773 21 body tier labels safety"
+     (slice773 160 168 =
+      [
+        "problem=internal message=int773 status=500 code=- body={\"error\":{\"message\":\"int773\",\"code\":500}} cause=-";
+        "problem=internal message=bg773 status=502 code=- body={\"error\":{\"message\":\"bg773\",\"code\":502}} cause=-";
+        "problem=internal message=de773 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de773\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc773 status=499 code=- body={\"error\":{\"message\":\"cc773\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m773 status=- code=429 body={\"error\":{\"message\":\"m773\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m773 status=400 code=- body={\"error\":{\"message\":\"m773\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D773 22 body system tools choice"
+     (slice773 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":773} cause=-";
+        "problem=invalid-request message=m773 status=400 code=- body={\"error\":{\"message\":\"m773\",\"code\":400,\"details\":[{\"x\":773}]}} cause=-";
+        "problem=invalid-request message=m773 status=400 code=invalid_argument body={\"error\":{\"message\":\"m773\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e773\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D773 23 error codes status"
+     (slice773 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D773 24 error fields top"
+     (slice773 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D773 25 finish mapping terminal"
+     (slice773 192 200 =
+      [
+        "in=1546. out=773. noncached=1546. cached=- reasoning=- total=2319. cost=- src=-";
+        "in=- out=2319. noncached=- cached=- reasoning=773. total=2319. cost=- src=-";
+        "in=773. out=- noncached=773. cached=- reasoning=- total=1546. cost=- src=-";
+        "in=773. out=- noncached=0. cached=1546. reasoning=773. total=773. cost=- src=-";
+        "in=773. out=1546. noncached=773. cached=- reasoning=773. total=2319. cost=- src=-";
+        "in=-773. out=773. noncached=-773. cached=- reasoning=- total=0. cost=- src=-";
+        "in=1546.5 out=- noncached=1546.5 cached=- reasoning=- total=773.9 cost=- src=-";
+        "in=773. out=- noncached=773. cached=- reasoning=- total=773. cost=773. src=provider" ])
+   ;
+   check "D773 26 filtered usage single"
+     (slice773 200 208 =
+      [
+        "in=773. out=- noncached=773. cached=- reasoning=- total=773. cost=- src=-";
+        "None";
+        "in=1546. out=1546. noncached=773. cached=773. reasoning=773. total=1546. cost=0.773 src=provider";
+        "in=- out=773. noncached=- cached=- reasoning=- total=773. cost=- src=-";
+        "in=- out=773. noncached=- cached=- reasoning=- total=773. cost=1.773 src=provider";
+        "in=773. out=18. noncached=773. cached=- reasoning=- total=791. cost=- src=-";
+        "in=773. out=3. noncached=673. cached=100. reasoning=- total=776. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=823. total=- cost=- src=-" ])
+   ;
+   check "D773 27 usage combos continued"
+     (slice773 208 216 =
+      [
+        "in=773. out=- noncached=773. cached=- reasoning=- total=773. cost=1.217 src=provider";
+        "in=- out=2319. noncached=- cached=- reasoning=- total=2319. cost=- src=-";
+        "773.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi773 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre773 native=None | Text_end text-0 native=None | Tool_call c773 f {\"x\":773} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":773} native=None" ])
+   ;
+   check "D773 28 continued sum parser"
+     (slice773 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t773 native=google={\"thoughtSignature\":\"sig773\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c773 f \"773\" native=None";
+        "Ok[1] Tool_call c773 f [773] native=None";
+        "Ok[1] Tool_call c773 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c773 f {} native=None" ])
+   ;
+   check "D773 29 parser calls args"
+     (slice773 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA773\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":773}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D773 30 parser parts candidates"
+     (slice773 232 240 =
+      [
+        "Error problem=internal message=m773 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m773\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi773 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi773 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi773 native=None | Text_end text-0 native=None | Tool_call c773 f {} native=google={\"thoughtSignature\":\"cs773\"}" ])
+   ;
+   check "D773 31 seq next sse"
+     (slice773 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi773 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c773 f {} native=None ;; Error problem=internal message=m773 status=500 code=- body={\"error\":{\"message\":\"m773\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi773 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi773 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D773 32 sse seq text finish"
+     (slice773 248 256 =
+      [
+        "Error problem=internal message=m773 status=503 code=- body={\"error\":{\"message\":\"m773\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=1546. out=2. noncached=1546. cached=- reasoning=- total=1548. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi773 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi773 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r773 native=google={\"thoughtSignature\":\"rs773\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs773\"} | Tool_call c773 f {} native=google={\"thoughtSignature\":\"cs773\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
