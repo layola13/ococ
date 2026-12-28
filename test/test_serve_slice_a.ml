@@ -380091,5 +380091,811 @@ finish") reqh with
         "Provider:The provider response ended unexpectedly.";
         "ok parts=1" ]))
   ;
+  (* D784 Provider_openai ninety-first deep
+     boundary remainder: rotation D781 openai
+     ninetieth/D782 gemini ninetieth/
+     D783 ai_core ninety-first, next openai
+     ninety-first; self-take continuation,
+     D781/D782/D783 delivered awaiting muse
+     booking, member msgs record-only.
+     explore measured Provider_openai 2004
+     lines with ninety prior faces still
+     has a full remainder (159/256 values
+     differ from D781 after rotation numeric
+     normalization, generic-numeric 136/256),
+     so Provider_openai ninety-first is taken.
+     Pins flipped spellings/shapes with
+     784/1568 values (255/255 gen573 shapes
+     flipped reverse b->a, same as D778
+     direction, opposite D781, no exceptions):
+     consts order and model body, json float,
+     message_of_json, json_of_message, opt/int
+     field, native header, audio, media,
+     lower_user_content, wrap, assistant,
+     tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body784.inc /
+     labels784.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P784 = Provider_openai in
+  let js784 = P784.json_to_string in
+  let obj784 f784 = Message.Object f784 in
+  let str784 s784 = Message.String s784 in
+  let so784 = function None -> "None" | Some s784 -> "Some " ^ s784 in
+  let fo784 = function
+    | None -> "None" | Some f784 -> "Some " ^ string_of_float f784 in
+  let io784 = function
+    | None -> "None" | Some i784 -> "Some " ^ string_of_int i784 in
+  let b784 = string_of_bool in
+  let req784 ?(provider784 = "openai") ?(base_url784 = "")
+      ?(model784 = "m784") msgs784 =
+    { (P784.default_request ~provider:provider784 ~model:model784 msgs784)
+      with P784.base_url = base_url784 } in
+  let err784 (e784 : P784.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e784.problem e784.message (io784 e784.status) (so784 e784.code)
+      (so784 e784.body)
+      (match e784.http with
+       | None -> "None"
+       | Some h784 ->
+           h784.Provider_error.url ^ "/" ^ string_of_int h784.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k784, v784) -> k784 ^ "=" ^ v784) h784.headers))
+      (io784 e784.retry_after_ms) (so784 e784.cause) in
+  let usage784 = function
+    | None -> "None"
+    | Some (u784 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo784 u784.inputTokens) (fo784 u784.outputTokens)
+          (fo784 u784.nonCachedInputTokens) (fo784 u784.cacheReadInputTokens)
+          (fo784 u784.cacheWriteInputTokens) (fo784 u784.reasoningTokens)
+          (fo784 u784.totalTokens) (fo784 u784.cost_usd)
+          (match u784.cost_source with None -> "-" | Some s784 -> s784) in
+  let ev784 = function
+    | Turn.Text_start t784 -> "Text_start " ^ t784.id
+    | Turn.Text_delta t784 -> "Text_delta " ^ t784.id ^ " " ^ t784.text
+    | Turn.Text_end t784 -> "Text_end " ^ t784.id
+    | Turn.Reasoning_start t784 -> "Reasoning_start " ^ t784.id
+    | Turn.Reasoning_delta t784 ->
+        "Reasoning_delta " ^ t784.id ^ " " ^ t784.text
+    | Turn.Reasoning_end t784 -> "Reasoning_end " ^ t784.id
+    | Turn.Tool_input_start t784 -> "Tool_input_start " ^ t784.id ^ " " ^ t784.name
+    | Turn.Tool_input_delta t784 ->
+        "Tool_input_delta " ^ t784.id ^ " " ^ t784.name ^ " " ^ t784.text
+    | Turn.Tool_input_end t784 -> "Tool_input_end " ^ t784.id ^ " " ^ t784.name
+    | Turn.Tool_input_error t784 ->
+        "Tool_input_error " ^ t784.id ^ " " ^ t784.name ^ " raw=" ^ t784.raw
+    | Turn.Tool_call t784 ->
+        "Tool_call " ^ t784.id ^ " " ^ t784.name ^ " " ^ js784 t784.input
+        ^ " pe=" ^ (match t784.providerExecuted with
+                    | None -> "-" | Some x784 -> b784 x784)
+        ^ " nat=" ^ (match t784.native with
+                     | None -> "-" | Some ns784 -> js784 (obj784 ns784))
+    | Turn.Finish t784 ->
+        "Finish " ^ Turn.finish_reason_to_string t784.finish.Turn.reason
+        ^ " raw=" ^ Option.value t784.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage784 t784.usage
+    | Turn.Raw r784 -> "Raw " ^ js784 r784
+    | _ -> "Other" in
+  let evs784 = function
+    | Ok es784 ->
+        "Ok[" ^ string_of_int (List.length es784) ^ "] "
+        ^ String.concat " | " (List.map ev784 es784)
+    | Error e784 -> "Error " ^ err784 e784 in
+  let seq784 ?(require784 = true) ?(raw784 = false) payloads784 =
+    let parser784 =
+      P784.create_parser ~require_finish_reason:require784
+        ~include_raw:raw784 () in
+    let steps784 =
+      List.map (fun p784 -> evs784 (P784.step parser784 p784)) payloads784 in
+    String.concat " ;; " steps784
+    ^ " ;; finish: " ^ evs784 (P784.finish_events parser784) in
+  let sse784 ?(require784 = true) ?(raw784 = false) body784 =
+    evs784
+      (P784.parse_sse ~require_finish_reason:require784 ~include_raw:raw784
+         body784) in
+  let expl784 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t784 ->
+        "targets[" ^ String.concat "," t784.targets ^ "]cap="
+        ^ io784 t784.max_breakpoints in
+  let asset784 source784 mt784 : Ai_core.Media.asset =
+    { source = source784; media_type = mt784 } in
+  let bytes784 mt784 data784 =
+    asset784 (Ai_core.Media.Bytes { data = data784; media_type = mt784 }) mt784 in
+  let b64_784 mt784 data784 =
+    asset784 (Ai_core.Media.Base64 { data = data784; media_type = mt784 }) mt784 in
+  let url784 mt784 u784 =
+    asset784
+      (Ai_core.Media.Url { url = u784; media_type = Some mt784; expires_at = None })
+      mt784 in
+  let ref784 mt784 =
+    asset784
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt784 })
+      mt784 in
+  let try784 f784 = try js784 (f784 ()) with Failure m784 -> "Failure:" ^ m784 in
+  let text784 t784 = Ai_core.Content_part.Text t784 in
+  let med784 ?filename784 a784 =
+    Ai_core.Content_part.Media { asset = a784; filename = filename784; native = None } in
+  let marker784 = Some (obj784 [ ("type", str784 "ephemeral") ]) in
+  let asst784 ?(text784 = "") ?reasoning784 ?(parts784 = []) ?(calls784 = []) () =
+    P784.Assistant
+      { text = text784; reasoning = reasoning784; reasoning_parts = parts784;
+        tool_calls = calls784 } in
+  let call784 id784 name784 input784 : P784.tool_call =
+    { id = id784; name = name784; input = input784; native = None } in
+  let tool784 name784 =
+    P784.make_tool ~name:name784 ~description:"d" ~input_schema:(obj784 []) () in
+  let body784 r784 = try784 (fun () -> P784.body r784) in
+  let schema784 =
+    obj784
+      [ ("type", str784 "object");
+        ("properties", obj784 [ ("input", obj784 [ ("type", str784 "string") ]) ]);
+        ("required", Message.Array [ str784 "input" ]) ] in
+  let ff784 name784 =
+    P784.make_tool ~name:name784 ~description:"d" ~input_schema:schema784
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl784 r784 = expl784 (P784.explicit_of_request r784) in
+  let fr784 r784 =
+    match P784.map_finish_reason r784 with
+    | Ok f784 -> Turn.finish_reason_to_string f784
+    | Error e784 -> "Error:" ^ e784.problem ^ ":" ^ e784.message in
+   let collected784 = ref [] in
+   let p784 _label784 value784 = collected784 := value784 :: !collected784 in
+  (
+  p784 "consts rev" (P784.adapter ^ "|" ^ P784.path ^ "|" ^ P784.default_base_url);
+  p784 "body empty model slash" (body784 (req784 ~model784:"784~Model?784&z=1568" []));
+  p784 "js float 0" (js784 (Message.Float (784.875)));
+  p784 "js float 1" (js784 (Message.Float (-784.784)));
+  p784 "js float 2" (js784 (Message.Float (-7.84e12)));
+  p784 "js float 3" (js784 (Message.Float (1.568e13)));
+  p784 "js float 4" (js784 (Message.Float (1568.784)));
+  p784 "js float 5" (js784 (Message.Float (3e-323)));
+  p784 "js float 6" (js784 (Message.Float (-7.84e-308)));
+  p784 "js float 7" (js784 (Message.Float (1.7976931348623157e308)));
+  p784 "mj '00'" (js784 (P784.message_of_json (Json.Number "00784")));
+  p784 "mj '-00'" (js784 (P784.message_of_json (Json.Number "-784.5")));
+  p784 "mj '+2'" (js784 (P784.message_of_json (Json.Number "784e-3")));
+  p784 "mj '007'" (js784 (P784.message_of_json (Json.Number "784__784")));
+  p784 "mj '2.'" (js784 (P784.message_of_json (Json.Number ".784e2")));
+  p784 "mj '.25'" (js784 (P784.message_of_json (Json.Number "+.784")));
+  p784 "mj '2e'" (js784 (P784.message_of_json (Json.Number "784E")));
+  p784 "mj '2e-'" (js784 (P784.message_of_json (Json.Number "784E-")));
+  p784 "mj '0x1f'" (js784 (P784.message_of_json (Json.Number "0o17")));
+  p784 "mj '2_000'" (js784 (P784.message_of_json (Json.Number "_784")));
+  p784 "jom 0.2" (Json.to_string (P784.json_of_message (Message.Float (-0.))));
+  p784 "jom 2e6" (Json.to_string (P784.json_of_message (Message.Float (7.84e6))));
+  p784 "jom 2e7" (Json.to_string (P784.json_of_message (Message.Float (-7.84e7))));
+  p784 "jom -2e-7" (Json.to_string (P784.json_of_message (Message.Float (3.141592653589793))));
+  p784 "jom 5.491234784890123" (Json.to_string (P784.json_of_message (Message.Float (-. nan))));
+  p784 "jom nan" (Json.to_string (P784.json_of_message (Message.Float (infinity))));
+  p784 "jom infinity" (Json.to_string (P784.json_of_message (Message.Float (784784.784))));
+  p784 "jom neg_infinity" (Json.to_string (P784.json_of_message (Message.Float (784784784784784784.))));
+  p784 "field shape" (js784 (obj784 (P784.opt_field "zz784" (Some (Message.Array [])) [("yy784", Message.Bool true)])));
+  p784 "field shape" (io784 (P784.int_field "mm784" (obj784 [("mm784", str784 "784")])));
+  p784 "native header" ((match P784.native_header (Some [("a", obj784 [("header", Message.Bool true)])]) with None -> "None" | Some j784 -> Json.to_string j784));
+  p784 "native header" ((match P784.native_header (Some [("a", Message.Int 784)]) with None -> "None" | Some j784 -> Json.to_string j784));
+  p784 "native header" ((match P784.native_header (Some [("a", obj784 [("header", Message.Float 7.84)]); ("b", obj784 [("header", Message.Array [str784 "h784"])])]) with None -> "None" | Some j784 -> Json.to_string j784));
+  p784 "native header" ((match P784.native_header (Some [("a", obj784 [("HEADER", str784 "cap784")])]) with None -> "None" | Some j784 -> Json.to_string j784));
+  p784 "native header" ((match P784.native_header (Some [("a", obj784 [("header", obj784 [("y784", Message.Int 1568)])])]) with None -> "None" | Some j784 -> Json.to_string j784));
+  p784 "native header" ((match P784.native_header (Some [("k784", obj784 [("header", obj784 [("header", str784 "1568")])])]) with None -> "None" | Some j784 -> Json.to_string j784));
+  p784 "native header" ((match P784.native_header (Some [("a", obj784 [("header", str784 "first784"); ("header", str784 "second784")])]) with None -> "None" | Some j784 -> Json.to_string j784));
+  p784 "native header" ((match P784.native_header (Some [("header", str784 "bare784")]) with None -> "None" | Some j784 -> Json.to_string j784));
+  p784 "audio audio/aac784" (P784.audio_format "audio/wav784");
+  p784 "audio audio/x-aac784" (P784.audio_format "audio/x-wav784");
+  p784 "audio audio/xx-aac784" (P784.audio_format "audio/vnd.wav784");
+  p784 "audio audio/X-AAC784" (P784.audio_format "Audio/Wav784");
+  p784 "audio aac" (P784.audio_format "wav");
+  p784 "audio x-flac" (P784.audio_format "x-wav");
+  p784 "audio audio/vnd.wave;codecs=784" (P784.audio_format "audio/webm;codecs=784");
+  p784 "audio audio/" (P784.audio_format "audio/784");
+  p784 "audio /" (P784.audio_format "/784");
+  p784 "audio " (P784.audio_format "");
+  p784 "media" (try784 (fun () -> P784.lower_media_part (bytes784 "image/avif784" "zz784") None));
+  p784 "media" (try784 (fun () -> P784.lower_media_part (b64_784 "image/tiff784" "SUkq") (Some "x784.tiff")));
+  p784 "media" (try784 (fun () -> P784.lower_media_part (url784 "video/mkv784" "http://v784") None));
+  p784 "media" (try784 (fun () -> P784.lower_media_part (bytes784 "video/avi784" "zz784") None));
+  p784 "media" (try784 (fun () -> P784.lower_media_part (ref784 "audio/wav784") None));
+  p784 "media" (try784 (fun () -> P784.lower_media_part (ref784 "image/png784") (Some "n784.png")));
+  p784 "media" (try784 (fun () -> P784.lower_media_part (bytes784 "text/md784" "#784") None));
+  p784 "media" (try784 (fun () -> P784.lower_media_part (url784 "audio/wav" "http://j784") None));
+  p784 "media" (try784 (fun () -> P784.lower_media_part (bytes784 "audio/flac784" "zz784") (Some "a784.flac")));
+  p784 "media" (try784 (fun () -> P784.lower_media_part (b64_784 "audio/aac784" "RklG") None));
+  p784 "luc" (try784 (fun () -> P784.lower_user_content None [text784 "c784"; text784 "d784"; text784 "e784"]));
+  p784 "luc" (try784 (fun () -> P784.lower_user_content marker784 [med784 (bytes784 "image/png" "zz"); text784 "m784"]));
+  p784 "luc" (try784 (fun () -> P784.lower_user_content None [med784 (url784 "image/jpeg" "http://j"); med784 (url784 "image/png" "http://i")]));
+  p784 "luc" (try784 (fun () -> P784.lower_user_content marker784 [med784 (url784 "image/gif" "http://g")]));
+  p784 "luc" (try784 (fun () -> P784.lower_user_content None [text784 " "]));
+  p784 "luc" (try784 (fun () -> P784.lower_user_content None [med784 (url784 "image/png" "http://i"); med784 (url784 "image/gif" "http://g"); text784 "after784"]));
+  p784 "luc" (try784 (fun () -> P784.lower_user_content marker784 [text784 "y784"; text784 "z784"]));
+  p784 "luc" (try784 (fun () -> P784.lower_user_content (Some (obj784 [("type", str784 "ephemeral"); ("ttl", Message.Int 784)])) [text784 "b784"]));
+  p784 "wrap lower" (P784.wrap_system_update "&amp;784;");
+  p784 "wrap lower" (P784.wrap_system_update "'784' & \"x\"");
+  p784 "wrap lower" (P784.wrap_system_update "&lt;784&gt;");
+  p784 "wrap lower" (try784 (fun () -> P784.lower_message (P784.System "\n784")));
+  p784 "wrap lower" (try784 (fun () -> P784.lower_message (P784.User "  u784  ")));
+  p784 "wrap lower" (try784 (fun () -> P784.lower_message (P784.System_update "\t")));
+  p784 "wrap lower" (try784 (fun () -> P784.lower_message ~groq:true (P784.System_update "")));
+  p784 "wrap lower" (try784 (fun () -> P784.lower_message (P784.User_content [text784 ""])));
+  p784 "wrap lower" (try784 (fun () -> P784.lower_message (P784.User_content [text784 "h784"])));
+  p784 "wrap lower" (try784 (fun () -> P784.lower_message ~custom:(P784.custom_tools [ff784 "g784"] ["text"]) (P784.User "u784")));
+  p784 "assistant" (try784 (fun () -> P784.lower_message (asst784 ~reasoning784:"r784" ~text784:"" ())));
+  p784 "assistant" (try784 (fun () -> P784.lower_message (asst784 ~text784:"" ())));
+  p784 "assistant" (try784 (fun () -> P784.lower_message ~groq:true (asst784 ~text784:"t784" ~reasoning784:"r784" ())));
+  p784 "assistant" (try784 (fun () -> P784.lower_message (asst784 ~calls784:[call784 "784" "f784" (Message.Array [])] ())));
+  p784 "assistant" (try784 (fun () -> P784.lower_message (asst784 ~text784:"t" ~calls784:[call784 "1" "f" (str784 "raw784")] ())));
+  p784 "assistant" (try784 (fun () -> P784.lower_message (asst784 ~calls784:[call784 "1" "f" (Message.Bool true); call784 "22" "g" (Message.Float (-7.84))] ())));
+  p784 "assistant" (try784 (fun () -> P784.lower_message ~custom:(P784.custom_tools [ff784 "f784"] ["text"]) (asst784 ~calls784:[call784 "1" "f" (obj784 [("input", str784 "")])] ())));
+  p784 "assistant" (try784 (fun () -> P784.lower_message ~custom:(P784.custom_tools [ff784 "f784"] ["text"]) (asst784 ~calls784:[call784 "1" "f" (obj784 [("input", Message.Int 784)])] ())));
+  p784 "assistant" (try784 (fun () -> P784.lower_message ~custom:(P784.custom_tools [ff784 "f784"] ["text"]) (asst784 ~calls784:[call784 "1" "g" (obj784 [("input", Message.Array [])])] ())));
+  p784 "assistant" (try784 (fun () -> P784.lower_message (asst784 ~parts784:[("q784", Some [("openai", obj784 [("k784", str784 "v784")])]); ("p784", None)] ~text784:"t784" ())));
+  p784 "toolcontent" (try784 (fun () -> P784.lower_message (P784.Tool_result {id="y784"; content="s784"})));
+  p784 "toolcontent" (try784 (fun () -> P784.lower_message (P784.Tool_result {id=""; content=""})));
+  p784 "toolcontent" (try784 (fun () -> P784.lower_message (P784.Tool_result_content {id="1"; content=[text784 "cap784 head"; med784 (url784 "image/png" "http://i")]})));
+  p784 "toolcontent" (try784 (fun () -> P784.lower_message (P784.Tool_result_content {id="1"; content=[text784 "only784"; text784 "more784"]})));
+  p784 "toolcontent" (try784 (fun () -> P784.lower_message (P784.Assistant_content [text784 ""])));
+  p784 "toolcontent" (try784 (fun () -> P784.lower_message (P784.Assistant_content [med784 (url784 "image/png" "http://i"); text784 "a784"])));
+  p784 "toolcontent" (try784 (fun () -> P784.lower_message (P784.Assistant_compaction {provider="r784"; id=Some "i784"; encrypted=None; text=Some "t784"})));
+  p784 "toolcontent" (try784 (fun () -> P784.lower_message (P784.Effort_update (Some "high784"))));
+  p784 "cached" (try784 (fun () -> P784.lower_message_cached None (P784.System "s784")));
+  p784 "cached" (try784 (fun () -> P784.lower_message_cached marker784 (P784.User_content [text784 "c784"])));
+  p784 "cached" (try784 (fun () -> P784.lower_message_cached None (P784.User "u784")));
+  p784 "cached" (try784 (fun () -> P784.lower_message_cached marker784 (P784.User_content [text784 "b784"; text784 "a784"])));
+  p784 "cached" (try784 (fun () -> P784.lower_message_cached None (asst784 ~text784:"t784" ~reasoning784:"r784" ())));
+  p784 "cached" (try784 (fun () -> P784.lower_message_cached None (P784.Tool_result {id="1"; content="r784"})));
+  p784 "cached" (js784 (Message.Array (P784.lower_messages_cached None (P784.User "u784"))));
+  p784 "cached" (js784 (Message.Array (P784.lower_messages_cached marker784 (P784.Tool_result_content {id="1"; content=[text784 "a784"; text784 "b784"]}))));
+  p784 "cached" (js784 (Message.Array (P784.lower_messages_cached marker784 (P784.User_content [med784 (url784 "image/png" "http://i")]))));
+  p784 "cached" (try784 (fun () -> P784.lower_message_cached None (P784.System_update "x784")));
+  p784 "has tool" (b784 (P784.has_tool_history [P784.User "u784"; P784.Tool_result {id="1"; content="r784"}]));
+  p784 "has tool" (b784 (P784.has_tool_history [asst784 ~text784:"t784" ()]));
+  p784 "has tool" (b784 (P784.has_tool_history [P784.System "s784"]));
+  p784 "has tool" (b784 (P784.has_tool_history [P784.Assistant_content [text784 "a784"]]));
+  p784 "has tool" (b784 (P784.has_tool_history [asst784 ~reasoning784:"r784" ()]));
+  p784 "has tool" (b784 (P784.has_tool_history [P784.Tool_result_content {id="1"; content=[text784 "r784"]}; P784.User "u784"]));
+  p784 "contains" (b784 (P784.contains_sub "7845" "05"));
+  p784 "contains" (b784 (P784.contains_sub "abc784" "c5"));
+  p784 "contains" (b784 (P784.contains_sub "784" ""));
+  p784 "detect" (P784.max_tokens_field (req784 ~provider784:"groq-784" ~base_url784:"" []) ^ "/" ^ b784 (P784.supports_store (req784 ~provider784:"groq784" ~base_url784:"" [])) ^ "/" ^ b784 (P784.supports_strict_mode (req784 ~provider784:"groq784" ~base_url784:"" [])));
+  p784 "detect" (P784.max_tokens_field (req784 ~provider784:"openrouter-784" ~base_url784:"" []) ^ "/" ^ b784 (P784.supports_store (req784 ~provider784:"openrouter784" ~base_url784:"" [])) ^ "/" ^ b784 (P784.supports_strict_mode (req784 ~provider784:"openrouter784" ~base_url784:"" [])));
+  p784 "detect" (P784.max_tokens_field (req784 ~provider784:"together-784" ~base_url784:"" []) ^ "/" ^ b784 (P784.supports_store (req784 ~provider784:"together784" ~base_url784:"" [])) ^ "/" ^ b784 (P784.supports_strict_mode (req784 ~provider784:"together784" ~base_url784:"" [])));
+  p784 "detect" (P784.max_tokens_field (req784 ~provider784:"fireworks-784" ~base_url784:"" []) ^ "/" ^ b784 (P784.supports_store (req784 ~provider784:"fireworks784" ~base_url784:"" [])) ^ "/" ^ b784 (P784.supports_strict_mode (req784 ~provider784:"fireworks784" ~base_url784:"" [])));
+  p784 "detect" (P784.max_tokens_field (req784 ~provider784:"cerebras-784" ~base_url784:"" []) ^ "/" ^ b784 (P784.supports_store (req784 ~provider784:"cerebras784" ~base_url784:"" [])) ^ "/" ^ b784 (P784.supports_strict_mode (req784 ~provider784:"cerebras784" ~base_url784:"" [])));
+  p784 "detect" (P784.max_tokens_field (req784 ~provider784:"xai-784" ~base_url784:"" []) ^ "/" ^ b784 (P784.supports_store (req784 ~provider784:"xai784" ~base_url784:"" [])) ^ "/" ^ b784 (P784.supports_strict_mode (req784 ~provider784:"xai784" ~base_url784:"" [])));
+  p784 "detect" (P784.max_tokens_field (req784 ~provider784:"perplexity-784" ~base_url784:"" []) ^ "/" ^ b784 (P784.supports_store (req784 ~provider784:"perplexity784" ~base_url784:"" [])) ^ "/" ^ b784 (P784.supports_strict_mode (req784 ~provider784:"perplexity784" ~base_url784:"" [])));
+  p784 "detect" (P784.max_tokens_field (req784 ~provider784:"x" ~base_url784:"https://api.deepseek.com/v1" []) ^ "/" ^ b784 (P784.supports_store (req784 ~provider784:"x" ~base_url784:"https://api.deepseek.com/v1" [])) ^ "/" ^ b784 (P784.supports_strict_mode (req784 ~provider784:"x" ~base_url784:"https://api.deepseek.com/v1" [])));
+  p784 "detect" (P784.max_tokens_field (req784 ~provider784:"x" ~base_url784:"https://api.moonshot.ai/v1" []) ^ "/" ^ b784 (P784.supports_store (req784 ~provider784:"x" ~base_url784:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b784 (P784.supports_strict_mode (req784 ~provider784:"x" ~base_url784:"https://api.z.ai/api/paas/v4" [])));
+  p784 "explicit" (show_expl784 (req784 ~provider784:"openai" ~base_url784:"" ~model784:"gpt-784-mini" []));
+  p784 "explicit" (show_expl784 (req784 ~provider784:"digitalocean" ~base_url784:"" ~model784:"claude-784" []));
+  p784 "explicit" (show_expl784 (req784 ~provider784:"openrouter" ~base_url784:"" ~model784:"anthropic/claude-784-sonnet" []));
+  p784 "explicit" (show_expl784 (req784 ~provider784:"openrouter" ~base_url784:"" ~model784:"openai/gpt-784" []));
+  p784 "explicit" (show_expl784 (req784 ~provider784:"alibaba" ~base_url784:"" ~model784:"qwen3-784" []));
+  p784 "explicit" (show_expl784 (req784 ~provider784:"alibaba" ~base_url784:"" ~model784:"qwq-784-max" []));
+  p784 "explicit" (show_expl784 (req784 ~provider784:"alibaba" ~base_url784:"" ~model784:"glm-784-air" []));
+  p784 "explicit" (show_expl784 (req784 ~provider784:"x" ~base_url784:"https://openrouter.ai/api/v1" ~model784:"google/gemini-784-pro" []));
+  p784 "explicit" (show_expl784 (req784 ~provider784:"x" ~base_url784:"https://inference.do-ai.run/v1" ~model784:"m784" []));
+  p784 "split" ((let (s784,o784,r784)=P784.split_system [P784.System "a784"; P784.System "b784"] in String.concat "+" s784 ^ "@" ^ string_of_int o784 ^ "/" ^ string_of_int (List.length r784)));
+  p784 "split" ((let (s784,o784,r784)=P784.split_system [P784.User "u"; P784.System "a784"; P784.System_update "x784"] in String.concat "+" s784 ^ "@" ^ string_of_int o784 ^ "/" ^ string_of_int (List.length r784)));
+  p784 "split" ((let (s784,o784,r784)=P784.split_system [P784.System_update "x784"; P784.User "u"] in String.concat "+" s784 ^ "@" ^ string_of_int o784 ^ "/" ^ string_of_int (List.length r784)));
+  p784 "split" ((let (s784,o784,r784)=P784.split_system [P784.System "d784"; P784.User "u"; P784.System ""] in String.concat "+" s784 ^ "@" ^ string_of_int o784 ^ "/" ^ string_of_int (List.length r784)));
+  p784 "abstract" ((let a784=P784.abstract_message (P784.System_update "s784") in a784.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt784 -> pt784.Ai_core.Cache_policy.kind) a784.content)));
+  p784 "abstract" ((let a784=P784.abstract_message (P784.User_content [text784 "u784"]) in a784.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt784 -> pt784.Ai_core.Cache_policy.kind) a784.content)));
+  p784 "abstract" ((let a784=P784.abstract_message (P784.Tool_result_content {id="1"; content=[text784 "r784"]}) in a784.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt784 -> pt784.Ai_core.Cache_policy.kind) a784.content)));
+  p784 "abstract" ((let a784=P784.abstract_message (asst784 ~text784:"a784" ()) in a784.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt784 -> pt784.Ai_core.Cache_policy.kind) a784.content)));
+  p784 "abstract" ((let a784=P784.abstract_message (P784.Effort_update (Some "low784")) in a784.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt784 -> pt784.Ai_core.Cache_policy.kind) a784.content)));
+  p784 "cache" ((let (mm784,tm784)=P784.cache_markers (req784 [P784.System "s784"; P784.User "u784"]) in string_of_int (List.length mm784) ^ "/" ^ string_of_int (List.length tm784)));
+  p784 "cache" ((let (mm784,tm784)=P784.cache_markers { (req784 ~provider784:"openrouter" [P784.User "u"; P784.System "s"]) with P784.tools=[tool784 "f784"; tool784 "g784"] } in String.concat "," (List.map (fun (i784,m784)->string_of_int i784 ^ "=" ^ (match m784 with None->"-"|Some v784->js784 v784)) mm784) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v784->js784 v784) tm784)));
+  p784 "cache" ((let p784=P784.cache_placement { (req784 ~provider784:"digitalocean" [P784.User "u"]) with P784.tools=[tool784 "f784"] } in string_of_int (List.length p784.system_hints) ^ "/" ^ string_of_int (List.length p784.message_hints) ^ "/" ^ string_of_int (List.length p784.tool_hints)));
+  p784 "cache" (body784 { (req784 ~provider784:"openrouter" [P784.User "u"]) with P784.tools=[tool784 "f784"; tool784 "g784"] });
+  p784 "cache" (body784 { (req784 [P784.System "s"; P784.User "u"]) with P784.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some false });
+  p784 "cache" (body784 { (req784 [P784.System "s"; P784.User "u"]) with P784.cache=None; cache_marker_writer=Some true });
+  p784 "body opts" (body784 { (req784 [P784.User "u"]) with P784.max_tokens=Some 0 });
+  p784 "body opts" (body784 { (req784 [P784.User "u"]) with P784.temperature=Some 1.784 });
+  p784 "body opts" (body784 { (req784 [P784.User "u"]) with P784.top_p=Some 1.784; frequency_penalty=Some (-0.784); presence_penalty=Some 0.784 });
+  p784 "body opts" (body784 { (req784 [P784.User "u"]) with P784.seed=Some (-784); stop=Some ["b784"; "c784"] });
+  p784 "body opts" (body784 { (req784 [P784.User "u"]) with P784.reasoning_effort=Some "high784" });
+  p784 "body opts" (body784 { (req784 [P784.User "u"]) with P784.store=Some false });
+  p784 "body opts" (body784 { (req784 [P784.User "u"]) with P784.parallel_tool_calls=Some true });
+  p784 "body opts" (body784 { (req784 [P784.User "u"]) with P784.metadata=Some []; safety_identifier=None; prompt_cache_key=None; service_tier=Some "flex784"; verbosity=Some "high784" });
+  p784 "body opts" (body784 { (req784 [P784.User "u"]) with P784.stream_usage=false });
+  p784 "body tools" (body784 { (req784 [P784.User "u"]) with P784.tools=[] });
+  p784 "body tools" (body784 { (req784 [P784.User "u"]) with P784.tools=[tool784 "g784"; tool784 "f784"]; tool_choice=Some P784.Required });
+  p784 "body tools" (body784 { (req784 [P784.User "u"]) with P784.tools=[tool784 "g784"]; tool_choice=Some P784.Auto });
+  p784 "body tools" (body784 { (req784 [P784.User "u"]) with P784.tools=[tool784 "f784"; tool784 "g784"]; tool_choice=Some P784.None_choice });
+  p784 "body tools" (body784 { (req784 [P784.User "u"]) with P784.tools=[tool784 "f784"]; tool_choice=Some (P784.Function "f784") });
+  p784 "body tools" (body784 { (req784 [P784.User "u"]) with P784.tool_choice=Some P784.Required });
+  p784 "body tools" (body784 { (req784 [P784.User "u"]) with P784.tool_choice=Some (P784.Function "z784") });
+  p784 "body tools" (body784 { (req784 [P784.User "u"]) with P784.tools=[P784.make_tool ~name:"n784" ~description:"d784" ~input_schema:(obj784 []) ()] });
+  p784 "body tools" (body784 { (req784 ~provider784:"groq" [P784.User "u"]) with P784.groq=false; tools=[tool784 "f784"] });
+  p784 "body msgs" (body784 (req784 [P784.User "u784"; asst784 ~text784:"a784" (); P784.System "s784"]));
+  p784 "body msgs" (body784 (req784 [P784.System_update "x784"; P784.User "u"]));
+  p784 "body msgs" (body784 (req784 [P784.System_update "x784"; P784.System "s784"; P784.User "u"]));
+  p784 "body msgs" (body784 (req784 [P784.System "s784"; P784.System ""; P784.User "u"]));
+  p784 "body msgs" (body784 { (req784 [P784.User "u"]) with P784.groq=true; reasoning_format=Some "parsed784"; include_reasoning=Some true; user=None });
+  p784 "body msgs" (body784 { (req784 ~model784:"gpt-oss-784" [P784.User "u"]) with P784.groq=true });
+  p784 "body msgs" (body784 { (req784 [asst784 ~reasoning784:"r784" ()]) with P784.groq=true });
+  p784 "body msgs" (body784 (req784 [P784.User "u784"; P784.Tool_result {id="1"; content="r784"}]));
+  p784 "classify" (err784 (P784.classify ~message:"" ()));
+  p784 "classify" (err784 (P784.classify ~message:"m784" ~status:0 ()));
+  p784 "classify" (err784 (P784.classify ~message:"rate_limit784" ~status:429 ()));
+  p784 "classify" (err784 (P784.classify ~message:"quota784" ~status:403 ()));
+  p784 "classify" (err784 (P784.classify ~message:"m" ~status:784 ~code:"invalid_api_key784" ()));
+  p784 "classify" (err784 (P784.classify ~message:"m" ~status:784 ~code:"model_not_found784" ()));
+  p784 "classify" (err784 (P784.classify ~message:"m" ~status:784 ~retry_after_ms:0 ()));
+  p784 "classify" (err784 (P784.classify ~message:"m" ~status:784 ~headers:[("Retry-After","784")] ~url:"https://api.openai.com/v784" ()));
+  p784 "classify" (err784 (P784.classify ~message:"context_length784" ~status:400 ()));
+  p784 "http ci" (err784 (P784.with_http (P784.classify ~message:"m784" ()) ~url:"https://c784/x" ~status:0 ~headers:[]));
+  p784 "http ci" (err784 (P784.with_http (P784.classify ~message:"m784b" ~status:784 ()) ~url:"https://d784" ~status:784 ~headers:[("Z784","w")]));
+  p784 "http ci" (b784 (P784.contains_ci "World784" "WOR"));
+  p784 "http ci" (b784 (P784.contains_ci "World784" "784x"));
+  p784 "http ci" (b784 (P784.contains_ci "a" "A"));
+  p784 "http ci" (b784 (P784.contains_ci "" ""));
+  p784 "finish stop" (fr784 "Stop");
+  p784 "finish length" (fr784 "LENGTH");
+  p784 "finish tool_calls" (fr784 "tool_calls784");
+  p784 "finish content_filter" (fr784 "content_filter784");
+  p784 "finish function_call" (fr784 "function_call784");
+  p784 "finish eos" (fr784 "eos");
+  p784 "finish end_turn" (fr784 "end_turn784");
+  p784 "finish max_tokens" (fr784 "max_tokens784");
+  p784 "finish refusal" (fr784 "refusal784");
+  p784 "usage" (fo784 (P784.sum_tokens [Some 7.84; Some 784.]));
+  p784 "usage" (fo784 (P784.sum_tokens [Some 784.; Some (-784.)]));
+  p784 "usage" (usage784 (P784.map_usage (Some (obj784 [("prompt_tokens",Message.Int 0)]))));
+  p784 "usage" (usage784 (P784.map_usage None));
+  p784 "usage" (usage784 (P784.map_usage (Some (obj784 [("prompt_tokens",Message.Int 1568);("completion_tokens",Message.Int 784);("total_tokens",Message.Int 784)]))));
+  p784 "usage" (usage784 (P784.map_usage (Some (obj784 [("prompt_tokens",Message.Int 784);("prompt_tokens_details",obj784 [("cached_tokens",Message.Int 1568)])]))));
+  p784 "usage" (usage784 (P784.map_usage (Some (obj784 [("completion_tokens",Message.Int 784);("completion_tokens_details",obj784 [("reasoning_tokens",Message.Int 0)])]))));
+  p784 "usage" (usage784 (P784.map_usage (Some (obj784 [("prompt_tokens",str784 "784");("completion_tokens",Message.Float 784.9)]))));
+  p784 "usage" (usage784 (P784.map_usage (Some (obj784 [("cost",Message.Float (-0.784))]))));
+  p784 "reasoning" ((match P784.reasoning_delta (obj784 [("reasoning_content",str784 "")]) with None->"None"|Some (k784,t784)->k784^"="^t784));
+  p784 "reasoning" ((match P784.reasoning_delta (obj784 [("reasoning_text",str784 "r784")]) with None->"None"|Some (k784,t784)->k784^"="^t784));
+  p784 "reasoning" ((match P784.reasoning_delta (obj784 [("reasoning",str784 "r784");("reasoning_text",str784 "r784b")]) with None->"None"|Some (k784,t784)->k784^"="^t784));
+  p784 "reasoning" ((match P784.reasoning_delta (obj784 [("reasoning",Message.Int 784)]) with None->"None"|Some (k784,t784)->k784^"="^t784));
+  p784 "reasoning" (so784 (P784.reasoning_detail_text (obj784 [("reasoning_details",Message.Array [obj784 [("type",str784 "reasoning.summary");("summary",str784 "S784")]])]) ~hide_summary:false));
+  p784 "reasoning" (so784 (P784.reasoning_detail_text (obj784 [("reasoning_details",Message.Array [obj784 [("type",str784 "reasoning.text");("text",str784 "T784")]])]) ~hide_summary:true));
+  p784 "reasoning" (so784 (P784.reasoning_detail_text (obj784 [("reasoning_details",Message.Array [])]) ~hide_summary:false));
+  p784 "reasoning" (so784 (P784.reasoning_detail_text (obj784 [("reasoning_details",Message.Array [obj784 [("type",str784 "reasoning.encrypted784")]])]) ~hide_summary:false));
+  p784 "step" (seq784 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c784\",\"function\":{\"name\":\"f784\",\"arguments\":\"{\\\"x\\\":784}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p784 "step" (seq784 ["{\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p784 "step" (seq784 ["{\"choices\":[{\"delta\":{\"refusal\":\"\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p784 "step" (seq784 ["{\"error\":{\"message\":\"boom784\",\"code\":784}}"]);
+  p784 "step" (seq784 ["784garbage"; "{\"choices\":[{\"delta\":{\"content\":\"a784\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p784 "step" (seq784 ["{\"choices\":[{\"delta\":{\"content\":true},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p784 "step" (seq784 ["{\"choices\":[]}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p784 "step" (seq784 ["{\"choices\":[{\"delta\":\"x784\",\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p784 "step" (seq784 ["{\"choices\":[{\"delta\":{\"reasoning_content\":\"r784\",\"content\":\"a784\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p784 "step usage" (seq784 ["{\"usage\":{\"completion_tokens\":784,\"completion_tokens_details\":{\"reasoning_tokens\":784}}}"; "[DONE]"]);
+  p784 "step usage" (seq784 ["{\"choices\":[{\"delta\":{\"content\":\"a784\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":784}}"; "[DONE]"]);
+  p784 "step usage" (seq784 ~raw784:false ["{\"choices\":[{\"delta\":{\"content\":\"a784\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p784 "step usage" (seq784 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r784\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p784 "step usage" (seq784 ["{\"choices\":[{\"delta\":{\"content\":\"x784\"},\"finish_reason\":\"stop784\"}]}"; "[DONE]"]);
+  p784 "step usage" (seq784 ["{\"choices\":[{\"delta\":{\"content\":\"a784\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":0.784}}"; "[DONE]"]);
+  p784 "step tools" (seq784 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":2,\"id\":\"d784\",\"function\":{\"name\":\"g784\",\"arguments\":\"{\\\"y\\\":784}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p784 "step tools" (seq784 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c784\",\"function\":{\"name\":\"f784\",\"arguments\":\"[784\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"784\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p784 "step tools" (seq784 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c784\",\"function\":{\"name\":\"f784\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c784\",\"function\":{\"name\":\"f784\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p784 "step tools" (seq784 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c784\",\"function\":{\"name\":\"\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p784 "step tools" (seq784 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":null,\"function\":{\"name\":\"f784\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p784 "step tools" (seq784 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c784\",\"function\":{\"name\":\"f784\",\"arguments\":\"[784\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p784 "sse" (sse784 "id:784\ndata: {\"choices\":[{\"delta\":{\"content\":\"a784\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p784 "sse" (sse784 "retry:784\ndata: {\"choices\":[{\"delta\":{\"content\":\"b784\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p784 "sse" (sse784 "data:[DONE]\n\n");
+  p784 "sse" (sse784 "\n\n");
+  p784 "sse" (sse784 ~require784:true "data: {\"choices\":[{\"delta\":{\"content\":\"a784\"},\"finish_reason\":\"length\"}]}\n\n");
+  p784 "sse" (sse784 "event:error784\ndata: {\"error\":{\"message\":\"boom784\"}}\n\n");
+  p784 "sse" (sse784 "data: {\"choices\":[{\"delta\":{\"content\":\"a784\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n");
+  p784 "sse" (sse784 "data: {\"choices\":[{\"delta\":{\"content\":\"a784\"}}]}\r\n\r\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p784 "custom" (String.concat "," (List.map fst (P784.custom_tools [ff784 "f784"] ["grammar784"; "text"])));
+  p784 "custom" (String.concat "," (List.map fst (P784.custom_tools [ff784 "g784"] ["text"; "grammar784"])));
+  p784 "custom" (String.concat "," (List.map fst (P784.custom_tools [] ["text"])));
+  p784 "custom" (body784 { (req784 [P784.User "u"]) with P784.tools=[ff784 "f784"]; freeform_formats=["text"; "grammar784"] });
+  p784 "custom" (body784 { (req784 [P784.User "u"]) with P784.tools=[ff784 "f784"; tool784 "g784"]; freeform_formats=["grammar784"] });
+  p784 "custom" (body784 { (req784 [P784.User "u"; asst784 ~calls784:[call784 "c1" "f784" (obj784 [("input",str784 "bye784")])] ()]) with P784.tools=[ff784 "f784"]; freeform_formats=["text"] });
+  p784 "tail" (body784 (req784 ~provider784:"openrouter" ~base_url784:"https://example.org" ~model784:"m784" [P784.User "u"]));
+  p784 "tail" (js784 (Message.Array [Message.Object [("a784", Message.Int 1568)]; str784 "y784"]));
+  p784 "tail" (seq784 ["{\"choices\":[{\"delta\":{\"content\":\"a784\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late1568\"}}"]);
+  p784 "tail" (usage784 (P784.map_usage (Some (obj784 [("cost",Message.Float 7.84);("completion_tokens",Message.Int 784)]))));
+  p784 "tail" (fr784 "stop784");
+  p784 "tail" (P784.audio_format "audio/ogg;codecs=opus");
+  p784 "tail" (try784 (fun () -> P784.lower_message (P784.User_content [text784 "cap784"; med784 (url784 "image/png" "http://i")])));
+  p784 "tail" (body784 { (req784 [P784.User "u"]) with P784.tools=[tool784 "f784"]; parallel_tool_calls=Some true; tool_choice=Some P784.Auto })
+   );
+   let all784 = List.rev !collected784 in
+   let slice784 a784 b784 =
+     List.filteri (fun i784 _ -> i784 >= a784 && i784 < b784) all784
+   in
+   check "D784 1 consts rev"
+     (slice784 0 8 =
+      [
+        "openai-chat|/chat/completions|https://api.openai.com/v1";
+        "{\"model\":\"784~Model?784&z=1568\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "784.875";
+        "-784.784";
+        "-7840000000000.0";
+        "15680000000000.0";
+        "1568.78";
+        "2.96439e-323" ])
+   ;
+   check "D784 2 js float 6"
+     (slice784 8 16 =
+      [
+        "-7.84e-308";
+        "179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368.0";
+        "784";
+        "-784.5";
+        "0.784";
+        "784784";
+        "78.4";
+        "0.784" ])
+   ;
+   check "D784 3 mj '2e'"
+     (slice784 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "15";
+        "784.0";
+        "-0";
+        "7.84e+06";
+        "-7.84e+07";
+        "3.14159" ])
+   ;
+   check "D784 4 jom 5.491234784890123"
+     (slice784 24 32 =
+      [
+        "-nan";
+        "inf";
+        "784785";
+        "7.84785e+17";
+        "{\"yy784\":true,\"zz784\":[]}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D784 5 native header"
+     (slice784 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"first784\"";
+        "None";
+        "wav784";
+        "wav784" ])
+   ;
+   check "D784 6 audio audio/xx-aac784"
+     (slice784 40 48 =
+      [
+        "vnd.wav784";
+        "Wav784";
+        "wav";
+        "wav";
+        "webm;codecs=784";
+        "784";
+        "784";
+        "" ])
+   ;
+   check "D784 7 media"
+     (slice784 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/avif784;base64,eno3ODQ=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/tiff784;base64,SUkq\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v784\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/avi784;base64,eno3ODQ=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/md784";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D784 8 media"
+     (slice784 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno3ODQ=\",\"format\":\"flac784\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"RklG\",\"format\":\"aac784\"}}";
+        "\"c784d784e784\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}},{\"type\":\"text\",\"text\":\"m784\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}}]";
+        "\" \"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}},{\"type\":\"text\",\"text\":\"after784\"}]" ])
+   ;
+   check "D784 9 luc"
+     (slice784 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"y784\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"z784\"}]";
+        "[{\"type\":\"text\",\"text\":\"b784\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":784}}]";
+        "<system-update>\010&amp;amp;784;\010</system-update>";
+        "<system-update>\010'784' &amp; \"x\"\010</system-update>";
+        "<system-update>\010&amp;lt;784&amp;gt;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\n784\"}";
+        "{\"role\":\"user\",\"content\":\"  u784  \"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\t\\n</system-update>\"}" ])
+   ;
+   check "D784 10 wrap lower"
+     (slice784 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h784\"}";
+        "{\"role\":\"user\",\"content\":\"u784\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"r784\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"t784\",\"reasoning\":\"r784\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"784\",\"type\":\"function\",\"function\":{\"name\":\"f784\",\"arguments\":\"[]\"}}]}" ])
+   ;
+   check "D784 11 assistant"
+     (slice784 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"\\\"raw784\\\"\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"true\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"-7.84\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":784}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":[]}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t784\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"y784\",\"content\":\"s784\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"\",\"content\":\"\"}" ])
+   ;
+   check "D784 12 toolcontent"
+     (slice784 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap784 head\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only784\\nmore784\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":\"s784\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"c784\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D784 13 cached"
+     (slice784 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":\"u784\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"b784\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"a784\"}]}";
+        "{\"role\":\"assistant\",\"content\":\"t784\",\"reasoning_content\":\"r784\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r784\"}";
+        "[{\"role\":\"user\",\"content\":\"u784\"}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"a784\\nb784\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx784\\n</system-update>\"}" ])
+   ;
+   check "D784 14 has tool"
+     (slice784 104 112 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false" ])
+   ;
+   check "D784 15 contains"
+     (slice784 112 120 =
+      [
+        "true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D784 16 detect"
+     (slice784 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D784 17 explicit"
+     (slice784 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a784+b784@2/0";
+        "@0/3";
+        "@0/2";
+        "d784@1/2";
+        "user:text" ])
+   ;
+   check "D784 18 abstract"
+     (slice784 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-,-";
+        "0/1/1";
+        "{\"model\":\"m784\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f784\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g784\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D784 19 cache"
+     (slice784 144 152 =
+      [
+        "{\"model\":\"m784\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m784\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m784\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":0,\"store\":false}";
+        "{\"model\":\"m784\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":1.784,\"store\":false}";
+        "{\"model\":\"m784\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":1.784,\"frequency_penalty\":-0.784,\"presence_penalty\":0.784,\"store\":false}";
+        "{\"model\":\"m784\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":-784,\"stop\":[\"b784\",\"c784\"],\"store\":false}";
+        "{\"model\":\"m784\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"high784\",\"store\":false}";
+        "{\"model\":\"m784\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D784 20 body opts"
+     (slice784 152 160 =
+      [
+        "{\"model\":\"m784\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m784\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"verbosity\":\"high784\",\"service_tier\":\"flex784\",\"metadata\":{}}";
+        "{\"model\":\"m784\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"store\":false}";
+        "{\"model\":\"m784\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m784\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g784\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"f784\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m784\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g784\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m784\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f784\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g784\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m784\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f784\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":{\"type\":\"function\",\"function\":{\"name\":\"f784\"}},\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D784 21 body tools"
+     (slice784 160 168 =
+      [
+        "{\"model\":\"m784\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"z784\", which is not one of the request's tools";
+        "{\"model\":\"m784\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"n784\",\"description\":\"d784\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m784\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f784\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "{\"model\":\"m784\",\"messages\":[{\"role\":\"user\",\"content\":\"u784\"},{\"role\":\"assistant\",\"content\":\"a784\"},{\"role\":\"system\",\"content\":\"s784\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m784\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx784\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m784\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx784\\n</system-update>\"},{\"role\":\"system\",\"content\":\"s784\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m784\",\"messages\":[{\"role\":\"system\",\"content\":\"s784\"},{\"role\":\"system\",\"content\":\"\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D784 22 body msgs"
+     (slice784 168 176 =
+      [
+        "{\"model\":\"m784\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed784\",\"include_reasoning\":true}";
+        "{\"model\":\"gpt-oss-784\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m784\",\"messages\":[{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r784\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m784\",\"messages\":[{\"role\":\"user\",\"content\":\"u784\"},{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r784\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg= status=None code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m784 status=Some 0 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=rate_limit784 status=Some 429 code=None body=None http=None retry=None cause=None";
+        "problem=auth msg=quota784 status=Some 403 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D784 23 classify"
+     (slice784 176 184 =
+      [
+        "problem=internal msg=m status=Some 784 code=Some invalid_api_key784 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 784 code=Some model_not_found784 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 784 code=None body=None http=None retry=Some 0 cause=None";
+        "problem=internal msg=m status=Some 784 code=None body=None http=https://api.openai.com/v784/784/retry-after=784 retry=None cause=None";
+        "problem=invalid-request msg=context_length784 status=Some 400 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m784 status=Some 0 code=None body=None http=https://c784/x/0/ retry=None cause=None";
+        "problem=internal msg=m784b status=Some 784 code=None body=None http=https://d784/784/z784=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D784 24 http ci"
+     (slice784 184 192 =
+      [
+        "false";
+        "true";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D784 25 finish eos"
+     (slice784 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 791.84";
+        "Some 0.";
+        "in=Some 0. out=None nonc=Some 0. cr=None cw=None rs=None tot=Some 0. cost=None src=-";
+        "None" ])
+   ;
+   check "D784 26 usage"
+     (slice784 200 208 =
+      [
+        "in=Some 1568. out=Some 784. nonc=Some 1568. cr=None cw=None rs=None tot=Some 784. cost=None src=-";
+        "in=Some 784. out=None nonc=Some 0. cr=Some 1568. cw=None rs=None tot=Some 784. cost=None src=-";
+        "in=None out=Some 784. nonc=None cr=None cw=None rs=Some 0. tot=Some 784. cost=None src=-";
+        "in=None out=Some 784.9 nonc=None cr=None cw=None rs=None tot=Some 784.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-";
+        "None";
+        "reasoning_text=r784";
+        "reasoning=r784" ])
+   ;
+   check "D784 27 reasoning"
+     (slice784 208 216 =
+      [
+        "None";
+        "Some S784";
+        "Some T784";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start c784 f784 | Tool_input_delta c784 f784 {\"x\":784} ;; Ok[3] Tool_input_end c784 f784 | Tool_call c784 f784 {\"x\":784} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D784 28 step"
+     (slice784 216 224 =
+      [
+        "Error problem=internal msg=boom784 status=Some 784 code=None body=Some {\"error\":{\"message\":\"boom784\",\"code\":784}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a784 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r784 | Text_start text-0 | Text_delta text-0 a784 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a784 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 784. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 784. cost=None src=-" ])
+   ;
+   check "D784 29 step usage"
+     (slice784 224 232 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 a784 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r784 ;; Ok[2] Reasoning_end reasoning-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x784 ;; Ok[2] Text_end text-0 | Finish unknown raw=stop784 usage=None ;; finish: Ok[1] Finish unknown raw=stop784 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a784 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.784 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.784 src=provider";
+        "Ok[2] Tool_input_start d784 g784 | Tool_input_delta d784 g784 {\"y\":784} ;; Ok[3] Tool_input_end d784 g784 | Tool_call d784 g784 {\"y\":784} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c784 f784 | Tool_input_delta c784 f784 {} | Tool_input_delta c784 f784 {} ;; Ok[3] Tool_input_end c784 f784 | Tool_input_error c784 f784 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D784 30 step tools"
+     (slice784 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c784 f784 | Tool_input_delta c784 f784 [784 ;; Ok[3] Tool_input_end c784 f784 | Tool_input_error c784 f784 raw=[784 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a784 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b784 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a784 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom784 status=None code=None body=Some {\"error\":{\"message\":\"boom784\"}} http=None retry=None cause=None" ])
+   ;
+   check "D784 31 sse"
+     (slice784 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a784 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a784 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f784";
+        "g784";
+        "";
+        "{\"model\":\"m784\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f784\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m784\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f784\",\"description\":\"d\",\"parameters\":{\"type\":\"object\",\"properties\":{\"input\":{\"type\":\"string\"}},\"required\":[\"input\"]},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g784\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m784\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f784\",\"input\":\"bye784\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f784\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D784 32 tail"
+     (slice784 248 256 =
+      [
+        "{\"model\":\"m784\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[{\"a784\":1568},\"y784\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a784 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late1568 status=None code=None body=Some {\"error\":{\"message\":\"late1568\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=None out=Some 784. nonc=None cr=None cw=None rs=None tot=Some 784. cost=Some 7.84 src=provider";
+        "unknown";
+        "ogg;codecs=opus";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap784\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
+        "{\"model\":\"m784\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f784\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
