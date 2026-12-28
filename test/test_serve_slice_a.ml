@@ -417534,5 +417534,796 @@ finish") reqh with
         "Ok[1] Tool_call c830 f {} native=google={\"thoughtSignature\":\"cs830\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r830 native=google={\"thoughtSignature\":\"rs830\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs830\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D831 Ai_core hundred-seventh deep
+     boundary remainder: rotation D828 Ai_core
+     hundred-sixth/D829 Provider_openai
+     hundred-sixth/D830 Provider_gemini
+     hundred-sixth, next Ai_core
+     hundred-seventh; self-take continuation,
+     D828-D830 delivered awaiting muse booking,
+     member msgs record-only. explore measured
+     Ai_core 3060 lines with one hundred six
+     prior faces still has a full remainder
+     (167/256 values differ from D828 after
+     rotation numeric normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D828 with
+     831/1662 values (gen831 flips 190/190
+     gen572 pairs forward a->b, same as D825,
+     opposite D828 direction; pair142 reverse
+     per D828 state, see gen831.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see
+     report.md. *)
+  (let module A831 = Ai_core in
+   let module M831 = Ai_core.Media in
+   let module C831 = Ai_core.Cache_policy in
+   let js831 = Json.to_string in
+   let parse831 s831 =
+     match Json.parse s831 with Ok j831 -> j831 | Error _ -> failwith s831
+   in
+   let b831 = string_of_bool in
+   let mjs831 =
+     let rec go831 = function
+       | Message.Null -> "null"
+       | Message.Bool x831 -> string_of_bool x831
+       | Message.Int i831 -> string_of_int i831
+       | Message.Float f831 -> string_of_float f831
+       | Message.String s831 -> "\"" ^ s831 ^ "\""
+       | Message.Array xs831 ->
+           "[" ^ String.concat "," (List.map go831 xs831) ^ "]"
+       | Message.Object fs831 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k831, v831) -> "\"" ^ k831 ^ "\":" ^ go831 v831) fs831)
+           ^ "}"
+     in
+     go831
+   in
+   let fo831 = function None -> "None" | Some f831 -> string_of_float f831 in
+   let hex831 s831 =
+     String.concat ""
+       (List.init (String.length s831)
+          (fun i831 -> Printf.sprintf "%02x" (Char.code s831.[i831])))
+   in
+   let collected831 = ref [] in
+   let p831 _label831 v831 = collected831 := v831 :: !collected831 in
+  (
+  (* token *)
+  p831 "sub zero neg" (fo831 (A831.subtract_tokens (Some 0.) (Some (-831.))));
+  p831 "sub inf neginf" (fo831 (A831.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p831 "sub nan" (fo831 (A831.subtract_tokens (Some nan) (Some nan)));
+  p831 "sub tiny" (fo831 (A831.subtract_tokens (Some 1662.) (Some 831.5)));
+  p831 "sum frac pair" (fo831 (A831.sum_tokens [Some 831.5; Some (-831.5); None]));
+  p831 "sum big" (fo831 (A831.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p831 "sum two none" (fo831 (A831.sum_tokens [None; None]));
+  p831 "sum cancel" (fo831 (A831.sum_tokens [Some 1.831; Some (-0.831); Some 1662.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p831 "visible neg o" (string_of_float (A831.visible_output_tokens (usage (Some 1662.) (Some 1662.))));
+  p831 "visible r half" (string_of_float (A831.visible_output_tokens (usage (Some (-831.)) (Some 0.))));
+  p831 "visible neg pos r" (string_of_float (A831.visible_output_tokens (usage None None)));
+  p831 "visible none r" (string_of_float (A831.visible_output_tokens (usage (Some 831.) (Some (-1662.)))));
+  (* tool result *)
+  p831 "trv text type" (js831 (A831.tool_result_value ~result_type:"error" (Json.String "e831")));
+  p831 "trv default type" (js831 (A831.tool_result_value (Json.Array [Json.Number "831"])));
+  p831 "trv empty type" (js831 (A831.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p831 "trv caps error" (js831 (A831.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p831 ("is_trv2 "^s) (b831 (A831.is_tool_result_value (parse831 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"831"}|};
+     {|{"type":"content","value":831}|}; {|{"type":"content","value":[{"type":"file","uri":"u831"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|831|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p831 ("san2 "^l) (hex831 (A831.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny831");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p831 "sanjson str top" (js831 (A831.sanitize_json (Json.String "a831\xed\xb0\x80")));
+  p831 "sanjson key surrogate" (js831 (A831.sanitize_json (Json.Object [("k831\xed\xa0\x80",Json.String "v831")])));
+  p831 "sanjson nested arr" (js831 (A831.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b831",Json.Array [Json.Object [("c831",Json.String "\xed\xb0\x80831")]])]])])));
+  (* allow *)
+  p831 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A831.Allow.atom lor A831.Allow.collection) (A831.Allow.all land A831.Allow.special) (A831.Allow.bool land A831.Allow.str) (lnot 831) (A831.Allow.infinity land A831.Allow.neg_infinity) (A831.Allow.arr lor A831.Allow.obj) (A831.Allow.num land A831.Allow.bool) (A831.Allow.str lor A831.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p831 ("repair2 "^String.escaped s) (String.escaped (A831.repair_json s)))
+    [{|{"i":831,}|}; "{'j':1662}"; {|"\udc00\ud800"|}; {|"\u831"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js831 (match allow with None -> A831.parse_partial s | Some a -> A831.parse_partial ~allow:a s)
+    with A831.Partial_json m -> "Partial:"^m | A831.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p831 ("pp2 "^String.escaped s) (pp s))
+    ["0x831"; "[831,1662)"; {|{"a":831)}|}; "\"x831\"z"; "[831:1662]"; "null831"; "true831"; "false831";
+     "[.831]"; "+831"; "831e+"; ".831"; "\"t831"; "[831,1662;]"; {|{'a':831}|};
+     "[831e999]"; "\t[831]\r"];
+  p831 "pp allow num str2" (pp ~allow:A831.Allow.num "true");
+  p831 "pp allow str num2" (pp ~allow:A831.Allow.str "null");
+  p831 "pp allow arr obj2" (pp ~allow:A831.Allow.arr "{\"a\":831}");
+  p831 "pp allow obj arr2" (pp ~allow:A831.Allow.obj "\"s831\"");
+  p831 "pp allow inf neg2" (pp ~allow:A831.Allow.infinity "-Infinity");
+  p831 "pp allow neginf pos2" (pp ~allow:A831.Allow.neg_infinity "Infinity");
+  p831 "pp allow zero arr2" (pp ~allow:0 "true");
+  p831 "pp allow atom arr2" (pp ~allow:A831.Allow.atom "{\"a\":831}");
+  (* merge *)
+  p831 "merge patch scalar over obj" (js831 (A831.merge_json (parse831 {|{"a":831}|}) (parse831 {|{"a":{"b":1662}}|})));
+  p831 "merge arr over arr" (js831 (A831.merge_json (parse831 {|{"a":[831]}|}) (parse831 {|{"a":831}|})));
+  p831 "merge empty obj patch" (js831 (A831.merge_json (parse831 {|{"a":831}|}) (parse831 {|{}|})));
+  p831 "merge null base" (js831 (A831.merge_json Json.Null (parse831 {|{"a":831}|})));
+  p831 "merge deep keep sibling" (js831 (A831.merge_json (parse831 {|{"a":{"b":831,"c":1662}}|}) (parse831 {|{"a":{"c":2493}}|})));
+  p831 "merge when in patch only" (js831 (A831.merge_json (parse831 {|{"when":{"x":831},"a":831}|}) (parse831 {|{"a":1662}|})));
+  p831 "merge num base obj patch" (js831 (A831.merge_json (Json.String "s831") (parse831 {|{"a":831}|})));
+  (* cost_matches *)
+  let cm w facts = match A831.cost_matches (parse831 w) facts with None -> "None" | Some v -> b831 v in
+  p831 "cm any empty2" (cm {|{"any":[]}|} []);
+  p831 "cm all both true" (cm {|{"all":[{"x":{"equals":831}},{"y":{"equals":1662}}]}|} [("x",A831.Fact_number 831.);("y",A831.Fact_number 831.)]);
+  p831 "cm any missing fact" (cm {|{"any":[{"x":{"equals":831}},{"y":{"equals":1662}}]}|} [("y",A831.Fact_number 1662.)]);
+  p831 "cm not missing" (cm {|{"not":{"x":{"equals":831}}}|} [("x",A831.Fact_number 831.)]);
+  p831 "cm not scalar" (cm {|{"not":"x831"}|} []);
+  p831 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A831.Fact_number 831.)]);
+  p831 "cm equals num vs str" (cm {|{"x":{"equals":831}}|} [("x",A831.Fact_string "831")]);
+  p831 "cm in nums" (cm {|{"x":{"in":[831,1662]}}|} [("x",A831.Fact_number 1662.)]);
+  p831 "cm lt str bound" (cm {|{"x":{"lt":831}}|} [("x",A831.Fact_number 831.)]);
+  p831 "cm gte eq bound" (cm {|{"x":{"gte":1662}}|} [("x",A831.Fact_number 831.)]);
+  p831 "cm lte over" (cm {|{"x":{"lte":1662}}|} [("x",A831.Fact_number 1662.)]);
+  p831 "cm unknown key cond" (cm {|{"x":{"neq":831}}|} [("x",A831.Fact_number 1662.)]);
+  (* override/factor *)
+  p831 "override overrides null" (js831 (A831.cost_override (parse831 {|{"price":831,"overrides":null}|}) []));
+  p831 "override string item" (js831 (A831.cost_override (parse831 {|{"price":831,"overrides":["x831"]}|}) []));
+  p831 "override no when match" (js831 (A831.cost_override (parse831 {|{"price":831,"overrides":[{"when":{"x":{"equals":1}},"price":1662},{"price":2493}]}|}) []));
+  p831 "override when missing fact" (js831 (A831.cost_override (parse831 {|{"price":831,"overrides":[{"when":{"x":{"equals":831}},"price":1662},{"price":2493}]}|}) []));
+  let cf f path = string_of_float (A831.cost_factor_at (parse831 f) path) in
+  p831 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p831 "cf deep num" (cf {|{"a":{"b":1662}}|} ["a";"b"]);
+  p831 "cf scalar mid path" (cf {|{"a":831}|} ["a";"b"]);
+  p831 "cf numeric string" (cf {|{"a":"x831"}|} ["a"]);
+  p831 "cf empty path obj" (cf {|831|} []);
+  p831 "cf arr leaf" (cf {|{"a":[831,1662]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A831.estimate_cost (parse831 cost) u facts) in
+  let u = A831.empty_cost_usage in
+  p831 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1662.; cache_read_input_tokens=Some 1662.} []);
+  p831 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p831 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 831.; reasoning_tokens=Some 1662.} []);
+  p831 "est websearch zero" (est {|{"webSearch":{"price":831}}|} {u with web_searches=Some 2.} []);
+  p831 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":831}]}|}
+    {u with input_tokens=Some 831.} [("x",A831.Fact_number 1.)]);
+  p831 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":831}}}|} {u with media=[("audio","input",[("seconds",1662.)])]} []);
+  p831 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 831000.; input_tokens=Some 1662.} []);
+  p831 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A831.Fact_string s->s|A831.Fact_number n->string_of_float n|A831.Fact_bool x->b831 x))
+    (A831.cost_facts ~usage:usg ~body:(parse831 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p831 "facts tier string" (facts {|{"service_tier":"flex831","speed":"fast831"}|} Turn.empty_usage None);
+  p831 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p831 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1662.; cacheReadInputTokens=Some 1662.} None);
+  p831 "trim no slash" (String.escaped (A831.trim_base_url "http://h831/api/"));
+  p831 "trim empty" (String.escaped (A831.trim_base_url "/"));
+  p831 "encode reserved" (A831.encode_uri_component "a+b=c&d");
+  p831 "encode tilde bang" (A831.encode_uri_component "!831*()");
+  p831 "encode space pct" (A831.encode_uri_component "x@y:z831");
+  List.iter (fun s -> p831 ("valid2 "^s) (b831 (A831.valid_url s)))
+    ["http://h831:80/x"; "wss://h/x831"; "https://h/%2"; "http://h831-";
+     "https://h/p#831"; "http://[::1]"; "http://h:0"; "http://.h831"];
+  p831 "query append second" (A831.apply_query "http://h/p#frag" [("z",["831"])]);
+  p831 "query empty val" (A831.apply_query "http://h/p?b=0" [("b",[""])]);
+  p831 "query dup keys list" (A831.apply_query "http://h/p?a=0" [("a",["831";"1662"])]);
+  p831 "query multi vals2" (A831.apply_query "http://h/p" [("a",[]);("b",["831"])]);
+  p831 "render slash path" (match A831.endpoint_render ~base_url:"http://h/api/" ~path:"v831" () with Ok s->s|Error e->e);
+  p831 "render query list" (match A831.endpoint_render ~base_url:"http://h/" ~path:"/v831" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p831 "render no base path" (match A831.endpoint_render ~base_url:"" ~path:"/v831" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A831.history_message = { role; content } in
+  let call id name ns pe = A831.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A831.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A831.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A831.History_text t -> "text:"^t | A831.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A831.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js831 r.result | A831.History_file j -> "file:"^js831 j) m.content)^"]") msgs) in
+  let txt v = parse831 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p831 "norm call result same msg" (show (A831.normalize_tool_history [msg "assistant" [A831.History_text "first831"]; msg "assistant" [call "c831" "f831" None false];
+    msg "tool" [res "c831" "f831" None false (txt "ok831")]]));
+  p831 "norm pe call only" (show (A831.normalize_tool_history [msg "assistant" [call "831" "h831" (Some "ns831") true]; msg "tool" [res "831" "h831" (Some "ns831") true (txt "ok831")]]));
+  p831 "norm dup result" (show (A831.normalize_tool_history [msg "assistant" [call "831" "f" None false; call "1662" "g" None true];
+    msg "tool" [res "831" "f" None false (txt "a831"); res "1662" "g" None true (txt "dup831")]]));
+  p831 "norm system only" (show (A831.normalize_tool_history [msg "system" [A831.History_text "dev831"]]));
+  p831 "norm file part" (show (A831.normalize_tool_history [msg "user" [A831.History_file (parse831 {|{"uri":"u831.png","mime":"image/png"}|})]]));
+  p831 "norm ns mismatch" (show (A831.normalize_tool_history [msg "assistant" [call "831" "f" (Some "a831") false];
+    msg "tool" [res "831" "f" None false (txt "x831")]]));
+  p831 "norm assistant mid" (show (A831.normalize_tool_history [msg "assistant" [A831.History_text "mid831"]; msg "tool" [res "831" "f" None false (txt "x831")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A831.Fold_text t -> "T:"^t.text | A831.Fold_reasoning r -> "R:"^r.text
+    | A831.Fold_tool_call c -> "C:"^c.id^":"^c.name | A831.Fold_tool_result r -> "Res:"^r.id
+    | A831.Fold_compaction c -> "Comp:"^c.provider) (A831.fold_content st)) in
+  let fold evs = let st = A831.fold_empty () in List.iter (fun e -> ignore (A831.fold_reduce st e)) evs; st in
+  p831 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="831";text="a831";native=None};
+    Turn.Reasoning_delta{id="1662";text="r831";native=None}; Turn.Text_delta{id="831";text="b831";native=None}]));
+  p831 "fold complete stop" (match A831.fold_complete (fold [Turn.Text_delta{id="1";text="yo831";native=None};
+    Turn.Text_delta{id="1";text="more831";native=None}]) with Some _ -> "some" | None -> "none");
+  p831 "fold partial reasoning" (match A831.partial_of_fold (fold [Turn.Reasoning_delta{id="831";text="part831";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p831 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t831a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t831b";name="g831";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A831.fold_tool_call) -> c.id) (A831.fold_tool_calls st)));
+  p831 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p831 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b831";native=None}]));
+  p831 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au831 = A831.Auth in
+  p831 "secret placeholder2" (b831 (A831.Secret.is_placeholder (A831.Secret.make "placeholder831")) ^ b831 (A831.Secret.is_placeholder (A831.Secret.make ""))
+    ^ A831.Secret.to_string (A831.Secret.make "sk-831") ^ js831 (A831.Secret.to_json (A831.Secret.make "sk-831")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au831.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p831 "auth get header exact" (match Au831.get_header [("X-A","831");("x-a","1662")] "x-a" with Some v -> v | None -> "none");
+  p831 "auth set replace dup" (hdrs (Au831.set_header [("X-A","831");("x-a","1662")] "X-A" "2493"));
+  p831 "auth remove exact" (hdrs (Au831.remove_header [("X-A","831");("X-B","1662")] "x-b"));
+  p831 "auth bearer value" (apply (Au831.bearer "tok831") []);
+  p831 "auth header empty name" (apply (Au831.header "X-831" "") []);
+  p831 "auth api_key env first" (apply (Au831.from_authentication ~env:(fun n -> if n="K2" then Some "v831" else None) (Au831.api_key ["K1";"K2"]) None) []);
+  p831 "auth api_key env none" (apply (Au831.from_authentication ~env:(fun _ -> Some "env831") (Au831.api_key ["K831"]) None) []);
+  p831 "auth api_key explicit none" (apply (Au831.from_authentication ~env:(fun _ -> Some "env831") (Au831.api_key ["K"]) (Some (Some "tok831"))) []);
+  p831 "auth custom error" (apply (Au831.custom (fun hs -> Ok hs)) [("a831","b831")]);
+  p831 "auth and_then both ok" (apply (Au831.and_then (Au831.header "a" "831") (Au831.header "a" "1662")) []);
+  p831 "auth or_else second" (apply (Au831.or_else (Au831.custom (fun _ -> Error (Au831.missing "x831"))) (Au831.header "c" "1662")) []);
+  p831 "auth to_ai_error named" (let (t,m) = Au831.to_ai_error (Au831.missing "K831") in t^":"^m);
+  p831 "auth config env set" (apply (Au831.credential_bearer (Au831.config ~env:(fun _ -> Some "env831") "K831")) []);
+  (* media *)
+  p831 "kind forms4" (String.concat "," (List.map M831.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p831 ("detect2 "^l) (match M831.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf831","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p831 ("ext2 "^s) (match M831.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p831 "filetype upper ext" (match M831.file_media_type "junk831" "photo831.PNG" with Some t -> t | None -> "none");
+  p831 "filetype dotfile" (match M831.file_media_type "junk831" "noext831" with Some t -> t | None -> "none");
+  let asset a = a.M831.media_type ^ "|" ^ (match a.M831.source with M831.Bytes r -> "bytes:"^hex831 r.data | M831.Base64 r -> "b64:"^r.data | M831.Url r -> "url:"^r.url | M831.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M831.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p831 ("dataurl4 "^s) (tryasset (fun () -> M831.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p831 "parse data url b64" (match M831.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p831 ("isb64d "^String.escaped s) (b831 (M831.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p831 ("decodeheadd "^String.escaped s) (hex831 (M831.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p831 "b64 encode3" (String.concat "," (List.map M831.base64_encode [""; "a"; "ab"; "\x00\x01"; "1662"]));
+  p831 "make string url" (tryasset (fun () -> M831.make (M831.String_input "https://h/x831.jpg")));
+  p831 "make bytes png" (tryasset (fun () -> M831.make (M831.Bytes_input "GIF89a831")));
+  p831 "image data url" (tryasset (fun () -> M831.image (M831.String_input "https://h/x831.mp4")));
+  p831 "inline bytes2" (match M831.inline (M831.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p831 "inline url" (match M831.inline (M831.url ~media_type:"video/mp4" "https://h/i831.mp4") with Some _ -> "some" | None -> "none");
+  p831 "is_image forms2" (String.concat "," (List.map (fun mt -> b831 (M831.is_image_asset (M831.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p831 "source b64 json" (js831 (M831.source_to_json (M831.Base64 {data="QQ==";media_type="image/gif"})));
+  p831 "source ref json" (js831 (M831.source_to_json (M831.Ref {provider="openai";id="f831";media_type=Some "image/png"})));
+  p831 "source of json ref" (match M831.source_of_json (parse831 {|{"type":"url","url":"https://h/z831.png"}|}) with Some s -> js831 (M831.source_to_json s) | None -> "none");
+  p831 "asset json plain" (js831 (M831.asset_to_json (M831.bytes ~media_type:"image/gif" "GIF89a")));
+  p831 "local https ok" (match M831.local_file_rejection (M831.url "file:///tmp/x831.png") with Some m -> m | None -> "none");
+  p831 "expires set" (fo831 (M831.expires_at (M831.url ~expires_at:831. "https://h/x")));
+  p831 "from tool file https" (asset (M831.from_tool_file ~uri:"https://h/t831.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C831.No_explicit -> "none" | C831.Explicit_all -> "all" | C831.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p831 ("gateway4 "^s) (expl (C831.gateway_cache s)))
+    ["anthropic/claude-831"; "azure/gpt-831"; "vertex/gemini-831"; "cohere/x831"; "xai/x831"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C831.r_tools r.C831.r_system
+    (match r.C831.r_messages with None -> "none" | Some C831.Latest_user_message -> "user" | Some C831.Latest_assistant -> "asst" | Some (C831.Tail n) -> "tail"^string_of_int n) in
+  p831 "resolve object tail" (resolved (C831.resolve (Some (C831.Object {tools=Some true;system=Some true;messages=Some (Some (C831.Tail 0));ttl=Some "1h"}))));
+  p831 "resolve object none-msg" (resolved (C831.resolve (Some (C831.Object {tools=Some true;system=Some true;messages=Some (Some C831.Latest_assistant);ttl=Some "24h"}))));
+  p831 "resolve absent" (resolved (C831.resolve None));
+  p831 "select no-explicit auto" (resolved (C831.select_policy C831.No_explicit None));
+  p831 "select targets auto2" (resolved (C831.select_policy (C831.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C831.part = { kind; cache } in
+  let hint ttl : C831.hint = { ttl } in
+  let req tools system messages cache explicit : C831.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p831:C831.part) = p831.kind^(match p831.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C831.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C831.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C831.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C831.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C831.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C831.messages)^"]" in
+  let msgc role kinds : C831.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p831 "cache auto tools sys" (showreq (C831.apply (req [C831.Tool{name="b831";cache=None};C831.Namespace{name="ns831";tools=[C831.Tool{name="a831";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C831.Auto) C831.Explicit_all)));
+  p831 "cache manual tool hint2" (showreq (C831.with_manual (req [C831.Tool{name="t831";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C831.Explicit_all)
+    {C831.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p831 "cache manual mixed oob" (showreq (C831.with_manual (req [] [] [] None C831.Explicit_all)
+    {C831.tool_hints=[(-1,hint None)];system_hints=[(831,hint None)];message_hints=[((0,831),hint None)]}));
+  p831 "breakpoints cap0" (let bp = C831.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C831.max_breakpoints);
+  p831 "cache control hint5m" (let bp = C831.new_breakpoints () in
+    match C831.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs831 j | None -> "none");
+  p831 "cache control drain" (let bp = C831.new_breakpoints ~cap:2 () in
+    let first = C831.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C831.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p831 "places none policy" (b831 (C831.places_markers (req [] [] [] None C831.No_explicit)));
+  p831 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs831 v) (C831.openai_ttl_fields C831.Explicit_all (Some (C831.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p831 "manual of applied2" (let r = C831.apply (req [C831.Tool{name="t831";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C831.Auto) C831.Explicit_all) in
+    let m = C831.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p831 "partial to json2" (js831 (A831.partial_to_json {A831.text=""}));
+  p831 "partial of json text" (match A831.partial_of_json (parse831 {|{"text":"hi831"}|}) with Some x -> x.text | None -> "none");
+  p831 "partial of json scalar" (match A831.partial_of_json (parse831 {|{"text":831}|}) with Some x -> x.text | None -> "none");
+  p831 "with partial set" (let e = {A831.reason_tag="Y831";message="m831";partial=None} in
+    match (A831.with_partial e (Some {A831.text=""})).partial with Some x -> x.text | None -> "none");
+  p831 "with partial keep" (let e = {A831.reason_tag="Y831";message="m831";partial=Some {A831.text=""}} in
+    match (A831.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E831 = A831.Extraction in
+  p831 "ext consts2" (E831.provider ^ "|" ^ E831.route_name ^ "|" ^ string_of_int (List.length E831.answer_types));
+  p831 "ext endpoint plain" (E831.endpoint_path "/a/b831/" ^ "|" ^ E831.endpoint_path "");
+  p831 "ext body plain" (js831 (E831.body ~model_id:"m831" ~input:"" ~fields:[] ()));
+  p831 "ext validate bogus" (match E831.validate_fields [("f831", parse831 {|{"type":"bogus831"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p831 "ext is answer3" (String.concat "," (List.map (fun t -> b831 (E831.is_answer_type t)) ["boolean";"estimate";"bogus831";""]));
+  let dec t s = match E831.decode_answer t (parse831 s) with Ok j -> js831 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p831 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":831}|}); ("number",{|{"value":"831"}|});
+     ("date",{|{"value":831}|}); ("list",{|{"value":"x831"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E831.decode_response ~fields (parse831 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js831 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo831 u.inputTokens^"/"^fo831 u.outputTokens^"/"^fo831 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p831 "ext resp two fields" (resp [("f",parse831 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b831"}}}}|});
+  p831 "ext resp extra answer" (resp [("f",parse831 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":831}}}}|});
+  p831 "ext resp empty env" (resp [("f",parse831 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp831 = A831.Compaction in
+  p831 "comp part full" (match Cp831.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q831");("encrypted",Message.String "enc831")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p831 "comp part summary only2" (match Cp831.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p831")]) with
+    Some c -> c.provider | None -> "none");
+  p831 "comp part null" (match Cp831.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p831 "comp resp with usage" (match Cp831.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b831 (u <> None) | None -> "none");
+  p831 "comp resp scalar" (match Cp831.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p831 "comp can forms2" (String.concat "," (List.map (fun m -> b831 (Cp831.can_compact ?mechanism:m Cp831.no_compact_api))
+    [Some "endpoint"; Some "trigger831"; Some ""]));
+  p831 "comp unsupported trigger2" (match Cp831.unsupported_compaction ~provider:"p831" ~route:"r831" ~mechanism:"endpoint831" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p831 "comp unsupported endpoint2" (match Cp831.unsupported_compaction ~provider:"p831" ~route:"r831" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re831 = A831.Request_encoding in
+  p831 "enc of valid2" (String.concat "," (List.map (fun s -> match Re831.of_string s with Some e -> Re831.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p831 "enc threshold2" (string_of_int (Re831.fast_gzip_threshold / 831));
+  p831 "enc headers gzip" (let (hs, body) = Re831.headers ~encoding:Re831.Zstd "hi831" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p831 "enc compress small" (match Re831.compress "x831" (Some Re831.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p831 "enc compress none enc" (match Re831.compress "x831" (Some Re831.None_encoding) with Some _ -> "some" | None -> "none");
+  p831 "enc decompress plain" (match Re831.decompress Re831.Gzip "not-gzip831" with Some s -> s | None -> "none");
+  (* route *)
+  let module R831 = A831.Route_adapter in
+  let proto : (Json.t, string, int) R831.protocol = { id="p831";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R831.http ~name:"n831" ~kind:"k831" ~protocol:proto ~path:"v831" in
+  let model = { R831.id="m831"; provider="prov831"; api } in
+  let reqh = R831.request ~model:{model with api=R831.with_base_url api "http://h/base831/"} ~prompt:"hi831" in
+  p831 "route compile slash" (match R831.compile reqh with Ok pr -> pr.url ^ " " ^ js831 pr.body | Error e -> e.message);
+  p831 "route terminal ok" (match R831.require_terminal ~route:"r831"
+      [Turn.Text_delta{id="1";text="hi831";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p831 "route terminal no finish" (match R831.require_terminal ~route:"r831"
+      [Turn.Text_delta{id="1";text="hi831";native=None}; Turn.Text_delta{id="2";text="more831";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p831 "route stream empty" (match R831.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p831 "route generate finish2" (match R831.generate ~send:(fun ~url:_ ~body:_ -> "a831\nb831\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all831 = List.rev !collected831 in
+   let slice831 a831 b831 =
+     List.filteri (fun i831 _ -> i831 >= a831 && i831 < b831) all831
+   in
+   check "D831 1 token sub sum"
+     (slice831 0 8 =
+      [
+        "831.";
+        "0.";
+        "nan";
+        "830.5";
+        "0.";
+        "-inf";
+        "None";
+        "1663." ])
+   ;
+   check "D831 2 visible tool-result"
+     (slice831 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "2493.";
+        "{\"type\":\"error\",\"value\":\"e831\"}";
+        "{\"type\":\"json\",\"value\":[831]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D831 3 is-value sanitize"
+     (slice831 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D831 4 sanitize json allow repair"
+     (slice831 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D831 5 repair parse-partial"
+     (slice831 32 40 =
+      [
+        "780d0a79383331";
+        "0b1b";
+        "e29da4";
+        "\"a831\239\191\189\"";
+        "{\"k831\239\191\189\":\"v831\"}";
+        "{\"a\":[{\"b831\":[{\"c831\":\"\239\191\189831\"}]}]}";
+        "511 496 0 -832 0 12 0 13";
+        "{\\\"i\\\":831,}" ])
+   ;
+   check "D831 6 parse-partial shapes"
+     (slice831 40 48 =
+      [
+        "{'j':1662}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u831\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[831]";
+        "{}" ])
+   ;
+   check "D831 7 parse-partial allow merge"
+     (slice831 48 56 =
+      [
+        "\"x831\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "831" ])
+   ;
+   check "D831 8 merge cost-matches"
+     (slice831 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t831\"";
+        "[831]";
+        "{}";
+        "[831e999]";
+        "[831]";
+        "true";
+        "null" ])
+   ;
+   check "D831 9 cost-matches ops"
+     (slice831 64 72 =
+      [
+        "{\"a\":831}";
+        "\"s831\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":831}";
+        "{\"a\":{\"b\":1662}}";
+        "{\"a\":831}" ])
+   ;
+   check "D831 10 override factor"
+     (slice831 72 80 =
+      [
+        "{\"a\":831}";
+        "{\"a\":831}";
+        "{\"a\":{\"b\":831,\"c\":2493}}";
+        "{\"when\":{\"x\":831},\"a\":1662}";
+        "{\"a\":831}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D831 11 factor estimate"
+     (slice831 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D831 12 estimate facts trim encode"
+     (slice831 88 96 =
+      [
+        "false";
+        "{\"price\":831,\"overrides\":null}";
+        "{\"price\":831,\"overrides\":[\"x831\"]}";
+        "{\"price\":831,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1662},{\"price\":2493}]}";
+        "{\"price\":831,\"overrides\":[{\"when\":{\"x\":{\"equals\":831}},\"price\":1662},{\"price\":2493}]}";
+        "1.";
+        "1662.";
+        "831." ])
+   ;
+   check "D831 13 encode valid-url"
+     (slice831 96 104 =
+      [
+        "1.";
+        "831.";
+        "1.";
+        "0.";
+        "0.";
+        "1662.";
+        "1.662";
+        "1662." ])
+   ;
+   check "D831 14 valid-url query endpoint"
+     (slice831 104 112 =
+      [
+        "1381122.";
+        "831.";
+        "inf";
+        "serviceTier=flex831,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1662.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h831/api";
+        "" ])
+   ;
+   check "D831 15 endpoint normalize"
+     (slice831 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!831*()";
+        "x%40y%3Az831";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D831 16 normalize fold"
+     (slice831 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=831";
+        "http://h/p?b=";
+        "http://h/p?a=831&a=1662";
+        "http://h/p?b=831";
+        "http://h/apiv831" ])
+   ;
+   check "D831 17 fold secret auth"
+     (slice831 128 136 =
+      [
+        "http://h/v831?";
+        "InvalidRequest: Invalid request URL: /v831";
+        "assistant:[text:first831] | assistant:[call:c831/f831] | tool:[res:c831/f831={\"type\":\"text\",\"value\":\"ok831\"}]";
+        "assistant:[call:831/h831] | tool:[res:831/h831={\"type\":\"text\",\"value\":\"ok831\"}]";
+        "assistant:[call:831/f,call:1662/g] | tool:[res:831/f={\"type\":\"text\",\"value\":\"a831\"},res:1662/g={\"type\":\"text\",\"value\":\"dup831\"}]";
+        "system:[text:dev831]";
+        "user:[file:{\"uri\":\"u831.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:831/f] | tool:[res:831/f={\"type\":\"text\",\"value\":\"x831\"}]" ])
+   ;
+   check "D831 18 auth headers api-key"
+     (slice831 136 144 =
+      [
+        "assistant:[text:mid831] | tool:[res:831/f={\"type\":\"text\",\"value\":\"x831\"}]";
+        "T:a831b831,R:r831";
+        "none";
+        "None";
+        "t831a,t831b";
+        "";
+        "T:ab831";
+        "R:r" ])
+   ;
+   check "D831 19 auth custom media kind"
+     (slice831 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "831";
+        "x-a=2493";
+        "X-A=831";
+        "Ok authorization=Bearer tok831";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v831";
+        "Ok authorization=Bearer env831" ])
+   ;
+   check "D831 20 media detect extension"
+     (slice831 152 160 =
+      [
+        "Ok authorization=Bearer tok831";
+        "Ok a831=b831";
+        "Ok a=1662";
+        "Ok c=1662";
+        "Authentication:Missing auth credential: K831";
+        "Ok authorization=Bearer env831";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D831 21 media data-url base64"
+     (slice831 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D831 22 base64 make inline"
+     (slice831 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D831 23 inline source asset"
+     (slice831 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D831 24 asset gateway resolve"
+     (slice831 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTY2Mg==";
+        "application/octet-stream|url:https://h/x831.jpg";
+        "image/gif|bytes:474946383961383331";
+        "application/octet-stream|url:https://h/x831.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D831 25 resolve select cache"
+     (slice831 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f831\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z831.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "831.";
+        "audio/mpeg|url:https://h/t831.mp3";
+        "all" ])
+   ;
+   check "D831 26 cache manual breakpoints"
+     (slice831 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D831 27 breakpoints places partial"
+     (slice831 208 216 =
+      [
+        "false true none";
+        "tools[b831,ns831(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t831] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D831 28 partial extraction"
+     (slice831 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi831";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D831 29 extraction decode response"
+     (slice831 224 232 =
+      [
+        "//a/b831/|/";
+        "{\"model\":\"m831\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D831 30 compaction encoding"
+     (slice831 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b831\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q831/-";
+        "none";
+        "none" ])
+   ;
+   check "D831 31 encoding route"
+     (slice831 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint831";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "2523";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D831 32 route terminal stream"
+     (slice831 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base831/v831 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
