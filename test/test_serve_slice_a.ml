@@ -347464,5 +347464,796 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap742\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m742\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f742\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D743 Provider_gemini seventy-seventh deep
+     boundary remainder: rotation
+     D740 gemini seventy-sixth/D741 ai_core
+     seventy-seventh/D742 openai seventy-seventh;
+     self-take continuation, D742 sent 103464
+     awaiting muse booking, no new muse message
+     since watermark 103465.
+     explore measured Provider_gemini 1117 lines
+     with seventy-six prior faces still has a
+     full remainder (180/256 values differ from
+     D740 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     seventy-seventh is taken. Pins flipped
+     spellings/shapes (743/1486 numerics, gen743
+     flips 215/215 gen574 pairs forward a->b,
+     opposite D740 direction, same as D737):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D740 spellings.
+     codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M743 = struct
+   module G743 = Provider_gemini let js743 = Provider_openai.json_to_string let obj743 f743 = Message.Object f743
+   let str743 s743 = Message.String s743 let b743 = string_of_bool
+   let asset743 source743 media_type743 : Ai_core.Media.asset = { source = source743; media_type = media_type743 }
+   let url743 url media_type743 = asset743 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type743 let ref743 provider id media_type743 =
+   asset743 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type743 let b64_743 data media_type743 =
+   asset743 (Ai_core.Media.Base64 { data; media_type = media_type743 }) media_type743
+   let bytes743 data media_type743 = asset743 (Ai_core.Media.Bytes { data; media_type = media_type743 })
+   media_type743 let try743 f743 = try js743 (f743 ()) with Failure m743 -> "Failure: " ^ m743
+   let req743 ?(model743 = "gemini-3-pro") msgs743 =
+   G743.default_request ~provider:"google" ~model:model743 msgs743 let contents743 ?model743 msgs743 =
+   js743 (Message.Array (G743.lower_contents (req743 ?model743 msgs743))) let call743 id743 name743 ?signature743
+   ?(input743 = obj743 [ ("a", Message.Int 1) ]) () : G743.tool_call =
+   { id = id743; name = name743; input = input743; signature = signature743 }
+   let asst743 ?(text743 = "") ?text_signature743 ?reasoning743 ?reasoning_signature743 ?(tool_calls743 = []) () =
+   G743.Assistant { text = text743; text_signature = text_signature743;
+   reasoning = reasoning743; reasoning_signature = reasoning_signature743; tool_calls = tool_calls743 }
+   let mcp743 asset743 = Ai_core.Content_part.Media { asset = asset743; filename = None; native = None }
+   let tcp743 t743 = Ai_core.Content_part.Text t743 let tool743 name743 : G743.tool =
+   Provider_openai.make_tool ~name:name743 ~description:("d-" ^ name743)
+   ~input_schema:(obj743 [ ("type", str743 "object") ]) () let err743 (e743 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e743.problem e743.message
+   (match e743.status with None -> "-" | Some i743 -> string_of_int i743) (Option.value e743.code ~default:"-")
+   (Option.value e743.body ~default:"-") (Option.value e743.cause ~default:"-") let native743 = function
+   | None -> "None" | Some l743 -> String.concat "," (List.map (fun (k743, v743) -> k743 ^ "=" ^ js743 v743) l743)
+   let usage743 = function | None -> "None" | Some u743 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u743.Turn.inputTokens with
+   | None -> "-" | Some f743 -> string_of_float f743) (match u743.outputTokens with
+   | None -> "-" | Some f743 -> string_of_float f743) (match u743.nonCachedInputTokens with
+   | None -> "-" | Some f743 -> string_of_float f743) (match u743.cacheReadInputTokens with
+   | None -> "-" | Some f743 -> string_of_float f743) (match u743.reasoningTokens with
+   | None -> "-" | Some f743 -> string_of_float f743) (match u743.totalTokens with
+   | None -> "-" | Some f743 -> string_of_float f743) (match u743.cost_usd with
+   | None -> "-" | Some f743 -> string_of_float f743) (Option.value u743.cost_source ~default:"-")
+   let norm_id743 id743 = if String.length id743 > 5 && String.sub id743 0 5 = "tool_" then "tool_GEN" else id743
+   let ev743 = function | Turn.Text_start t743 -> "Text_start " ^ t743.id | Turn.Text_delta t743 ->
+   "Text_delta " ^ t743.id ^ " " ^ t743.text ^ " native=" ^ native743 t743.native
+   | Turn.Text_end t743 -> "Text_end " ^ t743.id ^ " native=" ^ native743 t743.native
+   | Turn.Reasoning_start t743 -> "Reasoning_start " ^ t743.id | Turn.Reasoning_delta t743 ->
+   "Reasoning_delta " ^ t743.id ^ " " ^ t743.text ^ " native=" ^ native743 t743.native | Turn.Reasoning_end t743 ->
+   "Reasoning_end " ^ t743.id ^ " native=" ^ native743 t743.native | Turn.Tool_call t743 ->
+   "Tool_call " ^ norm_id743 t743.id ^ " " ^ t743.name ^ " " ^ js743 t743.input
+   ^ " native=" ^ native743 t743.native | Turn.Finish t743 ->
+   "Finish " ^ Turn.finish_reason_to_string t743.finish.reason
+   ^ " raw=" ^ Option.value t743.finish.raw ~default:"-" ^ " usage=" ^ usage743 t743.usage
+   ^ " native=" ^ native743 t743.native | Turn.Raw r743 -> "Raw " ^ js743 r743 | _ -> "Other" let evs743 = function
+   | Error e743 -> "Error " ^ err743 e743 | Ok es743 -> Printf.sprintf "Ok[%d] %s" (List.length es743)
+   (String.concat " | " (List.map ev743 es743))
+   let step1_743 payload743 = evs743 (G743.step (G743.create_parser ()) payload743) let seq743 payloads743 =
+   let parser743 = G743.create_parser () in
+   let steps743 = List.map (fun p743 -> evs743 (G743.step parser743 p743)) payloads743 in
+   String.concat " ;; " steps743 ^ " ;; finish: " ^ evs743 (Ok (G743.finish_events parser743))
+   let seqnr743 items743 = let parser743 = G743.create_parser () in let steps743 = List.map (fun item743 ->
+   match item743 with | `S s743 -> evs743 (G743.step parser743 s743)
+   | `N -> "next:" ^ evs743 (Ok (G743.next_request parser743))) items743 in String.concat " ;; " steps743
+   ^ " ;; finish: " ^ evs743 (Ok (G743.finish_events parser743)) let cand743 parts743 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts743 let gen743 r743 =
+   js743 (Option.value (G743.generation_config r743) ~default:Message.Null)
+   let body743 r743 = js743 (G743.body r743) let contains743 needle743 hay743 =
+   let n743 = String.length needle743 and h743 = String.length hay743 in let rec go743 i743 = i743 + n743 <= h743
+   && (String.sub hay743 i743 n743 = needle743 || go743 (i743 + 1)) in go743 0 let collected743 = ref []
+   let p743 _label743 value743 = let buf743 = Buffer.create (String.length value743) in String.iter (function
+   | '\n' -> Buffer.add_string buf743 "\\n" | '\t' -> Buffer.add_string buf743 "\\t"
+   | '\r' -> Buffer.add_string buf743 "\\r" | c743 -> Buffer.add_char buf743 c743) value743;
+   collected743 := Buffer.contents buf743 :: !collected743
+   let () =
+   (* A path consts (8) *)
+   p743 "path slash" (G743.path "m743;x"); p743 "path paren" (G743.path "m743(y)");
+   p743 "path star" (G743.path "m743&x"); p743 "path dquote" (G743.path "m743%q");
+   p743 "path models nested" (G743.path "models//m743");
+   p743 "consts base sentinel min" (G743.skip_thought_signature_validator ^ "|" ^ string_of_int (G743.min_thinking_budget + 1486)
+   ^ "|" ^ G743.default_base_url);
+   p743 "native keys order" (String.concat ";" (List.rev G743.native_keys));
+   p743 "lower starts edges" (G743.lower "GeMiNi743" ^ " " ^ b743 (G743.starts_with "gemini-743" "gemini")
+   ^ " " ^ b743 (G743.starts_with "" "") ^ " " ^ b743 (G743.starts_with "g743" "g743x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p743 ("routes " ^ m) (b743 (G743.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.743"; "gemini-2.5-pro-743x"; "gemini-2.5-flash_743"; "gemini-2.5;743";
+   "gemini-2.5,743"; "gemini-2.5(743)"; "gemini-2.5[743]"; "gemini-2.5<743>";
+   "gemini-2.5.7431"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash743"; "gemini-live743-2.5"; "Gemini-2.5-Pro743"; "gemini-2.5\t743" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p743 ("omits " ^ m) (b743 (G743.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-743x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-743-pro"; "gemma-6"; "gemini-1486"; "gemini-743 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro743"; "gemini-live-3-pro-743" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p743 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G743.fit_thinking_budget b m)))
+   [ (1486, Some 743); (743, Some 1486); (743, Some 576); (743, Some 566);
+   (32768, None); (32767, None); (-743, Some 743); (5, Some 743);
+   (743, Some (-1486)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p743 "escape quotes" (G743.escape_system_update_text "\"743\"&<>");
+   p743 "escape double amp" (G743.escape_system_update_text "&quot;743&quot;");
+   p743 "wrap space only" (String.escaped (G743.wrap_system_update " \t "));
+   p743 "wrap crlf" (String.escaped (G743.wrap_system_update "\ra743\nb743"));
+   p743 "text part sig empty" (js743 (G743.text_part ~signature:" " "v743 "));
+   p743 "text part empty sig" (js743 (G743.text_part ~signature:"s743" ""));
+   p743 "lower tool schema string" (js743 (G743.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str743 "743" ]) ())));
+   p743 "lower tool schema null" (js743 (G743.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p743 "lower tool schema float" (js743 (G743.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str743 "743") ())));
+   p743 "tool config required" (js743 (G743.lower_tool_config (G743.Function "f743 ")));
+   p743 "tool config none" (js743 (G743.lower_tool_config G743.Auto));
+   p743 "tool config function spaces" (js743 (G743.lower_tool_config (G743.Function " f743")));
+   p743 "escape unicode lt" (G743.escape_system_update_text "\240\159\152\128&743");
+   p743 "wrap nested tags" (G743.wrap_system_update "<<743>>");
+   p743 "lower tool desc empty" (js743 (G743.lower_tool
+   (Provider_openai.make_tool ~name:"f743" ~description:"" ~input_schema:(obj743 [ ("type", str743 "string743") ]) ())));
+   p743 "lower content part text" (js743 (G743.lower_content_part (tcp743 " ")));
+   (* F media part (16) *)
+   p743 "media video Gs mixed" (try743 (fun () -> G743.media_part (url743 "gs://b743/v743.avi" "video/x-msvideo")));
+   p743 "media image https url" (try743 (fun () -> G743.media_part (url743 "https://h743/i743.gif?x=743" "image/gif")));
+   p743 "media pdf http url" (try743 (fun () -> G743.media_part (url743 "http://h743/a743.wav" "audio/wav")));
+   p743 "media data uri video" (try743 (fun () -> G743.media_part (url743 "data:audio/mpeg;base64,AA743" "audio/mpeg")));
+   p743 "media ref google video" (try743 (fun () -> G743.media_part (ref743 "google" "files/743" "image/png")));
+   p743 "media bytes wav" (try743 (fun () -> G743.media_part (bytes743 "\137PNG743" "image/png")));
+   p743 "media b64 pdf" (try743 (fun () -> G743.media_part (b64_743 "AA743" "application/json")));
+   p743 "media url audio mp3" (try743 (fun () -> G743.media_part (url743 "gs://b743/a743.mp3" "audio/mpeg")));
+   p743 "media type svg" (try743 (fun () -> G743.media_part (b64_743 "AA743" "image/bmp")));
+   p743 "media type empty" (try743 (fun () -> G743.media_part (b64_743 "====" "image/png")));
+   p743 "media type slash only" (try743 (fun () -> G743.media_part (b64_743 "AA743" "/png")));
+   p743 "media bytes empty video" (try743 (fun () -> G743.media_part (bytes743 "" "audio/ogg")));
+   p743 "media ref other provider" (try743 (fun () -> G743.media_part (ref743 "anthropic" "file-743" "application/pdf")));
+   p743 "media gs pdf url" (try743 (fun () -> G743.media_part (url743 "gs://b743/d743.csv" "text/csv")));
+   p743 "media b64 webp" (try743 (fun () -> G743.media_part (b64_743 "AA743" "image/x-icon")));
+   p743 "media video gs query" (try743 (fun () -> G743.media_part (url743 "gs://b743/v743.mp4?x=743#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p743 "contents system only" (contents743 [ G743.System "s743"; G743.System "t743"; G743.System "u743" ]);
+   p743 "contents user assistant" (contents743 [ G743.User "u743"; G743.User "v743" ]);
+   p743 "contents reasoning sig" (contents743 [ asst743 ~reasoning743:"r743" () ]);
+   p743 "contents text sig reasoning sig" (contents743 [ asst743 ~text743:"t743" ~reasoning743:"r743" () ]);
+   p743 "contents user content media only" (contents743
+   [ G743.User_content [ mcp743 (b64_743 "AA743" "image/png"); tcp743 "x743" ] ]);
+   p743 "contents assistant content text only" ((try contents743 [ G743.Assistant_content [ mcp743 (b64_743 "AA743" "image/png") ] ] with Failure m743 -> "Failure: " ^ m743));
+   p743 "contents result then assistant" (contents743
+   [ G743.Tool_result { id = "c743"; name = "f"; content = "r743" }; asst743 ~text743:"a743" () ]);
+   p743 "contents system user system user" (contents743
+   [ G743.System "s743"; asst743 ~text743:"a743" (); G743.System "t743" ]);
+   p743 "contents reasoning sig only empty" (contents743 [ asst743 ~text_signature743:"ts743" ~reasoning_signature743:"rs743" () ]);
+   p743 "contents empty assistant" (contents743 [ G743.User "" ]);
+   p743 "contents user spaces" (contents743 [ G743.System "" ]);
+   p743 "contents system tab merge" (contents743 [ G743.User "\r743\t" ]);
+   p743 "contents two results diff" (contents743
+   [ G743.Tool_result { id = "c1"; name = "f"; content = "r743" };
+   G743.Tool_result { id = "c2"; name = "f"; content = "s743" } ]);
+   p743 "contents user content empty" (contents743 [ G743.User_content [] ]);
+   p743 "contents assistant content empty" (contents743 [ G743.Assistant_content [] ]);
+   p743 "contents live3 call keep" (contents743 ~model743:"gemini-4-pro"
+   [ asst743 ~tool_calls743:[ call743 "id743" "f" () ] () ]);
+   p743 "contents gemini2 call omit" (contents743 ~model743:"gemini-2-flash"
+   [ asst743 ~tool_calls743:[ call743 "id743" "f" () ] () ]);
+   p743 "contents user emoji" (contents743 [ G743.System "\240\159\152\128743 & \"q\"" ]);
+   p743 "contents system tags" (contents743 [ G743.User " 743 " ]);
+   p743 "contents assistant text spaces" (contents743 [ asst743 ~reasoning743:"\n743\t" () ]);
+   (* H calls results tool content (24) *)
+   p743 "calls four unsigned" (contents743 [ asst743 ~tool_calls743:
+   [ call743 "c1" "a" ~signature743:"s1" (); call743 "c2" "b" ~signature743:"s2" () ] () ]);
+   p743 "calls signed first only" (contents743 [ asst743 ~tool_calls743:
+   [ call743 "c1" "a" (); call743 "c2" "b" (); call743 "c3" "c" ~signature743:"s743" () ] () ]);
+   p743 "calls signed last only" (contents743 [ asst743 ~tool_calls743:
+   [ call743 "c1" "a" ~signature743:" " (); call743 "c2" "b" ~signature743:"\t" () ] () ]);
+   p743 "call input string" (contents743 [ asst743 ~tool_calls743:[ call743 "c743" "f" ~input743:(str743 "743") () ] () ]);
+   p743 "call input int" (contents743 [ asst743 ~tool_calls743:[ call743 "c743" "f" ~input743:(Message.Int 743) () ] () ]);
+   p743 "call input bool" (contents743 [ asst743 ~tool_calls743:[ call743 "c743" "f" ~input743:(Message.Bool true) () ] () ]);
+   p743 "call input nested array" (contents743 [ asst743 ~tool_calls743:[ call743 "c743" "f"
+   ~input743:(Message.Array [ Message.Int 743; str743 "x743" ]) () ] () ]);
+   p743 "result spaces content" (contents743 [ G743.Tool_result { id = "c743"; name = "f"; content = " " } ]);
+   p743 "result json like" (contents743 [ G743.Tool_result { id = "c743"; name = "f"; content = "{\"x\":743}" } ]);
+   p743 "results same id diff name" (contents743
+   [ G743.Tool_result { id = "c743"; name = "f"; content = "r743" };
+   G743.Tool_result { id = "c743"; name = "g"; content = "r743" } ]);
+   p743 "tool content media only modern" (contents743 [ G743.Tool_result_content { id = "c743"; name = "f";
+   content = [ mcp743 (b64_743 "AA743" "image/png") ] } ]);
+   p743 "tool content legacy text only" (contents743 ~model743:"gemini-2.5-pro"
+   [ G743.Tool_result_content { id = "c743"; name = "f"; content = [ tcp743 "a743"; mcp743 (b64_743 "AA743" "image/png") ] } ]);
+   p743 "pending flush by user" ((try contents743 [ G743.Tool_result_content { id = "c743"; name = "f";
+   content = [ mcp743 (url743 "gs://b743/v743.mp4" "video/mp4") ] }; asst743 ~text743:"next743" () ] with Failure m743 -> "Failure: " ^ m743));
+   p743 "pending flush by result" (contents743 [ G743.Tool_result_content { id = "c743"; name = "f";
+   content = [ mcp743 (b64_743 "AA743" "image/png") ] };
+   G743.User "u743" ]);
+   p743 "result omit gemini2" (contents743 ~model743:"gemini-2.5-flash"
+   [ G743.Tool_result { id = "c743"; name = "f"; content = "r743" } ]);
+   p743 "result keep gemini3" (contents743 ~model743:"gemini-4-pro"
+   [ G743.Tool_result { id = "c743"; name = "f"; content = "r743" } ]);
+   p743 "call name unicode" (contents743 [ asst743 ~tool_calls743:[ call743 "c743" "f743/g" () ] () ]);
+   p743 "call id spaces" (contents743 [ asst743 ~tool_calls743:[ call743 " c743 " "f743" () ] () ]);
+   p743 "result name empty" (contents743 [ G743.Tool_result { id = "c743"; name = ""; content = "r743" } ]);
+   p743 "tool content three texts" (contents743 [ G743.Tool_result_content { id = "c743"; name = "f";
+   content = [ mcp743 (b64_743 "AA743" "image/png"); mcp743 (b64_743 "BB743" "image/jpeg") ] } ]);
+   p743 "tool content media text media" (contents743 [ G743.Tool_result_content { id = "c743"; name = "f";
+   content = [ tcp743 "pre743"; mcp743 (b64_743 "AA743" "image/png") ] } ]);
+   p743 "tool content legacy bytes text" ((try contents743 ~model743:"gemini-2.5-flash"
+   [ G743.Tool_result_content { id = "c743"; name = "f"; content =
+   [ tcp743 "head743"; mcp743 (url743 "gs://b743/a743.mp3" "audio/mpeg") ] } ] with Failure m743 -> "Failure: " ^ m743));
+   p743 "tool content modern ref inline" ((try contents743 [ G743.Tool_result_content { id = "c743"; name = "f";
+   content = [ mcp743 (ref743 "google" "files/743" "image/png"); tcp743 "cap743" ] } ] with Failure m743 -> "Failure: " ^ m743));
+   p743 "calls text reasoning calls" (contents743 [ asst743 ~text743:"t743"
+   ~tool_calls743:[ call743 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req743 [ G743.User "hi743" ] in
+   p743 "gen temp zero" (gen743 { req0 with temperature = Some 0.743 });
+   p743 "gen temp negative" (gen743 { req0 with temperature = Some (-1.) });
+   p743 "gen top p one" (gen743 { req0 with top_p = Some 1. });
+   p743 "gen top k zero" (gen743 { req0 with top_k = Some 0 });
+   p743 "gen seed negative" (gen743 { req0 with seed = Some (-743) });
+   p743 "gen max zero" (gen743 { req0 with max_tokens = Some 0 });
+   p743 "gen penalties zero" (gen743 { req0 with frequency_penalty = Some (-0.743); presence_penalty = Some 0.743 });
+   p743 "gen stop empty list" (gen743 { req0 with stop = Some [ ""; "" ] });
+   p743 "gen stop one empty" (gen743 { req0 with stop = Some [ "a743"; "a743"; "b743" ] });
+   p743 "gen budget zero" (gen743 { req0 with options = { G743.default_options with thinking_config =
+   Some { G743.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p743 "gen budget negative" (gen743 { req0 with options = { G743.default_options with thinking_config =
+   Some { G743.thinking_budget = Some (-743); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p743 "gen include false" (gen743 { req0 with options = { G743.default_options with thinking_config =
+   Some { G743.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p743 "gen level high" (gen743 { req0 with options = { G743.default_options with thinking_config =
+   Some { G743.thinking_budget = None; include_thoughts = None; thinking_level = Some "low743" } } });
+   p743 "gen level High caps" (gen743 { req0 with options = { G743.default_options with thinking_config =
+   Some { G743.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p743 "gen level empty" (gen743 { req0 with options = { G743.default_options with thinking_config =
+   Some { G743.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p743 "body cached spaces" (body743 { req0 with options = { G743.default_options with cached_content = Some "cachedContents/abc743" } });
+   p743 "body tier flex" (body743 { req0 with options = { G743.default_options with service_tier = Some "flex743" } });
+   p743 "body tier unknown" (body743 { req0 with options = { G743.default_options with service_tier = Some "priority" } });
+   p743 "body labels empty key val" (body743 { req0 with options = { G743.default_options with
+   labels = [ ("", "v743"); ("k743", "") ] } });
+   p743 "body safety array" (body743 { req0 with options = { G743.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p743 "body safety null" (body743 { req0 with options = { G743.default_options with
+   safety_settings = Some Message.Null } });
+   p743 "body safety int" (body743 { req0 with options = { G743.default_options with
+   safety_settings = Some (Message.Int 743) } });
+   p743 "body system one empty" (body743 { req0 with system = [ ""; "" ] });
+   p743 "body tools two" (body743 { req0 with tools = [ tool743 "f743"; tool743 "g743" ] });
+   p743 "body choice required no tools" (body743 { req0 with tool_choice = Some G743.Auto });
+   p743 "body choice auto tools" (body743 { req0 with tools = [ tool743 "f743" ]; tool_choice = Some (G743.Function "f743") });
+   p743 "body model legacy" (body743 (req743 ~model743:"gemini-2.0-flash" [ G743.User "hi743" ]));
+   p743 "gen all fields" (gen743 { req0 with max_tokens = Some 1486; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 743; stop = Some [ "x743" ] });
+   (* J error of event (16) *)
+   let eoe s = err743 (G743.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p743 "err code 400 plain" (eoe {|{"error":{"message":"ia743","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p743 "err code 401" (eoe {|{"error":{"message":"ua743","code":401,"status":"UNAUTHENTICATED"}}|});
+   p743 "err code 403 plain" (eoe {|{"error":{"message":"pd743","code":403}}|});
+   p743 "err code 429 plain" (eoe {|{"error":{"message":"rl743","code":429}}|});
+   p743 "err code 500 plain" (eoe {|{"error":{"message":"int743","code":500}}|});
+   p743 "err code 502" (eoe {|{"error":{"message":"bg743","code":502}}|});
+   p743 "err code 503 no status" (eoe {|{"error":{"message":"de743","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p743 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc743","code":499}}|});
+   p743 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p743 "err code string numeric" (eoe {|{"error":{"message":"m743","code":"429"}}|});
+   p743 "err code float" (eoe {|{"error":{"message":"m743","code":400.5}}|});
+   p743 "err null fields" (eoe {|{"error":[]}|});
+   p743 "err empty object" (eoe {|{"error":743}|});
+   p743 "err details message" (eoe {|{"error":{"message":"m743","code":400,"details":[{"x":743}]}}|});
+   p743 "err status lowercase" (eoe {|{"error":{"message":"m743","code":400,"status":"invalid_argument"}}|});
+   p743 "err top level string" (eoe {|"e743"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G743.map_finish_reason r tc) in
+   p743 "fin stop no tools" (fin (Some "STOP") false);
+   p743 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p743 "fin safety no tools" (fin (Some "SAFETY") true);
+   p743 "fin recitation" (fin (Some "RECITATION") false);
+   p743 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p743 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p743 "fin spii" (fin (Some "SPII") false);
+   p743 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p743 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p743 "fin other" (fin (Some "OTHER") false);
+   p743 "fin unspecified no tools" (fin None false);
+   p743 "terminal stop" (match G743.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p743 "terminal max tokens" (match G743.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p743 "terminal other" (match G743.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p743 "terminal none" (match G743.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p743 "filtered recitation" (b743 (G743.content_filtered (Some "IMAGE_SAFETY")));
+   p743 "filtered blocklist" (b743 (G743.content_filtered (Some "SPII")));
+   p743 "filtered spii" (b743 (G743.content_filtered (Some "BLOCKLIST")));
+   p743 "filtered none" (b743 (G743.content_filtered (Some "MAX_TOKENS")));
+   p743 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G743.content_filter_reasons)
+   (List.length G743.error_finish_reasons) (List.length G743.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage743 (G743.map_usage (Stream.Json.parse_opt s)) in
+   p743 "usage prompt only" (mu {|{"promptTokenCount":1486,"candidatesTokenCount":743}|});
+   p743 "usage candidates only" (mu {|{"candidatesTokenCount":1486,"thoughtsTokenCount":743}|});
+   p743 "usage total only" (mu {|{"totalTokenCount":1486,"promptTokenCount":743}|});
+   p743 "usage thoughts only" (mu {|{"promptTokenCount":743,"cachedContentTokenCount":1486,"thoughtsTokenCount":743}|});
+   p743 "usage cached only" (mu {|{"toolUsePromptTokenCount":743,"thoughtsTokenCount":743,"candidatesTokenCount":743}|});
+   p743 "usage tooluse only" (mu {|{"promptTokenCount":-743,"candidatesTokenCount":743}|});
+   p743 "usage negative prompt" (mu {|{"totalTokenCount":743.9,"promptTokenCount":1486.5}|});
+   p743 "usage float counts" (mu {|{"promptTokenCount":743,"cost":743}|});
+   p743 "usage cost string" (mu {|{"trafficType":"ON_DEMAND743","promptTokenCount":743}|});
+   p743 "usage empty object" (mu {|null|});
+   p743 "usage null json" (mu {|{"promptTokenCount":743,"candidatesTokenCount":743,"totalTokenCount":1486,"cachedContentTokenCount":743,"thoughtsTokenCount":743,"toolUsePromptTokenCount":743,"cost":0.743}|});
+   p743 "usage extra fields" (mu {|{"candidatesTokenCount":743,"totalTokenCount":743}|});
+   let cont ss = usage743 (G743.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p743 "continued empty" (cont [ {|{"candidatesTokenCount":743,"cost":1.743}|} ]);
+   p743 "continued single" (cont [ {|{"promptTokenCount":743,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1486,"candidatesTokenCount":6}|}; {|{"promptTokenCount":743,"candidatesTokenCount":7}|} ]);
+   p743 "continued three cost" (cont
+   [ {|{"promptTokenCount":743,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p743 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":743,"totalTokenCount":1486}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":743}|} ]);
+   p743 "continued cached sum" (cont
+   [ {|{"promptTokenCount":743,"cost":0.743}|}; {|{"promptTokenCount":1486,"cost":0.444}|} ]);
+   p743 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":743}|}; {|{"candidatesTokenCount":1486}|} ]);
+   p743 "sum tokens empty" (match G743.sum_tokens [ Some 1486.; Some (-743.) ] with None -> "none" | Some f -> string_of_float f);
+   p743 "sum tokens single neg" (match G743.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p743 "step text finish same" (seq743
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi743","thought":true}]}}]}|} ]);
+   p743 "step call finish same" (seq743
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre743"},{"functionCall":{"id":"c743","name":"f","args":{"x":743}}}]}}]}|} ]);
+   p743 "step reasoning only frame" (step1_743 (cand743 {|{"thoughtSignature":"ts743"}|}));
+   p743 "step two calls same frame" (step1_743 (cand743
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":743}}}|}));
+   p743 "step thought sig only part" (step1_743 (cand743 {|{"text":"t743","thought":true,"thoughtSignature":"sig743"}|}));
+   p743 "step text empty no thought" (seq743 [ cand743 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p743 "step call args string" (step1_743 (cand743 {|{"functionCall":{"id":"c743","name":"f","args":"743"}}|}));
+   p743 "step call args int" (step1_743 (cand743 {|{"functionCall":{"id":"c743","name":"f","args":[743]}}|}));
+   p743 "step call args null" (step1_743 (cand743 {|{"functionCall":{"id":"c743","name":"f","args":null}}|}));
+   p743 "step call args array" (step1_743 (cand743 {|{"functionCall":{"id":743,"name":"f","args":{}}}|}));
+   p743 "step call id numeric" (step1_743 (cand743 {|{"functionCall":{"id":"c743","name":743,"args":{}}}|}));
+   p743 "step call name numeric" (step1_743 (cand743 {|{"functionCall":{"id":"c743","name":"f"}}|}));
+   p743 "step executable code part" (step1_743 (cand743 {|{"executableCode":{"language":"PYTHON","code":"x=743"}}|}));
+   p743 "step inline missing mime" (step1_743 (cand743 {|{"inlineData":{"data":"AA743"}}|}));
+   p743 "step inline missing data" (step1_743 (cand743 {|{"inlineData":{"mimeType":"image/png","data":743}}|}));
+   p743 "step file data part" (step1_743 (cand743 {|{"fileData":{"fileUri":"gs://b743/v743.mp4"}}|}));
+   p743 "step candidate index" (step1_743
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p743 "step finish numeric" (seq743 [ {|{"candidates":[{"finishReason":743}]}|} ]);
+   p743 "step usage only frame" (seq743 [ {|{"usageMetadata":"u743"}|} ]);
+   p743 "step feedback other" (seq743 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p743 "step error code string" (step1_743 {|{"error":{"message":"m743","code":503,"status":"UNAVAILABLE"}}|});
+   p743 "step candidates empty" (seq743 [ {|{"candidates":[{}]}|} ]);
+   p743 "step candidates null" (seq743 [ {|{"candidates":[743]}|} ]);
+   p743 "step top array" (step1_743 {|[]|});
+   p743 "step top number" (step1_743 {|743|});
+   p743 "step role MODEL caps" (step1_743 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi743"}]}}]}|});
+   p743 "step text thought false" (step1_743 (cand743 {|{"text":"hi743","thought":"true"}|}));
+   p743 "step text thought string" (step1_743 (cand743 {|{"text":"hi743"},{"functionCall":{"id":"c743","name":"f","args":{}},"thoughtSignature":"cs743"}|}));
+   (* N seq finish next sse (16) *)
+   p743 "seq text then error" (seq743 [ cand743 {|{"text":"hi743","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p743 "seq call finish max" (seq743 [ cand743 {|{"functionCall":{"id":"c743","name":"f","args":{}}}|};
+   {|{"error":{"message":"m743","code":500}}|} ]);
+   p743 "seq next before any" (seqnr743 [ `N; `S {|{"text":"hi743"}|}; `N ]);
+   p743 "seq next after finish" (seqnr743 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late743"}|} ]);
+   p743 "sse crlf" (evs743 (G743.parse_sse ("data: " ^ cand743 {|{"text":"hi743"}|} ^ "\r\n\r\n")));
+   p743 "sse multiline data" (evs743 (G743.parse_sse ("event: message743\ndata: " ^ cand743 {|{"text":"hi743"}|} ^ "\n\n")));
+   p743 "sse done marker" (evs743 (G743.parse_sse "data: [DONE] \n\n"));
+   p743 "sse empty body" (evs743 (G743.parse_sse ": only743\n\n"));
+   p743 "sse include raw error" (evs743 (G743.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m743\",\"code\":503}}\n\n"));
+   p743 "seq two finishes" (seq743 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p743 "seq feedback then finish" (seq743 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p743 "seq usage twice finish" (seq743
+   [ {|{"usageMetadata":{"promptTokenCount":743,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":1486,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p743 "sse custom route valid" (evs743 (G743.parse_sse ~route:"vertex/generate743"
+   ("data: " ^ cand743 {|{"text":"hi743"}|} ^ "\n\n")));
+   p743 "sse custom metadata key" (evs743 (G743.parse_sse ~metadata_key:"vertex743"
+   ("data: " ^ cand743 {|{"text":"hi743"}|} ^ "\n\n")));
+   p743 "seq reasoning call sig" (seq743 [ cand743 {|{"text":"r743","thought":true,"thoughtSignature":"rs743"}|};
+   cand743 {|{"functionCall":{"id":"c743","name":"f","args":{}},"thoughtSignature":"cs743"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p743 "finish events empty parser" (evs743 (Ok (G743.finish_events (G743.create_parser ()))))
+   end in
+   let all743 = List.rev !M743.collected743 in
+   let slice743 a743 b743 =
+     List.filteri (fun i743 _ -> i743 >= a743 && i743 < b743) all743
+   in
+   check "D743 1 path consts"
+     (slice743 0 8 =
+      [
+        "/models/m743;x:streamGenerateContent?alt=sse";
+        "/models/m743(y):streamGenerateContent?alt=sse";
+        "/models/m743&x:streamGenerateContent?alt=sse";
+        "/models/m743%q:streamGenerateContent?alt=sse";
+        "/models/models//m743:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|1998|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini743 false true true" ])
+   ;
+   check "D743 2 legacy suffix punct"
+     (slice743 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D743 3 legacy version caps"
+     (slice743 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D743 4 omits majors"
+     (slice743 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D743 5 omits live gemma"
+     (slice743 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D743 6 fit escape wrap"
+     (slice743 40 48 =
+      [
+        "512";
+        "743";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-743";
+        "5" ])
+   ;
+   check "D743 7 escape tool schema"
+     (slice743 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"743\"&amp;&lt;&gt;";
+        "&amp;quot;743&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra743\\nb743\\n</system-update>" ])
+   ;
+   check "D743 8 tool config media"
+     (slice743 56 64 =
+      [
+        "{\"text\":\"v743 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s743\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"743\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"743\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f743 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f743\"]}}" ])
+   ;
+   check "D743 9 media ref bytes"
+     (slice743 64 72 =
+      [
+        "\240\159\152\128&amp;743";
+        "<system-update>\\n&lt;&lt;743&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f743\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string743\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b743/v743.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D743 10 media types gs"
+     (slice743 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/743\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzc0Mw==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA743\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA743\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA743\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D743 11 contents system sig"
+     (slice743 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA743\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b743/v743.mp4?x=743#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns743\\n</system-update>\"},{\"text\":\"<system-update>\\nt743\\n</system-update>\"},{\"text\":\"<system-update>\\nu743\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u743\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v743\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r743\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r743\",\"thought\":true},{\"text\":\"t743\"}]}]" ])
+   ;
+   check "D743 12 contents empty lists"
+     (slice743 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA743\"}},{\"text\":\"x743\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA743\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c743\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r743\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a743\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns743\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a743\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt743\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r743\\t\"}]}]" ])
+   ;
+   check "D743 13 contents omit emoji"
+     (slice743 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r743\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s743\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id743\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\128743 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 743 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n743\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D743 14 calls signed inputs"
+     (slice743 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s743\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c743\",\"name\":\"f\",\"args\":\"743\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c743\",\"name\":\"f\",\"args\":743},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c743\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c743\",\"name\":\"f\",\"args\":[743,\"x743\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c743\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D743 15 call inputs results"
+     (slice743 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c743\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":743}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c743\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r743\"}}},{\"functionResponse\":{\"id\":\"c743\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r743\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c743\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA743\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a743\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA743\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c743\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b743/v743.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next743\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c743\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA743\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u743\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r743\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c743\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r743\"}}}]}]" ])
+   ;
+   check "D743 16 tool content pending"
+     (slice743 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c743\",\"name\":\"f743/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c743 \",\"name\":\"f743\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c743\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r743\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c743\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA743\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB743\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c743\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre743\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA743\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c743\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap743\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/743\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t743\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D743 17 result omit keep"
+     (slice743 128 136 =
+      [
+        "{\"temperature\":0.743}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-743}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-0.743,\"presencePenalty\":0.743}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D743 18 tool content order"
+     (slice743 136 144 =
+      [
+        "{\"stopSequences\":[\"a743\",\"a743\",\"b743\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-743,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low743\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc743\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi743\"}]}]}" ])
+   ;
+   check "D743 19 gen temp top seed"
+     (slice743 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi743\"}]}],\"serviceTier\":\"flex743\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi743\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi743\"}]}],\"labels\":{\"\":\"v743\",\"k743\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi743\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi743\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi743\"}]}],\"safetySettings\":743}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi743\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi743\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f743\",\"description\":\"d-f743\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g743\",\"description\":\"d-g743\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D743 20 gen budget level body"
+     (slice743 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi743\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi743\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f743\",\"description\":\"d-f743\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f743\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi743\"}]}]}";
+        "{\"maxOutputTokens\":1486,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":743,\"stopSequences\":[\"x743\"]}";
+        "problem=invalid-request message=ia743 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia743\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua743 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua743\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd743 status=403 code=- body={\"error\":{\"message\":\"pd743\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl743 status=429 code=- body={\"error\":{\"message\":\"rl743\",\"code\":429}} cause=-" ])
+   ;
+   check "D743 21 body tier labels safety"
+     (slice743 160 168 =
+      [
+        "problem=internal message=int743 status=500 code=- body={\"error\":{\"message\":\"int743\",\"code\":500}} cause=-";
+        "problem=internal message=bg743 status=502 code=- body={\"error\":{\"message\":\"bg743\",\"code\":502}} cause=-";
+        "problem=internal message=de743 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de743\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc743 status=499 code=- body={\"error\":{\"message\":\"cc743\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m743 status=- code=429 body={\"error\":{\"message\":\"m743\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m743 status=400 code=- body={\"error\":{\"message\":\"m743\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D743 22 body system tools choice"
+     (slice743 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":743} cause=-";
+        "problem=invalid-request message=m743 status=400 code=- body={\"error\":{\"message\":\"m743\",\"code\":400,\"details\":[{\"x\":743}]}} cause=-";
+        "problem=invalid-request message=m743 status=400 code=invalid_argument body={\"error\":{\"message\":\"m743\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e743\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D743 23 error codes status"
+     (slice743 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D743 24 error fields top"
+     (slice743 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D743 25 finish mapping terminal"
+     (slice743 192 200 =
+      [
+        "in=1486. out=743. noncached=1486. cached=- reasoning=- total=2229. cost=- src=-";
+        "in=- out=2229. noncached=- cached=- reasoning=743. total=2229. cost=- src=-";
+        "in=743. out=- noncached=743. cached=- reasoning=- total=1486. cost=- src=-";
+        "in=743. out=- noncached=0. cached=1486. reasoning=743. total=743. cost=- src=-";
+        "in=743. out=1486. noncached=743. cached=- reasoning=743. total=2229. cost=- src=-";
+        "in=-743. out=743. noncached=-743. cached=- reasoning=- total=0. cost=- src=-";
+        "in=1486.5 out=- noncached=1486.5 cached=- reasoning=- total=743.9 cost=- src=-";
+        "in=743. out=- noncached=743. cached=- reasoning=- total=743. cost=743. src=provider" ])
+   ;
+   check "D743 26 filtered usage single"
+     (slice743 200 208 =
+      [
+        "in=743. out=- noncached=743. cached=- reasoning=- total=743. cost=- src=-";
+        "None";
+        "in=1486. out=1486. noncached=743. cached=743. reasoning=743. total=1486. cost=0.743 src=provider";
+        "in=- out=743. noncached=- cached=- reasoning=- total=743. cost=- src=-";
+        "in=- out=743. noncached=- cached=- reasoning=- total=743. cost=1.743 src=provider";
+        "in=743. out=18. noncached=743. cached=- reasoning=- total=761. cost=- src=-";
+        "in=743. out=3. noncached=643. cached=100. reasoning=- total=746. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=793. total=- cost=- src=-" ])
+   ;
+   check "D743 27 usage combos continued"
+     (slice743 208 216 =
+      [
+        "in=743. out=- noncached=743. cached=- reasoning=- total=743. cost=1.187 src=provider";
+        "in=- out=2229. noncached=- cached=- reasoning=- total=2229. cost=- src=-";
+        "743.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi743 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre743 native=None | Text_end text-0 native=None | Tool_call c743 f {\"x\":743} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":743} native=None" ])
+   ;
+   check "D743 28 continued sum parser"
+     (slice743 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t743 native=google={\"thoughtSignature\":\"sig743\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c743 f \"743\" native=None";
+        "Ok[1] Tool_call c743 f [743] native=None";
+        "Ok[1] Tool_call c743 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c743 f {} native=None" ])
+   ;
+   check "D743 29 parser calls args"
+     (slice743 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA743\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":743}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D743 30 parser parts candidates"
+     (slice743 232 240 =
+      [
+        "Error problem=internal message=m743 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m743\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi743 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi743 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi743 native=None | Text_end text-0 native=None | Tool_call c743 f {} native=google={\"thoughtSignature\":\"cs743\"}" ])
+   ;
+   check "D743 31 seq next sse"
+     (slice743 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi743 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c743 f {} native=None ;; Error problem=internal message=m743 status=500 code=- body={\"error\":{\"message\":\"m743\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi743 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi743 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D743 32 sse seq text finish"
+     (slice743 248 256 =
+      [
+        "Error problem=internal message=m743 status=503 code=- body={\"error\":{\"message\":\"m743\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=1486. out=2. noncached=1486. cached=- reasoning=- total=1488. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi743 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi743 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r743 native=google={\"thoughtSignature\":\"rs743\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs743\"} | Tool_call c743 f {} native=google={\"thoughtSignature\":\"cs743\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
