@@ -338714,5 +338714,793 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r731 native=google={\"thoughtSignature\":\"rs731\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs731\"} | Tool_call c731 f {} native=google={\"thoughtSignature\":\"cs731\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D732 Ai_core seventy-fourth deep boundary
+     remainder: rotation D729 Ai_core
+     seventy-third/D730 Provider_openai
+     seventy-third/D731 Provider_gemini
+     seventy-third, next Ai_core seventy-fourth;
+     answers muse103266 D731 booked continue D732.
+     explore measured Ai_core 3060
+     lines with seventy-three prior faces still has
+     a full remainder (167/256 values differ from D729
+     after rotation numeric normalization, generic-
+     numeric 149/256), so no fallback. Pins flipped
+     spellings/shapes vs D729 with 732/1464 values
+     (gen732 flips 190/190 gen572 pairs reverse b->a,
+     opposite D729 direction, same as D726; pair142
+     forward per D729 state, see gen732.py):
+     token/visible arithmetic edges, tool-result/
+     is-value shapes, sanitize surrogate/overlong,
+     Allow combos, repair, parse-partial and allow
+     cross gates, merge, cost-matches ops,
+     override/factor, estimate, facts/trim/encode/
+     valid-url/query/endpoint, normalize, fold,
+     secret/auth headers, media kind/detect/
+     data-url/base64/make/inline/source/asset,
+     gateway/cache resolve/select/manual/
+     breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A732 = Ai_core in
+   let module M732 = Ai_core.Media in
+   let module C732 = Ai_core.Cache_policy in
+   let js732 = Json.to_string in
+   let parse732 s732 =
+     match Json.parse s732 with Ok j732 -> j732 | Error _ -> failwith s732
+   in
+   let b732 = string_of_bool in
+   let mjs732 =
+     let rec go732 = function
+       | Message.Null -> "null"
+       | Message.Bool x732 -> string_of_bool x732
+       | Message.Int i732 -> string_of_int i732
+       | Message.Float f732 -> string_of_float f732
+       | Message.String s732 -> "\"" ^ s732 ^ "\""
+       | Message.Array xs732 ->
+           "[" ^ String.concat "," (List.map go732 xs732) ^ "]"
+       | Message.Object fs732 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k732, v732) -> "\"" ^ k732 ^ "\":" ^ go732 v732) fs732)
+           ^ "}"
+     in
+     go732
+   in
+   let fo732 = function None -> "None" | Some f732 -> string_of_float f732 in
+   let hex732 s732 =
+     String.concat ""
+       (List.init (String.length s732)
+          (fun i732 -> Printf.sprintf "%02x" (Char.code s732.[i732])))
+   in
+   let collected732 = ref [] in
+   let p732 _label732 v732 = collected732 := v732 :: !collected732 in
+  (
+  (* token *)
+  p732 "sub zero neg" (fo732 (A732.subtract_tokens (Some (-732.)) (Some 732.)));
+  p732 "sub inf neginf" (fo732 (A732.subtract_tokens (Some infinity) (Some infinity)));
+  p732 "sub nan" (fo732 (A732.subtract_tokens (Some 732.) (Some nan)));
+  p732 "sub tiny" (fo732 (A732.subtract_tokens (Some 732.5) (Some 1464.)));
+  p732 "sum frac pair" (fo732 (A732.sum_tokens [Some 0.732; Some 0.431; Some (-1.)]));
+  p732 "sum big" (fo732 (A732.sum_tokens [Some 1e308; Some (-1e308)]));
+  p732 "sum two none" (fo732 (A732.sum_tokens [None; Some 732.; None]));
+  p732 "sum cancel" (fo732 (A732.sum_tokens [Some (-732.); Some 732.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p732 "visible neg o" (string_of_float (A732.visible_output_tokens (usage (Some 2196.) (Some 732.))));
+  p732 "visible r half" (string_of_float (A732.visible_output_tokens (usage (Some 0.) (Some (-732.)))));
+  p732 "visible neg pos r" (string_of_float (A732.visible_output_tokens (usage None (Some 732.))));
+  p732 "visible none r" (string_of_float (A732.visible_output_tokens (usage (Some (-1464.)) (Some (-732.)))));
+  (* tool result *)
+  p732 "trv text type" (js732 (A732.tool_result_value ~result_type:"json" (Json.Array [])));
+  p732 "trv default type" (js732 (A732.tool_result_value (Json.Object [("a732", Json.Bool true)])));
+  p732 "trv empty type" (js732 (A732.tool_result_value ~result_type:"content" (Json.String "x732")));
+  p732 "trv caps error" (js732 (A732.tool_result_value ~result_type:"Error" (Json.Number "732")));
+  List.iter (fun s -> p732 ("is_trv2 "^s) (b732 (A732.is_tool_result_value (parse732 s))))
+    [{|{"type":"error","value":732}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"732"}|}; {|{"type":"content","value":[{"type":"file","id":"f732"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":732}]}|};
+     {|{"type":732,"value":"x"}|};
+     {|[]|}; {|"x732"|}; {|{"value":732}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p732 ("san2 "^l) (hex732 (A732.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y732\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p732 "sanjson str top" (js732 (A732.sanitize_json (Json.String "\xed\xa0\x80b732")));
+  p732 "sanjson key surrogate" (js732 (A732.sanitize_json (Json.Object [("\xed\xb0\x80k732",Json.Number "1464")])));
+  p732 "sanjson nested arr" (js732 (A732.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b732",Json.Array [Json.Object [("c732",Json.String "732\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p732 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A732.Allow.all land lnot A732.Allow.atom) (A732.Allow.atom land A732.Allow.collection) (A732.Allow.special lor A732.Allow.bool) 732 (A732.Allow.neg_infinity lor A732.Allow.infinity) (A732.Allow.obj land A732.Allow.arr) (A732.Allow.str land A732.Allow.bool) (A732.Allow.num lor A732.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p732 ("repair2 "^String.escaped s) (String.escaped (A732.repair_json s)))
+    [{|{"j":[732,],}|}; "{'k':1464}"; {|"\ud800\udc00"|}; {|"\u732x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js732 (match allow with None -> A732.parse_partial s | Some a -> A732.parse_partial ~allow:a s)
+    with A732.Partial_json m -> "Partial:"^m | A732.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p732 ("pp2 "^String.escaped s) (pp s))
+    ["0b732"; "[732,1464}"; {|{"a":732]|}; "\"x732\"y"; "[732;1464]"; "nul732"; "tru732"; "fals732";
+     "[732.]"; "-.732"; "732e-"; "732."; "\"s732"; "[732,1464,]"; {|{a:732}|};
+     "[732e-999]"; "\n [ 732 ] \n"];
+  p732 "pp allow num str2" (pp ~allow:A732.Allow.num "\"s732\"");
+  p732 "pp allow str num2" (pp ~allow:A732.Allow.str "732");
+  p732 "pp allow arr obj2" (pp ~allow:A732.Allow.arr "true");
+  p732 "pp allow obj arr2" (pp ~allow:A732.Allow.obj "[732]");
+  p732 "pp allow inf neg2" (pp ~allow:A732.Allow.infinity "Infinity");
+  p732 "pp allow neginf pos2" (pp ~allow:A732.Allow.neg_infinity "-Infinity");
+  p732 "pp allow zero arr2" (pp ~allow:0 "732");
+  p732 "pp allow atom arr2" (pp ~allow:A732.Allow.atom "[732]");
+  (* merge *)
+  p732 "merge patch scalar over obj" (js732 (A732.merge_json (parse732 {|{"a":{"b":732,"c":1464}}|}) (parse732 {|{"a":1464}|})));
+  p732 "merge arr over arr" (js732 (A732.merge_json (parse732 {|{"a":[732,1464]}|}) (parse732 {|{"a":[1464]}|})));
+  p732 "merge empty obj patch" (js732 (A732.merge_json (parse732 {|{"a":732,"b":1464}|}) (parse732 {|{"c":2196}|})));
+  p732 "merge null base" (js732 (A732.merge_json (Json.Array [Json.Number "732"]) (parse732 {|{"a":732}|})));
+  p732 "merge deep keep sibling" (js732 (A732.merge_json (parse732 {|{"a":{"b":{"d":732},"c":1464}}|}) (parse732 {|{"a":{"b":{"d":1464}}}|})));
+  p732 "merge when in patch only" (js732 (A732.merge_json (parse732 {|{"a":732}|}) (parse732 {|{"when":{"x":732},"a":1464}|})));
+  p732 "merge num base obj patch" (js732 (A732.merge_json (Json.Number "732") (parse732 {|{"a":732}|})));
+  (* cost_matches *)
+  let cm w facts = match A732.cost_matches (parse732 w) facts with None -> "None" | Some v -> b732 v in
+  p732 "cm any empty2" (cm {|{"all":[]}|} []);
+  p732 "cm all both true" (cm {|{"all":[{"x":{"equals":732}},{"y":{"equals":1464}}]}|} [("x",A732.Fact_number 732.);("y",A732.Fact_number 1464.)]);
+  p732 "cm any missing fact" (cm {|{"any":[{"x":{"equals":732}},{"y":{"equals":1464}}]}|} [("x",A732.Fact_number 732.)]);
+  p732 "cm not missing" (cm {|{"not":{"x":{"equals":732}}}|} []);
+  p732 "cm not scalar" (cm {|{"not":732}|} []);
+  p732 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A732.Fact_number 732.)]);
+  p732 "cm equals num vs str" (cm {|{"x":{"equals":"s732"}}|} [("x",A732.Fact_number 732.)]);
+  p732 "cm in nums" (cm {|{"x":{"in":["a732","b732"]}}|} [("x",A732.Fact_string "c732")]);
+  p732 "cm lt str bound" (cm {|{"x":{"lt":"1464"}}|} [("x",A732.Fact_number 732.)]);
+  p732 "cm gte eq bound" (cm {|{"x":{"gte":1464}}|} [("x",A732.Fact_number 1464.)]);
+  p732 "cm lte over" (cm {|{"x":{"lte":732}}|} [("x",A732.Fact_number 1464.)]);
+  p732 "cm unknown key cond" (cm {|{"x":{"between":732}}|} [("x",A732.Fact_number 1464.)]);
+  (* override/factor *)
+  p732 "override overrides null" (js732 (A732.cost_override (parse732 {|{"price":732,"overrides":"x732"}|}) []));
+  p732 "override string item" (js732 (A732.cost_override (parse732 {|{"price":732,"overrides":[732]}|}) []));
+  p732 "override no when match" (js732 (A732.cost_override (parse732 {|{"price":732,"overrides":[{"price":1464},{"when":{},"price":2196}]}|}) []));
+  p732 "override when missing fact" (js732 (A732.cost_override (parse732 {|{"price":732,"overrides":[{"when":{"x":{"equals":732}},"price":1464},{"price":2196}]}|}) [("x",A732.Fact_number 732.)]));
+  let cf f path = string_of_float (A732.cost_factor_at (parse732 f) path) in
+  p732 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p732 "cf deep num" (cf {|{"a":{"b":1464}}|} ["a";"b";"c"]);
+  p732 "cf scalar mid path" (cf {|{"a":[732]}|} ["a";"b"]);
+  p732 "cf numeric string" (cf {|{"a":"732.5x"}|} ["a"]);
+  p732 "cf empty path obj" (cf {|{"a":732}|} []);
+  p732 "cf arr leaf" (cf {|{"a":[732,1464]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A732.estimate_cost (parse732 cost) u facts) in
+  let u = A732.empty_cost_usage in
+  p732 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1464.; cache_read_input_tokens=Some 732.} []);
+  p732 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-732.)} []);
+  p732 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1464.; reasoning_tokens=Some 732.} []);
+  p732 "est websearch zero" (est {|{"webSearch":{"price":732}}|} {u with web_searches=Some 0.} []);
+  p732 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":732}]}|}
+    {u with input_tokens=Some 732.} [("x",A732.Fact_number 2.)]);
+  p732 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":732}}}|} {u with media=[("audio","input",[("minutes",1464.)])]} []);
+  p732 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1464000.; input_tokens=Some 1464.} []);
+  p732 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A732.Fact_string s->s|A732.Fact_number n->string_of_float n|A732.Fact_bool x->b732 x))
+    (A732.cost_facts ~usage:usg ~body:(parse732 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p732 "facts tier string" (facts {|{"service_tier":"priority732","speed":"slow732"}|} Turn.empty_usage None);
+  p732 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "732h"));
+  p732 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1464.; cacheReadInputTokens=Some 732.} None);
+  p732 "trim no slash" (String.escaped (A732.trim_base_url "http://h732/api"));
+  p732 "trim empty" (String.escaped (A732.trim_base_url ""));
+  p732 "encode reserved" (A732.encode_uri_component "a/b?c#d");
+  p732 "encode tilde bang" (A732.encode_uri_component "~732._-");
+  p732 "encode space pct" (A732.encode_uri_component "x y%z732");
+  List.iter (fun s -> p732 ("valid2 "^s) (b732 (A732.valid_url s)))
+    ["https://h732:443/x"; "ws://h/x732"; "http://h/%zz"; "http://-h732";
+     "https://h/p?732"; "http://[::1]:732"; "http://h:732x"; "http://h..732"];
+  p732 "query append second" (A732.apply_query "http://h/p?x=732#frag" [("z",[""])]);
+  p732 "query empty val" (A732.apply_query "http://h/p" [("b",["v732"])]);
+  p732 "query dup keys list" (A732.apply_query "http://h/p?a=0&a=1" [("a",["732"]);("b",["1464"])]);
+  p732 "query multi vals2" (A732.apply_query "http://h/p" [("a",["732";"1464"]);("b",[])]);
+  p732 "render slash path" (match A732.endpoint_render ~base_url:"http://h/api" ~path:"/v732" () with Ok s->s|Error e->e);
+  p732 "render query list" (match A732.endpoint_render ~base_url:"http://h" ~path:"/v732/" ~query:[("a",["732";"1464"])] () with Ok s->s|Error e->e);
+  p732 "render no base path" (match A732.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A732.history_message = { role; content } in
+  let call id name ns pe = A732.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A732.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A732.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A732.History_text t -> "text:"^t | A732.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A732.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js732 r.result | A732.History_file j -> "file:"^js732 j) m.content)^"]") msgs) in
+  let txt v = parse732 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p732 "norm call result same msg" (show (A732.normalize_tool_history [msg "user" [A732.History_text "first732"]; msg "assistant" [call "c732" "f732" None false];
+    msg "tool" [res "c732" "f732" None false (txt "ok732")]]));
+  p732 "norm pe call only" (show (A732.normalize_tool_history [msg "assistant" [call "732" "h732" None true]; msg "tool" [res "732" "h732" None true (txt "ok732")]]));
+  p732 "norm dup result" (show (A732.normalize_tool_history [msg "assistant" [call "732" "f" None false; call "1464" "g" None false];
+    msg "tool" [res "732" "f" None false (txt "a732"); res "1464" "g" None false (txt "dup732")]]));
+  p732 "norm system only" (show (A732.normalize_tool_history [msg "developer" [A732.History_text "dev732"]]));
+  p732 "norm file part" (show (A732.normalize_tool_history [msg "user" [A732.History_file (parse732 {|{"uri":"u732.pdf","mime":"application/pdf"}|})]]));
+  p732 "norm ns mismatch" (show (A732.normalize_tool_history [msg "assistant" [call "732" "f" (Some "a732") false];
+    msg "tool" [res "732" "f" (Some "b732") false (txt "x732")]]));
+  p732 "norm assistant mid" (show (A732.normalize_tool_history [msg "user" [A732.History_text "mid732"]; msg "tool" [res "732" "f" None false (txt "x732")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A732.Fold_text t -> "T:"^t.text | A732.Fold_reasoning r -> "R:"^r.text
+    | A732.Fold_tool_call c -> "C:"^c.id^":"^c.name | A732.Fold_tool_result r -> "Res:"^r.id
+    | A732.Fold_compaction c -> "Comp:"^c.provider) (A732.fold_content st)) in
+  let fold evs = let st = A732.fold_empty () in List.iter (fun e -> ignore (A732.fold_reduce st e)) evs; st in
+  p732 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="732";text="a732";native=None};
+    Turn.Reasoning_delta{id="732";text="r732";native=None}; Turn.Text_delta{id="732";text="b732";native=None}]));
+  p732 "fold complete stop" (match A732.fold_complete (fold [Turn.Text_delta{id="1";text="yo732";native=None};
+    Turn.Text_delta{id="2";text="more732";native=None}]) with Some _ -> "some" | None -> "none");
+  p732 "fold partial reasoning" (match A732.partial_of_fold (fold [Turn.Text_delta{id="732";text="part732";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p732 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t732a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t732a";name="g732";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A732.fold_tool_call) -> c.id) (A732.fold_tool_calls st)));
+  p732 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost732";native=None}]));
+  p732 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin732";native=None}; Turn.Text_delta{id="1";text="b732";native=None}]));
+  p732 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r732";native=None}]));
+  (* secret/auth *)
+  let module Au732 = A732.Auth in
+  p732 "secret placeholder2" (b732 (A732.Secret.is_placeholder (A732.Secret.make "changeme732")) ^ b732 (A732.Secret.is_placeholder (A732.Secret.make "732"))
+    ^ A732.Secret.to_string (A732.Secret.make "sk-real") ^ js732 (A732.Secret.to_json (A732.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au732.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p732 "auth get header exact" (match Au732.get_header [("X-A","732");("x-a","1464")] "X-A" with Some v -> v | None -> "none");
+  p732 "auth set replace dup" (hdrs (Au732.set_header [("X-A","732");("x-a","1464")] "X-C" "2196"));
+  p732 "auth remove exact" (hdrs (Au732.remove_header [("X-A","732");("X-B","1464")] "X-A"));
+  p732 "auth bearer value" (apply (Au732.bearer " ") []);
+  p732 "auth header empty name" (apply (Au732.header "" "v732") []);
+  p732 "auth api_key env first" (apply (Au732.from_authentication ~env:(fun n -> if n="K1" then Some "v732" else None) (Au732.api_key ["K1";"K2"]) None) []);
+  p732 "auth api_key env none" (apply (Au732.from_authentication ~env:(fun _ -> Some "env732") (Au732.api_key ["K732"]) (Some None)) []);
+  p732 "auth api_key explicit none" (apply (Au732.from_authentication ~env:(fun _ -> Some "env732") (Au732.api_key ["K"]) (Some (Some ""))) []);
+  p732 "auth custom error" (apply (Au732.custom (fun _ -> Error (Au732.missing ""))) [("a732","b732")]);
+  p732 "auth and_then both ok" (apply (Au732.and_then (Au732.header "a" "732") (Au732.header "b" "1464")) []);
+  p732 "auth or_else second" (apply (Au732.or_else (Au732.header "b" "732") (Au732.header "c" "1464")) []);
+  p732 "auth to_ai_error named" (let (t,m) = Au732.to_ai_error (Au732.missing "") in t^":"^m);
+  p732 "auth config env set" (apply (Au732.credential_bearer (Au732.config ~env:(fun _ -> None) "K732")) []);
+  (* media *)
+  p732 "kind forms4" (String.concat "," (List.map M732.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p732 ("detect2 "^l) (match M732.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf732","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p732 ("ext2 "^s) (match M732.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p732 "filetype upper ext" (match M732.file_media_type "junk732" "photo732.JPG" with Some t -> t | None -> "none");
+  p732 "filetype dotfile" (match M732.file_media_type "junk732" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M732.media_type ^ "|" ^ (match a.M732.source with M732.Bytes r -> "bytes:"^hex732 r.data | M732.Base64 r -> "b64:"^r.data | M732.Url r -> "url:"^r.url | M732.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M732.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p732 ("dataurl4 "^s) (tryasset (fun () -> M732.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/732"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi732"];
+  p732 "parse data url b64" (match M732.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p732 ("isb64d "^String.escaped s) (b732 (M732.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p732 ("decodeheadd "^String.escaped s) (hex732 (M732.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p732 "b64 encode3" (String.concat "," (List.map M732.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "732"]));
+  p732 "make string url" (tryasset (fun () -> M732.make (M732.String_input "https://h/x732.png")));
+  p732 "make bytes png" (tryasset (fun () -> M732.make (M732.Bytes_input "\x89PNG732")));
+  p732 "image data url" (tryasset (fun () -> M732.image (M732.String_input "https://h/x732.gif")));
+  p732 "inline bytes2" (match M732.inline (M732.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p732 "inline url" (match M732.inline (M732.url ~media_type:"image/png" "https://h/i732.png") with Some _ -> "some" | None -> "none");
+  p732 "is_image forms2" (String.concat "," (List.map (fun mt -> b732 (M732.is_image_asset (M732.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p732 "source b64 json" (js732 (M732.source_to_json (M732.Bytes {data="";media_type="image/png"})));
+  p732 "source ref json" (js732 (M732.source_to_json (M732.Url {url="https://h/y732.png";media_type=None;expires_at=None})));
+  p732 "source of json ref" (match M732.source_of_json (parse732 {|{"type":"ref","provider":"google","id":"f732"}|}) with Some s -> js732 (M732.source_to_json s) | None -> "none");
+  p732 "asset json plain" (js732 (M732.asset_to_json (M732.url ~media_type:"image/png" "https://h/a732.png")));
+  p732 "local https ok" (match M732.local_file_rejection (M732.url "https://h/x732.png") with Some m -> m | None -> "none");
+  p732 "expires set" (fo732 (M732.expires_at (M732.url "https://h/x")));
+  p732 "from tool file https" (asset (M732.from_tool_file ~uri:"https://h/t732.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C732.No_explicit -> "none" | C732.Explicit_all -> "all" | C732.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p732 ("gateway4 "^s) (expl (C732.gateway_cache s)))
+    ["anthropic/claude-732"; "openai/gpt-732"; "google/gemini-732"; "mistral/x732"; "groq/x732"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C732.r_tools r.C732.r_system
+    (match r.C732.r_messages with None -> "none" | Some C732.Latest_user_message -> "user" | Some C732.Latest_assistant -> "asst" | Some (C732.Tail n) -> "tail"^string_of_int n) in
+  p732 "resolve object tail" (resolved (C732.resolve (Some (C732.Object {tools=Some true;system=Some true;messages=Some (Some (C732.Tail 3));ttl=Some "5m"}))));
+  p732 "resolve object none-msg" (resolved (C732.resolve (Some (C732.Object {tools=Some true;system=Some true;messages=Some (Some C732.Latest_user_message);ttl=Some "1h"}))));
+  p732 "resolve absent" (resolved (C732.resolve (Some (C732.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p732 "select no-explicit auto" (resolved (C732.select_policy C732.Explicit_all None));
+  p732 "select targets auto2" (resolved (C732.select_policy (C732.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C732.part = { kind; cache } in
+  let hint ttl : C732.hint = { ttl } in
+  let req tools system messages cache explicit : C732.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p732:C732.part) = p732.kind^(match p732.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C732.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C732.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C732.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C732.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C732.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C732.messages)^"]" in
+  let msgc role kinds : C732.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p732 "cache auto tools sys" (showreq (C732.apply (req [C732.Namespace{name="ns732";tools=[C732.Tool{name="a732";cache=None}]};C732.Tool{name="b732";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C732.Auto) C732.Explicit_all)));
+  p732 "cache manual tool hint2" (showreq (C732.with_manual (req [C732.Tool{name="t732";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C732.Explicit_all)
+    {C732.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p732 "cache manual mixed oob" (showreq (C732.with_manual (req [] [] [] None C732.Explicit_all)
+    {C732.tool_hints=[(732,hint None)];system_hints=[(-1,hint None)];message_hints=[((732,0),hint None)]}));
+  p732 "breakpoints cap0" (let bp = C732.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C732.max_breakpoints);
+  p732 "cache control hint5m" (let bp = C732.new_breakpoints () in
+    match C732.cache_control bp (Some (hint None)) with Some j -> mjs732 j | None -> "none");
+  p732 "cache control drain" (let bp = C732.new_breakpoints ~cap:1 () in
+    let first = C732.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C732.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p732 "places none policy" (b732 (C732.places_markers (req [] [] [] (Some C732.Auto) C732.Explicit_all)));
+  p732 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs732 v) (C732.openai_ttl_fields C732.Explicit_all (Some (C732.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p732 "manual of applied2" (let r = C732.apply (req [C732.Tool{name="t732";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C732.Auto) C732.Explicit_all) in
+    let m = C732.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p732 "partial to json2" (js732 (A732.partial_to_json {A732.text="hi732"}));
+  p732 "partial of json text" (match A732.partial_of_json (parse732 {|{"text":"","extra":732}|}) with Some x -> x.text | None -> "none");
+  p732 "partial of json scalar" (match A732.partial_of_json (parse732 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p732 "with partial set" (let e = {A732.reason_tag="Y732";message="m732";partial=None} in
+    match (A732.with_partial e (Some {A732.text="new732"})).partial with Some x -> x.text | None -> "none");
+  p732 "with partial keep" (let e = {A732.reason_tag="Y732";message="m732";partial=Some {A732.text="old732"}} in
+    match (A732.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E732 = A732.Extraction in
+  p732 "ext consts2" (E732.provider ^ "|" ^ E732.route_name ^ "|" ^ string_of_int (List.length E732.answer_types));
+  p732 "ext endpoint plain" (E732.endpoint_path "a/b/c732" ^ "|" ^ E732.endpoint_path "/");
+  p732 "ext body plain" (js732 (E732.body ~model_id:"m732" ~input:"input732" ~fields:[("h732", parse732 {|{"type":"text"}|});("i732", parse732 {|{"type":"list"}|})] ()));
+  p732 "ext validate bogus" (match E732.validate_fields [("f732", parse732 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p732 "ext is answer3" (String.concat "," (List.map (fun t -> b732 (E732.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E732.decode_answer t (parse732 s) with Ok j -> js732 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p732 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x732"}|}); ("number",{|{"value":732.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[732]}|});
+     ("estimate",{|{"value":732}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E732.decode_response ~fields (parse732 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js732 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo732 u.inputTokens^"/"^fo732 u.outputTokens^"/"^fo732 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p732 "ext resp two fields" (resp [("f",parse732 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b732"}},"usage":{"inputTokens":732,"outputTokens":1464,"totalTokens":2196}}}|});
+  p732 "ext resp extra answer" (resp [("f",parse732 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x732"}}}}|});
+  p732 "ext resp empty env" (resp [("f",parse732 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp732 = A732.Compaction in
+  p732 "comp part full" (match Cp732.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q732");("id",Message.String "i732");("encrypted",Message.String "enc732")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p732 "comp part summary only2" (match Cp732.part_of_json (Message.Object [("provider",Message.String "p732")]) with
+    Some c -> c.provider | None -> "none");
+  p732 "comp part null" (match Cp732.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p732 "comp resp with usage" (match Cp732.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 1464)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b732 (u <> None) | None -> "none");
+  p732 "comp resp scalar" (match Cp732.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p732 "comp can forms2" (String.concat "," (List.map (fun m -> b732 (Cp732.can_compact ?mechanism:m Cp732.no_compact_api))
+    [Some "trigger"; Some "auto732"; None]));
+  p732 "comp unsupported trigger2" (match Cp732.unsupported_compaction ~provider:"p732" ~route:"r732" ~mechanism:"trigger732" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p732 "comp unsupported endpoint2" (match Cp732.unsupported_compaction ~provider:"p732" ~route:"r732" ~mechanism:"auto732" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re732 = A732.Request_encoding in
+  p732 "enc of valid2" (String.concat "," (List.map (fun s -> match Re732.of_string s with Some e -> Re732.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none732"]));
+  p732 "enc threshold2" (string_of_int (Re732.fast_gzip_threshold mod 732));
+  p732 "enc headers gzip" (let (hs, body) = Re732.headers ~encoding:Re732.Gzip "hi732" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p732 "enc compress small" (match Re732.compress "x732" (Some Re732.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p732 "enc compress none enc" (match Re732.compress "" (Some Re732.None_encoding) with Some _ -> "some" | None -> "none");
+  p732 "enc decompress plain" (match Re732.decompress Re732.Zstd "not-zstd732" with Some s -> s | None -> "none");
+  (* route *)
+  let module R732 = A732.Route_adapter in
+  let proto : (Json.t, string, int) R732.protocol = { id="p1464";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R732.http ~name:"n732" ~kind:"k732" ~protocol:proto ~path:"/v732/" in
+  let model = { R732.id="m732"; provider="prov732"; api } in
+  let reqh = R732.request ~model:{model with api=R732.with_base_url api "http://h"} ~prompt:"yo732" in
+  p732 "route compile slash" (match R732.compile reqh with Ok pr -> pr.url ^ " " ^ js732 pr.body | Error e -> e.message);
+  p732 "route terminal ok" (match R732.require_terminal ~route:"r732"
+      [Turn.Text_delta{id="1";text="only732";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p732 "route terminal no finish" (match R732.require_terminal ~route:"r732"
+      [Turn.Text_delta{id="1";text="hi732";native=None}; Turn.Text_delta{id="2";text="more732";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p732 "route stream empty" (match R732.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p732 "route generate finish2" (match R732.generate ~send:(fun ~url:_ ~body:_ -> "x732\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all732 = List.rev !collected732 in
+   let slice732 a732 b732 =
+     List.filteri (fun i732 _ -> i732 >= a732 && i732 < b732) all732
+   in
+   check "D732 1 token sub sum"
+     (slice732 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.163";
+        "0.";
+        "732.";
+        "0.5" ])
+   ;
+   check "D732 2 visible tool-result"
+     (slice732 8 16 =
+      [
+        "1464.";
+        "732.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a732\":true}}";
+        "{\"type\":\"content\",\"value\":\"x732\"}";
+        "{\"type\":\"Error\",\"value\":732}" ])
+   ;
+   check "D732 3 is-value sanitize"
+     (slice732 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D732 4 sanitize json allow repair"
+     (slice732 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D732 5 repair parse-partial"
+     (slice732 32 40 =
+      [
+        "79373332090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b732\"";
+        "{\"\239\191\189k732\":1464}";
+        "{\"a\":[{\"b732\":[{\"c732\":\"732\239\191\189\"}]}]}";
+        "12 0 496 732 384 0 0 10";
+        "{\\\"j\\\":[732,],}" ])
+   ;
+   check "D732 6 parse-partial shapes"
+     (slice732 40 48 =
+      [
+        "{'k':1464}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u732x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[732,1464]";
+        "{\"a\":732}" ])
+   ;
+   check "D732 7 parse-partial allow merge"
+     (slice732 48 56 =
+      [
+        "\"x732\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "732" ])
+   ;
+   check "D732 8 merge cost-matches"
+     (slice732 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s732\"";
+        "[732,1464]";
+        "{}";
+        "[732e-999]";
+        "[732]";
+        "\"s732\"";
+        "732" ])
+   ;
+   check "D732 9 cost-matches ops"
+     (slice732 64 72 =
+      [
+        "true";
+        "[732]";
+        "Infinity";
+        "-Infinity";
+        "732";
+        "[732]";
+        "{\"a\":1464}";
+        "{\"a\":[1464]}" ])
+   ;
+   check "D732 10 override factor"
+     (slice732 72 80 =
+      [
+        "{\"a\":732,\"b\":1464,\"c\":2196}";
+        "{\"a\":732}";
+        "{\"a\":{\"b\":{\"d\":1464},\"c\":1464}}";
+        "{\"a\":1464,\"when\":{\"x\":732}}";
+        "{\"a\":732}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D732 11 factor estimate"
+     (slice732 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D732 12 estimate facts trim encode"
+     (slice732 88 96 =
+      [
+        "false";
+        "{\"price\":732,\"overrides\":\"x732\"}";
+        "{\"price\":732,\"overrides\":[732]}";
+        "{\"price\":2196,\"overrides\":[{\"price\":1464},{\"when\":{},\"price\":2196}],\"when\":{}}";
+        "{\"price\":1464,\"overrides\":[{\"when\":{\"x\":{\"equals\":732}},\"price\":1464},{\"price\":2196}],\"when\":{\"x\":{\"equals\":732}}}";
+        "1.";
+        "1464.";
+        "1." ])
+   ;
+   check "D732 13 encode valid-url"
+     (slice732 96 104 =
+      [
+        "1.";
+        "732.";
+        "1.";
+        "732.";
+        "0.";
+        "1464.";
+        "0.";
+        "732." ])
+   ;
+   check "D732 14 valid-url query endpoint"
+     (slice732 104 112 =
+      [
+        "0.";
+        "1464.";
+        "nan";
+        "serviceTier=priority732,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=732h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1464.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h732/api";
+        "" ])
+   ;
+   check "D732 15 endpoint normalize"
+     (slice732 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~732._-";
+        "x%20y%25z732";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D732 16 normalize fold"
+     (slice732 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=732#frag&z=";
+        "http://h/p?b=v732";
+        "http://h/p?a=732&b=1464";
+        "http://h/p?a=732&a=1464";
+        "http://h/api/v732" ])
+   ;
+   check "D732 17 fold secret auth"
+     (slice732 128 136 =
+      [
+        "http://h/v732/?a=732&a=1464";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first732] | assistant:[call:c732/f732] | tool:[res:c732/f732={\"type\":\"text\",\"value\":\"ok732\"}]";
+        "assistant:[call:732/h732] | tool:[res:732/h732={\"type\":\"text\",\"value\":\"ok732\"}]";
+        "assistant:[call:732/f,call:1464/g] | tool:[res:732/f={\"type\":\"text\",\"value\":\"a732\"},res:1464/g={\"type\":\"text\",\"value\":\"dup732\"}]";
+        "developer:[text:dev732]";
+        "user:[file:{\"uri\":\"u732.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:732/f] | tool:[res:732/f={\"type\":\"text\",\"value\":\"x732\"}]" ])
+   ;
+   check "D732 18 auth headers api-key"
+     (slice732 136 144 =
+      [
+        "user:[text:mid732] | tool:[res:732/f={\"type\":\"text\",\"value\":\"x732\"}]";
+        "T:a732b732,R:r732";
+        "none";
+        "Some:part732";
+        "t732a,t732a";
+        "T:ghost732";
+        "T:fin732b732";
+        "R:r732" ])
+   ;
+   check "D732 19 auth custom media kind"
+     (slice732 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "732";
+        "X-A=732,x-a=1464,x-c=2196";
+        "X-B=1464";
+        "Ok authorization=Bearer  ";
+        "Ok =v732";
+        "Ok authorization=Bearer v732";
+        "Ok " ])
+   ;
+   check "D732 20 media detect extension"
+     (slice732 152 160 =
+      [
+        "Ok authorization=Bearer env732";
+        "Err :Missing auth credential: ";
+        "Ok a=732,b=1464";
+        "Ok b=732";
+        "Authentication:Missing auth credential: ";
+        "Err K732:K732 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D732 21 media data-url base64"
+     (slice732 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D732 22 base64 make inline"
+     (slice732 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/732";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D732 23 inline source asset"
+     (slice732 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D732 24 asset gateway resolve"
+     (slice732 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,NzMy";
+        "application/octet-stream|url:https://h/x732.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x732.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D732 25 resolve select cache"
+     (slice732 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y732.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f732\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a732.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t732.png";
+        "all" ])
+   ;
+   check "D732 26 cache manual breakpoints"
+     (slice732 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D732 27 breakpoints places partial"
+     (slice732 208 216 =
+      [
+        "true false none";
+        "tools[ns732(1),b732*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t732*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D732 28 partial extraction"
+     (slice732 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi732\"}";
+        "";
+        "none";
+        "new732";
+        "old732";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D732 29 extraction decode response"
+     (slice732 224 232 =
+      [
+        "/a/b/c732|//";
+        "{\"model\":\"m732\",\"state\":\"input732\",\"fields\":{\"h732\":{\"type\":\"text\"},\"i732\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x732\"}";
+        "{\"value\":732.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[732]}" ])
+   ;
+   check "D732 30 compaction encoding"
+     (slice732 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b732\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q732/i732";
+        "none";
+        "none" ])
+   ;
+   check "D732 31 encoding route"
+     (slice732 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger732";
+        "Unknown compaction mechanism: auto732";
+        "gzip,zstd,none,none";
+        "704";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D732 32 route terminal stream"
+     (slice732 248 256 =
+      [
+        "17";
+        "none";
+        "none";
+        "http://h/v732/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
