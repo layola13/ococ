@@ -106,3 +106,10 @@ restores the previous one. The server `session/context` hook event
 is `{sessionID, agent, system: [parts], tools: [{name,
 description}]}`; edited system/tool descriptions are applied to
 the model request.
+
+Info-bar indicators: a plugin showing an icon in
+`prompt.footer.indicator` must also publish meaning metadata
+(`{icon,name,meaning,command,state}` JSON array on the
+`prompt.footer.indicator.meta` slot; OCaml SDK:
+`set_indicator_meta_provider`) so `/icon-mean` can explain it.
+Undeclared icons are marked `(undeclared)`.

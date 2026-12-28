@@ -56,4 +56,25 @@ let () =
   check "crowded fits row" (Tui.text_width crowded <= 60);
   check "crowded keeps commands" (contains crowded "commands");
   check "crowded keeps memory" (contains crowded "🧠");
+  (* hierarchy (user 2026-12-28): status group uniform
+     two-cell tokens, muted separator before main hints *)
+  let full =
+    Tui.footer_line ~width:160 ~home:true ~memory:true
+      ~indicators:
+        [ "⌂ ⌘ ✳ 🚀 ∞ ⚡"; "🛠"; "🛡"; "\027[34;1mP\027[0m" ]
+      tui
+  in
+  check "status separator" (contains full " │ ");
+  check "uniform token grid" (contains full "⌂  ⌘  ✳  🚀 ∞  ⚡ ");
+  check "full keeps commands" (contains full "commands");
+  check "full row fits" (Tui.text_width full <= 160);
+  let eighty =
+    Tui.footer_line ~width:80 ~terminal_width:80 ~home:true
+      ~memory:true
+      ~indicators:[ "⌂ ⌘ ✳ 🚀 ∞ ⚡"; "🛠"; "🛡" ]
+      tui
+  in
+  check "80col memory icon only" (not (contains eighty "memory"));
+  check "80col keeps commands" (contains eighty "commands");
+  check "80col fits" (Tui.text_width eighty <= 80);
   print_endline "test_savmtool_indicator ok"

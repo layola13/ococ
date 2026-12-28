@@ -199,6 +199,18 @@ let indicator_slot_texts () =
 
 let () =
   set_slot_texts_provider indicator_slot_texts;
+  set_indicator_meta_provider (fun () ->
+      [
+        {
+          icon = "🛠";
+          name = "savmtool";
+          meaning = "SA-VM tool replacement is on";
+          command = "/cxu-savmtool on|off|status";
+          state =
+            (if (Savm_config.load_config_cached ()).enabled then "on"
+             else "off");
+        };
+      ]);
   serve_tui
     {
       id = "cxu-savmtool";

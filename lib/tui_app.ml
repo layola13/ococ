@@ -37,7 +37,7 @@ type panel_kind =
   | Go_upsell | Go_upsell_connect | Btw | Btw_prompt | Worktree_name | Goal_panel | Execute_panel
   | Alert | Export_options | Export_result | Workspace_changes
   | Compact | Diff | Plugins | Stats | Terminal | Open_new_worktree
-  | Automation_detail
+  | Automation_detail | Icon_mean
 
 (* dialog-integration.tsx subviews: account management, method
    selection, key/OAuth/command/external flows and form fields.
@@ -9393,6 +9393,14 @@ let open_panel state kind =
   let panel =
     match kind with
     | Help -> Tui_dialogs.help_panel ~theme ~color_enabled (palette_shortcut state)
+    | Icon_mean ->
+        Tui_dialogs.make_panel ~theme ~color_enabled
+          ~title:"Icon meanings" ~size:Tui_dialog.Large
+          ~footer_actions:[ ("close", "esc") ]
+          (Tui_indicator.lines
+             (Tui_indicator.all_entries
+                ~memory:!memory_indicator_enabled
+                state.screens.plugin_slot_texts))
     | Status ->
         Tui_dialogs.status_panel ~theme ~color_enabled
           ~new_designs:(new_designs state) state.mcp_servers
@@ -13164,6 +13172,7 @@ and dispatch_command state command =
       (open_panel { state with update_active = active } Update, Continue)
   | "server.pair" -> (open_panel state Pair, Continue)
   | "help.show" -> (open_panel state Help, Continue)
+  | "icon.mean" -> (open_panel { state with screen_scroll = 0 } Icon_mean, Continue)
   | "opencode.status" -> (open_panel state Status, Continue)
   | "opencode.debug" -> (open_panel state Debug, Continue)
   | "usage.show" -> (open_usage state, Continue)
@@ -15247,6 +15256,7 @@ let submit_prompt_rest ?(files = []) ?(mentions = []) state text =
               else
                 ( start_btw state ~question:args,
                   Command ("btw:" ^ args) )
+          | "icon.mean" -> (open_panel state Icon_mean, Continue)
           | "memory.toggle" -> (state, Command ("memory:" ^ args))
           | "fps.toggle" -> (state, Command ("fps:" ^ args))
           | "mcp.list" ->
@@ -29949,6 +29959,14 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                 match Tui_dialogs.help_step key with
                 | `Close -> (close_dialog state, Continue)
                 | `Continue -> (state, Continue))
+            | Icon_mean -> (
+                match key with
+                | Tui_dialog.Escape | Tui_dialog.Ctrl_c | Tui_dialog.Enter ->
+                    (close_dialog state, Continue)
+                | _ ->
+                    panel_scroll state Icon_mean ~total:200
+                      ~max_height:(max 5 (height state - 12))
+                      ~vim_keys:true key)
             | Debug -> (
                 match
                   Tui_dialogs.debug_step ~new_designs:(new_designs state)
@@ -33329,6 +33347,10 @@ let image_of_state state =
       Tui_pixel.help_image ~base:(base ())
         ~new_designs:(new_designs state) ~theme ~width ~height
         (palette_shortcut state)
+  | Some (Icon_mean, panel) ->
+      Tui_pixel.panel_image ~base:(base ()) ~theme ~width ~height
+        ~offset:state.screen_scroll
+        ~max_body_height:(max 5 (height - 12)) panel
   | Some (Status, _) ->
       Tui_pixel.status_image ~base:(base ())
         ~new_designs:(new_designs state) ~theme ~width ~height

@@ -1306,10 +1306,60 @@ let commands_provider : (unit -> tui_command list) option ref =
 let set_commands_provider provider =
   commands_provider := Some provider
 
+(* Indicator meaning interface (user 2026-12-28 /icon-mean):
+   a plugin that puts an icon on the composer info bar
+   (prompt.footer.indicator slot) inherits this interface and
+   registers what each icon means; the host aggregates core +
+   plugin entries into the /icon-mean legend. Entries publish
+   as JSON on the meta slot alongside the footer claim, so
+   state stays live with the same poll. Undeclared footer
+   icons are marked undeclared in the legend. *)
+type indicator_meta = {
+  icon : string;
+  name : string;
+  meaning : string;
+  command : string;
+  state : string;
+}
+
+let indicator_meta_provider : (unit -> indicator_meta list) option ref =
+  ref None
+
+let set_indicator_meta_provider provider =
+  indicator_meta_provider := Some provider
+
+let indicator_meta_slot_texts () =
+  match !indicator_meta_provider with
+  | None -> []
+  | Some provider -> (
+      try
+        match provider () with
+        | [] -> []
+        | entries ->
+            [
+              ( "append",
+                "prompt.footer.indicator.meta",
+                Json.to_string
+                  (Json.Array
+                     (List.map
+                        (fun e ->
+                          Json.Object
+                            [
+                              ("icon", Json.String e.icon);
+                              ("name", Json.String e.name);
+                              ("meaning", Json.String e.meaning);
+                              ("command", Json.String e.command);
+                              ("state", Json.String e.state);
+                            ])
+                        entries)) );
+            ]
+      with _ -> [])
+
 let current_slot_texts (plugin : tui_plugin) =
-  match !slot_texts_provider with
-  | Some provider -> (try provider () with _ -> plugin.slot_texts)
-  | None -> plugin.slot_texts
+  (match !slot_texts_provider with
+   | Some provider -> (try provider () with _ -> plugin.slot_texts)
+   | None -> plugin.slot_texts)
+  @ indicator_meta_slot_texts ()
 
 let current_commands (plugin : tui_plugin) =
   match !commands_provider with
@@ -1387,7 +1437,7 @@ let serve_tui (plugin : tui_plugin) =
                       ("path", Json.String path);
                       ("text", Json.String text);
                     ])
-                plugin.slot_texts) );
+                (current_slot_texts plugin)) );
          ("pages", Json.Array []);
        ]);
   let slot_texts_json () =

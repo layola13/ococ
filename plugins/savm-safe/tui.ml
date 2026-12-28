@@ -138,6 +138,18 @@ let indicator_slot_texts () =
 
 let () =
   set_slot_texts_provider indicator_slot_texts;
+  set_indicator_meta_provider (fun () ->
+      [
+        {
+          icon = "🛡";
+          name = "savm-safe";
+          meaning = "Dangerous-operation guard is on";
+          command = "/savm-safe on|off|status";
+          state =
+            (if (Safe_common.load_config_cached ()).enabled then "on"
+             else "off");
+        };
+      ]);
   serve_tui
     {
       id = "savm-safe";

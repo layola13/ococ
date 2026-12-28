@@ -614,6 +614,44 @@ let () =
           "prompt.footer.indicator",
           Cxu_panels.access_indicator () );
       ]);
+  set_indicator_meta_provider (fun () ->
+      let current = Cxu_panels.access_current () in
+      let tier icon id name meaning =
+        {
+          icon;
+          name;
+          meaning;
+          command = "/cxu-access";
+          state = (if current = id then "on" else "off");
+        }
+      in
+      [
+        tier "🔒" "readonlyAsk" "access: readonly"
+          "Permission preset: read-only, writes ask";
+        tier "⌂" "workspaceAsk" "access: workspace"
+          "Permission preset: workspace writes allowed, commands ask";
+        tier "🔓" "fullAsk" "access: full"
+          "Permission preset: full access, sensitive actions ask";
+        tier "⚠" "dangerBypass" "access: bypass"
+          "Permission preset: bypass approvals (safeguards remain)";
+      ]
+      @ List.map
+          (fun client ->
+            let on =
+              match Cxu_common.relay_client_state client.Cxu_common.rc_id with
+              | Some entry ->
+                  Cxu_common.get_bool "on" entry = Some true
+              | None -> false
+            in
+            {
+              icon = client.Cxu_common.rc_icon;
+              name = "relay: " ^ client.Cxu_common.rc_label;
+              meaning =
+                "External CLI routed through the cxu relay gateway";
+              command = "/cxu-relay-" ^ client.Cxu_common.rc_id ^ " on|off";
+              state = (if on then "on" else "off");
+            })
+          Cxu_common.relay_clients);
   set_commands_provider panel_commands;
   serve_tui
     {
