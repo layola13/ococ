@@ -277,6 +277,7 @@ class H(http.server.BaseHTTPRequestHandler):
             bash_probe='bash-result-probe' in raw.decode('utf-8','ignore')
             editor_probe='editor-result-probe' in raw.decode('utf-8','ignore')
             comp_probe='computer-result-probe' in raw.decode('utf-8','ignore')
+            cts_probe='computer-toolset-probe' in raw.decode('utf-8','ignore')
             vr_block={'type':'video_read_call','id':'vr1','call_id':'call_vr1','status':'completed','execution':'client','video_id':'checkout','start_seconds':1,'end_seconds':3,'modalities':['frames','audio'],'frames':{'fps':2,'size':{'width':768,'height':432},'crop':{'x':0,'y':0,'width':1280,'height':720}},'compression':0.8}
             vr_out_block={'type':'video_read_call_output','id':'vro1','call_id':'call_vr1','execution':'client','status':'completed','output':{'frames':[{'timestamp_seconds':1.5,'image_url':'data:image/jpeg;base64,AAAA'}],'audio':{'start_seconds':1,'audio_url':'data:audio/wav;base64,BBBB'}}}
             vr_probe='video-read-probe' in raw.decode('utf-8','ignore')
@@ -319,6 +320,11 @@ class H(http.server.BaseHTTPRequestHandler):
                     evs[4]=('content_block_start',{'type':'content_block_start','index':2,'content_block':{'type':'tool_use','id':'toolu_comp1','name':'computer','input':{}}})
                     evs[5]=('content_block_delta',{'type':'content_block_delta','index':2,'delta':{'type':'input_json_delta','partial_json':'{"action":"left_click","coordinate":[10,'}})
                     evs.insert(6,('content_block_delta',{'type':'content_block_delta','index':2,'delta':{'type':'input_json_delta','partial_json':'20],"text":"shift"}'}}))
+                if cts_probe:
+                    evs[4]=('content_block_start',{'type':'content_block_start','index':2,'content_block':{'type':'tool_use','id':'toolu_cts1','name':'left_click','toolset_name':'computer','input':{}}})
+                    evs[5]=('content_block_delta',{'type':'content_block_delta','index':2,'delta':{'type':'input_json_delta','partial_json':'{"coordinate":[10,'}})
+                    evs.insert(6,('content_block_delta',{'type':'content_block_delta','index':2,'delta':{'type':'input_json_delta','partial_json':'20],"text":"shift"}'}}))
+                    evs.insert(7,('content_block_stop',{'type':'content_block_stop','index':2}))
                 if st_probe:
                     evs[5:5]=[('content_block_start',{'type':'content_block_start','index':3,'content_block':{'type':'server_tool_use','id':'srvtoolu_1','name':'web_search','input':{}}}),('content_block_delta',{'type':'content_block_delta','index':3,'delta':{'type':'input_json_delta','partial_json':'{"query":"ocaml docs","options":{"limit":3,'}}),('content_block_delta',{'type':'content_block_delta','index':3,'delta':{'type':'input_json_delta','partial_json':'"safe":true}}'}}),('content_block_stop',{'type':'content_block_stop','index':3})]
                 body=(''.join('event: '+k+'\ndata: '+json.dumps(e)+'\n\n' for k,e in evs)).encode()
@@ -342,6 +348,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 if bash_probe: content[2]={'type':'tool_use','id':'toolu_bash1','name':'bash','input':{'command':'ls -la'}}
                 if editor_probe: content[2]={'type':'tool_use','id':'toolu_ed1','name':'str_replace_based_edit_tool','input':{'command':'str_replace','path':'/tmp/x.txt','old_str':'old','new_str':'new'}}
                 if comp_probe: content[2]={'type':'tool_use','id':'toolu_comp1','name':'computer','input':{'action':'left_click','coordinate':[10,20],'text':'shift'}}
+                if cts_probe: content[2]={'type':'tool_use','id':'toolu_cts1','name':'left_click','toolset_name':'computer','input':{'coordinate':[10,20],'text':'shift'}}
                 body=json.dumps({'id':'msg_a','type':'message','role':'assistant','model':'ant-model','content':content,'stop_reason':'tool_use','usage':{'input_tokens':30,'output_tokens':8,'cache_read_input_tokens':5,'cache_creation_input_tokens':1}}).encode()
                 self.reply(200,body)
         elif self.path.startswith('/xpgem'):
@@ -420,6 +427,7 @@ class H(http.server.BaseHTTPRequestHandler):
             bash_probe='bash-result-probe' in raw.decode('utf-8','ignore')
             editor_probe='editor-result-probe' in raw.decode('utf-8','ignore')
             comp_probe='computer-result-probe' in raw.decode('utf-8','ignore')
+            cts_probe='computer-toolset-probe' in raw.decode('utf-8','ignore')
             if req.get('stream'):
                 chunks=[
                  {'model':'chat-model','choices':[{'index':0,'delta':{'reasoning_content':'think '},'finish_reason':None}]},
@@ -430,6 +438,9 @@ class H(http.server.BaseHTTPRequestHandler):
                  {'model':'chat-model','choices':[],'usage':{'prompt_tokens':50,'completion_tokens':7,'prompt_tokens_details':{'cached_tokens':11,'cache_write_tokens':3}}}]
                 if comp_probe:
                     chunks[3]={'model':'chat-model','choices':[{'index':0,'delta':{'tool_calls':[{'index':0,'id':'call_9','type':'function','function':{'name':'computer','arguments':'{\"action\":\"screenshot\"}'}}]},'finish_reason':None}]}
+                    chunks[4]={'model':'chat-model','choices':[{'index':0,'delta':{'tool_calls':[{'index':0,'function':{'arguments':''}}]},'finish_reason':'tool_calls'}]}
+                if cts_probe:
+                    chunks[3]={'model':'chat-model','choices':[{'index':0,'delta':{'tool_calls':[{'index':0,'id':'call_9','type':'function','function':{'name':'computer_toolset','arguments':'{\"action\":\"key\",\"text\":\"Return\",\"repeat\":3}'}}]},'finish_reason':None}]}
                     chunks[4]={'model':'chat-model','choices':[{'index':0,'delta':{'tool_calls':[{'index':0,'function':{'arguments':''}}]},'finish_reason':'tool_calls'}]}
                 body=(''.join('data: '+json.dumps(c)+'\n\n' for c in chunks)+'data: [DONE]\n\n').encode()
                 self.send_response(200)
@@ -442,6 +453,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 body=json.dumps({'id':'chat1','model':'chat-model','choices':[{'index':0,'message':{'role':'assistant','reasoning_content':'thinking hard','content':'hello text','tool_calls':[{'id':'call_1','type':'function','function':{'name':('str_replace_based_edit_tool' if editor_probe else ('bash' if bash_probe else ('memory' if mem_probe else 'read'))),'arguments':('{"command":"create","path":"/tmp/y.txt","file_text":"editor body"}' if editor_probe else ('{"command":"pwd"}' if bash_probe else ('{"command":"create","path":"/memories/notes.txt","file_text":"remember this"}' if mem_probe else '{"path": "x.txt"}')))}}]},'finish_reason':'tool_calls'}],'usage':{'prompt_tokens':100,'completion_tokens':20,'prompt_tokens_details':{'cached_tokens':30,'cache_write_tokens':5}}}).encode()
                 if comp_probe:
                     body=json.dumps({'id':'chat1','model':'chat-model','choices':[{'index':0,'message':{'role':'assistant','content':'hello text','tool_calls':[{'id':'call_1','type':'function','function':{'name':'computer','arguments':'{\"action\":\"screenshot\"}'}}]},'finish_reason':'tool_calls'}],'usage':{'prompt_tokens':100,'completion_tokens':20}}).encode()
+                if cts_probe:
+                    body=json.dumps({'id':'chat1','model':'chat-model','choices':[{'index':0,'message':{'role':'assistant','content':'hello text','tool_calls':[{'id':'call_1','type':'function','function':{'name':'computer_toolset','arguments':'{\"action\":\"key\",\"text\":\"Return\",\"repeat\":3}'}}]},'finish_reason':'tool_calls'}],'usage':{'prompt_tokens':100,'completion_tokens':20}}).encode()
                 self.reply(200,body)
         elif self.path.startswith('/a2cerr'):
             self.reply(400,b'{"error":{"message":"chat boom","code":"bad_chat"}}')
@@ -7218,6 +7231,303 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
        && contains reply {|"name":"computer"|}
        && contains reply "input_json_delta"
        && contains reply {|\"action\":\"screenshot\"|});
+
+    (* Anthropic computer toolset (type
+       computer_toolset_20260801, the stable successor of
+       computer_20251124/20250124 above): a client toolset
+       needing no beta header upstream. The entry carries
+       no name and no display fields; optional configs
+       (per-member enabled/defer_loading, zoom enabled by
+       default), cache_control and allowed_callers
+       (["direct"] only) are its only parameters. Claude
+       calls one of 17 members (screenshot, zoom,
+       left_click, right_click, middle_click,
+       double_click, triple_click, left_click_drag,
+       mouse_move, left_mouse_down, left_mouse_up,
+       cursor_position, scroll, type, key with repeat
+       1-100, hold_key, wait) as a tool_use block whose
+       name is the member, carrying toolset_name computer
+       and an input with no action field, often several
+       in one batch turn; every tool_result echoes
+       toolset_name. The entry has no name to flatten to,
+       so cross-protocol it rides the canonical form as a
+       function named computer_toolset (the type stem, as
+       video_read) whose required action property is the
+       member name and carries the exact version, whose
+       remaining properties are the member inputs, and
+       whose configs/allowed_callers properties carry the
+       definition configuration exactly. Member tool_use
+       blocks become computer_toolset calls with the
+       member as action, and computer_toolset calls
+       become member blocks again on the Anthropic wire,
+       tool_result toolset_name included. A custom tool
+       merely named computer_toolset, a near-miss schema,
+       an unknown version marker, a toolset entry
+       carrying a name, and a member-named tool_use
+       without toolset_name are never rewritten *)
+    let cts_schema version extra =
+      {|{"type":"object","properties":{"action":{"type":"string","description":"Member action to perform (Anthropic |}
+      ^ version
+      ^ {|)","enum":["screenshot","zoom","left_click","right_click","middle_click","double_click","triple_click","left_click_drag","mouse_move","left_mouse_down","left_mouse_up","cursor_position","scroll","type","key","hold_key","wait"]},"coordinate":{"type":"array","items":{"type":"integer"},"description":"[x, y] pixel coordinate, origin top-left; required for mouse_move and the end of left_click_drag, optional for clicks and scroll (defaults to current cursor position)"},"text":{"type":"string","description":"Text to type for type; key or key combination for key/hold_key (e.g. Return, ctrl+s); modifier keys to hold during click, drag or scroll (e.g. shift, ctrl+shift)"},"start_coordinate":{"type":"array","items":{"type":"integer"},"description":"[x, y] pixel coordinate where left_click_drag starts"},"scroll_direction":{"type":"string","description":"Direction to scroll for scroll","enum":["up","down","left","right"]},"scroll_amount":{"type":"integer","description":"Number of scroll-wheel clicks for scroll"},"duration":{"type":"number","description":"Seconds to wait for wait, or to hold the key for hold_key"},"region":{"type":"array","items":{"type":"integer"},"description":"[x0, y0, x1, y1] region to inspect for zoom"},"repeat":{"type":"integer","description":"Times to press the key for key (1 to 100, default 1)","minimum":1,"maximum":100}|}
+      ^ extra
+      ^ {|},"required":["action"]}|}
+    in
+    let cts_configs_extra =
+      {|,"configs":{"type":"object","description":"Per-member computer toolset configuration (Anthropic computer_toolset_20260801); definition configuration, not call input","enum":[{"zoom":{"enabled":false}}]}|}
+    in
+    let anthropic_toolset =
+      {|{"model":"m1","max_tokens":64,"tools":[{"type":"computer_toolset_20260801","configs":{"zoom":{"enabled":false}},"cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":"open the browser"},{"role":"assistant","content":[{"type":"tool_use","id":"toolu_cts0","name":"left_click","toolset_name":"computer","input":{"coordinate":[10,20],"text":"shift"}},{"type":"tool_use","id":"toolu_cts1","name":"key","toolset_name":"computer","input":{"text":"Return","repeat":3}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_cts0","toolset_name":"computer","content":"clicked"},{"type":"tool_result","tool_use_id":"toolu_cts1","toolset_name":"computer","is_error":true,"content":"Not executed: an earlier computer action in this turn failed."}]},{"role":"user","content":"continue"}]}|}
+    in
+    let reply =
+      post_path "a2c1" "/v1/messages" anthropic_toolset
+    in
+    check "xp computer toolset -> chat declaration+batch"
+      (contains (a2c_capture ()) {|"name": "computer_toolset"|}
+       && contains (a2c_capture ())
+            "Member action to perform (Anthropic \
+             computer_toolset_20260801)"
+       && contains (a2c_capture ()) {|"screenshot"|}
+       && contains (a2c_capture ()) {|"zoom"|}
+       && contains (a2c_capture ()) {|"triple_click"|}
+       && contains (a2c_capture ()) {|"repeat"|}
+       && contains (a2c_capture ()) {|"configs"|}
+       && contains (a2c_capture ()) {|"enabled": false|}
+       && not
+            (contains (a2c_capture ())
+               {|"type": "computer_toolset_20260801"|})
+       && contains (a2c_capture ())
+            {|\"action\":\"left_click\"|}
+       && contains (a2c_capture ())
+            {|\"action\":\"key\",\"text\":\"Return\",\"repeat\":3|}
+       && contains (a2c_capture ()) "clicked"
+       && contains (a2c_capture ())
+            "Not executed: an earlier computer action"
+       && contains reply "hello text");
+    let reply =
+      post_path "xpchatresp" "/v1/messages" anthropic_toolset
+    in
+    check "xp computer toolset -> responses declaration"
+      (contains (xp_capture ()) {|"name": "computer_toolset"|}
+       && contains (xp_capture ())
+            "Member action to perform (Anthropic \
+             computer_toolset_20260801)"
+       && contains (xp_capture ()) {|"configs"|}
+       && contains (xp_capture ()) {|"repeat"|}
+       && not
+            (contains (xp_capture ())
+               {|"type": "computer_toolset_20260801"|})
+       && contains (xp_capture ())
+            {|\"action\":\"left_click\"|}
+       && contains reply "resp hello");
+    let reply =
+      post_path "xpgem1" "/v1/messages" anthropic_toolset
+    in
+    check "xp computer toolset -> gemini declaration"
+      (contains (xp_capture ()) {|"functionDeclarations"|}
+       && contains (xp_capture ()) {|"name": "computer_toolset"|}
+       && contains (xp_capture ()) {|"configs"|}
+       && contains (xp_capture ()) {|"repeat"|}
+       && not
+            (contains (xp_capture ())
+               {|"type": "computer_toolset_20260801"|})
+       && contains reply "gem hello");
+    (* bare entry: no configs property synthesised *)
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"tools":[{"type":"computer_toolset_20260801"}],"messages":[{"role":"user","content":"open it"}]}|}
+    in
+    check "xp computer toolset bare -> chat declaration"
+      (contains (a2c_capture ()) {|"name": "computer_toolset"|}
+       && contains (a2c_capture ()) {|"zoom"|}
+       && not (contains (a2c_capture ()) {|"configs"|})
+       && contains reply "hello text");
+    (* chat function form -> anthropic native restore,
+       configs included, history call becomes a member
+       block and its result echoes toolset_name *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","tools":[{"type":"function","function":{"name":"computer_toolset","description":"Computer toolset","parameters":|}
+        ^ cts_schema "computer_toolset_20260801"
+            cts_configs_extra
+        ^ {|}}],"messages":[{"role":"user","content":"open it"},{"role":"assistant","content":null,"tool_calls":[{"id":"call_cts0","type":"function","function":{"name":"computer_toolset","arguments":"{\"action\":\"scroll\",\"scroll_direction\":\"down\",\"scroll_amount\":3}"}}]},{"role":"tool","tool_call_id":"call_cts0","content":"scrolled"}]}|})
+    in
+    check "xp computer toolset fn -> anthropic restore+member"
+      (contains (xp_capture ())
+         {|"type": "computer_toolset_20260801"|}
+       && contains (xp_capture ()) {|"configs"|}
+       && contains (xp_capture ()) {|"enabled": false|}
+       && not (contains (xp_capture ()) {|"input_schema"|})
+       && contains (xp_capture ()) {|"name": "scroll"|}
+       && contains (xp_capture ())
+            {|"toolset_name": "computer"|}
+       && contains (xp_capture ())
+            {|"scroll_direction": "down"|}
+       && not
+            (contains (xp_capture ())
+               {|"name": "computer_toolset"|})
+       && contains (xp_capture ()) "scrolled"
+       && contains reply "ant hello");
+    (* responses function form -> anthropic native
+       restore with defer_loading configs and
+       allowed_callers *)
+    let reply =
+      post_path "xpant1" "/v1/responses"
+        ({|{"model":"m1","tools":[{"type":"function","name":"computer_toolset","description":"Computer toolset","parameters":|}
+        ^ cts_schema "computer_toolset_20260801"
+            {|,"configs":{"type":"object","description":"Per-member computer toolset configuration (Anthropic computer_toolset_20260801); definition configuration, not call input","enum":[{"screenshot":{"defer_loading":true},"zoom":{"defer_loading":true}}]},"allowed_callers":{"type":"array","description":"Allowed callers (Anthropic computer_toolset_20260801); definition configuration, not call input","items":{"type":"string"},"enum":[["direct"]]}|}
+        ^ {|}],"input":[{"role":"user","content":"read it"},{"type":"function_call","call_id":"call_cts0","name":"computer_toolset","arguments":"{\"action\":\"zoom\",\"region\":[0,0,100,50]}"},{"type":"function_call_output","call_id":"call_cts0","output":"zoomed"}]}|})
+    in
+    check "xp computer toolset resp fn -> anthropic restore"
+      (contains (xp_capture ())
+         {|"type": "computer_toolset_20260801"|}
+       && contains (xp_capture ()) {|"defer_loading": true|}
+       && contains (xp_capture ()) {|"allowed_callers"|}
+       && contains (xp_capture ()) {|"direct"|}
+       && contains (xp_capture ()) {|"name": "zoom"|}
+       && contains (xp_capture ())
+            {|"toolset_name": "computer"|}
+       && contains (xp_capture ()) "zoomed"
+       && contains reply "ant hello");
+    (* tolerated Anthropic definition on a Chat request
+       restores verbatim, configs, cache_control,
+       allowed_callers and unknown fields included *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"computer_toolset_20260801","configs":{"zoom":{"enabled":false}},"allowed_callers":["direct"],"cache_control":{"type":"ephemeral"},"x_custom":1}],"messages":[{"role":"user","content":"open it"}]}|}
+    in
+    check "xp computer toolset definition verbatim"
+      (contains (xp_capture ())
+         {|"type": "computer_toolset_20260801"|}
+       && contains (xp_capture ()) {|"enabled": false|}
+       && contains (xp_capture ()) {|"allowed_callers"|}
+       && contains (xp_capture ()) {|"cache_control"|}
+       && contains (xp_capture ()) {|"x_custom": 1|}
+       && not (contains (xp_capture ()) {|"input_schema"|})
+       && contains reply "ant hello");
+    (* custom tool merely named computer_toolset stays
+       custom *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"function","function":{"name":"computer_toolset","description":"custom toolset","parameters":{"type":"object","properties":{"script":{"type":"string"}}}}}],"messages":[{"role":"user","content":"run it"}]}|}
+    in
+    check "xp custom computer_toolset -> anthropic custom"
+      (not (contains (xp_capture ()) "computer_toolset_20260801")
+       && contains (xp_capture ()) "custom toolset"
+       && contains (xp_capture ()) {|"input_schema"|}
+       && contains reply "ant hello");
+    (* near-miss schema is not the synthesised
+       declaration *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"function","function":{"name":"computer_toolset","description":"Computer toolset","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["screenshot"]}},"required":["action"]}}}],"messages":[{"role":"user","content":"open it"}]}|}
+    in
+    check "xp near-miss toolset schema -> anthropic custom"
+      (not (contains (xp_capture ()) "computer_toolset_20260801")
+       && contains (xp_capture ()) {|"input_schema"|}
+       && contains reply "ant hello");
+    (* unknown version marker is not recognised *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","tools":[{"type":"function","function":{"name":"computer_toolset","description":"Computer toolset","parameters":|}
+        ^ cts_schema "computer_toolset_20250101" ""
+        ^ {|}}],"messages":[{"role":"user","content":"open it"}]}|})
+    in
+    check "xp toolset unknown version -> anthropic custom"
+      (not (contains (xp_capture ()) "computer_toolset_20260801")
+       && contains (xp_capture ()) {|"input_schema"|}
+       && contains reply "ant hello");
+    (* a toolset entry carrying a name (rejected
+       upstream) is not that toolset and gets no
+       synthesised declaration *)
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"tools":[{"type":"computer_toolset_20260801","name":"computer","display_width_px":1280,"display_height_px":800}],"messages":[{"role":"user","content":"open it"}]}|}
+    in
+    check "xp toolset entry with name -> chat not synthesised"
+      (contains (a2c_capture ()) {|"name": "computer"|}
+       && not (contains (a2c_capture ()) "Member action")
+       && contains reply "hello text");
+    (* a member-named custom tool_use without
+       toolset_name is never rewritten *)
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"tools":[{"name":"left_click","description":"custom click","input_schema":{"type":"object","properties":{"coordinate":{"type":"array"}}}}],"messages":[{"role":"assistant","content":[{"type":"tool_use","id":"toolu_c0","name":"left_click","input":{"coordinate":[1,2]}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_c0","content":"done"}]}]}|}
+    in
+    check "xp custom member-named tool_use stays custom"
+      (contains (a2c_capture ()) {|"name": "left_click"|}
+       && not (contains (a2c_capture ()) "computer_toolset")
+       && contains reply "hello text");
+    (* an unknown member name under toolset_name is not
+       rewritten either *)
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"tools":[{"type":"computer_toolset_20260801"}],"messages":[{"role":"assistant","content":[{"type":"tool_use","id":"toolu_c1","name":"fly","toolset_name":"computer","input":{"height":3}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_c1","toolset_name":"computer","content":"done"}]}]}|}
+    in
+    check "xp unknown toolset member stays as named"
+      (contains (a2c_capture ()) {|"name": "fly"|}
+       && contains reply "hello text");
+    (* same-protocol Anthropic passthrough is verbatim *)
+    let toolset_passthrough =
+      {|{"model":"m1","max_tokens":64,"tools":[{"type":"computer_toolset_20260801","configs":{"zoom":{"enabled":false}}}],"messages":[{"role":"user","content":"open it"}]}|}
+    in
+    let reply = post_messages "ant1" toolset_passthrough in
+    check "xp computer toolset anthropic passthrough"
+      (reply = toolset_passthrough);
+    (* result path: upstream member tool_use surfaces as
+       a computer_toolset call with the member as action *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":"computer-toolset-probe"}]}|}
+    in
+    check "xp anthropic result member -> chat tool call"
+      (contains reply {|"name":"computer_toolset"|}
+       && contains reply {|\"action\":\"left_click\"|}
+       && contains reply {|\"coordinate\":[10,20]|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpant1" "/v1/responses"
+        {|{"model":"m1","input":"computer-toolset-probe"}|}
+    in
+    check "xp anthropic result member -> responses call"
+      (contains reply {|"type":"function_call"|}
+       && contains reply {|"name":"computer_toolset"|}
+       && contains reply {|\"action\":\"left_click\"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"messages":[{"role":"user","content":"computer-toolset-probe"}]}|}
+    in
+    check "xp chat result toolset -> anthropic member block"
+      (contains reply {|"type":"tool_use"|}
+       && contains reply {|"name":"key"|}
+       && contains reply {|"toolset_name":"computer"|}
+       && contains reply {|"repeat":3|}
+       && not (contains reply {|"action"|})
+       && contains reply "hello text");
+    (* stream path: member input_json_delta fragments
+       assemble into the computer_toolset action, and a
+       streamed computer_toolset call becomes a member
+       block *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","stream":true,"messages":[{"role":"user","content":"computer-toolset-probe"}]}|}
+    in
+    check "xp anthropic stream member -> chat call"
+      (contains reply {|"name":"computer_toolset"|}
+       && contains reply {|\"action\":\"left_click\"|}
+       && contains reply {|\"coordinate\":[10,20]|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"stream":true,"messages":[{"role":"user","content":"computer-toolset-probe"}]}|}
+    in
+    check "xp chat stream toolset -> anthropic member block"
+      (contains reply {|"type":"tool_use"|}
+       && contains reply {|"name":"key"|}
+       && contains reply {|"toolset_name":"computer"|}
+       && contains reply "input_json_delta"
+       && contains reply {|\"repeat\":3|}
+       && not (contains reply {|\"action\"|}));
 
     (* keys add trim/dedup/empty, list effective, remove sync *)
      let reply = cli "keys relay good add ' sk-a ' sk-a '' sk-b" in
