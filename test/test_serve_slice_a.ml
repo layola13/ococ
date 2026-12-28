@@ -396809,5 +396809,813 @@ finish") reqh with
         "ok 1";
         "ok parts=1" ]))
   ;
+  (* D805 Provider_openai ninety-eighth deep
+     boundary remainder: rotation D802 openai
+     ninety-seventh/D803 gemini ninety-seventh/
+     D804 ai_core ninety-eighth, next openai
+     ninety-eighth; self-take continuation,
+     D801-D804 delivered awaiting muse
+     booking, member msgs record-only.
+     explore measured Provider_openai 2004
+     lines with ninety-seven prior faces still
+     has a full remainder (160/256 values
+     differ from D802 after rotation numeric
+     normalization, generic-numeric 137/256),
+     so Provider_openai ninety-eighth is taken.
+     Pins flipped spellings/shapes with
+     805/1610 values (255/255 gen573 shapes
+     flipped forward a->b, same as D799
+     direction, opposite D802, no exceptions;
+     pi literal measured clear of ren targets,
+     see gen805.py):
+     consts order and model body, json float,
+     message_of_json, json_of_message, opt/int
+     field, native header, audio, media,
+     lower_user_content, wrap, assistant,
+     tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body805.inc /
+     labels805.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P805 = Provider_openai in
+  let js805 = P805.json_to_string in
+  let obj805 f805 = Message.Object f805 in
+  let str805 s805 = Message.String s805 in
+  let so805 = function None -> "None" | Some s805 -> "Some " ^ s805 in
+  let fo805 = function
+    | None -> "None" | Some f805 -> "Some " ^ string_of_float f805 in
+  let io805 = function
+    | None -> "None" | Some i805 -> "Some " ^ string_of_int i805 in
+  let b805 = string_of_bool in
+  let req805 ?(provider805 = "openai") ?(base_url805 = "")
+      ?(model805 = "m805") msgs805 =
+    { (P805.default_request ~provider:provider805 ~model:model805 msgs805)
+      with P805.base_url = base_url805 } in
+  let err805 (e805 : P805.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e805.problem e805.message (io805 e805.status) (so805 e805.code)
+      (so805 e805.body)
+      (match e805.http with
+       | None -> "None"
+       | Some h805 ->
+           h805.Provider_error.url ^ "/" ^ string_of_int h805.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k805, v805) -> k805 ^ "=" ^ v805) h805.headers))
+      (io805 e805.retry_after_ms) (so805 e805.cause) in
+  let usage805 = function
+    | None -> "None"
+    | Some (u805 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo805 u805.inputTokens) (fo805 u805.outputTokens)
+          (fo805 u805.nonCachedInputTokens) (fo805 u805.cacheReadInputTokens)
+          (fo805 u805.cacheWriteInputTokens) (fo805 u805.reasoningTokens)
+          (fo805 u805.totalTokens) (fo805 u805.cost_usd)
+          (match u805.cost_source with None -> "-" | Some s805 -> s805) in
+  let ev805 = function
+    | Turn.Text_start t805 -> "Text_start " ^ t805.id
+    | Turn.Text_delta t805 -> "Text_delta " ^ t805.id ^ " " ^ t805.text
+    | Turn.Text_end t805 -> "Text_end " ^ t805.id
+    | Turn.Reasoning_start t805 -> "Reasoning_start " ^ t805.id
+    | Turn.Reasoning_delta t805 ->
+        "Reasoning_delta " ^ t805.id ^ " " ^ t805.text
+    | Turn.Reasoning_end t805 -> "Reasoning_end " ^ t805.id
+    | Turn.Tool_input_start t805 -> "Tool_input_start " ^ t805.id ^ " " ^ t805.name
+    | Turn.Tool_input_delta t805 ->
+        "Tool_input_delta " ^ t805.id ^ " " ^ t805.name ^ " " ^ t805.text
+    | Turn.Tool_input_end t805 -> "Tool_input_end " ^ t805.id ^ " " ^ t805.name
+    | Turn.Tool_input_error t805 ->
+        "Tool_input_error " ^ t805.id ^ " " ^ t805.name ^ " raw=" ^ t805.raw
+    | Turn.Tool_call t805 ->
+        "Tool_call " ^ t805.id ^ " " ^ t805.name ^ " " ^ js805 t805.input
+        ^ " pe=" ^ (match t805.providerExecuted with
+                    | None -> "-" | Some x805 -> b805 x805)
+        ^ " nat=" ^ (match t805.native with
+                     | None -> "-" | Some ns805 -> js805 (obj805 ns805))
+    | Turn.Finish t805 ->
+        "Finish " ^ Turn.finish_reason_to_string t805.finish.Turn.reason
+        ^ " raw=" ^ Option.value t805.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage805 t805.usage
+    | Turn.Raw r805 -> "Raw " ^ js805 r805
+    | _ -> "Other" in
+  let evs805 = function
+    | Ok es805 ->
+        "Ok[" ^ string_of_int (List.length es805) ^ "] "
+        ^ String.concat " | " (List.map ev805 es805)
+    | Error e805 -> "Error " ^ err805 e805 in
+  let seq805 ?(require805 = true) ?(raw805 = false) payloads805 =
+    let parser805 =
+      P805.create_parser ~require_finish_reason:require805
+        ~include_raw:raw805 () in
+    let steps805 =
+      List.map (fun p805 -> evs805 (P805.step parser805 p805)) payloads805 in
+    String.concat " ;; " steps805
+    ^ " ;; finish: " ^ evs805 (P805.finish_events parser805) in
+  let sse805 ?(require805 = true) ?(raw805 = false) body805 =
+    evs805
+      (P805.parse_sse ~require_finish_reason:require805 ~include_raw:raw805
+         body805) in
+  let expl805 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t805 ->
+        "targets[" ^ String.concat "," t805.targets ^ "]cap="
+        ^ io805 t805.max_breakpoints in
+  let asset805 source805 mt805 : Ai_core.Media.asset =
+    { source = source805; media_type = mt805 } in
+  let bytes805 mt805 data805 =
+    asset805 (Ai_core.Media.Bytes { data = data805; media_type = mt805 }) mt805 in
+  let b64_805 mt805 data805 =
+    asset805 (Ai_core.Media.Base64 { data = data805; media_type = mt805 }) mt805 in
+  let url805 mt805 u805 =
+    asset805
+      (Ai_core.Media.Url { url = u805; media_type = Some mt805; expires_at = None })
+      mt805 in
+  let ref805 mt805 =
+    asset805
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt805 })
+      mt805 in
+  let try805 f805 = try js805 (f805 ()) with Failure m805 -> "Failure:" ^ m805 in
+  let text805 t805 = Ai_core.Content_part.Text t805 in
+  let med805 ?filename805 a805 =
+    Ai_core.Content_part.Media { asset = a805; filename = filename805; native = None } in
+  let marker805 = Some (obj805 [ ("type", str805 "ephemeral") ]) in
+  let asst805 ?(text805 = "") ?reasoning805 ?(parts805 = []) ?(calls805 = []) () =
+    P805.Assistant
+      { text = text805; reasoning = reasoning805; reasoning_parts = parts805;
+        tool_calls = calls805 } in
+  let call805 id805 name805 input805 : P805.tool_call =
+    { id = id805; name = name805; input = input805; native = None } in
+  let tool805 name805 =
+    P805.make_tool ~name:name805 ~description:"d" ~input_schema:(obj805 []) () in
+  let body805 r805 = try805 (fun () -> P805.body r805) in
+  let schema805 =
+    obj805
+      [ ("type", str805 "object");
+        ("properties", obj805 [ ("input", obj805 [ ("type", str805 "string") ]) ]);
+        ("required", Message.Array [ str805 "input" ]) ] in
+  let ff805 name805 =
+    P805.make_tool ~name:name805 ~description:"d" ~input_schema:schema805
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl805 r805 = expl805 (P805.explicit_of_request r805) in
+  let fr805 r805 =
+    match P805.map_finish_reason r805 with
+    | Ok f805 -> Turn.finish_reason_to_string f805
+    | Error e805 -> "Error:" ^ e805.problem ^ ":" ^ e805.message in
+   let collected805 = ref [] in
+   let p805 _label805 value805 = collected805 := value805 :: !collected805 in
+  (
+  p805 "consts rev" (P805.path ^ "|" ^ P805.default_base_url ^ "|" ^ P805.adapter);
+  p805 "body empty model slash" (body805 (req805 ~model805:"805@Model:805;z=1610" []));
+  p805 "js float 0" (js805 (Message.Float (805.375)));
+  p805 "js float 1" (js805 (Message.Float (-0.805)));
+  p805 "js float 2" (js805 (Message.Float (8.05e11)));
+  p805 "js float 3" (js805 (Message.Float (-1.610e14)));
+  p805 "js float 4" (js805 (Message.Float (805.1610)));
+  p805 "js float 5" (js805 (Message.Float (2e-323)));
+  p805 "js float 6" (js805 (Message.Float (8.05e-308)));
+  p805 "js float 7" (js805 (Message.Float (2.2250738585072014e-308)));
+  p805 "mj '00'" (js805 (P805.message_of_json (Json.Number "80500")));
+  p805 "mj '-00'" (js805 (P805.message_of_json (Json.Number "+805.5")));
+  p805 "mj '+2'" (js805 (P805.message_of_json (Json.Number "805E3")));
+  p805 "mj '007'" (js805 (P805.message_of_json (Json.Number "805_000_805")));
+  p805 "mj '2.'" (js805 (P805.message_of_json (Json.Number "805.e2")));
+  p805 "mj '.25'" (js805 (P805.message_of_json (Json.Number "-.805")));
+  p805 "mj '2e'" (js805 (P805.message_of_json (Json.Number "805e")));
+  p805 "mj '2e-'" (js805 (P805.message_of_json (Json.Number "805e+")));
+  p805 "mj '0x1f'" (js805 (P805.message_of_json (Json.Number "0b101")));
+  p805 "mj '2_000'" (js805 (P805.message_of_json (Json.Number "805_")));
+  p805 "jom 0.2" (Json.to_string (P805.json_of_message (Message.Float (0.))));
+  p805 "jom 2e6" (Json.to_string (P805.json_of_message (Message.Float (-8.05e5))));
+  p805 "jom 2e7" (Json.to_string (P805.json_of_message (Message.Float (8.05e-7))));
+  p805 "jom -2e-7" (Json.to_string (P805.json_of_message (Message.Float (2.718281828459045))));
+  p805 "jom 5.491234805890123" (Json.to_string (P805.json_of_message (Message.Float (nan))));
+  p805 "jom nan" (Json.to_string (P805.json_of_message (Message.Float (neg_infinity))));
+  p805 "jom infinity" (Json.to_string (P805.json_of_message (Message.Float (805.805))));
+  p805 "jom neg_infinity" (Json.to_string (P805.json_of_message (Message.Float (-805805805805805805.))));
+  p805 "field shape" (js805 (obj805 (P805.opt_field "aa805" (Some Message.Null) [("bb805", Message.Int 805)])));
+  p805 "field shape" (io805 (P805.int_field "nn805" (obj805 [("nn805", Message.Bool false)])));
+  p805 "native header" ((match P805.native_header (Some [("a", obj805 [("header", Message.Array [])])]) with None -> "None" | Some j805 -> Json.to_string j805));
+  p805 "native header" ((match P805.native_header (Some [("a", str805 "header")]) with None -> "None" | Some j805 -> Json.to_string j805));
+  p805 "native header" ((match P805.native_header (Some [("a", obj805 [("header", Message.Int 1610)]); ("b", obj805 [("header", Message.Array [str805 "h805"])])]) with None -> "None" | Some j805 -> Json.to_string j805));
+  p805 "native header" ((match P805.native_header (Some [("a", obj805 [("Header", str805 "cap805")])]) with None -> "None" | Some j805 -> Json.to_string j805));
+  p805 "native header" ((match P805.native_header (Some [("a", obj805 [("header", obj805 [("z805", str805 "nested805")])])]) with None -> "None" | Some j805 -> Json.to_string j805));
+  p805 "native header" ((match P805.native_header (Some [("k805", obj805 [("header", obj805 [])])]) with None -> "None" | Some j805 -> Json.to_string j805));
+  p805 "native header" ((match P805.native_header (Some [("a", obj805 [("header", Message.Null); ("header", str805 "second805")])]) with None -> "None" | Some j805 -> Json.to_string j805));
+  p805 "native header" ((match P805.native_header (Some [("header", obj805 [("header", str805 "deep805")])]) with None -> "None" | Some j805 -> Json.to_string j805));
+  p805 "audio audio/aac805" (P805.audio_format "audio/opus805");
+  p805 "audio audio/x-aac805" (P805.audio_format "audio/x-opus805");
+  p805 "audio audio/xx-aac805" (P805.audio_format "audio/vnd.opus805");
+  p805 "audio audio/X-AAC805" (P805.audio_format "Audio/Opus805");
+  p805 "audio aac" (P805.audio_format "opus");
+  p805 "audio x-flac" (P805.audio_format "x-opus");
+  p805 "audio audio/vnd.wave;codecs=805" (P805.audio_format "audio/ogg; codecs=805");
+  p805 "audio audio/" (P805.audio_format "audio805");
+  p805 "audio /" (P805.audio_format "805/");
+  p805 "audio " (P805.audio_format " ");
+  p805 "media" (try805 (fun () -> P805.lower_media_part (bytes805 "image/jxl805" "zz805") None));
+  p805 "media" (try805 (fun () -> P805.lower_media_part (b64_805 "image/bmp805" "Qk0=") (Some "x805.bmp")));
+  p805 "media" (try805 (fun () -> P805.lower_media_part (url805 "video/webm805" "http://v805") None));
+  p805 "media" (try805 (fun () -> P805.lower_media_part (bytes805 "video/mov805" "zz805") None));
+  p805 "media" (try805 (fun () -> P805.lower_media_part (ref805 "audio/mpeg805") None));
+  p805 "media" (try805 (fun () -> P805.lower_media_part (ref805 "image/gif805") (Some "n805.gif")));
+  p805 "media" (try805 (fun () -> P805.lower_media_part (bytes805 "text/csv805" "a,805") None));
+  p805 "media" (try805 (fun () -> P805.lower_media_part (url805 "audio/mpeg" "http://j805") None));
+  p805 "media" (try805 (fun () -> P805.lower_media_part (bytes805 "audio/aac805" "zz805") (Some "a805.aac")));
+  p805 "media" (try805 (fun () -> P805.lower_media_part (b64_805 "audio/opus805" "T2dn") None));
+  p805 "luc" (try805 (fun () -> P805.lower_user_content None [text805 "a805"; text805 "b805"]));
+  p805 "luc" (try805 (fun () -> P805.lower_user_content marker805 [text805 "m805"; med805 (bytes805 "image/png" "zz")]));
+  p805 "luc" (try805 (fun () -> P805.lower_user_content None [med805 (url805 "image/png" "http://i"); med805 (url805 "image/jpeg" "http://j")]));
+  p805 "luc" (try805 (fun () -> P805.lower_user_content marker805 []));
+  p805 "luc" (try805 (fun () -> P805.lower_user_content None [text805 ""]));
+  p805 "luc" (try805 (fun () -> P805.lower_user_content None [med805 (url805 "image/png" "http://i"); text805 "after805"]));
+  p805 "luc" (try805 (fun () -> P805.lower_user_content marker805 [text805 "x805"]));
+  p805 "luc" (try805 (fun () -> P805.lower_user_content (Some (obj805 [("type", str805 "ephemeral"); ("ttl", str805 "805")])) [text805 "b805"]));
+  p805 "wrap lower" (P805.wrap_system_update "&805;");
+  p805 "wrap lower" (P805.wrap_system_update "\"805\" & 'x'");
+  p805 "wrap lower" (P805.wrap_system_update "&quot;805&quot;");
+  p805 "wrap lower" (try805 (fun () -> P805.lower_message (P805.System "\r805")));
+  p805 "wrap lower" (try805 (fun () -> P805.lower_message (P805.User "\t u805 \n")));
+  p805 "wrap lower" (try805 (fun () -> P805.lower_message (P805.System_update "  ")));
+  p805 "wrap lower" (try805 (fun () -> P805.lower_message ~groq:true (P805.System_update "x805")));
+  p805 "wrap lower" (try805 (fun () -> P805.lower_message (P805.User_content [])));
+  p805 "wrap lower" (try805 (fun () -> P805.lower_message (P805.User_content [text805 "h805"; text805 "i805"])));
+  p805 "wrap lower" (try805 (fun () -> P805.lower_message ~custom:(P805.custom_tools [ff805 "f805"] ["grammar805"]) (P805.User "u805")));
+  p805 "assistant" (try805 (fun () -> P805.lower_message (asst805 ~text805:"a805" ~reasoning805:"r805" ())));
+  p805 "assistant" (try805 (fun () -> P805.lower_message (asst805 ~reasoning805:"" ())));
+  p805 "assistant" (try805 (fun () -> P805.lower_message ~groq:true (asst805 ~reasoning805:"r805" ())));
+  p805 "assistant" (try805 (fun () -> P805.lower_message (asst805 ~calls805:[call805 "805" "f805" (Message.Array [Message.Int 805])] ())));
+  p805 "assistant" (try805 (fun () -> P805.lower_message (asst805 ~text805:"t" ~calls805:[call805 "1" "f" (obj805 [("n805", str805 "v805")])] ())));
+  p805 "assistant" (try805 (fun () -> P805.lower_message (asst805 ~calls805:[call805 "1" "f" (Message.Float 8.05); call805 "22" "g" (Message.Bool false)] ())));
+  p805 "assistant" (try805 (fun () -> P805.lower_message ~custom:(P805.custom_tools [ff805 "f805"] ["text"]) (asst805 ~calls805:[call805 "1" "f" (obj805 [("input", str805 "hi805")])] ())));
+  p805 "assistant" (try805 (fun () -> P805.lower_message ~custom:(P805.custom_tools [ff805 "f805"] ["text"]) (asst805 ~calls805:[call805 "1" "f" (obj805 [("input", Message.Null)])] ())));
+  p805 "assistant" (try805 (fun () -> P805.lower_message ~custom:(P805.custom_tools [ff805 "f805"] ["text"]) (asst805 ~calls805:[call805 "1" "g" (obj805 [("input", obj805 [])])] ())));
+  p805 "assistant" (try805 (fun () -> P805.lower_message (asst805 ~parts805:[("p805", None); ("q805", Some [("openai", obj805 [("k805", str805 "v805")])])] ~text805:"t805" ())));
+  p805 "toolcontent" (try805 (fun () -> P805.lower_message (P805.Tool_result {id="x805"; content="r805"})));
+  p805 "toolcontent" (try805 (fun () -> P805.lower_message (P805.Tool_result {id=" "; content=" "})));
+  p805 "toolcontent" (try805 (fun () -> P805.lower_message (P805.Tool_result_content {id="1"; content=[med805 (url805 "image/png" "http://i"); text805 "cap805 tail"]})));
+  p805 "toolcontent" (try805 (fun () -> P805.lower_message (P805.Tool_result_content {id="1"; content=[text805 "only805"]})));
+  p805 "toolcontent" (try805 (fun () -> P805.lower_message (P805.Assistant_content [])));
+  p805 "toolcontent" (try805 (fun () -> P805.lower_message (P805.Assistant_content [text805 "a805"; med805 (url805 "image/png" "http://i")])));
+  p805 "toolcontent" (try805 (fun () -> P805.lower_message (P805.Assistant_compaction {provider="r805"; id=None; encrypted=Some "e805"; text=None})));
+  p805 "toolcontent" (try805 (fun () -> P805.lower_message (P805.Effort_update (Some "low805"))));
+  p805 "cached" (try805 (fun () -> P805.lower_message_cached marker805 (P805.System "s805")));
+  p805 "cached" (try805 (fun () -> P805.lower_message_cached None (P805.User_content [text805 "c805"])));
+  p805 "cached" (try805 (fun () -> P805.lower_message_cached marker805 (P805.User "u805")));
+  p805 "cached" (try805 (fun () -> P805.lower_message_cached marker805 (P805.User_content [text805 "a805"; text805 "b805"])));
+  p805 "cached" (try805 (fun () -> P805.lower_message_cached marker805 (asst805 ~text805:"t805" ~reasoning805:"r805" ())));
+  p805 "cached" (try805 (fun () -> P805.lower_message_cached marker805 (P805.Tool_result {id="1"; content="r805"})));
+  p805 "cached" (js805 (Message.Array (P805.lower_messages_cached marker805 (P805.User "u805"))));
+  p805 "cached" (js805 (Message.Array (P805.lower_messages_cached None (P805.Tool_result_content {id="1"; content=[text805 "a805"; text805 "b805"]}))));
+  p805 "cached" (js805 (Message.Array (P805.lower_messages_cached None (P805.User_content [med805 (url805 "image/png" "http://i")]))));
+  p805 "cached" (try805 (fun () -> P805.lower_message_cached marker805 (P805.System_update "x805")));
+  p805 "has tool" (b805 (P805.has_tool_history [P805.Tool_result {id="1"; content="r805"}]));
+  p805 "has tool" (b805 (P805.has_tool_history [asst805 ~calls805:[call805 "1" "f805" (obj805 [])] ()]));
+  p805 "has tool" (b805 (P805.has_tool_history [P805.System_update "x805"]));
+  p805 "has tool" (b805 (P805.has_tool_history [P805.Assistant_content [med805 (url805 "image/png" "http://i")]]));
+  p805 "has tool" (b805 (P805.has_tool_history [asst805 ~parts805:[("p805", None)] ()]));
+  p805 "has tool" (b805 (P805.has_tool_history [P805.User "u805"; P805.Tool_result_content {id="1"; content=[text805 "r805"]}]));
+  p805 "contains" (b805 (P805.contains_sub "8055" "55"));
+  p805 "contains" (b805 (P805.contains_sub "abc" "c805"));
+  p805 "contains" (b805 (P805.contains_sub "" "805"));
+  p805 "detect" (P805.max_tokens_field (req805 ~provider805:"groq805" ~base_url805:"" []) ^ "/" ^ b805 (P805.supports_store (req805 ~provider805:"groq805" ~base_url805:"" [])) ^ "/" ^ b805 (P805.supports_strict_mode (req805 ~provider805:"groq805" ~base_url805:"" [])));
+  p805 "detect" (P805.max_tokens_field (req805 ~provider805:"openrouter805" ~base_url805:"" []) ^ "/" ^ b805 (P805.supports_store (req805 ~provider805:"openrouter805" ~base_url805:"" [])) ^ "/" ^ b805 (P805.supports_strict_mode (req805 ~provider805:"openrouter805" ~base_url805:"" [])));
+  p805 "detect" (P805.max_tokens_field (req805 ~provider805:"together805" ~base_url805:"" []) ^ "/" ^ b805 (P805.supports_store (req805 ~provider805:"together805" ~base_url805:"" [])) ^ "/" ^ b805 (P805.supports_strict_mode (req805 ~provider805:"together805" ~base_url805:"" [])));
+  p805 "detect" (P805.max_tokens_field (req805 ~provider805:"fireworks805" ~base_url805:"" []) ^ "/" ^ b805 (P805.supports_store (req805 ~provider805:"fireworks805" ~base_url805:"" [])) ^ "/" ^ b805 (P805.supports_strict_mode (req805 ~provider805:"fireworks805" ~base_url805:"" [])));
+  p805 "detect" (P805.max_tokens_field (req805 ~provider805:"cerebras805" ~base_url805:"" []) ^ "/" ^ b805 (P805.supports_store (req805 ~provider805:"cerebras805" ~base_url805:"" [])) ^ "/" ^ b805 (P805.supports_strict_mode (req805 ~provider805:"cerebras805" ~base_url805:"" [])));
+  p805 "detect" (P805.max_tokens_field (req805 ~provider805:"xai805" ~base_url805:"" []) ^ "/" ^ b805 (P805.supports_store (req805 ~provider805:"xai805" ~base_url805:"" [])) ^ "/" ^ b805 (P805.supports_strict_mode (req805 ~provider805:"xai805" ~base_url805:"" [])));
+  p805 "detect" (P805.max_tokens_field (req805 ~provider805:"perplexity805" ~base_url805:"" []) ^ "/" ^ b805 (P805.supports_store (req805 ~provider805:"perplexity805" ~base_url805:"" [])) ^ "/" ^ b805 (P805.supports_strict_mode (req805 ~provider805:"perplexity805" ~base_url805:"" [])));
+  p805 "detect" (P805.max_tokens_field (req805 ~provider805:"x" ~base_url805:"https://api.z.ai/api/paas/v4" []) ^ "/" ^ b805 (P805.supports_store (req805 ~provider805:"x" ~base_url805:"https://api.deepseek.com/v1" [])) ^ "/" ^ b805 (P805.supports_strict_mode (req805 ~provider805:"x" ~base_url805:"https://api.deepseek.com/v1" [])));
+  p805 "detect" (P805.max_tokens_field (req805 ~provider805:"x" ~base_url805:"https://api.moonshot.cn/v1" []) ^ "/" ^ b805 (P805.supports_store (req805 ~provider805:"x" ~base_url805:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b805 (P805.supports_strict_mode (req805 ~provider805:"x" ~base_url805:"https://api.z.ai/api/paas/v4" [])));
+  p805 "explicit" (show_expl805 (req805 ~provider805:"openai" ~base_url805:"" ~model805:"gpt-805" []));
+  p805 "explicit" (show_expl805 (req805 ~provider805:"digitalocean" ~base_url805:"" ~model805:"m805" []));
+  p805 "explicit" (show_expl805 (req805 ~provider805:"openrouter" ~base_url805:"" ~model805:"anthropic/claude-805" []));
+  p805 "explicit" (show_expl805 (req805 ~provider805:"openrouter" ~base_url805:"" ~model805:"openai/gpt-805-mini" []));
+  p805 "explicit" (show_expl805 (req805 ~provider805:"alibaba" ~base_url805:"" ~model805:"qwen3-805-max" []));
+  p805 "explicit" (show_expl805 (req805 ~provider805:"alibaba" ~base_url805:"" ~model805:"qwq-805" []));
+  p805 "explicit" (show_expl805 (req805 ~provider805:"alibaba" ~base_url805:"" ~model805:"glm-805" []));
+  p805 "explicit" (show_expl805 (req805 ~provider805:"x" ~base_url805:"https://openrouter.ai/api/v1" ~model805:"google/gemini-805" []));
+  p805 "explicit" (show_expl805 (req805 ~provider805:"x" ~base_url805:"https://inference.do-ai.run/v1" ~model805:"claude805" []));
+  p805 "split" ((let (s805,o805,r805)=P805.split_system [P805.System "a805"] in String.concat "+" s805 ^ "@" ^ string_of_int o805 ^ "/" ^ string_of_int (List.length r805)));
+  p805 "split" ((let (s805,o805,r805)=P805.split_system [P805.System_update "x805"; P805.System "a805"; P805.User "u"] in String.concat "+" s805 ^ "@" ^ string_of_int o805 ^ "/" ^ string_of_int (List.length r805)));
+  p805 "split" ((let (s805,o805,r805)=P805.split_system [P805.User "u"; P805.System_update "x805"] in String.concat "+" s805 ^ "@" ^ string_of_int o805 ^ "/" ^ string_of_int (List.length r805)));
+  p805 "split" ((let (s805,o805,r805)=P805.split_system [P805.System ""; P805.User "u"; P805.System "d805"] in String.concat "+" s805 ^ "@" ^ string_of_int o805 ^ "/" ^ string_of_int (List.length r805)));
+  p805 "abstract" ((let a805=P805.abstract_message (P805.System "s805") in a805.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt805 -> pt805.Ai_core.Cache_policy.kind) a805.content)));
+  p805 "abstract" ((let a805=P805.abstract_message (P805.User "u805") in a805.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt805 -> pt805.Ai_core.Cache_policy.kind) a805.content)));
+  p805 "abstract" ((let a805=P805.abstract_message (P805.Tool_result {id="1"; content="r805"}) in a805.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt805 -> pt805.Ai_core.Cache_policy.kind) a805.content)));
+  p805 "abstract" ((let a805=P805.abstract_message (P805.Assistant_content [text805 "a805"]) in a805.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt805 -> pt805.Ai_core.Cache_policy.kind) a805.content)));
+  p805 "abstract" ((let a805=P805.abstract_message (P805.Effort_update None) in a805.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt805 -> pt805.Ai_core.Cache_policy.kind) a805.content)));
+  p805 "cache" ((let (mm805,tm805)=P805.cache_markers (req805 [P805.User "u805"]) in string_of_int (List.length mm805) ^ "/" ^ string_of_int (List.length tm805)));
+  p805 "cache" ((let (mm805,tm805)=P805.cache_markers { (req805 ~provider805:"openrouter" [P805.System "s"; P805.User "u"]) with P805.tools=[tool805 "f805"] } in String.concat "," (List.map (fun (i805,m805)->string_of_int i805 ^ "=" ^ (match m805 with None->"-"|Some v805->js805 v805)) mm805) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v805->js805 v805) tm805)));
+  p805 "cache" ((let p805=P805.cache_placement { (req805 ~provider805:"digitalocean" [P805.System "s"; P805.User "u"]) with P805.tools=[tool805 "f805"; tool805 "g805"] } in string_of_int (List.length p805.system_hints) ^ "/" ^ string_of_int (List.length p805.message_hints) ^ "/" ^ string_of_int (List.length p805.tool_hints)));
+  p805 "cache" (body805 { (req805 ~provider805:"openrouter" [P805.System "s"; P805.User "u"]) with P805.tools=[tool805 "f805"] });
+  p805 "cache" (body805 { (req805 [P805.System "s"; P805.User "u"]) with P805.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some true });
+  p805 "cache" (body805 { (req805 [P805.System "s"; P805.User "u"]) with P805.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=None });
+  p805 "body opts" (body805 { (req805 [P805.User "u"]) with P805.max_tokens=Some 805 });
+  p805 "body opts" (body805 { (req805 [P805.User "u"]) with P805.temperature=Some 0.805 });
+  p805 "body opts" (body805 { (req805 [P805.User "u"]) with P805.top_p=Some 0.805; frequency_penalty=Some 0.805; presence_penalty=Some (-0.805) });
+  p805 "body opts" (body805 { (req805 [P805.User "u"]) with P805.seed=Some 805; stop=Some ["b805"] });
+  p805 "body opts" (body805 { (req805 [P805.User "u"]) with P805.reasoning_effort=Some "low805" });
+  p805 "body opts" (body805 { (req805 [P805.User "u"]) with P805.store=Some true });
+  p805 "body opts" (body805 { (req805 [P805.User "u"]) with P805.parallel_tool_calls=Some false });
+  p805 "body opts" (body805 { (req805 [P805.User "u"]) with P805.metadata=Some [("k805","v805")]; safety_identifier=Some "s805"; prompt_cache_key=Some "k805"; service_tier=Some "default805"; verbosity=Some "low805" });
+  p805 "body opts" (body805 { (req805 [P805.User "u"]) with P805.stream_usage=true });
+  p805 "body tools" (body805 { (req805 [P805.User "u"]) with P805.tools=[tool805 "f805"] });
+  p805 "body tools" (body805 { (req805 [P805.User "u"]) with P805.tools=[tool805 "f805"; tool805 "g805"]; tool_choice=Some P805.Auto });
+  p805 "body tools" (body805 { (req805 [P805.User "u"]) with P805.tools=[tool805 "f805"; tool805 "g805"]; tool_choice=Some P805.Required });
+  p805 "body tools" (body805 { (req805 [P805.User "u"]) with P805.tools=[tool805 "f805"]; tool_choice=Some P805.None_choice });
+  p805 "body tools" (body805 { (req805 [P805.User "u"]) with P805.tools=[tool805 "f805"]; tool_choice=Some (P805.Function "g805") });
+  p805 "body tools" (body805 { (req805 [P805.User "u"]) with P805.tool_choice=Some P805.Auto });
+  p805 "body tools" (body805 { (req805 [P805.User "u"]) with P805.tool_choice=Some P805.None_choice });
+  p805 "body tools" (body805 { (req805 [P805.User "u"]) with P805.tools=[P805.make_tool ~name:"" ~description:"" ~input_schema:Message.Null ()] });
+  p805 "body tools" (body805 { (req805 ~provider805:"groq" [P805.User "u"]) with P805.groq=true; tools=[tool805 "f805"] });
+  p805 "body msgs" (body805 (req805 [P805.System "s805"; P805.User "u805"; asst805 ~text805:"a805" (); P805.User "v805"]));
+  p805 "body msgs" (body805 (req805 [P805.User "u"; P805.System_update "x805"; P805.User "v805"]));
+  p805 "body msgs" (body805 (req805 [P805.System "s805"; P805.System_update "x805"; P805.User "u"]));
+  p805 "body msgs" (body805 (req805 [P805.System ""; P805.System "s805"; P805.User "u"]));
+  p805 "body msgs" (body805 { (req805 [P805.User "u"]) with P805.groq=true; reasoning_format=Some "raw"; include_reasoning=Some false; user=Some "u805" });
+  p805 "body msgs" (body805 { (req805 ~model805:"gpt-oss-805b" [P805.User "u"]) with P805.groq=true });
+  p805 "body msgs" (body805 { (req805 [asst805 ~text805:"t805" ~reasoning805:"r805" ()]) with P805.groq=true });
+  p805 "body msgs" (body805 (req805 [P805.Tool_result {id="1"; content="r805"}; P805.User "u805"]));
+  p805 "classify" (err805 (P805.classify ~message:"m805" ()));
+  p805 "classify" (err805 (P805.classify ~message:"" ~status:805 ()));
+  p805 "classify" (err805 (P805.classify ~message:"Rate limit exceeded805" ()));
+  p805 "classify" (err805 (P805.classify ~message:"insufficient quota805" ~status:402 ()));
+  p805 "classify" (err805 (P805.classify ~message:"m" ~status:805 ~code:"invalid api key805" ()));
+  p805 "classify" (err805 (P805.classify ~message:"m" ~status:805 ~code:"model not found805" ()));
+  p805 "classify" (err805 (P805.classify ~message:"m" ~status:805 ~retry_after_ms:805 ()));
+  p805 "classify" (err805 (P805.classify ~message:"m" ~status:805 ~headers:[("retry-after","805")] ~url:"https://api.openai.com/v805" ()));
+  p805 "classify" (err805 (P805.classify ~message:"Context length exceeded805" ~status:805 ()));
+  p805 "http ci" (err805 (P805.with_http (P805.classify ~message:"m805" ()) ~url:"https://c805" ~status:805 ~headers:[]));
+  p805 "http ci" (err805 (P805.with_http (P805.classify ~message:"m805b" ~status:805 ()) ~url:"https://d805" ~status:(-805) ~headers:[("Z805","w")]));
+  p805 "http ci" (b805 (P805.contains_ci "World805" "ORL"));
+  p805 "http ci" (b805 (P805.contains_ci "World805" "orld805 "));
+  p805 "http ci" (b805 (P805.contains_ci "" "a"));
+  p805 "http ci" (b805 (P805.contains_ci "xyz805" ""));
+  p805 "finish stop" (fr805 "STOP");
+  p805 "finish length" (fr805 "Length");
+  p805 "finish tool_calls" (fr805 "tool-calls");
+  p805 "finish content_filter" (fr805 "content-filter");
+  p805 "finish function_call" (fr805 "function-call");
+  p805 "finish eos" (fr805 "EOS");
+  p805 "finish end_turn" (fr805 "end-turn");
+  p805 "finish max_tokens" (fr805 "max-tokens");
+  p805 "finish refusal" (fr805 "Refusal");
+  p805 "usage" (fo805 (P805.sum_tokens [Some 805.; Some 8.05]));
+  p805 "usage" (fo805 (P805.sum_tokens [Some (-805.); Some 805.]));
+  p805 "usage" (usage805 (P805.map_usage None));
+  p805 "usage" (usage805 (P805.map_usage (Some (obj805 []))));
+  p805 "usage" (usage805 (P805.map_usage (Some (obj805 [("prompt_tokens",Message.Int 805);("completion_tokens",Message.Int 805);("total_tokens",Message.Int 1610)]))));
+  p805 "usage" (usage805 (P805.map_usage (Some (obj805 [("prompt_tokens",Message.Int 805);("prompt_tokens_details",obj805 [("cached_tokens",Message.Int 805)])]))));
+  p805 "usage" (usage805 (P805.map_usage (Some (obj805 [("completion_tokens",Message.Int 805);("completion_tokens_details",obj805 [("reasoning_tokens",Message.Int 805)])]))));
+  p805 "usage" (usage805 (P805.map_usage (Some (obj805 [("prompt_tokens",Message.Float 805.9);("completion_tokens",str805 "805")]))));
+  p805 "usage" (usage805 (P805.map_usage (Some (obj805 [("cost",Message.Float 0.805)]))));
+  p805 "reasoning" ((match P805.reasoning_delta (obj805 [("reasoning_content",str805 "r805")]) with None->"None"|Some (k805,t805)->k805^"="^t805));
+  p805 "reasoning" ((match P805.reasoning_delta (obj805 [("reasoning",str805 "r805")]) with None->"None"|Some (k805,t805)->k805^"="^t805));
+  p805 "reasoning" ((match P805.reasoning_delta (obj805 [("reasoning_text",str805 "r805b");("reasoning",str805 "r805")]) with None->"None"|Some (k805,t805)->k805^"="^t805));
+  p805 "reasoning" ((match P805.reasoning_delta (obj805 []) with None->"None"|Some (k805,t805)->k805^"="^t805));
+  p805 "reasoning" (so805 (P805.reasoning_detail_text (obj805 [("reasoning_details",Message.Array [obj805 [("type",str805 "reasoning.text");("text",str805 "T805")]])]) ~hide_summary:false));
+  p805 "reasoning" (so805 (P805.reasoning_detail_text (obj805 [("reasoning_details",Message.Array [obj805 [("type",str805 "summary");("summary",str805 "S805")]])]) ~hide_summary:true));
+  p805 "reasoning" (so805 (P805.reasoning_detail_text (obj805 [("reasoning_details",str805 "x805")]) ~hide_summary:false));
+  p805 "reasoning" (so805 (P805.reasoning_detail_text (obj805 [("reasoning_details",Message.Array [obj805 [("type",str805 "other805")]])]) ~hide_summary:false));
+  p805 "step" (seq805 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"e805\",\"function\":{\"name\":\"g805\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p805 "step" (seq805 ["{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p805 "step" (seq805 ["{\"choices\":[{\"delta\":{\"refusal\":\"no805\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p805 "step" (seq805 ["{\"error\":{\"message\":\"boom805\",\"code\":\"c805\"}}"]);
+  p805 "step" (seq805 ["garbage805"; "{\"choices\":[{\"delta\":{\"content\":\"a805\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p805 "step" (seq805 ["{\"choices\":[{\"delta\":{\"content\":805},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p805 "step" (seq805 ["{\"choices\":null}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p805 "step" (seq805 ["{\"choices\":[{\"delta\":null,\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p805 "step" (seq805 ["{\"choices\":[{\"delta\":{\"content\":\"a805\",\"reasoning_content\":\"r805\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p805 "step usage" (seq805 ["{\"usage\":{\"prompt_tokens\":805,\"prompt_tokens_details\":{\"cached_tokens\":805}}}"; "[DONE]"]);
+  p805 "step usage" (seq805 ["{\"choices\":[{\"delta\":{\"content\":\"a805\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":1610}}"; "[DONE]"]);
+  p805 "step usage" (seq805 ~raw805:true ["{\"choices\":[{\"delta\":{\"content\":\"a805\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p805 "step usage" (seq805 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r805\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p805 "step usage" (seq805 ["{\"choices\":[{\"delta\":{\"content\":\"x805\"},\"finish_reason\":\"eos805\"}]}"; "[DONE]"]);
+  p805 "step usage" (seq805 ["{\"choices\":[{\"delta\":{\"content\":\"a805\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":8.05}}"; "[DONE]"]);
+  p805 "step tools" (seq805 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":1,\"id\":\"d805\",\"function\":{\"name\":\"g805\",\"arguments\":\"{\\\"y\\\":805}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p805 "step tools" (seq805 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c805\",\"function\":{\"name\":\"f805\",\"arguments\":\"{\\\"x805\\\":\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"805\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p805 "step tools" (seq805 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c805\",\"function\":{\"name\":\"f805\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c805\",\"function\":{\"name\":\"f805\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p805 "step tools" (seq805 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c805\",\"function\":{\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p805 "step tools" (seq805 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":805,\"function\":{\"name\":\"f805\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p805 "step tools" (seq805 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c805\",\"function\":{\"name\":\"f805\",\"arguments\":\"not json805\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p805 "sse" (sse805 "id: 805\ndata: {\"choices\":[{\"delta\":{\"content\":\"a805\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p805 "sse" (sse805 "retry: 805\ndata: {\"choices\":[{\"delta\":{\"content\":\"b805\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p805 "sse" (sse805 "data: [DONE] \n\n");
+  p805 "sse" (sse805 "");
+  p805 "sse" (sse805 ~require805:false "data: {\"choices\":[{\"delta\":{\"content\":\"a805\"},\"finish_reason\":\"length\"}]}\n\n");
+  p805 "sse" (sse805 "event: error805\ndata: {\"error\":{\"message\":\"boom805\"}}\n\n");
+  p805 "sse" (sse805 "data: {\"choices\":[{\"delta\":{\"content\":\"a805\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]");
+  p805 "sse" (sse805 "data: {\"choices\":[{\"delta\":{\"content\":\"a805\"}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p805 "custom" (String.concat "," (List.map fst (P805.custom_tools [ff805 "f805"] ["text"; "grammar805"])));
+  p805 "custom" (String.concat "," (List.map fst (P805.custom_tools [ff805 "f805"; ff805 "g805"] ["text"])));
+  p805 "custom" (String.concat "," (List.map fst (P805.custom_tools [ff805 "f805"] [])));
+  p805 "custom" (body805 { (req805 [P805.User "u"]) with P805.tools=[ff805 "f805"]; freeform_formats=["grammar805"; "text"] });
+  p805 "custom" (body805 { (req805 [P805.User "u"]) with P805.tools=[tool805 "g805"; ff805 "f805"]; freeform_formats=["text"] });
+  p805 "custom" (body805 { (req805 [P805.User "u"; asst805 ~calls805:[call805 "c1" "f805" (obj805 [("input",str805 "hi805")])] ()]) with P805.tools=[ff805 "f805"]; freeform_formats=["text"] });
+  p805 "tail" (body805 (req805 ~provider805:"openrouter" ~base_url805:"https://example.org/v805" ~model805:"org805/m805" [P805.User "u"]));
+  p805 "tail" (js805 (Message.Array [Message.Array [Message.Int 805]; Message.Null; str805 "y805"]));
+  p805 "tail" (seq805 ["{\"choices\":[{\"delta\":{\"content\":\"a805\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late805\"}}"]);
+  p805 "tail" (usage805 (P805.map_usage (Some (obj805 [("cost",Message.Float 0.805);("prompt_tokens",Message.Int 1610)]))));
+  p805 "tail" (fr805 "length805");
+  p805 "tail" (P805.audio_format "audio/ogg; codecs=opus805");
+  p805 "tail" (try805 (fun () -> P805.lower_message (P805.User_content [med805 (url805 "image/png" "http://i"); text805 "cap805"])));
+  p805 "tail" (body805 { (req805 [P805.User "u"]) with P805.tools=[tool805 "f805"]; parallel_tool_calls=Some false; tool_choice=Some P805.None_choice })
+   );
+   let all805 = List.rev !collected805 in
+   let slice805 a805 b805 =
+     List.filteri (fun i805 _ -> i805 >= a805 && i805 < b805) all805
+   in
+   check "D805 1 consts rev"
+     (slice805 0 8 =
+      [
+        "/chat/completions|https://api.openai.com/v1|openai-chat";
+        "{\"model\":\"805@Model:805;z=1610\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "805.375";
+        "-0.805";
+        "805000000000.0";
+        "-161000000000000.0";
+        "805.161";
+        "1.97626e-323" ])
+   ;
+   check "D805 2 js float 6"
+     (slice805 8 16 =
+      [
+        "8.05e-308";
+        "2.22507e-308";
+        "80500";
+        "805.5";
+        "805000.0";
+        "805000805";
+        "80500.0";
+        "-0.805" ])
+   ;
+   check "D805 3 mj '2e'"
+     (slice805 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "5";
+        "805";
+        "0";
+        "-805000";
+        "8.05e-07";
+        "2.71828" ])
+   ;
+   check "D805 4 jom 5.491234805890123"
+     (slice805 24 32 =
+      [
+        "nan";
+        "-inf";
+        "805.805";
+        "-8.05806e+17";
+        "{\"bb805\":805,\"aa805\":null}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D805 5 native header"
+     (slice805 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"deep805\"";
+        "opus805";
+        "opus805" ])
+   ;
+   check "D805 6 audio audio/xx-aac805"
+     (slice805 40 48 =
+      [
+        "vnd.opus805";
+        "Opus805";
+        "opus";
+        "opus";
+        "ogg; codecs=805";
+        "audio805";
+        "";
+        " " ])
+   ;
+   check "D805 7 media"
+     (slice805 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/jxl805;base64,eno4MDU=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/bmp805;base64,Qk0=\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v805\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/mov805;base64,eno4MDU=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/csv805";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D805 8 media"
+     (slice805 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno4MDU=\",\"format\":\"aac805\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"T2dn\",\"format\":\"opus805\"}}";
+        "\"a805b805\"";
+        "[{\"type\":\"text\",\"text\":\"m805\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}}]";
+        "[]";
+        "\"\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"after805\"}]" ])
+   ;
+   check "D805 9 luc"
+     (slice805 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"x805\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"text\",\"text\":\"b805\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"805\"}}]";
+        "<system-update>\010&amp;805;\010</system-update>";
+        "<system-update>\010\"805\" &amp; 'x'\010</system-update>";
+        "<system-update>\010&amp;quot;805&amp;quot;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\r805\"}";
+        "{\"role\":\"user\",\"content\":\"\\t u805 \\n\"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n  \\n</system-update>\"}" ])
+   ;
+   check "D805 10 wrap lower"
+     (slice805 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx805\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h805i805\"}";
+        "{\"role\":\"user\",\"content\":\"u805\"}";
+        "{\"role\":\"assistant\",\"content\":\"a805\",\"reasoning_content\":\"r805\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r805\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"805\",\"type\":\"function\",\"function\":{\"name\":\"f805\",\"arguments\":\"[805]\"}}]}" ])
+   ;
+   check "D805 11 assistant"
+     (slice805 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"n805\\\":\\\"v805\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"8.05\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"false\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"hi805\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":null}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":{}}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t805\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"x805\",\"content\":\"r805\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\" \",\"content\":\" \"}" ])
+   ;
+   check "D805 12 toolcontent"
+     (slice805 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap805 tail\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only805\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"s805\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":\"c805\"}" ])
+   ;
+   check "D805 13 cached"
+     (slice805 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u805\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"a805\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"b805\"}]}";
+        "{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"t805\",\"cache_control\":{\"type\":\"ephemeral\"}}],\"reasoning_content\":\"r805\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"r805\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u805\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"a805\\nb805\"}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"<system-update>\\nx805\\n</system-update>\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D805 14 has tool"
+     (slice805 104 112 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "true";
+        "false" ])
+   ;
+   check "D805 15 contains"
+     (slice805 112 120 =
+      [
+        "false";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D805 16 detect"
+     (slice805 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_completion_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D805 17 explicit"
+     (slice805 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a805@1/0";
+        "@0/3";
+        "@0/2";
+        "@1/2";
+        "system:text" ])
+   ;
+   check "D805 18 abstract"
+     (slice805 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-";
+        "1/1/1";
+        "{\"model\":\"m805\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f805\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D805 19 cache"
+     (slice805 144 152 =
+      [
+        "{\"model\":\"m805\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m805\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m805\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":805,\"store\":false}";
+        "{\"model\":\"m805\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":0.805,\"store\":false}";
+        "{\"model\":\"m805\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":0.805,\"frequency_penalty\":0.805,\"presence_penalty\":-0.805,\"store\":false}";
+        "{\"model\":\"m805\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":805,\"stop\":[\"b805\"],\"store\":false}";
+        "{\"model\":\"m805\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"low805\",\"store\":false}";
+        "{\"model\":\"m805\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":true}" ])
+   ;
+   check "D805 20 body opts"
+     (slice805 152 160 =
+      [
+        "{\"model\":\"m805\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m805\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"prompt_cache_key\":\"k805\",\"verbosity\":\"low805\",\"service_tier\":\"default805\",\"metadata\":{\"k805\":\"v805\"},\"safety_identifier\":\"s805\"}";
+        "{\"model\":\"m805\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m805\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f805\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m805\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f805\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g805\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m805\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f805\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g805\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m805\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f805\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"g805\", which is not one of the request's tools" ])
+   ;
+   check "D805 21 body tools"
+     (slice805 160 168 =
+      [
+        "{\"model\":\"m805\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m805\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m805\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"\",\"description\":\"\",\"parameters\":null,\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m805\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f805\",\"description\":\"d\",\"parameters\":{}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m805\",\"messages\":[{\"role\":\"system\",\"content\":\"s805\"},{\"role\":\"user\",\"content\":\"u805\"},{\"role\":\"assistant\",\"content\":\"a805\"},{\"role\":\"user\",\"content\":\"v805\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m805\",\"messages\":[{\"role\":\"user\",\"content\":\"u\\n<system-update>\\nx805\\n</system-update>\"},{\"role\":\"user\",\"content\":\"v805\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m805\",\"messages\":[{\"role\":\"system\",\"content\":\"s805\"},{\"role\":\"user\",\"content\":\"<system-update>\\nx805\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m805\",\"messages\":[{\"role\":\"system\",\"content\":\"\"},{\"role\":\"system\",\"content\":\"s805\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D805 22 body msgs"
+     (slice805 168 176 =
+      [
+        "{\"model\":\"m805\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"raw\",\"include_reasoning\":false,\"user\":\"u805\"}";
+        "{\"model\":\"gpt-oss-805b\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m805\",\"messages\":[{\"role\":\"assistant\",\"content\":\"t805\",\"reasoning\":\"r805\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m805\",\"messages\":[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r805\"},{\"role\":\"user\",\"content\":\"u805\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg=m805 status=None code=None body=None http=None retry=None cause=None";
+        "problem=internal msg= status=Some 805 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=Rate limit exceeded805 status=None code=None body=None http=None retry=None cause=None";
+        "problem=quota msg=insufficient quota805 status=Some 402 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D805 23 classify"
+     (slice805 176 184 =
+      [
+        "problem=internal msg=m status=Some 805 code=Some invalid api key805 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 805 code=Some model not found805 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 805 code=None body=None http=None retry=Some 805 cause=None";
+        "problem=internal msg=m status=Some 805 code=None body=None http=https://api.openai.com/v805/805/retry-after=805 retry=None cause=None";
+        "problem=internal msg=Context length exceeded805 status=Some 805 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m805 status=Some 805 code=None body=None http=https://c805/805/ retry=None cause=None";
+        "problem=internal msg=m805b status=Some 805 code=None body=None http=https://d805/-805/z805=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D805 24 http ci"
+     (slice805 184 192 =
+      [
+        "false";
+        "false";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D805 25 finish eos"
+     (slice805 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 813.05";
+        "Some 0.";
+        "None";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-" ])
+   ;
+   check "D805 26 usage"
+     (slice805 200 208 =
+      [
+        "in=Some 805. out=Some 805. nonc=Some 805. cr=None cw=None rs=None tot=Some 1610. cost=None src=-";
+        "in=Some 805. out=None nonc=Some 0. cr=Some 805. cw=None rs=None tot=Some 805. cost=None src=-";
+        "in=None out=Some 805. nonc=None cr=None cw=None rs=Some 805. tot=Some 805. cost=None src=-";
+        "in=Some 805.9 out=None nonc=Some 805.9 cr=None cw=None rs=None tot=Some 805.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.805 src=provider";
+        "reasoning_content=r805";
+        "reasoning=r805";
+        "reasoning=r805" ])
+   ;
+   check "D805 27 reasoning"
+     (slice805 208 216 =
+      [
+        "None";
+        "Some T805";
+        "None";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start e805 g805 | Tool_input_delta e805 g805 {} ;; Ok[3] Tool_input_end e805 g805 | Tool_call e805 g805 {} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 no805 ;; Ok[2] Text_end text-0 | Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D805 28 step"
+     (slice805 216 224 =
+      [
+        "Error problem=unknown msg=boom805 status=None code=Some c805 body=Some {\"error\":{\"message\":\"boom805\",\"code\":\"c805\"}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a805 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r805 | Text_start text-0 | Text_delta text-0 a805 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a805 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1610. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1610. cost=None src=-" ])
+   ;
+   check "D805 29 step usage"
+     (slice805 224 232 =
+      [
+        "Ok[3] Raw {\"choices\":[{\"delta\":{\"content\":\"a805\"},\"finish_reason\":\"stop\"}]} | Text_start text-0 | Text_delta text-0 a805 ;; Ok[3] Raw \"[DONE]\" | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r805 ;; Ok[2] Reasoning_end reasoning-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x805 ;; Ok[2] Text_end text-0 | Finish unknown raw=eos805 usage=None ;; finish: Ok[1] Finish unknown raw=eos805 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a805 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 8.05 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 8.05 src=provider";
+        "Ok[2] Tool_input_start d805 g805 | Tool_input_delta d805 g805 {\"y\":805} ;; Ok[3] Tool_input_end d805 g805 | Tool_call d805 g805 {\"y\":805} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c805 f805 | Tool_input_delta c805 f805 {} | Tool_input_delta c805 f805 {} ;; Ok[3] Tool_input_end c805 f805 | Tool_input_error c805 f805 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D805 30 step tools"
+     (slice805 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c805 f805 | Tool_input_delta c805 f805 not json805 ;; Ok[3] Tool_input_end c805 f805 | Tool_input_error c805 f805 raw=not json805 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a805 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b805 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a805 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom805 status=None code=None body=Some {\"error\":{\"message\":\"boom805\"}} http=None retry=None cause=None" ])
+   ;
+   check "D805 31 sse"
+     (slice805 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a805 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a805 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f805";
+        "f805,g805";
+        "";
+        "{\"model\":\"m805\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f805\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m805\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g805\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"custom\",\"custom\":{\"name\":\"f805\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m805\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f805\",\"input\":\"hi805\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f805\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D805 32 tail"
+     (slice805 248 256 =
+      [
+        "{\"model\":\"org805/m805\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[[805],null,\"y805\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a805 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late805 status=None code=None body=Some {\"error\":{\"message\":\"late805\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=Some 1610. out=None nonc=Some 1610. cr=None cw=None rs=None tot=Some 1610. cost=Some 0.805 src=provider";
+        "unknown";
+        "ogg; codecs=opus805";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap805\"}]}";
+        "{\"model\":\"m805\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f805\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
