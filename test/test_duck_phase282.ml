@@ -507,7 +507,7 @@ let () =
   in
   big_case "big-window-mid" (big_len / 2 + 100) true;
   big_case "big-window-quarter" (big_len / 4 + 100) true;
-  big_case "big-gap-eighth" (big_len / 8) false;
+  big_case "big-gap-eighth" (big_len / 8) true;
   (* load/save cost A/B: full digest on vs off,
      interleaved reps, warmup 2 + measure 5 medians *)
   let ab_run mode rep =

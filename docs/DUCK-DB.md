@@ -30099,10 +30099,9 @@ fsync 语义未改。
   模块，期望人工推导）；真断电介质未验。
 - 多机共享同一库文件不支持（stale-base
   拒绝只防静默覆盖，不做多机协调）；
-  same-size 不同内容替换 phase282 起
-  ≤16MiB base 全区摘要检出并拒绝（中段
-  在内），>16MiB 五窗（头/1/4/1/2/3/4/尾）
-  窗间隙同尺寸改写为明列界。
+  same-size 不同内容替换 phase283 起任意
+  大小 base 分段全区摘要检出并拒绝（中段
+  与原窗间隙在内，append 增量记录）。
 
 ### 正确性维度（本阶段亲测）
 
@@ -31403,3 +31402,133 @@ pass，1 fail 为 phase275 embedded barrier
 phase229 sealed RSS、phase278 stream
 计时已逐个修后隔离全绿。TMPDIR 钉
 .tmp282 并清理，/dev/shm 残留已清。
+
+## 第二百八十三阶段（2026-12-28，挂着项继续清：>16MiB 窗间隙分段全区摘要清掉、append 增量记录；热峰/checkpoint/CJK/fts_create 复测守成；保持 PIE）
+
+用户定调：继续完成 Linux 版本，全面超越
+sqlite；落后如实列，不声称全面超越。两真
+阻塞（真实 opencode.db 本体差分、Win/mac
+CI 实跑）执行等用户裁定，本阶段不触发 CI、
+不碰真实库/真实密钥，主库 ack 前 fsync
+语义未改。合成小形 20000 行（base
+4086095B）与大形（base 20797240B），预热
+2 + 测 5 中位。
+
+一、>16MiB 窗间隙：分段全区摘要清掉。
+
+phase282 ≤16MiB 全区哈希、超 cap 五窗余
+窗间隙界。本阶段 base 摘要改 1MiB 分段：
+每段 64KiB lane128 分块（块偏移入帧）合
+并为段摘要，保留摘要为段摘要 hex 串，
+任意大小全区覆盖。记录分工：load 与
+snapshot 重写全区哈希一次；journal append
+与 snapshot refresh 回放只复用旧 base_len
+之前完整段的摘要、从含旧尾的段起重哈希，
+ack append 记录为 O(段+帧) 不随 base 增长；
+stat 指纹未变仍免读（phase282），指纹变
+了才全区比对（元数据触碰走比对、内容未
+变照常放行；大 base 此路 O(base) 明记）。
+复用段不重读：前缀若被翻转，保留摘要仍
+述 acked 字节，后续指纹失配比对拒绝、
+不收编翻转。OPENCODE_DUCK_FULL_DIGEST=off
+回 phase281 头/尾窗（A/B/回滚，中段界钉
+死）。摘要为并发/损坏检查、非 MAC，明记。
+scratch 仍进程级单例（64KiB+段帧约 320B）。
+
+亲测：大形十偏移（原窗内 1/4、1/2、原
+间隙 1/8、3/8、5/8、7/8、窗后 +4096、
+段界 -1/0/+1）原地翻转全拒绝、文件不
+动、恢复 acked 字节后同一 db 值重试落
+地；大形 append 链 30 连后旧段（1/8）与
+append 尾部翻转均拒绝、恢复后重试落地；
+daemon 空闲期大形间隙翻转 row_put 不 ack、
+文件不动；attached 大形间隙翻转
+save_schema 拒绝、attached 字节不动；小形
+中段七偏移/rename+mtime/identical resident/
+append 链/off 臂/daemon/attached 同
+phase282 全绿。正确性维度新钉：identical
+copy rename over lazy-loaded 大 base 时摘要
+合（stale_base 过）但 lazy 段 fd inode 守卫
+分类拒绝、journal 保留、reload 重试落地
+（resident 形照常 save，phase150 语义不变；
+loaded 形此语义明列、不藏）。
+代价 A/B（交替 reps，预热 2+测 5 中位）：
+大形 load off 约 0.26ms / on 约 4.75ms
+（全区哈希 20MiB 一次性约 +4.5ms），大形
+append save off 约 42.09ms / on 约 37.31ms
+（fsync 方差内、增量记录不随 base 涨）；
+小形 load off 约 0.23ms / on 约 1.07ms，
+append save off 约 18.77ms / on 约 20.70ms。
+
+二、其余挂着项复测守成（只量不攻）。
+
+热态树 Pss 中位 25943KiB（约 25.3MiB，
+Pss 随页共享漂移），create 中位 104.7ms、
+first 约 5.7ms，幅度仍高于 sqlite 进程口
+径，未清，守成门 <40MiB 粗回归界。
+fts_create 委托中位 104.7ms 对 sqlite
+external-content FTS5 rebuild 中位 107.8ms
+（WAL+synchronous=FULL 含 commit fsync，
+预热 2+测 5）：本轮基本打平，历轮波动
+大、不报反超，口径差异明记，挂着不摘。
+checkpoint 尾界默认倍数单 rep：8x50 写
+p50/p95/max 18.9/83.4/140.9ms、checkpoints
+15、file 4498021B、reload 2.2ms，默认 16
+不变（phase278 A/B 有据）。
+CJK 小样本同 phase279-282：含 CJK 叶查询
+duck 21,7,19,22,17,20 为 sqlite 22,17,7,20
+超集，database 序两侧一致，偏离未清
+（CJK 子串层为 phase202 有意设计，清掉
+即删功能，维护模式不动）。
+
+收尾清单状态更新（phase275 三档，清单
+正文同步更新）：真阻塞两项不变（本体
+差分脚本待裁定运行、CI 草案待裁定
+触发）；挂着清单中「>16MiB 窗间隙同尺寸
+改写不检出」清掉（分段全区、任意大小）；
+热态峰幅度、checkpoint 16x、含 CJK 叶
+查询超集、fts_create/build 口径仍挂；
+其余挂着项（resolve miss 双 hash、
+encode estimate、persist write、daemon
+单独 RSS、churn reload、混合 p95、
+geopoly 无 oracle、真断电、多机）状态
+不变。phase282 间隙期望改新语义，off 臂
+保留旧界钉。
+
+仍落后项（不掩盖）：热态树 Pss 幅度未清
+（本轮约 25.3MiB）；checkpoint 尾界 16x
+不变；含 CJK 叶查询超集偏离在；
+fts_create/build 口径未摘挂（本轮打平、
+历轮波动不报反超）；大 base load 全区
+哈希约 +4.5ms/20MiB、指纹失配比对
+O(base)；identical rename over lazy-loaded
+base 分类拒绝须 reload；其余挂着项同
+phase275 清单。真阻塞仍在，先于性能。
+
+未验证/诚实界：真实 opencode.db 本体
+差分未运行；FTS 真实语料同序未验；
+Windows/macOS 真机与 CI 实跑未清；
+真断电耐久未验（kill-9 亲测，ack 前
+fsync 未改）；geopoly 无 oracle；全量
+runtest 未跑（本地只跑 test_duck_*）；
+多机共享同一库文件不支持；不声称 lion
+合并门槛满足，不声称全面超越 sqlite。
+
+验证：新增 test_duck_phase283 41/41
+（docs/PIE、小形中段七偏移/rename/identical/
+append 链/off 臂/daemon/attached、大形十
+偏移/append 链旧段+尾/identical lazy 拒绝
+reload/daemon 不 ack/attached、大形与小形
+load/save A/B、热峰/fts_create 对照/
+checkpoint/CJK 守成）；相关 phase140 20/20、
+147 12/12、148 13/13、149 14/14、150
+16/16、157 15/15、229 68/68、254 51/51、
+274 40/40、281 25/25、282 29/29 全绿，
+phase275 首跑 70/71（embedded barrier
+竞态、已知 flaky），隔离复跑两轮 71/71。
+全量 test_duck_* 266 文件亲跑
+（OPENCODE_DUCK_DAEMON=off，四并行披露，
+不冒充单次顺序全量）：265 pass，1 fail 为
+phase275 embedded barrier 竞态（四并行负载
+下；隔离复跑两轮 71/71，见上），不冒充
+单次全量全过。TMPDIR 钉 .tmp283 并清理。

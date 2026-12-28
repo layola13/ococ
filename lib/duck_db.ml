@@ -2108,26 +2108,28 @@ and db = {
      read of kernel-copied reused frames only while
      the base file still matches this fingerprint *)
   mutable verified_base : (int * int * float * float) option;
-  (* phase 281/282: digest of the base region
+  (* phase 281/282/283: digest of the base region
      [0, base_len) as this db value loaded / last
-     wrote it.  Phase 282: the whole region is hashed
-     (streamed lane128 chunks) while it fits
-     [base_digest_full_cap], so a same-size
+     wrote it.  Phase 283 hashes the whole region at
+     any size as 1MiB segment digests (streamed
+     lane128 chunks per segment), so a same-size
      different-content replacement anywhere in the
-     region -- middle included -- is refused by
-     [stale_base] instead of silently clobbered /
-     appended into; above the cap five 4096-byte
-     windows (head, quarter, middle, three-quarter,
-     tail) are hashed.  An identical copy renamed
-     over the base keeps the digest and the phase-150
-     semantics.  [None] for a fresh db and whenever
-     recording failed (the check then degrades to the
-     pre-281 size-only guard).  Honest bound: above
-     the cap a same-size rewrite confined to a gap
-     between windows is still invisible -- no current
-     write path does that (append or rename only).
-     The digest is a corruption/concurrency check,
-     not a MAC. *)
+     region -- middle and former inter-window gaps
+     included -- is refused by [stale_base] instead
+     of silently clobbered / appended into.  An
+     append (own journal append or snapshot-refresh
+     replay) reuses the segment digests fully before
+     the old [base_len] and rehashes only from the
+     segment containing it, so recording an acked
+     append stays O(segment + frames), not O(base);
+     load and snapshot rewrite hash the whole region
+     once, and a fingerprint-mismatch verify does
+     too.  An identical copy renamed over the base
+     keeps the digest and the phase-150 semantics.
+     [None] for a fresh db and whenever recording
+     failed (the check then degrades to the pre-281
+     size-only guard).  The digest is a corruption/
+     concurrency check, not a MAC. *)
   mutable base_digest : string option;
   (* phase 282: stat fingerprint (inode, size, mtime,
      ctime) of the base file when [base_digest] was
@@ -3766,18 +3768,23 @@ let stat_ino path =
   | Some st -> Some st.Unix.st_ino
   | None -> None
 
-(* Phase 281/282: digest of the base region, see
-   [base_digest] above.  Phase 282 hashes the whole
-   region while it fits [base_digest_full_cap]
-   (streamed 256KiB lane128 chunks, each framed with
-   its offset, combined by a final lane128), clearing
-   the phase-281 middle-rewrite bound at and below
-   the cap; above it five bounded windows are hashed
-   and the inter-window gaps stay the stated bound.
-   [OPENCODE_DUCK_FULL_DIGEST=off] restores the
-   phase-281 head/tail windows at any size (A/B /
-   rollback).  A short or failed read records /
-   compares as [None]. *)
+(* Phase 281/282/283: digest of the base region, see
+   [base_digest] above.  Phase 283 hashes the whole
+   region at any size as 1MiB segments (streamed
+   64KiB lane128 chunks, each framed with its offset
+   within the segment, combined by a final lane128
+   per segment; the retained digest is the hex of
+   the concatenated segment digests), clearing the
+   phase-282 inter-window gap bound above 16MiB.
+   Recording after an append reuses the segment
+   digests fully before the old base length (see
+   [record_base_digest]), so an acked append does
+   not re-read the whole base; load, snapshot
+   rewrite and a fingerprint-mismatch verify hash
+   the whole region.  [OPENCODE_DUCK_FULL_DIGEST=off]
+   restores the phase-281 head/tail windows at any
+   size (A/B / rollback).  A short or failed read
+   records / compares as [None]. *)
 external base_lane128 : string -> int -> int -> string
   = "ocaml_duck_lane128"
 
@@ -3786,7 +3793,7 @@ external base_lane128_into :
   = "ocaml_duck_lane128_into"
 
 let base_digest_window = 4096
-let base_digest_full_cap = 16 * 1024 * 1024
+let base_digest_segment = 1024 * 1024
 
 let base_digest_hex s =
   let hex = "0123456789abcdef" in
@@ -3796,19 +3803,48 @@ let base_digest_hex s =
       let c = Char.code s.[i / 2] in
       hex.[if i mod 2 = 0 then c lsr 4 else c land 15])
 
-(* Phase 282: process-wide digest scratch (64KiB chunk
-   buffer + framing accumulator, at most about 72KiB
-   at the cap), allocated once and grown geometrically
-   under [digest_scratch_lock]: recording / verifying
+(* Phase 282/283: process-wide digest scratch (64KiB
+   chunk buffer + framing accumulator for one
+   segment, at most about 64KiB + 320B), allocated
+   once and grown geometrically under
+   [digest_scratch_lock]: recording / verifying
    allocates ~nothing on the save/compaction paths
-   whose allocation budgets phase147-149/157 pin, and
-   eviction reloads do not churn the major heap
+   whose allocation budgets phase147-149/157 pin,
+   and eviction reloads do not churn the major heap
    (phase229 sealed daemon RSS). *)
 let digest_scratch_lock = Mutex.create ()
 let digest_buf = ref Bytes.empty
 let digest_acc = ref Bytes.empty
 
-let base_region_digest_locked path len =
+(* Segment digests fully before [append_from] that a
+   retained [old] digest can supply, as
+   [(reused_hex, first_segment_to_hash)]; [None]
+   when [old] is not a segmented digest of exactly
+   [append_from] bytes (the caller then hashes the
+   whole region). *)
+let base_digest_reuse old append_from len =
+  if append_from <= 0 || append_from > len then None
+  else
+    match old with
+    | None -> None
+    | Some digest -> (
+        let prefix = "S" ^ string_of_int append_from ^ ":" in
+        let plen = String.length prefix in
+        let nsegs =
+          (append_from + base_digest_segment - 1)
+          / base_digest_segment
+        in
+        if
+          String.length digest <> plen + (32 * nsegs)
+          || String.sub digest 0 plen <> prefix
+        then None
+        else
+          let reused = append_from / base_digest_segment in
+          Some
+            ( String.sub digest plen (32 * reused),
+              reused ))
+
+let base_region_digest_locked ?reuse path len =
   if len <= 0 then None
   else
     try
@@ -3830,68 +3866,11 @@ let base_region_digest_locked path len =
             in
             go 0
           in
-          let full =
-            len <= base_digest_full_cap
-            && Sys.getenv_opt "OPENCODE_DUCK_FULL_DIGEST"
-               <> Some "off"
-          in
-          if full then begin
-            ignore (Unix.lseek fd 0 Unix.SEEK_SET);
-            let chunk = 64 * 1024 in
-            if Bytes.length !digest_buf < chunk then
-              digest_buf := Bytes.create chunk;
-            let buf = !digest_buf in
-            let nchunks = (len + chunk - 1) / chunk in
-            if Bytes.length !digest_acc < 20 * nchunks then
-              digest_acc :=
-                Bytes.create
-                  (max (20 * nchunks)
-                     (2 * Bytes.length !digest_acc));
-            let acc = !digest_acc in
-            let rec go off =
-              if off >= len then true
-              else
-                let want = min chunk (len - off) in
-                let rec fill got =
-                  if got = want then true
-                  else
-                    match Unix.read fd buf got (want - got) with
-                    | 0 -> false
-                    | r -> fill (got + r)
-                in
-                if not (fill 0) then false
-                else begin
-                  let at = 20 * (off / chunk) in
-                  Bytes.set acc at
-                    (Char.chr ((off lsr 24) land 255));
-                  Bytes.set acc (at + 1)
-                    (Char.chr ((off lsr 16) land 255));
-                  Bytes.set acc (at + 2)
-                    (Char.chr ((off lsr 8) land 255));
-                  Bytes.set acc (at + 3)
-                    (Char.chr (off land 255));
-                  base_lane128_into buf 0 want acc (at + 4);
-                  go (off + want)
-                end
-            in
-            if go 0 then
-              Some
-                ("F" ^ string_of_int len ^ ":"
-                ^ base_digest_hex
-                    (base_lane128
-                       (Bytes.unsafe_to_string acc)
-                       0 (20 * nchunks)))
-            else None
-          end
-          else
-            let offsets =
-              if Sys.getenv_opt "OPENCODE_DUCK_FULL_DIGEST"
-                 = Some "off"
-              then [ 0; len - base_digest_window ]
-              else
-                [ 0; len / 4; len / 2; 3 * len / 4;
-                  len - base_digest_window ]
-            in
+          if
+            Sys.getenv_opt "OPENCODE_DUCK_FULL_DIGEST"
+            = Some "off"
+          then
+            let offsets = [ 0; len - base_digest_window ] in
             let rec collect acc = function
               | [] -> Some (List.rev acc)
               | off :: rest -> (
@@ -3908,14 +3887,99 @@ let base_region_digest_locked path len =
                   ("W" ^ string_of_int len ^ ":"
                   ^ Digest.to_hex
                       (Digest.string
-                         (String.concat "" parts))))
+                         (String.concat "" parts)))
+          else begin
+            let reused_hex, first_seg =
+              match reuse with
+              | Some (hex, seg) -> (hex, seg)
+              | None -> ("", 0)
+            in
+            let chunk = 64 * 1024 in
+            if Bytes.length !digest_buf < chunk then
+              digest_buf := Bytes.create chunk;
+            let buf = !digest_buf in
+            let max_chunks =
+              (base_digest_segment + chunk - 1) / chunk
+            in
+            if Bytes.length !digest_acc < 20 * max_chunks then
+              digest_acc :=
+                Bytes.create
+                  (max (20 * max_chunks)
+                     (2 * Bytes.length !digest_acc));
+            let acc = !digest_acc in
+            (* Hash one segment [seg_start, seg_end):
+               framed chunk digests in [acc], combined
+               by a final lane128; [None] on short read. *)
+            let hash_segment seg_start seg_end =
+              ignore (Unix.lseek fd seg_start Unix.SEEK_SET);
+              let rec go off =
+                if off >= seg_end then true
+                else
+                  let want = min chunk (seg_end - off) in
+                  let rec fill got =
+                    if got = want then true
+                    else
+                      match Unix.read fd buf got (want - got) with
+                      | 0 -> false
+                      | r -> fill (got + r)
+                  in
+                  if not (fill 0) then false
+                  else begin
+                    let rel = off - seg_start in
+                    let at = 20 * (rel / chunk) in
+                    Bytes.set acc at
+                      (Char.chr ((rel lsr 24) land 255));
+                    Bytes.set acc (at + 1)
+                      (Char.chr ((rel lsr 16) land 255));
+                    Bytes.set acc (at + 2)
+                      (Char.chr ((rel lsr 8) land 255));
+                    Bytes.set acc (at + 3)
+                      (Char.chr (rel land 255));
+                    base_lane128_into buf 0 want acc (at + 4);
+                    go (off + want)
+                  end
+              in
+              if go seg_start then
+                let nchunks =
+                  (seg_end - seg_start + chunk - 1) / chunk
+                in
+                Some
+                  (base_digest_hex
+                     (base_lane128
+                        (Bytes.unsafe_to_string acc)
+                        0 (20 * nchunks)))
+              else None
+            in
+            let nsegs =
+              (len + base_digest_segment - 1)
+              / base_digest_segment
+            in
+            let out = Buffer.create (32 * nsegs + 24) in
+            Buffer.add_string out
+              ("S" ^ string_of_int len ^ ":");
+            Buffer.add_string out reused_hex;
+            let rec segments seg =
+              if seg >= nsegs then Some (Buffer.contents out)
+              else
+                let seg_start = seg * base_digest_segment in
+                let seg_end =
+                  min len (seg_start + base_digest_segment)
+                in
+                match hash_segment seg_start seg_end with
+                | None -> None
+                | Some hex ->
+                    Buffer.add_string out hex;
+                    segments (seg + 1)
+            in
+            segments first_seg
+          end)
     with Unix.Unix_error _ -> None
 
-let base_region_digest _db path len =
+let base_region_digest ?reuse _db path len =
   Mutex.lock digest_scratch_lock;
   Fun.protect
     ~finally:(fun () -> Mutex.unlock digest_scratch_lock)
-    (fun () -> base_region_digest_locked path len)
+    (fun () -> base_region_digest_locked ?reuse path len)
 
 let base_stat_of path =
   match try Some (Unix.stat path) with Unix.Unix_error _ -> None with
@@ -3925,9 +3989,27 @@ let base_stat_of path =
           st.Unix.st_ctime )
   | None -> None
 
-let record_base_digest db path =
+(* [?append_from] is the base length before an append
+   that only extended the file past it (own journal
+   append, snapshot-refresh replay): segment digests
+   fully before it are reused from the retained
+   digest, so recording stays O(segment + frames).
+   The prefix bytes are not re-read; if they were
+   flipped under us the retained segment digests
+   still describe the acked bytes, so a later
+   fingerprint-mismatch verify refuses instead of
+   adopting the flip.  Load and snapshot rewrite
+   pass nothing and hash the whole region. *)
+let record_base_digest ?append_from db path =
   let before = base_stat_of path in
-  db.base_digest <- base_region_digest db path db.base_len;
+  let reuse =
+    match append_from with
+    | Some old_len ->
+        base_digest_reuse db.base_digest old_len db.base_len
+    | None -> None
+  in
+  db.base_digest <-
+    base_region_digest ?reuse db path db.base_len;
   let after = base_stat_of path in
   db.base_stat <-
     (match (before, after) with
@@ -11897,7 +11979,7 @@ let refresh_snapshot_classified ?stat db path =
                       done;
                       replay_coalesce_flush db rc);
                   db.base_len <- start + !rel;
-                  record_base_digest db path;
+                  record_base_digest ~append_from:start db path;
                   db.base_torn <- !torn;
                   db.base_torn_bytes <-
                     (if !torn then growth - !rel else 0);
@@ -23236,8 +23318,9 @@ let save_append_inner db path =
         in
         flush_packed_to_refs db path placed;
         clear_journal db;
+        let old_base_len = db.base_len in
         db.base_len <- db.base_len + frames_len;
-        record_base_digest db path;
+        record_base_digest ~append_from:old_base_len db path;
         db.base_torn <- false;
         db.base_torn_bytes <- 0;
         (* phase 140: our own append only extended the
@@ -23415,11 +23498,9 @@ let stale_base db path =
          different-content replacement -- rename or
          in-place, mtime restored or not -- is refused
          here instead of being clobbered or appended
-         into.  Phase 282 hashes the whole base region
-         at and below [base_digest_full_cap], middle
-         included; above the cap a same-size rewrite
-         confined to a gap between the five digest
-         windows remains the stated bound (see
+         into.  Phase 283 hashes the whole base region
+         at any size as 1MiB segment digests, middle
+         and former inter-window gaps included (see
          [base_digest]). *)
       not
         ((st.Unix.st_size = db.base_len
