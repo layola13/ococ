@@ -337118,5 +337118,811 @@ finish") reqh with
         "Provider:The provider response ended unexpectedly.";
         "ok parts=1" ]))
   ;
+  (* D730 Provider_openai seventy-third deep
+     boundary remainder: rotation D727 openai
+     seventy-second/D728 gemini seventy-second/
+     D729 ai_core seventy-third, next openai
+     seventy-third; answers muse103246
+     D729 booked continue D730 and muse103247
+     machine status. explore
+     measured Provider_openai 2004 lines with
+     seventy-two prior faces still has a full
+     remainder (160/256 values differ from
+     D727 after rotation numeric
+     normalization, generic-numeric 137/256),
+     so Provider_openai seventy-third is taken.
+     Pins flipped spellings/shapes with
+     730/1460 values (255/255 gen573 shapes
+     flipped reverse b->a, opposite D727
+     direction, same as D724): consts order
+     and model body, json float,
+     message_of_json, json_of_message, opt/int
+     field, native header, audio, media,
+     lower_user_content, wrap, assistant,
+     tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body730.inc /
+     labels730.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P730 = Provider_openai in
+  let js730 = P730.json_to_string in
+  let obj730 f730 = Message.Object f730 in
+  let str730 s730 = Message.String s730 in
+  let so730 = function None -> "None" | Some s730 -> "Some " ^ s730 in
+  let fo730 = function
+    | None -> "None" | Some f730 -> "Some " ^ string_of_float f730 in
+  let io730 = function
+    | None -> "None" | Some i730 -> "Some " ^ string_of_int i730 in
+  let b730 = string_of_bool in
+  let req730 ?(provider730 = "openai") ?(base_url730 = "")
+      ?(model730 = "m730") msgs730 =
+    { (P730.default_request ~provider:provider730 ~model:model730 msgs730)
+      with P730.base_url = base_url730 } in
+  let err730 (e730 : P730.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e730.problem e730.message (io730 e730.status) (so730 e730.code)
+      (so730 e730.body)
+      (match e730.http with
+       | None -> "None"
+       | Some h730 ->
+           h730.Provider_error.url ^ "/" ^ string_of_int h730.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k730, v730) -> k730 ^ "=" ^ v730) h730.headers))
+      (io730 e730.retry_after_ms) (so730 e730.cause) in
+  let usage730 = function
+    | None -> "None"
+    | Some (u730 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo730 u730.inputTokens) (fo730 u730.outputTokens)
+          (fo730 u730.nonCachedInputTokens) (fo730 u730.cacheReadInputTokens)
+          (fo730 u730.cacheWriteInputTokens) (fo730 u730.reasoningTokens)
+          (fo730 u730.totalTokens) (fo730 u730.cost_usd)
+          (match u730.cost_source with None -> "-" | Some s730 -> s730) in
+  let ev730 = function
+    | Turn.Text_start t730 -> "Text_start " ^ t730.id
+    | Turn.Text_delta t730 -> "Text_delta " ^ t730.id ^ " " ^ t730.text
+    | Turn.Text_end t730 -> "Text_end " ^ t730.id
+    | Turn.Reasoning_start t730 -> "Reasoning_start " ^ t730.id
+    | Turn.Reasoning_delta t730 ->
+        "Reasoning_delta " ^ t730.id ^ " " ^ t730.text
+    | Turn.Reasoning_end t730 -> "Reasoning_end " ^ t730.id
+    | Turn.Tool_input_start t730 -> "Tool_input_start " ^ t730.id ^ " " ^ t730.name
+    | Turn.Tool_input_delta t730 ->
+        "Tool_input_delta " ^ t730.id ^ " " ^ t730.name ^ " " ^ t730.text
+    | Turn.Tool_input_end t730 -> "Tool_input_end " ^ t730.id ^ " " ^ t730.name
+    | Turn.Tool_input_error t730 ->
+        "Tool_input_error " ^ t730.id ^ " " ^ t730.name ^ " raw=" ^ t730.raw
+    | Turn.Tool_call t730 ->
+        "Tool_call " ^ t730.id ^ " " ^ t730.name ^ " " ^ js730 t730.input
+        ^ " pe=" ^ (match t730.providerExecuted with
+                    | None -> "-" | Some x730 -> b730 x730)
+        ^ " nat=" ^ (match t730.native with
+                     | None -> "-" | Some ns730 -> js730 (obj730 ns730))
+    | Turn.Finish t730 ->
+        "Finish " ^ Turn.finish_reason_to_string t730.finish.Turn.reason
+        ^ " raw=" ^ Option.value t730.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage730 t730.usage
+    | Turn.Raw r730 -> "Raw " ^ js730 r730
+    | _ -> "Other" in
+  let evs730 = function
+    | Ok es730 ->
+        "Ok[" ^ string_of_int (List.length es730) ^ "] "
+        ^ String.concat " | " (List.map ev730 es730)
+    | Error e730 -> "Error " ^ err730 e730 in
+  let seq730 ?(require730 = true) ?(raw730 = false) payloads730 =
+    let parser730 =
+      P730.create_parser ~require_finish_reason:require730
+        ~include_raw:raw730 () in
+    let steps730 =
+      List.map (fun p730 -> evs730 (P730.step parser730 p730)) payloads730 in
+    String.concat " ;; " steps730
+    ^ " ;; finish: " ^ evs730 (P730.finish_events parser730) in
+  let sse730 ?(require730 = true) ?(raw730 = false) body730 =
+    evs730
+      (P730.parse_sse ~require_finish_reason:require730 ~include_raw:raw730
+         body730) in
+  let expl730 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t730 ->
+        "targets[" ^ String.concat "," t730.targets ^ "]cap="
+        ^ io730 t730.max_breakpoints in
+  let asset730 source730 mt730 : Ai_core.Media.asset =
+    { source = source730; media_type = mt730 } in
+  let bytes730 mt730 data730 =
+    asset730 (Ai_core.Media.Bytes { data = data730; media_type = mt730 }) mt730 in
+  let b64_730 mt730 data730 =
+    asset730 (Ai_core.Media.Base64 { data = data730; media_type = mt730 }) mt730 in
+  let url730 mt730 u730 =
+    asset730
+      (Ai_core.Media.Url { url = u730; media_type = Some mt730; expires_at = None })
+      mt730 in
+  let ref730 mt730 =
+    asset730
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt730 })
+      mt730 in
+  let try730 f730 = try js730 (f730 ()) with Failure m730 -> "Failure:" ^ m730 in
+  let text730 t730 = Ai_core.Content_part.Text t730 in
+  let med730 ?filename730 a730 =
+    Ai_core.Content_part.Media { asset = a730; filename = filename730; native = None } in
+  let marker730 = Some (obj730 [ ("type", str730 "ephemeral") ]) in
+  let asst730 ?(text730 = "") ?reasoning730 ?(parts730 = []) ?(calls730 = []) () =
+    P730.Assistant
+      { text = text730; reasoning = reasoning730; reasoning_parts = parts730;
+        tool_calls = calls730 } in
+  let call730 id730 name730 input730 : P730.tool_call =
+    { id = id730; name = name730; input = input730; native = None } in
+  let tool730 name730 =
+    P730.make_tool ~name:name730 ~description:"d" ~input_schema:(obj730 []) () in
+  let body730 r730 = try730 (fun () -> P730.body r730) in
+  let schema730 =
+    obj730
+      [ ("type", str730 "object");
+        ("properties", obj730 [ ("input", obj730 [ ("type", str730 "string") ]) ]);
+        ("required", Message.Array [ str730 "input" ]) ] in
+  let ff730 name730 =
+    P730.make_tool ~name:name730 ~description:"d" ~input_schema:schema730
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl730 r730 = expl730 (P730.explicit_of_request r730) in
+  let fr730 r730 =
+    match P730.map_finish_reason r730 with
+    | Ok f730 -> Turn.finish_reason_to_string f730
+    | Error e730 -> "Error:" ^ e730.problem ^ ":" ^ e730.message in
+   let collected730 = ref [] in
+   let p730 _label730 value730 = collected730 := value730 :: !collected730 in
+  (
+  p730 "consts rev" (P730.adapter ^ "|" ^ P730.path ^ "|" ^ P730.default_base_url);
+  p730 "body empty model slash" (body730 (req730 ~model730:"730~Model?730&z=1460" []));
+  p730 "js float 0" (js730 (Message.Float (730.875)));
+  p730 "js float 1" (js730 (Message.Float (-730.730)));
+  p730 "js float 2" (js730 (Message.Float (-7.30e12)));
+  p730 "js float 3" (js730 (Message.Float (1.460e13)));
+  p730 "js float 4" (js730 (Message.Float (1460.730)));
+  p730 "js float 5" (js730 (Message.Float (3e-323)));
+  p730 "js float 6" (js730 (Message.Float (-7.30e-308)));
+  p730 "js float 7" (js730 (Message.Float (1.7976931348623157e308)));
+  p730 "mj '00'" (js730 (P730.message_of_json (Json.Number "00730")));
+  p730 "mj '-00'" (js730 (P730.message_of_json (Json.Number "-730.5")));
+  p730 "mj '+2'" (js730 (P730.message_of_json (Json.Number "730e-3")));
+  p730 "mj '007'" (js730 (P730.message_of_json (Json.Number "730__730")));
+  p730 "mj '2.'" (js730 (P730.message_of_json (Json.Number ".730e2")));
+  p730 "mj '.25'" (js730 (P730.message_of_json (Json.Number "+.730")));
+  p730 "mj '2e'" (js730 (P730.message_of_json (Json.Number "730E")));
+  p730 "mj '2e-'" (js730 (P730.message_of_json (Json.Number "730E-")));
+  p730 "mj '0x1f'" (js730 (P730.message_of_json (Json.Number "0o17")));
+  p730 "mj '2_000'" (js730 (P730.message_of_json (Json.Number "_730")));
+  p730 "jom 0.2" (Json.to_string (P730.json_of_message (Message.Float (-0.))));
+  p730 "jom 2e6" (Json.to_string (P730.json_of_message (Message.Float (7.30e6))));
+  p730 "jom 2e7" (Json.to_string (P730.json_of_message (Message.Float (-7.30e7))));
+  p730 "jom -2e-7" (Json.to_string (P730.json_of_message (Message.Float (3.141592653589793))));
+  p730 "jom 5.491234730890123" (Json.to_string (P730.json_of_message (Message.Float (-. nan))));
+  p730 "jom nan" (Json.to_string (P730.json_of_message (Message.Float (infinity))));
+  p730 "jom infinity" (Json.to_string (P730.json_of_message (Message.Float (730730.730))));
+  p730 "jom neg_infinity" (Json.to_string (P730.json_of_message (Message.Float (730730730730730730.))));
+  p730 "field shape" (js730 (obj730 (P730.opt_field "zz730" (Some (Message.Array [])) [("yy730", Message.Bool true)])));
+  p730 "field shape" (io730 (P730.int_field "mm730" (obj730 [("mm730", str730 "730")])));
+  p730 "native header" ((match P730.native_header (Some [("a", obj730 [("header", Message.Bool true)])]) with None -> "None" | Some j730 -> Json.to_string j730));
+  p730 "native header" ((match P730.native_header (Some [("a", Message.Int 730)]) with None -> "None" | Some j730 -> Json.to_string j730));
+  p730 "native header" ((match P730.native_header (Some [("a", obj730 [("header", Message.Float 7.30)]); ("b", obj730 [("header", Message.Array [str730 "h730"])])]) with None -> "None" | Some j730 -> Json.to_string j730));
+  p730 "native header" ((match P730.native_header (Some [("a", obj730 [("HEADER", str730 "cap730")])]) with None -> "None" | Some j730 -> Json.to_string j730));
+  p730 "native header" ((match P730.native_header (Some [("a", obj730 [("header", obj730 [("y730", Message.Int 1460)])])]) with None -> "None" | Some j730 -> Json.to_string j730));
+  p730 "native header" ((match P730.native_header (Some [("k730", obj730 [("header", obj730 [("header", str730 "1460")])])]) with None -> "None" | Some j730 -> Json.to_string j730));
+  p730 "native header" ((match P730.native_header (Some [("a", obj730 [("header", str730 "first730"); ("header", str730 "second730")])]) with None -> "None" | Some j730 -> Json.to_string j730));
+  p730 "native header" ((match P730.native_header (Some [("header", str730 "bare730")]) with None -> "None" | Some j730 -> Json.to_string j730));
+  p730 "audio audio/aac730" (P730.audio_format "audio/wav730");
+  p730 "audio audio/x-aac730" (P730.audio_format "audio/x-wav730");
+  p730 "audio audio/xx-aac730" (P730.audio_format "audio/vnd.wav730");
+  p730 "audio audio/X-AAC730" (P730.audio_format "Audio/Wav730");
+  p730 "audio aac" (P730.audio_format "wav");
+  p730 "audio x-flac" (P730.audio_format "x-wav");
+  p730 "audio audio/vnd.wave;codecs=730" (P730.audio_format "audio/webm;codecs=730");
+  p730 "audio audio/" (P730.audio_format "audio/730");
+  p730 "audio /" (P730.audio_format "/730");
+  p730 "audio " (P730.audio_format "");
+  p730 "media" (try730 (fun () -> P730.lower_media_part (bytes730 "image/avif730" "zz730") None));
+  p730 "media" (try730 (fun () -> P730.lower_media_part (b64_730 "image/tiff730" "SUkq") (Some "x730.tiff")));
+  p730 "media" (try730 (fun () -> P730.lower_media_part (url730 "video/mkv730" "http://v730") None));
+  p730 "media" (try730 (fun () -> P730.lower_media_part (bytes730 "video/avi730" "zz730") None));
+  p730 "media" (try730 (fun () -> P730.lower_media_part (ref730 "audio/wav730") None));
+  p730 "media" (try730 (fun () -> P730.lower_media_part (ref730 "image/png730") (Some "n730.png")));
+  p730 "media" (try730 (fun () -> P730.lower_media_part (bytes730 "text/md730" "#730") None));
+  p730 "media" (try730 (fun () -> P730.lower_media_part (url730 "audio/wav" "http://j730") None));
+  p730 "media" (try730 (fun () -> P730.lower_media_part (bytes730 "audio/flac730" "zz730") (Some "a730.flac")));
+  p730 "media" (try730 (fun () -> P730.lower_media_part (b64_730 "audio/aac730" "RklG") None));
+  p730 "luc" (try730 (fun () -> P730.lower_user_content None [text730 "c730"; text730 "d730"; text730 "e730"]));
+  p730 "luc" (try730 (fun () -> P730.lower_user_content marker730 [med730 (bytes730 "image/png" "zz"); text730 "m730"]));
+  p730 "luc" (try730 (fun () -> P730.lower_user_content None [med730 (url730 "image/jpeg" "http://j"); med730 (url730 "image/png" "http://i")]));
+  p730 "luc" (try730 (fun () -> P730.lower_user_content marker730 [med730 (url730 "image/gif" "http://g")]));
+  p730 "luc" (try730 (fun () -> P730.lower_user_content None [text730 " "]));
+  p730 "luc" (try730 (fun () -> P730.lower_user_content None [med730 (url730 "image/png" "http://i"); med730 (url730 "image/gif" "http://g"); text730 "after730"]));
+  p730 "luc" (try730 (fun () -> P730.lower_user_content marker730 [text730 "y730"; text730 "z730"]));
+  p730 "luc" (try730 (fun () -> P730.lower_user_content (Some (obj730 [("type", str730 "ephemeral"); ("ttl", Message.Int 730)])) [text730 "b730"]));
+  p730 "wrap lower" (P730.wrap_system_update "&amp;730;");
+  p730 "wrap lower" (P730.wrap_system_update "'730' & \"x\"");
+  p730 "wrap lower" (P730.wrap_system_update "&lt;730&gt;");
+  p730 "wrap lower" (try730 (fun () -> P730.lower_message (P730.System "\n730")));
+  p730 "wrap lower" (try730 (fun () -> P730.lower_message (P730.User "  u730  ")));
+  p730 "wrap lower" (try730 (fun () -> P730.lower_message (P730.System_update "\t")));
+  p730 "wrap lower" (try730 (fun () -> P730.lower_message ~groq:true (P730.System_update "")));
+  p730 "wrap lower" (try730 (fun () -> P730.lower_message (P730.User_content [text730 ""])));
+  p730 "wrap lower" (try730 (fun () -> P730.lower_message (P730.User_content [text730 "h730"])));
+  p730 "wrap lower" (try730 (fun () -> P730.lower_message ~custom:(P730.custom_tools [ff730 "g730"] ["text"]) (P730.User "u730")));
+  p730 "assistant" (try730 (fun () -> P730.lower_message (asst730 ~reasoning730:"r730" ~text730:"" ())));
+  p730 "assistant" (try730 (fun () -> P730.lower_message (asst730 ~text730:"" ())));
+  p730 "assistant" (try730 (fun () -> P730.lower_message ~groq:true (asst730 ~text730:"t730" ~reasoning730:"r730" ())));
+  p730 "assistant" (try730 (fun () -> P730.lower_message (asst730 ~calls730:[call730 "730" "f730" (Message.Array [])] ())));
+  p730 "assistant" (try730 (fun () -> P730.lower_message (asst730 ~text730:"t" ~calls730:[call730 "1" "f" (str730 "raw730")] ())));
+  p730 "assistant" (try730 (fun () -> P730.lower_message (asst730 ~calls730:[call730 "1" "f" (Message.Bool true); call730 "22" "g" (Message.Float (-7.30))] ())));
+  p730 "assistant" (try730 (fun () -> P730.lower_message ~custom:(P730.custom_tools [ff730 "f730"] ["text"]) (asst730 ~calls730:[call730 "1" "f" (obj730 [("input", str730 "")])] ())));
+  p730 "assistant" (try730 (fun () -> P730.lower_message ~custom:(P730.custom_tools [ff730 "f730"] ["text"]) (asst730 ~calls730:[call730 "1" "f" (obj730 [("input", Message.Int 730)])] ())));
+  p730 "assistant" (try730 (fun () -> P730.lower_message ~custom:(P730.custom_tools [ff730 "f730"] ["text"]) (asst730 ~calls730:[call730 "1" "g" (obj730 [("input", Message.Array [])])] ())));
+  p730 "assistant" (try730 (fun () -> P730.lower_message (asst730 ~parts730:[("q730", Some [("openai", obj730 [("k730", str730 "v730")])]); ("p730", None)] ~text730:"t730" ())));
+  p730 "toolcontent" (try730 (fun () -> P730.lower_message (P730.Tool_result {id="y730"; content="s730"})));
+  p730 "toolcontent" (try730 (fun () -> P730.lower_message (P730.Tool_result {id=""; content=""})));
+  p730 "toolcontent" (try730 (fun () -> P730.lower_message (P730.Tool_result_content {id="1"; content=[text730 "cap730 head"; med730 (url730 "image/png" "http://i")]})));
+  p730 "toolcontent" (try730 (fun () -> P730.lower_message (P730.Tool_result_content {id="1"; content=[text730 "only730"; text730 "more730"]})));
+  p730 "toolcontent" (try730 (fun () -> P730.lower_message (P730.Assistant_content [text730 ""])));
+  p730 "toolcontent" (try730 (fun () -> P730.lower_message (P730.Assistant_content [med730 (url730 "image/png" "http://i"); text730 "a730"])));
+  p730 "toolcontent" (try730 (fun () -> P730.lower_message (P730.Assistant_compaction {provider="r730"; id=Some "i730"; encrypted=None; text=Some "t730"})));
+  p730 "toolcontent" (try730 (fun () -> P730.lower_message (P730.Effort_update (Some "high730"))));
+  p730 "cached" (try730 (fun () -> P730.lower_message_cached None (P730.System "s730")));
+  p730 "cached" (try730 (fun () -> P730.lower_message_cached marker730 (P730.User_content [text730 "c730"])));
+  p730 "cached" (try730 (fun () -> P730.lower_message_cached None (P730.User "u730")));
+  p730 "cached" (try730 (fun () -> P730.lower_message_cached marker730 (P730.User_content [text730 "b730"; text730 "a730"])));
+  p730 "cached" (try730 (fun () -> P730.lower_message_cached None (asst730 ~text730:"t730" ~reasoning730:"r730" ())));
+  p730 "cached" (try730 (fun () -> P730.lower_message_cached None (P730.Tool_result {id="1"; content="r730"})));
+  p730 "cached" (js730 (Message.Array (P730.lower_messages_cached None (P730.User "u730"))));
+  p730 "cached" (js730 (Message.Array (P730.lower_messages_cached marker730 (P730.Tool_result_content {id="1"; content=[text730 "a730"; text730 "b730"]}))));
+  p730 "cached" (js730 (Message.Array (P730.lower_messages_cached marker730 (P730.User_content [med730 (url730 "image/png" "http://i")]))));
+  p730 "cached" (try730 (fun () -> P730.lower_message_cached None (P730.System_update "x730")));
+  p730 "has tool" (b730 (P730.has_tool_history [P730.User "u730"; P730.Tool_result {id="1"; content="r730"}]));
+  p730 "has tool" (b730 (P730.has_tool_history [asst730 ~text730:"t730" ()]));
+  p730 "has tool" (b730 (P730.has_tool_history [P730.System "s730"]));
+  p730 "has tool" (b730 (P730.has_tool_history [P730.Assistant_content [text730 "a730"]]));
+  p730 "has tool" (b730 (P730.has_tool_history [asst730 ~reasoning730:"r730" ()]));
+  p730 "has tool" (b730 (P730.has_tool_history [P730.Tool_result_content {id="1"; content=[text730 "r730"]}; P730.User "u730"]));
+  p730 "contains" (b730 (P730.contains_sub "7305" "05"));
+  p730 "contains" (b730 (P730.contains_sub "abc730" "c5"));
+  p730 "contains" (b730 (P730.contains_sub "730" ""));
+  p730 "detect" (P730.max_tokens_field (req730 ~provider730:"groq-730" ~base_url730:"" []) ^ "/" ^ b730 (P730.supports_store (req730 ~provider730:"groq730" ~base_url730:"" [])) ^ "/" ^ b730 (P730.supports_strict_mode (req730 ~provider730:"groq730" ~base_url730:"" [])));
+  p730 "detect" (P730.max_tokens_field (req730 ~provider730:"openrouter-730" ~base_url730:"" []) ^ "/" ^ b730 (P730.supports_store (req730 ~provider730:"openrouter730" ~base_url730:"" [])) ^ "/" ^ b730 (P730.supports_strict_mode (req730 ~provider730:"openrouter730" ~base_url730:"" [])));
+  p730 "detect" (P730.max_tokens_field (req730 ~provider730:"together-730" ~base_url730:"" []) ^ "/" ^ b730 (P730.supports_store (req730 ~provider730:"together730" ~base_url730:"" [])) ^ "/" ^ b730 (P730.supports_strict_mode (req730 ~provider730:"together730" ~base_url730:"" [])));
+  p730 "detect" (P730.max_tokens_field (req730 ~provider730:"fireworks-730" ~base_url730:"" []) ^ "/" ^ b730 (P730.supports_store (req730 ~provider730:"fireworks730" ~base_url730:"" [])) ^ "/" ^ b730 (P730.supports_strict_mode (req730 ~provider730:"fireworks730" ~base_url730:"" [])));
+  p730 "detect" (P730.max_tokens_field (req730 ~provider730:"cerebras-730" ~base_url730:"" []) ^ "/" ^ b730 (P730.supports_store (req730 ~provider730:"cerebras730" ~base_url730:"" [])) ^ "/" ^ b730 (P730.supports_strict_mode (req730 ~provider730:"cerebras730" ~base_url730:"" [])));
+  p730 "detect" (P730.max_tokens_field (req730 ~provider730:"xai-730" ~base_url730:"" []) ^ "/" ^ b730 (P730.supports_store (req730 ~provider730:"xai730" ~base_url730:"" [])) ^ "/" ^ b730 (P730.supports_strict_mode (req730 ~provider730:"xai730" ~base_url730:"" [])));
+  p730 "detect" (P730.max_tokens_field (req730 ~provider730:"perplexity-730" ~base_url730:"" []) ^ "/" ^ b730 (P730.supports_store (req730 ~provider730:"perplexity730" ~base_url730:"" [])) ^ "/" ^ b730 (P730.supports_strict_mode (req730 ~provider730:"perplexity730" ~base_url730:"" [])));
+  p730 "detect" (P730.max_tokens_field (req730 ~provider730:"x" ~base_url730:"https://api.deepseek.com/v1" []) ^ "/" ^ b730 (P730.supports_store (req730 ~provider730:"x" ~base_url730:"https://api.deepseek.com/v1" [])) ^ "/" ^ b730 (P730.supports_strict_mode (req730 ~provider730:"x" ~base_url730:"https://api.deepseek.com/v1" [])));
+  p730 "detect" (P730.max_tokens_field (req730 ~provider730:"x" ~base_url730:"https://api.moonshot.ai/v1" []) ^ "/" ^ b730 (P730.supports_store (req730 ~provider730:"x" ~base_url730:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b730 (P730.supports_strict_mode (req730 ~provider730:"x" ~base_url730:"https://api.z.ai/api/paas/v4" [])));
+  p730 "explicit" (show_expl730 (req730 ~provider730:"openai" ~base_url730:"" ~model730:"gpt-730-mini" []));
+  p730 "explicit" (show_expl730 (req730 ~provider730:"digitalocean" ~base_url730:"" ~model730:"claude-730" []));
+  p730 "explicit" (show_expl730 (req730 ~provider730:"openrouter" ~base_url730:"" ~model730:"anthropic/claude-730-sonnet" []));
+  p730 "explicit" (show_expl730 (req730 ~provider730:"openrouter" ~base_url730:"" ~model730:"openai/gpt-730" []));
+  p730 "explicit" (show_expl730 (req730 ~provider730:"alibaba" ~base_url730:"" ~model730:"qwen3-730" []));
+  p730 "explicit" (show_expl730 (req730 ~provider730:"alibaba" ~base_url730:"" ~model730:"qwq-730-max" []));
+  p730 "explicit" (show_expl730 (req730 ~provider730:"alibaba" ~base_url730:"" ~model730:"glm-730-air" []));
+  p730 "explicit" (show_expl730 (req730 ~provider730:"x" ~base_url730:"https://openrouter.ai/api/v1" ~model730:"google/gemini-730-pro" []));
+  p730 "explicit" (show_expl730 (req730 ~provider730:"x" ~base_url730:"https://inference.do-ai.run/v1" ~model730:"m730" []));
+  p730 "split" ((let (s730,o730,r730)=P730.split_system [P730.System "a730"; P730.System "b730"] in String.concat "+" s730 ^ "@" ^ string_of_int o730 ^ "/" ^ string_of_int (List.length r730)));
+  p730 "split" ((let (s730,o730,r730)=P730.split_system [P730.User "u"; P730.System "a730"; P730.System_update "x730"] in String.concat "+" s730 ^ "@" ^ string_of_int o730 ^ "/" ^ string_of_int (List.length r730)));
+  p730 "split" ((let (s730,o730,r730)=P730.split_system [P730.System_update "x730"; P730.User "u"] in String.concat "+" s730 ^ "@" ^ string_of_int o730 ^ "/" ^ string_of_int (List.length r730)));
+  p730 "split" ((let (s730,o730,r730)=P730.split_system [P730.System "d730"; P730.User "u"; P730.System ""] in String.concat "+" s730 ^ "@" ^ string_of_int o730 ^ "/" ^ string_of_int (List.length r730)));
+  p730 "abstract" ((let a730=P730.abstract_message (P730.System_update "s730") in a730.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt730 -> pt730.Ai_core.Cache_policy.kind) a730.content)));
+  p730 "abstract" ((let a730=P730.abstract_message (P730.User_content [text730 "u730"]) in a730.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt730 -> pt730.Ai_core.Cache_policy.kind) a730.content)));
+  p730 "abstract" ((let a730=P730.abstract_message (P730.Tool_result_content {id="1"; content=[text730 "r730"]}) in a730.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt730 -> pt730.Ai_core.Cache_policy.kind) a730.content)));
+  p730 "abstract" ((let a730=P730.abstract_message (asst730 ~text730:"a730" ()) in a730.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt730 -> pt730.Ai_core.Cache_policy.kind) a730.content)));
+  p730 "abstract" ((let a730=P730.abstract_message (P730.Effort_update (Some "low730")) in a730.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt730 -> pt730.Ai_core.Cache_policy.kind) a730.content)));
+  p730 "cache" ((let (mm730,tm730)=P730.cache_markers (req730 [P730.System "s730"; P730.User "u730"]) in string_of_int (List.length mm730) ^ "/" ^ string_of_int (List.length tm730)));
+  p730 "cache" ((let (mm730,tm730)=P730.cache_markers { (req730 ~provider730:"openrouter" [P730.User "u"; P730.System "s"]) with P730.tools=[tool730 "f730"; tool730 "g730"] } in String.concat "," (List.map (fun (i730,m730)->string_of_int i730 ^ "=" ^ (match m730 with None->"-"|Some v730->js730 v730)) mm730) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v730->js730 v730) tm730)));
+  p730 "cache" ((let p730=P730.cache_placement { (req730 ~provider730:"digitalocean" [P730.User "u"]) with P730.tools=[tool730 "f730"] } in string_of_int (List.length p730.system_hints) ^ "/" ^ string_of_int (List.length p730.message_hints) ^ "/" ^ string_of_int (List.length p730.tool_hints)));
+  p730 "cache" (body730 { (req730 ~provider730:"openrouter" [P730.User "u"]) with P730.tools=[tool730 "f730"; tool730 "g730"] });
+  p730 "cache" (body730 { (req730 [P730.System "s"; P730.User "u"]) with P730.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some false });
+  p730 "cache" (body730 { (req730 [P730.System "s"; P730.User "u"]) with P730.cache=None; cache_marker_writer=Some true });
+  p730 "body opts" (body730 { (req730 [P730.User "u"]) with P730.max_tokens=Some 0 });
+  p730 "body opts" (body730 { (req730 [P730.User "u"]) with P730.temperature=Some 1.730 });
+  p730 "body opts" (body730 { (req730 [P730.User "u"]) with P730.top_p=Some 1.730; frequency_penalty=Some (-0.730); presence_penalty=Some 0.730 });
+  p730 "body opts" (body730 { (req730 [P730.User "u"]) with P730.seed=Some (-730); stop=Some ["b730"; "c730"] });
+  p730 "body opts" (body730 { (req730 [P730.User "u"]) with P730.reasoning_effort=Some "high730" });
+  p730 "body opts" (body730 { (req730 [P730.User "u"]) with P730.store=Some false });
+  p730 "body opts" (body730 { (req730 [P730.User "u"]) with P730.parallel_tool_calls=Some true });
+  p730 "body opts" (body730 { (req730 [P730.User "u"]) with P730.metadata=Some []; safety_identifier=None; prompt_cache_key=None; service_tier=Some "flex730"; verbosity=Some "high730" });
+  p730 "body opts" (body730 { (req730 [P730.User "u"]) with P730.stream_usage=false });
+  p730 "body tools" (body730 { (req730 [P730.User "u"]) with P730.tools=[] });
+  p730 "body tools" (body730 { (req730 [P730.User "u"]) with P730.tools=[tool730 "g730"; tool730 "f730"]; tool_choice=Some P730.Required });
+  p730 "body tools" (body730 { (req730 [P730.User "u"]) with P730.tools=[tool730 "g730"]; tool_choice=Some P730.Auto });
+  p730 "body tools" (body730 { (req730 [P730.User "u"]) with P730.tools=[tool730 "f730"; tool730 "g730"]; tool_choice=Some P730.None_choice });
+  p730 "body tools" (body730 { (req730 [P730.User "u"]) with P730.tools=[tool730 "f730"]; tool_choice=Some (P730.Function "f730") });
+  p730 "body tools" (body730 { (req730 [P730.User "u"]) with P730.tool_choice=Some P730.Required });
+  p730 "body tools" (body730 { (req730 [P730.User "u"]) with P730.tool_choice=Some (P730.Function "z730") });
+  p730 "body tools" (body730 { (req730 [P730.User "u"]) with P730.tools=[P730.make_tool ~name:"n730" ~description:"d730" ~input_schema:(obj730 []) ()] });
+  p730 "body tools" (body730 { (req730 ~provider730:"groq" [P730.User "u"]) with P730.groq=false; tools=[tool730 "f730"] });
+  p730 "body msgs" (body730 (req730 [P730.User "u730"; asst730 ~text730:"a730" (); P730.System "s730"]));
+  p730 "body msgs" (body730 (req730 [P730.System_update "x730"; P730.User "u"]));
+  p730 "body msgs" (body730 (req730 [P730.System_update "x730"; P730.System "s730"; P730.User "u"]));
+  p730 "body msgs" (body730 (req730 [P730.System "s730"; P730.System ""; P730.User "u"]));
+  p730 "body msgs" (body730 { (req730 [P730.User "u"]) with P730.groq=true; reasoning_format=Some "parsed730"; include_reasoning=Some true; user=None });
+  p730 "body msgs" (body730 { (req730 ~model730:"gpt-oss-730" [P730.User "u"]) with P730.groq=true });
+  p730 "body msgs" (body730 { (req730 [asst730 ~reasoning730:"r730" ()]) with P730.groq=true });
+  p730 "body msgs" (body730 (req730 [P730.User "u730"; P730.Tool_result {id="1"; content="r730"}]));
+  p730 "classify" (err730 (P730.classify ~message:"" ()));
+  p730 "classify" (err730 (P730.classify ~message:"m730" ~status:0 ()));
+  p730 "classify" (err730 (P730.classify ~message:"rate_limit730" ~status:429 ()));
+  p730 "classify" (err730 (P730.classify ~message:"quota730" ~status:403 ()));
+  p730 "classify" (err730 (P730.classify ~message:"m" ~status:730 ~code:"invalid_api_key730" ()));
+  p730 "classify" (err730 (P730.classify ~message:"m" ~status:730 ~code:"model_not_found730" ()));
+  p730 "classify" (err730 (P730.classify ~message:"m" ~status:730 ~retry_after_ms:0 ()));
+  p730 "classify" (err730 (P730.classify ~message:"m" ~status:730 ~headers:[("Retry-After","730")] ~url:"https://api.openai.com/v730" ()));
+  p730 "classify" (err730 (P730.classify ~message:"context_length730" ~status:400 ()));
+  p730 "http ci" (err730 (P730.with_http (P730.classify ~message:"m730" ()) ~url:"https://c730/x" ~status:0 ~headers:[]));
+  p730 "http ci" (err730 (P730.with_http (P730.classify ~message:"m730b" ~status:730 ()) ~url:"https://d730" ~status:730 ~headers:[("Z730","w")]));
+  p730 "http ci" (b730 (P730.contains_ci "World730" "WOR"));
+  p730 "http ci" (b730 (P730.contains_ci "World730" "730x"));
+  p730 "http ci" (b730 (P730.contains_ci "a" "A"));
+  p730 "http ci" (b730 (P730.contains_ci "" ""));
+  p730 "finish stop" (fr730 "Stop");
+  p730 "finish length" (fr730 "LENGTH");
+  p730 "finish tool_calls" (fr730 "tool_calls730");
+  p730 "finish content_filter" (fr730 "content_filter730");
+  p730 "finish function_call" (fr730 "function_call730");
+  p730 "finish eos" (fr730 "eos");
+  p730 "finish end_turn" (fr730 "end_turn730");
+  p730 "finish max_tokens" (fr730 "max_tokens730");
+  p730 "finish refusal" (fr730 "refusal730");
+  p730 "usage" (fo730 (P730.sum_tokens [Some 7.30; Some 730.]));
+  p730 "usage" (fo730 (P730.sum_tokens [Some 730.; Some (-730.)]));
+  p730 "usage" (usage730 (P730.map_usage (Some (obj730 [("prompt_tokens",Message.Int 0)]))));
+  p730 "usage" (usage730 (P730.map_usage None));
+  p730 "usage" (usage730 (P730.map_usage (Some (obj730 [("prompt_tokens",Message.Int 1460);("completion_tokens",Message.Int 730);("total_tokens",Message.Int 730)]))));
+  p730 "usage" (usage730 (P730.map_usage (Some (obj730 [("prompt_tokens",Message.Int 730);("prompt_tokens_details",obj730 [("cached_tokens",Message.Int 1460)])]))));
+  p730 "usage" (usage730 (P730.map_usage (Some (obj730 [("completion_tokens",Message.Int 730);("completion_tokens_details",obj730 [("reasoning_tokens",Message.Int 0)])]))));
+  p730 "usage" (usage730 (P730.map_usage (Some (obj730 [("prompt_tokens",str730 "730");("completion_tokens",Message.Float 730.9)]))));
+  p730 "usage" (usage730 (P730.map_usage (Some (obj730 [("cost",Message.Float (-0.730))]))));
+  p730 "reasoning" ((match P730.reasoning_delta (obj730 [("reasoning_content",str730 "")]) with None->"None"|Some (k730,t730)->k730^"="^t730));
+  p730 "reasoning" ((match P730.reasoning_delta (obj730 [("reasoning_text",str730 "r730")]) with None->"None"|Some (k730,t730)->k730^"="^t730));
+  p730 "reasoning" ((match P730.reasoning_delta (obj730 [("reasoning",str730 "r730");("reasoning_text",str730 "r730b")]) with None->"None"|Some (k730,t730)->k730^"="^t730));
+  p730 "reasoning" ((match P730.reasoning_delta (obj730 [("reasoning",Message.Int 730)]) with None->"None"|Some (k730,t730)->k730^"="^t730));
+  p730 "reasoning" (so730 (P730.reasoning_detail_text (obj730 [("reasoning_details",Message.Array [obj730 [("type",str730 "reasoning.summary");("summary",str730 "S730")]])]) ~hide_summary:false));
+  p730 "reasoning" (so730 (P730.reasoning_detail_text (obj730 [("reasoning_details",Message.Array [obj730 [("type",str730 "reasoning.text");("text",str730 "T730")]])]) ~hide_summary:true));
+  p730 "reasoning" (so730 (P730.reasoning_detail_text (obj730 [("reasoning_details",Message.Array [])]) ~hide_summary:false));
+  p730 "reasoning" (so730 (P730.reasoning_detail_text (obj730 [("reasoning_details",Message.Array [obj730 [("type",str730 "reasoning.encrypted730")]])]) ~hide_summary:false));
+  p730 "step" (seq730 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c730\",\"function\":{\"name\":\"f730\",\"arguments\":\"{\\\"x\\\":730}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p730 "step" (seq730 ["{\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p730 "step" (seq730 ["{\"choices\":[{\"delta\":{\"refusal\":\"\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p730 "step" (seq730 ["{\"error\":{\"message\":\"boom730\",\"code\":730}}"]);
+  p730 "step" (seq730 ["730garbage"; "{\"choices\":[{\"delta\":{\"content\":\"a730\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p730 "step" (seq730 ["{\"choices\":[{\"delta\":{\"content\":true},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p730 "step" (seq730 ["{\"choices\":[]}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p730 "step" (seq730 ["{\"choices\":[{\"delta\":\"x730\",\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p730 "step" (seq730 ["{\"choices\":[{\"delta\":{\"reasoning_content\":\"r730\",\"content\":\"a730\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p730 "step usage" (seq730 ["{\"usage\":{\"completion_tokens\":730,\"completion_tokens_details\":{\"reasoning_tokens\":730}}}"; "[DONE]"]);
+  p730 "step usage" (seq730 ["{\"choices\":[{\"delta\":{\"content\":\"a730\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":730}}"; "[DONE]"]);
+  p730 "step usage" (seq730 ~raw730:false ["{\"choices\":[{\"delta\":{\"content\":\"a730\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p730 "step usage" (seq730 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r730\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p730 "step usage" (seq730 ["{\"choices\":[{\"delta\":{\"content\":\"x730\"},\"finish_reason\":\"stop730\"}]}"; "[DONE]"]);
+  p730 "step usage" (seq730 ["{\"choices\":[{\"delta\":{\"content\":\"a730\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":0.730}}"; "[DONE]"]);
+  p730 "step tools" (seq730 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":2,\"id\":\"d730\",\"function\":{\"name\":\"g730\",\"arguments\":\"{\\\"y\\\":730}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p730 "step tools" (seq730 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c730\",\"function\":{\"name\":\"f730\",\"arguments\":\"[730\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"730\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p730 "step tools" (seq730 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c730\",\"function\":{\"name\":\"f730\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c730\",\"function\":{\"name\":\"f730\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p730 "step tools" (seq730 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c730\",\"function\":{\"name\":\"\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p730 "step tools" (seq730 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":null,\"function\":{\"name\":\"f730\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p730 "step tools" (seq730 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c730\",\"function\":{\"name\":\"f730\",\"arguments\":\"[730\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p730 "sse" (sse730 "id:730\ndata: {\"choices\":[{\"delta\":{\"content\":\"a730\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p730 "sse" (sse730 "retry:730\ndata: {\"choices\":[{\"delta\":{\"content\":\"b730\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p730 "sse" (sse730 "data:[DONE]\n\n");
+  p730 "sse" (sse730 "\n\n");
+  p730 "sse" (sse730 ~require730:true "data: {\"choices\":[{\"delta\":{\"content\":\"a730\"},\"finish_reason\":\"length\"}]}\n\n");
+  p730 "sse" (sse730 "event:error730\ndata: {\"error\":{\"message\":\"boom730\"}}\n\n");
+  p730 "sse" (sse730 "data: {\"choices\":[{\"delta\":{\"content\":\"a730\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n");
+  p730 "sse" (sse730 "data: {\"choices\":[{\"delta\":{\"content\":\"a730\"}}]}\r\n\r\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p730 "custom" (String.concat "," (List.map fst (P730.custom_tools [ff730 "f730"] ["grammar730"; "text"])));
+  p730 "custom" (String.concat "," (List.map fst (P730.custom_tools [ff730 "g730"] ["text"; "grammar730"])));
+  p730 "custom" (String.concat "," (List.map fst (P730.custom_tools [] ["text"])));
+  p730 "custom" (body730 { (req730 [P730.User "u"]) with P730.tools=[ff730 "f730"]; freeform_formats=["text"; "grammar730"] });
+  p730 "custom" (body730 { (req730 [P730.User "u"]) with P730.tools=[ff730 "f730"; tool730 "g730"]; freeform_formats=["grammar730"] });
+  p730 "custom" (body730 { (req730 [P730.User "u"; asst730 ~calls730:[call730 "c1" "f730" (obj730 [("input",str730 "bye730")])] ()]) with P730.tools=[ff730 "f730"]; freeform_formats=["text"] });
+  p730 "tail" (body730 (req730 ~provider730:"openrouter" ~base_url730:"https://example.org" ~model730:"m730" [P730.User "u"]));
+  p730 "tail" (js730 (Message.Array [Message.Object [("a730", Message.Int 1460)]; str730 "y730"]));
+  p730 "tail" (seq730 ["{\"choices\":[{\"delta\":{\"content\":\"a730\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late1460\"}}"]);
+  p730 "tail" (usage730 (P730.map_usage (Some (obj730 [("cost",Message.Float 7.30);("completion_tokens",Message.Int 730)]))));
+  p730 "tail" (fr730 "stop730");
+  p730 "tail" (P730.audio_format "audio/ogg;codecs=opus");
+  p730 "tail" (try730 (fun () -> P730.lower_message (P730.User_content [text730 "cap730"; med730 (url730 "image/png" "http://i")])));
+  p730 "tail" (body730 { (req730 [P730.User "u"]) with P730.tools=[tool730 "f730"]; parallel_tool_calls=Some true; tool_choice=Some P730.Auto })
+   );
+   let all730 = List.rev !collected730 in
+   let slice730 a730 b730 =
+     List.filteri (fun i730 _ -> i730 >= a730 && i730 < b730) all730
+   in
+   check "D730 1 consts rev"
+     (slice730 0 8 =
+      [
+        "openai-chat|/chat/completions|https://api.openai.com/v1";
+        "{\"model\":\"730~Model?730&z=1460\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "730.875";
+        "-730.73";
+        "-7300000000000.0";
+        "14600000000000.0";
+        "1460.73";
+        "2.96439e-323" ])
+   ;
+   check "D730 2 js float 6"
+     (slice730 8 16 =
+      [
+        "-7.3e-308";
+        "179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368.0";
+        "730";
+        "-730.5";
+        "0.73";
+        "730730";
+        "73.0";
+        "0.73" ])
+   ;
+   check "D730 3 mj '2e'"
+     (slice730 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "15";
+        "730.0";
+        "-0";
+        "7.3e+06";
+        "-7.3e+07";
+        "3.14159" ])
+   ;
+   check "D730 4 jom 5.491234730890123"
+     (slice730 24 32 =
+      [
+        "-nan";
+        "inf";
+        "730731";
+        "7.30731e+17";
+        "{\"yy730\":true,\"zz730\":[]}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D730 5 native header"
+     (slice730 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"first730\"";
+        "None";
+        "wav730";
+        "wav730" ])
+   ;
+   check "D730 6 audio audio/xx-aac730"
+     (slice730 40 48 =
+      [
+        "vnd.wav730";
+        "Wav730";
+        "wav";
+        "wav";
+        "webm;codecs=730";
+        "730";
+        "730";
+        "" ])
+   ;
+   check "D730 7 media"
+     (slice730 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/avif730;base64,eno3MzA=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/tiff730;base64,SUkq\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v730\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/avi730;base64,eno3MzA=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/md730";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D730 8 media"
+     (slice730 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno3MzA=\",\"format\":\"flac730\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"RklG\",\"format\":\"aac730\"}}";
+        "\"c730d730e730\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}},{\"type\":\"text\",\"text\":\"m730\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}}]";
+        "\" \"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}},{\"type\":\"text\",\"text\":\"after730\"}]" ])
+   ;
+   check "D730 9 luc"
+     (slice730 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"y730\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"z730\"}]";
+        "[{\"type\":\"text\",\"text\":\"b730\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":730}}]";
+        "<system-update>\010&amp;amp;730;\010</system-update>";
+        "<system-update>\010'730' &amp; \"x\"\010</system-update>";
+        "<system-update>\010&amp;lt;730&amp;gt;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\n730\"}";
+        "{\"role\":\"user\",\"content\":\"  u730  \"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\t\\n</system-update>\"}" ])
+   ;
+   check "D730 10 wrap lower"
+     (slice730 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h730\"}";
+        "{\"role\":\"user\",\"content\":\"u730\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"r730\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"t730\",\"reasoning\":\"r730\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"730\",\"type\":\"function\",\"function\":{\"name\":\"f730\",\"arguments\":\"[]\"}}]}" ])
+   ;
+   check "D730 11 assistant"
+     (slice730 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"\\\"raw730\\\"\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"true\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"-7.3\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":730}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":[]}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t730\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"y730\",\"content\":\"s730\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"\",\"content\":\"\"}" ])
+   ;
+   check "D730 12 toolcontent"
+     (slice730 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap730 head\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only730\\nmore730\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":\"s730\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"c730\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D730 13 cached"
+     (slice730 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":\"u730\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"b730\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"a730\"}]}";
+        "{\"role\":\"assistant\",\"content\":\"t730\",\"reasoning_content\":\"r730\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r730\"}";
+        "[{\"role\":\"user\",\"content\":\"u730\"}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"a730\\nb730\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx730\\n</system-update>\"}" ])
+   ;
+   check "D730 14 has tool"
+     (slice730 104 112 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "true";
+        "false" ])
+   ;
+   check "D730 15 contains"
+     (slice730 112 120 =
+      [
+        "true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D730 16 detect"
+     (slice730 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D730 17 explicit"
+     (slice730 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a730+b730@2/0";
+        "@0/3";
+        "@0/2";
+        "d730@1/2";
+        "user:text" ])
+   ;
+   check "D730 18 abstract"
+     (slice730 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-,-";
+        "0/1/1";
+        "{\"model\":\"m730\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f730\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g730\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D730 19 cache"
+     (slice730 144 152 =
+      [
+        "{\"model\":\"m730\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m730\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m730\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":0,\"store\":false}";
+        "{\"model\":\"m730\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":1.73,\"store\":false}";
+        "{\"model\":\"m730\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":1.73,\"frequency_penalty\":-0.73,\"presence_penalty\":0.73,\"store\":false}";
+        "{\"model\":\"m730\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":-730,\"stop\":[\"b730\",\"c730\"],\"store\":false}";
+        "{\"model\":\"m730\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"high730\",\"store\":false}";
+        "{\"model\":\"m730\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D730 20 body opts"
+     (slice730 152 160 =
+      [
+        "{\"model\":\"m730\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m730\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"verbosity\":\"high730\",\"service_tier\":\"flex730\",\"metadata\":{}}";
+        "{\"model\":\"m730\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"store\":false}";
+        "{\"model\":\"m730\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m730\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g730\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"f730\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m730\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g730\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m730\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f730\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g730\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m730\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f730\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":{\"type\":\"function\",\"function\":{\"name\":\"f730\"}},\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D730 21 body tools"
+     (slice730 160 168 =
+      [
+        "{\"model\":\"m730\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"z730\", which is not one of the request's tools";
+        "{\"model\":\"m730\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"n730\",\"description\":\"d730\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m730\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f730\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "{\"model\":\"m730\",\"messages\":[{\"role\":\"user\",\"content\":\"u730\"},{\"role\":\"assistant\",\"content\":\"a730\"},{\"role\":\"system\",\"content\":\"s730\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m730\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx730\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m730\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx730\\n</system-update>\"},{\"role\":\"system\",\"content\":\"s730\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m730\",\"messages\":[{\"role\":\"system\",\"content\":\"s730\"},{\"role\":\"system\",\"content\":\"\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D730 22 body msgs"
+     (slice730 168 176 =
+      [
+        "{\"model\":\"m730\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed730\",\"include_reasoning\":true}";
+        "{\"model\":\"gpt-oss-730\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m730\",\"messages\":[{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r730\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m730\",\"messages\":[{\"role\":\"user\",\"content\":\"u730\"},{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r730\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg= status=None code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m730 status=Some 0 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=rate_limit730 status=Some 429 code=None body=None http=None retry=None cause=None";
+        "problem=auth msg=quota730 status=Some 403 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D730 23 classify"
+     (slice730 176 184 =
+      [
+        "problem=internal msg=m status=Some 730 code=Some invalid_api_key730 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 730 code=Some model_not_found730 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 730 code=None body=None http=None retry=Some 0 cause=None";
+        "problem=internal msg=m status=Some 730 code=None body=None http=https://api.openai.com/v730/730/retry-after=730 retry=None cause=None";
+        "problem=invalid-request msg=context_length730 status=Some 400 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m730 status=Some 0 code=None body=None http=https://c730/x/0/ retry=None cause=None";
+        "problem=internal msg=m730b status=Some 730 code=None body=None http=https://d730/730/z730=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D730 24 http ci"
+     (slice730 184 192 =
+      [
+        "false";
+        "true";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D730 25 finish eos"
+     (slice730 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 737.3";
+        "Some 0.";
+        "in=Some 0. out=None nonc=Some 0. cr=None cw=None rs=None tot=Some 0. cost=None src=-";
+        "None" ])
+   ;
+   check "D730 26 usage"
+     (slice730 200 208 =
+      [
+        "in=Some 1460. out=Some 730. nonc=Some 1460. cr=None cw=None rs=None tot=Some 730. cost=None src=-";
+        "in=Some 730. out=None nonc=Some 0. cr=Some 1460. cw=None rs=None tot=Some 730. cost=None src=-";
+        "in=None out=Some 730. nonc=None cr=None cw=None rs=Some 0. tot=Some 730. cost=None src=-";
+        "in=None out=Some 730.9 nonc=None cr=None cw=None rs=None tot=Some 730.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-";
+        "None";
+        "reasoning_text=r730";
+        "reasoning=r730" ])
+   ;
+   check "D730 27 reasoning"
+     (slice730 208 216 =
+      [
+        "None";
+        "Some S730";
+        "Some T730";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start c730 f730 | Tool_input_delta c730 f730 {\"x\":730} ;; Ok[3] Tool_input_end c730 f730 | Tool_call c730 f730 {\"x\":730} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D730 28 step"
+     (slice730 216 224 =
+      [
+        "Error problem=internal msg=boom730 status=Some 730 code=None body=Some {\"error\":{\"message\":\"boom730\",\"code\":730}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a730 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r730 | Text_start text-0 | Text_delta text-0 a730 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a730 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 730. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 730. cost=None src=-" ])
+   ;
+   check "D730 29 step usage"
+     (slice730 224 232 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 a730 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r730 ;; Ok[2] Reasoning_end reasoning-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x730 ;; Ok[2] Text_end text-0 | Finish unknown raw=stop730 usage=None ;; finish: Ok[1] Finish unknown raw=stop730 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a730 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.73 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.73 src=provider";
+        "Ok[2] Tool_input_start d730 g730 | Tool_input_delta d730 g730 {\"y\":730} ;; Ok[3] Tool_input_end d730 g730 | Tool_call d730 g730 {\"y\":730} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c730 f730 | Tool_input_delta c730 f730 {} | Tool_input_delta c730 f730 {} ;; Ok[3] Tool_input_end c730 f730 | Tool_input_error c730 f730 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D730 30 step tools"
+     (slice730 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c730 f730 | Tool_input_delta c730 f730 [730 ;; Ok[3] Tool_input_end c730 f730 | Tool_input_error c730 f730 raw=[730 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a730 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b730 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a730 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom730 status=None code=None body=Some {\"error\":{\"message\":\"boom730\"}} http=None retry=None cause=None" ])
+   ;
+   check "D730 31 sse"
+     (slice730 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a730 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a730 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f730";
+        "g730";
+        "";
+        "{\"model\":\"m730\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f730\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m730\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f730\",\"description\":\"d\",\"parameters\":{\"type\":\"object\",\"properties\":{\"input\":{\"type\":\"string\"}},\"required\":[\"input\"]},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g730\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m730\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f730\",\"input\":\"bye730\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f730\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D730 32 tail"
+     (slice730 248 256 =
+      [
+        "{\"model\":\"m730\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[{\"a730\":1460},\"y730\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a730 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late1460 status=None code=None body=Some {\"error\":{\"message\":\"late1460\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=None out=Some 730. nonc=None cr=None cw=None rs=None tot=Some 730. cost=Some 7.3 src=provider";
+        "unknown";
+        "ogg;codecs=opus";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap730\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
+        "{\"model\":\"m730\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f730\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
