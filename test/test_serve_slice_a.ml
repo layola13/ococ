@@ -331570,5 +331570,791 @@ finish") reqh with
         "Ok[1] Tool_call c722 f {} native=google={\"thoughtSignature\":\"cs722\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r722 native=google={\"thoughtSignature\":\"rs722\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs722\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D723 Ai_core seventy-first deep boundary
+     remainder (self-select): rotation D720 Ai_core
+     seventieth/D721 Provider_openai seventieth/
+     D722 Provider_gemini seventieth, next Ai_core
+     seventy-first; D722 delivered.
+     explore measured Ai_core 3060
+     lines with seventy prior faces still has
+     a full remainder (167/256 values differ from D720
+     after rotation numeric normalization, generic-
+     numeric 149/256), so no fallback. Pins flipped
+     spellings/shapes vs D720 with 723/1446 values
+     (gen723 flips 190/190 gen572 pairs forward a->b,
+     opposite D720 direction, same as D717; pair142
+     reverse per D720 state, see gen723.py):
+     token/visible arithmetic edges, tool-result/
+     is-value shapes, sanitize surrogate/overlong,
+     Allow combos, repair, parse-partial and allow
+     cross gates, merge, cost-matches ops,
+     override/factor, estimate, facts/trim/encode/
+     valid-url/query/endpoint, normalize, fold,
+     secret/auth headers, media kind/detect/
+     data-url/base64/make/inline/source/asset,
+     gateway/cache resolve/select/manual/
+     breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A723 = Ai_core in
+   let module M723 = Ai_core.Media in
+   let module C723 = Ai_core.Cache_policy in
+   let js723 = Json.to_string in
+   let parse723 s723 =
+     match Json.parse s723 with Ok j723 -> j723 | Error _ -> failwith s723
+   in
+   let b723 = string_of_bool in
+   let mjs723 =
+     let rec go723 = function
+       | Message.Null -> "null"
+       | Message.Bool x723 -> string_of_bool x723
+       | Message.Int i723 -> string_of_int i723
+       | Message.Float f723 -> string_of_float f723
+       | Message.String s723 -> "\"" ^ s723 ^ "\""
+       | Message.Array xs723 ->
+           "[" ^ String.concat "," (List.map go723 xs723) ^ "]"
+       | Message.Object fs723 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k723, v723) -> "\"" ^ k723 ^ "\":" ^ go723 v723) fs723)
+           ^ "}"
+     in
+     go723
+   in
+   let fo723 = function None -> "None" | Some f723 -> string_of_float f723 in
+   let hex723 s723 =
+     String.concat ""
+       (List.init (String.length s723)
+          (fun i723 -> Printf.sprintf "%02x" (Char.code s723.[i723])))
+   in
+   let collected723 = ref [] in
+   let p723 _label723 v723 = collected723 := v723 :: !collected723 in
+  (
+  (* token *)
+  p723 "sub zero neg" (fo723 (A723.subtract_tokens (Some 0.) (Some (-723.))));
+  p723 "sub inf neginf" (fo723 (A723.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p723 "sub nan" (fo723 (A723.subtract_tokens (Some nan) (Some nan)));
+  p723 "sub tiny" (fo723 (A723.subtract_tokens (Some 1446.) (Some 723.5)));
+  p723 "sum frac pair" (fo723 (A723.sum_tokens [Some 723.5; Some (-723.5); None]));
+  p723 "sum big" (fo723 (A723.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p723 "sum two none" (fo723 (A723.sum_tokens [None; None]));
+  p723 "sum cancel" (fo723 (A723.sum_tokens [Some 1.723; Some (-0.723); Some 1446.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p723 "visible neg o" (string_of_float (A723.visible_output_tokens (usage (Some 1446.) (Some 1446.))));
+  p723 "visible r half" (string_of_float (A723.visible_output_tokens (usage (Some (-723.)) (Some 0.))));
+  p723 "visible neg pos r" (string_of_float (A723.visible_output_tokens (usage None None)));
+  p723 "visible none r" (string_of_float (A723.visible_output_tokens (usage (Some 723.) (Some (-1446.)))));
+  (* tool result *)
+  p723 "trv text type" (js723 (A723.tool_result_value ~result_type:"error" (Json.String "e723")));
+  p723 "trv default type" (js723 (A723.tool_result_value (Json.Array [Json.Number "723"])));
+  p723 "trv empty type" (js723 (A723.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p723 "trv caps error" (js723 (A723.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p723 ("is_trv2 "^s) (b723 (A723.is_tool_result_value (parse723 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"723"}|};
+     {|{"type":"content","value":723}|}; {|{"type":"content","value":[{"type":"file","uri":"u723"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|723|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p723 ("san2 "^l) (hex723 (A723.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny723");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p723 "sanjson str top" (js723 (A723.sanitize_json (Json.String "a723\xed\xb0\x80")));
+  p723 "sanjson key surrogate" (js723 (A723.sanitize_json (Json.Object [("k723\xed\xa0\x80",Json.String "v723")])));
+  p723 "sanjson nested arr" (js723 (A723.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b723",Json.Array [Json.Object [("c723",Json.String "\xed\xb0\x80723")]])]])])));
+  (* allow *)
+  p723 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A723.Allow.atom lor A723.Allow.collection) (A723.Allow.all land A723.Allow.special) (A723.Allow.bool land A723.Allow.str) (lnot 723) (A723.Allow.infinity land A723.Allow.neg_infinity) (A723.Allow.arr lor A723.Allow.obj) (A723.Allow.num land A723.Allow.bool) (A723.Allow.str lor A723.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p723 ("repair2 "^String.escaped s) (String.escaped (A723.repair_json s)))
+    [{|{"i":723,}|}; "{'j':1446}"; {|"\udc00\ud800"|}; {|"\u723"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js723 (match allow with None -> A723.parse_partial s | Some a -> A723.parse_partial ~allow:a s)
+    with A723.Partial_json m -> "Partial:"^m | A723.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p723 ("pp2 "^String.escaped s) (pp s))
+    ["0x723"; "[723,1446)"; {|{"a":723)}|}; "\"x723\"z"; "[723:1446]"; "null723"; "true723"; "false723";
+     "[.723]"; "+723"; "723e+"; ".723"; "\"t723"; "[723,1446;]"; {|{'a':723}|};
+     "[723e999]"; "\t[723]\r"];
+  p723 "pp allow num str2" (pp ~allow:A723.Allow.num "true");
+  p723 "pp allow str num2" (pp ~allow:A723.Allow.str "null");
+  p723 "pp allow arr obj2" (pp ~allow:A723.Allow.arr "{\"a\":723}");
+  p723 "pp allow obj arr2" (pp ~allow:A723.Allow.obj "\"s723\"");
+  p723 "pp allow inf neg2" (pp ~allow:A723.Allow.infinity "-Infinity");
+  p723 "pp allow neginf pos2" (pp ~allow:A723.Allow.neg_infinity "Infinity");
+  p723 "pp allow zero arr2" (pp ~allow:0 "true");
+  p723 "pp allow atom arr2" (pp ~allow:A723.Allow.atom "{\"a\":723}");
+  (* merge *)
+  p723 "merge patch scalar over obj" (js723 (A723.merge_json (parse723 {|{"a":723}|}) (parse723 {|{"a":{"b":1446}}|})));
+  p723 "merge arr over arr" (js723 (A723.merge_json (parse723 {|{"a":[723]}|}) (parse723 {|{"a":723}|})));
+  p723 "merge empty obj patch" (js723 (A723.merge_json (parse723 {|{"a":723}|}) (parse723 {|{}|})));
+  p723 "merge null base" (js723 (A723.merge_json Json.Null (parse723 {|{"a":723}|})));
+  p723 "merge deep keep sibling" (js723 (A723.merge_json (parse723 {|{"a":{"b":723,"c":1446}}|}) (parse723 {|{"a":{"c":2169}}|})));
+  p723 "merge when in patch only" (js723 (A723.merge_json (parse723 {|{"when":{"x":723},"a":723}|}) (parse723 {|{"a":1446}|})));
+  p723 "merge num base obj patch" (js723 (A723.merge_json (Json.String "s723") (parse723 {|{"a":723}|})));
+  (* cost_matches *)
+  let cm w facts = match A723.cost_matches (parse723 w) facts with None -> "None" | Some v -> b723 v in
+  p723 "cm any empty2" (cm {|{"any":[]}|} []);
+  p723 "cm all both true" (cm {|{"all":[{"x":{"equals":723}},{"y":{"equals":1446}}]}|} [("x",A723.Fact_number 723.);("y",A723.Fact_number 723.)]);
+  p723 "cm any missing fact" (cm {|{"any":[{"x":{"equals":723}},{"y":{"equals":1446}}]}|} [("y",A723.Fact_number 1446.)]);
+  p723 "cm not missing" (cm {|{"not":{"x":{"equals":723}}}|} [("x",A723.Fact_number 723.)]);
+  p723 "cm not scalar" (cm {|{"not":"x723"}|} []);
+  p723 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A723.Fact_number 723.)]);
+  p723 "cm equals num vs str" (cm {|{"x":{"equals":723}}|} [("x",A723.Fact_string "723")]);
+  p723 "cm in nums" (cm {|{"x":{"in":[723,1446]}}|} [("x",A723.Fact_number 1446.)]);
+  p723 "cm lt str bound" (cm {|{"x":{"lt":723}}|} [("x",A723.Fact_number 723.)]);
+  p723 "cm gte eq bound" (cm {|{"x":{"gte":1446}}|} [("x",A723.Fact_number 723.)]);
+  p723 "cm lte over" (cm {|{"x":{"lte":1446}}|} [("x",A723.Fact_number 1446.)]);
+  p723 "cm unknown key cond" (cm {|{"x":{"neq":723}}|} [("x",A723.Fact_number 1446.)]);
+  (* override/factor *)
+  p723 "override overrides null" (js723 (A723.cost_override (parse723 {|{"price":723,"overrides":null}|}) []));
+  p723 "override string item" (js723 (A723.cost_override (parse723 {|{"price":723,"overrides":["x723"]}|}) []));
+  p723 "override no when match" (js723 (A723.cost_override (parse723 {|{"price":723,"overrides":[{"when":{"x":{"equals":1}},"price":1446},{"price":2169}]}|}) []));
+  p723 "override when missing fact" (js723 (A723.cost_override (parse723 {|{"price":723,"overrides":[{"when":{"x":{"equals":723}},"price":1446},{"price":2169}]}|}) []));
+  let cf f path = string_of_float (A723.cost_factor_at (parse723 f) path) in
+  p723 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p723 "cf deep num" (cf {|{"a":{"b":1446}}|} ["a";"b"]);
+  p723 "cf scalar mid path" (cf {|{"a":723}|} ["a";"b"]);
+  p723 "cf numeric string" (cf {|{"a":"x723"}|} ["a"]);
+  p723 "cf empty path obj" (cf {|723|} []);
+  p723 "cf arr leaf" (cf {|{"a":[723,1446]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A723.estimate_cost (parse723 cost) u facts) in
+  let u = A723.empty_cost_usage in
+  p723 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1446.; cache_read_input_tokens=Some 1446.} []);
+  p723 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p723 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 723.; reasoning_tokens=Some 1446.} []);
+  p723 "est websearch zero" (est {|{"webSearch":{"price":723}}|} {u with web_searches=Some 2.} []);
+  p723 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":723}]}|}
+    {u with input_tokens=Some 723.} [("x",A723.Fact_number 1.)]);
+  p723 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":723}}}|} {u with media=[("audio","input",[("seconds",1446.)])]} []);
+  p723 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 723000.; input_tokens=Some 1446.} []);
+  p723 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A723.Fact_string s->s|A723.Fact_number n->string_of_float n|A723.Fact_bool x->b723 x))
+    (A723.cost_facts ~usage:usg ~body:(parse723 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p723 "facts tier string" (facts {|{"service_tier":"flex723","speed":"fast723"}|} Turn.empty_usage None);
+  p723 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p723 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1446.; cacheReadInputTokens=Some 1446.} None);
+  p723 "trim no slash" (String.escaped (A723.trim_base_url "http://h723/api/"));
+  p723 "trim empty" (String.escaped (A723.trim_base_url "/"));
+  p723 "encode reserved" (A723.encode_uri_component "a+b=c&d");
+  p723 "encode tilde bang" (A723.encode_uri_component "!723*()");
+  p723 "encode space pct" (A723.encode_uri_component "x@y:z723");
+  List.iter (fun s -> p723 ("valid2 "^s) (b723 (A723.valid_url s)))
+    ["http://h723:80/x"; "wss://h/x723"; "https://h/%2"; "http://h723-";
+     "https://h/p#723"; "http://[::1]"; "http://h:0"; "http://.h723"];
+  p723 "query append second" (A723.apply_query "http://h/p#frag" [("z",["723"])]);
+  p723 "query empty val" (A723.apply_query "http://h/p?b=0" [("b",[""])]);
+  p723 "query dup keys list" (A723.apply_query "http://h/p?a=0" [("a",["723";"1446"])]);
+  p723 "query multi vals2" (A723.apply_query "http://h/p" [("a",[]);("b",["723"])]);
+  p723 "render slash path" (match A723.endpoint_render ~base_url:"http://h/api/" ~path:"v723" () with Ok s->s|Error e->e);
+  p723 "render query list" (match A723.endpoint_render ~base_url:"http://h/" ~path:"/v723" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p723 "render no base path" (match A723.endpoint_render ~base_url:"" ~path:"/v723" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A723.history_message = { role; content } in
+  let call id name ns pe = A723.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A723.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A723.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A723.History_text t -> "text:"^t | A723.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A723.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js723 r.result | A723.History_file j -> "file:"^js723 j) m.content)^"]") msgs) in
+  let txt v = parse723 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p723 "norm call result same msg" (show (A723.normalize_tool_history [msg "assistant" [A723.History_text "first723"]; msg "assistant" [call "c723" "f723" None false];
+    msg "tool" [res "c723" "f723" None false (txt "ok723")]]));
+  p723 "norm pe call only" (show (A723.normalize_tool_history [msg "assistant" [call "723" "h723" (Some "ns723") true]; msg "tool" [res "723" "h723" (Some "ns723") true (txt "ok723")]]));
+  p723 "norm dup result" (show (A723.normalize_tool_history [msg "assistant" [call "723" "f" None false; call "1446" "g" None true];
+    msg "tool" [res "723" "f" None false (txt "a723"); res "1446" "g" None true (txt "dup723")]]));
+  p723 "norm system only" (show (A723.normalize_tool_history [msg "system" [A723.History_text "dev723"]]));
+  p723 "norm file part" (show (A723.normalize_tool_history [msg "user" [A723.History_file (parse723 {|{"uri":"u723.png","mime":"image/png"}|})]]));
+  p723 "norm ns mismatch" (show (A723.normalize_tool_history [msg "assistant" [call "723" "f" (Some "a723") false];
+    msg "tool" [res "723" "f" None false (txt "x723")]]));
+  p723 "norm assistant mid" (show (A723.normalize_tool_history [msg "assistant" [A723.History_text "mid723"]; msg "tool" [res "723" "f" None false (txt "x723")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A723.Fold_text t -> "T:"^t.text | A723.Fold_reasoning r -> "R:"^r.text
+    | A723.Fold_tool_call c -> "C:"^c.id^":"^c.name | A723.Fold_tool_result r -> "Res:"^r.id
+    | A723.Fold_compaction c -> "Comp:"^c.provider) (A723.fold_content st)) in
+  let fold evs = let st = A723.fold_empty () in List.iter (fun e -> ignore (A723.fold_reduce st e)) evs; st in
+  p723 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="723";text="a723";native=None};
+    Turn.Reasoning_delta{id="1446";text="r723";native=None}; Turn.Text_delta{id="723";text="b723";native=None}]));
+  p723 "fold complete stop" (match A723.fold_complete (fold [Turn.Text_delta{id="1";text="yo723";native=None};
+    Turn.Text_delta{id="1";text="more723";native=None}]) with Some _ -> "some" | None -> "none");
+  p723 "fold partial reasoning" (match A723.partial_of_fold (fold [Turn.Reasoning_delta{id="723";text="part723";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p723 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t723a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t723b";name="g723";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A723.fold_tool_call) -> c.id) (A723.fold_tool_calls st)));
+  p723 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p723 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b723";native=None}]));
+  p723 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au723 = A723.Auth in
+  p723 "secret placeholder2" (b723 (A723.Secret.is_placeholder (A723.Secret.make "placeholder723")) ^ b723 (A723.Secret.is_placeholder (A723.Secret.make ""))
+    ^ A723.Secret.to_string (A723.Secret.make "sk-723") ^ js723 (A723.Secret.to_json (A723.Secret.make "sk-723")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au723.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p723 "auth get header exact" (match Au723.get_header [("X-A","723");("x-a","1446")] "x-a" with Some v -> v | None -> "none");
+  p723 "auth set replace dup" (hdrs (Au723.set_header [("X-A","723");("x-a","1446")] "X-A" "2169"));
+  p723 "auth remove exact" (hdrs (Au723.remove_header [("X-A","723");("X-B","1446")] "x-b"));
+  p723 "auth bearer value" (apply (Au723.bearer "tok723") []);
+  p723 "auth header empty name" (apply (Au723.header "X-723" "") []);
+  p723 "auth api_key env first" (apply (Au723.from_authentication ~env:(fun n -> if n="K2" then Some "v723" else None) (Au723.api_key ["K1";"K2"]) None) []);
+  p723 "auth api_key env none" (apply (Au723.from_authentication ~env:(fun _ -> Some "env723") (Au723.api_key ["K723"]) None) []);
+  p723 "auth api_key explicit none" (apply (Au723.from_authentication ~env:(fun _ -> Some "env723") (Au723.api_key ["K"]) (Some (Some "tok723"))) []);
+  p723 "auth custom error" (apply (Au723.custom (fun hs -> Ok hs)) [("a723","b723")]);
+  p723 "auth and_then both ok" (apply (Au723.and_then (Au723.header "a" "723") (Au723.header "a" "1446")) []);
+  p723 "auth or_else second" (apply (Au723.or_else (Au723.custom (fun _ -> Error (Au723.missing "x723"))) (Au723.header "c" "1446")) []);
+  p723 "auth to_ai_error named" (let (t,m) = Au723.to_ai_error (Au723.missing "K723") in t^":"^m);
+  p723 "auth config env set" (apply (Au723.credential_bearer (Au723.config ~env:(fun _ -> Some "env723") "K723")) []);
+  (* media *)
+  p723 "kind forms4" (String.concat "," (List.map M723.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p723 ("detect2 "^l) (match M723.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf723","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p723 ("ext2 "^s) (match M723.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p723 "filetype upper ext" (match M723.file_media_type "junk723" "photo723.PNG" with Some t -> t | None -> "none");
+  p723 "filetype dotfile" (match M723.file_media_type "junk723" "noext723" with Some t -> t | None -> "none");
+  let asset a = a.M723.media_type ^ "|" ^ (match a.M723.source with M723.Bytes r -> "bytes:"^hex723 r.data | M723.Base64 r -> "b64:"^r.data | M723.Url r -> "url:"^r.url | M723.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M723.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p723 ("dataurl4 "^s) (tryasset (fun () -> M723.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p723 "parse data url b64" (match M723.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p723 ("isb64d "^String.escaped s) (b723 (M723.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p723 ("decodeheadd "^String.escaped s) (hex723 (M723.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p723 "b64 encode3" (String.concat "," (List.map M723.base64_encode [""; "a"; "ab"; "\x00\x01"; "1446"]));
+  p723 "make string url" (tryasset (fun () -> M723.make (M723.String_input "https://h/x723.jpg")));
+  p723 "make bytes png" (tryasset (fun () -> M723.make (M723.Bytes_input "GIF89a723")));
+  p723 "image data url" (tryasset (fun () -> M723.image (M723.String_input "https://h/x723.mp4")));
+  p723 "inline bytes2" (match M723.inline (M723.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p723 "inline url" (match M723.inline (M723.url ~media_type:"video/mp4" "https://h/i723.mp4") with Some _ -> "some" | None -> "none");
+  p723 "is_image forms2" (String.concat "," (List.map (fun mt -> b723 (M723.is_image_asset (M723.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p723 "source b64 json" (js723 (M723.source_to_json (M723.Base64 {data="QQ==";media_type="image/gif"})));
+  p723 "source ref json" (js723 (M723.source_to_json (M723.Ref {provider="openai";id="f723";media_type=Some "image/png"})));
+  p723 "source of json ref" (match M723.source_of_json (parse723 {|{"type":"url","url":"https://h/z723.png"}|}) with Some s -> js723 (M723.source_to_json s) | None -> "none");
+  p723 "asset json plain" (js723 (M723.asset_to_json (M723.bytes ~media_type:"image/gif" "GIF89a")));
+  p723 "local https ok" (match M723.local_file_rejection (M723.url "file:///tmp/x723.png") with Some m -> m | None -> "none");
+  p723 "expires set" (fo723 (M723.expires_at (M723.url ~expires_at:723. "https://h/x")));
+  p723 "from tool file https" (asset (M723.from_tool_file ~uri:"https://h/t723.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C723.No_explicit -> "none" | C723.Explicit_all -> "all" | C723.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p723 ("gateway4 "^s) (expl (C723.gateway_cache s)))
+    ["anthropic/claude-723"; "azure/gpt-723"; "vertex/gemini-723"; "cohere/x723"; "xai/x723"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C723.r_tools r.C723.r_system
+    (match r.C723.r_messages with None -> "none" | Some C723.Latest_user_message -> "user" | Some C723.Latest_assistant -> "asst" | Some (C723.Tail n) -> "tail"^string_of_int n) in
+  p723 "resolve object tail" (resolved (C723.resolve (Some (C723.Object {tools=Some true;system=Some true;messages=Some (Some (C723.Tail 0));ttl=Some "1h"}))));
+  p723 "resolve object none-msg" (resolved (C723.resolve (Some (C723.Object {tools=Some true;system=Some true;messages=Some (Some C723.Latest_assistant);ttl=Some "24h"}))));
+  p723 "resolve absent" (resolved (C723.resolve None));
+  p723 "select no-explicit auto" (resolved (C723.select_policy C723.No_explicit None));
+  p723 "select targets auto2" (resolved (C723.select_policy (C723.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C723.part = { kind; cache } in
+  let hint ttl : C723.hint = { ttl } in
+  let req tools system messages cache explicit : C723.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p723:C723.part) = p723.kind^(match p723.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C723.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C723.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C723.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C723.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C723.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C723.messages)^"]" in
+  let msgc role kinds : C723.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p723 "cache auto tools sys" (showreq (C723.apply (req [C723.Tool{name="b723";cache=None};C723.Namespace{name="ns723";tools=[C723.Tool{name="a723";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C723.Auto) C723.Explicit_all)));
+  p723 "cache manual tool hint2" (showreq (C723.with_manual (req [C723.Tool{name="t723";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C723.Explicit_all)
+    {C723.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p723 "cache manual mixed oob" (showreq (C723.with_manual (req [] [] [] None C723.Explicit_all)
+    {C723.tool_hints=[(-1,hint None)];system_hints=[(723,hint None)];message_hints=[((0,723),hint None)]}));
+  p723 "breakpoints cap0" (let bp = C723.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C723.max_breakpoints);
+  p723 "cache control hint5m" (let bp = C723.new_breakpoints () in
+    match C723.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs723 j | None -> "none");
+  p723 "cache control drain" (let bp = C723.new_breakpoints ~cap:2 () in
+    let first = C723.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C723.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p723 "places none policy" (b723 (C723.places_markers (req [] [] [] None C723.No_explicit)));
+  p723 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs723 v) (C723.openai_ttl_fields C723.Explicit_all (Some (C723.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p723 "manual of applied2" (let r = C723.apply (req [C723.Tool{name="t723";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C723.Auto) C723.Explicit_all) in
+    let m = C723.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p723 "partial to json2" (js723 (A723.partial_to_json {A723.text=""}));
+  p723 "partial of json text" (match A723.partial_of_json (parse723 {|{"text":"hi723"}|}) with Some x -> x.text | None -> "none");
+  p723 "partial of json scalar" (match A723.partial_of_json (parse723 {|{"text":723}|}) with Some x -> x.text | None -> "none");
+  p723 "with partial set" (let e = {A723.reason_tag="Y723";message="m723";partial=None} in
+    match (A723.with_partial e (Some {A723.text=""})).partial with Some x -> x.text | None -> "none");
+  p723 "with partial keep" (let e = {A723.reason_tag="Y723";message="m723";partial=Some {A723.text=""}} in
+    match (A723.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E723 = A723.Extraction in
+  p723 "ext consts2" (E723.provider ^ "|" ^ E723.route_name ^ "|" ^ string_of_int (List.length E723.answer_types));
+  p723 "ext endpoint plain" (E723.endpoint_path "/a/b723/" ^ "|" ^ E723.endpoint_path "");
+  p723 "ext body plain" (js723 (E723.body ~model_id:"m723" ~input:"" ~fields:[] ()));
+  p723 "ext validate bogus" (match E723.validate_fields [("f723", parse723 {|{"type":"bogus723"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p723 "ext is answer3" (String.concat "," (List.map (fun t -> b723 (E723.is_answer_type t)) ["boolean";"estimate";"bogus723";""]));
+  let dec t s = match E723.decode_answer t (parse723 s) with Ok j -> js723 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p723 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":723}|}); ("number",{|{"value":"723"}|});
+     ("date",{|{"value":723}|}); ("list",{|{"value":"x723"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E723.decode_response ~fields (parse723 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js723 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo723 u.inputTokens^"/"^fo723 u.outputTokens^"/"^fo723 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p723 "ext resp two fields" (resp [("f",parse723 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b723"}}}}|});
+  p723 "ext resp extra answer" (resp [("f",parse723 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":723}}}}|});
+  p723 "ext resp empty env" (resp [("f",parse723 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp723 = A723.Compaction in
+  p723 "comp part full" (match Cp723.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q723");("encrypted",Message.String "enc723")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p723 "comp part summary only2" (match Cp723.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p723")]) with
+    Some c -> c.provider | None -> "none");
+  p723 "comp part null" (match Cp723.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p723 "comp resp with usage" (match Cp723.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b723 (u <> None) | None -> "none");
+  p723 "comp resp scalar" (match Cp723.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p723 "comp can forms2" (String.concat "," (List.map (fun m -> b723 (Cp723.can_compact ?mechanism:m Cp723.no_compact_api))
+    [Some "endpoint"; Some "trigger723"; Some ""]));
+  p723 "comp unsupported trigger2" (match Cp723.unsupported_compaction ~provider:"p723" ~route:"r723" ~mechanism:"endpoint723" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p723 "comp unsupported endpoint2" (match Cp723.unsupported_compaction ~provider:"p723" ~route:"r723" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re723 = A723.Request_encoding in
+  p723 "enc of valid2" (String.concat "," (List.map (fun s -> match Re723.of_string s with Some e -> Re723.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p723 "enc threshold2" (string_of_int (Re723.fast_gzip_threshold / 723));
+  p723 "enc headers gzip" (let (hs, body) = Re723.headers ~encoding:Re723.Zstd "hi723" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p723 "enc compress small" (match Re723.compress "x723" (Some Re723.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p723 "enc compress none enc" (match Re723.compress "x723" (Some Re723.None_encoding) with Some _ -> "some" | None -> "none");
+  p723 "enc decompress plain" (match Re723.decompress Re723.Gzip "not-gzip723" with Some s -> s | None -> "none");
+  (* route *)
+  let module R723 = A723.Route_adapter in
+  let proto : (Json.t, string, int) R723.protocol = { id="p723";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R723.http ~name:"n723" ~kind:"k723" ~protocol:proto ~path:"v723" in
+  let model = { R723.id="m723"; provider="prov723"; api } in
+  let reqh = R723.request ~model:{model with api=R723.with_base_url api "http://h/base723/"} ~prompt:"hi723" in
+  p723 "route compile slash" (match R723.compile reqh with Ok pr -> pr.url ^ " " ^ js723 pr.body | Error e -> e.message);
+  p723 "route terminal ok" (match R723.require_terminal ~route:"r723"
+      [Turn.Text_delta{id="1";text="hi723";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p723 "route terminal no finish" (match R723.require_terminal ~route:"r723"
+      [Turn.Text_delta{id="1";text="hi723";native=None}; Turn.Text_delta{id="2";text="more723";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p723 "route stream empty" (match R723.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p723 "route generate finish2" (match R723.generate ~send:(fun ~url:_ ~body:_ -> "a723\nb723\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all723 = List.rev !collected723 in
+   let slice723 a723 b723 =
+     List.filteri (fun i723 _ -> i723 >= a723 && i723 < b723) all723
+   in
+   check "D723 1 token sub sum"
+     (slice723 0 8 =
+      [
+        "723.";
+        "0.";
+        "nan";
+        "722.5";
+        "0.";
+        "-inf";
+        "None";
+        "1447." ])
+   ;
+   check "D723 2 visible tool-result"
+     (slice723 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "2169.";
+        "{\"type\":\"error\",\"value\":\"e723\"}";
+        "{\"type\":\"json\",\"value\":[723]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D723 3 is-value sanitize"
+     (slice723 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D723 4 sanitize json allow repair"
+     (slice723 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D723 5 repair parse-partial"
+     (slice723 32 40 =
+      [
+        "780d0a79373233";
+        "0b1b";
+        "e29da4";
+        "\"a723\239\191\189\"";
+        "{\"k723\239\191\189\":\"v723\"}";
+        "{\"a\":[{\"b723\":[{\"c723\":\"\239\191\189723\"}]}]}";
+        "511 496 0 -724 0 12 0 13";
+        "{\\\"i\\\":723,}" ])
+   ;
+   check "D723 6 parse-partial shapes"
+     (slice723 40 48 =
+      [
+        "{'j':1446}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u723\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[723]";
+        "{}" ])
+   ;
+   check "D723 7 parse-partial allow merge"
+     (slice723 48 56 =
+      [
+        "\"x723\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "723" ])
+   ;
+   check "D723 8 merge cost-matches"
+     (slice723 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t723\"";
+        "[723]";
+        "{}";
+        "[723e999]";
+        "[723]";
+        "true";
+        "null" ])
+   ;
+   check "D723 9 cost-matches ops"
+     (slice723 64 72 =
+      [
+        "{\"a\":723}";
+        "\"s723\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":723}";
+        "{\"a\":{\"b\":1446}}";
+        "{\"a\":723}" ])
+   ;
+   check "D723 10 override factor"
+     (slice723 72 80 =
+      [
+        "{\"a\":723}";
+        "{\"a\":723}";
+        "{\"a\":{\"b\":723,\"c\":2169}}";
+        "{\"when\":{\"x\":723},\"a\":1446}";
+        "{\"a\":723}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D723 11 factor estimate"
+     (slice723 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D723 12 estimate facts trim encode"
+     (slice723 88 96 =
+      [
+        "false";
+        "{\"price\":723,\"overrides\":null}";
+        "{\"price\":723,\"overrides\":[\"x723\"]}";
+        "{\"price\":723,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1446},{\"price\":2169}]}";
+        "{\"price\":723,\"overrides\":[{\"when\":{\"x\":{\"equals\":723}},\"price\":1446},{\"price\":2169}]}";
+        "1.";
+        "1446.";
+        "723." ])
+   ;
+   check "D723 13 encode valid-url"
+     (slice723 96 104 =
+      [
+        "1.";
+        "723.";
+        "1.";
+        "0.";
+        "0.";
+        "1446.";
+        "1.446";
+        "1446." ])
+   ;
+   check "D723 14 valid-url query endpoint"
+     (slice723 104 112 =
+      [
+        "1045458.";
+        "723.";
+        "inf";
+        "serviceTier=flex723,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1446.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h723/api";
+        "" ])
+   ;
+   check "D723 15 endpoint normalize"
+     (slice723 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!723*()";
+        "x%40y%3Az723";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D723 16 normalize fold"
+     (slice723 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=723";
+        "http://h/p?b=";
+        "http://h/p?a=723&a=1446";
+        "http://h/p?b=723";
+        "http://h/apiv723" ])
+   ;
+   check "D723 17 fold secret auth"
+     (slice723 128 136 =
+      [
+        "http://h/v723?";
+        "InvalidRequest: Invalid request URL: /v723";
+        "assistant:[text:first723] | assistant:[call:c723/f723] | tool:[res:c723/f723={\"type\":\"text\",\"value\":\"ok723\"}]";
+        "assistant:[call:723/h723] | tool:[res:723/h723={\"type\":\"text\",\"value\":\"ok723\"}]";
+        "assistant:[call:723/f,call:1446/g] | tool:[res:723/f={\"type\":\"text\",\"value\":\"a723\"},res:1446/g={\"type\":\"text\",\"value\":\"dup723\"}]";
+        "system:[text:dev723]";
+        "user:[file:{\"uri\":\"u723.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:723/f] | tool:[res:723/f={\"type\":\"text\",\"value\":\"x723\"}]" ])
+   ;
+   check "D723 18 auth headers api-key"
+     (slice723 136 144 =
+      [
+        "assistant:[text:mid723] | tool:[res:723/f={\"type\":\"text\",\"value\":\"x723\"}]";
+        "T:a723b723,R:r723";
+        "none";
+        "None";
+        "t723a,t723b";
+        "";
+        "T:ab723";
+        "R:r" ])
+   ;
+   check "D723 19 auth custom media kind"
+     (slice723 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "723";
+        "x-a=2169";
+        "X-A=723";
+        "Ok authorization=Bearer tok723";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v723";
+        "Ok authorization=Bearer env723" ])
+   ;
+   check "D723 20 media detect extension"
+     (slice723 152 160 =
+      [
+        "Ok authorization=Bearer tok723";
+        "Ok a723=b723";
+        "Ok a=1446";
+        "Ok c=1446";
+        "Authentication:Missing auth credential: K723";
+        "Ok authorization=Bearer env723";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D723 21 media data-url base64"
+     (slice723 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D723 22 base64 make inline"
+     (slice723 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D723 23 inline source asset"
+     (slice723 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D723 24 asset gateway resolve"
+     (slice723 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTQ0Ng==";
+        "application/octet-stream|url:https://h/x723.jpg";
+        "image/gif|bytes:474946383961373233";
+        "application/octet-stream|url:https://h/x723.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D723 25 resolve select cache"
+     (slice723 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f723\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z723.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "723.";
+        "audio/mpeg|url:https://h/t723.mp3";
+        "all" ])
+   ;
+   check "D723 26 cache manual breakpoints"
+     (slice723 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D723 27 breakpoints places partial"
+     (slice723 208 216 =
+      [
+        "false true none";
+        "tools[b723,ns723(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t723] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D723 28 partial extraction"
+     (slice723 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi723";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D723 29 extraction decode response"
+     (slice723 224 232 =
+      [
+        "//a/b723/|/";
+        "{\"model\":\"m723\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D723 30 compaction encoding"
+     (slice723 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b723\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q723/-";
+        "none";
+        "none" ])
+   ;
+   check "D723 31 encoding route"
+     (slice723 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint723";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "2900";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D723 32 route terminal stream"
+     (slice723 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base723/v723 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
