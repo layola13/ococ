@@ -710,8 +710,14 @@ let () =
       tag med (loadavg ());
     med
   in
+  (* phase 280 list snapshot spool also bypasses the
+     slow reader, so the direct arm pins both spools
+     off (phase282: STREAM_SPOOL=off alone left both
+     arms ~40ms and the beats check flaky) *)
   let spool_off_med =
-    stream_arm "qstream-off" [ "OPENCODE_DUCK_STREAM_SPOOL=off" ]
+    stream_arm "qstream-off"
+      [ "OPENCODE_DUCK_STREAM_SPOOL=off";
+        "OPENCODE_DUCK_LIST_SNAP=off" ]
   in
   let spool_med = stream_arm "qstream-spool" [] in
   check "stream spool writer median under 500ms budget"

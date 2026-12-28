@@ -127,16 +127,24 @@ let with_read_delta f =
    filesystem (about the reused bytes), but not a
    second userspace read of every reused frame on top
    of it -- pre-phase-140 the delta was about twice
-   the reused bytes.  Where rchar is unavailable the
-   check passes on the stats alone, like phase 139's
-   write delta *)
+   the reused bytes.  Phase 282 adds one deliberate
+   userspace read of the new base region after the
+   snapshot save (recording the full-region digest
+   that refuses same-size middle rewrites), about
+   another reused-bytes worth; the stale check itself
+   skips its digest read while the stat fingerprint
+   matches.  So the bound is kernel copy + digest
+   record + slack, and a returning verification read
+   (about three times the reused bytes) still fails.
+   Where rchar is unavailable the check passes on the
+   stats alone, like phase 139's write delta *)
 let read_far_below_reused s delta =
   match delta with
   | None -> true
   | Some d ->
       d
       < Int64.of_int
-          (s.D.cs_reused_bytes + (s.D.cs_reused_bytes / 4))
+          (2 * s.D.cs_reused_bytes + (s.D.cs_reused_bytes / 4))
 
 let build path =
   let db = D.open_db () in

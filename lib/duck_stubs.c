@@ -492,6 +492,23 @@ CAMLprim value ocaml_duck_lane128(value buf, value pos,
   CAMLreturn(out);
 }
 
+/* Phase 282: lane128 written into an existing bytes
+   block at [out_pos], no allocation -- the full-region
+   base digest frames one digest per 8KiB chunk into a
+   reusable accumulator on save/compaction paths whose
+   allocation budgets phase147-149/157 pin.  Callers
+   bounds-check both slices. */
+CAMLprim value ocaml_duck_lane128_into(value buf, value pos,
+                                       value len, value out,
+                                       value out_pos) {
+  CAMLparam5(buf, pos, len, out, out_pos);
+  duck_lane128(
+      (const unsigned char *)Bytes_val(buf) + Long_val(pos),
+      Long_val(len),
+      (unsigned char *)Bytes_val(out) + Long_val(out_pos));
+  CAMLreturn(Val_unit);
+}
+
 /* Phase 255: incremental lane64 word feed in C.
    [state] is a 48-byte in-memory block (native
    endian uint64s): h0 h1 h2 h3 pos full_end.

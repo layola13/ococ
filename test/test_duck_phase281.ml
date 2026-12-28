@@ -475,9 +475,11 @@ let () =
     match save_err chain_db chain_file with
     | Some m -> contains m "replaced under us"
     | None -> false);
-  (* middle-only same-size rewrite: stated bound, pinned.
-     The save is not refused (digest windows do not cover
-     the middle of a >8KiB base); no reload is claimed. *)
+  (* middle-only same-size rewrite: phase 281 stated
+     bound under head/tail windows; phase 282 hashes
+     the whole base region at/below the cap and
+     refuses it.  The off arm keeps the old bound
+     pinned (record and verify both windows). *)
   let mid_file = Filename.concat dir "mid.duck" in
   copy_file base_file mid_file;
   let mid_len = (Unix.stat mid_file).Unix.st_size in
@@ -492,8 +494,28 @@ let () =
        [ D.Text "mid-281"; D.Text "bound pin" ]);
   Printf.printf "bench281 stale middle bound base_bytes=%d\n%!"
     mid_len;
-  check "middle-only same-size rewrite is the stated bound"
-    (mid_len > 8192 && save_err mid_db mid_file = None);
+  check "middle-only same-size rewrite refused (phase282 full digest)"
+    (mid_len > 8192
+    &&
+    match save_err mid_db mid_file with
+    | Some m -> contains m "replaced under us"
+    | None -> false);
+  let mid_off_file = Filename.concat dir "mid-off.duck" in
+  copy_file base_file mid_off_file;
+  Unix.putenv "OPENCODE_DUCK_FULL_DIGEST" "off";
+  let mid_off_db =
+    match D.load_classified mid_off_file with
+    | Ok db -> db
+    | Error e -> failwith e.D.message
+  in
+  flip_at mid_off_file (mid_len / 2);
+  must
+    (D.insert_classified mid_off_db "s"
+       [ D.Text "mid-off-281"; D.Text "bound pin" ]);
+  let mid_off_err = save_err mid_off_db mid_off_file in
+  Unix.putenv "OPENCODE_DUCK_FULL_DIGEST" "on";
+  check "middle-only rewrite is the off-arm stated bound"
+    (mid_off_err = None);
   (* daemon: external same-size tail flip while idle must
      not ack a write over the flipped bytes *)
   let dfile = Filename.concat dir "daemon-stale.duck" in
