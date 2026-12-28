@@ -782,6 +782,40 @@ def run_tests(router, mock, tmp, store_path):
     check(tab.get("id", "?") in proc.stdout,
           "browser state persists across calls", proc.stdout)
 
+
+    # --- reasoning / thinking mode ---
+    req = occx_request(input_items=[
+        {"type": "message", "role": "user",
+         "content": [{"type": "input_text", "text": "think"}]},
+        {"type": "reasoning", "id": "rs_1",
+         "summary": [{"type": "summary_text", "text": "prior thought"}],
+         "encrypted_content": "ENC-SIGNED-1"},
+        {"type": "reasoning", "id": "rs_2",
+         "summary": [{"type": "summary_text", "text": "unsigned"}]},
+        {"type": "message", "role": "user",
+         "content": [{"type": "input_text", "text": "continue"}]},
+    ])
+    req["reasoning"] = {"effort": "high", "summary": "auto"}
+    req["include"] = ["reasoning.encrypted_content"]
+    mock.queue.append((200, text_response("thought"), "application/json"))
+    status, headers, body = router.responses(req)
+    sent = mock.requests[-1]["json"]
+    check(status == 200, "reasoning request status", body[:200])
+    check(sent.get("reasoning") == {"effort": "high", "summary": "auto"},
+          "reasoning effort/summary passthrough", sent.get("reasoning"))
+    check(sent.get("include") == ["reasoning.encrypted_content"],
+          "include reasoning.encrypted_content passthrough",
+          sent.get("include"))
+    upstream_reasoning = [i for i in sent["input"]
+                          if i.get("type") == "reasoning"]
+    check(len(upstream_reasoning) == 1
+          and upstream_reasoning[0].get("encrypted_content")
+          == "ENC-SIGNED-1"
+          and upstream_reasoning[0].get("id") == "rs_1",
+          "signed reasoning history replayed verbatim", upstream_reasoning)
+    check(headers.get("x-openairouter-dropped-reasoning") == "1",
+          "unsigned reasoning drop surfaced in header", dict(headers))
+
     # --- streaming ---
     sse_lines = []
     def sse(event):
@@ -790,6 +824,16 @@ def run_tests(router, mock, tmp, store_path):
     resp_obj = {"id": "resp_s", "object": "response", "status": "in_progress",
                 "model": "mock-model", "output": []}
     sse({"type": "response.created", "response": resp_obj})
+    sse({"type": "response.output_item.added", "output_index": 2,
+         "item": {"type": "reasoning", "id": "rs_s", "summary": []}})
+    sse({"type": "response.reasoning_summary_text.delta",
+         "output_index": 2, "summary_index": 0, "item_id": "rs_s",
+         "delta": "thinking..."})
+    sse({"type": "response.output_item.done", "output_index": 2,
+         "item": {"type": "reasoning", "id": "rs_s",
+                  "summary": [{"type": "summary_text",
+                               "text": "thinking..."}],
+                  "encrypted_content": "ENC-STREAM-1"}})
     sse({"type": "response.output_item.added", "output_index": 0,
          "item": {"type": "message", "id": "msg_1", "role": "assistant",
                   "status": "in_progress", "content": []}})
@@ -854,6 +898,16 @@ def run_tests(router, mock, tmp, store_path):
     check(seqs == sorted(seqs) and len(set(seqs)) == len(seqs),
           "stream sequence numbers increase", seqs)
     check(types[0] == "response.created", "stream starts created", types)
+    reasoning_deltas = [e["delta"] for e in events
+                        if e["type"]
+                        == "response.reasoning_summary_text.delta"]
+    check(reasoning_deltas == ["thinking..."],
+          "stream reasoning delta passthrough", reasoning_deltas)
+    check(any(i.get("type") == "reasoning"
+              and i.get("encrypted_content") == "ENC-STREAM-1"
+              for i in done_items),
+          "stream reasoning item with encrypted_content passthrough",
+          done_items)
 
     # --- upstream error passthrough (Responses error shape) ---
     mock.queue.append((429, {"error": {"message": "slow down",
