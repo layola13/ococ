@@ -30131,8 +30131,14 @@ fsync 语义未改。
   经 p15_put 覆盖）、event_sequence_put 与 FK
   核心（子表 insert 的父表检查、父键变更、
   cascade），仅表 lazy 冷时付 stat 重绑定；
-  表级内部 fold 未经任何 db 感知入口时仍拒、
-  为明列界）。
+  phase291 补 fk_violations（pragma
+  integrity_check/foreign_key_check）与
+  index_cache snap_stale 物化；phase292 补
+  savepoint 活跃期重绑定后 rollback 恢复旧
+  描述符一洞（restore 时对齐已证明
+  base_ino，BEGIN/ROLLBACK 与 attached
+  子快照同覆）；表级内部 fold 未经任何
+  db 感知入口时仍拒、为明列界）。
 
 ### 正确性维度（本阶段亲测）
 
@@ -32697,3 +32703,133 @@ checkpoint/CJK 守成）；相关 phase283
 四并行亲跑 274 pass、0 fail
 （OPENCODE_DUCK_DAEMON=off，不冒充单次
 顺序全量）。TMPDIR 钉 .tmp291 并清理。
+
+## 第二百九十二阶段（2026-12-29，挂着项继续清：identical rename 重绑定后 savepoint rollback 恢复旧 inode 描述符一洞补齐；热峰/checkpoint/CJK/fts_create/大 base load 复测守成；保持 PIE）
+
+用户定调：继续完成 Linux 版本，全面超越
+sqlite；落后如实列，不声称全面超越。两真
+阻塞（真实 opencode.db 本体差分、Win/mac
+CI 实跑）执行等用户裁定，本阶段不触发 CI、
+不碰真实库/真实密钥，主库 ack 前 fsync
+语义未改。合成 20000 行小形与大形，预热
+2 + 测 5 中位。
+
+一、savepoint rollback 描述符洞。
+
+探针亲测（修复前）：load lazy 表、savepoint、
+identical rename、读（phase287 重绑定落地）、
+rollback_to、再读——拒绝 replaced-under-us。
+根因：重绑定只改 live 表描述符与 base_ino，
+savepoint 表拷贝仍命名旧 inode，rollback
+原样恢复后首触 lazy 读被 inode 守卫拒绝，
+文件字节从未变却须 reload。BEGIN/ROLLBACK
+与 attached schema（主 savepoint 子快照）
+同形同拒；rollback 先于首读则正常（重绑定
+在恢复后发生）。现 restore_savepoint 恢复后
+把命名 base_path 的 snap/base_layout/overlay
+journal ref 描述符对齐 base_ino：该 inode
+正是重绑定以全区摘要证明字节一致者（或
+load/save 绑定者），lazy 守卫仍按路径打开
+核 inode，后续不同内容替换仍拒绝；写入口
+在 savepoint 活跃期本就拒绝，base_ino 不会
+被 save 在快照下移动。attached 子快照恢复
+递归经同一路径。
+
+亲测：savepoint 前/后 rename 两形 rollback
+读 exact、二次 rollback exact、release 后
+insert save 落地行数 20001；rollback-first
+复钉 exact；BEGIN/ROLLBACK exact；attached
+qualified rollback exact；savepoint 内 insert
+rollback 后行消失、save 落地 20000；回滚后
+不同内容 rename 仍拒绝且文件不动；
+FULL_DIGEST=off 形仍拒绝（界钉）；phase291
+fkchk/integrity/sync/reindex 复钉全 exact。
+代价 A/B（fold+rollback+fold，交替 reps，
+预热 2+测 5 中位）：plain 中位 14.68ms 对
+identical-rename 中位 16.82ms（差约 2.1ms，
+含一次全区哈希与两次全表 fold，不拆分
+归因）。
+
+二、其余挂着项复测守成（只量不攻）。
+
+热态树 Pss 中位 25888KiB（约 25.3MiB），
+create 中位 107.9ms、first 约 5.5ms，幅度
+仍高于 sqlite 进程口径，未清，守成门
+<40MiB 粗回归界（Pss 共享敏感，历轮
+25-31MiB 波动；本轮 loadavg 约 0.5）。
+fts_create 委托中位 107.9ms 对 sqlite
+external-content FTS5 rebuild 中位 133.2ms
+（WAL+synchronous=FULL 含 commit fsync，
+预热 2+测 5）：本轮 duck 低约 25.3ms，
+历轮互有高低、波动大，不报稳定反超，
+口径差异明记，挂着不摘。
+checkpoint 尾界默认倍数单 rep：8x50 写
+p50/p95/max 29.2/75.3/396.3ms、
+checkpoints 13、file 5413542B、reload
+3.1ms，默认 16 不变（phase278 A/B 有据）。
+CJK 小样本同 phase279-291：含 CJK 叶查询
+duck 21,7,19,22,17,20 为 sqlite 22,17,7,20
+超集，database 序两侧一致（17,19,20,0），
+偏离未清（CJK 子串层为 phase202 有意设计，
+清掉即删功能，维护模式不动）。
+大 base load 全区哈希：load 中位 off
+0.26ms / on 4.46ms（20MiB 一次性约
++4.2ms），append save off 47.82 / on
+49.61ms（增量记录、fsync 方差内）。指纹
+失配比对 O(base) 界不变。
+
+收尾清单状态更新（phase275 三档，清单
+正文同步更新）：真阻塞两项不变（本体
+差分脚本待裁定运行、CI 草案待裁定
+触发）；identical rename 重绑定再清
+savepoint rollback 描述符（phase292，
+含 phase291 fk_violations/index_cache
+一并补入清单正文），余表级内部 fold
+一项；热态峰幅度、checkpoint 16x、含
+CJK 叶查询超集、fts_create/build 口径
+仍挂；其余挂着项（resolve miss 双 hash、
+encode estimate、persist write、daemon
+单独 RSS、churn reload、混合 p95、
+geopoly 无 oracle、真断电、多机）状态
+不变。
+
+仍落后项（不掩盖）：热态树 Pss 幅度未清
+（本轮约 25.3MiB、历轮至约 30.4MiB）；
+checkpoint 尾界 16x 不变；含 CJK 叶查询
+超集偏离在；fts_create/build 口径未摘挂
+（本轮 107.9 对 133.2、历轮互有高低不报
+稳定反超）；大 base load 全区哈希约
++4.2ms/20MiB、指纹失配比对 O(base)；
+粗粒度 fs 年轻 base 每 save 一遍比对、
+亚毫秒同 tick 与未 msync mmap 翻转、
+sealed 同尺寸原地翻转（unseal 认证拒绝）
+为明列界；identical rename 重绑定界
+（off 臂/torn/表级内部 fold 未经入口）
+明列；其余挂着项同 phase275 清单。真
+阻塞仍在，先于性能。
+
+未验证/诚实界：真实 opencode.db 本体
+差分未运行；FTS 真实语料同序未验；
+Windows/macOS 真机与 CI 实跑未清；
+粗粒度时间戳 fs 真机未验（本机 ns 时间戳）；
+真断电耐久未验（kill-9 亲测，ack 前
+fsync 未改）；geopoly 无 oracle；全量
+runtest 未跑（本地只跑 test_duck_*）；
+多机共享同一库文件不支持；不声称 lion
+合并门槛满足，不声称全面超越 sqlite。
+
+验证：新增 test_duck_phase292 45/45
+（docs/PIE、phase291 fkchk/integrity/表级
+fkchk/sync/reindex 复钉、savepoint 前后
+rename rollback/二次 rollback/release 落地、
+rollback-first、BEGIN/ROLLBACK、attached、
+savepoint 内 insert 回滚、回滚后不同内容
+拒绝、off 臂界、savepoint 代价 A/B、大
+base load A/B、热峰/fts_create 对照/
+checkpoint/CJK 守成）；相关 phase283
+41/41、284 54/54、285 63/63、286 76/76、
+287 86/86、288 30/30、289 24/24、290
+30/30、291 28/28 全绿。全量 test_duck_*
+275 文件四并行亲跑 275 pass、0 fail
+（OPENCODE_DUCK_DAEMON=off，不冒充单次
+顺序全量）。TMPDIR 钉 .tmp292 并清理。

@@ -28535,6 +28535,50 @@ let delete_by_key_qualified db qualified key_column key =
 
 let rec restore_savepoint db sp =
   db.tables <- List.map copy_table_for_savepoint sp.sp_tables;
+  (* Phase 292: a phase-287 identical-rename rebind
+     that landed while this savepoint was active moved
+     [db.base_ino] (and the live tables' descriptors)
+     to the proven-identical inode, but the savepoint's
+     table copies still name the old inode -- restoring
+     them verbatim made the first lazy read after
+     rollback refuse replaced-under-us for a file whose
+     bytes never changed (probe-pinned: savepoint,
+     identical rename, read, rollback, read; same for
+     BEGIN/ROLLBACK and for an attached schema, whose
+     sub-snapshot restore recurses through here).
+     Realign restored descriptors naming [base_path] to
+     [base_ino]: that inode is exactly the one the
+     rebind proved byte-identical over the base region
+     (or the one load/save bound), and every lazy guard
+     still opens by path and refuses if the path no
+     longer names it, so a later different-content
+     replacement keeps refusing.  Writers refuse
+     mid-savepoint, so [base_ino] cannot have moved by
+     a save under the snapshot. *)
+  (match (db.base_path, db.base_ino) with
+   | Some path, Some ino ->
+       List.iter
+         (fun t ->
+           (match t.snap with
+            | Some stt
+              when stt.st_path = path
+                   && stt.st_ino <> Some ino ->
+                t.snap <-
+                  Some { stt with st_ino = Some ino }
+            | _ -> ());
+           (match t.base_layout with
+            | Some stt
+              when stt.st_path = path
+                   && stt.st_ino <> Some ino ->
+                t.base_layout <-
+                  Some { stt with st_ino = Some ino }
+            | _ -> ());
+           if
+             t.ov_inserted.ov_ref_path = path
+             && t.ov_inserted.ov_ref_ino <> Some ino
+           then t.ov_inserted.ov_ref_ino <- Some ino)
+         db.tables
+   | _ -> ());
   db.indexes <- List.map copy_index_for_savepoint sp.sp_indexes;
   db.schema_version <- sp.sp_schema_version;
   db.user_version <- sp.sp_user_version;
