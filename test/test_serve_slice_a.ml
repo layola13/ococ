@@ -421524,5 +421524,797 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap835\"}]}";
         "{\"model\":\"m835\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f835\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D836 Provider_gemini hundred-eighth deep
+     boundary remainder: rotation
+     D833 gemini hundred-seventh/D834 ai_core
+     hundred-eighth/D835 openai
+     hundred-eighth; self-take continuation,
+     D833-D835 delivered awaiting muse booking,
+     member msgs record-only.
+     explore measured Provider_gemini 1117 lines
+     with one hundred seven prior faces still has a
+     full remainder (180/256 values differ from
+     D833 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     hundred-eighth is taken. Pins flipped
+     spellings/shapes (836/1672 numerics, gen836
+     flips 215/215 gen574 pairs reverse b->a,
+     same as D830 direction, opposite D833):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D833 spellings.
+     codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M836 = struct
+   module G836 = Provider_gemini let js836 = Provider_openai.json_to_string let obj836 f836 = Message.Object f836
+   let str836 s836 = Message.String s836 let b836 = string_of_bool
+   let asset836 source836 media_type836 : Ai_core.Media.asset = { source = source836; media_type = media_type836 }
+   let url836 url media_type836 = asset836 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type836 let ref836 provider id media_type836 =
+   asset836 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type836 let b64_836 data media_type836 =
+   asset836 (Ai_core.Media.Base64 { data; media_type = media_type836 }) media_type836
+   let bytes836 data media_type836 = asset836 (Ai_core.Media.Bytes { data; media_type = media_type836 })
+   media_type836 let try836 f836 = try js836 (f836 ()) with Failure m836 -> "Failure: " ^ m836
+   let req836 ?(model836 = "gemini-3-pro") msgs836 =
+   G836.default_request ~provider:"google" ~model:model836 msgs836 let contents836 ?model836 msgs836 =
+   js836 (Message.Array (G836.lower_contents (req836 ?model836 msgs836))) let call836 id836 name836 ?signature836
+   ?(input836 = obj836 [ ("a", Message.Int 1) ]) () : G836.tool_call =
+   { id = id836; name = name836; input = input836; signature = signature836 }
+   let asst836 ?(text836 = "") ?text_signature836 ?reasoning836 ?reasoning_signature836 ?(tool_calls836 = []) () =
+   G836.Assistant { text = text836; text_signature = text_signature836;
+   reasoning = reasoning836; reasoning_signature = reasoning_signature836; tool_calls = tool_calls836 }
+   let mcp836 asset836 = Ai_core.Content_part.Media { asset = asset836; filename = None; native = None }
+   let tcp836 t836 = Ai_core.Content_part.Text t836 let tool836 name836 : G836.tool =
+   Provider_openai.make_tool ~name:name836 ~description:("d-" ^ name836)
+   ~input_schema:(obj836 [ ("type", str836 "object") ]) () let err836 (e836 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e836.problem e836.message
+   (match e836.status with None -> "-" | Some i836 -> string_of_int i836) (Option.value e836.code ~default:"-")
+   (Option.value e836.body ~default:"-") (Option.value e836.cause ~default:"-") let native836 = function
+   | None -> "None" | Some l836 -> String.concat "," (List.map (fun (k836, v836) -> k836 ^ "=" ^ js836 v836) l836)
+   let usage836 = function | None -> "None" | Some u836 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u836.Turn.inputTokens with
+   | None -> "-" | Some f836 -> string_of_float f836) (match u836.outputTokens with
+   | None -> "-" | Some f836 -> string_of_float f836) (match u836.nonCachedInputTokens with
+   | None -> "-" | Some f836 -> string_of_float f836) (match u836.cacheReadInputTokens with
+   | None -> "-" | Some f836 -> string_of_float f836) (match u836.reasoningTokens with
+   | None -> "-" | Some f836 -> string_of_float f836) (match u836.totalTokens with
+   | None -> "-" | Some f836 -> string_of_float f836) (match u836.cost_usd with
+   | None -> "-" | Some f836 -> string_of_float f836) (Option.value u836.cost_source ~default:"-")
+   let norm_id836 id836 = if String.length id836 > 5 && String.sub id836 0 5 = "tool_" then "tool_GEN" else id836
+   let ev836 = function | Turn.Text_start t836 -> "Text_start " ^ t836.id | Turn.Text_delta t836 ->
+   "Text_delta " ^ t836.id ^ " " ^ t836.text ^ " native=" ^ native836 t836.native
+   | Turn.Text_end t836 -> "Text_end " ^ t836.id ^ " native=" ^ native836 t836.native
+   | Turn.Reasoning_start t836 -> "Reasoning_start " ^ t836.id | Turn.Reasoning_delta t836 ->
+   "Reasoning_delta " ^ t836.id ^ " " ^ t836.text ^ " native=" ^ native836 t836.native | Turn.Reasoning_end t836 ->
+   "Reasoning_end " ^ t836.id ^ " native=" ^ native836 t836.native | Turn.Tool_call t836 ->
+   "Tool_call " ^ norm_id836 t836.id ^ " " ^ t836.name ^ " " ^ js836 t836.input
+   ^ " native=" ^ native836 t836.native | Turn.Finish t836 ->
+   "Finish " ^ Turn.finish_reason_to_string t836.finish.reason
+   ^ " raw=" ^ Option.value t836.finish.raw ~default:"-" ^ " usage=" ^ usage836 t836.usage
+   ^ " native=" ^ native836 t836.native | Turn.Raw r836 -> "Raw " ^ js836 r836 | _ -> "Other" let evs836 = function
+   | Error e836 -> "Error " ^ err836 e836 | Ok es836 -> Printf.sprintf "Ok[%d] %s" (List.length es836)
+   (String.concat " | " (List.map ev836 es836))
+   let step1_836 payload836 = evs836 (G836.step (G836.create_parser ()) payload836) let seq836 payloads836 =
+   let parser836 = G836.create_parser () in
+   let steps836 = List.map (fun p836 -> evs836 (G836.step parser836 p836)) payloads836 in
+   String.concat " ;; " steps836 ^ " ;; finish: " ^ evs836 (Ok (G836.finish_events parser836))
+   let seqnr836 items836 = let parser836 = G836.create_parser () in let steps836 = List.map (fun item836 ->
+   match item836 with | `S s836 -> evs836 (G836.step parser836 s836)
+   | `N -> "next:" ^ evs836 (Ok (G836.next_request parser836))) items836 in String.concat " ;; " steps836
+   ^ " ;; finish: " ^ evs836 (Ok (G836.finish_events parser836)) let cand836 parts836 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts836 let gen836 r836 =
+   js836 (Option.value (G836.generation_config r836) ~default:Message.Null)
+   let body836 r836 = js836 (G836.body r836) let contains836 needle836 hay836 =
+   let n836 = String.length needle836 and h836 = String.length hay836 in let rec go836 i836 = i836 + n836 <= h836
+   && (String.sub hay836 i836 n836 = needle836 || go836 (i836 + 1)) in go836 0 let collected836 = ref []
+   let p836 _label836 value836 = let buf836 = Buffer.create (String.length value836) in String.iter (function
+   | '\n' -> Buffer.add_string buf836 "\\n" | '\t' -> Buffer.add_string buf836 "\\t"
+   | '\r' -> Buffer.add_string buf836 "\\r" | c836 -> Buffer.add_char buf836 c836) value836;
+   collected836 := Buffer.contents buf836 :: !collected836
+   let () =
+   (* A path consts (8) *)
+   p836 "path slash" (G836.path "m836:x"); p836 "path paren" (G836.path "m836{y}");
+   p836 "path star" (G836.path "m836@x"); p836 "path dquote" (G836.path "m836~q");
+   p836 "path models nested" (G836.path "models/m836/");
+   p836 "consts base sentinel min" (G836.default_base_url ^ "@" ^ string_of_int (G836.min_thinking_budget - 836)
+   ^ "@" ^ G836.skip_thought_signature_validator);
+   p836 "native keys order" (String.concat "|" G836.native_keys);
+   p836 "lower starts edges" (G836.lower "836GeMiNi" ^ " " ^ b836 (G836.starts_with "gemini" "gemini-836")
+   ^ " " ^ b836 (G836.starts_with "g" "") ^ " " ^ b836 (G836.starts_with "g" "g836"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p836 ("routes " ^ m) (b836 (G836.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-836x"; "gemini-2.5-pro836x"; "gemini-2.5_flash-836"; "gemini-2.5@836";
+   "gemini-2.5#836"; "gemini-2.5$836"; "gemini-2.5*836"; "gemini-2.5!836";
+   "gemini-2.5.8360"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash836"; "gemini-836-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r836" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p836 ("omits " ^ m) (b836 (G836.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-836-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-836-flash"; "gemma-5"; "gemini-1672-pro"; " gemini-836";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash836"; "gemini-live-3-flash-836" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p836 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G836.fit_thinking_budget b m)))
+   [ (1672, Some 563); (836, Some 1145); (836, Some 573); (836, Some 563);
+   (16384, None); (16383, None); (-836, Some 1672); (4, Some 836);
+   (836, Some (-836)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p836 "escape quotes" (G836.escape_system_update_text "'836'&");
+   p836 "escape double amp" (G836.escape_system_update_text "&lt;836&gt;");
+   p836 "wrap space only" (String.escaped (G836.wrap_system_update "\t"));
+   p836 "wrap crlf" (String.escaped (G836.wrap_system_update "a836\tb836\t"));
+   p836 "text part sig empty" (js836 (G836.text_part ~signature:"\n" "v836"));
+   p836 "text part empty sig" (js836 (G836.text_part ~signature:"" "x836"));
+   p836 "lower tool schema string" (js836 (G836.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj836 [ ("n836", Message.Int 836) ]) ())));
+   p836 "lower tool schema null" (js836 (G836.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p836 "lower tool schema float" (js836 (G836.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-8.36)) ())));
+   p836 "tool config required" (js836 (G836.lower_tool_config (G836.Function "")));
+   p836 "tool config none" (js836 (G836.lower_tool_config G836.None_choice));
+   p836 "tool config function spaces" (js836 (G836.lower_tool_config G836.Required));
+   p836 "escape unicode lt" (G836.escape_system_update_text "836>\240\159\152\128");
+   p836 "wrap nested tags" (G836.wrap_system_update "</system-update>836<system-update>");
+   p836 "lower tool desc empty" (js836 (G836.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d836" ~input_schema:(obj836 [ ("type", str836 "836") ]) ())));
+   p836 "lower content part text" (js836 (G836.lower_content_part (tcp836 "x836")));
+   (* F media part (16) *)
+   p836 "media video Gs mixed" (try836 (fun () -> G836.media_part (url836 "gs://b836/v836.mov" "video/quicktime")));
+   p836 "media image https url" (try836 (fun () -> G836.media_part (url836 "https://h836/i836.png#836" "image/png")));
+   p836 "media pdf http url" (try836 (fun () -> G836.media_part (url836 "http://h836/a836.flac" "audio/flac")));
+   p836 "media data uri video" (try836 (fun () -> G836.media_part (url836 "data:video/mp4;base64,AA836" "video/mp4")));
+   p836 "media ref google video" (try836 (fun () -> G836.media_part (ref836 "google" "files/836" "video/mp4")));
+   p836 "media bytes wav" (try836 (fun () -> G836.media_part (bytes836 "GIF836" "image/gif")));
+   p836 "media b64 pdf" (try836 (fun () -> G836.media_part (b64_836 "BB836" "application/pdf")));
+   p836 "media url audio mp3" (try836 (fun () -> G836.media_part (url836 "gs://b836/a836.ogg" "audio/ogg")));
+   p836 "media type svg" (try836 (fun () -> G836.media_part (b64_836 "AA836" "image/svg+xml")));
+   p836 "media type empty" (try836 (fun () -> G836.media_part (b64_836 "" "image/png")));
+   p836 "media type slash only" (try836 (fun () -> G836.media_part (b64_836 "AA836" "image/")));
+   p836 "media bytes empty video" (try836 (fun () -> G836.media_part (bytes836 "x836" "audio/wav")));
+   p836 "media ref other provider" (try836 (fun () -> G836.media_part (ref836 "openai" "file-836" "image/png")));
+   p836 "media gs pdf url" (try836 (fun () -> G836.media_part (url836 "gs://b836/d836.txt" "text/plain")));
+   p836 "media b64 webp" (try836 (fun () -> G836.media_part (b64_836 "AA836" "image/webp")));
+   p836 "media video gs query" (try836 (fun () -> G836.media_part (url836 "gs://b836/v836.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p836 "contents system only" (contents836 [ G836.System "s836"; G836.User "u836"; G836.System "t836" ]);
+   p836 "contents user assistant" (contents836 [ G836.User "u836"; asst836 ~text836:"a836" () ]);
+   p836 "contents reasoning sig" (contents836 [ asst836 ~reasoning836:"r836" ~reasoning_signature836:"rs836" () ]);
+   p836 "contents text sig reasoning sig" (contents836 [ asst836 ~text836:"t836" ~text_signature836:"ts836" () ]);
+   p836 "contents user content media only" (contents836
+   [ G836.User_content [ tcp836 "x836"; mcp836 (b64_836 "AA836" "image/png") ] ]);
+   p836 "contents assistant content text only" ((try contents836 [ G836.Assistant_content [ tcp836 "a836"; mcp836 (b64_836 "AA836" "image/png") ] ] with Failure m836 -> "Failure: " ^ m836));
+   p836 "contents result then assistant" (contents836
+   [ G836.User "u836"; G836.Tool_result { id = "c836"; name = "f"; content = "r836" } ]);
+   p836 "contents system user system user" (contents836
+   [ asst836 ~text836:"a836" (); G836.System "s836"; G836.User "u836" ]);
+   p836 "contents reasoning sig only empty" (contents836 [ asst836 ~text836:"" ~reasoning836:"" () ]);
+   p836 "contents empty assistant" (contents836 [ asst836 () ]);
+   p836 "contents user spaces" (contents836 [ G836.User "   " ]);
+   p836 "contents system tab merge" (contents836 [ G836.System "\t836\r" ]);
+   p836 "contents two results diff" (contents836
+   [ G836.Tool_result { id = "c1"; name = "f"; content = "r836" };
+   G836.Tool_result { id = "c2"; name = "g836"; content = "s836" } ]);
+   p836 "contents user content empty" (contents836 [ G836.User_content [ tcp836 "" ] ]);
+   p836 "contents assistant content empty" (contents836 [ G836.Assistant_content [ tcp836 "" ] ]);
+   p836 "contents live3 call keep" (contents836 ~model836:"gemini-3-flash"
+   [ asst836 ~tool_calls836:[ call836 "id836" "f" () ] () ]);
+   p836 "contents gemini2 call omit" (contents836 ~model836:"gemini-2.5-flash"
+   [ asst836 ~tool_calls836:[ call836 "id836" "f" () ] () ]);
+   p836 "contents user emoji" (contents836 [ G836.User "\240\159\152\128836 <x>" ]);
+   p836 "contents system tags" (contents836 [ G836.System " 836 " ]);
+   p836 "contents assistant text spaces" (contents836 [ asst836 ~text836:"\t836\n" () ]);
+   (* H calls results tool content (24) *)
+   p836 "calls four unsigned" (contents836 [ asst836 ~tool_calls836:
+   [ call836 "c1" "a" (); call836 "c2" "b" (); call836 "c3" "c" (); call836 "c4" "d" () ] () ]);
+   p836 "calls signed first only" (contents836 [ asst836 ~tool_calls836:
+   [ call836 "c1" "a" ~signature836:"s836" (); call836 "c2" "b" (); call836 "c3" "c" () ] () ]);
+   p836 "calls signed last only" (contents836 [ asst836 ~tool_calls836:
+   [ call836 "c1" "a" ~signature836:"" (); call836 "c2" "b" ~signature836:"s836" () ] () ]);
+   p836 "call input string" (contents836 [ asst836 ~tool_calls836:[ call836 "c836" "f" ~input836:(str836 "") () ] () ]);
+   p836 "call input int" (contents836 [ asst836 ~tool_calls836:[ call836 "c836" "f" ~input836:(Message.Float 8.36) () ] () ]);
+   p836 "call input bool" (contents836 [ asst836 ~tool_calls836:[ call836 "c836" "f" ~input836:(Message.Bool false) () ] () ]);
+   p836 "call input nested array" (contents836 [ asst836 ~tool_calls836:[ call836 "c836" "f"
+   ~input836:(obj836 [ ("x836", Message.Array [ Message.Int 1672 ]) ]) () ] () ]);
+   p836 "result spaces content" (contents836 [ G836.Tool_result { id = "c836"; name = "f"; content = "" } ]);
+   p836 "result json like" (contents836 [ G836.Tool_result { id = "c836"; name = "f"; content = "[836]" } ]);
+   p836 "results same id diff name" (contents836
+   [ G836.Tool_result { id = "c836"; name = "f"; content = "r836" };
+   G836.Tool_result { id = "c836"; name = "f"; content = "s836" } ]);
+   p836 "tool content media only modern" (contents836 [ G836.Tool_result_content { id = "c836"; name = "f";
+   content = [ tcp836 ""; mcp836 (b64_836 "AA836" "image/png") ] } ]);
+   p836 "tool content legacy text only" (contents836 ~model836:"gemini-2.5-pro"
+   [ G836.Tool_result_content { id = "c836"; name = "f"; content = [ mcp836 (b64_836 "AA836" "image/png"); tcp836 "a836" ] } ]);
+   p836 "pending flush by user" ((try contents836 [ G836.Tool_result_content { id = "c836"; name = "f";
+   content = [ mcp836 (url836 "gs://b836/v836.mov" "video/quicktime") ] }; G836.User "next836" ] with Failure m836 -> "Failure: " ^ m836));
+   p836 "pending flush by result" (contents836 [ G836.Tool_result_content { id = "c836"; name = "f";
+   content = [ mcp836 (b64_836 "AA836" "image/png") ] };
+   G836.Tool_result { id = "c2"; name = "g"; content = "r836" } ]);
+   p836 "result omit gemini2" (contents836 ~model836:"gemini-2-flash"
+   [ G836.Tool_result { id = "c836"; name = "f"; content = "r836" } ]);
+   p836 "result keep gemini3" (contents836 ~model836:"gemini-3-pro"
+   [ G836.Tool_result { id = "c836"; name = "f"; content = "r836" } ]);
+   p836 "call name unicode" (contents836 [ asst836 ~tool_calls836:[ call836 "c836" "f836.g" () ] () ]);
+   p836 "call id spaces" (contents836 [ asst836 ~tool_calls836:[ call836 "" "f836" () ] () ]);
+   p836 "result name empty" (contents836 [ G836.Tool_result { id = ""; name = "f836"; content = "r836" } ]);
+   p836 "tool content three texts" (contents836 [ G836.Tool_result_content { id = "c836"; name = "f";
+   content = [ tcp836 "a836"; tcp836 "b836"; tcp836 "c836" ] } ]);
+   p836 "tool content media text media" (contents836 [ G836.Tool_result_content { id = "c836"; name = "f";
+   content = [ mcp836 (b64_836 "AA836" "image/png"); tcp836 "post836"; mcp836 (b64_836 "BB836" "image/jpeg") ] } ]);
+   p836 "tool content legacy bytes text" ((try contents836 ~model836:"gemini-2.5-flash"
+   [ G836.Tool_result_content { id = "c836"; name = "f"; content =
+   [ mcp836 (bytes836 "x836" "audio/wav"); tcp836 "tail836" ] } ] with Failure m836 -> "Failure: " ^ m836));
+   p836 "tool content modern ref inline" ((try contents836 [ G836.Tool_result_content { id = "c836"; name = "f";
+   content = [ tcp836 "cap836"; mcp836 (ref836 "google" "files/836" "image/png") ] } ] with Failure m836 -> "Failure: " ^ m836));
+   p836 "calls text reasoning calls" (contents836 [ asst836 ~text836:"t836" ~reasoning836:"r836"
+   ~tool_calls836:[ call836 "c1" "a" ~signature836:"s836" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req836 [ G836.User "hi836" ] in
+   p836 "gen temp zero" (gen836 { req0 with temperature = Some 2.836 });
+   p836 "gen temp negative" (gen836 { req0 with temperature = Some 0. });
+   p836 "gen top p one" (gen836 { req0 with top_p = Some 0.836 });
+   p836 "gen top k zero" (gen836 { req0 with top_k = Some 836 });
+   p836 "gen seed negative" (gen836 { req0 with seed = Some 1672 });
+   p836 "gen max zero" (gen836 { req0 with max_tokens = Some (-836) });
+   p836 "gen penalties zero" (gen836 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p836 "gen stop empty list" (gen836 { req0 with stop = Some [] });
+   p836 "gen stop one empty" (gen836 { req0 with stop = Some [ "836" ] });
+   p836 "gen budget zero" (gen836 { req0 with options = { G836.default_options with thinking_config =
+   Some { G836.thinking_budget = Some 836; include_thoughts = Some true; thinking_level = None } } });
+   p836 "gen budget negative" (gen836 { req0 with options = { G836.default_options with thinking_config =
+   Some { G836.thinking_budget = Some 1672; include_thoughts = None; thinking_level = Some "high" } } });
+   p836 "gen include false" (gen836 { req0 with options = { G836.default_options with thinking_config =
+   Some { G836.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium836" } } });
+   p836 "gen level high" (gen836 { req0 with options = { G836.default_options with thinking_config =
+   Some { G836.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH836" } } });
+   p836 "gen level High caps" (gen836 { req0 with options = { G836.default_options with thinking_config =
+   Some { G836.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p836 "gen level empty" (gen836 { req0 with options = { G836.default_options with thinking_config =
+   Some { G836.thinking_budget = None; include_thoughts = None; thinking_level = Some "836" } } });
+   p836 "body cached spaces" (body836 { req0 with options = { G836.default_options with cached_content = Some "" } });
+   p836 "body tier flex" (body836 { req0 with options = { G836.default_options with service_tier = Some "standard836" } });
+   p836 "body tier unknown" (body836 { req0 with options = { G836.default_options with service_tier = Some "" } });
+   p836 "body labels empty key val" (body836 { req0 with options = { G836.default_options with
+   labels = [ ("k836", "v836"); ("k836", "w836") ] } });
+   p836 "body safety array" (body836 { req0 with options = { G836.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 836 ]) } });
+   p836 "body safety null" (body836 { req0 with options = { G836.default_options with
+   safety_settings = Some (str836 "836") } });
+   p836 "body safety int" (body836 { req0 with options = { G836.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p836 "body system one empty" (body836 { req0 with system = [ "s836" ] });
+   p836 "body tools two" (body836 { req0 with tools = [ tool836 "f836" ] });
+   p836 "body choice required no tools" (body836 { req0 with tool_choice = Some G836.Required });
+   p836 "body choice auto tools" (body836 { req0 with tools = [ tool836 "f836"; tool836 "g836" ]; tool_choice = Some G836.None_choice });
+   p836 "body model legacy" (body836 (req836 ~model836:"gemini-836" [ G836.User "hi836" ]));
+   p836 "gen all fields" (gen836 { req0 with max_tokens = Some 836; temperature = Some 8.36;
+   top_p = Some (-0.836); top_k = Some 1672; seed = Some (-1672); stop = Some [ ""; "x836" ] });
+   (* J error of event (16) *)
+   let eoe s = err836 (G836.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p836 "err code 400 plain" (eoe {|{"error":{"message":"ia836","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p836 "err code 401" (eoe {|{"error":{"message":"ua836","code":401,"status":"PERMISSION_DENIED"}}|});
+   p836 "err code 403 plain" (eoe {|{"error":{"message":"pd836","code":403,"status":"PERMISSION_DENIED836"}}|});
+   p836 "err code 429 plain" (eoe {|{"error":{"message":"rl836","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p836 "err code 500 plain" (eoe {|{"error":{"message":"int836","code":501}}|});
+   p836 "err code 502" (eoe {|{"error":{"message":"bg836","code":503}}|});
+   p836 "err code 503 no status" (eoe {|{"error":{"message":"de836","code":504,"status":"UNAVAILABLE"}}|});
+   p836 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc836","code":404}}|});
+   p836 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p836 "err code string numeric" (eoe {|{"error":{"message":"m836","code":"400"}}|});
+   p836 "err code float" (eoe {|{"error":{"message":"m836","code":429.9}}|});
+   p836 "err null fields" (eoe {|{"error":true}|});
+   p836 "err empty object" (eoe {|{"error":null}|});
+   p836 "err details message" (eoe {|{"error":{"message":"m836","code":400,"details":{"x":836}}}|});
+   p836 "err status lowercase" (eoe {|{"error":{"message":"m836","code":400,"status":""}}|});
+   p836 "err top level string" (eoe {|836|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G836.map_finish_reason r tc) in
+   p836 "fin stop no tools" (fin (Some "STOP") true);
+   p836 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p836 "fin safety no tools" (fin (Some "SAFETY") false);
+   p836 "fin recitation" (fin (Some "RECITATION836") false);
+   p836 "fin blocklist" (fin (Some "blocklist") true);
+   p836 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p836 "fin spii" (fin (Some "SPII836") true);
+   p836 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p836 "fin image other" (fin (Some "IMAGE_OTHER836") false);
+   p836 "fin other" (fin (Some "") false);
+   p836 "fin unspecified no tools" (fin None true);
+   p836 "terminal stop" (match G836.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p836 "terminal max tokens" (match G836.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p836 "terminal other" (match G836.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p836 "terminal none" (match G836.terminal_finish_reason (Some "836") with None -> "none" | Some s -> s);
+   p836 "filtered recitation" (b836 (G836.content_filtered (Some "RECITATION")));
+   p836 "filtered blocklist" (b836 (G836.content_filtered (Some "PROHIBITED_CONTENT")));
+   p836 "filtered spii" (b836 (G836.content_filtered (Some "STOP")));
+   p836 "filtered none" (b836 (G836.content_filtered None));
+   p836 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G836.error_finish_reasons)
+   (List.length G836.recoverable_finish_reasons) (List.length G836.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage836 (G836.map_usage (Stream.Json.parse_opt s)) in
+   p836 "usage prompt only" (mu {|{"promptTokenCount":836}|});
+   p836 "usage candidates only" (mu {|{"candidatesTokenCount":836}|});
+   p836 "usage total only" (mu {|{"totalTokenCount":836}|});
+   p836 "usage thoughts only" (mu {|{"thoughtsTokenCount":836}|});
+   p836 "usage cached only" (mu {|{"cachedContentTokenCount":836}|});
+   p836 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":1672}|});
+   p836 "usage negative prompt" (mu {|{"promptTokenCount":-1672,"candidatesTokenCount":-836}|});
+   p836 "usage float counts" (mu {|{"promptTokenCount":836.5,"candidatesTokenCount":1672.5}|});
+   p836 "usage cost string" (mu {|{"cost":"836","promptTokenCount":836}|});
+   p836 "usage empty object" (mu {|{}|});
+   p836 "usage null json" (mu {|{"trafficType":"836","promptTokenCount":1672}|});
+   p836 "usage extra fields" (mu {|{"promptTokenCount":836,"candidatesTokenCount":836,"totalTokenCount":836,"cachedContentTokenCount":1672,"thoughtsTokenCount":1672,"toolUsePromptTokenCount":836,"cost":8.36}|});
+   let cont ss = usage836 (G836.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p836 "continued empty" (cont []);
+   p836 "continued single" (cont [ {|{"candidatesTokenCount":836,"cost":1.836}|} ]);
+   p836 "continued three cost" (cont
+   [ {|{"promptTokenCount":836,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1672,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":836,"candidatesTokenCount":7}|} ]);
+   p836 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":1672,"cachedContentTokenCount":836,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":836,"candidatesTokenCount":2}|} ]);
+   p836 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":1672,"totalTokenCount":836}|}; {|{"thoughtsTokenCount":836,"totalTokenCount":1672}|} ]);
+   p836 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":836,"cost":2.836}|}; {|{"promptTokenCount":1672,"cost":0.836}|} ]);
+   p836 "sum tokens empty" (match G836.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p836 "sum tokens single neg" (match G836.sum_tokens [ Some (-836.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p836 "step text finish same" (seq836
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi836"}]}}]}|} ]);
+   p836 "step call finish same" (seq836
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c836","name":"f","args":{"x":836}}},{"text":"post836"}]}}]}|} ]);
+   p836 "step reasoning only frame" (step1_836 (cand836 {|{"text":"t836","thoughtSignature":"ts836"}|}));
+   p836 "step two calls same frame" (step1_836 (cand836
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":836}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p836 "step thought sig only part" (step1_836 (cand836 {|{"text":"t836","thought":false,"thoughtSignature":"sig836"}|}));
+   p836 "step text empty no thought" (seq836 [ cand836 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p836 "step call args string" (step1_836 (cand836 {|{"functionCall":{"id":"c836","name":"f","args":836}}|}));
+   p836 "step call args int" (step1_836 (cand836 {|{"functionCall":{"id":"c836","name":"f","args":true}}|}));
+   p836 "step call args null" (step1_836 (cand836 {|{"functionCall":{"id":"c836","name":"f","args":"x836"}}|}));
+   p836 "step call args array" (step1_836 (cand836 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p836 "step call id numeric" (step1_836 (cand836 {|{"functionCall":{"id":"c836","args":{}}}|}));
+   p836 "step call name numeric" (step1_836 (cand836 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p836 "step executable code part" (step1_836 (cand836 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK836","output":"836"}}|}));
+   p836 "step inline missing mime" (step1_836 (cand836 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p836 "step inline missing data" (step1_836 (cand836 {|{"inlineData":{"mimeType":836,"data":"AA836"}}|}));
+   p836 "step file data part" (step1_836 (cand836 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b836/v836.mov"}}|}));
+   p836 "step candidate index" (step1_836
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p836 "step finish numeric" (seq836 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p836 "step usage only frame" (seq836 [ {|{"usageMetadata":{"promptTokenCount":836}}|} ]);
+   p836 "step feedback other" (seq836 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p836 "step error code string" (step1_836 {|{"error":{"message":"m836","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p836 "step candidates empty" (seq836 [ {|{"candidates":[]}|} ]);
+   p836 "step candidates null" (seq836 [ {|{"candidates":null}|} ]);
+   p836 "step top array" (step1_836 {|{}|});
+   p836 "step top number" (step1_836 {|"x836"|});
+   p836 "step role MODEL caps" (step1_836 {|{"candidates":[{"content":{"role":"MODEL836","parts":[{"text":"hi836"}]}}]}|});
+   p836 "step text thought false" (step1_836 (cand836 {|{"text":"hi836","thought":false}|}));
+   p836 "step text thought string" (step1_836 (cand836 {|{"functionCall":{"id":"c836","name":"f","args":{}},"thoughtSignature":"cs836"},{"text":"hi836"}|}));
+   (* N seq finish next sse (16) *)
+   p836 "seq text then error" (seq836 [ cand836 {|{"text":"hi836"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p836 "seq call finish max" (seq836 [ cand836 {|{"functionCall":{"id":"c836","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p836 "seq next before any" (seqnr836 [ `S {|{"text":"hi836"}|}; `N ]);
+   p836 "seq next after finish" (seqnr836 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p836 "sse crlf" (evs836 (G836.parse_sse ("data: " ^ cand836 {|{"text":"hi836"}|} ^ "\n")));
+   p836 "sse multiline data" (evs836 (G836.parse_sse ("id: 836\ndata: " ^ cand836 {|{"text":"hi836"}|} ^ "\n\n")));
+   p836 "sse done marker" (evs836 (G836.parse_sse "data: [DONE]\n\n"));
+   p836 "sse empty body" (evs836 (G836.parse_sse ""));
+   p836 "sse include raw error" (evs836 (G836.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m836\",\"code\":500}}\n\n"));
+   p836 "seq two finishes" (seq836 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p836 "seq feedback then finish" (seq836 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p836 "seq usage twice finish" (seq836
+   [ {|{"usageMetadata":{"promptTokenCount":1672,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":836,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p836 "sse custom route valid" (evs836 (G836.parse_sse ~route:"google/generate836"
+   ("data: " ^ cand836 {|{"text":"hi836"}|} ^ "\n\n")));
+   p836 "sse custom metadata key" (evs836 (G836.parse_sse ~metadata_key:"google836"
+   ("data: " ^ cand836 {|{"text":"hi836"}|} ^ "\n\n")));
+   p836 "seq reasoning call sig" (seq836 [ cand836 {|{"functionCall":{"id":"c836","name":"f","args":{}},"thoughtSignature":"cs836"}|};
+   cand836 {|{"text":"r836","thought":true,"thoughtSignature":"rs836"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p836 "finish events empty parser" (evs836 (Ok (G836.next_request (G836.create_parser ()))))
+   end in
+   let all836 = List.rev !M836.collected836 in
+   let slice836 a836 b836 =
+     List.filteri (fun i836 _ -> i836 >= a836 && i836 < b836) all836
+   in
+   check "D836 1 path consts"
+     (slice836 0 8 =
+      [
+        "/models/m836:x:streamGenerateContent?alt=sse";
+        "/models/m836{y}:streamGenerateContent?alt=sse";
+        "/models/m836@x:streamGenerateContent?alt=sse";
+        "/models/m836~q:streamGenerateContent?alt=sse";
+        "/models/models/m836/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-324@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "836gemini true false true" ])
+   ;
+   check "D836 2 legacy suffix punct"
+     (slice836 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D836 3 legacy version caps"
+     (slice836 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D836 4 omits majors"
+     (slice836 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D836 5 omits live gemma"
+     (slice836 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D836 6 fit escape wrap"
+     (slice836 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-836";
+        "4" ])
+   ;
+   check "D836 7 escape tool schema"
+     (slice836 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'836'&amp;";
+        "&amp;lt;836&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na836\\tb836\\t\\n</system-update>" ])
+   ;
+   check "D836 8 tool config media"
+     (slice836 56 64 =
+      [
+        "{\"text\":\"v836\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x836\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n836\":836}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-8.36}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D836 9 media ref bytes"
+     (slice836 64 72 =
+      [
+        "836&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;836&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d836\",\"parametersJsonSchema\":{\"type\":\"836\"}}";
+        "{\"text\":\"x836\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b836/v836.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D836 10 media types gs"
+     (slice836 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/836\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGODM2\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB836\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA836\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA836\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDgzNg==\"}}" ])
+   ;
+   check "D836 11 contents system sig"
+     (slice836 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA836\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b836/v836.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns836\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u836\"},{\"text\":\"<system-update>\\nt836\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u836\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a836\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r836\",\"thought\":true,\"thoughtSignature\":\"rs836\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t836\",\"thoughtSignature\":\"ts836\"}]}]" ])
+   ;
+   check "D836 12 contents empty lists"
+     (slice836 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x836\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA836\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a836\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA836\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u836\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c836\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r836\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a836\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns836\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u836\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t836\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D836 13 contents omit emoji"
+     (slice836 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r836\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g836\",\"response\":{\"name\":\"g836\",\"content\":\"s836\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id836\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\128836 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 836 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t836\\n\"}]}]" ])
+   ;
+   check "D836 14 calls signed inputs"
+     (slice836 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s836\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s836\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c836\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c836\",\"name\":\"f\",\"args\":8.36},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c836\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c836\",\"name\":\"f\",\"args\":{\"x836\":[1672]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c836\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D836 15 call inputs results"
+     (slice836 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c836\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[836]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c836\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r836\"}}},{\"functionResponse\":{\"id\":\"c836\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s836\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c836\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA836\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a836\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA836\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c836\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b836/v836.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next836\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c836\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA836\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r836\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r836\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c836\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r836\"}}}]}]" ])
+   ;
+   check "D836 16 tool content pending"
+     (slice836 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c836\",\"name\":\"f836.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f836\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f836\",\"response\":{\"name\":\"f836\",\"content\":\"r836\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c836\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a836\\nb836\\nc836\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c836\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post836\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA836\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB836\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail836\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDgzNg==\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c836\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap836\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/836\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r836\",\"thought\":true},{\"text\":\"t836\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s836\"}]}]" ])
+   ;
+   check "D836 17 result omit keep"
+     (slice836 128 136 =
+      [
+        "{\"temperature\":2.836}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":0.836}";
+        "{\"topK\":836}";
+        "{\"seed\":1672}";
+        "{\"maxOutputTokens\":-836}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D836 18 tool content order"
+     (slice836 136 144 =
+      [
+        "{\"stopSequences\":[\"836\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":836,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1672,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium836\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH836\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"836\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi836\"}]}]}" ])
+   ;
+   check "D836 19 gen temp top seed"
+     (slice836 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi836\"}]}],\"serviceTier\":\"standard836\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi836\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi836\"}]}],\"labels\":{\"k836\":\"v836\",\"k836\":\"w836\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi836\"}]}],\"safetySettings\":[836]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi836\"}]}],\"safetySettings\":\"836\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi836\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi836\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s836\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi836\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f836\",\"description\":\"d-f836\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D836 20 gen budget level body"
+     (slice836 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi836\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi836\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f836\",\"description\":\"d-f836\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g836\",\"description\":\"d-g836\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi836\"}]}]}";
+        "{\"maxOutputTokens\":836,\"temperature\":8.36,\"topP\":-0.836,\"topK\":1672,\"seed\":-1672,\"stopSequences\":[\"\",\"x836\"]}";
+        "problem=invalid-request message=ia836 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia836\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua836 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua836\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd836 status=403 code=PERMISSION_DENIED836 body={\"error\":{\"message\":\"pd836\",\"code\":403,\"status\":\"PERMISSION_DENIED836\"}} cause=-";
+        "problem=rate-limit message=rl836 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl836\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D836 21 body tier labels safety"
+     (slice836 160 168 =
+      [
+        "problem=internal message=int836 status=501 code=- body={\"error\":{\"message\":\"int836\",\"code\":501}} cause=-";
+        "problem=internal message=bg836 status=503 code=- body={\"error\":{\"message\":\"bg836\",\"code\":503}} cause=-";
+        "problem=internal message=de836 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de836\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc836 status=404 code=- body={\"error\":{\"message\":\"cc836\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m836 status=- code=400 body={\"error\":{\"message\":\"m836\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m836 status=429 code=- body={\"error\":{\"message\":\"m836\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D836 22 body system tools choice"
+     (slice836 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m836 status=400 code=- body={\"error\":{\"message\":\"m836\",\"code\":400,\"details\":{\"x\":836}}} cause=-";
+        "problem=invalid-request message=m836 status=400 code= body={\"error\":{\"message\":\"m836\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=836 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D836 23 error codes status"
+     (slice836 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D836 24 error fields top"
+     (slice836 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "836";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D836 25 finish mapping terminal"
+     (slice836 192 200 =
+      [
+        "in=836. out=- noncached=836. cached=- reasoning=- total=836. cost=- src=-";
+        "in=- out=836. noncached=- cached=- reasoning=- total=836. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=836. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=836. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=836. reasoning=- total=- cost=- src=-";
+        "in=1672. out=- noncached=1672. cached=- reasoning=- total=1672. cost=- src=-";
+        "in=-1672. out=-836. noncached=-1672. cached=- reasoning=- total=-2508. cost=- src=-";
+        "in=836.5 out=1672.5 noncached=836.5 cached=- reasoning=- total=2509. cost=- src=-" ])
+   ;
+   check "D836 26 filtered usage single"
+     (slice836 200 208 =
+      [
+        "in=836. out=- noncached=836. cached=- reasoning=- total=836. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=1672. out=- noncached=1672. cached=- reasoning=- total=1672. cost=- src=-";
+        "in=1672. out=2508. noncached=0. cached=1672. reasoning=1672. total=836. cost=8.36 src=provider";
+        "None";
+        "in=- out=836. noncached=- cached=- reasoning=- total=836. cost=1.836 src=provider";
+        "in=836. out=18. noncached=836. cached=- reasoning=- total=854. cost=- src=-";
+        "in=1672. out=3. noncached=836. cached=836. reasoning=- total=1675. cost=- src=-" ])
+   ;
+   check "D836 27 usage combos continued"
+     (slice836 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=2508. total=- cost=- src=-";
+        "in=836. out=- noncached=836. cached=- reasoning=- total=836. cost=3.672 src=provider";
+        "none";
+        "-836.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi836 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c836 f {\"x\":836} native=None | Text_start text-0 | Text_delta text-0 post836 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t836 native=google={\"thoughtSignature\":\"ts836\"}";
+        "Ok[2] Tool_call c1 f {\"y\":836} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D836 28 continued sum parser"
+     (slice836 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t836 native=google={\"thoughtSignature\":\"sig836\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c836 f 836 native=None";
+        "Ok[1] Tool_call c836 f true native=None";
+        "Ok[1] Tool_call c836 f \"x836\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D836 29 parser calls args"
+     (slice836 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":836,\"data\":\"AA836\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=836. out=- noncached=836. cached=- reasoning=- total=836. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D836 30 parser parts candidates"
+     (slice836 232 240 =
+      [
+        "Error problem=rate-limit message=m836 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m836\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi836 native=None";
+        "Ok[3] Tool_call c836 f {} native=google={\"thoughtSignature\":\"cs836\"} | Text_start text-0 | Text_delta text-0 hi836 native=None" ])
+   ;
+   check "D836 31 seq next sse"
+     (slice836 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi836 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c836 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi836 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D836 32 sse seq text finish"
+     (slice836 248 256 =
+      [
+        "Error problem=internal message=m836 status=500 code=- body={\"error\":{\"message\":\"m836\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=836. out=1. noncached=836. cached=- reasoning=- total=837. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi836 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi836 native=None";
+        "Ok[1] Tool_call c836 f {} native=google={\"thoughtSignature\":\"cs836\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r836 native=google={\"thoughtSignature\":\"rs836\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs836\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
