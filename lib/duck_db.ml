@@ -1860,6 +1860,12 @@ type attachment = {
   a_db : db;
   a_flush : (db -> (unit, classified_error) result) option;
   a_cleanup : (unit -> unit) option;
+  (* Phase 280: plaintext snapshot source for a sealed
+     mount (its session work file, acked state by
+     construction as in phase 279's sealed main);
+     [None] for plaintext mounts, whose [a_path] is
+     itself the snapshot source. *)
+  a_snap_path : string option;
 }
 
 and db = {
@@ -26957,6 +26963,7 @@ type attached_database = {
   att_name : string;
   att_path : string;
   att_read_only : bool;
+  att_snap_path : string option;
 }
 
 let max_attached = 10
@@ -26965,7 +26972,8 @@ let attached_databases db =
   List.map
     (fun a ->
       { att_name = a.a_name; att_path = a.a_path;
-        att_read_only = a.a_read_only })
+        att_read_only = a.a_read_only;
+        att_snap_path = a.a_snap_path })
     db.attachments
 
 let attach_canon path =
@@ -27052,7 +27060,7 @@ let attach_validate db ~name ~path =
    refuses with the same message and the caller drops
    its session -- no half-mounted schema either way. *)
 let register_attachment db ~name ~path ~read_only ~attached
-    ?flush ?cleanup () =
+    ?flush ?cleanup ?snap_path () =
   match attach_validate db ~name ~path with
   | Error _ as e -> e
   | Ok () ->
@@ -27060,7 +27068,8 @@ let register_attachment db ~name ~path ~read_only ~attached
         db.attachments
         @ [ { a_name = name; a_path = path;
               a_read_only = read_only; a_db = attached;
-              a_flush = flush; a_cleanup = cleanup } ];
+              a_flush = flush; a_cleanup = cleanup;
+              a_snap_path = snap_path } ];
       (* phase 209: attaching inside a transaction
          keeps the schema mounted across a rollback
          (sqlite) but its writes roll back to the
@@ -27524,6 +27533,16 @@ let sync_snapshot_attachments db mounts =
       = String.lowercase_ascii m.att_name
       && a.a_path = m.att_path
       && a.a_read_only = m.att_read_only
+      && a.a_snap_path = m.att_snap_path
+    in
+    (* Phase 280: a sealed mount mirrors from its
+       session work file (acked plaintext), not the
+       sealed bytes at [att_path] whose load always
+       failed to the locked path; the intent-pending
+       check above still watches [att_path], where a
+       cross-file intent would sit. *)
+    let snap_source m =
+      Option.value m.att_snap_path ~default:m.att_path
     in
     (* drop mirrors the live set no longer holds *)
     let kept, dropped =
@@ -27543,11 +27562,12 @@ let sync_snapshot_attachments db mounts =
           with
           | Some a -> (
               match
-                refresh_snapshot_classified a.a_db m.att_path
+                refresh_snapshot_classified a.a_db
+                  (snap_source m)
               with
               | Ok true -> ()
               | Ok false | Error _ -> (
-                  match load_classified m.att_path with
+                  match load_classified (snap_source m) with
                   | Ok fresh ->
                       cleanup_attachment a;
                       db.attachments <-
@@ -27564,7 +27584,7 @@ let sync_snapshot_attachments db mounts =
                           db.attachments;
                       ok := false))
           | None -> (
-              match load_classified m.att_path with
+              match load_classified (snap_source m) with
               | Ok fresh ->
                   db.attachments <-
                     db.attachments
@@ -27572,7 +27592,8 @@ let sync_snapshot_attachments db mounts =
                           a_path = m.att_path;
                           a_read_only = m.att_read_only;
                           a_db = fresh; a_flush = None;
-                          a_cleanup = None } ]
+                          a_cleanup = None;
+                          a_snap_path = m.att_snap_path } ]
               | Error _ -> ok := false))
       mounts;
     !ok && not (pending ())
@@ -29777,10 +29798,10 @@ let attach_validate db ~name ~path =
 
 
 let register_attachment db ~name ~path ~read_only ~attached
-    ?flush ?cleanup () =
+    ?flush ?cleanup ?snap_path () =
   with_db_lock db (fun () ->
       register_attachment db ~name ~path ~read_only ~attached
-        ?flush ?cleanup ())
+        ?flush ?cleanup ?snap_path ())
 
 
 let drop_attachments db =

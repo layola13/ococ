@@ -535,15 +535,17 @@ let () =
   let gate_in_res = await gate_in in
   let gate_out_res = await gate_out in
   Duck_serve.close_client reader_b;
-  check "sealed row_list gate-in queues like plain (dispatch_list)"
-    gate_in_blocked;
+  (* phase 280: list snapshot spool bypasses; the
+     pre-280 queue is pinned by phase280's off arm *)
+  check "sealed row_list gate-in bypasses (phase280)"
+    (not gate_in_blocked);
   check "sealed row_list gate-in exact after rollback"
     (gate_in_res
      = Some
          (Ok [ "3"; "2"; "Ts0"; "Tsmall body 0"; "Ts1";
                "Tsmall body 1"; "Ts2"; "Tsmall body 2" ]));
-  check "sealed snap row_list gate-out queues (locked fallback)"
-    gate_out_blocked;
+  check "sealed snap row_list gate-out bypasses (phase280)"
+    (not gate_out_blocked);
   check "sealed snap row_list gate-out exact after rollback"
     (match gate_out_res with
      | Some (Ok (total :: ncols :: cells)) ->
@@ -661,8 +663,8 @@ let () =
   ignore (Duck_serve.call writer "rollback" []);
   let sealed_mount_res = await sealed_mount_read in
   Duck_serve.close_client reader_c;
-  check "sealed mount read queues (locked fallback)"
-    sealed_mount_blocked;
+  check "sealed mount read bypasses (phase280 work mirror)"
+    (not sealed_mount_blocked);
   check "sealed mount read exact after rollback"
     (sealed_mount_res
      = Some (Ok [ "1"; "2"; "Tb1"; "Tsealed attached body" ]));

@@ -797,7 +797,10 @@ let () =
   let slow_blocked, _slow_ms =
     stream_run "slow-off"
       [ "OPENCODE_DUCK_STREAM_SEND_TIMEOUT_MS=0";
-        "OPENCODE_DUCK_STREAM_SPOOL=off" ]
+        "OPENCODE_DUCK_STREAM_SPOOL=off";
+        (* phase 280: list snapshot spool also off,
+           else the stream bypasses the lock entirely *)
+        "OPENCODE_DUCK_LIST_SNAP=off" ]
       true
   in
   check "slow stream stalls writer (timeout+spool off, measured)"

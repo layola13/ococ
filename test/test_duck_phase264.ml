@@ -784,7 +784,8 @@ let () =
   let gen_db = diec (D.load_classified duck_file) in
   let mount_plain =
     { D.att_name = "aux"; D.att_path = afile;
-      D.att_read_only = true }
+      D.att_read_only = true;
+      D.att_snap_path = None }
   in
   check "sync mirror plaintext mount"
     (D.sync_snapshot_attachments gen_db [ mount_plain ]

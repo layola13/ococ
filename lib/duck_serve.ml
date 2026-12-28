@@ -670,7 +670,7 @@ let reload_with srv core =
      work dirs are cleaned, then re-attach fresh
      sessions from the acked files *)
   D.drop_attachments srv.db;
-  match core srv with
+  let result = match core srv with
   | Error _ as e -> e
   | Ok () ->
       let rec go = function
@@ -691,6 +691,15 @@ let reload_with srv core =
                | Error _ as e -> e)
       in
       go mounts
+  in
+  (* Phase 280: re-attached sealed mounts live on new
+     work files; refresh the mirror or snapshot reads
+     would stat/load the dropped session's path *)
+  let mounts = D.attached_databases srv.db in
+  Mutex.lock srv.mounts_m;
+  srv.mounts <- mounts;
+  Mutex.unlock srv.mounts_m;
+  result
 
 let reload srv = reload_with srv reload_core
 
@@ -2416,11 +2425,12 @@ let apply_op_db srv db op args =
       let result = apply_op_attach srv name path false in
       (match result with
        | Ok _ when db == srv.db ->
+           (* Phase 280: mirror from the live registry
+              so a sealed mount's work-file snapshot
+              source rides along *)
+           let mounts = D.attached_databases srv.db in
            Mutex.lock srv.mounts_m;
-           srv.mounts <-
-             srv.mounts
-             @ [ { D.att_name = name; D.att_path = path;
-                   D.att_read_only = false } ];
+           srv.mounts <- mounts;
            Mutex.unlock srv.mounts_m
        | _ -> ());
       result
@@ -2431,11 +2441,9 @@ let apply_op_db srv db op args =
           let result = apply_op_attach srv name path read_only in
           (match result with
            | Ok _ when db == srv.db ->
+               let mounts = D.attached_databases srv.db in
                Mutex.lock srv.mounts_m;
-               srv.mounts <-
-                 srv.mounts
-                 @ [ { D.att_name = name; D.att_path = path;
-                       D.att_read_only = read_only } ];
+               srv.mounts <- mounts;
                Mutex.unlock srv.mounts_m
            | _ -> ());
           result
@@ -4317,6 +4325,70 @@ let trim_snap_pool srv =
    like a missing plain file.  OPENCODE_DUCK_SEALED_SNAP=off
    restores the pre-279 locked path for sealed
    mains (A/B / rollback). *)
+(* Phase 280 helpers shared by [snapshot_read] and
+   the list snapshot spool ([dispatch_list]): pick or
+   grow a pool generation (returned locked), the
+   mount snapshot source, and the sealed residency
+   drop. *)
+let pick_snap_gen srv =
+  Mutex.lock srv.snap_m;
+  let gen =
+    let rec pick = function
+      | [] -> None
+      | gen :: rest ->
+          if Mutex.try_lock gen.gen_m then Some gen
+          else pick rest
+    in
+    match pick srv.snap_pool with
+    | Some gen -> Some gen
+    | None ->
+        if List.length srv.snap_pool < snap_pool_cap ()
+        then begin
+          let gen =
+            { gen_db = None; gen_m = Mutex.create () }
+          in
+          Mutex.lock gen.gen_m;
+          srv.snap_pool <- srv.snap_pool @ [ gen ];
+          Some gen
+        end
+        else
+          (* pool full and all busy: queue on the
+             first generation *)
+          match srv.snap_pool with
+          | first :: _ ->
+              Mutex.unlock srv.snap_m;
+              Mutex.lock first.gen_m;
+              Mutex.lock srv.snap_m;
+              Some first
+          | [] -> None
+  in
+  Mutex.unlock srv.snap_m;
+  gen
+
+let mount_snap_source mount =
+  Option.value mount.D.att_snap_path
+    ~default:mount.D.att_path
+
+let sealed_snap_off () =
+  Sys.getenv_opt "OPENCODE_DUCK_SEALED_SNAP" = Some "off"
+
+(* A generation that mirrored sealed state (sealed
+   main, or a sealed mount under any main) drops
+   after the read for the phase-279 residency bound;
+   plain generations keep phase-254 retention. *)
+let drop_gen_if_sealed srv gen attached =
+  let sealed_mount =
+    match attached with
+    | `Attached (_, mount) -> mount.D.att_snap_path <> None
+    | `Main -> false
+  in
+  if srv.sealed <> None || sealed_mount then begin
+    Mutex.lock gen.gen_m;
+    gen.gen_db <- None;
+    Mutex.unlock gen.gen_m;
+    srv.compact_pending <- true
+  end
+
 let snapshot_read srv op args =
   let snap_path =
     match srv.sealed with
@@ -4374,6 +4446,13 @@ let snapshot_read srv op args =
                         = String.lowercase_ascii schema)
                       mounts
                   with
+                  | Some mount
+                    when mount.D.att_snap_path <> None
+                         && sealed_snap_off () ->
+                      (* phase 280: the off arm restores
+                         the locked path for sealed
+                         mounts too *)
+                      `Fallback
                   | Some mount -> `Attached (mounts, mount)
                   | None -> `Fallback
                 end)
@@ -4393,7 +4472,7 @@ let snapshot_read srv op args =
             match attached with
             | `Main -> Some None
             | `Attached (_, mount) -> (
-                match Unix.stat mount.D.att_path with
+                match Unix.stat (mount_snap_source mount) with
                 | mst ->
                     Some
                       (Some
@@ -4403,39 +4482,9 @@ let snapshot_read srv op args =
           match mount_stat with
           | None -> None
           | Some mount_stat ->
-          (* pick or grow a generation, locked *)
-          Mutex.lock srv.snap_m;
-          let gen =
-            let rec pick = function
-              | [] -> None
-              | gen :: rest ->
-                  if Mutex.try_lock gen.gen_m then Some gen
-                  else pick rest
-            in
-            match pick srv.snap_pool with
-            | Some gen -> Some (gen, true)
-            | None ->
-                if List.length srv.snap_pool < snap_pool_cap ()
-                then begin
-                  let gen =
-                    { gen_db = None; gen_m = Mutex.create () }
-                  in
-                  Mutex.lock gen.gen_m;
-                  srv.snap_pool <- srv.snap_pool @ [ gen ];
-                  Some (gen, true)
-                end
-                else
-                  (* pool full and all busy: queue on
-                     the first generation *)
-                  match srv.snap_pool with
-                  | first :: _ -> Some (first, false)
-                  | [] -> None
-          in
-          Mutex.unlock srv.snap_m;
-          (match gen with
+          (match pick_snap_gen srv with
            | None -> None
-           | Some (gen, locked) ->
-               if not locked then Mutex.lock gen.gen_m;
+           | Some gen ->
                (* Phase 279: a rename-under-read retry
                   runs after this generation's lock is
                   released, not nested inside it -- the
@@ -4527,7 +4576,7 @@ let snapshot_read srv op args =
                          match (attached, mount_stat) with
                          | `Main, _ -> true
                          | `Attached (_, mount), Some (mino, msize) -> (
-                             match Unix.stat mount.D.att_path with
+                             match Unix.stat (mount_snap_source mount) with
                              | mst ->
                                  mst.Unix.st_ino = mino
                                  && mst.Unix.st_size >= msize
@@ -4558,12 +4607,7 @@ let snapshot_read srv op args =
                   still ~12ms against the ~440ms
                   locked queue).  Plain mains keep
                   the phase-254 retention. *)
-               if srv.sealed <> None then begin
-                 Mutex.lock gen.gen_m;
-                 gen.gen_db <- None;
-                 Mutex.unlock gen.gen_m;
-                 srv.compact_pending <- true
-               end;
+               drop_gen_if_sealed srv gen attached;
                match outcome with
                | `Done result -> result
                | `Retry -> attempt (retries - 1)))
@@ -4879,8 +4923,7 @@ let dispatch srv session op args =
              the reply, not at the handler loop
              head, so the RSS bound holds when the
              client observes the answer. *)
-          if srv.compact_pending && srv.sealed <> None
-          then begin
+          if srv.compact_pending then begin
             srv.compact_pending <- false;
             if
               srv.allow_shutdown
@@ -5016,23 +5059,29 @@ let cell_field_len = function
   | D.Int i -> 1 + String.length (Int64.to_string i)
   | D.Text s -> 1 + String.length s
 
-let fold_table srv qualified name init f =
+let fold_table_db db qualified name init f =
   if qualified then
-    D.fold_rows_qualified_classified srv.db name init f
-  else D.fold_rows_classified srv.db name init f
+    D.fold_rows_qualified_classified db name init f
+  else D.fold_rows_classified db name init f
 
-let stream_ncols srv qualified name =
+let fold_table srv qualified name init f =
+  fold_table_db srv.db qualified name init f
+
+let stream_ncols_db db qualified name =
   if qualified then 0
   else
-    match D.table_columns srv.db name with
+    match D.table_columns db name with
     | Some columns -> List.length columns
     | None -> 0
 
+let stream_ncols srv qualified name =
+  stream_ncols_db srv.db qualified name
+
 (* Write one [row_list] reply frame streamed; returns
    [false] when an [err] frame was written instead. *)
-let write_row_list_frame srv fd id qualified name =
+let write_row_list_frame_db db fd id qualified name =
   let measured =
-    fold_table srv qualified name (0, 0, 0)
+    fold_table_db db qualified name (0, 0, 0)
       (fun (rows, _ncols, bytes) row ->
         let row_bytes =
           List.fold_left
@@ -5071,7 +5120,7 @@ let write_row_list_frame srv fd id qualified name =
       put_u32 buf payload_len;
       List.iter put_field header_fields;
       let written =
-        fold_table srv qualified name 0 (fun rows row ->
+        fold_table_db db qualified name 0 (fun rows row ->
             List.iter
               (fun cell -> put_field (cell_to_field cell))
               row;
@@ -5088,11 +5137,11 @@ let write_row_list_frame srv fd id qualified name =
 
 (* Write one [row_list_stream] reply: chunk frames then
    the ok/err terminator. *)
-let write_row_list_stream srv fd id qualified name =
+let write_row_list_stream_db db fd id qualified name =
   let chunk = ref [] in
   let chunk_rows = ref 0 in
   let chunk_bytes = ref 0 in
-  let ncols = ref (stream_ncols srv qualified name) in
+  let ncols = ref (stream_ncols_db db qualified name) in
   let flush_chunk () =
     if !chunk_rows > 0 then begin
       write_frame fd
@@ -5105,7 +5154,7 @@ let write_row_list_stream srv fd id qualified name =
     end
   in
   let result =
-    fold_table srv qualified name 0 (fun total row ->
+    fold_table_db db qualified name 0 (fun total row ->
         if !ncols = 0 then ncols := List.length row;
         let fields = List.map cell_to_field row in
         chunk := fields :: !chunk;
@@ -5130,6 +5179,293 @@ let write_row_list_stream srv fd id qualified name =
       flush_chunk ();
       write_frame fd
         [ id; "err"; D.error_kind_to_string e.kind; e.message ]
+
+let write_row_list_frame srv fd id qualified name =
+  write_row_list_frame_db srv.db fd id qualified name
+
+let write_row_list_stream srv fd id qualified name =
+  write_row_list_stream_db srv.db fd id qualified name
+
+(* Phase 280: list snapshot spool.  [row_list] /
+   [row_list_stream] (and qualified forms) used to
+   queue behind the rw lock for a whole transaction
+   hold on plain and sealed mains alike (phase 279
+   pinned that parity): the wire fold ran on the
+   live db under the read lock.  Now a non-transaction
+   list folds a snapshot generation -- the same
+   acked file / sealed work file point reads use --
+   into an anonymous spool under the generation lock,
+   verifies the main/mount stat discipline, drops a
+   sealed generation for residency, and only then
+   copies the spool to the socket, so a transaction
+   holder neither queues the list nor is stalled by
+   a slow list reader, and the list answers the
+   pre-txn acked state exactly as a point read does.
+   Bounds/fallbacks, stated: at most 262144 rows
+   (the phase-278 spool bound; larger lists keep the
+   locked direct/spool path), unknown schema /
+   malformed name / missing main file / sealed mount
+   with OPENCODE_DUCK_SEALED_SNAP=off keep the locked
+   path's exact errors, a spool create failure falls
+   back, and OPENCODE_DUCK_LIST_SNAP=off restores the
+   pre-280 locked path (A/B / rollback).  A table
+   absent from the acked generation answers the
+   generation's exact error frame (pre-txn semantics,
+   as point reads).  Returns [Some spool_fd] ready to
+   copy, [None] to fall back. *)
+let snapshot_list_spool srv id stream qualified name =
+  if Sys.getenv_opt "OPENCODE_DUCK_LIST_SNAP" = Some "off"
+  then None
+  else
+    let snap_path =
+      match srv.sealed with
+      | None -> Some srv.db_path
+      | Some session ->
+          if sealed_snap_off () then None
+          else Some (Duck_sealed.session_work_path session)
+    in
+    match snap_path with
+    | None -> None
+    | Some snap_path ->
+        let attached =
+          if not qualified then `Main
+          else
+            match String.index_opt name '.' with
+            | None -> if name = "" then `Fallback else `Main
+            | Some i ->
+                let schema = String.sub name 0 i in
+                let table =
+                  String.sub name (i + 1)
+                    (String.length name - i - 1)
+                in
+                if schema = "" || table = "" then `Fallback
+                else if
+                  String.lowercase_ascii schema = "main"
+                then `Main
+                else begin
+                  Mutex.lock srv.mounts_m;
+                  let mounts = srv.mounts in
+                  Mutex.unlock srv.mounts_m;
+                  match
+                    List.find_opt
+                      (fun m ->
+                        String.lowercase_ascii m.D.att_name
+                        = String.lowercase_ascii schema)
+                      mounts
+                  with
+                  | Some mount
+                    when mount.D.att_snap_path <> None
+                         && sealed_snap_off () ->
+                      `Fallback
+                  | Some mount -> `Attached (mounts, mount)
+                  | None -> `Fallback
+                end
+        in
+        (match attached with
+         | `Fallback -> None
+         | (`Main | `Attached _) as attached ->
+             let rec attempt retries =
+               match Unix.stat snap_path with
+               | exception Unix.Unix_error _ -> None
+               | st -> (
+                   let ino = st.Unix.st_ino in
+                   let size = st.Unix.st_size in
+                   let mount_stat =
+                     match attached with
+                     | `Main -> Some None
+                     | `Attached (_, mount) -> (
+                         match
+                           Unix.stat (mount_snap_source mount)
+                         with
+                         | mst ->
+                             Some
+                               (Some
+                                  ( mst.Unix.st_ino,
+                                    mst.Unix.st_size ))
+                         | exception Unix.Unix_error _ -> None)
+                   in
+                   match mount_stat with
+                   | None -> None
+                   | Some mount_stat -> (
+                       match pick_snap_gen srv with
+                       | None -> None
+                       | Some gen ->
+                           let outcome =
+                             Fun.protect
+                               ~finally:(fun () ->
+                                 Mutex.unlock gen.gen_m)
+                               (fun () ->
+                                 let db =
+                                   let fresh () =
+                                     match
+                                       D.load_classified
+                                         snap_path
+                                     with
+                                     | Ok db ->
+                                         gen.gen_db <- Some db;
+                                         Some db
+                                     | Error _ ->
+                                         gen.gen_db <- None;
+                                         None
+                                   in
+                                   match gen.gen_db with
+                                   | Some db -> (
+                                       match
+                                         D.refresh_snapshot_classified
+                                           ~stat:st db snap_path
+                                       with
+                                       | Ok true -> Some db
+                                       | Ok false | Error _ ->
+                                           fresh ())
+                                   | None -> fresh ()
+                                 in
+                                 let db =
+                                   match (db, attached) with
+                                   | Some db, `Attached (mounts, _)
+                                     ->
+                                       if
+                                         D.sync_snapshot_attachments
+                                           db mounts
+                                       then Some db
+                                       else None
+                                   | db, `Main -> db
+                                   | None, `Attached _ -> None
+                                 in
+                                 match db with
+                                 | None -> `Done None
+                                 | Some db ->
+                                     let count =
+                                       if qualified then
+                                         D.qualified_table_row_count
+                                           db name
+                                       else
+                                         match
+                                           D.table_columns db name
+                                         with
+                                         | Some _ ->
+                                             Some
+                                               (D.table_row_count
+                                                  db name)
+                                         | None -> None
+                                     in
+                                     (match count with
+                                      | Some n when n > 262144 ->
+                                          `Done None
+                                      | _ -> (
+                                          let path =
+                                            Filename.concat
+                                              (Filename.get_temp_dir_name
+                                                 ())
+                                              (incr
+                                                 stream_spool_counter;
+                                               Printf.sprintf
+                                                 "duck-list-snap-%d-%d"
+                                                 (Unix.getpid ())
+                                                 !stream_spool_counter)
+                                          in
+                                          match
+                                            Unix.openfile path
+                                              [ Unix.O_CLOEXEC;
+                                                Unix.O_RDWR;
+                                                Unix.O_CREAT;
+                                                Unix.O_EXCL ]
+                                              0o600
+                                          with
+                                          | exception
+                                              Unix.Unix_error _ ->
+                                              `Done None
+                                          | spool_fd ->
+                                              (try Unix.unlink path
+                                               with
+                                               | Unix.Unix_error _
+                                                 ->
+                                                 ());
+                                              let folded =
+                                                try
+                                                  D.with_db_lock db
+                                                    (fun () ->
+                                                      if stream then
+                                                        write_row_list_stream_db
+                                                          db spool_fd
+                                                          id qualified
+                                                          name
+                                                      else
+                                                        ignore
+                                                          (write_row_list_frame_db
+                                                             db spool_fd
+                                                             id
+                                                             qualified
+                                                             name));
+                                                  true
+                                                with _ -> false
+                                              in
+                                              let main_ok =
+                                                match
+                                                  Unix.stat snap_path
+                                                with
+                                                | st' ->
+                                                    st'.Unix.st_ino
+                                                    = ino
+                                                    && st'.Unix.st_size
+                                                       >= size
+                                                | exception
+                                                    Unix.Unix_error _
+                                                  ->
+                                                  false
+                                              in
+                                              let mount_ok =
+                                                match
+                                                  ( attached,
+                                                    mount_stat )
+                                                with
+                                                | `Main, _ -> true
+                                                | ( `Attached
+                                                      (_, mount),
+                                                    Some
+                                                      (mino, msize) )
+                                                  -> (
+                                                    match
+                                                      Unix.stat
+                                                        (mount_snap_source
+                                                           mount)
+                                                    with
+                                                    | mst ->
+                                                        mst.Unix.st_ino
+                                                        = mino
+                                                        && mst.Unix.st_size
+                                                           >= msize
+                                                    | exception
+                                                        Unix.Unix_error
+                                                          _ ->
+                                                        false)
+                                                | `Attached _, None ->
+                                                    false
+                                              in
+                                              if
+                                                folded && main_ok
+                                                && mount_ok
+                                              then
+                                                `Done (Some spool_fd)
+                                              else begin
+                                                (try
+                                                   Unix.close spool_fd
+                                                 with
+                                                 | Unix.Unix_error _
+                                                   ->
+                                                   ());
+                                                if
+                                                  (not folded)
+                                                  || retries <= 0
+                                                then `Done None
+                                                else `Retry
+                                              end)))
+                           in
+                           drop_gen_if_sealed srv gen attached;
+                           match outcome with
+                           | `Done result -> result
+                           | `Retry -> attempt (retries - 1)))
+             in
+             attempt 3)
 
 (* Dispatch one list op straight to the socket under the
    lock discipline; [true] when the op was a list op and
@@ -5276,9 +5612,48 @@ let dispatch_list srv session fd id op args =
              with Unix.Unix_error _ -> ());
           if session.txn <> None then run_to fd
           else
-            match spool_rows with
-            | Some _ -> run_spooled ()
-            | None -> with_read srv.rw (fun () -> run_to fd));
+            (* Phase 280: snapshot generation fold first
+               (no rw lock, pre-txn acked state); the
+               locked spool/direct path is the fallback *)
+            match
+              snapshot_list_spool srv id stream qualified name
+            with
+            | Some spool_fd ->
+                Fun.protect
+                  ~finally:(fun () ->
+                    try Unix.close spool_fd
+                    with Unix.Unix_error _ -> ())
+                  (fun () ->
+                    if srv.compact_pending then begin
+                      srv.compact_pending <- false;
+                      if
+                        srv.allow_shutdown
+                        || (Gc.stat ()).Gc.heap_words
+                           < 4_194_304
+                      then begin
+                        Gc.compact ();
+                        ignore (D.malloc_trim ())
+                      end
+                    end;
+                    ignore (Unix.lseek spool_fd 0 Unix.SEEK_SET);
+                    let buf = Bytes.create 262144 in
+                    let rec copy () =
+                      match
+                        Unix.read spool_fd buf 0
+                          (Bytes.length buf)
+                      with
+                      | 0 -> ()
+                      | r ->
+                          write_all fd
+                            (Bytes.sub_string buf 0 r);
+                          copy ()
+                    in
+                    copy ())
+            | None -> (
+                match spool_rows with
+                | Some _ -> run_spooled ()
+                | None ->
+                    with_read srv.rw (fun () -> run_to fd)));
       true
 
 (* ---- connection handling ---- *)

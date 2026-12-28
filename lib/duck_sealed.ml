@@ -2594,7 +2594,7 @@ let attach_mount db ~factors ~name ~path ?(read_only = false) () =
                        ~read_only ~attached ~flush
                        ~cleanup:(fun () ->
                          cleanup_session session)
-                       ()
+                       ~snap_path:work ()
                    with
                    | Ok () -> Ok ()
                    | Error _ as e ->
