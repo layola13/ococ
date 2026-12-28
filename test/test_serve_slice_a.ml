@@ -360992,5 +360992,812 @@ finish") reqh with
         "Provider:The provider response ended unexpectedly.";
         "ok parts=1" ]))
   ;
+  (* D760 Provider_openai eighty-third deep
+     boundary remainder: rotation D757 openai
+     eighty-second/D758 gemini eighty-second/
+     D759 ai_core eighty-third, next openai
+     eighty-third; self-take continuation,
+     D759 sent 103856 delivered awaiting
+     booking, muse 103855 routine covered by
+     D759, member msgs record-only. explore
+     measured Provider_openai 2004 lines with
+     eighty-two prior faces still has a full
+     remainder (160/256 values differ from
+     D757 after rotation numeric
+     normalization, generic-numeric 137/256),
+     so Provider_openai eighty-third is taken.
+     Pins flipped spellings/shapes with
+     760/1520 values (255/255 gen573 shapes
+     flipped reverse b->a, same as D754
+     direction, opposite D757): consts order
+     and model body, json float,
+     message_of_json, json_of_message, opt/int
+     field, native header, audio, media,
+     lower_user_content, wrap, assistant,
+     tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body760.inc /
+     labels760.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P760 = Provider_openai in
+  let js760 = P760.json_to_string in
+  let obj760 f760 = Message.Object f760 in
+  let str760 s760 = Message.String s760 in
+  let so760 = function None -> "None" | Some s760 -> "Some " ^ s760 in
+  let fo760 = function
+    | None -> "None" | Some f760 -> "Some " ^ string_of_float f760 in
+  let io760 = function
+    | None -> "None" | Some i760 -> "Some " ^ string_of_int i760 in
+  let b760 = string_of_bool in
+  let req760 ?(provider760 = "openai") ?(base_url760 = "")
+      ?(model760 = "m760") msgs760 =
+    { (P760.default_request ~provider:provider760 ~model:model760 msgs760)
+      with P760.base_url = base_url760 } in
+  let err760 (e760 : P760.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e760.problem e760.message (io760 e760.status) (so760 e760.code)
+      (so760 e760.body)
+      (match e760.http with
+       | None -> "None"
+       | Some h760 ->
+           h760.Provider_error.url ^ "/" ^ string_of_int h760.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k760, v760) -> k760 ^ "=" ^ v760) h760.headers))
+      (io760 e760.retry_after_ms) (so760 e760.cause) in
+  let usage760 = function
+    | None -> "None"
+    | Some (u760 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo760 u760.inputTokens) (fo760 u760.outputTokens)
+          (fo760 u760.nonCachedInputTokens) (fo760 u760.cacheReadInputTokens)
+          (fo760 u760.cacheWriteInputTokens) (fo760 u760.reasoningTokens)
+          (fo760 u760.totalTokens) (fo760 u760.cost_usd)
+          (match u760.cost_source with None -> "-" | Some s760 -> s760) in
+  let ev760 = function
+    | Turn.Text_start t760 -> "Text_start " ^ t760.id
+    | Turn.Text_delta t760 -> "Text_delta " ^ t760.id ^ " " ^ t760.text
+    | Turn.Text_end t760 -> "Text_end " ^ t760.id
+    | Turn.Reasoning_start t760 -> "Reasoning_start " ^ t760.id
+    | Turn.Reasoning_delta t760 ->
+        "Reasoning_delta " ^ t760.id ^ " " ^ t760.text
+    | Turn.Reasoning_end t760 -> "Reasoning_end " ^ t760.id
+    | Turn.Tool_input_start t760 -> "Tool_input_start " ^ t760.id ^ " " ^ t760.name
+    | Turn.Tool_input_delta t760 ->
+        "Tool_input_delta " ^ t760.id ^ " " ^ t760.name ^ " " ^ t760.text
+    | Turn.Tool_input_end t760 -> "Tool_input_end " ^ t760.id ^ " " ^ t760.name
+    | Turn.Tool_input_error t760 ->
+        "Tool_input_error " ^ t760.id ^ " " ^ t760.name ^ " raw=" ^ t760.raw
+    | Turn.Tool_call t760 ->
+        "Tool_call " ^ t760.id ^ " " ^ t760.name ^ " " ^ js760 t760.input
+        ^ " pe=" ^ (match t760.providerExecuted with
+                    | None -> "-" | Some x760 -> b760 x760)
+        ^ " nat=" ^ (match t760.native with
+                     | None -> "-" | Some ns760 -> js760 (obj760 ns760))
+    | Turn.Finish t760 ->
+        "Finish " ^ Turn.finish_reason_to_string t760.finish.Turn.reason
+        ^ " raw=" ^ Option.value t760.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage760 t760.usage
+    | Turn.Raw r760 -> "Raw " ^ js760 r760
+    | _ -> "Other" in
+  let evs760 = function
+    | Ok es760 ->
+        "Ok[" ^ string_of_int (List.length es760) ^ "] "
+        ^ String.concat " | " (List.map ev760 es760)
+    | Error e760 -> "Error " ^ err760 e760 in
+  let seq760 ?(require760 = true) ?(raw760 = false) payloads760 =
+    let parser760 =
+      P760.create_parser ~require_finish_reason:require760
+        ~include_raw:raw760 () in
+    let steps760 =
+      List.map (fun p760 -> evs760 (P760.step parser760 p760)) payloads760 in
+    String.concat " ;; " steps760
+    ^ " ;; finish: " ^ evs760 (P760.finish_events parser760) in
+  let sse760 ?(require760 = true) ?(raw760 = false) body760 =
+    evs760
+      (P760.parse_sse ~require_finish_reason:require760 ~include_raw:raw760
+         body760) in
+  let expl760 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t760 ->
+        "targets[" ^ String.concat "," t760.targets ^ "]cap="
+        ^ io760 t760.max_breakpoints in
+  let asset760 source760 mt760 : Ai_core.Media.asset =
+    { source = source760; media_type = mt760 } in
+  let bytes760 mt760 data760 =
+    asset760 (Ai_core.Media.Bytes { data = data760; media_type = mt760 }) mt760 in
+  let b64_760 mt760 data760 =
+    asset760 (Ai_core.Media.Base64 { data = data760; media_type = mt760 }) mt760 in
+  let url760 mt760 u760 =
+    asset760
+      (Ai_core.Media.Url { url = u760; media_type = Some mt760; expires_at = None })
+      mt760 in
+  let ref760 mt760 =
+    asset760
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt760 })
+      mt760 in
+  let try760 f760 = try js760 (f760 ()) with Failure m760 -> "Failure:" ^ m760 in
+  let text760 t760 = Ai_core.Content_part.Text t760 in
+  let med760 ?filename760 a760 =
+    Ai_core.Content_part.Media { asset = a760; filename = filename760; native = None } in
+  let marker760 = Some (obj760 [ ("type", str760 "ephemeral") ]) in
+  let asst760 ?(text760 = "") ?reasoning760 ?(parts760 = []) ?(calls760 = []) () =
+    P760.Assistant
+      { text = text760; reasoning = reasoning760; reasoning_parts = parts760;
+        tool_calls = calls760 } in
+  let call760 id760 name760 input760 : P760.tool_call =
+    { id = id760; name = name760; input = input760; native = None } in
+  let tool760 name760 =
+    P760.make_tool ~name:name760 ~description:"d" ~input_schema:(obj760 []) () in
+  let body760 r760 = try760 (fun () -> P760.body r760) in
+  let schema760 =
+    obj760
+      [ ("type", str760 "object");
+        ("properties", obj760 [ ("input", obj760 [ ("type", str760 "string") ]) ]);
+        ("required", Message.Array [ str760 "input" ]) ] in
+  let ff760 name760 =
+    P760.make_tool ~name:name760 ~description:"d" ~input_schema:schema760
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl760 r760 = expl760 (P760.explicit_of_request r760) in
+  let fr760 r760 =
+    match P760.map_finish_reason r760 with
+    | Ok f760 -> Turn.finish_reason_to_string f760
+    | Error e760 -> "Error:" ^ e760.problem ^ ":" ^ e760.message in
+   let collected760 = ref [] in
+   let p760 _label760 value760 = collected760 := value760 :: !collected760 in
+  (
+  p760 "consts rev" (P760.adapter ^ "|" ^ P760.path ^ "|" ^ P760.default_base_url);
+  p760 "body empty model slash" (body760 (req760 ~model760:"760~Model?760&z=1520" []));
+  p760 "js float 0" (js760 (Message.Float (760.875)));
+  p760 "js float 1" (js760 (Message.Float (-760.760)));
+  p760 "js float 2" (js760 (Message.Float (-7.60e12)));
+  p760 "js float 3" (js760 (Message.Float (1.520e13)));
+  p760 "js float 4" (js760 (Message.Float (1520.760)));
+  p760 "js float 5" (js760 (Message.Float (3e-323)));
+  p760 "js float 6" (js760 (Message.Float (-7.60e-308)));
+  p760 "js float 7" (js760 (Message.Float (1.7976931348623157e308)));
+  p760 "mj '00'" (js760 (P760.message_of_json (Json.Number "00760")));
+  p760 "mj '-00'" (js760 (P760.message_of_json (Json.Number "-760.5")));
+  p760 "mj '+2'" (js760 (P760.message_of_json (Json.Number "760e-3")));
+  p760 "mj '007'" (js760 (P760.message_of_json (Json.Number "760__760")));
+  p760 "mj '2.'" (js760 (P760.message_of_json (Json.Number ".760e2")));
+  p760 "mj '.25'" (js760 (P760.message_of_json (Json.Number "+.760")));
+  p760 "mj '2e'" (js760 (P760.message_of_json (Json.Number "760E")));
+  p760 "mj '2e-'" (js760 (P760.message_of_json (Json.Number "760E-")));
+  p760 "mj '0x1f'" (js760 (P760.message_of_json (Json.Number "0o17")));
+  p760 "mj '2_000'" (js760 (P760.message_of_json (Json.Number "_760")));
+  p760 "jom 0.2" (Json.to_string (P760.json_of_message (Message.Float (-0.))));
+  p760 "jom 2e6" (Json.to_string (P760.json_of_message (Message.Float (7.60e6))));
+  p760 "jom 2e7" (Json.to_string (P760.json_of_message (Message.Float (-7.60e7))));
+  p760 "jom -2e-7" (Json.to_string (P760.json_of_message (Message.Float (3.141592653589793))));
+  p760 "jom 5.491234760890123" (Json.to_string (P760.json_of_message (Message.Float (-. nan))));
+  p760 "jom nan" (Json.to_string (P760.json_of_message (Message.Float (infinity))));
+  p760 "jom infinity" (Json.to_string (P760.json_of_message (Message.Float (760760.760))));
+  p760 "jom neg_infinity" (Json.to_string (P760.json_of_message (Message.Float (760760760760760760.))));
+  p760 "field shape" (js760 (obj760 (P760.opt_field "zz760" (Some (Message.Array [])) [("yy760", Message.Bool true)])));
+  p760 "field shape" (io760 (P760.int_field "mm760" (obj760 [("mm760", str760 "760")])));
+  p760 "native header" ((match P760.native_header (Some [("a", obj760 [("header", Message.Bool true)])]) with None -> "None" | Some j760 -> Json.to_string j760));
+  p760 "native header" ((match P760.native_header (Some [("a", Message.Int 760)]) with None -> "None" | Some j760 -> Json.to_string j760));
+  p760 "native header" ((match P760.native_header (Some [("a", obj760 [("header", Message.Float 7.60)]); ("b", obj760 [("header", Message.Array [str760 "h760"])])]) with None -> "None" | Some j760 -> Json.to_string j760));
+  p760 "native header" ((match P760.native_header (Some [("a", obj760 [("HEADER", str760 "cap760")])]) with None -> "None" | Some j760 -> Json.to_string j760));
+  p760 "native header" ((match P760.native_header (Some [("a", obj760 [("header", obj760 [("y760", Message.Int 1520)])])]) with None -> "None" | Some j760 -> Json.to_string j760));
+  p760 "native header" ((match P760.native_header (Some [("k760", obj760 [("header", obj760 [("header", str760 "1520")])])]) with None -> "None" | Some j760 -> Json.to_string j760));
+  p760 "native header" ((match P760.native_header (Some [("a", obj760 [("header", str760 "first760"); ("header", str760 "second760")])]) with None -> "None" | Some j760 -> Json.to_string j760));
+  p760 "native header" ((match P760.native_header (Some [("header", str760 "bare760")]) with None -> "None" | Some j760 -> Json.to_string j760));
+  p760 "audio audio/aac760" (P760.audio_format "audio/wav760");
+  p760 "audio audio/x-aac760" (P760.audio_format "audio/x-wav760");
+  p760 "audio audio/xx-aac760" (P760.audio_format "audio/vnd.wav760");
+  p760 "audio audio/X-AAC760" (P760.audio_format "Audio/Wav760");
+  p760 "audio aac" (P760.audio_format "wav");
+  p760 "audio x-flac" (P760.audio_format "x-wav");
+  p760 "audio audio/vnd.wave;codecs=760" (P760.audio_format "audio/webm;codecs=760");
+  p760 "audio audio/" (P760.audio_format "audio/760");
+  p760 "audio /" (P760.audio_format "/760");
+  p760 "audio " (P760.audio_format "");
+  p760 "media" (try760 (fun () -> P760.lower_media_part (bytes760 "image/avif760" "zz760") None));
+  p760 "media" (try760 (fun () -> P760.lower_media_part (b64_760 "image/tiff760" "SUkq") (Some "x760.tiff")));
+  p760 "media" (try760 (fun () -> P760.lower_media_part (url760 "video/mkv760" "http://v760") None));
+  p760 "media" (try760 (fun () -> P760.lower_media_part (bytes760 "video/avi760" "zz760") None));
+  p760 "media" (try760 (fun () -> P760.lower_media_part (ref760 "audio/wav760") None));
+  p760 "media" (try760 (fun () -> P760.lower_media_part (ref760 "image/png760") (Some "n760.png")));
+  p760 "media" (try760 (fun () -> P760.lower_media_part (bytes760 "text/md760" "#760") None));
+  p760 "media" (try760 (fun () -> P760.lower_media_part (url760 "audio/wav" "http://j760") None));
+  p760 "media" (try760 (fun () -> P760.lower_media_part (bytes760 "audio/flac760" "zz760") (Some "a760.flac")));
+  p760 "media" (try760 (fun () -> P760.lower_media_part (b64_760 "audio/aac760" "RklG") None));
+  p760 "luc" (try760 (fun () -> P760.lower_user_content None [text760 "c760"; text760 "d760"; text760 "e760"]));
+  p760 "luc" (try760 (fun () -> P760.lower_user_content marker760 [med760 (bytes760 "image/png" "zz"); text760 "m760"]));
+  p760 "luc" (try760 (fun () -> P760.lower_user_content None [med760 (url760 "image/jpeg" "http://j"); med760 (url760 "image/png" "http://i")]));
+  p760 "luc" (try760 (fun () -> P760.lower_user_content marker760 [med760 (url760 "image/gif" "http://g")]));
+  p760 "luc" (try760 (fun () -> P760.lower_user_content None [text760 " "]));
+  p760 "luc" (try760 (fun () -> P760.lower_user_content None [med760 (url760 "image/png" "http://i"); med760 (url760 "image/gif" "http://g"); text760 "after760"]));
+  p760 "luc" (try760 (fun () -> P760.lower_user_content marker760 [text760 "y760"; text760 "z760"]));
+  p760 "luc" (try760 (fun () -> P760.lower_user_content (Some (obj760 [("type", str760 "ephemeral"); ("ttl", Message.Int 760)])) [text760 "b760"]));
+  p760 "wrap lower" (P760.wrap_system_update "&amp;760;");
+  p760 "wrap lower" (P760.wrap_system_update "'760' & \"x\"");
+  p760 "wrap lower" (P760.wrap_system_update "&lt;760&gt;");
+  p760 "wrap lower" (try760 (fun () -> P760.lower_message (P760.System "\n760")));
+  p760 "wrap lower" (try760 (fun () -> P760.lower_message (P760.User "  u760  ")));
+  p760 "wrap lower" (try760 (fun () -> P760.lower_message (P760.System_update "\t")));
+  p760 "wrap lower" (try760 (fun () -> P760.lower_message ~groq:true (P760.System_update "")));
+  p760 "wrap lower" (try760 (fun () -> P760.lower_message (P760.User_content [text760 ""])));
+  p760 "wrap lower" (try760 (fun () -> P760.lower_message (P760.User_content [text760 "h760"])));
+  p760 "wrap lower" (try760 (fun () -> P760.lower_message ~custom:(P760.custom_tools [ff760 "g760"] ["text"]) (P760.User "u760")));
+  p760 "assistant" (try760 (fun () -> P760.lower_message (asst760 ~reasoning760:"r760" ~text760:"" ())));
+  p760 "assistant" (try760 (fun () -> P760.lower_message (asst760 ~text760:"" ())));
+  p760 "assistant" (try760 (fun () -> P760.lower_message ~groq:true (asst760 ~text760:"t760" ~reasoning760:"r760" ())));
+  p760 "assistant" (try760 (fun () -> P760.lower_message (asst760 ~calls760:[call760 "760" "f760" (Message.Array [])] ())));
+  p760 "assistant" (try760 (fun () -> P760.lower_message (asst760 ~text760:"t" ~calls760:[call760 "1" "f" (str760 "raw760")] ())));
+  p760 "assistant" (try760 (fun () -> P760.lower_message (asst760 ~calls760:[call760 "1" "f" (Message.Bool true); call760 "22" "g" (Message.Float (-7.60))] ())));
+  p760 "assistant" (try760 (fun () -> P760.lower_message ~custom:(P760.custom_tools [ff760 "f760"] ["text"]) (asst760 ~calls760:[call760 "1" "f" (obj760 [("input", str760 "")])] ())));
+  p760 "assistant" (try760 (fun () -> P760.lower_message ~custom:(P760.custom_tools [ff760 "f760"] ["text"]) (asst760 ~calls760:[call760 "1" "f" (obj760 [("input", Message.Int 760)])] ())));
+  p760 "assistant" (try760 (fun () -> P760.lower_message ~custom:(P760.custom_tools [ff760 "f760"] ["text"]) (asst760 ~calls760:[call760 "1" "g" (obj760 [("input", Message.Array [])])] ())));
+  p760 "assistant" (try760 (fun () -> P760.lower_message (asst760 ~parts760:[("q760", Some [("openai", obj760 [("k760", str760 "v760")])]); ("p760", None)] ~text760:"t760" ())));
+  p760 "toolcontent" (try760 (fun () -> P760.lower_message (P760.Tool_result {id="y760"; content="s760"})));
+  p760 "toolcontent" (try760 (fun () -> P760.lower_message (P760.Tool_result {id=""; content=""})));
+  p760 "toolcontent" (try760 (fun () -> P760.lower_message (P760.Tool_result_content {id="1"; content=[text760 "cap760 head"; med760 (url760 "image/png" "http://i")]})));
+  p760 "toolcontent" (try760 (fun () -> P760.lower_message (P760.Tool_result_content {id="1"; content=[text760 "only760"; text760 "more760"]})));
+  p760 "toolcontent" (try760 (fun () -> P760.lower_message (P760.Assistant_content [text760 ""])));
+  p760 "toolcontent" (try760 (fun () -> P760.lower_message (P760.Assistant_content [med760 (url760 "image/png" "http://i"); text760 "a760"])));
+  p760 "toolcontent" (try760 (fun () -> P760.lower_message (P760.Assistant_compaction {provider="r760"; id=Some "i760"; encrypted=None; text=Some "t760"})));
+  p760 "toolcontent" (try760 (fun () -> P760.lower_message (P760.Effort_update (Some "high760"))));
+  p760 "cached" (try760 (fun () -> P760.lower_message_cached None (P760.System "s760")));
+  p760 "cached" (try760 (fun () -> P760.lower_message_cached marker760 (P760.User_content [text760 "c760"])));
+  p760 "cached" (try760 (fun () -> P760.lower_message_cached None (P760.User "u760")));
+  p760 "cached" (try760 (fun () -> P760.lower_message_cached marker760 (P760.User_content [text760 "b760"; text760 "a760"])));
+  p760 "cached" (try760 (fun () -> P760.lower_message_cached None (asst760 ~text760:"t760" ~reasoning760:"r760" ())));
+  p760 "cached" (try760 (fun () -> P760.lower_message_cached None (P760.Tool_result {id="1"; content="r760"})));
+  p760 "cached" (js760 (Message.Array (P760.lower_messages_cached None (P760.User "u760"))));
+  p760 "cached" (js760 (Message.Array (P760.lower_messages_cached marker760 (P760.Tool_result_content {id="1"; content=[text760 "a760"; text760 "b760"]}))));
+  p760 "cached" (js760 (Message.Array (P760.lower_messages_cached marker760 (P760.User_content [med760 (url760 "image/png" "http://i")]))));
+  p760 "cached" (try760 (fun () -> P760.lower_message_cached None (P760.System_update "x760")));
+  p760 "has tool" (b760 (P760.has_tool_history [P760.User "u760"; P760.Tool_result {id="1"; content="r760"}]));
+  p760 "has tool" (b760 (P760.has_tool_history [asst760 ~text760:"t760" ()]));
+  p760 "has tool" (b760 (P760.has_tool_history [P760.System "s760"]));
+  p760 "has tool" (b760 (P760.has_tool_history [P760.Assistant_content [text760 "a760"]]));
+  p760 "has tool" (b760 (P760.has_tool_history [asst760 ~reasoning760:"r760" ()]));
+  p760 "has tool" (b760 (P760.has_tool_history [P760.Tool_result_content {id="1"; content=[text760 "r760"]}; P760.User "u760"]));
+  p760 "contains" (b760 (P760.contains_sub "7605" "05"));
+  p760 "contains" (b760 (P760.contains_sub "abc760" "c5"));
+  p760 "contains" (b760 (P760.contains_sub "760" ""));
+  p760 "detect" (P760.max_tokens_field (req760 ~provider760:"groq-760" ~base_url760:"" []) ^ "/" ^ b760 (P760.supports_store (req760 ~provider760:"groq760" ~base_url760:"" [])) ^ "/" ^ b760 (P760.supports_strict_mode (req760 ~provider760:"groq760" ~base_url760:"" [])));
+  p760 "detect" (P760.max_tokens_field (req760 ~provider760:"openrouter-760" ~base_url760:"" []) ^ "/" ^ b760 (P760.supports_store (req760 ~provider760:"openrouter760" ~base_url760:"" [])) ^ "/" ^ b760 (P760.supports_strict_mode (req760 ~provider760:"openrouter760" ~base_url760:"" [])));
+  p760 "detect" (P760.max_tokens_field (req760 ~provider760:"together-760" ~base_url760:"" []) ^ "/" ^ b760 (P760.supports_store (req760 ~provider760:"together760" ~base_url760:"" [])) ^ "/" ^ b760 (P760.supports_strict_mode (req760 ~provider760:"together760" ~base_url760:"" [])));
+  p760 "detect" (P760.max_tokens_field (req760 ~provider760:"fireworks-760" ~base_url760:"" []) ^ "/" ^ b760 (P760.supports_store (req760 ~provider760:"fireworks760" ~base_url760:"" [])) ^ "/" ^ b760 (P760.supports_strict_mode (req760 ~provider760:"fireworks760" ~base_url760:"" [])));
+  p760 "detect" (P760.max_tokens_field (req760 ~provider760:"cerebras-760" ~base_url760:"" []) ^ "/" ^ b760 (P760.supports_store (req760 ~provider760:"cerebras760" ~base_url760:"" [])) ^ "/" ^ b760 (P760.supports_strict_mode (req760 ~provider760:"cerebras760" ~base_url760:"" [])));
+  p760 "detect" (P760.max_tokens_field (req760 ~provider760:"xai-760" ~base_url760:"" []) ^ "/" ^ b760 (P760.supports_store (req760 ~provider760:"xai760" ~base_url760:"" [])) ^ "/" ^ b760 (P760.supports_strict_mode (req760 ~provider760:"xai760" ~base_url760:"" [])));
+  p760 "detect" (P760.max_tokens_field (req760 ~provider760:"perplexity-760" ~base_url760:"" []) ^ "/" ^ b760 (P760.supports_store (req760 ~provider760:"perplexity760" ~base_url760:"" [])) ^ "/" ^ b760 (P760.supports_strict_mode (req760 ~provider760:"perplexity760" ~base_url760:"" [])));
+  p760 "detect" (P760.max_tokens_field (req760 ~provider760:"x" ~base_url760:"https://api.deepseek.com/v1" []) ^ "/" ^ b760 (P760.supports_store (req760 ~provider760:"x" ~base_url760:"https://api.deepseek.com/v1" [])) ^ "/" ^ b760 (P760.supports_strict_mode (req760 ~provider760:"x" ~base_url760:"https://api.deepseek.com/v1" [])));
+  p760 "detect" (P760.max_tokens_field (req760 ~provider760:"x" ~base_url760:"https://api.moonshot.ai/v1" []) ^ "/" ^ b760 (P760.supports_store (req760 ~provider760:"x" ~base_url760:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b760 (P760.supports_strict_mode (req760 ~provider760:"x" ~base_url760:"https://api.z.ai/api/paas/v4" [])));
+  p760 "explicit" (show_expl760 (req760 ~provider760:"openai" ~base_url760:"" ~model760:"gpt-760-mini" []));
+  p760 "explicit" (show_expl760 (req760 ~provider760:"digitalocean" ~base_url760:"" ~model760:"claude-760" []));
+  p760 "explicit" (show_expl760 (req760 ~provider760:"openrouter" ~base_url760:"" ~model760:"anthropic/claude-760-sonnet" []));
+  p760 "explicit" (show_expl760 (req760 ~provider760:"openrouter" ~base_url760:"" ~model760:"openai/gpt-760" []));
+  p760 "explicit" (show_expl760 (req760 ~provider760:"alibaba" ~base_url760:"" ~model760:"qwen3-760" []));
+  p760 "explicit" (show_expl760 (req760 ~provider760:"alibaba" ~base_url760:"" ~model760:"qwq-760-max" []));
+  p760 "explicit" (show_expl760 (req760 ~provider760:"alibaba" ~base_url760:"" ~model760:"glm-760-air" []));
+  p760 "explicit" (show_expl760 (req760 ~provider760:"x" ~base_url760:"https://openrouter.ai/api/v1" ~model760:"google/gemini-760-pro" []));
+  p760 "explicit" (show_expl760 (req760 ~provider760:"x" ~base_url760:"https://inference.do-ai.run/v1" ~model760:"m760" []));
+  p760 "split" ((let (s760,o760,r760)=P760.split_system [P760.System "a760"; P760.System "b760"] in String.concat "+" s760 ^ "@" ^ string_of_int o760 ^ "/" ^ string_of_int (List.length r760)));
+  p760 "split" ((let (s760,o760,r760)=P760.split_system [P760.User "u"; P760.System "a760"; P760.System_update "x760"] in String.concat "+" s760 ^ "@" ^ string_of_int o760 ^ "/" ^ string_of_int (List.length r760)));
+  p760 "split" ((let (s760,o760,r760)=P760.split_system [P760.System_update "x760"; P760.User "u"] in String.concat "+" s760 ^ "@" ^ string_of_int o760 ^ "/" ^ string_of_int (List.length r760)));
+  p760 "split" ((let (s760,o760,r760)=P760.split_system [P760.System "d760"; P760.User "u"; P760.System ""] in String.concat "+" s760 ^ "@" ^ string_of_int o760 ^ "/" ^ string_of_int (List.length r760)));
+  p760 "abstract" ((let a760=P760.abstract_message (P760.System_update "s760") in a760.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt760 -> pt760.Ai_core.Cache_policy.kind) a760.content)));
+  p760 "abstract" ((let a760=P760.abstract_message (P760.User_content [text760 "u760"]) in a760.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt760 -> pt760.Ai_core.Cache_policy.kind) a760.content)));
+  p760 "abstract" ((let a760=P760.abstract_message (P760.Tool_result_content {id="1"; content=[text760 "r760"]}) in a760.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt760 -> pt760.Ai_core.Cache_policy.kind) a760.content)));
+  p760 "abstract" ((let a760=P760.abstract_message (asst760 ~text760:"a760" ()) in a760.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt760 -> pt760.Ai_core.Cache_policy.kind) a760.content)));
+  p760 "abstract" ((let a760=P760.abstract_message (P760.Effort_update (Some "low760")) in a760.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt760 -> pt760.Ai_core.Cache_policy.kind) a760.content)));
+  p760 "cache" ((let (mm760,tm760)=P760.cache_markers (req760 [P760.System "s760"; P760.User "u760"]) in string_of_int (List.length mm760) ^ "/" ^ string_of_int (List.length tm760)));
+  p760 "cache" ((let (mm760,tm760)=P760.cache_markers { (req760 ~provider760:"openrouter" [P760.User "u"; P760.System "s"]) with P760.tools=[tool760 "f760"; tool760 "g760"] } in String.concat "," (List.map (fun (i760,m760)->string_of_int i760 ^ "=" ^ (match m760 with None->"-"|Some v760->js760 v760)) mm760) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v760->js760 v760) tm760)));
+  p760 "cache" ((let p760=P760.cache_placement { (req760 ~provider760:"digitalocean" [P760.User "u"]) with P760.tools=[tool760 "f760"] } in string_of_int (List.length p760.system_hints) ^ "/" ^ string_of_int (List.length p760.message_hints) ^ "/" ^ string_of_int (List.length p760.tool_hints)));
+  p760 "cache" (body760 { (req760 ~provider760:"openrouter" [P760.User "u"]) with P760.tools=[tool760 "f760"; tool760 "g760"] });
+  p760 "cache" (body760 { (req760 [P760.System "s"; P760.User "u"]) with P760.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some false });
+  p760 "cache" (body760 { (req760 [P760.System "s"; P760.User "u"]) with P760.cache=None; cache_marker_writer=Some true });
+  p760 "body opts" (body760 { (req760 [P760.User "u"]) with P760.max_tokens=Some 0 });
+  p760 "body opts" (body760 { (req760 [P760.User "u"]) with P760.temperature=Some 1.760 });
+  p760 "body opts" (body760 { (req760 [P760.User "u"]) with P760.top_p=Some 1.760; frequency_penalty=Some (-0.760); presence_penalty=Some 0.760 });
+  p760 "body opts" (body760 { (req760 [P760.User "u"]) with P760.seed=Some (-760); stop=Some ["b760"; "c760"] });
+  p760 "body opts" (body760 { (req760 [P760.User "u"]) with P760.reasoning_effort=Some "high760" });
+  p760 "body opts" (body760 { (req760 [P760.User "u"]) with P760.store=Some false });
+  p760 "body opts" (body760 { (req760 [P760.User "u"]) with P760.parallel_tool_calls=Some true });
+  p760 "body opts" (body760 { (req760 [P760.User "u"]) with P760.metadata=Some []; safety_identifier=None; prompt_cache_key=None; service_tier=Some "flex760"; verbosity=Some "high760" });
+  p760 "body opts" (body760 { (req760 [P760.User "u"]) with P760.stream_usage=false });
+  p760 "body tools" (body760 { (req760 [P760.User "u"]) with P760.tools=[] });
+  p760 "body tools" (body760 { (req760 [P760.User "u"]) with P760.tools=[tool760 "g760"; tool760 "f760"]; tool_choice=Some P760.Required });
+  p760 "body tools" (body760 { (req760 [P760.User "u"]) with P760.tools=[tool760 "g760"]; tool_choice=Some P760.Auto });
+  p760 "body tools" (body760 { (req760 [P760.User "u"]) with P760.tools=[tool760 "f760"; tool760 "g760"]; tool_choice=Some P760.None_choice });
+  p760 "body tools" (body760 { (req760 [P760.User "u"]) with P760.tools=[tool760 "f760"]; tool_choice=Some (P760.Function "f760") });
+  p760 "body tools" (body760 { (req760 [P760.User "u"]) with P760.tool_choice=Some P760.Required });
+  p760 "body tools" (body760 { (req760 [P760.User "u"]) with P760.tool_choice=Some (P760.Function "z760") });
+  p760 "body tools" (body760 { (req760 [P760.User "u"]) with P760.tools=[P760.make_tool ~name:"n760" ~description:"d760" ~input_schema:(obj760 []) ()] });
+  p760 "body tools" (body760 { (req760 ~provider760:"groq" [P760.User "u"]) with P760.groq=false; tools=[tool760 "f760"] });
+  p760 "body msgs" (body760 (req760 [P760.User "u760"; asst760 ~text760:"a760" (); P760.System "s760"]));
+  p760 "body msgs" (body760 (req760 [P760.System_update "x760"; P760.User "u"]));
+  p760 "body msgs" (body760 (req760 [P760.System_update "x760"; P760.System "s760"; P760.User "u"]));
+  p760 "body msgs" (body760 (req760 [P760.System "s760"; P760.System ""; P760.User "u"]));
+  p760 "body msgs" (body760 { (req760 [P760.User "u"]) with P760.groq=true; reasoning_format=Some "parsed760"; include_reasoning=Some true; user=None });
+  p760 "body msgs" (body760 { (req760 ~model760:"gpt-oss-760" [P760.User "u"]) with P760.groq=true });
+  p760 "body msgs" (body760 { (req760 [asst760 ~reasoning760:"r760" ()]) with P760.groq=true });
+  p760 "body msgs" (body760 (req760 [P760.User "u760"; P760.Tool_result {id="1"; content="r760"}]));
+  p760 "classify" (err760 (P760.classify ~message:"" ()));
+  p760 "classify" (err760 (P760.classify ~message:"m760" ~status:0 ()));
+  p760 "classify" (err760 (P760.classify ~message:"rate_limit760" ~status:429 ()));
+  p760 "classify" (err760 (P760.classify ~message:"quota760" ~status:403 ()));
+  p760 "classify" (err760 (P760.classify ~message:"m" ~status:760 ~code:"invalid_api_key760" ()));
+  p760 "classify" (err760 (P760.classify ~message:"m" ~status:760 ~code:"model_not_found760" ()));
+  p760 "classify" (err760 (P760.classify ~message:"m" ~status:760 ~retry_after_ms:0 ()));
+  p760 "classify" (err760 (P760.classify ~message:"m" ~status:760 ~headers:[("Retry-After","760")] ~url:"https://api.openai.com/v760" ()));
+  p760 "classify" (err760 (P760.classify ~message:"context_length760" ~status:400 ()));
+  p760 "http ci" (err760 (P760.with_http (P760.classify ~message:"m760" ()) ~url:"https://c760/x" ~status:0 ~headers:[]));
+  p760 "http ci" (err760 (P760.with_http (P760.classify ~message:"m760b" ~status:760 ()) ~url:"https://d760" ~status:760 ~headers:[("Z760","w")]));
+  p760 "http ci" (b760 (P760.contains_ci "World760" "WOR"));
+  p760 "http ci" (b760 (P760.contains_ci "World760" "760x"));
+  p760 "http ci" (b760 (P760.contains_ci "a" "A"));
+  p760 "http ci" (b760 (P760.contains_ci "" ""));
+  p760 "finish stop" (fr760 "Stop");
+  p760 "finish length" (fr760 "LENGTH");
+  p760 "finish tool_calls" (fr760 "tool_calls760");
+  p760 "finish content_filter" (fr760 "content_filter760");
+  p760 "finish function_call" (fr760 "function_call760");
+  p760 "finish eos" (fr760 "eos");
+  p760 "finish end_turn" (fr760 "end_turn760");
+  p760 "finish max_tokens" (fr760 "max_tokens760");
+  p760 "finish refusal" (fr760 "refusal760");
+  p760 "usage" (fo760 (P760.sum_tokens [Some 7.60; Some 760.]));
+  p760 "usage" (fo760 (P760.sum_tokens [Some 760.; Some (-760.)]));
+  p760 "usage" (usage760 (P760.map_usage (Some (obj760 [("prompt_tokens",Message.Int 0)]))));
+  p760 "usage" (usage760 (P760.map_usage None));
+  p760 "usage" (usage760 (P760.map_usage (Some (obj760 [("prompt_tokens",Message.Int 1520);("completion_tokens",Message.Int 760);("total_tokens",Message.Int 760)]))));
+  p760 "usage" (usage760 (P760.map_usage (Some (obj760 [("prompt_tokens",Message.Int 760);("prompt_tokens_details",obj760 [("cached_tokens",Message.Int 1520)])]))));
+  p760 "usage" (usage760 (P760.map_usage (Some (obj760 [("completion_tokens",Message.Int 760);("completion_tokens_details",obj760 [("reasoning_tokens",Message.Int 0)])]))));
+  p760 "usage" (usage760 (P760.map_usage (Some (obj760 [("prompt_tokens",str760 "760");("completion_tokens",Message.Float 760.9)]))));
+  p760 "usage" (usage760 (P760.map_usage (Some (obj760 [("cost",Message.Float (-0.760))]))));
+  p760 "reasoning" ((match P760.reasoning_delta (obj760 [("reasoning_content",str760 "")]) with None->"None"|Some (k760,t760)->k760^"="^t760));
+  p760 "reasoning" ((match P760.reasoning_delta (obj760 [("reasoning_text",str760 "r760")]) with None->"None"|Some (k760,t760)->k760^"="^t760));
+  p760 "reasoning" ((match P760.reasoning_delta (obj760 [("reasoning",str760 "r760");("reasoning_text",str760 "r760b")]) with None->"None"|Some (k760,t760)->k760^"="^t760));
+  p760 "reasoning" ((match P760.reasoning_delta (obj760 [("reasoning",Message.Int 760)]) with None->"None"|Some (k760,t760)->k760^"="^t760));
+  p760 "reasoning" (so760 (P760.reasoning_detail_text (obj760 [("reasoning_details",Message.Array [obj760 [("type",str760 "reasoning.summary");("summary",str760 "S760")]])]) ~hide_summary:false));
+  p760 "reasoning" (so760 (P760.reasoning_detail_text (obj760 [("reasoning_details",Message.Array [obj760 [("type",str760 "reasoning.text");("text",str760 "T760")]])]) ~hide_summary:true));
+  p760 "reasoning" (so760 (P760.reasoning_detail_text (obj760 [("reasoning_details",Message.Array [])]) ~hide_summary:false));
+  p760 "reasoning" (so760 (P760.reasoning_detail_text (obj760 [("reasoning_details",Message.Array [obj760 [("type",str760 "reasoning.encrypted760")]])]) ~hide_summary:false));
+  p760 "step" (seq760 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c760\",\"function\":{\"name\":\"f760\",\"arguments\":\"{\\\"x\\\":760}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p760 "step" (seq760 ["{\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p760 "step" (seq760 ["{\"choices\":[{\"delta\":{\"refusal\":\"\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p760 "step" (seq760 ["{\"error\":{\"message\":\"boom760\",\"code\":760}}"]);
+  p760 "step" (seq760 ["760garbage"; "{\"choices\":[{\"delta\":{\"content\":\"a760\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p760 "step" (seq760 ["{\"choices\":[{\"delta\":{\"content\":true},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p760 "step" (seq760 ["{\"choices\":[]}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p760 "step" (seq760 ["{\"choices\":[{\"delta\":\"x760\",\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p760 "step" (seq760 ["{\"choices\":[{\"delta\":{\"reasoning_content\":\"r760\",\"content\":\"a760\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p760 "step usage" (seq760 ["{\"usage\":{\"completion_tokens\":760,\"completion_tokens_details\":{\"reasoning_tokens\":760}}}"; "[DONE]"]);
+  p760 "step usage" (seq760 ["{\"choices\":[{\"delta\":{\"content\":\"a760\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":760}}"; "[DONE]"]);
+  p760 "step usage" (seq760 ~raw760:false ["{\"choices\":[{\"delta\":{\"content\":\"a760\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p760 "step usage" (seq760 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r760\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p760 "step usage" (seq760 ["{\"choices\":[{\"delta\":{\"content\":\"x760\"},\"finish_reason\":\"stop760\"}]}"; "[DONE]"]);
+  p760 "step usage" (seq760 ["{\"choices\":[{\"delta\":{\"content\":\"a760\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":0.760}}"; "[DONE]"]);
+  p760 "step tools" (seq760 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":2,\"id\":\"d760\",\"function\":{\"name\":\"g760\",\"arguments\":\"{\\\"y\\\":760}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p760 "step tools" (seq760 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c760\",\"function\":{\"name\":\"f760\",\"arguments\":\"[760\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"760\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p760 "step tools" (seq760 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c760\",\"function\":{\"name\":\"f760\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c760\",\"function\":{\"name\":\"f760\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p760 "step tools" (seq760 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c760\",\"function\":{\"name\":\"\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p760 "step tools" (seq760 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":null,\"function\":{\"name\":\"f760\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p760 "step tools" (seq760 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c760\",\"function\":{\"name\":\"f760\",\"arguments\":\"[760\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p760 "sse" (sse760 "id:760\ndata: {\"choices\":[{\"delta\":{\"content\":\"a760\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p760 "sse" (sse760 "retry:760\ndata: {\"choices\":[{\"delta\":{\"content\":\"b760\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p760 "sse" (sse760 "data:[DONE]\n\n");
+  p760 "sse" (sse760 "\n\n");
+  p760 "sse" (sse760 ~require760:true "data: {\"choices\":[{\"delta\":{\"content\":\"a760\"},\"finish_reason\":\"length\"}]}\n\n");
+  p760 "sse" (sse760 "event:error760\ndata: {\"error\":{\"message\":\"boom760\"}}\n\n");
+  p760 "sse" (sse760 "data: {\"choices\":[{\"delta\":{\"content\":\"a760\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n");
+  p760 "sse" (sse760 "data: {\"choices\":[{\"delta\":{\"content\":\"a760\"}}]}\r\n\r\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p760 "custom" (String.concat "," (List.map fst (P760.custom_tools [ff760 "f760"] ["grammar760"; "text"])));
+  p760 "custom" (String.concat "," (List.map fst (P760.custom_tools [ff760 "g760"] ["text"; "grammar760"])));
+  p760 "custom" (String.concat "," (List.map fst (P760.custom_tools [] ["text"])));
+  p760 "custom" (body760 { (req760 [P760.User "u"]) with P760.tools=[ff760 "f760"]; freeform_formats=["text"; "grammar760"] });
+  p760 "custom" (body760 { (req760 [P760.User "u"]) with P760.tools=[ff760 "f760"; tool760 "g760"]; freeform_formats=["grammar760"] });
+  p760 "custom" (body760 { (req760 [P760.User "u"; asst760 ~calls760:[call760 "c1" "f760" (obj760 [("input",str760 "bye760")])] ()]) with P760.tools=[ff760 "f760"]; freeform_formats=["text"] });
+  p760 "tail" (body760 (req760 ~provider760:"openrouter" ~base_url760:"https://example.org" ~model760:"m760" [P760.User "u"]));
+  p760 "tail" (js760 (Message.Array [Message.Object [("a760", Message.Int 1520)]; str760 "y760"]));
+  p760 "tail" (seq760 ["{\"choices\":[{\"delta\":{\"content\":\"a760\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late1520\"}}"]);
+  p760 "tail" (usage760 (P760.map_usage (Some (obj760 [("cost",Message.Float 7.60);("completion_tokens",Message.Int 760)]))));
+  p760 "tail" (fr760 "stop760");
+  p760 "tail" (P760.audio_format "audio/ogg;codecs=opus");
+  p760 "tail" (try760 (fun () -> P760.lower_message (P760.User_content [text760 "cap760"; med760 (url760 "image/png" "http://i")])));
+  p760 "tail" (body760 { (req760 [P760.User "u"]) with P760.tools=[tool760 "f760"]; parallel_tool_calls=Some true; tool_choice=Some P760.Auto })
+   );
+   let all760 = List.rev !collected760 in
+   let slice760 a760 b760 =
+     List.filteri (fun i760 _ -> i760 >= a760 && i760 < b760) all760
+   in
+   check "D760 1 consts rev"
+     (slice760 0 8 =
+      [
+        "openai-chat|/chat/completions|https://api.openai.com/v1";
+        "{\"model\":\"760~Model?760&z=1520\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "760.875";
+        "-760.76";
+        "-7600000000000.0";
+        "15200000000000.0";
+        "1520.76";
+        "2.96439e-323" ])
+   ;
+   check "D760 2 js float 6"
+     (slice760 8 16 =
+      [
+        "-7.6e-308";
+        "179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368.0";
+        "760";
+        "-760.5";
+        "0.76";
+        "760760";
+        "76.0";
+        "0.76" ])
+   ;
+   check "D760 3 mj '2e'"
+     (slice760 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "15";
+        "760.0";
+        "-0";
+        "7.6e+06";
+        "-7.6e+07";
+        "3.14159" ])
+   ;
+   check "D760 4 jom 5.491234760890123"
+     (slice760 24 32 =
+      [
+        "-nan";
+        "inf";
+        "760761";
+        "7.60761e+17";
+        "{\"yy760\":true,\"zz760\":[]}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D760 5 native header"
+     (slice760 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"first760\"";
+        "None";
+        "wav760";
+        "wav760" ])
+   ;
+   check "D760 6 audio audio/xx-aac760"
+     (slice760 40 48 =
+      [
+        "vnd.wav760";
+        "Wav760";
+        "wav";
+        "wav";
+        "webm;codecs=760";
+        "760";
+        "760";
+        "" ])
+   ;
+   check "D760 7 media"
+     (slice760 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/avif760;base64,eno3NjA=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/tiff760;base64,SUkq\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v760\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/avi760;base64,eno3NjA=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/md760";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D760 8 media"
+     (slice760 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno3NjA=\",\"format\":\"flac760\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"RklG\",\"format\":\"aac760\"}}";
+        "\"c760d760e760\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}},{\"type\":\"text\",\"text\":\"m760\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}}]";
+        "\" \"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}},{\"type\":\"text\",\"text\":\"after760\"}]" ])
+   ;
+   check "D760 9 luc"
+     (slice760 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"y760\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"z760\"}]";
+        "[{\"type\":\"text\",\"text\":\"b760\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":760}}]";
+        "<system-update>\010&amp;amp;760;\010</system-update>";
+        "<system-update>\010'760' &amp; \"x\"\010</system-update>";
+        "<system-update>\010&amp;lt;760&amp;gt;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\n760\"}";
+        "{\"role\":\"user\",\"content\":\"  u760  \"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\t\\n</system-update>\"}" ])
+   ;
+   check "D760 10 wrap lower"
+     (slice760 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h760\"}";
+        "{\"role\":\"user\",\"content\":\"u760\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"r760\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"t760\",\"reasoning\":\"r760\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"760\",\"type\":\"function\",\"function\":{\"name\":\"f760\",\"arguments\":\"[]\"}}]}" ])
+   ;
+   check "D760 11 assistant"
+     (slice760 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"\\\"raw760\\\"\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"true\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"-7.6\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":760}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":[]}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t760\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"y760\",\"content\":\"s760\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"\",\"content\":\"\"}" ])
+   ;
+   check "D760 12 toolcontent"
+     (slice760 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap760 head\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only760\\nmore760\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":\"s760\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"c760\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D760 13 cached"
+     (slice760 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":\"u760\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"b760\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"a760\"}]}";
+        "{\"role\":\"assistant\",\"content\":\"t760\",\"reasoning_content\":\"r760\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r760\"}";
+        "[{\"role\":\"user\",\"content\":\"u760\"}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"a760\\nb760\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx760\\n</system-update>\"}" ])
+   ;
+   check "D760 14 has tool"
+     (slice760 104 112 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "true";
+        "false" ])
+   ;
+   check "D760 15 contains"
+     (slice760 112 120 =
+      [
+        "true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D760 16 detect"
+     (slice760 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D760 17 explicit"
+     (slice760 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a760+b760@2/0";
+        "@0/3";
+        "@0/2";
+        "d760@1/2";
+        "user:text" ])
+   ;
+   check "D760 18 abstract"
+     (slice760 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-,-";
+        "0/1/1";
+        "{\"model\":\"m760\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f760\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g760\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D760 19 cache"
+     (slice760 144 152 =
+      [
+        "{\"model\":\"m760\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m760\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m760\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":0,\"store\":false}";
+        "{\"model\":\"m760\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":1.76,\"store\":false}";
+        "{\"model\":\"m760\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":1.76,\"frequency_penalty\":-0.76,\"presence_penalty\":0.76,\"store\":false}";
+        "{\"model\":\"m760\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":-760,\"stop\":[\"b760\",\"c760\"],\"store\":false}";
+        "{\"model\":\"m760\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"high760\",\"store\":false}";
+        "{\"model\":\"m760\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D760 20 body opts"
+     (slice760 152 160 =
+      [
+        "{\"model\":\"m760\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m760\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"verbosity\":\"high760\",\"service_tier\":\"flex760\",\"metadata\":{}}";
+        "{\"model\":\"m760\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"store\":false}";
+        "{\"model\":\"m760\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m760\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g760\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"f760\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m760\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g760\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m760\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f760\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g760\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m760\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f760\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":{\"type\":\"function\",\"function\":{\"name\":\"f760\"}},\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D760 21 body tools"
+     (slice760 160 168 =
+      [
+        "{\"model\":\"m760\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"z760\", which is not one of the request's tools";
+        "{\"model\":\"m760\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"n760\",\"description\":\"d760\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m760\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f760\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "{\"model\":\"m760\",\"messages\":[{\"role\":\"user\",\"content\":\"u760\"},{\"role\":\"assistant\",\"content\":\"a760\"},{\"role\":\"system\",\"content\":\"s760\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m760\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx760\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m760\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx760\\n</system-update>\"},{\"role\":\"system\",\"content\":\"s760\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m760\",\"messages\":[{\"role\":\"system\",\"content\":\"s760\"},{\"role\":\"system\",\"content\":\"\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D760 22 body msgs"
+     (slice760 168 176 =
+      [
+        "{\"model\":\"m760\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed760\",\"include_reasoning\":true}";
+        "{\"model\":\"gpt-oss-760\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m760\",\"messages\":[{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r760\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m760\",\"messages\":[{\"role\":\"user\",\"content\":\"u760\"},{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r760\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg= status=None code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m760 status=Some 0 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=rate_limit760 status=Some 429 code=None body=None http=None retry=None cause=None";
+        "problem=auth msg=quota760 status=Some 403 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D760 23 classify"
+     (slice760 176 184 =
+      [
+        "problem=internal msg=m status=Some 760 code=Some invalid_api_key760 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 760 code=Some model_not_found760 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 760 code=None body=None http=None retry=Some 0 cause=None";
+        "problem=internal msg=m status=Some 760 code=None body=None http=https://api.openai.com/v760/760/retry-after=760 retry=None cause=None";
+        "problem=invalid-request msg=context_length760 status=Some 400 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m760 status=Some 0 code=None body=None http=https://c760/x/0/ retry=None cause=None";
+        "problem=internal msg=m760b status=Some 760 code=None body=None http=https://d760/760/z760=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D760 24 http ci"
+     (slice760 184 192 =
+      [
+        "false";
+        "true";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D760 25 finish eos"
+     (slice760 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 767.6";
+        "Some 0.";
+        "in=Some 0. out=None nonc=Some 0. cr=None cw=None rs=None tot=Some 0. cost=None src=-";
+        "None" ])
+   ;
+   check "D760 26 usage"
+     (slice760 200 208 =
+      [
+        "in=Some 1520. out=Some 760. nonc=Some 1520. cr=None cw=None rs=None tot=Some 760. cost=None src=-";
+        "in=Some 760. out=None nonc=Some 0. cr=Some 1520. cw=None rs=None tot=Some 760. cost=None src=-";
+        "in=None out=Some 760. nonc=None cr=None cw=None rs=Some 0. tot=Some 760. cost=None src=-";
+        "in=None out=Some 760.9 nonc=None cr=None cw=None rs=None tot=Some 760.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-";
+        "None";
+        "reasoning_text=r760";
+        "reasoning=r760" ])
+   ;
+   check "D760 27 reasoning"
+     (slice760 208 216 =
+      [
+        "None";
+        "Some S760";
+        "Some T760";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start c760 f760 | Tool_input_delta c760 f760 {\"x\":760} ;; Ok[3] Tool_input_end c760 f760 | Tool_call c760 f760 {\"x\":760} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D760 28 step"
+     (slice760 216 224 =
+      [
+        "Error problem=internal msg=boom760 status=Some 760 code=None body=Some {\"error\":{\"message\":\"boom760\",\"code\":760}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a760 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r760 | Text_start text-0 | Text_delta text-0 a760 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a760 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 760. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 760. cost=None src=-" ])
+   ;
+   check "D760 29 step usage"
+     (slice760 224 232 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 a760 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r760 ;; Ok[2] Reasoning_end reasoning-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x760 ;; Ok[2] Text_end text-0 | Finish unknown raw=stop760 usage=None ;; finish: Ok[1] Finish unknown raw=stop760 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a760 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.76 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.76 src=provider";
+        "Ok[2] Tool_input_start d760 g760 | Tool_input_delta d760 g760 {\"y\":760} ;; Ok[3] Tool_input_end d760 g760 | Tool_call d760 g760 {\"y\":760} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c760 f760 | Tool_input_delta c760 f760 {} | Tool_input_delta c760 f760 {} ;; Ok[3] Tool_input_end c760 f760 | Tool_input_error c760 f760 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D760 30 step tools"
+     (slice760 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c760 f760 | Tool_input_delta c760 f760 [760 ;; Ok[3] Tool_input_end c760 f760 | Tool_input_error c760 f760 raw=[760 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a760 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b760 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a760 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom760 status=None code=None body=Some {\"error\":{\"message\":\"boom760\"}} http=None retry=None cause=None" ])
+   ;
+   check "D760 31 sse"
+     (slice760 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a760 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a760 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f760";
+        "g760";
+        "";
+        "{\"model\":\"m760\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f760\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m760\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f760\",\"description\":\"d\",\"parameters\":{\"type\":\"object\",\"properties\":{\"input\":{\"type\":\"string\"}},\"required\":[\"input\"]},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g760\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m760\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f760\",\"input\":\"bye760\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f760\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D760 32 tail"
+     (slice760 248 256 =
+      [
+        "{\"model\":\"m760\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[{\"a760\":1520},\"y760\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a760 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late1520 status=None code=None body=Some {\"error\":{\"message\":\"late1520\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=None out=Some 760. nonc=None cr=None cw=None rs=None tot=Some 760. cost=Some 7.6 src=provider";
+        "unknown";
+        "ogg;codecs=opus";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap760\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
+        "{\"model\":\"m760\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f760\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
