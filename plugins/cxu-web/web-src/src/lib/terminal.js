@@ -243,16 +243,18 @@ export function createTerm(cols, screenRows) {
     // 20 newline mode. 1048 flag = cursor saved via
     // DECSET 1048/1049 and not yet restored via DECRST.
     // Mouse tracking 1000/1002/1003 + SGR encoding 1006
-    // are terminal-global (not per buffer: alt switches
-    // keep them), DECSC does not save them, and DECSTR /
-    // RIS reset them. The tracking flags are independent
-    // and reporting gates on their union (1003 motion
-    // implies the 1002 drag and 1000 press/release sets);
-    // 1006 alone, with no tracking mode, reports nothing.
+    // and alternate scroll 1007 are terminal-global (not
+    // per buffer: alt switches keep them), DECSC does
+    // not save them, and DECSTR / RIS reset them (1007
+    // default off, the xterm alternateScroll resource
+    // default). The tracking flags are independent and
+    // reporting gates on their union (1003 motion implies
+    // the 1002 drag and 1000 press/release sets); 1006
+    // alone, with no tracking mode, reports nothing.
     modes: { appCursor: false, cursorVisible: true, appKeypad: false,
       backarrowBS: false, focus: false, bracketedPaste: false,
       savedCursor: false, mouse1000: false, mouse1002: false,
-      mouse1003: false, mouseSgr: false },
+      mouse1003: false, mouseSgr: false, alternateScroll: false },
     reverseVideo: false, insertMode: false, newlineMode: false,
     title: "", iconLabel: "", fg: TERM_FG, bg: TERM_BG,
     cursorColor: null, cursorStyle: 0, palette: {}, cellPx: null,
@@ -1174,6 +1176,7 @@ function applyDecMode(term, params, set) {
     else if (p === 1003) term.modes.mouse1003 = set; // any-event tracking
     else if (p === 1004) term.modes.focus = set; // focus events
     else if (p === 1006) term.modes.mouseSgr = set; // SGR mouse encoding
+    else if (p === 1007) term.modes.alternateScroll = set; // alternate scroll
     else if (p === 2004) term.modes.bracketedPaste = set;
     // Other mouse encodings (1005 UTF-8, 1015 urxvt, 1016
     // SGR-pixel), 132-column, Tektronix etc. are not
@@ -1197,7 +1200,7 @@ function applyAnsiMode(term, params, set) {
 // recognized (0). Nothing is reported set that is not.
 const DEC_PERM_RESET = new Set([
   3, 4, 9, 12, 13, 14, 18, 19, 38, 40, 41, 42, 43, 44, 45, 46,
-  80, 95, 1001, 1005, 1007, 1010, 1011,
+  80, 95, 1001, 1005, 1010, 1011,
   1015, 1016, 1034, 1035, 1036, 1037, 1040, 1041, 1042, 1043, 1044,
   1045, 1050, 1051, 1052, 1053, 1060, 1061, 2026, 2027, 2031, 2048,
 ]);
@@ -1230,6 +1233,7 @@ function modeValue(term, priv, ps) {
     case 1003: return on(term.modes.mouse1003);
     case 1004: return on(term.modes.focus);
     case 1006: return on(term.modes.mouseSgr);
+    case 1007: return on(term.modes.alternateScroll);
     case 1039: return 3; // Alt sends ESC (keyToPty)
     case 1046: return 3; // alt-screen switching allowed
     case 1048: return on(term.modes.savedCursor);
@@ -1358,6 +1362,7 @@ function applyCsi(term, params, prefix, inter, final) {
       term.modes.bracketedPaste = false; term.reverseVideo = false;
       term.modes.mouse1000 = false; term.modes.mouse1002 = false;
       term.modes.mouse1003 = false; term.modes.mouseSgr = false;
+      term.modes.alternateScroll = false;
     }
     return; // other intermediates (rect ops, protection...) unimplemented
   }
@@ -2167,6 +2172,68 @@ export function createMouseGate() {
       return out;
     },
     reset() { last = null; },
+  };
+}
+
+// --- Alternate scroll (DECSET 1007) ---
+// xterm ctlseqs: 1007 enables Alternate Scroll Mode
+// (the alternateScroll resource, default off). While
+// the alternate screen is displayed, wheel up/down
+// sends cursor-up/down keys instead of scrolling
+// scrollback. Mouse tracking (1000/1002/1003) takes
+// precedence: with any tracking mode on, the wheel is
+// a mouse report (encodeMouse) and never cursor keys;
+// 1006 encoding alone does not take the wheel. On the
+// main buffer, or with 1007 reset, the wheel is the
+// native scroll it always was. The synthesized keys
+// follow DECCKM exactly like real arrow keys (keyToPty):
+// CSI A/B normally, SS3 A/B under application cursor
+// keys. Horizontal wheel is not converted (xterm only
+// rebinds the vertical scroll-back/scroll-forw actions).
+export const alternateScrollActive = (term) => !!(term && term.alt
+  && term.modes && term.modes.alternateScroll && !mouseTracking(term));
+// Deterministic wheel->lines conversion with sub-line
+// accumulation, so trackpad pixel deltas are neither
+// rounded away nor amplified: the event delta is
+// normalized to pixels (deltaMode 0 pixels as-is, 1
+// lines x linePx, 2 pages x linePx x screenRows; an
+// unusable linePx falls back to 16), added to a signed
+// remainder, and whole lines (truncation toward zero)
+// emit one cursor key each, the remainder carrying to
+// the next event (a direction reversal first cancels
+// the remainder). One event emits at most 100 keys and
+// drops any excess, so a huge delta cannot flood the
+// PTY. A wheel event arriving while alternate scroll
+// is inactive (main buffer, 1007 off, tracking on)
+// clears the remainder, as does switching terms, so
+// no stale fraction leaks into a later gesture.
+const ALT_SCROLL_MAX_KEYS = 100;
+export function createAlternateScrollGate() {
+  let acc = 0, lastTerm = null;
+  return {
+    report(term, ev) {
+      if (term !== lastTerm) { acc = 0; lastTerm = term; }
+      if (!alternateScrollActive(term)) { acc = 0; return null; }
+      if (!ev || !Number.isFinite(ev.deltaY) || !ev.deltaY) return null;
+      const linePx = Number.isFinite(ev.linePx) && ev.linePx > 0
+        ? ev.linePx : 16;
+      const unit = ev.deltaMode === 1 ? linePx
+        : ev.deltaMode === 2
+          ? linePx * Math.max(1, Math.floor(term.screenRows) || 1)
+          : 1;
+      acc += ev.deltaY * unit;
+      let lines = Math.trunc(acc / linePx);
+      if (!lines) return null;
+      if (Math.abs(lines) > ALT_SCROLL_MAX_KEYS) {
+        lines = Math.sign(lines) * ALT_SCROLL_MAX_KEYS;
+        acc = 0; // excess dropped, never a backlog
+      } else acc -= lines * linePx;
+      const key = term.modes.appCursor
+        ? (lines < 0 ? "\x1bOA" : "\x1bOB")
+        : (lines < 0 ? "\x1b[A" : "\x1b[B");
+      return key.repeat(Math.abs(lines));
+    },
+    reset() { acc = 0; lastTerm = null; },
   };
 }
 

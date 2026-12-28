@@ -5,7 +5,7 @@ import { markdown, diffLines, esc } from "./src/lib/markdown.js";
 import { classifyEvent, normModels, normRelay, normSession, msgParts, toolSummary } from "./src/lib/normalize.js";
 import { asArray, unwrap } from "./src/lib/api.js";
 import { themeById, THEMES } from "./src/lib/theme.js";
-import { createTerm, feedTerm, termText, termLines, keyToPty, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, color256, charWidth, resizeTerm, createTermTabs, addTermTab, setTabSession, setTabStatus, feedTab, tabFrame, selectTermTab, closeTermTab, activeTermTab, termTabTitle, failTermTab, restartTermTab, isTabLive, planTermReconnect, planTermRetry, markTabConnected, reconnectDelay, TERM_RECONNECT_MAX, takeTermReplies, takeTermClipboard, writeClipboardTexts, OSC52_MAX_B64, pasteText, focusEvent, mouseTracking, encodeMouse, createMouseGate, setTermCellSize, TERM_FG, TERM_BG, TERM_UPLOAD_MAX, shellQuotePath, termUploadInsert, termPasteFiles, termDropFiles, uploadTermFiles } from "./src/lib/terminal.js";
+import { createTerm, feedTerm, termText, termLines, keyToPty, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, color256, charWidth, resizeTerm, createTermTabs, addTermTab, setTabSession, setTabStatus, feedTab, tabFrame, selectTermTab, closeTermTab, activeTermTab, termTabTitle, failTermTab, restartTermTab, isTabLive, planTermReconnect, planTermRetry, markTabConnected, reconnectDelay, TERM_RECONNECT_MAX, takeTermReplies, takeTermClipboard, writeClipboardTexts, OSC52_MAX_B64, pasteText, focusEvent, mouseTracking, encodeMouse, createMouseGate, alternateScrollActive, createAlternateScrollGate, setTermCellSize, TERM_FG, TERM_BG, TERM_UPLOAD_MAX, shellQuotePath, termUploadInsert, termPasteFiles, termDropFiles, uploadTermFiles } from "./src/lib/terminal.js";
 
 let n = 0;
 const ok = (cond, name) => { assert(cond, name); n++; };
@@ -1889,5 +1889,174 @@ ok(gate.report(gt, motion(null, 5, 3)) === "\x1b[<35;5;3M",
 const gateOff = createMouseGate();
 ok(gateOff.report(mouseTerm(), motion(null)) === null,
   "mouse gate: tracking off reports nothing");
+
+
+// --- Alternate scroll 1007 ---
+const altTerm = (seq) => mouseTerm(seq);
+const aWheel = (deltaY, extra = {}) => ({ deltaY, deltaMode: 0, linePx: 20, ...extra });
+
+// defaults: off (xterm alternateScroll resource default),
+// DECRQM reset (2), no longer permanently reset (4)
+const a0 = altTerm();
+ok(!a0.modes.alternateScroll && !alternateScrollActive(a0),
+  "altscroll: off by default, inactive on main buffer");
+ok(decrqm(a0, 1007) === "\x1b[?1007;2$y",
+  "altscroll: DECRQM ?1007 reset by default (not 4)");
+// set/reset single + combined, DECRQM truthful; the
+// unimplemented encodings beside it still answer 4
+const a1 = altTerm("\x1b[?1007h");
+ok(a1.modes.alternateScroll && decrqm(a1, 1007) === "\x1b[?1007;1$y",
+  "altscroll: ?1007 set alone, DECRQM 1");
+feedTerm(a1, "\x1b[?1005;1015;1016h");
+ok([1005, 1015, 1016].every((m) => decrqm(a1, m) === `\x1b[?${m};4$y`)
+  && a1.modes.alternateScroll,
+  "altscroll: ?1005/1015/1016 still permanently reset beside ?1007");
+feedTerm(a1, "\x1b[?1006h\x1b[?1007l");
+ok(!a1.modes.alternateScroll && a1.modes.mouseSgr
+  && decrqm(a1, 1007) === "\x1b[?1007;2$y",
+  "altscroll: resetting ?1007 leaves ?1006, DECRQM 2");
+feedTerm(a1, "\x1b[?1007;1006h\x1b[?1007;1006l");
+ok(!a1.modes.alternateScroll && !a1.modes.mouseSgr,
+  "altscroll: combined DECSET/DECRST with ?1006");
+// cross-chunk split at every boundary of the sequence
+for (const cut of [1, 3, 5, 8, 11]) {
+  const ac = altTerm();
+  const seq = "\x1b[?1007;1049h";
+  feedTerm(ac, seq.slice(0, cut)); feedTerm(ac, seq.slice(cut));
+  ok(ac.modes.alternateScroll && ac.alt,
+    `altscroll: DECSET split across chunks at ${cut}`);
+}
+// terminal-global like the mouse modes: alt enter/exit
+// keeps it (only its effect is alt-only), DECSC does
+// not save it, DECSTR/RIS reset it, XTSAVE/XTRESTORE
+// round-trips through the same mode path
+const aAlt = altTerm("\x1b[?1007h\x1b[?1049h");
+ok(aAlt.alt && aAlt.modes.alternateScroll && alternateScrollActive(aAlt),
+  "altscroll: survives alt enter and is active there");
+feedTerm(aAlt, "\x1b[?1049l");
+ok(!aAlt.alt && aAlt.modes.alternateScroll && !alternateScrollActive(aAlt),
+  "altscroll: survives alt exit, inactive on main buffer");
+feedTerm(aAlt, "\x1b[?47h");
+ok(aAlt.alt && alternateScrollActive(aAlt),
+  "altscroll: active again on alt re-enter (47)");
+const aSave = altTerm("\x1b[?1007h\x1b7\x1b[?1007l\x1b8");
+ok(!aSave.modes.alternateScroll,
+  "altscroll: DECSC/DECRC does not save/restore ?1007");
+const aSoft = altTerm("\x1b[?1007;1049h\x1b[!p");
+ok(!aSoft.modes.alternateScroll && decrqm(aSoft, 1007) === "\x1b[?1007;2$y",
+  "altscroll: DECSTR resets ?1007");
+const aRis = altTerm("\x1b[?1007;1049h\x1bc");
+ok(!aRis.modes.alternateScroll && !aRis.alt,
+  "altscroll: RIS resets ?1007");
+const aXt = altTerm("\x1b[?1007h\x1b[?1007s\x1b[?1007l");
+ok(!aXt.modes.alternateScroll, "altscroll: cleared after XTSAVE");
+feedTerm(aXt, "\x1b[?1007r");
+ok(aXt.modes.alternateScroll, "altscroll: XTRESTORE restores ?1007");
+// setting ?1007 touches neither screen nor cursor
+const aScr = altTerm("hi\x1b[?1007h");
+ok(termText(aScr) === "hi" && aScr.row === 0 && aScr.col === 2,
+  "altscroll: DECSET ?1007 leaves screen/cursor untouched");
+// per-term isolation
+const aIso = altTerm("\x1b[?1007;1049h");
+ok(alternateScrollActive(aIso) && !alternateScrollActive(altTerm("\x1b[?1049h")),
+  "altscroll: per-term isolation, alt without ?1007 inactive");
+
+// priority: any mouse tracking mode owns the wheel;
+// ?1006 encoding alone does not take it
+for (const mode of [1000, 1002, 1003]) {
+  const ap = altTerm(`\x1b[?1007;${mode};1006;1049h`);
+  ok(!alternateScrollActive(ap)
+    && createAlternateScrollGate().report(ap, aWheel(100)) === null
+    && encodeMouse(ap, wheel(100)) === "\x1b[<65;5;3M",
+    `altscroll: tracking ?${mode} takes precedence over ?1007`);
+}
+const aSgr = altTerm("\x1b[?1007;1006;1049h");
+ok(alternateScrollActive(aSgr),
+  "altscroll: ?1006 alone does not block alternate scroll");
+feedTerm(aSgr, "\x1b[?1000h");
+ok(!alternateScrollActive(aSgr), "altscroll: tracking on blocks it");
+feedTerm(aSgr, "\x1b[?1000l");
+ok(alternateScrollActive(aSgr), "altscroll: tracking off restores it");
+
+// wheel -> cursor keys: pixel delta / linePx whole lines,
+// up is cursor-up, down is cursor-down, DECCKM picks
+// SS3 exactly like a real arrow key (keyToPty)
+const aGate = createAlternateScrollGate();
+const aConv = altTerm("\x1b[?1007;1049h");
+ok(aGate.report(aConv, aWheel(-100)) === "\x1b[A".repeat(5),
+  "altscroll: wheel up 100px/20px = 5x cursor-up CSI A");
+ok(aGate.report(aConv, aWheel(60)) === "\x1b[B".repeat(3),
+  "altscroll: wheel down 60px/20px = 3x cursor-down CSI B");
+feedTerm(aConv, "\x1b[?1h"); // DECCKM application cursor keys
+ok(aGate.report(aConv, aWheel(-20)) === "\x1bOA"
+  && aGate.report(aConv, aWheel(40)) === "\x1bOB".repeat(2),
+  "altscroll: DECCKM on sends SS3 A/B");
+ok(aGate.report(aConv, aWheel(-20))
+  === keyToPty({ key: "ArrowUp" }, aConv),
+  "altscroll: synthesized key matches real ArrowUp under DECCKM");
+feedTerm(aConv, "\x1b[?1l");
+ok(aGate.report(aConv, aWheel(-20)) === "\x1b[A",
+  "altscroll: DECCKM off returns to CSI A");
+// sub-line accumulation: fractions carry, never round away
+const aAcc = createAlternateScrollGate();
+ok(aAcc.report(aConv, aWheel(10)) === null
+  && aAcc.report(aConv, aWheel(10)) === "\x1b[B",
+  "altscroll: two half-line deltas accumulate to one key");
+ok(aAcc.report(aConv, aWheel(30)) === "\x1b[B"
+  && aAcc.report(aConv, aWheel(10)) === "\x1b[B",
+  "altscroll: remainder after whole lines carries forward");
+ok(aAcc.report(aConv, aWheel(15)) === null
+  && aAcc.report(aConv, aWheel(-20)) === null
+  && aAcc.report(aConv, aWheel(-20)) === "\x1b[A",
+  "altscroll: direction reversal cancels remainder first");
+// deltaMode: 1 = lines (fractions accumulate), 2 = pages
+// of screenRows lines; unusable linePx falls back to 16
+const aMode = createAlternateScrollGate();
+ok(aMode.report(aConv, { deltaY: 3, deltaMode: 1, linePx: 20 })
+  === "\x1b[B".repeat(3), "altscroll: deltaMode 1 is lines");
+ok(aMode.report(aConv, { deltaY: 0.5, deltaMode: 1, linePx: 20 }) === null
+  && aMode.report(aConv, { deltaY: 0.5, deltaMode: 1, linePx: 20 }) === "\x1b[B",
+  "altscroll: fractional line deltas accumulate");
+ok(aMode.report(aConv, { deltaY: -1, deltaMode: 2, linePx: 20 })
+  === "\x1b[A".repeat(24),
+  "altscroll: deltaMode 2 is a page of screenRows lines");
+ok(createAlternateScrollGate().report(aConv, { deltaY: -32 })
+  === "\x1b[A".repeat(2),
+  "altscroll: missing linePx falls back to 16px lines");
+// bounded: one event emits at most 100 keys, excess dropped
+const aCap = createAlternateScrollGate();
+ok(aCap.report(aConv, aWheel(100000)) === "\x1b[B".repeat(100)
+  && aCap.report(aConv, aWheel(10)) === null,
+  "altscroll: huge delta capped at 100 keys, no backlog");
+// no conversion: horizontal/zero/invalid deltas, no term
+ok(aGate.report(aConv, aWheel(0)) === null
+  && aGate.report(aConv, { deltaY: NaN, linePx: 20 }) === null
+  && aGate.report(aConv, null) === null
+  && aGate.report(null, aWheel(100)) === null
+  && !alternateScrollActive(null),
+  "altscroll: zero/invalid delta and no term never convert");
+// inactive arrival clears the remainder: alt exit,
+// tracking takeover, term switch and reset() alike
+const aClr = createAlternateScrollGate();
+ok(aClr.report(aConv, aWheel(10)) === null, "altscroll: half line held");
+feedTerm(aConv, "\x1b[?1049l");
+ok(aClr.report(aConv, aWheel(100)) === null,
+  "altscroll: main buffer wheel never converts");
+feedTerm(aConv, "\x1b[?1049h");
+ok(aClr.report(aConv, aWheel(10)) === null
+  && aClr.report(aConv, aWheel(10)) === "\x1b[B",
+  "altscroll: stale remainder cleared by inactive wheel");
+feedTerm(aConv, "\x1b[?1000h");
+ok(aClr.report(aConv, aWheel(10)) === null, "altscroll: tracking wheel held off");
+feedTerm(aConv, "\x1b[?1000l");
+ok(aClr.report(aConv, aWheel(10)) === null,
+  "altscroll: remainder cleared while tracking owned the wheel");
+const aOther = altTerm("\x1b[?1007;1049h");
+ok(aClr.report(aOther, aWheel(10)) === null
+  && aClr.report(aOther, aWheel(10)) === "\x1b[B",
+  "altscroll: term switch clears remainder");
+aClr.reset();
+ok(aClr.report(aOther, aWheel(10)) === null,
+  "altscroll: reset() clears remainder");
 
 console.log(`cxu-web web-src tests: ${n} passed`);

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { api, asArray, errText, pick, unwrap, uploadTermFile } from "../lib/api.js";
 import { diffLines } from "../lib/markdown.js";
 import { normRelay } from "../lib/normalize.js";
-import { termLines, styleCss, keyToPty, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, createTermTabs, addTermTab, findTermTab, activeTermTab, isTabLive, setTabSession, failTermTab, restartTermTab, tabFrame, planTermReconnect, planTermRetry, markTabConnected, selectTermTab, closeTermTab, termTabTitle, resizeTerm, takeTermReplies, takeTermClipboard, writeClipboardTexts, setTermCellSize, pasteText, focusEvent, mouseTracking, createMouseGate, termPasteFiles, termDropFiles, uploadTermFiles } from "../lib/terminal.js";
+import { termLines, styleCss, keyToPty, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, createTermTabs, addTermTab, findTermTab, activeTermTab, isTabLive, setTabSession, failTermTab, restartTermTab, tabFrame, planTermReconnect, planTermRetry, markTabConnected, selectTermTab, closeTermTab, termTabTitle, resizeTerm, takeTermReplies, takeTermClipboard, writeClipboardTexts, setTermCellSize, pasteText, focusEvent, mouseTracking, createMouseGate, alternateScrollActive, createAlternateScrollGate, termPasteFiles, termDropFiles, uploadTermFiles } from "../lib/terminal.js";
 
 // Mirrors cxu RightWorkspacePanel retained tabs: relay
 // (read-only), Git review (read-only), workspace explorer,
@@ -525,11 +525,15 @@ function TerminalTab({ t }) {
   // cell/button/modifiers so pointermove cannot flood).
   const mouseGateRef = React.useRef(null);
   if (!mouseGateRef.current) mouseGateRef.current = createMouseGate();
+  const altScrollGateRef = React.useRef(null);
+  if (!altScrollGateRef.current)
+    altScrollGateRef.current = createAlternateScrollGate();
   const mouseHeldRef = React.useRef(new Set()); // buttons whose press reported
   const mouseTabRef = React.useRef(null);
   if (mouseTabRef.current !== activeKey) {
     mouseTabRef.current = activeKey;
     mouseGateRef.current.reset();
+    altScrollGateRef.current.reset();
     mouseHeldRef.current.clear();
   }
   const mouseCell = (el, clientX, clientY) => {
@@ -566,15 +570,43 @@ function TerminalTab({ t }) {
   // at the root in some browsers. Reads the holder at
   // event time, so no stale tab/socket closure. Ctrl+
   // wheel stays browser zoom, Shift+wheel stays native
-  // scroll/selection bypass, tracking off is untouched.
+  // scroll/selection bypass (both also break any
+  // alternate-scroll sub-line accumulation). Priority:
+  // mouse tracking reports the wheel; only with no
+  // tracking does alternate scroll (?1007, alt buffer)
+  // turn it into cursor keys; otherwise untouched.
   useEffect(() => {
     const el = preRef.current;
     if (!el) return undefined;
     const onWheel = (e) => {
       const tab = activeTermTab(termHolder.state);
-      if (!tab || !mouseTracking(tab.term) || e.shiftKey || e.ctrlKey) return;
+      if (!tab) return;
+      if (e.shiftKey || e.ctrlKey) {
+        altScrollGateRef.current.reset();
+        return;
+      }
       const ws = termHolder.sockets.get(tab.key);
       if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      if (!mouseTracking(tab.term)) {
+        // Alternate scroll, or a plain native scroll:
+        // the gate returns null (and clears its remainder)
+        // whenever ?1007/alt is not in effect, leaving
+        // main-buffer and ?1007-off scrolling untouched.
+        // While active the gesture is consumed even when
+        // the delta is still sub-line and nothing is sent
+        // yet, so scrollback never moves under the program.
+        if (!e.deltaY) return; // horizontal: never converted
+        const active = alternateScrollActive(tab.term);
+        const out = altScrollGateRef.current.report(tab.term, {
+          deltaY: e.deltaY, deltaMode: e.deltaMode,
+          linePx: measureTermPx(el).linePx,
+        });
+        if (!active) return;
+        if (out) ws.send(out);
+        e.preventDefault();
+        return;
+      }
+      altScrollGateRef.current.reset(); // tracking owns the wheel
       const rect = el.getBoundingClientRect();
       const cs = getComputedStyle(el);
       const { charPx, linePx } = measureTermPx(el);

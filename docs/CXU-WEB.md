@@ -535,9 +535,48 @@ motion 同格同按钮同修饰键去重有界不刷 PTY；
 /cxu-web/api/status 与 /api/pty 无 token 401、basic
 status 200、PTY create running、DELETE 204。
 残留：?1005/1015/1016 编码未实现（DECRQM 答 4）、
-?1007 alternate scroll 未做、kitty 键盘/OSC 52
-查询仍未答、浏览器真机鼠标（拖动/滚轮/选区旁路
-手势）未验（§8）。
+kitty 键盘/OSC 52 查询仍未答、浏览器真机鼠标
+（拖动/滚轮/选区旁路手势）未验（§8，?1007
+alternate scroll 已补见下段）。
+终端 alternate scroll 真模拟已补（2026-12-29，红
+探针先行：?1007 设置被吞、DECRQM 答 4、滚轮不转
+光标键）：xterm ctlseqs 语义，?1007 Enable Alternate
+Scroll Mode（alternateScroll 资源，默认关）。模式
+终端全局、非 per-buffer（alt 进出保留、仅 alt 内
+生效），DECSC 不保存，DECSTR/RIS 复位（与鼠标模式
+同口径），DECSET/DECRST 单个与组合参数、跨 chunk
+切分、XTSAVE/XTRESTORE 往返均可；DECRQM ?1007
+如实答 1/2（此前恒答 4），?1005/1015/1016 仍答 4。
+行为：alt 缓冲且 ?1007 开且无鼠标跟踪时，滚轮上/
+下转光标上/下键经既有 PTY websocket 发出、不滚
+scrollback；鼠标跟踪 ?1000/1002/1003 任一开时滚轮
+仍走鼠标报告（跟踪优先于 ?1007），?1006 编码单独
+开不接管滚轮；主缓冲或 ?1007 关时滚轮与现状一致
+（原生滚动，handler 惰性）。合成键随 DECCKM ?1 与
+真方向键同形：常态 CSI A/B、应用光标键 SS3 A/B。
+纯门控/换算 helper（alternateScrollActive/
+createAlternateScrollGate）单测：确定性换算——
+delta 先归一像素（deltaMode 0 像素原值、1 行×实测
+linePx、2 页×linePx×screenRows，linePx 不可用回退
+16），带符号累积、整行（向零截断）每行一键、余数
+结转下个事件（反向先抵余数，触控板小 delta 不被
+舍掉也不放大），单事件至多 100 键、超出丢弃不积
+压刷 PTY；横向滚轮不转换；非 alt/?1007 关/跟踪接
+管时到达的滚轮清余数，换标签/Shift/Ctrl 旁路亦清。
+组件接线最小改动既有非 passive wheel 监听：跟踪
+优先、否则 ?1007 门控，生效时即使子行 delta 未发
+键也 preventDefault 消费手势（scrollback 不在程序
+下移动），Ctrl+wheel 仍浏览器缩放、Shift+wheel 仍
+原生滚动/选区旁路。web-src 测试 759 项（+48），
+bundle 319,005B 重建两次字节一致（sha256
+06ef188f…），serve 真起（127.0.0.1:4249、隔离
+HOME、密码鉴权）shell 与 bundle 字节一致、
+/cxu-web/api/status 与 /api/pty 无 token 401、basic
+status 200、PTY create running、DELETE 204。残留：
+?1005/1015/1016 编码未实现（DECRQM 答 4）、kitty
+键盘/OSC 52 查询仍未答、浏览器真机滚轮（触控板
+deltaMode/linePx 实测手感、Shift/Ctrl 旁路）未验
+（§8）。
 终端 PTY 同会话重连已补（2026-12-28，划掉连通性扫描残留
 「PTY 无同会话重连」）：后端 meta cursor 不再只回放后发一
 次——replay 前发 replay_start、每 replay/live chunk 后发
@@ -740,8 +779,10 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   键盘协议 CSI ?u；鼠标模式已做（见 §7：?1000/
   1002/1003 跟踪 + ?1006 SGR + X10 兜底编码、
   wheel 64–67、Shift 选区旁路、touch 不报），残留
-  ?1005/1015/1016 编码未实现（DECRQM 答 4）、?1007
-  alternate scroll 未做、浏览器真机鼠标未验；
+  ?1005/1015/1016 编码未实现（DECRQM 答 4）、浏览器
+  真机鼠标未验；?1007 alternate scroll 已做（见 §7：
+  alt 内滚轮转光标键、跟踪优先、DECCKM 同形、子行
+  delta 累积），浏览器真机滚轮未验；
   DECRQSS/XTGETTCAP 已答（见 §7），其中
   DECRQSS 的 DECSCA/DECSCL/DECSLPP/DECSCPP/DECSASD/
   DECSSDT/DECSTGLT/DECSACE/DECSNLS 无真状态答无效，
