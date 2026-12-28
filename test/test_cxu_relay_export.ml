@@ -108,7 +108,7 @@ let () =
   let out, ok = run "relay-client codex preview" in
   check ("preview: " ^ out) ok;
   check "preview gateway base"
-    (contains out "/api/relay-gateway/mock/default");
+    (contains out "/api/relay-gateway/@current/@current");
   check "preview path" (contains out ".codex/config.toml");
   check "preview token masked"
     (contains out "…");
@@ -116,7 +116,7 @@ let () =
   check ("codex on: " ^ out) ok;
   let codex = read_file (home ^ "/.codex/config.toml") in
   check "codex base_url"
-    (contains codex "/api/relay-gateway/mock/default/v1");
+    (contains codex "/api/relay-gateway/@current/@current/v1");
   check "codex wire responses"
     (contains codex "wire_api = \"responses\"");
   check "codex unrelated kept" (contains codex "keepme");
@@ -127,7 +127,7 @@ let () =
   let claude = read_file (home ^ "/.claude/settings.json") in
   check "claude env base"
     (contains claude "ANTHROPIC_BASE_URL"
-    && contains claude "/api/relay-gateway/mock/default");
+    && contains claude "/api/relay-gateway/@current/@current");
   check "claude unrelated kept"
     (contains claude "\"KEEP\"" && contains claude "\"dark\"");
   let out, ok = run "relay-client codex status" in
@@ -170,7 +170,7 @@ let () =
   in
   check "agy env four vars (original)"
     (contains agy "AGY_LLM_GATEWAY_URL"
-    && contains agy "/api/relay-gateway/mock/default/v1"
+    && contains agy "/api/relay-gateway/@current/@current/v1"
     && contains agy "AGY_LLM_GATEWAY_API_KEY"
     && contains agy "AGY_LLM_GATEWAY_WIRE_PROTOCOL='openai'"
     && contains agy "AGY_LLM_GATEWAY_MODELS='m1,gemini-3-pro-high"
@@ -401,7 +401,7 @@ let () =
   in
   check "kiro env endpoint"
     (contains kiro "KIRO_KAS_ENDPOINT"
-    && contains kiro "/api/relay-gateway/mock/default/kiro"
+    && contains kiro "/api/relay-gateway/@current/@current/kiro"
     && contains kiro "KIRO_API_KEY"
     && not (contains kiro "LIMITATION"));
   let out, ok = run "relay-client auggie on" in
@@ -411,7 +411,7 @@ let () =
   in
   check "auggie env endpoint"
     (contains auggie "AUGMENT_API_URL"
-    && contains auggie "/api/relay-gateway/mock/default/auggie"
+    && contains auggie "/api/relay-gateway/@current/@current/auggie"
     && contains auggie "AUGMENT_SESSION_AUTH"
     && contains auggie "tenantURL"
     && not (contains auggie "LIMITATION"));
@@ -423,6 +423,55 @@ let () =
   check "kiro off" ok;
   let _, ok = run "relay-client auggie off" in
   check "auggie off" ok;
+
+  (* follow-current binding (user 2026-12-28: relay-agy on
+     bound dead to one group, off/on could not switch):
+     bare on writes the @current route; switching the cxu
+     active group (recent selection) retargets status and
+     gateway resolution without off/on; explicit on pins *)
+  let out, ok =
+    run "add other http://127.0.0.1:9/v1 sk-test456 openai models=m2"
+  in
+  check ("add other: " ^ out) ok;
+  let _, ok = run "relay-client agy on" in
+  check "agy follow on" ok;
+  let agy =
+    read_file (home ^ "/.config/opencode/cxu-export/agy.env")
+  in
+  check "agy env follow route"
+    (contains agy "/api/relay-gateway/@current/@current/v1");
+  let out, ok = run "relay-client agy status" in
+  check ("agy status follows A: " ^ out)
+    (ok && contains out "following cxu active group");
+  (* switch active group via recent selection (what /model
+     writes), config default still points at mock *)
+  ignore
+    (run_capture
+       ("mkdir -p "
+       ^ Filename.quote (home ^ "/.local/state/opencode")));
+  write_file
+    (home ^ "/.local/state/opencode/model.json")
+    "{\"recent\":[{\"providerID\":\"cxu-5-other-default\",\"modelID\":\"m2\"}]}\n";
+  let out, ok = run "relay-client agy status" in
+  check ("agy status follows B after switch: " ^ out)
+    (ok && contains out "other/default model m2");
+  let _, ok = run "relay-client agy off" in
+  check "agy follow off" ok;
+  let out, ok = run "relay-client agy on" in
+  check ("agy off/on rebinds current B: " ^ out)
+    (ok && contains out "other/default");
+  let _, ok = run "relay-client agy off" in
+  check "agy follow off again" ok;
+  let out, ok = run "relay-client agy on mock default" in
+  check ("agy explicit pin: " ^ out)
+    (ok && contains out "pinned");
+  let agy =
+    read_file (home ^ "/.config/opencode/cxu-export/agy.env")
+  in
+  check "agy env pinned route"
+    (contains agy "/api/relay-gateway/mock/default/v1");
+  let _, ok = run "relay-client agy off" in
+  check "agy pin off" ok;
 
   (* inference scenarios (user 2026-12-26 screenshot:
      anyrouter/codex selected, agy on said no active cxu
