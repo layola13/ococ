@@ -242,9 +242,17 @@ export function createTerm(cols, screenRows) {
     // bracketed paste; 5 reverse video; ANSI 4 insert,
     // 20 newline mode. 1048 flag = cursor saved via
     // DECSET 1048/1049 and not yet restored via DECRST.
+    // Mouse tracking 1000/1002/1003 + SGR encoding 1006
+    // are terminal-global (not per buffer: alt switches
+    // keep them), DECSC does not save them, and DECSTR /
+    // RIS reset them. The tracking flags are independent
+    // and reporting gates on their union (1003 motion
+    // implies the 1002 drag and 1000 press/release sets);
+    // 1006 alone, with no tracking mode, reports nothing.
     modes: { appCursor: false, cursorVisible: true, appKeypad: false,
       backarrowBS: false, focus: false, bracketedPaste: false,
-      savedCursor: false },
+      savedCursor: false, mouse1000: false, mouse1002: false,
+      mouse1003: false, mouseSgr: false },
     reverseVideo: false, insertMode: false, newlineMode: false,
     title: "", iconLabel: "", fg: TERM_FG, bg: TERM_BG,
     cursorColor: null, cursorStyle: 0, palette: {}, cellPx: null,
@@ -1161,11 +1169,16 @@ function applyDecMode(term, params, set) {
     else if (p === 25) term.modes.cursorVisible = set; // DECTCEM
     else if (p === 66) term.modes.appKeypad = set; // DECNKM
     else if (p === 67) term.modes.backarrowBS = set; // DECBKM
+    else if (p === 1000) term.modes.mouse1000 = set; // normal tracking
+    else if (p === 1002) term.modes.mouse1002 = set; // button-event tracking
+    else if (p === 1003) term.modes.mouse1003 = set; // any-event tracking
     else if (p === 1004) term.modes.focus = set; // focus events
+    else if (p === 1006) term.modes.mouseSgr = set; // SGR mouse encoding
     else if (p === 2004) term.modes.bracketedPaste = set;
-    // Mouse modes, 132-column, Tektronix etc.
-    // are not implemented: setting them is a no-op and
-    // DECRQM reports them permanently reset (see below).
+    // Other mouse encodings (1005 UTF-8, 1015 urxvt, 1016
+    // SGR-pixel), 132-column, Tektronix etc. are not
+    // implemented: setting them is a no-op and DECRQM
+    // reports them permanently reset (see below).
   }
 }
 function applyAnsiMode(term, params, set) {
@@ -1184,7 +1197,7 @@ function applyAnsiMode(term, params, set) {
 // recognized (0). Nothing is reported set that is not.
 const DEC_PERM_RESET = new Set([
   3, 4, 9, 12, 13, 14, 18, 19, 38, 40, 41, 42, 43, 44, 45, 46,
-  80, 95, 1000, 1001, 1002, 1003, 1005, 1006, 1007, 1010, 1011,
+  80, 95, 1001, 1005, 1007, 1010, 1011,
   1015, 1016, 1034, 1035, 1036, 1037, 1040, 1041, 1042, 1043, 1044,
   1045, 1050, 1051, 1052, 1053, 1060, 1061, 2026, 2027, 2031, 2048,
 ]);
@@ -1212,7 +1225,11 @@ function modeValue(term, priv, ps) {
     case 66: return on(term.modes.appKeypad);
     case 69: return on(term.marginMode); // DECLRMM, real state
     case 67: return on(term.modes.backarrowBS);
+    case 1000: return on(term.modes.mouse1000);
+    case 1002: return on(term.modes.mouse1002);
+    case 1003: return on(term.modes.mouse1003);
     case 1004: return on(term.modes.focus);
+    case 1006: return on(term.modes.mouseSgr);
     case 1039: return 3; // Alt sends ESC (keyToPty)
     case 1046: return 3; // alt-screen switching allowed
     case 1048: return on(term.modes.savedCursor);
@@ -1339,6 +1356,8 @@ function applyCsi(term, params, prefix, inter, final) {
       term.wrapMode = true; term.insertMode = false; term.newlineMode = false;
       term.modes.appCursor = false; term.modes.cursorVisible = true;
       term.modes.bracketedPaste = false; term.reverseVideo = false;
+      term.modes.mouse1000 = false; term.modes.mouse1002 = false;
+      term.modes.mouse1003 = false; term.modes.mouseSgr = false;
     }
     return; // other intermediates (rect ops, protection...) unimplemented
   }
@@ -2077,6 +2096,78 @@ export async function uploadTermFiles(files, uploadOne) {
 export function focusEvent(term, focused) {
   if (!term || !term.modes || !term.modes.focus) return null;
   return focused ? "\x1b[I" : "\x1b[O";
+}
+
+// --- Mouse reporting (DECSET 1000/1002/1003 + 1006) ---
+// xterm ctlseqs semantics. Tracking gates which events
+// report at all: 1000 press/release only, 1002 adds
+// motion while a button is held, 1003 adds all motion
+// (no-button motion button code 3); wheel reports under
+// any tracking mode. 1006 alone reports nothing. The
+// component owns the browser-side policy (Shift bypass
+// for text selection, touch never reported); this pure
+// helper owns gating + encoding so both are unit-tested.
+// Event: { type: "press"|"release"|"motion"|"wheel",
+//   button: 0|1|2 (left/middle/right; null = no button,
+//   motion only), x, y: 1-based cell coordinates,
+//   shift/meta/ctrl: modifier booleans (meta = Alt),
+//   deltaX/deltaY: wheel deltas, sign only }.
+// Button code Cb: button + 32 for motion, wheel 64 up /
+// 65 down / 66 left / 67 right, modifiers shift +4,
+// meta +8, ctrl +16. SGR (1006): CSI < Cb;Cx;Cy M, with
+// final m for release and the button code retained.
+// Without 1006 the X10/normal form: CSI M plus three
+// bytes each value+32, release button code 3 (which
+// button is not said), coordinates clamped to 1..223 so
+// the byte stays <= 255. SGR coordinates clamp to >= 1.
+export const mouseTracking = (term) => !!(term && term.modes
+  && (term.modes.mouse1000 || term.modes.mouse1002 || term.modes.mouse1003));
+export function encodeMouse(term, ev) {
+  if (!mouseTracking(term) || !ev) return null;
+  const modes = term.modes;
+  const mods = (ev.shift ? 4 : 0) + (ev.meta ? 8 : 0) + (ev.ctrl ? 16 : 0);
+  let cb, release = false;
+  if (ev.type === "press" || ev.type === "release") {
+    if (ev.button !== 0 && ev.button !== 1 && ev.button !== 2) return null;
+    cb = ev.button + mods;
+    release = ev.type === "release";
+  } else if (ev.type === "motion") {
+    if (ev.button == null) {
+      if (!modes.mouse1003) return null;
+      cb = 3 + 32 + mods;
+    } else {
+      if (ev.button !== 0 && ev.button !== 1 && ev.button !== 2) return null;
+      if (!modes.mouse1002 && !modes.mouse1003) return null;
+      cb = ev.button + 32 + mods;
+    }
+  } else if (ev.type === "wheel") {
+    if (ev.deltaY) cb = (ev.deltaY < 0 ? 64 : 65) + mods;
+    else if (ev.deltaX) cb = (ev.deltaX < 0 ? 66 : 67) + mods;
+    else return null;
+  } else return null;
+  const x = Math.max(1, Math.floor(ev.x) || 1);
+  const y = Math.max(1, Math.floor(ev.y) || 1);
+  if (modes.mouseSgr) return `\x1b[<${cb};${x};${y}${release ? "m" : "M"}`;
+  const byte = (v) => String.fromCharCode(Math.min(223, v) + 32);
+  return "\x1b[M" + byte(release ? 3 + mods : cb) + byte(x) + byte(y);
+}
+// Bounded motion stream for the component: a motion
+// report identical to the last reported event (same
+// cell, button and modifiers) is dropped, so pointermove
+// spam inside one cell cannot flood the PTY. Press /
+// release / wheel always report and re-arm the gate.
+export function createMouseGate() {
+  let last = null;
+  return {
+    report(term, ev) {
+      const out = encodeMouse(term, ev);
+      if (!out) return null;
+      if (ev.type === "motion" && out === last) return null;
+      last = out;
+      return out;
+    },
+    reset() { last = null; },
+  };
 }
 
 // WS frame -> {kind:"output",text,bytes} | {kind:"meta",cursor}.

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { api, asArray, errText, pick, unwrap, uploadTermFile } from "../lib/api.js";
 import { diffLines } from "../lib/markdown.js";
 import { normRelay } from "../lib/normalize.js";
-import { termLines, styleCss, keyToPty, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, createTermTabs, addTermTab, findTermTab, activeTermTab, isTabLive, setTabSession, failTermTab, restartTermTab, tabFrame, planTermReconnect, planTermRetry, markTabConnected, selectTermTab, closeTermTab, termTabTitle, resizeTerm, takeTermReplies, takeTermClipboard, writeClipboardTexts, setTermCellSize, pasteText, focusEvent, termPasteFiles, termDropFiles, uploadTermFiles } from "../lib/terminal.js";
+import { termLines, styleCss, keyToPty, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, createTermTabs, addTermTab, findTermTab, activeTermTab, isTabLive, setTabSession, failTermTab, restartTermTab, tabFrame, planTermReconnect, planTermRetry, markTabConnected, selectTermTab, closeTermTab, termTabTitle, resizeTerm, takeTermReplies, takeTermClipboard, writeClipboardTexts, setTermCellSize, pasteText, focusEvent, mouseTracking, createMouseGate, termPasteFiles, termDropFiles, uploadTermFiles } from "../lib/terminal.js";
 
 // Mirrors cxu RightWorkspacePanel retained tabs: relay
 // (read-only), Git review (read-only), workspace explorer,
@@ -512,6 +512,93 @@ function TerminalTab({ t }) {
     if (ws && ws.readyState === WebSocket.OPEN) { ws.send(data); return true; }
     return false;
   };
+  // Mouse reporting (DECSET 1000/1002/1003 + 1006): only
+  // while the program enabled tracking; otherwise every
+  // handler below is inert and click-to-focus, text
+  // selection, paste, drop and scrolling behave exactly
+  // as before. Shift held bypasses reporting entirely
+  // (xterm convention: Shift+drag selects text, Shift+
+  // right-click gets the browser menu); touch pointers
+  // never report (scroll/selection stay native). Reports
+  // ride the same PTY websocket as keyboard input, via
+  // the pure gate in lib/terminal.js (motion deduped per
+  // cell/button/modifiers so pointermove cannot flood).
+  const mouseGateRef = React.useRef(null);
+  if (!mouseGateRef.current) mouseGateRef.current = createMouseGate();
+  const mouseHeldRef = React.useRef(new Set()); // buttons whose press reported
+  const mouseTabRef = React.useRef(null);
+  if (mouseTabRef.current !== activeKey) {
+    mouseTabRef.current = activeKey;
+    mouseGateRef.current.reset();
+    mouseHeldRef.current.clear();
+  }
+  const mouseCell = (el, clientX, clientY) => {
+    const rect = el.getBoundingClientRect();
+    const cs = getComputedStyle(el);
+    const { charPx, linePx } = measureTermPx(el);
+    const padL = parseFloat(cs.paddingLeft) || 0;
+    const padT = parseFloat(cs.paddingTop) || 0;
+    const cols = active.term.cols, rows = active.term.screenRows;
+    return {
+      x: Math.max(1, Math.min(cols,
+        Math.floor((clientX - rect.left - el.clientLeft - padL) / charPx) + 1)),
+      y: Math.max(1, Math.min(rows,
+        Math.floor((clientY - rect.top - el.clientTop - padT) / linePx) + 1)),
+    };
+  };
+  const mouseReport = (el, e, type, button, extra) => {
+    if (!active || !mouseTracking(active.term)) return false;
+    if (e.pointerType === "touch") return false;
+    // Shift bypasses new reports, but the release of a
+    // press that did report always goes out (force), or
+    // the program is left thinking the button is held.
+    const force = !!(extra && extra.force);
+    if (e.shiftKey && !force) return false;
+    const out = mouseGateRef.current.report(active.term, {
+      type, button, ...mouseCell(el, e.clientX, e.clientY),
+      shift: !!e.shiftKey, meta: !!e.altKey, ctrl: !!e.ctrlKey,
+    });
+    return out ? sendActive(out) : false;
+  };
+  // Wheel needs a non-passive native listener so a
+  // reported wheel can preventDefault (no page/terminal
+  // scroll under the program); React onWheel is passive
+  // at the root in some browsers. Reads the holder at
+  // event time, so no stale tab/socket closure. Ctrl+
+  // wheel stays browser zoom, Shift+wheel stays native
+  // scroll/selection bypass, tracking off is untouched.
+  useEffect(() => {
+    const el = preRef.current;
+    if (!el) return undefined;
+    const onWheel = (e) => {
+      const tab = activeTermTab(termHolder.state);
+      if (!tab || !mouseTracking(tab.term) || e.shiftKey || e.ctrlKey) return;
+      const ws = termHolder.sockets.get(tab.key);
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      const rect = el.getBoundingClientRect();
+      const cs = getComputedStyle(el);
+      const { charPx, linePx } = measureTermPx(el);
+      const cell = {
+        x: Math.max(1, Math.min(tab.term.cols, Math.floor(
+          (e.clientX - rect.left - el.clientLeft
+            - (parseFloat(cs.paddingLeft) || 0)) / charPx) + 1)),
+        y: Math.max(1, Math.min(tab.term.screenRows, Math.floor(
+          (e.clientY - rect.top - el.clientTop
+            - (parseFloat(cs.paddingTop) || 0)) / linePx) + 1)),
+      };
+      const gate = mouseGateRef.current;
+      let sent = false;
+      for (const delta of [{ deltaY: e.deltaY }, { deltaX: e.deltaX }]) {
+        if (!delta.deltaY && !delta.deltaX) continue;
+        const out = gate.report(tab.term, { type: "wheel", button: null,
+          ...cell, meta: !!e.altKey, ...delta });
+        if (out) { ws.send(out); sent = true; }
+      }
+      if (sent) e.preventDefault();
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [activeKey]);
   const lines = active ? termLines(active.term) : [];
   return (
     <TabShell t={t} title={t("terminal")}>
@@ -563,9 +650,52 @@ function TerminalTab({ t }) {
             onClick={() => preRef.current && preRef.current.focus()}
             onFocus={() => { const d = focusEvent(active.term, true); if (d) sendActive(d); }}
             onBlur={() => { const d = focusEvent(active.term, false); if (d) sendActive(d); }}
-            style={active.term.reverseVideo
+            onPointerDown={(e) => {
+              if (e.button > 2) return;
+              if (mouseReport(e.currentTarget, e, "press", e.button)) {
+                mouseHeldRef.current.add(e.button);
+                // Keep drag/release flowing outside the
+                // element; focus explicitly since
+                // preventDefault would otherwise skip it.
+                try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* no capture */ }
+                e.currentTarget.focus();
+                e.preventDefault(); // no text selection / autoscroll
+              }
+            }}
+            onPointerMove={(e) => {
+              // buttons bitmask: 1 left, 2 right, 4 middle.
+              const held = e.buttons & 1 ? 0 : e.buttons & 4 ? 1
+                : e.buttons & 2 ? 2 : null;
+              // A drag whose press was bypassed (Shift) or
+              // never reported stays unreported, never a
+              // phantom drag or no-button motion.
+              if (held !== null && !mouseHeldRef.current.has(held)) return;
+              if (mouseReport(e.currentTarget, e, "motion", held)) e.preventDefault();
+            }}
+            onPointerUp={(e) => {
+              if (e.button > 2 || !mouseHeldRef.current.has(e.button)) return;
+              mouseHeldRef.current.delete(e.button);
+              if (mouseReport(e.currentTarget, e, "release", e.button, { force: true })) e.preventDefault();
+            }}
+            onPointerCancel={(e) => {
+              // Capture lost mid-drag: release every button
+              // whose press reported so the program is not
+              // left thinking it is still held.
+              for (const b of [...mouseHeldRef.current]) {
+                mouseHeldRef.current.delete(b);
+                mouseReport(e.currentTarget, e, "release", b, { force: true });
+              }
+              mouseGateRef.current.reset();
+            }}
+            onContextMenu={(e) => {
+              // Right-click belongs to the program while
+              // tracking; Shift+right-click keeps the menu.
+              if (mouseTracking(active.term) && !e.shiftKey) e.preventDefault();
+            }}
+            style={{ ...(active.term.reverseVideo
               ? { background: active.term.fg, color: active.term.bg }
-              : { background: active.term.bg, color: active.term.fg }}
+              : { background: active.term.bg, color: active.term.fg }),
+              ...(mouseTracking(active.term) ? { cursor: "default" } : {}) }}
             onPaste={(e) => {
               const files = termPasteFiles(e.clipboardData);
               if (files.length) { e.preventDefault(); termUpload(t, active.key, files); return; }

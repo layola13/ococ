@@ -5,7 +5,7 @@ import { markdown, diffLines, esc } from "./src/lib/markdown.js";
 import { classifyEvent, normModels, normRelay, normSession, msgParts, toolSummary } from "./src/lib/normalize.js";
 import { asArray, unwrap } from "./src/lib/api.js";
 import { themeById, THEMES } from "./src/lib/theme.js";
-import { createTerm, feedTerm, termText, termLines, keyToPty, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, color256, charWidth, resizeTerm, createTermTabs, addTermTab, setTabSession, setTabStatus, feedTab, tabFrame, selectTermTab, closeTermTab, activeTermTab, termTabTitle, failTermTab, restartTermTab, isTabLive, planTermReconnect, planTermRetry, markTabConnected, reconnectDelay, TERM_RECONNECT_MAX, takeTermReplies, takeTermClipboard, writeClipboardTexts, OSC52_MAX_B64, pasteText, focusEvent, setTermCellSize, TERM_FG, TERM_BG, TERM_UPLOAD_MAX, shellQuotePath, termUploadInsert, termPasteFiles, termDropFiles, uploadTermFiles } from "./src/lib/terminal.js";
+import { createTerm, feedTerm, termText, termLines, keyToPty, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, color256, charWidth, resizeTerm, createTermTabs, addTermTab, setTabSession, setTabStatus, feedTab, tabFrame, selectTermTab, closeTermTab, activeTermTab, termTabTitle, failTermTab, restartTermTab, isTabLive, planTermReconnect, planTermRetry, markTabConnected, reconnectDelay, TERM_RECONNECT_MAX, takeTermReplies, takeTermClipboard, writeClipboardTexts, OSC52_MAX_B64, pasteText, focusEvent, mouseTracking, encodeMouse, createMouseGate, setTermCellSize, TERM_FG, TERM_BG, TERM_UPLOAD_MAX, shellQuotePath, termUploadInsert, termPasteFiles, termDropFiles, uploadTermFiles } from "./src/lib/terminal.js";
 
 let n = 0;
 const ok = (cond, name) => { assert(cond, name); n++; };
@@ -329,7 +329,7 @@ ok(ask(qm, "\x1b[?2004$p\x1b[?1$p\x1b[?1004$p\x1b[?7$p") === "\x1b[?2004;2$y\x1b
 feedTerm(qm, "\x1b[?2004h\x1b[?1h\x1b[?1004h\x1b[?7l");
 ok(ask(qm, "\x1b[?2004$p\x1b[?1$p\x1b[?1004$p\x1b[?7$p") === "\x1b[?2004;1$y\x1b[?1;1$y\x1b[?1004;1$y\x1b[?7;2$y", "DECRQM after DECSET");
 ok(ask(qm, "\x1b[?9999$p") === "\x1b[?9999;0$y", "DECRQM unknown mode not recognized");
-ok(ask(qm, "\x1b[?1000$p\x1b[?2026$p") === "\x1b[?1000;4$y\x1b[?2026;4$y", "DECRQM unimplemented known modes permanently reset");
+ok(ask(qm, "\x1b[?1005$p\x1b[?2026$p") === "\x1b[?1005;4$y\x1b[?2026;4$y", "DECRQM unimplemented known modes permanently reset");
 ok(ask(qm, "\x1b[?2$p\x1b[?8$p") === "\x1b[?2;3$y\x1b[?8;3$y", "DECRQM permanently set modes");
 ok(ask(qm, "\x1b[4$p\x1b[20$p\x1b[2$p\x1b[12$p\x1b[999$p") === "\x1b[4;2$y\x1b[20;2$y\x1b[2;4$y\x1b[12;3$y\x1b[999;0$y", "DECRQM ANSI modes");
 ok(ask(qm, "\x1b[$p\x1b[>25$p") === "", "DECRQM malformed not answered");
@@ -1725,4 +1725,169 @@ await writeClipboardTexts(["a"], null);
 await writeClipboardTexts(["a"], {});
 await writeClipboardTexts([], { writeText: () => { throw new Error("unused"); } });
 ok(true, "clipboard drain: missing API / empty queue is a no-op");
+// --- Mouse tracking 1000/1002/1003 + SGR 1006 ---
+const mouseTerm = (seq) => { const t = createTerm(80, 24); if (seq) feedTerm(t, seq); return t; };
+const decrqm = (t, mode) => { feedTerm(t, `\x1b[?${mode}$p`); return takeTermReplies(t); };
+const press = (button, x = 5, y = 3, extra = {}) => ({ type: "press", button, x, y, ...extra });
+const release = (button, x = 5, y = 3, extra = {}) => ({ type: "release", button, x, y, ...extra });
+const motion = (button, x = 6, y = 3, extra = {}) => ({ type: "motion", button, x, y, ...extra });
+const wheel = (deltaY, deltaX = 0, extra = {}) => ({ type: "wheel", button: null, x: 5, y: 3, deltaY, deltaX, ...extra });
+
+// defaults: nothing tracked, DECRQM reset (2) not perm-reset (4)
+const m0 = mouseTerm();
+ok(!mouseTracking(m0) && encodeMouse(m0, press(0)) === null, "mouse: off by default, no report");
+for (const mode of [1000, 1002, 1003, 1006])
+  ok(decrqm(m0, mode) === `\x1b[?${mode};2$y`, `mouse: DECRQM ?${mode} reset by default`);
+// unimplemented encodings stay permanently reset, even if set
+feedTerm(m0, "\x1b[?1005;1015;1016h");
+for (const mode of [1005, 1015, 1016])
+  ok(decrqm(m0, mode) === `\x1b[?${mode};4$y`, `mouse: DECRQM ?${mode} permanently reset (unimplemented)`);
+
+// set/reset single + combined, DECRQM truthful per mode
+const m1 = mouseTerm("\x1b[?1000h");
+ok(m1.modes.mouse1000 && !m1.modes.mouse1002 && mouseTracking(m1), "mouse: ?1000 set alone");
+ok(decrqm(m1, 1000) === "\x1b[?1000;1$y" && decrqm(m1, 1006) === "\x1b[?1006;2$y",
+  "mouse: DECRQM set/reset truthful");
+feedTerm(m1, "\x1b[?1002;1006h");
+ok(m1.modes.mouse1000 && m1.modes.mouse1002 && m1.modes.mouseSgr, "mouse: combined DECSET 1002;1006");
+feedTerm(m1, "\x1b[?1000l");
+ok(!m1.modes.mouse1000 && m1.modes.mouse1002 && m1.modes.mouseSgr,
+  "mouse: resetting one mode leaves the others");
+ok(decrqm(m1, 1002) === "\x1b[?1002;1$y", "mouse: DECRQM 1002 still set after 1000 reset");
+feedTerm(m1, "\x1b[?1002;1006l");
+ok(!mouseTracking(m1) && !m1.modes.mouseSgr, "mouse: combined DECRST clears all listed");
+// cross-chunk split at every boundary of the sequence
+for (const cut of [1, 3, 5, 8, 11]) {
+  const mc = mouseTerm();
+  const seq = "\x1b[?1003;1006h";
+  feedTerm(mc, seq.slice(0, cut)); feedTerm(mc, seq.slice(cut));
+  ok(mc.modes.mouse1003 && mc.modes.mouseSgr, `mouse: DECSET split across chunks at ${cut}`);
+}
+// 1006 alone: encoding flag set, but no tracking -> no reports
+const mSgrOnly = mouseTerm("\x1b[?1006h");
+ok(mSgrOnly.modes.mouseSgr && !mouseTracking(mSgrOnly)
+  && encodeMouse(mSgrOnly, press(0)) === null
+  && encodeMouse(mSgrOnly, wheel(100)) === null,
+  "mouse: 1006 alone reports nothing");
+// terminal-global: alt enter/exit keeps modes; DECSC does not save
+const mAlt = mouseTerm("\x1b[?1002;1006h\x1b[?1049h");
+ok(mAlt.alt && mAlt.modes.mouse1002 && mAlt.modes.mouseSgr, "mouse: modes survive alt enter");
+feedTerm(mAlt, "\x1b[?1049l");
+ok(!mAlt.alt && mAlt.modes.mouse1002, "mouse: modes survive alt exit (global, not per-buffer)");
+const mSave = mouseTerm("\x1b[?1003h\x1b7\x1b[?1003l\x1b8");
+ok(!mSave.modes.mouse1003, "mouse: DECSC/DECRC does not save/restore mouse modes");
+// DECSTR and RIS reset all four
+const mSoft = mouseTerm("\x1b[?1000;1002;1003;1006h\x1b[!p");
+ok(!mouseTracking(mSoft) && !mSoft.modes.mouseSgr
+  && decrqm(mSoft, 1003) === "\x1b[?1003;2$y", "mouse: DECSTR resets tracking + 1006");
+const mRis = mouseTerm("\x1b[?1003;1006h\x1bc");
+ok(!mouseTracking(mRis) && !mRis.modes.mouseSgr, "mouse: RIS resets tracking + 1006");
+// XTSAVE/XTRESTORE round-trip through the same mode path
+const mXt = mouseTerm("\x1b[?1002;1006h\x1b[?1002;1006s\x1b[?1002;1006l");
+ok(!mXt.modes.mouse1002 && !mXt.modes.mouseSgr, "mouse: cleared after XTSAVE");
+feedTerm(mXt, "\x1b[?1002;1006r");
+ok(mXt.modes.mouse1002 && mXt.modes.mouseSgr, "mouse: XTRESTORE restores saved modes");
+
+// gating matrix
+const g1000 = mouseTerm("\x1b[?1000;1006h");
+ok(encodeMouse(g1000, press(0)) !== null && encodeMouse(g1000, release(0)) !== null,
+  "mouse gate: 1000 press/release report");
+ok(encodeMouse(g1000, motion(0)) === null && encodeMouse(g1000, motion(null)) === null,
+  "mouse gate: 1000 motion (drag or free) never reports");
+ok(encodeMouse(g1000, wheel(100)) !== null, "mouse gate: 1000 wheel reports");
+const g1002 = mouseTerm("\x1b[?1002;1006h");
+ok(encodeMouse(g1002, motion(0)) !== null, "mouse gate: 1002 drag motion reports");
+ok(encodeMouse(g1002, motion(null)) === null, "mouse gate: 1002 free motion does not report");
+const g1003 = mouseTerm("\x1b[?1003;1006h");
+ok(encodeMouse(g1003, motion(null)) !== null && encodeMouse(g1003, motion(2)) !== null,
+  "mouse gate: 1003 all motion reports");
+ok(encodeMouse(g1003, press(3)) === null && encodeMouse(g1003, press(null)) === null
+  && encodeMouse(g1003, { type: "bogus", button: 0, x: 1, y: 1 }) === null
+  && encodeMouse(g1003, null) === null && encodeMouse(null, press(0)) === null,
+  "mouse gate: unknown button/type/event never reports");
+
+// SGR encoding bytes
+ok(encodeMouse(g1003, press(0)) === "\x1b[<0;5;3M", "mouse SGR: left press");
+ok(encodeMouse(g1003, press(1)) === "\x1b[<1;5;3M"
+  && encodeMouse(g1003, press(2)) === "\x1b[<2;5;3M", "mouse SGR: middle/right press codes");
+ok(encodeMouse(g1003, release(0)) === "\x1b[<0;5;3m"
+  && encodeMouse(g1003, release(2)) === "\x1b[<2;5;3m",
+  "mouse SGR: release final m, button code retained");
+ok(encodeMouse(g1003, motion(0)) === "\x1b[<32;6;3M"
+  && encodeMouse(g1003, motion(2)) === "\x1b[<34;6;3M",
+  "mouse SGR: drag motion +32, button retained");
+ok(encodeMouse(g1003, motion(null)) === "\x1b[<35;6;3M",
+  "mouse SGR: free motion button code 3+32");
+ok(encodeMouse(g1003, wheel(-100)) === "\x1b[<64;5;3M"
+  && encodeMouse(g1003, wheel(100)) === "\x1b[<65;5;3M",
+  "mouse SGR: wheel up 64 / down 65");
+ok(encodeMouse(g1003, wheel(0, -100)) === "\x1b[<66;5;3M"
+  && encodeMouse(g1003, wheel(0, 100)) === "\x1b[<67;5;3M",
+  "mouse SGR: wheel left 66 / right 67");
+ok(encodeMouse(g1003, wheel(0, 0)) === null, "mouse: zero wheel delta does not report");
+ok(encodeMouse(g1003, press(0, 5, 3, { shift: true })) === "\x1b[<4;5;3M"
+  && encodeMouse(g1003, press(0, 5, 3, { meta: true })) === "\x1b[<8;5;3M"
+  && encodeMouse(g1003, press(0, 5, 3, { ctrl: true })) === "\x1b[<16;5;3M"
+  && encodeMouse(g1003, press(2, 5, 3, { shift: true, meta: true, ctrl: true })) === "\x1b[<30;5;3M",
+  "mouse SGR: modifiers shift+4 meta+8 ctrl+16");
+ok(encodeMouse(g1003, motion(0, 6, 3, { ctrl: true })) === "\x1b[<48;6;3M"
+  && encodeMouse(g1003, wheel(100, 0, { meta: true })) === "\x1b[<73;5;3M",
+  "mouse SGR: modifiers add to motion/wheel codes");
+ok(encodeMouse(g1003, press(0, 1, 1)) === "\x1b[<0;1;1M"
+  && encodeMouse(g1003, press(0, 0, -4)) === "\x1b[<0;1;1M"
+  && encodeMouse(g1003, press(0, 500, 300)) === "\x1b[<0;500;300M",
+  "mouse SGR: 1-based coords, clamped >=1, no byte cap");
+
+// X10/normal encoding bytes (no 1006): CSI M + 3 bytes, each +32
+const x10 = mouseTerm("\x1b[?1003h");
+ok(encodeMouse(x10, press(0)) === "\x1b[M\x20\x25\x23", "mouse X10: left press bytes +32");
+ok(encodeMouse(x10, press(2)) === "\x1b[M\x22\x25\x23", "mouse X10: right press code 2");
+ok(encodeMouse(x10, release(0)) === "\x1b[M\x23\x25\x23"
+  && encodeMouse(x10, release(2)) === "\x1b[M\x23\x25\x23",
+  "mouse X10: release button code 3 for any button");
+ok(encodeMouse(x10, motion(0)) === "\x1b[M\x40\x26\x23"
+  && encodeMouse(x10, motion(null)) === "\x1b[M\x43\x26\x23",
+  "mouse X10: drag 32 / free 35 motion codes");
+ok(encodeMouse(x10, wheel(-1)) === "\x1b[M\x60\x25\x23"
+  && encodeMouse(x10, wheel(1)) === "\x1b[M\x61\x25\x23"
+  && encodeMouse(x10, wheel(0, -1)) === "\x1b[M\x62\x25\x23"
+  && encodeMouse(x10, wheel(0, 1)) === "\x1b[M\x63\x25\x23",
+  "mouse X10: wheel 64/65/66/67");
+ok(encodeMouse(x10, press(0, 5, 3, { shift: true, ctrl: true })) === "\x1b[M\x34\x25\x23"
+  && encodeMouse(x10, release(0, 5, 3, { meta: true })) === "\x1b[M\x2b\x25\x23",
+  "mouse X10: modifiers add, incl. on release code 3");
+ok(encodeMouse(x10, press(0, 223, 223)) === "\x1b[M\x20\xff\xff"
+  && encodeMouse(x10, press(0, 224, 999)) === "\x1b[M\x20\xff\xff"
+  && encodeMouse(x10, press(0, 0, 0)) === "\x1b[M\x20\x21\x21",
+  "mouse X10: coords clamped 1..223 (byte <=255)");
+// switching encoding mid-stream: 1006 off falls back to X10
+feedTerm(g1003, "\x1b[?1006l");
+ok(encodeMouse(g1003, press(0)) === "\x1b[M\x20\x25\x23",
+  "mouse: 1006 reset falls back to X10 encoding");
+
+// motion gate: same cell/button/modifiers deduped, bounded
+const gate = createMouseGate();
+const gt = mouseTerm("\x1b[?1003;1006h");
+ok(gate.report(gt, press(0)) === "\x1b[<0;5;3M", "mouse gate: press reports");
+ok(gate.report(gt, motion(0, 5, 3)) === "\x1b[<32;5;3M",
+  "mouse gate: first drag motion in press cell reports");
+ok(gate.report(gt, motion(0, 5, 3)) === null
+  && gate.report(gt, motion(0, 5, 3)) === null,
+  "mouse gate: repeat motion same cell/button dropped");
+ok(gate.report(gt, motion(0, 6, 3)) === "\x1b[<32;6;3M"
+  && gate.report(gt, motion(0, 5, 3)) === "\x1b[<32;5;3M",
+  "mouse gate: motion to a new cell reports, back reports again");
+ok(gate.report(gt, motion(0, 5, 3, { ctrl: true })) === "\x1b[<48;5;3M",
+  "mouse gate: modifier change re-reports same cell");
+ok(gate.report(gt, release(0, 5, 3)) === "\x1b[<0;5;3m"
+  && gate.report(gt, wheel(100)) === "\x1b[<65;5;3M"
+  && gate.report(gt, wheel(100)) === "\x1b[<65;5;3M",
+  "mouse gate: release/wheel never deduped");
+gate.reset();
+ok(gate.report(gt, motion(null, 5, 3)) === "\x1b[<35;5;3M",
+  "mouse gate: reset re-arms motion");
+const gateOff = createMouseGate();
+ok(gateOff.report(mouseTerm(), motion(null)) === null,
+  "mouse gate: tracking off reports nothing");
+
 console.log(`cxu-web web-src tests: ${n} passed`);

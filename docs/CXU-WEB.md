@@ -333,7 +333,7 @@ DCS unit-id、DECID；DECRQM/DECRPM 状态与真实模式一致
 66 应用小键盘、67 退格、1004 focus 事件、2004 bracketed
 paste、5 反色、7 autowrap、ANSI 4 插入模式/20 LNM 均真
 实现并跟踪，6 origin mode 见下），已知未实现模式答 4
-permanently reset（鼠标/132 列/Tek/2026 等）、未知答 0、恒定生效答
+permanently reset（132 列/Tek/2026 等，鼠标见下段）、未知答 0、恒定生效答
 3；XTWINOPS 11t/18t/19t/20t/21t（标题/图标真跟踪）、
 14t/16t 像素尺寸仅在组件实测 cell 像素后答、XTVERSION、
 DECREQTPARM、OSC 10/11/12 颜色与 OSC 4 调色板查询/设置
@@ -463,8 +463,8 @@ ST，名字大小写敏感（co 是列数不答），单名/名数有界
 bundle 字节一致、/cxu-web/api/status 与 /api/pty 无
 token 401、basic status 200、PTY create running、
 DELETE 204。残留：DECSCA/DECSCL 等上列 Pt 答无效、
-OSC 52 查询/kitty 键盘/鼠标仍未答（§8，OSC 52 写入
-已补见下段）、浏览器真机未验。
+OSC 52 查询/kitty 键盘仍未答（§8，OSC 52 写入与
+鼠标已补见下段）、浏览器真机未验。
 终端 OSC 52 剪贴板写入已补（2026-12-29，红探针先行：
 写入被吞、无队列/回调）：xterm ctlseqs 语义
 OSC 52 ; Pc ; Pd ST/BEL。Pc 选择参数 c 剪贴板/p 主/
@@ -498,8 +498,46 @@ web-src 测试 650 项（+48），bundle 314,292B 重建
 bundle 字节一致、/cxu-web/api/status 与 /api/pty 无
 token 401、basic status 200、PTY create running、
 DELETE 204。残留：OSC 52 查询仍不答（理由如上）、
-浏览器真机剪贴板权限/焦点未验、kitty 键盘/鼠标
-仍未答（§8）。
+浏览器真机剪贴板权限/焦点未验、kitty 键盘仍未答
+（§8，鼠标已补见下段）。
+终端鼠标模式真模拟已补（2026-12-29，红探针先行：
+?1000;1006 设置被吞、DECRQM 全答 4、无编码器）：
+xterm ctlseqs 语义，跟踪 ?1000（只 press/release）/
+?1002（加按钮按下时拖动 motion）/?1003（全部
+motion，无按钮 motion 按钮码 3+32）+ ?1006 SGR
+编码。模式终端全局、非 per-buffer（alt 进出保留），
+DECSC 不保存，DECSTR/RIS 复位，DECSET/DECRST 单个
+与组合参数、跨 chunk 切分、XTSAVE/XTRESTORE 往返
+均可；DECRQM ?1000/1002/1003/1006 如实答 1/2，
+?1005（UTF-8）/1015（urxvt）/1016（SGR 像素）仍
+未实现答 4 明列 §8；1006 单独开无跟踪不产生报告。
+纯编码/门控 helper（encodeMouse/createMouseGate）
+单测：wheel 上/下 64/65、横向左/右 66/67（组件
+deltaX 可给）、修饰键 shift+4/meta(Alt)+8/ctrl+16、
+motion 位 +32 按钮码保留；SGR 编码 CSI < Cb;Cx;Cy
+M、release 用 m 且保留按钮码；无 1006 时 X10 编码
+CSI M 三字节各 +32、release 按钮码 3、坐标钳制
+1..223；坐标 1-based。组件接线：终端面 pointerdown/
+up/move + 非 passive wheel 监听，模式开时按 cell
+尺寸（实测 charPx/linePx + padding/border）换算
+坐标钳制到网格、编码经既有 PTY websocket 发送；
+Shift 按住不报告、留浏览器文本选区/右键菜单
+（xterm 惯例；但已报告 press 的 release 恒发出，
+防程序以为按钮还按着），touch 指针不报告保留
+滚动/选区，Ctrl+wheel 留浏览器缩放，右键菜单
+跟踪时抑制；拖动 pointer capture 出界仍报，
+motion 同格同按钮同修饰键去重有界不刷 PTY；
+模式关时全部 handler 惰性，click-to-focus/选区/
+粘贴/拖放/滚动/重连零回归。web-src 测试 711 项
+（+61），bundle 318,015B 重建两次字节一致
+（sha256 6a714395…），serve 真起（127.0.0.1:4247、
+隔离 HOME、密码鉴权）shell 与 bundle 字节一致、
+/cxu-web/api/status 与 /api/pty 无 token 401、basic
+status 200、PTY create running、DELETE 204。
+残留：?1005/1015/1016 编码未实现（DECRQM 答 4）、
+?1007 alternate scroll 未做、kitty 键盘/OSC 52
+查询仍未答、浏览器真机鼠标（拖动/滚轮/选区旁路
+手势）未验（§8）。
 终端 PTY 同会话重连已补（2026-12-28，划掉连通性扫描残留
 「PTY 无同会话重连」）：后端 meta cursor 不再只回放后发一
 次——replay 前发 replay_start、每 replay/live chunk 后发
@@ -699,8 +737,12 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   （浏览器内无真值，不编造）、OSC 52 剪贴板查询（写入
   已做见 §7；查询绝不答、绝不读剪贴板回传 PTY——
   浏览器 API 异步权限门控且回传即泄漏面）、kitty
-  键盘协议 CSI ?u、鼠标模式
-  （DECRQM 答 4）；DECRQSS/XTGETTCAP 已答（见 §7），其中
+  键盘协议 CSI ?u；鼠标模式已做（见 §7：?1000/
+  1002/1003 跟踪 + ?1006 SGR + X10 兜底编码、
+  wheel 64–67、Shift 选区旁路、touch 不报），残留
+  ?1005/1015/1016 编码未实现（DECRQM 答 4）、?1007
+  alternate scroll 未做、浏览器真机鼠标未验；
+  DECRQSS/XTGETTCAP 已答（见 §7），其中
   DECRQSS 的 DECSCA/DECSCL/DECSLPP/DECSCPP/DECSASD/
   DECSSDT/DECSTGLT/DECSACE/DECSNLS 无真状态答无效，
   XTGETTCAP 的 Ms（OSC 52 写入尽力而为、查询不答，
