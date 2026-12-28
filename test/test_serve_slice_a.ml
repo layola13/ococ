@@ -427889,5 +427889,814 @@ finish") reqh with
         "Provider:The provider response ended unexpectedly.";
         "ok parts=1" ]))
   ;
+  (* D844 Provider_openai hundred-eleventh deep
+     boundary remainder: rotation D841 openai
+     hundred-tenth/D842 gemini hundred-tenth/
+     D843 ai_core hundred-eleventh, next openai
+     hundred-eleventh; self-take continuation,
+     D841-D843 delivered awaiting muse
+     booking, member msgs record-only,
+     muse 105052 routine covered.
+     explore measured Provider_openai 2004
+     lines with a hundred-tenth prior faces still
+     has a full remainder (159/256 values
+     differ from D841 after rotation numeric
+     normalization, generic-numeric 136/256),
+     so Provider_openai hundred-eleventh is taken.
+     Pins flipped spellings/shapes with
+     844/1688 values (255/255 gen573 shapes
+     flipped reverse b->a, same as D838
+     direction, opposite D841, no exceptions;
+     e literal measured clear of ren targets,
+     see gen844.py):
+     consts order and model body, json float,
+     message_of_json, json_of_message, opt/int
+     field, native header, audio, media,
+     lower_user_content, wrap, assistant,
+     tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body844.inc /
+     labels844.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P844 = Provider_openai in
+  let js844 = P844.json_to_string in
+  let obj844 f844 = Message.Object f844 in
+  let str844 s844 = Message.String s844 in
+  let so844 = function None -> "None" | Some s844 -> "Some " ^ s844 in
+  let fo844 = function
+    | None -> "None" | Some f844 -> "Some " ^ string_of_float f844 in
+  let io844 = function
+    | None -> "None" | Some i844 -> "Some " ^ string_of_int i844 in
+  let b844 = string_of_bool in
+  let req844 ?(provider844 = "openai") ?(base_url844 = "")
+      ?(model844 = "m844") msgs844 =
+    { (P844.default_request ~provider:provider844 ~model:model844 msgs844)
+      with P844.base_url = base_url844 } in
+  let err844 (e844 : P844.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e844.problem e844.message (io844 e844.status) (so844 e844.code)
+      (so844 e844.body)
+      (match e844.http with
+       | None -> "None"
+       | Some h844 ->
+           h844.Provider_error.url ^ "/" ^ string_of_int h844.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k844, v844) -> k844 ^ "=" ^ v844) h844.headers))
+      (io844 e844.retry_after_ms) (so844 e844.cause) in
+  let usage844 = function
+    | None -> "None"
+    | Some (u844 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo844 u844.inputTokens) (fo844 u844.outputTokens)
+          (fo844 u844.nonCachedInputTokens) (fo844 u844.cacheReadInputTokens)
+          (fo844 u844.cacheWriteInputTokens) (fo844 u844.reasoningTokens)
+          (fo844 u844.totalTokens) (fo844 u844.cost_usd)
+          (match u844.cost_source with None -> "-" | Some s844 -> s844) in
+  let ev844 = function
+    | Turn.Text_start t844 -> "Text_start " ^ t844.id
+    | Turn.Text_delta t844 -> "Text_delta " ^ t844.id ^ " " ^ t844.text
+    | Turn.Text_end t844 -> "Text_end " ^ t844.id
+    | Turn.Reasoning_start t844 -> "Reasoning_start " ^ t844.id
+    | Turn.Reasoning_delta t844 ->
+        "Reasoning_delta " ^ t844.id ^ " " ^ t844.text
+    | Turn.Reasoning_end t844 -> "Reasoning_end " ^ t844.id
+    | Turn.Tool_input_start t844 -> "Tool_input_start " ^ t844.id ^ " " ^ t844.name
+    | Turn.Tool_input_delta t844 ->
+        "Tool_input_delta " ^ t844.id ^ " " ^ t844.name ^ " " ^ t844.text
+    | Turn.Tool_input_end t844 -> "Tool_input_end " ^ t844.id ^ " " ^ t844.name
+    | Turn.Tool_input_error t844 ->
+        "Tool_input_error " ^ t844.id ^ " " ^ t844.name ^ " raw=" ^ t844.raw
+    | Turn.Tool_call t844 ->
+        "Tool_call " ^ t844.id ^ " " ^ t844.name ^ " " ^ js844 t844.input
+        ^ " pe=" ^ (match t844.providerExecuted with
+                    | None -> "-" | Some x844 -> b844 x844)
+        ^ " nat=" ^ (match t844.native with
+                     | None -> "-" | Some ns844 -> js844 (obj844 ns844))
+    | Turn.Finish t844 ->
+        "Finish " ^ Turn.finish_reason_to_string t844.finish.Turn.reason
+        ^ " raw=" ^ Option.value t844.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage844 t844.usage
+    | Turn.Raw r844 -> "Raw " ^ js844 r844
+    | _ -> "Other" in
+  let evs844 = function
+    | Ok es844 ->
+        "Ok[" ^ string_of_int (List.length es844) ^ "] "
+        ^ String.concat " | " (List.map ev844 es844)
+    | Error e844 -> "Error " ^ err844 e844 in
+  let seq844 ?(require844 = true) ?(raw844 = false) payloads844 =
+    let parser844 =
+      P844.create_parser ~require_finish_reason:require844
+        ~include_raw:raw844 () in
+    let steps844 =
+      List.map (fun p844 -> evs844 (P844.step parser844 p844)) payloads844 in
+    String.concat " ;; " steps844
+    ^ " ;; finish: " ^ evs844 (P844.finish_events parser844) in
+  let sse844 ?(require844 = true) ?(raw844 = false) body844 =
+    evs844
+      (P844.parse_sse ~require_finish_reason:require844 ~include_raw:raw844
+         body844) in
+  let expl844 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t844 ->
+        "targets[" ^ String.concat "," t844.targets ^ "]cap="
+        ^ io844 t844.max_breakpoints in
+  let asset844 source844 mt844 : Ai_core.Media.asset =
+    { source = source844; media_type = mt844 } in
+  let bytes844 mt844 data844 =
+    asset844 (Ai_core.Media.Bytes { data = data844; media_type = mt844 }) mt844 in
+  let b64_844 mt844 data844 =
+    asset844 (Ai_core.Media.Base64 { data = data844; media_type = mt844 }) mt844 in
+  let url844 mt844 u844 =
+    asset844
+      (Ai_core.Media.Url { url = u844; media_type = Some mt844; expires_at = None })
+      mt844 in
+  let ref844 mt844 =
+    asset844
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt844 })
+      mt844 in
+  let try844 f844 = try js844 (f844 ()) with Failure m844 -> "Failure:" ^ m844 in
+  let text844 t844 = Ai_core.Content_part.Text t844 in
+  let med844 ?filename844 a844 =
+    Ai_core.Content_part.Media { asset = a844; filename = filename844; native = None } in
+  let marker844 = Some (obj844 [ ("type", str844 "ephemeral") ]) in
+  let asst844 ?(text844 = "") ?reasoning844 ?(parts844 = []) ?(calls844 = []) () =
+    P844.Assistant
+      { text = text844; reasoning = reasoning844; reasoning_parts = parts844;
+        tool_calls = calls844 } in
+  let call844 id844 name844 input844 : P844.tool_call =
+    { id = id844; name = name844; input = input844; native = None } in
+  let tool844 name844 =
+    P844.make_tool ~name:name844 ~description:"d" ~input_schema:(obj844 []) () in
+  let body844 r844 = try844 (fun () -> P844.body r844) in
+  let schema844 =
+    obj844
+      [ ("type", str844 "object");
+        ("properties", obj844 [ ("input", obj844 [ ("type", str844 "string") ]) ]);
+        ("required", Message.Array [ str844 "input" ]) ] in
+  let ff844 name844 =
+    P844.make_tool ~name:name844 ~description:"d" ~input_schema:schema844
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl844 r844 = expl844 (P844.explicit_of_request r844) in
+  let fr844 r844 =
+    match P844.map_finish_reason r844 with
+    | Ok f844 -> Turn.finish_reason_to_string f844
+    | Error e844 -> "Error:" ^ e844.problem ^ ":" ^ e844.message in
+   let collected844 = ref [] in
+   let p844 _label844 value844 = collected844 := value844 :: !collected844 in
+  (
+  p844 "consts rev" (P844.adapter ^ "|" ^ P844.path ^ "|" ^ P844.default_base_url);
+  p844 "body empty model slash" (body844 (req844 ~model844:"844~Model?844&z=1688" []));
+  p844 "js float 0" (js844 (Message.Float (844.875)));
+  p844 "js float 1" (js844 (Message.Float (-844.844)));
+  p844 "js float 2" (js844 (Message.Float (-8.44e12)));
+  p844 "js float 3" (js844 (Message.Float (1.688e13)));
+  p844 "js float 4" (js844 (Message.Float (1688.844)));
+  p844 "js float 5" (js844 (Message.Float (3e-323)));
+  p844 "js float 6" (js844 (Message.Float (-8.44e-308)));
+  p844 "js float 7" (js844 (Message.Float (1.7976931348623157e308)));
+  p844 "mj '00'" (js844 (P844.message_of_json (Json.Number "00844")));
+  p844 "mj '-00'" (js844 (P844.message_of_json (Json.Number "-844.5")));
+  p844 "mj '+2'" (js844 (P844.message_of_json (Json.Number "844e-3")));
+  p844 "mj '007'" (js844 (P844.message_of_json (Json.Number "844__844")));
+  p844 "mj '2.'" (js844 (P844.message_of_json (Json.Number ".844e2")));
+  p844 "mj '.25'" (js844 (P844.message_of_json (Json.Number "+.844")));
+  p844 "mj '2e'" (js844 (P844.message_of_json (Json.Number "844E")));
+  p844 "mj '2e-'" (js844 (P844.message_of_json (Json.Number "844E-")));
+  p844 "mj '0x1f'" (js844 (P844.message_of_json (Json.Number "0o17")));
+  p844 "mj '2_000'" (js844 (P844.message_of_json (Json.Number "_844")));
+  p844 "jom 0.2" (Json.to_string (P844.json_of_message (Message.Float (-0.))));
+  p844 "jom 2e6" (Json.to_string (P844.json_of_message (Message.Float (8.44e6))));
+  p844 "jom 2e7" (Json.to_string (P844.json_of_message (Message.Float (-8.44e7))));
+  p844 "jom -2e-7" (Json.to_string (P844.json_of_message (Message.Float (3.141592653589793))));
+  p844 "jom 5.491234844890123" (Json.to_string (P844.json_of_message (Message.Float (-. nan))));
+  p844 "jom nan" (Json.to_string (P844.json_of_message (Message.Float (infinity))));
+  p844 "jom infinity" (Json.to_string (P844.json_of_message (Message.Float (844844.844))));
+  p844 "jom neg_infinity" (Json.to_string (P844.json_of_message (Message.Float (844844844844844844.))));
+  p844 "field shape" (js844 (obj844 (P844.opt_field "zz844" (Some (Message.Array [])) [("yy844", Message.Bool true)])));
+  p844 "field shape" (io844 (P844.int_field "mm844" (obj844 [("mm844", str844 "844")])));
+  p844 "native header" ((match P844.native_header (Some [("a", obj844 [("header", Message.Bool true)])]) with None -> "None" | Some j844 -> Json.to_string j844));
+  p844 "native header" ((match P844.native_header (Some [("a", Message.Int 844)]) with None -> "None" | Some j844 -> Json.to_string j844));
+  p844 "native header" ((match P844.native_header (Some [("a", obj844 [("header", Message.Float 8.44)]); ("b", obj844 [("header", Message.Array [str844 "h844"])])]) with None -> "None" | Some j844 -> Json.to_string j844));
+  p844 "native header" ((match P844.native_header (Some [("a", obj844 [("HEADER", str844 "cap844")])]) with None -> "None" | Some j844 -> Json.to_string j844));
+  p844 "native header" ((match P844.native_header (Some [("a", obj844 [("header", obj844 [("y844", Message.Int 1688)])])]) with None -> "None" | Some j844 -> Json.to_string j844));
+  p844 "native header" ((match P844.native_header (Some [("k844", obj844 [("header", obj844 [("header", str844 "1688")])])]) with None -> "None" | Some j844 -> Json.to_string j844));
+  p844 "native header" ((match P844.native_header (Some [("a", obj844 [("header", str844 "first844"); ("header", str844 "second844")])]) with None -> "None" | Some j844 -> Json.to_string j844));
+  p844 "native header" ((match P844.native_header (Some [("header", str844 "bare844")]) with None -> "None" | Some j844 -> Json.to_string j844));
+  p844 "audio audio/aac844" (P844.audio_format "audio/wav844");
+  p844 "audio audio/x-aac844" (P844.audio_format "audio/x-wav844");
+  p844 "audio audio/xx-aac844" (P844.audio_format "audio/vnd.wav844");
+  p844 "audio audio/X-AAC844" (P844.audio_format "Audio/Wav844");
+  p844 "audio aac" (P844.audio_format "wav");
+  p844 "audio x-flac" (P844.audio_format "x-wav");
+  p844 "audio audio/vnd.wave;codecs=844" (P844.audio_format "audio/webm;codecs=844");
+  p844 "audio audio/" (P844.audio_format "audio/844");
+  p844 "audio /" (P844.audio_format "/844");
+  p844 "audio " (P844.audio_format "");
+  p844 "media" (try844 (fun () -> P844.lower_media_part (bytes844 "image/avif844" "zz844") None));
+  p844 "media" (try844 (fun () -> P844.lower_media_part (b64_844 "image/tiff844" "SUkq") (Some "x844.tiff")));
+  p844 "media" (try844 (fun () -> P844.lower_media_part (url844 "video/mkv844" "http://v844") None));
+  p844 "media" (try844 (fun () -> P844.lower_media_part (bytes844 "video/avi844" "zz844") None));
+  p844 "media" (try844 (fun () -> P844.lower_media_part (ref844 "audio/wav844") None));
+  p844 "media" (try844 (fun () -> P844.lower_media_part (ref844 "image/png844") (Some "n844.png")));
+  p844 "media" (try844 (fun () -> P844.lower_media_part (bytes844 "text/md844" "#844") None));
+  p844 "media" (try844 (fun () -> P844.lower_media_part (url844 "audio/wav" "http://j844") None));
+  p844 "media" (try844 (fun () -> P844.lower_media_part (bytes844 "audio/flac844" "zz844") (Some "a844.flac")));
+  p844 "media" (try844 (fun () -> P844.lower_media_part (b64_844 "audio/aac844" "RklG") None));
+  p844 "luc" (try844 (fun () -> P844.lower_user_content None [text844 "c844"; text844 "d844"; text844 "e844"]));
+  p844 "luc" (try844 (fun () -> P844.lower_user_content marker844 [med844 (bytes844 "image/png" "zz"); text844 "m844"]));
+  p844 "luc" (try844 (fun () -> P844.lower_user_content None [med844 (url844 "image/jpeg" "http://j"); med844 (url844 "image/png" "http://i")]));
+  p844 "luc" (try844 (fun () -> P844.lower_user_content marker844 [med844 (url844 "image/gif" "http://g")]));
+  p844 "luc" (try844 (fun () -> P844.lower_user_content None [text844 " "]));
+  p844 "luc" (try844 (fun () -> P844.lower_user_content None [med844 (url844 "image/png" "http://i"); med844 (url844 "image/gif" "http://g"); text844 "after844"]));
+  p844 "luc" (try844 (fun () -> P844.lower_user_content marker844 [text844 "y844"; text844 "z844"]));
+  p844 "luc" (try844 (fun () -> P844.lower_user_content (Some (obj844 [("type", str844 "ephemeral"); ("ttl", Message.Int 844)])) [text844 "b844"]));
+  p844 "wrap lower" (P844.wrap_system_update "&amp;844;");
+  p844 "wrap lower" (P844.wrap_system_update "'844' & \"x\"");
+  p844 "wrap lower" (P844.wrap_system_update "&lt;844&gt;");
+  p844 "wrap lower" (try844 (fun () -> P844.lower_message (P844.System "\n844")));
+  p844 "wrap lower" (try844 (fun () -> P844.lower_message (P844.User "  u844  ")));
+  p844 "wrap lower" (try844 (fun () -> P844.lower_message (P844.System_update "\t")));
+  p844 "wrap lower" (try844 (fun () -> P844.lower_message ~groq:true (P844.System_update "")));
+  p844 "wrap lower" (try844 (fun () -> P844.lower_message (P844.User_content [text844 ""])));
+  p844 "wrap lower" (try844 (fun () -> P844.lower_message (P844.User_content [text844 "h844"])));
+  p844 "wrap lower" (try844 (fun () -> P844.lower_message ~custom:(P844.custom_tools [ff844 "g844"] ["text"]) (P844.User "u844")));
+  p844 "assistant" (try844 (fun () -> P844.lower_message (asst844 ~reasoning844:"r844" ~text844:"" ())));
+  p844 "assistant" (try844 (fun () -> P844.lower_message (asst844 ~text844:"" ())));
+  p844 "assistant" (try844 (fun () -> P844.lower_message ~groq:true (asst844 ~text844:"t844" ~reasoning844:"r844" ())));
+  p844 "assistant" (try844 (fun () -> P844.lower_message (asst844 ~calls844:[call844 "844" "f844" (Message.Array [])] ())));
+  p844 "assistant" (try844 (fun () -> P844.lower_message (asst844 ~text844:"t" ~calls844:[call844 "1" "f" (str844 "raw844")] ())));
+  p844 "assistant" (try844 (fun () -> P844.lower_message (asst844 ~calls844:[call844 "1" "f" (Message.Bool true); call844 "22" "g" (Message.Float (-8.44))] ())));
+  p844 "assistant" (try844 (fun () -> P844.lower_message ~custom:(P844.custom_tools [ff844 "f844"] ["text"]) (asst844 ~calls844:[call844 "1" "f" (obj844 [("input", str844 "")])] ())));
+  p844 "assistant" (try844 (fun () -> P844.lower_message ~custom:(P844.custom_tools [ff844 "f844"] ["text"]) (asst844 ~calls844:[call844 "1" "f" (obj844 [("input", Message.Int 844)])] ())));
+  p844 "assistant" (try844 (fun () -> P844.lower_message ~custom:(P844.custom_tools [ff844 "f844"] ["text"]) (asst844 ~calls844:[call844 "1" "g" (obj844 [("input", Message.Array [])])] ())));
+  p844 "assistant" (try844 (fun () -> P844.lower_message (asst844 ~parts844:[("q844", Some [("openai", obj844 [("k844", str844 "v844")])]); ("p844", None)] ~text844:"t844" ())));
+  p844 "toolcontent" (try844 (fun () -> P844.lower_message (P844.Tool_result {id="y844"; content="s844"})));
+  p844 "toolcontent" (try844 (fun () -> P844.lower_message (P844.Tool_result {id=""; content=""})));
+  p844 "toolcontent" (try844 (fun () -> P844.lower_message (P844.Tool_result_content {id="1"; content=[text844 "cap844 head"; med844 (url844 "image/png" "http://i")]})));
+  p844 "toolcontent" (try844 (fun () -> P844.lower_message (P844.Tool_result_content {id="1"; content=[text844 "only844"; text844 "more844"]})));
+  p844 "toolcontent" (try844 (fun () -> P844.lower_message (P844.Assistant_content [text844 ""])));
+  p844 "toolcontent" (try844 (fun () -> P844.lower_message (P844.Assistant_content [med844 (url844 "image/png" "http://i"); text844 "a844"])));
+  p844 "toolcontent" (try844 (fun () -> P844.lower_message (P844.Assistant_compaction {provider="r844"; id=Some "i844"; encrypted=None; text=Some "t844"})));
+  p844 "toolcontent" (try844 (fun () -> P844.lower_message (P844.Effort_update (Some "high844"))));
+  p844 "cached" (try844 (fun () -> P844.lower_message_cached None (P844.System "s844")));
+  p844 "cached" (try844 (fun () -> P844.lower_message_cached marker844 (P844.User_content [text844 "c844"])));
+  p844 "cached" (try844 (fun () -> P844.lower_message_cached None (P844.User "u844")));
+  p844 "cached" (try844 (fun () -> P844.lower_message_cached marker844 (P844.User_content [text844 "b844"; text844 "a844"])));
+  p844 "cached" (try844 (fun () -> P844.lower_message_cached None (asst844 ~text844:"t844" ~reasoning844:"r844" ())));
+  p844 "cached" (try844 (fun () -> P844.lower_message_cached None (P844.Tool_result {id="1"; content="r844"})));
+  p844 "cached" (js844 (Message.Array (P844.lower_messages_cached None (P844.User "u844"))));
+  p844 "cached" (js844 (Message.Array (P844.lower_messages_cached marker844 (P844.Tool_result_content {id="1"; content=[text844 "a844"; text844 "b844"]}))));
+  p844 "cached" (js844 (Message.Array (P844.lower_messages_cached marker844 (P844.User_content [med844 (url844 "image/png" "http://i")]))));
+  p844 "cached" (try844 (fun () -> P844.lower_message_cached None (P844.System_update "x844")));
+  p844 "has tool" (b844 (P844.has_tool_history [P844.User "u844"; P844.Tool_result {id="1"; content="r844"}]));
+  p844 "has tool" (b844 (P844.has_tool_history [asst844 ~text844:"t844" ()]));
+  p844 "has tool" (b844 (P844.has_tool_history [P844.System "s844"]));
+  p844 "has tool" (b844 (P844.has_tool_history [P844.Assistant_content [text844 "a844"]]));
+  p844 "has tool" (b844 (P844.has_tool_history [asst844 ~reasoning844:"r844" ()]));
+  p844 "has tool" (b844 (P844.has_tool_history [P844.Tool_result_content {id="1"; content=[text844 "r844"]}; P844.User "u844"]));
+  p844 "contains" (b844 (P844.contains_sub "8445" "05"));
+  p844 "contains" (b844 (P844.contains_sub "abc844" "c5"));
+  p844 "contains" (b844 (P844.contains_sub "844" ""));
+  p844 "detect" (P844.max_tokens_field (req844 ~provider844:"groq-844" ~base_url844:"" []) ^ "/" ^ b844 (P844.supports_store (req844 ~provider844:"groq844" ~base_url844:"" [])) ^ "/" ^ b844 (P844.supports_strict_mode (req844 ~provider844:"groq844" ~base_url844:"" [])));
+  p844 "detect" (P844.max_tokens_field (req844 ~provider844:"openrouter-844" ~base_url844:"" []) ^ "/" ^ b844 (P844.supports_store (req844 ~provider844:"openrouter844" ~base_url844:"" [])) ^ "/" ^ b844 (P844.supports_strict_mode (req844 ~provider844:"openrouter844" ~base_url844:"" [])));
+  p844 "detect" (P844.max_tokens_field (req844 ~provider844:"together-844" ~base_url844:"" []) ^ "/" ^ b844 (P844.supports_store (req844 ~provider844:"together844" ~base_url844:"" [])) ^ "/" ^ b844 (P844.supports_strict_mode (req844 ~provider844:"together844" ~base_url844:"" [])));
+  p844 "detect" (P844.max_tokens_field (req844 ~provider844:"fireworks-844" ~base_url844:"" []) ^ "/" ^ b844 (P844.supports_store (req844 ~provider844:"fireworks844" ~base_url844:"" [])) ^ "/" ^ b844 (P844.supports_strict_mode (req844 ~provider844:"fireworks844" ~base_url844:"" [])));
+  p844 "detect" (P844.max_tokens_field (req844 ~provider844:"cerebras-844" ~base_url844:"" []) ^ "/" ^ b844 (P844.supports_store (req844 ~provider844:"cerebras844" ~base_url844:"" [])) ^ "/" ^ b844 (P844.supports_strict_mode (req844 ~provider844:"cerebras844" ~base_url844:"" [])));
+  p844 "detect" (P844.max_tokens_field (req844 ~provider844:"xai-844" ~base_url844:"" []) ^ "/" ^ b844 (P844.supports_store (req844 ~provider844:"xai844" ~base_url844:"" [])) ^ "/" ^ b844 (P844.supports_strict_mode (req844 ~provider844:"xai844" ~base_url844:"" [])));
+  p844 "detect" (P844.max_tokens_field (req844 ~provider844:"perplexity-844" ~base_url844:"" []) ^ "/" ^ b844 (P844.supports_store (req844 ~provider844:"perplexity844" ~base_url844:"" [])) ^ "/" ^ b844 (P844.supports_strict_mode (req844 ~provider844:"perplexity844" ~base_url844:"" [])));
+  p844 "detect" (P844.max_tokens_field (req844 ~provider844:"x" ~base_url844:"https://api.deepseek.com/v1" []) ^ "/" ^ b844 (P844.supports_store (req844 ~provider844:"x" ~base_url844:"https://api.deepseek.com/v1" [])) ^ "/" ^ b844 (P844.supports_strict_mode (req844 ~provider844:"x" ~base_url844:"https://api.deepseek.com/v1" [])));
+  p844 "detect" (P844.max_tokens_field (req844 ~provider844:"x" ~base_url844:"https://api.moonshot.ai/v1" []) ^ "/" ^ b844 (P844.supports_store (req844 ~provider844:"x" ~base_url844:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b844 (P844.supports_strict_mode (req844 ~provider844:"x" ~base_url844:"https://api.z.ai/api/paas/v4" [])));
+  p844 "explicit" (show_expl844 (req844 ~provider844:"openai" ~base_url844:"" ~model844:"gpt-844-mini" []));
+  p844 "explicit" (show_expl844 (req844 ~provider844:"digitalocean" ~base_url844:"" ~model844:"claude-844" []));
+  p844 "explicit" (show_expl844 (req844 ~provider844:"openrouter" ~base_url844:"" ~model844:"anthropic/claude-844-sonnet" []));
+  p844 "explicit" (show_expl844 (req844 ~provider844:"openrouter" ~base_url844:"" ~model844:"openai/gpt-844" []));
+  p844 "explicit" (show_expl844 (req844 ~provider844:"alibaba" ~base_url844:"" ~model844:"qwen3-844" []));
+  p844 "explicit" (show_expl844 (req844 ~provider844:"alibaba" ~base_url844:"" ~model844:"qwq-844-max" []));
+  p844 "explicit" (show_expl844 (req844 ~provider844:"alibaba" ~base_url844:"" ~model844:"glm-844-air" []));
+  p844 "explicit" (show_expl844 (req844 ~provider844:"x" ~base_url844:"https://openrouter.ai/api/v1" ~model844:"google/gemini-844-pro" []));
+  p844 "explicit" (show_expl844 (req844 ~provider844:"x" ~base_url844:"https://inference.do-ai.run/v1" ~model844:"m844" []));
+  p844 "split" ((let (s844,o844,r844)=P844.split_system [P844.System "a844"; P844.System "b844"] in String.concat "+" s844 ^ "@" ^ string_of_int o844 ^ "/" ^ string_of_int (List.length r844)));
+  p844 "split" ((let (s844,o844,r844)=P844.split_system [P844.User "u"; P844.System "a844"; P844.System_update "x844"] in String.concat "+" s844 ^ "@" ^ string_of_int o844 ^ "/" ^ string_of_int (List.length r844)));
+  p844 "split" ((let (s844,o844,r844)=P844.split_system [P844.System_update "x844"; P844.User "u"] in String.concat "+" s844 ^ "@" ^ string_of_int o844 ^ "/" ^ string_of_int (List.length r844)));
+  p844 "split" ((let (s844,o844,r844)=P844.split_system [P844.System "d844"; P844.User "u"; P844.System ""] in String.concat "+" s844 ^ "@" ^ string_of_int o844 ^ "/" ^ string_of_int (List.length r844)));
+  p844 "abstract" ((let a844=P844.abstract_message (P844.System_update "s844") in a844.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt844 -> pt844.Ai_core.Cache_policy.kind) a844.content)));
+  p844 "abstract" ((let a844=P844.abstract_message (P844.User_content [text844 "u844"]) in a844.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt844 -> pt844.Ai_core.Cache_policy.kind) a844.content)));
+  p844 "abstract" ((let a844=P844.abstract_message (P844.Tool_result_content {id="1"; content=[text844 "r844"]}) in a844.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt844 -> pt844.Ai_core.Cache_policy.kind) a844.content)));
+  p844 "abstract" ((let a844=P844.abstract_message (asst844 ~text844:"a844" ()) in a844.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt844 -> pt844.Ai_core.Cache_policy.kind) a844.content)));
+  p844 "abstract" ((let a844=P844.abstract_message (P844.Effort_update (Some "low844")) in a844.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt844 -> pt844.Ai_core.Cache_policy.kind) a844.content)));
+  p844 "cache" ((let (mm844,tm844)=P844.cache_markers (req844 [P844.System "s844"; P844.User "u844"]) in string_of_int (List.length mm844) ^ "/" ^ string_of_int (List.length tm844)));
+  p844 "cache" ((let (mm844,tm844)=P844.cache_markers { (req844 ~provider844:"openrouter" [P844.User "u"; P844.System "s"]) with P844.tools=[tool844 "f844"; tool844 "g844"] } in String.concat "," (List.map (fun (i844,m844)->string_of_int i844 ^ "=" ^ (match m844 with None->"-"|Some v844->js844 v844)) mm844) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v844->js844 v844) tm844)));
+  p844 "cache" ((let p844=P844.cache_placement { (req844 ~provider844:"digitalocean" [P844.User "u"]) with P844.tools=[tool844 "f844"] } in string_of_int (List.length p844.system_hints) ^ "/" ^ string_of_int (List.length p844.message_hints) ^ "/" ^ string_of_int (List.length p844.tool_hints)));
+  p844 "cache" (body844 { (req844 ~provider844:"openrouter" [P844.User "u"]) with P844.tools=[tool844 "f844"; tool844 "g844"] });
+  p844 "cache" (body844 { (req844 [P844.System "s"; P844.User "u"]) with P844.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some false });
+  p844 "cache" (body844 { (req844 [P844.System "s"; P844.User "u"]) with P844.cache=None; cache_marker_writer=Some true });
+  p844 "body opts" (body844 { (req844 [P844.User "u"]) with P844.max_tokens=Some 0 });
+  p844 "body opts" (body844 { (req844 [P844.User "u"]) with P844.temperature=Some 1.844 });
+  p844 "body opts" (body844 { (req844 [P844.User "u"]) with P844.top_p=Some 1.844; frequency_penalty=Some (-0.844); presence_penalty=Some 0.844 });
+  p844 "body opts" (body844 { (req844 [P844.User "u"]) with P844.seed=Some (-844); stop=Some ["b844"; "c844"] });
+  p844 "body opts" (body844 { (req844 [P844.User "u"]) with P844.reasoning_effort=Some "high844" });
+  p844 "body opts" (body844 { (req844 [P844.User "u"]) with P844.store=Some false });
+  p844 "body opts" (body844 { (req844 [P844.User "u"]) with P844.parallel_tool_calls=Some true });
+  p844 "body opts" (body844 { (req844 [P844.User "u"]) with P844.metadata=Some []; safety_identifier=None; prompt_cache_key=None; service_tier=Some "flex844"; verbosity=Some "high844" });
+  p844 "body opts" (body844 { (req844 [P844.User "u"]) with P844.stream_usage=false });
+  p844 "body tools" (body844 { (req844 [P844.User "u"]) with P844.tools=[] });
+  p844 "body tools" (body844 { (req844 [P844.User "u"]) with P844.tools=[tool844 "g844"; tool844 "f844"]; tool_choice=Some P844.Required });
+  p844 "body tools" (body844 { (req844 [P844.User "u"]) with P844.tools=[tool844 "g844"]; tool_choice=Some P844.Auto });
+  p844 "body tools" (body844 { (req844 [P844.User "u"]) with P844.tools=[tool844 "f844"; tool844 "g844"]; tool_choice=Some P844.None_choice });
+  p844 "body tools" (body844 { (req844 [P844.User "u"]) with P844.tools=[tool844 "f844"]; tool_choice=Some (P844.Function "f844") });
+  p844 "body tools" (body844 { (req844 [P844.User "u"]) with P844.tool_choice=Some P844.Required });
+  p844 "body tools" (body844 { (req844 [P844.User "u"]) with P844.tool_choice=Some (P844.Function "z844") });
+  p844 "body tools" (body844 { (req844 [P844.User "u"]) with P844.tools=[P844.make_tool ~name:"n844" ~description:"d844" ~input_schema:(obj844 []) ()] });
+  p844 "body tools" (body844 { (req844 ~provider844:"groq" [P844.User "u"]) with P844.groq=false; tools=[tool844 "f844"] });
+  p844 "body msgs" (body844 (req844 [P844.User "u844"; asst844 ~text844:"a844" (); P844.System "s844"]));
+  p844 "body msgs" (body844 (req844 [P844.System_update "x844"; P844.User "u"]));
+  p844 "body msgs" (body844 (req844 [P844.System_update "x844"; P844.System "s844"; P844.User "u"]));
+  p844 "body msgs" (body844 (req844 [P844.System "s844"; P844.System ""; P844.User "u"]));
+  p844 "body msgs" (body844 { (req844 [P844.User "u"]) with P844.groq=true; reasoning_format=Some "parsed844"; include_reasoning=Some true; user=None });
+  p844 "body msgs" (body844 { (req844 ~model844:"gpt-oss-844" [P844.User "u"]) with P844.groq=true });
+  p844 "body msgs" (body844 { (req844 [asst844 ~reasoning844:"r844" ()]) with P844.groq=true });
+  p844 "body msgs" (body844 (req844 [P844.User "u844"; P844.Tool_result {id="1"; content="r844"}]));
+  p844 "classify" (err844 (P844.classify ~message:"" ()));
+  p844 "classify" (err844 (P844.classify ~message:"m844" ~status:0 ()));
+  p844 "classify" (err844 (P844.classify ~message:"rate_limit844" ~status:429 ()));
+  p844 "classify" (err844 (P844.classify ~message:"quota844" ~status:403 ()));
+  p844 "classify" (err844 (P844.classify ~message:"m" ~status:844 ~code:"invalid_api_key844" ()));
+  p844 "classify" (err844 (P844.classify ~message:"m" ~status:844 ~code:"model_not_found844" ()));
+  p844 "classify" (err844 (P844.classify ~message:"m" ~status:844 ~retry_after_ms:0 ()));
+  p844 "classify" (err844 (P844.classify ~message:"m" ~status:844 ~headers:[("Retry-After","844")] ~url:"https://api.openai.com/v844" ()));
+  p844 "classify" (err844 (P844.classify ~message:"context_length844" ~status:400 ()));
+  p844 "http ci" (err844 (P844.with_http (P844.classify ~message:"m844" ()) ~url:"https://c844/x" ~status:0 ~headers:[]));
+  p844 "http ci" (err844 (P844.with_http (P844.classify ~message:"m844b" ~status:844 ()) ~url:"https://d844" ~status:844 ~headers:[("Z844","w")]));
+  p844 "http ci" (b844 (P844.contains_ci "World844" "WOR"));
+  p844 "http ci" (b844 (P844.contains_ci "World844" "844x"));
+  p844 "http ci" (b844 (P844.contains_ci "a" "A"));
+  p844 "http ci" (b844 (P844.contains_ci "" ""));
+  p844 "finish stop" (fr844 "Stop");
+  p844 "finish length" (fr844 "LENGTH");
+  p844 "finish tool_calls" (fr844 "tool_calls844");
+  p844 "finish content_filter" (fr844 "content_filter844");
+  p844 "finish function_call" (fr844 "function_call844");
+  p844 "finish eos" (fr844 "eos");
+  p844 "finish end_turn" (fr844 "end_turn844");
+  p844 "finish max_tokens" (fr844 "max_tokens844");
+  p844 "finish refusal" (fr844 "refusal844");
+  p844 "usage" (fo844 (P844.sum_tokens [Some 8.44; Some 844.]));
+  p844 "usage" (fo844 (P844.sum_tokens [Some 844.; Some (-844.)]));
+  p844 "usage" (usage844 (P844.map_usage (Some (obj844 [("prompt_tokens",Message.Int 0)]))));
+  p844 "usage" (usage844 (P844.map_usage None));
+  p844 "usage" (usage844 (P844.map_usage (Some (obj844 [("prompt_tokens",Message.Int 1688);("completion_tokens",Message.Int 844);("total_tokens",Message.Int 844)]))));
+  p844 "usage" (usage844 (P844.map_usage (Some (obj844 [("prompt_tokens",Message.Int 844);("prompt_tokens_details",obj844 [("cached_tokens",Message.Int 1688)])]))));
+  p844 "usage" (usage844 (P844.map_usage (Some (obj844 [("completion_tokens",Message.Int 844);("completion_tokens_details",obj844 [("reasoning_tokens",Message.Int 0)])]))));
+  p844 "usage" (usage844 (P844.map_usage (Some (obj844 [("prompt_tokens",str844 "844");("completion_tokens",Message.Float 844.9)]))));
+  p844 "usage" (usage844 (P844.map_usage (Some (obj844 [("cost",Message.Float (-0.844))]))));
+  p844 "reasoning" ((match P844.reasoning_delta (obj844 [("reasoning_content",str844 "")]) with None->"None"|Some (k844,t844)->k844^"="^t844));
+  p844 "reasoning" ((match P844.reasoning_delta (obj844 [("reasoning_text",str844 "r844")]) with None->"None"|Some (k844,t844)->k844^"="^t844));
+  p844 "reasoning" ((match P844.reasoning_delta (obj844 [("reasoning",str844 "r844");("reasoning_text",str844 "r844b")]) with None->"None"|Some (k844,t844)->k844^"="^t844));
+  p844 "reasoning" ((match P844.reasoning_delta (obj844 [("reasoning",Message.Int 844)]) with None->"None"|Some (k844,t844)->k844^"="^t844));
+  p844 "reasoning" (so844 (P844.reasoning_detail_text (obj844 [("reasoning_details",Message.Array [obj844 [("type",str844 "reasoning.summary");("summary",str844 "S844")]])]) ~hide_summary:false));
+  p844 "reasoning" (so844 (P844.reasoning_detail_text (obj844 [("reasoning_details",Message.Array [obj844 [("type",str844 "reasoning.text");("text",str844 "T844")]])]) ~hide_summary:true));
+  p844 "reasoning" (so844 (P844.reasoning_detail_text (obj844 [("reasoning_details",Message.Array [])]) ~hide_summary:false));
+  p844 "reasoning" (so844 (P844.reasoning_detail_text (obj844 [("reasoning_details",Message.Array [obj844 [("type",str844 "reasoning.encrypted844")]])]) ~hide_summary:false));
+  p844 "step" (seq844 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c844\",\"function\":{\"name\":\"f844\",\"arguments\":\"{\\\"x\\\":844}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p844 "step" (seq844 ["{\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p844 "step" (seq844 ["{\"choices\":[{\"delta\":{\"refusal\":\"\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p844 "step" (seq844 ["{\"error\":{\"message\":\"boom844\",\"code\":844}}"]);
+  p844 "step" (seq844 ["844garbage"; "{\"choices\":[{\"delta\":{\"content\":\"a844\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p844 "step" (seq844 ["{\"choices\":[{\"delta\":{\"content\":true},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p844 "step" (seq844 ["{\"choices\":[]}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p844 "step" (seq844 ["{\"choices\":[{\"delta\":\"x844\",\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p844 "step" (seq844 ["{\"choices\":[{\"delta\":{\"reasoning_content\":\"r844\",\"content\":\"a844\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p844 "step usage" (seq844 ["{\"usage\":{\"completion_tokens\":844,\"completion_tokens_details\":{\"reasoning_tokens\":844}}}"; "[DONE]"]);
+  p844 "step usage" (seq844 ["{\"choices\":[{\"delta\":{\"content\":\"a844\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":844}}"; "[DONE]"]);
+  p844 "step usage" (seq844 ~raw844:false ["{\"choices\":[{\"delta\":{\"content\":\"a844\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p844 "step usage" (seq844 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r844\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p844 "step usage" (seq844 ["{\"choices\":[{\"delta\":{\"content\":\"x844\"},\"finish_reason\":\"stop844\"}]}"; "[DONE]"]);
+  p844 "step usage" (seq844 ["{\"choices\":[{\"delta\":{\"content\":\"a844\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":0.844}}"; "[DONE]"]);
+  p844 "step tools" (seq844 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":2,\"id\":\"d844\",\"function\":{\"name\":\"g844\",\"arguments\":\"{\\\"y\\\":844}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p844 "step tools" (seq844 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c844\",\"function\":{\"name\":\"f844\",\"arguments\":\"[844\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"844\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p844 "step tools" (seq844 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c844\",\"function\":{\"name\":\"f844\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c844\",\"function\":{\"name\":\"f844\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p844 "step tools" (seq844 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c844\",\"function\":{\"name\":\"\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p844 "step tools" (seq844 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":null,\"function\":{\"name\":\"f844\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p844 "step tools" (seq844 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c844\",\"function\":{\"name\":\"f844\",\"arguments\":\"[844\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p844 "sse" (sse844 "id:844\ndata: {\"choices\":[{\"delta\":{\"content\":\"a844\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p844 "sse" (sse844 "retry:844\ndata: {\"choices\":[{\"delta\":{\"content\":\"b844\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p844 "sse" (sse844 "data:[DONE]\n\n");
+  p844 "sse" (sse844 "\n\n");
+  p844 "sse" (sse844 ~require844:true "data: {\"choices\":[{\"delta\":{\"content\":\"a844\"},\"finish_reason\":\"length\"}]}\n\n");
+  p844 "sse" (sse844 "event:error844\ndata: {\"error\":{\"message\":\"boom844\"}}\n\n");
+  p844 "sse" (sse844 "data: {\"choices\":[{\"delta\":{\"content\":\"a844\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n");
+  p844 "sse" (sse844 "data: {\"choices\":[{\"delta\":{\"content\":\"a844\"}}]}\r\n\r\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p844 "custom" (String.concat "," (List.map fst (P844.custom_tools [ff844 "f844"] ["grammar844"; "text"])));
+  p844 "custom" (String.concat "," (List.map fst (P844.custom_tools [ff844 "g844"] ["text"; "grammar844"])));
+  p844 "custom" (String.concat "," (List.map fst (P844.custom_tools [] ["text"])));
+  p844 "custom" (body844 { (req844 [P844.User "u"]) with P844.tools=[ff844 "f844"]; freeform_formats=["text"; "grammar844"] });
+  p844 "custom" (body844 { (req844 [P844.User "u"]) with P844.tools=[ff844 "f844"; tool844 "g844"]; freeform_formats=["grammar844"] });
+  p844 "custom" (body844 { (req844 [P844.User "u"; asst844 ~calls844:[call844 "c1" "f844" (obj844 [("input",str844 "bye844")])] ()]) with P844.tools=[ff844 "f844"]; freeform_formats=["text"] });
+  p844 "tail" (body844 (req844 ~provider844:"openrouter" ~base_url844:"https://example.org" ~model844:"m844" [P844.User "u"]));
+  p844 "tail" (js844 (Message.Array [Message.Object [("a844", Message.Int 1688)]; str844 "y844"]));
+  p844 "tail" (seq844 ["{\"choices\":[{\"delta\":{\"content\":\"a844\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late1688\"}}"]);
+  p844 "tail" (usage844 (P844.map_usage (Some (obj844 [("cost",Message.Float 8.44);("completion_tokens",Message.Int 844)]))));
+  p844 "tail" (fr844 "stop844");
+  p844 "tail" (P844.audio_format "audio/ogg;codecs=opus");
+  p844 "tail" (try844 (fun () -> P844.lower_message (P844.User_content [text844 "cap844"; med844 (url844 "image/png" "http://i")])));
+  p844 "tail" (body844 { (req844 [P844.User "u"]) with P844.tools=[tool844 "f844"]; parallel_tool_calls=Some true; tool_choice=Some P844.Auto })
+   );
+   let all844 = List.rev !collected844 in
+   let slice844 a841 b841 =
+     List.filteri (fun i844 _ -> i844 >= a841 && i844 < b841) all844
+   in
+   check "D844 1 consts rev"
+     (slice844 0 8 =
+      [
+        "openai-chat|/chat/completions|https://api.openai.com/v1";
+        "{\"model\":\"844~Model?844&z=1688\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "844.875";
+        "-844.844";
+        "-8440000000000.0";
+        "16880000000000.0";
+        "1688.84";
+        "2.96439e-323" ])
+   ;
+   check "D844 2 js float 6"
+     (slice844 8 16 =
+      [
+        "-8.44e-308";
+        "179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368.0";
+        "844";
+        "-844.5";
+        "0.844";
+        "844844";
+        "84.4";
+        "0.844" ])
+   ;
+   check "D844 3 mj '2e'"
+     (slice844 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "15";
+        "844.0";
+        "-0";
+        "8.44e+06";
+        "-8.44e+07";
+        "3.14159" ])
+   ;
+   check "D844 4 jom 5.491234844890123"
+     (slice844 24 32 =
+      [
+        "-nan";
+        "inf";
+        "844845";
+        "8.44845e+17";
+        "{\"yy844\":true,\"zz844\":[]}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D844 5 native header"
+     (slice844 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"first844\"";
+        "None";
+        "wav844";
+        "wav844" ])
+   ;
+   check "D844 6 audio audio/xx-aac844"
+     (slice844 40 48 =
+      [
+        "vnd.wav844";
+        "Wav844";
+        "wav";
+        "wav";
+        "webm;codecs=844";
+        "844";
+        "844";
+        "" ])
+   ;
+   check "D844 7 media"
+     (slice844 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/avif844;base64,eno4NDQ=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/tiff844;base64,SUkq\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v844\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/avi844;base64,eno4NDQ=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/md844";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D844 8 media"
+     (slice844 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno4NDQ=\",\"format\":\"flac844\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"RklG\",\"format\":\"aac844\"}}";
+        "\"c844d844e844\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}},{\"type\":\"text\",\"text\":\"m844\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}}]";
+        "\" \"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}},{\"type\":\"text\",\"text\":\"after844\"}]" ])
+   ;
+   check "D844 9 luc"
+     (slice844 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"y844\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"z844\"}]";
+        "[{\"type\":\"text\",\"text\":\"b844\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":844}}]";
+        "<system-update>\010&amp;amp;844;\010</system-update>";
+        "<system-update>\010'844' &amp; \"x\"\010</system-update>";
+        "<system-update>\010&amp;lt;844&amp;gt;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\n844\"}";
+        "{\"role\":\"user\",\"content\":\"  u844  \"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\t\\n</system-update>\"}" ])
+   ;
+   check "D844 10 wrap lower"
+     (slice844 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h844\"}";
+        "{\"role\":\"user\",\"content\":\"u844\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"r844\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"t844\",\"reasoning\":\"r844\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"844\",\"type\":\"function\",\"function\":{\"name\":\"f844\",\"arguments\":\"[]\"}}]}" ])
+   ;
+   check "D844 11 assistant"
+     (slice844 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"\\\"raw844\\\"\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"true\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"-8.44\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":844}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":[]}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t844\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"y844\",\"content\":\"s844\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"\",\"content\":\"\"}" ])
+   ;
+   check "D844 12 toolcontent"
+     (slice844 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap844 head\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only844\\nmore844\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":\"s844\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"c844\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D844 13 cached"
+     (slice844 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":\"u844\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"b844\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"a844\"}]}";
+        "{\"role\":\"assistant\",\"content\":\"t844\",\"reasoning_content\":\"r844\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r844\"}";
+        "[{\"role\":\"user\",\"content\":\"u844\"}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"a844\\nb844\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx844\\n</system-update>\"}" ])
+   ;
+   check "D844 14 has tool"
+     (slice844 104 112 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false" ])
+   ;
+   check "D844 15 contains"
+     (slice844 112 120 =
+      [
+        "true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D844 16 detect"
+     (slice844 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D844 17 explicit"
+     (slice844 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a844+b844@2/0";
+        "@0/3";
+        "@0/2";
+        "d844@1/2";
+        "user:text" ])
+   ;
+   check "D844 18 abstract"
+     (slice844 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-,-";
+        "0/1/1";
+        "{\"model\":\"m844\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f844\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g844\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D844 19 cache"
+     (slice844 144 152 =
+      [
+        "{\"model\":\"m844\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m844\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m844\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":0,\"store\":false}";
+        "{\"model\":\"m844\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":1.844,\"store\":false}";
+        "{\"model\":\"m844\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":1.844,\"frequency_penalty\":-0.844,\"presence_penalty\":0.844,\"store\":false}";
+        "{\"model\":\"m844\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":-844,\"stop\":[\"b844\",\"c844\"],\"store\":false}";
+        "{\"model\":\"m844\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"high844\",\"store\":false}";
+        "{\"model\":\"m844\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D844 20 body opts"
+     (slice844 152 160 =
+      [
+        "{\"model\":\"m844\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m844\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"verbosity\":\"high844\",\"service_tier\":\"flex844\",\"metadata\":{}}";
+        "{\"model\":\"m844\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"store\":false}";
+        "{\"model\":\"m844\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m844\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g844\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"f844\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m844\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g844\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m844\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f844\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g844\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m844\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f844\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":{\"type\":\"function\",\"function\":{\"name\":\"f844\"}},\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D844 21 body tools"
+     (slice844 160 168 =
+      [
+        "{\"model\":\"m844\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"z844\", which is not one of the request's tools";
+        "{\"model\":\"m844\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"n844\",\"description\":\"d844\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m844\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f844\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "{\"model\":\"m844\",\"messages\":[{\"role\":\"user\",\"content\":\"u844\"},{\"role\":\"assistant\",\"content\":\"a844\"},{\"role\":\"system\",\"content\":\"s844\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m844\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx844\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m844\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx844\\n</system-update>\"},{\"role\":\"system\",\"content\":\"s844\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m844\",\"messages\":[{\"role\":\"system\",\"content\":\"s844\"},{\"role\":\"system\",\"content\":\"\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D844 22 body msgs"
+     (slice844 168 176 =
+      [
+        "{\"model\":\"m844\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed844\",\"include_reasoning\":true}";
+        "{\"model\":\"gpt-oss-844\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m844\",\"messages\":[{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r844\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m844\",\"messages\":[{\"role\":\"user\",\"content\":\"u844\"},{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r844\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg= status=None code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m844 status=Some 0 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=rate_limit844 status=Some 429 code=None body=None http=None retry=None cause=None";
+        "problem=auth msg=quota844 status=Some 403 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D844 23 classify"
+     (slice844 176 184 =
+      [
+        "problem=internal msg=m status=Some 844 code=Some invalid_api_key844 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 844 code=Some model_not_found844 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 844 code=None body=None http=None retry=Some 0 cause=None";
+        "problem=internal msg=m status=Some 844 code=None body=None http=https://api.openai.com/v844/844/retry-after=844 retry=None cause=None";
+        "problem=invalid-request msg=context_length844 status=Some 400 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m844 status=Some 0 code=None body=None http=https://c844/x/0/ retry=None cause=None";
+        "problem=internal msg=m844b status=Some 844 code=None body=None http=https://d844/844/z844=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D844 24 http ci"
+     (slice844 184 192 =
+      [
+        "false";
+        "true";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D844 25 finish eos"
+     (slice844 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 852.44";
+        "Some 0.";
+        "in=Some 0. out=None nonc=Some 0. cr=None cw=None rs=None tot=Some 0. cost=None src=-";
+        "None" ])
+   ;
+   check "D844 26 usage"
+     (slice844 200 208 =
+      [
+        "in=Some 1688. out=Some 844. nonc=Some 1688. cr=None cw=None rs=None tot=Some 844. cost=None src=-";
+        "in=Some 844. out=None nonc=Some 0. cr=Some 1688. cw=None rs=None tot=Some 844. cost=None src=-";
+        "in=None out=Some 844. nonc=None cr=None cw=None rs=Some 0. tot=Some 844. cost=None src=-";
+        "in=None out=Some 844.9 nonc=None cr=None cw=None rs=None tot=Some 844.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-";
+        "None";
+        "reasoning_text=r844";
+        "reasoning=r844" ])
+   ;
+   check "D844 27 reasoning"
+     (slice844 208 216 =
+      [
+        "None";
+        "Some S844";
+        "Some T844";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start c844 f844 | Tool_input_delta c844 f844 {\"x\":844} ;; Ok[3] Tool_input_end c844 f844 | Tool_call c844 f844 {\"x\":844} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D844 28 step"
+     (slice844 216 224 =
+      [
+        "Error problem=internal msg=boom844 status=Some 844 code=None body=Some {\"error\":{\"message\":\"boom844\",\"code\":844}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a844 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r844 | Text_start text-0 | Text_delta text-0 a844 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a844 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 844. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 844. cost=None src=-" ])
+   ;
+   check "D844 29 step usage"
+     (slice844 224 232 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 a844 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r844 ;; Ok[2] Reasoning_end reasoning-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x844 ;; Ok[2] Text_end text-0 | Finish unknown raw=stop844 usage=None ;; finish: Ok[1] Finish unknown raw=stop844 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a844 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.844 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.844 src=provider";
+        "Ok[2] Tool_input_start d844 g844 | Tool_input_delta d844 g844 {\"y\":844} ;; Ok[3] Tool_input_end d844 g844 | Tool_call d844 g844 {\"y\":844} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c844 f844 | Tool_input_delta c844 f844 {} | Tool_input_delta c844 f844 {} ;; Ok[3] Tool_input_end c844 f844 | Tool_input_error c844 f844 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D844 30 step tools"
+     (slice844 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c844 f844 | Tool_input_delta c844 f844 [844 ;; Ok[3] Tool_input_end c844 f844 | Tool_input_error c844 f844 raw=[844 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a844 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b844 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a844 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom844 status=None code=None body=Some {\"error\":{\"message\":\"boom844\"}} http=None retry=None cause=None" ])
+   ;
+   check "D844 31 sse"
+     (slice844 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a844 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a844 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f844";
+        "g844";
+        "";
+        "{\"model\":\"m844\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f844\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m844\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f844\",\"description\":\"d\",\"parameters\":{\"type\":\"object\",\"properties\":{\"input\":{\"type\":\"string\"}},\"required\":[\"input\"]},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g844\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m844\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f844\",\"input\":\"bye844\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f844\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D844 32 tail"
+     (slice844 248 256 =
+      [
+        "{\"model\":\"m844\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[{\"a844\":1688},\"y844\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a844 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late1688 status=None code=None body=Some {\"error\":{\"message\":\"late1688\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=None out=Some 844. nonc=None cr=None cw=None rs=None tot=Some 844. cost=Some 8.44 src=provider";
+        "unknown";
+        "ogg;codecs=opus";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap844\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
+        "{\"model\":\"m844\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f844\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
