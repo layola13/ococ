@@ -284020,5 +284020,790 @@ finish") reqh with
         "Ok[1] Tool_call c662 f {} native=google={\"thoughtSignature\":\"cs662\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r662 native=google={\"thoughtSignature\":\"rs662\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs662\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D663 Ai_core fifty-first deep boundary
+     remainder (self-select): rotation D660 Ai_core
+     fiftieth/D661 Provider_openai fiftieth/
+     D662 Provider_gemini fiftieth, next Ai_core
+     fifty-first; explore measured Ai_core 3060
+     lines with fifty prior faces still has
+     a full remainder (167/256 values differ from D660
+     after rotation numeric normalization, generic-
+     numeric 149/256), so no fallback. Pins flipped
+     spellings/shapes vs D660 with 663/1326 values
+     (gen663 flips 190/190 gen572 pairs forward a->b,
+     opposite D660 direction, same as D657; pair142
+     reverse per D660 state, see gen663.py):
+     token/visible arithmetic edges, tool-result/
+     is-value shapes, sanitize surrogate/overlong,
+     Allow combos, repair, parse-partial and allow
+     cross gates, merge, cost-matches ops,
+     override/factor, estimate, facts/trim/encode/
+     valid-url/query/endpoint, normalize, fold,
+     secret/auth headers, media kind/detect/
+     data-url/base64/make/inline/source/asset,
+     gateway/cache resolve/select/manual/
+     breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A663 = Ai_core in
+   let module M663 = Ai_core.Media in
+   let module C663 = Ai_core.Cache_policy in
+   let js663 = Json.to_string in
+   let parse663 s663 =
+     match Json.parse s663 with Ok j663 -> j663 | Error _ -> failwith s663
+   in
+   let b663 = string_of_bool in
+   let mjs663 =
+     let rec go663 = function
+       | Message.Null -> "null"
+       | Message.Bool x663 -> string_of_bool x663
+       | Message.Int i663 -> string_of_int i663
+       | Message.Float f663 -> string_of_float f663
+       | Message.String s663 -> "\"" ^ s663 ^ "\""
+       | Message.Array xs663 ->
+           "[" ^ String.concat "," (List.map go663 xs663) ^ "]"
+       | Message.Object fs663 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k663, v663) -> "\"" ^ k663 ^ "\":" ^ go663 v663) fs663)
+           ^ "}"
+     in
+     go663
+   in
+   let fo663 = function None -> "None" | Some f663 -> string_of_float f663 in
+   let hex663 s663 =
+     String.concat ""
+       (List.init (String.length s663)
+          (fun i663 -> Printf.sprintf "%02x" (Char.code s663.[i663])))
+   in
+   let collected663 = ref [] in
+   let p663 _label663 v663 = collected663 := v663 :: !collected663 in
+  (
+  (* token *)
+  p663 "sub zero neg" (fo663 (A663.subtract_tokens (Some 0.) (Some (-663.))));
+  p663 "sub inf neginf" (fo663 (A663.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p663 "sub nan" (fo663 (A663.subtract_tokens (Some nan) (Some nan)));
+  p663 "sub tiny" (fo663 (A663.subtract_tokens (Some 1326.) (Some 663.5)));
+  p663 "sum frac pair" (fo663 (A663.sum_tokens [Some 663.5; Some (-663.5); None]));
+  p663 "sum big" (fo663 (A663.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p663 "sum two none" (fo663 (A663.sum_tokens [None; None]));
+  p663 "sum cancel" (fo663 (A663.sum_tokens [Some 1.663; Some (-0.663); Some 1326.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p663 "visible neg o" (string_of_float (A663.visible_output_tokens (usage (Some 1326.) (Some 1326.))));
+  p663 "visible r half" (string_of_float (A663.visible_output_tokens (usage (Some (-663.)) (Some 0.))));
+  p663 "visible neg pos r" (string_of_float (A663.visible_output_tokens (usage None None)));
+  p663 "visible none r" (string_of_float (A663.visible_output_tokens (usage (Some 663.) (Some (-1326.)))));
+  (* tool result *)
+  p663 "trv text type" (js663 (A663.tool_result_value ~result_type:"error" (Json.String "e663")));
+  p663 "trv default type" (js663 (A663.tool_result_value (Json.Array [Json.Number "663"])));
+  p663 "trv empty type" (js663 (A663.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p663 "trv caps error" (js663 (A663.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p663 ("is_trv2 "^s) (b663 (A663.is_tool_result_value (parse663 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"663"}|};
+     {|{"type":"content","value":663}|}; {|{"type":"content","value":[{"type":"file","uri":"u663"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|663|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p663 ("san2 "^l) (hex663 (A663.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny663");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p663 "sanjson str top" (js663 (A663.sanitize_json (Json.String "a663\xed\xb0\x80")));
+  p663 "sanjson key surrogate" (js663 (A663.sanitize_json (Json.Object [("k663\xed\xa0\x80",Json.String "v663")])));
+  p663 "sanjson nested arr" (js663 (A663.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b663",Json.Array [Json.Object [("c663",Json.String "\xed\xb0\x80663")]])]])])));
+  (* allow *)
+  p663 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A663.Allow.atom lor A663.Allow.collection) (A663.Allow.all land A663.Allow.special) (A663.Allow.bool land A663.Allow.str) (lnot 663) (A663.Allow.infinity land A663.Allow.neg_infinity) (A663.Allow.arr lor A663.Allow.obj) (A663.Allow.num land A663.Allow.bool) (A663.Allow.str lor A663.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p663 ("repair2 "^String.escaped s) (String.escaped (A663.repair_json s)))
+    [{|{"i":663,}|}; "{'j':1326}"; {|"\udc00\ud800"|}; {|"\u663"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js663 (match allow with None -> A663.parse_partial s | Some a -> A663.parse_partial ~allow:a s)
+    with A663.Partial_json m -> "Partial:"^m | A663.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p663 ("pp2 "^String.escaped s) (pp s))
+    ["0x663"; "[663,1326)"; {|{"a":663)}|}; "\"x663\"z"; "[663:1326]"; "null663"; "true663"; "false663";
+     "[.663]"; "+663"; "663e+"; ".663"; "\"t663"; "[663,1326;]"; {|{'a':663}|};
+     "[663e999]"; "\t[663]\r"];
+  p663 "pp allow num str2" (pp ~allow:A663.Allow.num "true");
+  p663 "pp allow str num2" (pp ~allow:A663.Allow.str "null");
+  p663 "pp allow arr obj2" (pp ~allow:A663.Allow.arr "{\"a\":663}");
+  p663 "pp allow obj arr2" (pp ~allow:A663.Allow.obj "\"s663\"");
+  p663 "pp allow inf neg2" (pp ~allow:A663.Allow.infinity "-Infinity");
+  p663 "pp allow neginf pos2" (pp ~allow:A663.Allow.neg_infinity "Infinity");
+  p663 "pp allow zero arr2" (pp ~allow:0 "true");
+  p663 "pp allow atom arr2" (pp ~allow:A663.Allow.atom "{\"a\":663}");
+  (* merge *)
+  p663 "merge patch scalar over obj" (js663 (A663.merge_json (parse663 {|{"a":663}|}) (parse663 {|{"a":{"b":1326}}|})));
+  p663 "merge arr over arr" (js663 (A663.merge_json (parse663 {|{"a":[663]}|}) (parse663 {|{"a":663}|})));
+  p663 "merge empty obj patch" (js663 (A663.merge_json (parse663 {|{"a":663}|}) (parse663 {|{}|})));
+  p663 "merge null base" (js663 (A663.merge_json Json.Null (parse663 {|{"a":663}|})));
+  p663 "merge deep keep sibling" (js663 (A663.merge_json (parse663 {|{"a":{"b":663,"c":1326}}|}) (parse663 {|{"a":{"c":1989}}|})));
+  p663 "merge when in patch only" (js663 (A663.merge_json (parse663 {|{"when":{"x":663},"a":663}|}) (parse663 {|{"a":1326}|})));
+  p663 "merge num base obj patch" (js663 (A663.merge_json (Json.String "s663") (parse663 {|{"a":663}|})));
+  (* cost_matches *)
+  let cm w facts = match A663.cost_matches (parse663 w) facts with None -> "None" | Some v -> b663 v in
+  p663 "cm any empty2" (cm {|{"any":[]}|} []);
+  p663 "cm all both true" (cm {|{"all":[{"x":{"equals":663}},{"y":{"equals":1326}}]}|} [("x",A663.Fact_number 663.);("y",A663.Fact_number 663.)]);
+  p663 "cm any missing fact" (cm {|{"any":[{"x":{"equals":663}},{"y":{"equals":1326}}]}|} [("y",A663.Fact_number 1326.)]);
+  p663 "cm not missing" (cm {|{"not":{"x":{"equals":663}}}|} [("x",A663.Fact_number 663.)]);
+  p663 "cm not scalar" (cm {|{"not":"x663"}|} []);
+  p663 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A663.Fact_number 663.)]);
+  p663 "cm equals num vs str" (cm {|{"x":{"equals":663}}|} [("x",A663.Fact_string "663")]);
+  p663 "cm in nums" (cm {|{"x":{"in":[663,1326]}}|} [("x",A663.Fact_number 1326.)]);
+  p663 "cm lt str bound" (cm {|{"x":{"lt":663}}|} [("x",A663.Fact_number 663.)]);
+  p663 "cm gte eq bound" (cm {|{"x":{"gte":1326}}|} [("x",A663.Fact_number 663.)]);
+  p663 "cm lte over" (cm {|{"x":{"lte":1326}}|} [("x",A663.Fact_number 1326.)]);
+  p663 "cm unknown key cond" (cm {|{"x":{"neq":663}}|} [("x",A663.Fact_number 1326.)]);
+  (* override/factor *)
+  p663 "override overrides null" (js663 (A663.cost_override (parse663 {|{"price":663,"overrides":null}|}) []));
+  p663 "override string item" (js663 (A663.cost_override (parse663 {|{"price":663,"overrides":["x663"]}|}) []));
+  p663 "override no when match" (js663 (A663.cost_override (parse663 {|{"price":663,"overrides":[{"when":{"x":{"equals":1}},"price":1326},{"price":1989}]}|}) []));
+  p663 "override when missing fact" (js663 (A663.cost_override (parse663 {|{"price":663,"overrides":[{"when":{"x":{"equals":663}},"price":1326},{"price":1989}]}|}) []));
+  let cf f path = string_of_float (A663.cost_factor_at (parse663 f) path) in
+  p663 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p663 "cf deep num" (cf {|{"a":{"b":1326}}|} ["a";"b"]);
+  p663 "cf scalar mid path" (cf {|{"a":663}|} ["a";"b"]);
+  p663 "cf numeric string" (cf {|{"a":"x663"}|} ["a"]);
+  p663 "cf empty path obj" (cf {|663|} []);
+  p663 "cf arr leaf" (cf {|{"a":[663,1326]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A663.estimate_cost (parse663 cost) u facts) in
+  let u = A663.empty_cost_usage in
+  p663 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1326.; cache_read_input_tokens=Some 1326.} []);
+  p663 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p663 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 663.; reasoning_tokens=Some 1326.} []);
+  p663 "est websearch zero" (est {|{"webSearch":{"price":663}}|} {u with web_searches=Some 2.} []);
+  p663 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":663}]}|}
+    {u with input_tokens=Some 663.} [("x",A663.Fact_number 1.)]);
+  p663 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":663}}}|} {u with media=[("audio","input",[("seconds",1326.)])]} []);
+  p663 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 663000.; input_tokens=Some 1326.} []);
+  p663 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A663.Fact_string s->s|A663.Fact_number n->string_of_float n|A663.Fact_bool x->b663 x))
+    (A663.cost_facts ~usage:usg ~body:(parse663 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p663 "facts tier string" (facts {|{"service_tier":"flex663","speed":"fast663"}|} Turn.empty_usage None);
+  p663 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p663 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1326.; cacheReadInputTokens=Some 1326.} None);
+  p663 "trim no slash" (String.escaped (A663.trim_base_url "http://h663/api/"));
+  p663 "trim empty" (String.escaped (A663.trim_base_url "/"));
+  p663 "encode reserved" (A663.encode_uri_component "a+b=c&d");
+  p663 "encode tilde bang" (A663.encode_uri_component "!663*()");
+  p663 "encode space pct" (A663.encode_uri_component "x@y:z663");
+  List.iter (fun s -> p663 ("valid2 "^s) (b663 (A663.valid_url s)))
+    ["http://h663:80/x"; "wss://h/x663"; "https://h/%2"; "http://h663-";
+     "https://h/p#663"; "http://[::1]"; "http://h:0"; "http://.h663"];
+  p663 "query append second" (A663.apply_query "http://h/p#frag" [("z",["663"])]);
+  p663 "query empty val" (A663.apply_query "http://h/p?b=0" [("b",[""])]);
+  p663 "query dup keys list" (A663.apply_query "http://h/p?a=0" [("a",["663";"1326"])]);
+  p663 "query multi vals2" (A663.apply_query "http://h/p" [("a",[]);("b",["663"])]);
+  p663 "render slash path" (match A663.endpoint_render ~base_url:"http://h/api/" ~path:"v663" () with Ok s->s|Error e->e);
+  p663 "render query list" (match A663.endpoint_render ~base_url:"http://h/" ~path:"/v663" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p663 "render no base path" (match A663.endpoint_render ~base_url:"" ~path:"/v663" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A663.history_message = { role; content } in
+  let call id name ns pe = A663.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A663.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A663.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A663.History_text t -> "text:"^t | A663.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A663.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js663 r.result | A663.History_file j -> "file:"^js663 j) m.content)^"]") msgs) in
+  let txt v = parse663 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p663 "norm call result same msg" (show (A663.normalize_tool_history [msg "assistant" [A663.History_text "first663"]; msg "assistant" [call "c663" "f663" None false];
+    msg "tool" [res "c663" "f663" None false (txt "ok663")]]));
+  p663 "norm pe call only" (show (A663.normalize_tool_history [msg "assistant" [call "663" "h663" (Some "ns663") true]; msg "tool" [res "663" "h663" (Some "ns663") true (txt "ok663")]]));
+  p663 "norm dup result" (show (A663.normalize_tool_history [msg "assistant" [call "663" "f" None false; call "1326" "g" None true];
+    msg "tool" [res "663" "f" None false (txt "a663"); res "1326" "g" None true (txt "dup663")]]));
+  p663 "norm system only" (show (A663.normalize_tool_history [msg "system" [A663.History_text "dev663"]]));
+  p663 "norm file part" (show (A663.normalize_tool_history [msg "user" [A663.History_file (parse663 {|{"uri":"u663.png","mime":"image/png"}|})]]));
+  p663 "norm ns mismatch" (show (A663.normalize_tool_history [msg "assistant" [call "663" "f" (Some "a663") false];
+    msg "tool" [res "663" "f" None false (txt "x663")]]));
+  p663 "norm assistant mid" (show (A663.normalize_tool_history [msg "assistant" [A663.History_text "mid663"]; msg "tool" [res "663" "f" None false (txt "x663")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A663.Fold_text t -> "T:"^t.text | A663.Fold_reasoning r -> "R:"^r.text
+    | A663.Fold_tool_call c -> "C:"^c.id^":"^c.name | A663.Fold_tool_result r -> "Res:"^r.id
+    | A663.Fold_compaction c -> "Comp:"^c.provider) (A663.fold_content st)) in
+  let fold evs = let st = A663.fold_empty () in List.iter (fun e -> ignore (A663.fold_reduce st e)) evs; st in
+  p663 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="663";text="a663";native=None};
+    Turn.Reasoning_delta{id="1326";text="r663";native=None}; Turn.Text_delta{id="663";text="b663";native=None}]));
+  p663 "fold complete stop" (match A663.fold_complete (fold [Turn.Text_delta{id="1";text="yo663";native=None};
+    Turn.Text_delta{id="1";text="more663";native=None}]) with Some _ -> "some" | None -> "none");
+  p663 "fold partial reasoning" (match A663.partial_of_fold (fold [Turn.Reasoning_delta{id="663";text="part663";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p663 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t663a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t663b";name="g663";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A663.fold_tool_call) -> c.id) (A663.fold_tool_calls st)));
+  p663 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p663 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b663";native=None}]));
+  p663 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au663 = A663.Auth in
+  p663 "secret placeholder2" (b663 (A663.Secret.is_placeholder (A663.Secret.make "placeholder663")) ^ b663 (A663.Secret.is_placeholder (A663.Secret.make ""))
+    ^ A663.Secret.to_string (A663.Secret.make "sk-663") ^ js663 (A663.Secret.to_json (A663.Secret.make "sk-663")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au663.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p663 "auth get header exact" (match Au663.get_header [("X-A","663");("x-a","1326")] "x-a" with Some v -> v | None -> "none");
+  p663 "auth set replace dup" (hdrs (Au663.set_header [("X-A","663");("x-a","1326")] "X-A" "1989"));
+  p663 "auth remove exact" (hdrs (Au663.remove_header [("X-A","663");("X-B","1326")] "x-b"));
+  p663 "auth bearer value" (apply (Au663.bearer "tok663") []);
+  p663 "auth header empty name" (apply (Au663.header "X-663" "") []);
+  p663 "auth api_key env first" (apply (Au663.from_authentication ~env:(fun n -> if n="K2" then Some "v663" else None) (Au663.api_key ["K1";"K2"]) None) []);
+  p663 "auth api_key env none" (apply (Au663.from_authentication ~env:(fun _ -> Some "env663") (Au663.api_key ["K663"]) None) []);
+  p663 "auth api_key explicit none" (apply (Au663.from_authentication ~env:(fun _ -> Some "env663") (Au663.api_key ["K"]) (Some (Some "tok663"))) []);
+  p663 "auth custom error" (apply (Au663.custom (fun hs -> Ok hs)) [("a663","b663")]);
+  p663 "auth and_then both ok" (apply (Au663.and_then (Au663.header "a" "663") (Au663.header "a" "1326")) []);
+  p663 "auth or_else second" (apply (Au663.or_else (Au663.custom (fun _ -> Error (Au663.missing "x663"))) (Au663.header "c" "1326")) []);
+  p663 "auth to_ai_error named" (let (t,m) = Au663.to_ai_error (Au663.missing "K663") in t^":"^m);
+  p663 "auth config env set" (apply (Au663.credential_bearer (Au663.config ~env:(fun _ -> Some "env663") "K663")) []);
+  (* media *)
+  p663 "kind forms4" (String.concat "," (List.map M663.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p663 ("detect2 "^l) (match M663.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf663","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p663 ("ext2 "^s) (match M663.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p663 "filetype upper ext" (match M663.file_media_type "junk663" "photo663.PNG" with Some t -> t | None -> "none");
+  p663 "filetype dotfile" (match M663.file_media_type "junk663" "noext663" with Some t -> t | None -> "none");
+  let asset a = a.M663.media_type ^ "|" ^ (match a.M663.source with M663.Bytes r -> "bytes:"^hex663 r.data | M663.Base64 r -> "b64:"^r.data | M663.Url r -> "url:"^r.url | M663.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M663.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p663 ("dataurl4 "^s) (tryasset (fun () -> M663.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p663 "parse data url b64" (match M663.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p663 ("isb64d "^String.escaped s) (b663 (M663.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p663 ("decodeheadd "^String.escaped s) (hex663 (M663.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p663 "b64 encode3" (String.concat "," (List.map M663.base64_encode [""; "a"; "ab"; "\x00\x01"; "1326"]));
+  p663 "make string url" (tryasset (fun () -> M663.make (M663.String_input "https://h/x663.jpg")));
+  p663 "make bytes png" (tryasset (fun () -> M663.make (M663.Bytes_input "GIF89a663")));
+  p663 "image data url" (tryasset (fun () -> M663.image (M663.String_input "https://h/x663.mp4")));
+  p663 "inline bytes2" (match M663.inline (M663.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p663 "inline url" (match M663.inline (M663.url ~media_type:"video/mp4" "https://h/i663.mp4") with Some _ -> "some" | None -> "none");
+  p663 "is_image forms2" (String.concat "," (List.map (fun mt -> b663 (M663.is_image_asset (M663.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p663 "source b64 json" (js663 (M663.source_to_json (M663.Base64 {data="QQ==";media_type="image/gif"})));
+  p663 "source ref json" (js663 (M663.source_to_json (M663.Ref {provider="openai";id="f663";media_type=Some "image/png"})));
+  p663 "source of json ref" (match M663.source_of_json (parse663 {|{"type":"url","url":"https://h/z663.png"}|}) with Some s -> js663 (M663.source_to_json s) | None -> "none");
+  p663 "asset json plain" (js663 (M663.asset_to_json (M663.bytes ~media_type:"image/gif" "GIF89a")));
+  p663 "local https ok" (match M663.local_file_rejection (M663.url "file:///tmp/x663.png") with Some m -> m | None -> "none");
+  p663 "expires set" (fo663 (M663.expires_at (M663.url ~expires_at:663. "https://h/x")));
+  p663 "from tool file https" (asset (M663.from_tool_file ~uri:"https://h/t663.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C663.No_explicit -> "none" | C663.Explicit_all -> "all" | C663.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p663 ("gateway4 "^s) (expl (C663.gateway_cache s)))
+    ["anthropic/claude-663"; "azure/gpt-663"; "vertex/gemini-663"; "cohere/x663"; "xai/x663"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C663.r_tools r.C663.r_system
+    (match r.C663.r_messages with None -> "none" | Some C663.Latest_user_message -> "user" | Some C663.Latest_assistant -> "asst" | Some (C663.Tail n) -> "tail"^string_of_int n) in
+  p663 "resolve object tail" (resolved (C663.resolve (Some (C663.Object {tools=Some true;system=Some true;messages=Some (Some (C663.Tail 0));ttl=Some "1h"}))));
+  p663 "resolve object none-msg" (resolved (C663.resolve (Some (C663.Object {tools=Some true;system=Some true;messages=Some (Some C663.Latest_assistant);ttl=Some "24h"}))));
+  p663 "resolve absent" (resolved (C663.resolve None));
+  p663 "select no-explicit auto" (resolved (C663.select_policy C663.No_explicit None));
+  p663 "select targets auto2" (resolved (C663.select_policy (C663.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C663.part = { kind; cache } in
+  let hint ttl : C663.hint = { ttl } in
+  let req tools system messages cache explicit : C663.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p663:C663.part) = p663.kind^(match p663.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C663.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C663.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C663.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C663.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C663.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C663.messages)^"]" in
+  let msgc role kinds : C663.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p663 "cache auto tools sys" (showreq (C663.apply (req [C663.Tool{name="b663";cache=None};C663.Namespace{name="ns663";tools=[C663.Tool{name="a663";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C663.Auto) C663.Explicit_all)));
+  p663 "cache manual tool hint2" (showreq (C663.with_manual (req [C663.Tool{name="t663";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C663.Explicit_all)
+    {C663.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p663 "cache manual mixed oob" (showreq (C663.with_manual (req [] [] [] None C663.Explicit_all)
+    {C663.tool_hints=[(-1,hint None)];system_hints=[(663,hint None)];message_hints=[((0,663),hint None)]}));
+  p663 "breakpoints cap0" (let bp = C663.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C663.max_breakpoints);
+  p663 "cache control hint5m" (let bp = C663.new_breakpoints () in
+    match C663.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs663 j | None -> "none");
+  p663 "cache control drain" (let bp = C663.new_breakpoints ~cap:2 () in
+    let first = C663.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C663.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p663 "places none policy" (b663 (C663.places_markers (req [] [] [] None C663.No_explicit)));
+  p663 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs663 v) (C663.openai_ttl_fields C663.Explicit_all (Some (C663.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p663 "manual of applied2" (let r = C663.apply (req [C663.Tool{name="t663";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C663.Auto) C663.Explicit_all) in
+    let m = C663.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p663 "partial to json2" (js663 (A663.partial_to_json {A663.text=""}));
+  p663 "partial of json text" (match A663.partial_of_json (parse663 {|{"text":"hi663"}|}) with Some x -> x.text | None -> "none");
+  p663 "partial of json scalar" (match A663.partial_of_json (parse663 {|{"text":663}|}) with Some x -> x.text | None -> "none");
+  p663 "with partial set" (let e = {A663.reason_tag="Y663";message="m663";partial=None} in
+    match (A663.with_partial e (Some {A663.text=""})).partial with Some x -> x.text | None -> "none");
+  p663 "with partial keep" (let e = {A663.reason_tag="Y663";message="m663";partial=Some {A663.text=""}} in
+    match (A663.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E663 = A663.Extraction in
+  p663 "ext consts2" (E663.provider ^ "|" ^ E663.route_name ^ "|" ^ string_of_int (List.length E663.answer_types));
+  p663 "ext endpoint plain" (E663.endpoint_path "/a/b663/" ^ "|" ^ E663.endpoint_path "");
+  p663 "ext body plain" (js663 (E663.body ~model_id:"m663" ~input:"" ~fields:[] ()));
+  p663 "ext validate bogus" (match E663.validate_fields [("f663", parse663 {|{"type":"bogus663"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p663 "ext is answer3" (String.concat "," (List.map (fun t -> b663 (E663.is_answer_type t)) ["boolean";"estimate";"bogus663";""]));
+  let dec t s = match E663.decode_answer t (parse663 s) with Ok j -> js663 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p663 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":663}|}); ("number",{|{"value":"663"}|});
+     ("date",{|{"value":663}|}); ("list",{|{"value":"x663"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E663.decode_response ~fields (parse663 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js663 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo663 u.inputTokens^"/"^fo663 u.outputTokens^"/"^fo663 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p663 "ext resp two fields" (resp [("f",parse663 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b663"}}}}|});
+  p663 "ext resp extra answer" (resp [("f",parse663 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":663}}}}|});
+  p663 "ext resp empty env" (resp [("f",parse663 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp663 = A663.Compaction in
+  p663 "comp part full" (match Cp663.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q663");("encrypted",Message.String "enc663")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p663 "comp part summary only2" (match Cp663.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p663")]) with
+    Some c -> c.provider | None -> "none");
+  p663 "comp part null" (match Cp663.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p663 "comp resp with usage" (match Cp663.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b663 (u <> None) | None -> "none");
+  p663 "comp resp scalar" (match Cp663.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p663 "comp can forms2" (String.concat "," (List.map (fun m -> b663 (Cp663.can_compact ?mechanism:m Cp663.no_compact_api))
+    [Some "endpoint"; Some "trigger663"; Some ""]));
+  p663 "comp unsupported trigger2" (match Cp663.unsupported_compaction ~provider:"p663" ~route:"r663" ~mechanism:"endpoint663" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p663 "comp unsupported endpoint2" (match Cp663.unsupported_compaction ~provider:"p663" ~route:"r663" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re663 = A663.Request_encoding in
+  p663 "enc of valid2" (String.concat "," (List.map (fun s -> match Re663.of_string s with Some e -> Re663.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p663 "enc threshold2" (string_of_int (Re663.fast_gzip_threshold / 663));
+  p663 "enc headers gzip" (let (hs, body) = Re663.headers ~encoding:Re663.Zstd "hi663" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p663 "enc compress small" (match Re663.compress "x663" (Some Re663.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p663 "enc compress none enc" (match Re663.compress "x663" (Some Re663.None_encoding) with Some _ -> "some" | None -> "none");
+  p663 "enc decompress plain" (match Re663.decompress Re663.Gzip "not-gzip663" with Some s -> s | None -> "none");
+  (* route *)
+  let module R663 = A663.Route_adapter in
+  let proto : (Json.t, string, int) R663.protocol = { id="p663";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R663.http ~name:"n663" ~kind:"k663" ~protocol:proto ~path:"v663" in
+  let model = { R663.id="m663"; provider="prov663"; api } in
+  let reqh = R663.request ~model:{model with api=R663.with_base_url api "http://h/base663/"} ~prompt:"hi663" in
+  p663 "route compile slash" (match R663.compile reqh with Ok pr -> pr.url ^ " " ^ js663 pr.body | Error e -> e.message);
+  p663 "route terminal ok" (match R663.require_terminal ~route:"r663"
+      [Turn.Text_delta{id="1";text="hi663";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p663 "route terminal no finish" (match R663.require_terminal ~route:"r663"
+      [Turn.Text_delta{id="1";text="hi663";native=None}; Turn.Text_delta{id="2";text="more663";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p663 "route stream empty" (match R663.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p663 "route generate finish2" (match R663.generate ~send:(fun ~url:_ ~body:_ -> "a663\nb663\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all663 = List.rev !collected663 in
+   let slice663 a663 b663 =
+     List.filteri (fun i663 _ -> i663 >= a663 && i663 < b663) all663
+   in
+   check "D663 1 token sub sum"
+     (slice663 0 8 =
+      [
+        "663.";
+        "0.";
+        "nan";
+        "662.5";
+        "0.";
+        "-inf";
+        "None";
+        "1327." ])
+   ;
+   check "D663 2 visible tool-result"
+     (slice663 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "1989.";
+        "{\"type\":\"error\",\"value\":\"e663\"}";
+        "{\"type\":\"json\",\"value\":[663]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D663 3 is-value sanitize"
+     (slice663 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D663 4 sanitize json allow repair"
+     (slice663 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D663 5 repair parse-partial"
+     (slice663 32 40 =
+      [
+        "780d0a79363633";
+        "0b1b";
+        "e29da4";
+        "\"a663\239\191\189\"";
+        "{\"k663\239\191\189\":\"v663\"}";
+        "{\"a\":[{\"b663\":[{\"c663\":\"\239\191\189663\"}]}]}";
+        "511 496 0 -664 0 12 0 13";
+        "{\\\"i\\\":663,}" ])
+   ;
+   check "D663 6 parse-partial shapes"
+     (slice663 40 48 =
+      [
+        "{'j':1326}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u663\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[663]";
+        "{}" ])
+   ;
+   check "D663 7 parse-partial allow merge"
+     (slice663 48 56 =
+      [
+        "\"x663\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "663" ])
+   ;
+   check "D663 8 merge cost-matches"
+     (slice663 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t663\"";
+        "[663]";
+        "{}";
+        "[663e999]";
+        "[663]";
+        "true";
+        "null" ])
+   ;
+   check "D663 9 cost-matches ops"
+     (slice663 64 72 =
+      [
+        "{\"a\":663}";
+        "\"s663\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":663}";
+        "{\"a\":{\"b\":1326}}";
+        "{\"a\":663}" ])
+   ;
+   check "D663 10 override factor"
+     (slice663 72 80 =
+      [
+        "{\"a\":663}";
+        "{\"a\":663}";
+        "{\"a\":{\"b\":663,\"c\":1989}}";
+        "{\"when\":{\"x\":663},\"a\":1326}";
+        "{\"a\":663}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D663 11 factor estimate"
+     (slice663 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D663 12 estimate facts trim encode"
+     (slice663 88 96 =
+      [
+        "false";
+        "{\"price\":663,\"overrides\":null}";
+        "{\"price\":663,\"overrides\":[\"x663\"]}";
+        "{\"price\":663,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1326},{\"price\":1989}]}";
+        "{\"price\":663,\"overrides\":[{\"when\":{\"x\":{\"equals\":663}},\"price\":1326},{\"price\":1989}]}";
+        "1.";
+        "1326.";
+        "663." ])
+   ;
+   check "D663 13 encode valid-url"
+     (slice663 96 104 =
+      [
+        "1.";
+        "663.";
+        "1.";
+        "0.";
+        "0.";
+        "1326.";
+        "1.326";
+        "1326." ])
+   ;
+   check "D663 14 valid-url query endpoint"
+     (slice663 104 112 =
+      [
+        "879138.";
+        "663.";
+        "inf";
+        "serviceTier=flex663,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1326.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h663/api";
+        "" ])
+   ;
+   check "D663 15 endpoint normalize"
+     (slice663 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!663*()";
+        "x%40y%3Az663";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D663 16 normalize fold"
+     (slice663 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=663";
+        "http://h/p?b=";
+        "http://h/p?a=663&a=1326";
+        "http://h/p?b=663";
+        "http://h/apiv663" ])
+   ;
+   check "D663 17 fold secret auth"
+     (slice663 128 136 =
+      [
+        "http://h/v663?";
+        "InvalidRequest: Invalid request URL: /v663";
+        "assistant:[text:first663] | assistant:[call:c663/f663] | tool:[res:c663/f663={\"type\":\"text\",\"value\":\"ok663\"}]";
+        "assistant:[call:663/h663] | tool:[res:663/h663={\"type\":\"text\",\"value\":\"ok663\"}]";
+        "assistant:[call:663/f,call:1326/g] | tool:[res:663/f={\"type\":\"text\",\"value\":\"a663\"},res:1326/g={\"type\":\"text\",\"value\":\"dup663\"}]";
+        "system:[text:dev663]";
+        "user:[file:{\"uri\":\"u663.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:663/f] | tool:[res:663/f={\"type\":\"text\",\"value\":\"x663\"}]" ])
+   ;
+   check "D663 18 auth headers api-key"
+     (slice663 136 144 =
+      [
+        "assistant:[text:mid663] | tool:[res:663/f={\"type\":\"text\",\"value\":\"x663\"}]";
+        "T:a663b663,R:r663";
+        "none";
+        "None";
+        "t663a,t663b";
+        "";
+        "T:ab663";
+        "R:r" ])
+   ;
+   check "D663 19 auth custom media kind"
+     (slice663 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "663";
+        "x-a=1989";
+        "X-A=663";
+        "Ok authorization=Bearer tok663";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v663";
+        "Ok authorization=Bearer env663" ])
+   ;
+   check "D663 20 media detect extension"
+     (slice663 152 160 =
+      [
+        "Ok authorization=Bearer tok663";
+        "Ok a663=b663";
+        "Ok a=1326";
+        "Ok c=1326";
+        "Authentication:Missing auth credential: K663";
+        "Ok authorization=Bearer env663";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D663 21 media data-url base64"
+     (slice663 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D663 22 base64 make inline"
+     (slice663 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D663 23 inline source asset"
+     (slice663 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D663 24 asset gateway resolve"
+     (slice663 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTMyNg==";
+        "application/octet-stream|url:https://h/x663.jpg";
+        "image/gif|bytes:474946383961363633";
+        "application/octet-stream|url:https://h/x663.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D663 25 resolve select cache"
+     (slice663 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f663\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z663.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "663.";
+        "audio/mpeg|url:https://h/t663.mp3";
+        "all" ])
+   ;
+   check "D663 26 cache manual breakpoints"
+     (slice663 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D663 27 breakpoints places partial"
+     (slice663 208 216 =
+      [
+        "false true none";
+        "tools[b663,ns663(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t663] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D663 28 partial extraction"
+     (slice663 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi663";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D663 29 extraction decode response"
+     (slice663 224 232 =
+      [
+        "//a/b663/|/";
+        "{\"model\":\"m663\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D663 30 compaction encoding"
+     (slice663 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b663\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q663/-";
+        "none";
+        "none" ])
+   ;
+   check "D663 31 encoding route"
+     (slice663 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint663";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "3163";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D663 32 route terminal stream"
+     (slice663 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base663/v663 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
