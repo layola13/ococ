@@ -320,6 +320,27 @@ EastAsianWidth W/F 与常见 emoji 2 列、组合/零宽/VS/肤色/ZWJ
 序列 0 列（自写紧凑范围表、无新依赖，Ambiguous 按 1 列），
 自动换行不劈宽字符（行尾剩 1 列整字换行留空），覆写/擦除
 宽字双半同清。
+终端 DSR/DA 查询应答已补（2026-12-28）：PTY 程序发查询不再
+超时降级，应答经同一 WS 输入通道按标签回写、不污染屏幕/
+光标/滚动。覆盖 xterm ctlseqs 语义：DSR 5n/6n CPR（主缓冲
+屏相对、alt 用 alt 光标、wrap-pending 报末列）、DEC 私有
+DSR ?6 DECXCPR/?15 打印机未就绪/?25 UDK/?26 键盘/?53/?55
+无 locator/?56/?62 宏空间无/?63 校验和（带请求 id）/?75
+数据完整性/?85 非多会话；DA1 只声明真支持的 VT220+ANSI
+色（?62;22，不虚报 sixel/打印机/ReGIS/UDK）、DA2、DA3
+DCS unit-id、DECID；DECRQM/DECRPM 状态与真实模式一致
+（1049/1047/47 alt、25 光标显隐含真渲染、1 应用光标键、
+66 应用小键盘、67 退格、1004 focus 事件、2004 bracketed
+paste、5 反色、7 autowrap、ANSI 4 插入模式/20 LNM 均真
+实现并跟踪），已知未实现模式答 4 permanently reset
+（鼠标/origin/132 列/Tek/2026 等）、未知答 0、恒定生效答
+3；XTWINOPS 11t/18t/19t/20t/21t（标题/图标真跟踪）、
+14t/16t 像素尺寸仅在组件实测 cell 像素后答、XTVERSION、
+DECREQTPARM、OSC 10/11/12 颜色与 OSC 4 调色板查询/设置
+（默认色与 CSS 一致、回复镜像 BEL/ST 终止符）；XTSAVE/
+XTRESTORE、DECSCUSR 光标样式、DECSTR 软复位。分片到达的
+查询（跨 chunk，含 OSC）正确应答，畸形/未知查询不答不乱
+答，应答队列有界。未答明列 §8。
 仍残留：图片粘贴/文件拖放未做、浏览器真机未验，明列 §8。
 
 ## 8. React 前端 1:1 对照（用户 2026-12-28 20:23 CST）
@@ -332,8 +353,9 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
 - 源码 `plugins/cxu-web/web-src/`：React 19.2.0 + ReactDOM 19.2.0
   （与 cxu `apps/web/package.json` 同版），esbuild 0.25.0 预编译
   bundle 内联进 `assets/index.html` 单文件；构建期工具不进包、
-  运行时零 Bun/Node。产物 284,360B（build 打印 283,262 字符、
-  gzipSync 90,680B、gzip -c 90,194B；alt-screen+宽字符前
+  运行时零 Bun/Node。产物 291,655B（build 打印 290,557 字符、
+  gzipSync 93,357B、gzip -c 92,733B；DSR/DA 前 284,360B，
+  增量 +7,295B 为查询应答+模式跟踪；alt-screen+宽字符前
   274,471B，增量 +9,889B 为宽度范围表+alt 状态机；多标签前
   270,566B，
   多标签增量 +3,905B；终端 tab 前 259,054B/gzip -c 80,916B；
@@ -363,7 +385,7 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   模型/agent 切换、附件 data URI+画廊 lightbox、@提及、splitview
   双栏独立会话、theme/lang、explorer、relay 只读（key 剥离）、
   git 只读、settings+密码 Basic、移动端抽屉，全部保留。
-- 验证：web-src 纯逻辑单测 115 项（markdown/diff/归一化/SSE
+- 验证：web-src 纯逻辑单测 186 项（markdown/diff/归一化/SSE
   classify/主题迁移 + 终端 ANSI 解析/SGR/清屏/擦行/退格/256 色/
   真彩/OSC/分片转义/按键映射/帧编解码/尺寸 + 多标签状态机
   22 项：缓冲/cursor 隔离、切换后台缓冲、关非活动/关活动左右
@@ -371,7 +393,11 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   序号不复用、迟到帧丢弃 + alt-screen/宽字符 44 项：1049/1047/
   47/1048 进出与光标/滚动还原、畸形序列、每标签 alt 隔离、
   alt LF/滚动区、resize 截宽字、W/F/emoji/组合/ZWJ/肤色宽度、
-  行尾宽字整字换行、覆写/擦除双半）；bundle JS 语法
+  行尾宽字整字换行、覆写/擦除双半 + DSR/DA/DECRQM 71 项：
+  CPR 主/alt/wrap-pending/分片/每标签、DA1/2/3/DECID、DEC
+  私有 DSR 全表、DECRQM 真状态/0/3/4 区分、插入/LNM/应用键/
+  bracketed paste/focus 行为、XTWINOPS/XTVERSION/OSC 颜色、
+  畸形不答、队列上限）；bundle JS 语法
   检查；serve 真起 curl 127.0.0.1：shell 200（270,566B、含
   「新建终端」/「No terminal session」文案）、/api/pty 与
   /cxu-web/api/* 未授权 401、授权 status 200；node 全局
@@ -389,7 +415,15 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   同一状态机真连 PTY：printf 进 1049 alt 打印中文+emoji 后
   退出，主缓冲 BEFORE/AFTER 完整、alt 内容消失；真 less
   （seq 1 50 | less）进 alt 显示分页、q 退出主缓冲恢复；
-  PUT resize 200、DELETE 204。浏览器真机未验（无 headless），
+  PUT resize 200、DELETE 204。DSR/DA 轮（2026-12-28）serve
+  真起（127.0.0.1:4199、临时 HOME、未授权 401、shell
+  291,655B）+ node 同一状态机真连 PTY：PTY 内 python 程序
+  raw 模式发 6n/5n/DA/DECRQM ?25/18t/OSC 11 查询及 1049
+  alt 内 6n、退出后 6n，程序实际读回应答字节串
+  ESC[2;3R ESC[0n ESC[?62;22c ESC[?25;1$y ESC[8;24;80t
+  OSC11 rgb:0b0b/0e0e/1414 BEL ESC[3;5R（alt）ESC[2;3R
+  （恢复主光标）；PUT resize 200、DELETE 204。浏览器真机
+  未验（无 headless），
   终端 tab 的浏览器内点击/输入/渲染未亲验。
 - 未对齐明列：MUI 组件库未引入（cxu 用 MUI 7，本前端用同布局/
   同尺寸/同文案的自制 CSS 实现，视觉细节非像素级）；cxu 顶栏的
@@ -399,5 +433,9 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   简体中文/English（cxu 10 语种，其余语种文案未搬）；虚拟滚动、
   楼层导航、行内搜索未做；终端多标签、alt-screen、宽字符
   已做（见 §7），但终端图片粘贴/文件拖放未做、浏览器真机
-  未验；终端残留小项：DSR/DA 应答不回、origin mode/插入模式
-  未模拟、主缓冲 resize 不 reflow、Ambiguous 宽度按 1 列。
+  未验；终端残留小项：origin mode 未模拟（DECRQM ?6 答 4）、
+  主缓冲 resize 不 reflow、Ambiguous 宽度按 1 列；查询未答
+  明列：XTWINOPS 13t 窗口位置/15t 屏幕像素/14;2t 窗口像素
+  （浏览器内无真值，不编造）、OSC 52 剪贴板查询（浏览器
+  剪贴板不可同步读）、kitty 键盘协议 CSI ?u、DECRQSS/
+  XTGETTCAP、鼠标模式（DECRQM 答 4）。

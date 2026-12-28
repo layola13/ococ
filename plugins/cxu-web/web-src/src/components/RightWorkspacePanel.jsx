@@ -251,7 +251,16 @@ async function termConnect(t, key, size) {
     ws.binaryType = "arraybuffer";
     h.sockets.set(key, ws);
     ws.onopen = () => { if (alive()) { setTabStatus(h.state, key, "connected"); termNotify(); } };
-    ws.onmessage = (msg) => { if (tabFrame(h.state, key, parsePtyFrame(msg.data))) termNotify(); };
+    ws.onmessage = (msg) => {
+      const tab = tabFrame(h.state, key, parsePtyFrame(msg.data));
+      if (tab) {
+        // DSR/DA/DECRQM replies go back on this tab's own
+        // socket, the same channel keyboard input uses.
+        const replies = takeTermReplies(tab.term);
+        if (replies && ws.readyState === WebSocket.OPEN) ws.send(replies);
+        termNotify();
+      }
+    };
     ws.onerror = () => {
       const tab = alive();
       if (tab && tab.status !== "closed") { tab.error = t("termClosed"); termNotify(); }
@@ -291,8 +300,7 @@ function termClose(key) {
   if (removed.id) api(`/api/pty/${encodeURIComponent(removed.id)}`, { method: "DELETE" }).catch(() => {});
   termNotify();
 }
-function measureTerm(el) {
-  if (!el) return clampSize(80, 24);
+function measureTermPx(el) {
   let charPx = 7.23, linePx = 17.4;
   try {
     const cs = getComputedStyle(el);
@@ -302,12 +310,19 @@ function measureTerm(el) {
     charPx = ctx.measureText("M").width || charPx;
     linePx = parseFloat(cs.lineHeight) || linePx;
   } catch { /* fallback metrics */ }
+  return { charPx, linePx };
+}
+function measureTerm(el) {
+  if (!el) return clampSize(80, 24);
+  const { charPx, linePx } = measureTermPx(el);
   return estimateSize(el.clientWidth - 24, el.clientHeight - 20, charPx, linePx);
 }
 function syncTermSize(el) {
   const tab = activeTermTab(termHolder.state);
   if (!el || !tab || !tab.id || tab.status !== "connected") return;
   const size = measureTerm(el);
+  const px = measureTermPx(el);
+  setTermCellSize(tab.term, px.charPx, px.linePx); // XTWINOPS 14t/16t
   if (tab.size && size.cols === tab.size.cols && size.rows === tab.size.rows) return;
   tab.size = size;
   resizeTerm(tab.term, size.cols, size.rows);
@@ -423,15 +438,27 @@ function TerminalTab({ t }) {
               active.term.scrollTop = stickRef.current && !active.term.alt ? null : el.scrollTop;
             }}
             onClick={() => preRef.current && preRef.current.focus()}
+            onFocus={() => { const d = focusEvent(active.term, true); if (d) sendActive(d); }}
+            onBlur={() => { const d = focusEvent(active.term, false); if (d) sendActive(d); }}
+            style={active.term.reverseVideo
+              ? { background: active.term.fg, color: active.term.bg }
+              : { background: active.term.bg, color: active.term.fg }}
             onPaste={(e) => {
               const text = e.clipboardData && e.clipboardData.getData("text");
-              if (text && sendActive(text)) e.preventDefault();
+              if (text && sendActive(pasteText(active.term, text))) e.preventDefault();
             }}
             onKeyDown={(e) => {
-              const data = keyToPty(e);
+              const data = keyToPty(e, active.term);
               if (data !== null && sendActive(data)) e.preventDefault();
             }}>{lines.map((spans, li) => (
-              <span key={li}>{spans.map((s, si) => <span key={si} style={styleCss(s.style)}>{s.text}</span>)}{"\n"}</span>
+              <span key={li}>{spans.map((s, si) => <span key={si} style={s.cursor
+                ? { ...styleCss(s.style),
+                    ...(active.term.cursorStyle === 3 || active.term.cursorStyle === 4
+                      ? { boxShadow: `inset 0 -2px 0 ${active.term.cursorColor || active.term.fg}` }
+                      : active.term.cursorStyle === 5 || active.term.cursorStyle === 6
+                        ? { boxShadow: `inset 2px 0 0 ${active.term.cursorColor || active.term.fg}` }
+                        : { background: active.term.cursorColor || active.term.fg, color: active.term.bg }) }
+                : styleCss(s.style)}>{s.text}</span>)}{"\n"}</span>
             ))}</pre>
         </>}
     </TabShell>

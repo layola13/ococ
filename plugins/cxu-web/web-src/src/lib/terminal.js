@@ -21,6 +21,11 @@ export function color256(n) {
   return `rgb(${step(Math.floor(c / 36))},${step(Math.floor(c / 6) % 6)},${step(c % 6)})`;
 }
 
+// Default text colors; styles.css pre.term uses the same
+// values, and OSC 10/11 queries report them (or the values
+// a program set via OSC 10/11) instead of inventing colors.
+export const TERM_FG = "#e6e6e6";
+export const TERM_BG = "#0b0e14";
 const blankStyle = () => ({ fg: null, bg: null, bold: false, dim: false, italic: false, underline: false });
 export function styleCss(st) {
   if (!st) return undefined;
@@ -202,7 +207,55 @@ export function createTerm(cols, screenRows) {
     screenRows: clampInt(screenRows, 24, 1, 500),
     alt: false, main: null, altSaved: null, scrollTop: null,
     wrapPending: false, wrapMode: true, joinNext: false, region: null,
+    // Query replies (DSR/DA/DECRQM/XTWINOPS/OSC...) queue
+    // here; the component drains them onto the same PTY
+    // websocket that keyboard input uses, per tab.
+    replies: "",
+    // Tracked modes, so DECRQM answers match real state:
+    // 1 app cursor keys, 25 cursor visible, 66 app keypad,
+    // 67 backarrow sends BS, 1004 focus events, 2004
+    // bracketed paste; 5 reverse video; ANSI 4 insert,
+    // 20 newline mode. 1048 flag = cursor saved via
+    // DECSET 1048/1049 and not yet restored via DECRST.
+    modes: { appCursor: false, cursorVisible: true, appKeypad: false,
+      backarrowBS: false, focus: false, bracketedPaste: false,
+      savedCursor: false },
+    reverseVideo: false, insertMode: false, newlineMode: false,
+    title: "", iconLabel: "", fg: TERM_FG, bg: TERM_BG,
+    cursorColor: null, cursorStyle: 0, palette: {}, cellPx: null,
+    savedModes: {},
   };
+}
+// Append a query reply; capped so a program spamming
+// queries in one chunk cannot grow the queue without bound
+// (the component drains after every frame).
+const MAX_REPLIES = 65536;
+function reply(term, s) {
+  if (term.replies.length < MAX_REPLIES) term.replies += s;
+}
+export function takeTermReplies(term) {
+  const r = term.replies || "";
+  term.replies = "";
+  return r;
+}
+// Cursor position for CPR, 1-based and screen-relative:
+// in the main buffer the visible screen is the last
+// screenRows scrollback rows (the component sticks to the
+// bottom), in alt it is the alt screen itself. A pending
+// wrap reports the last column, as xterm does.
+function cursorPos(term) {
+  let row = term.row;
+  if (!term.alt && term.rows.length > term.screenRows) {
+    row -= term.rows.length - term.screenRows;
+  }
+  row = Math.max(0, Math.min(term.screenRows - 1, row));
+  const col = Math.max(0, Math.min(term.cols - 1, term.col));
+  return { row: row + 1, col: col + 1 };
+}
+export function setTermCellSize(term, widthPx, heightPx) {
+  const w = Math.round(widthPx), h = Math.round(heightPx);
+  if (w > 0 && h > 0) term.cellPx = { w, h };
+  return term;
 }
 const blankScreen = (term) => Array.from({ length: term.screenRows }, () => []);
 function ensureRow(term, r) {
@@ -300,6 +353,11 @@ function putChar(term, ch) {
   }
   const line = curLine(term);
   while (line.length < term.col) line.push({ ch: " ", st: null });
+  if (term.insertMode) { // ANSI mode 4: shift right, drop tail
+    for (let k = 0; k < w; k++) line.splice(term.col, 0, { ch: " ", st: null });
+    if (line.length > term.cols) line.length = term.cols;
+    fixLine(line);
+  }
   clearPairAt(line, term.col);
   if (w === 2) clearPairAt(line, term.col + 1);
   line[term.col] = { ch, st: { ...term.style } };
@@ -400,6 +458,7 @@ export function resizeTerm(term, cols, screenRows) {
   return term;
 }
 
+const paletteColor = (term, n) => term.palette[n] || color256(n);
 function applySgr(term, params) {
   const ps = params.length ? params : [0];
   for (let i = 0; i < ps.length; i++) {
@@ -412,14 +471,14 @@ function applySgr(term, params) {
     else if (p === 22) { term.style.bold = false; term.style.dim = false; }
     else if (p === 23) term.style.italic = false;
     else if (p === 24) term.style.underline = false;
-    else if (p >= 30 && p <= 37) term.style.fg = PALETTE[p - 30];
-    else if (p >= 90 && p <= 97) term.style.fg = PALETTE[p - 90 + 8];
-    else if (p >= 40 && p <= 47) term.style.bg = PALETTE[p - 40];
-    else if (p >= 100 && p <= 107) term.style.bg = PALETTE[p - 100 + 8];
+    else if (p >= 30 && p <= 37) term.style.fg = paletteColor(term, p - 30);
+    else if (p >= 90 && p <= 97) term.style.fg = paletteColor(term, p - 90 + 8);
+    else if (p >= 40 && p <= 47) term.style.bg = paletteColor(term, p - 40);
+    else if (p >= 100 && p <= 107) term.style.bg = paletteColor(term, p - 100 + 8);
     else if (p === 39) term.style.fg = null;
     else if (p === 49) term.style.bg = null;
     else if ((p === 38 || p === 48) && ps[i + 1] === 5 && ps[i + 2] != null) {
-      term.style[p === 38 ? "fg" : "bg"] = color256(ps[i + 2]); i += 2;
+      term.style[p === 38 ? "fg" : "bg"] = paletteColor(term, ps[i + 2]); i += 2;
     } else if ((p === 38 || p === 48) && ps[i + 1] === 2 && ps[i + 4] != null) {
       term.style[p === 38 ? "fg" : "bg"] = `rgb(${ps[i + 2]},${ps[i + 3]},${ps[i + 4]})`; i += 4;
     }
@@ -429,19 +488,201 @@ function applyDecMode(term, params, set) {
   for (const p of params) {
     if (p === 47 || p === 1047 || p === 1049) {
       if (set) enterAlt(term, p); else exitAlt(term, p);
+      if (p === 1049) term.modes.savedCursor = set;
     } else if (p === 1048) {
       if (set) saveCursor(term); else restoreCursor(term);
-    } else if (p === 7) term.wrapMode = set; // DECAWM
-    // 25 cursor visibility, 1000s mouse, 2004 bracketed
-    // paste etc.: no cell-grid effect, ignored.
+      term.modes.savedCursor = set;
+    } else if (p === 1) term.modes.appCursor = set; // DECCKM
+    else if (p === 5) term.reverseVideo = set; // DECSCNM
+    else if (p === 7) term.wrapMode = set; // DECAWM
+    else if (p === 25) term.modes.cursorVisible = set; // DECTCEM
+    else if (p === 66) term.modes.appKeypad = set; // DECNKM
+    else if (p === 67) term.modes.backarrowBS = set; // DECBKM
+    else if (p === 1004) term.modes.focus = set; // focus events
+    else if (p === 2004) term.modes.bracketedPaste = set;
+    // Mouse modes, origin mode, 132-column, Tektronix etc.
+    // are not implemented: setting them is a no-op and
+    // DECRQM reports them permanently reset (see below).
   }
 }
-function applyCsi(term, params, priv, final) {
-  const n = (i, d) => (params[i] == null || params[i] === 0 ? d : params[i]);
-  if (final === "m") { if (!priv) applySgr(term, params); return; }
-  if (priv && (final === "h" || final === "l")) {
-    applyDecMode(term, params, final === "h"); return;
+function applyAnsiMode(term, params, set) {
+  for (const p of params) {
+    if (p === 4) term.insertMode = set; // IRM
+    else if (p === 20) term.newlineMode = set; // LNM
   }
+}
+// DECRPM mode value: 0 not recognized, 1 set, 2 reset,
+// 3 permanently set, 4 permanently reset. Tracked modes
+// report their real state; known DEC/xterm modes this
+// terminal cannot enter report 4; modes that are always
+// in effect here (ANSI mode 2, key auto-repeat 8, Alt
+// sends ESC 1039, alt-screen switching allowed 1046,
+// no local echo ANSI 12) report 3; anything else is not
+// recognized (0). Nothing is reported set that is not.
+const DEC_PERM_RESET = new Set([
+  3, 4, 6, 9, 12, 13, 14, 18, 19, 38, 40, 41, 42, 43, 44, 45, 46,
+  69, 80, 95, 1000, 1001, 1002, 1003, 1005, 1006, 1007, 1010, 1011,
+  1015, 1016, 1034, 1035, 1036, 1037, 1040, 1041, 1042, 1043, 1044,
+  1045, 1050, 1051, 1052, 1053, 1060, 1061, 2026, 2027, 2031, 2048,
+]);
+const ANSI_PERM_RESET = new Set([
+  1, 3, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17, 18, 19, 21, 22,
+]);
+function modeValue(term, priv, ps) {
+  const on = (v) => (v ? 1 : 2);
+  if (!priv) {
+    if (ps === 4) return on(term.insertMode);
+    if (ps === 20) return on(term.newlineMode);
+    if (ps === 12) return 3; // SRM: never local echo
+    if (ps === 2) return 4; // KAM: keyboard never locked
+    return ANSI_PERM_RESET.has(ps) ? 4 : 0;
+  }
+  switch (ps) {
+    case 1: return on(term.modes.appCursor);
+    case 2: return 3; // DECANM: always ANSI, never VT52
+    case 5: return on(term.reverseVideo);
+    case 7: return on(term.wrapMode);
+    case 8: return 3; // DECARM: browser key repeat
+    case 25: return on(term.modes.cursorVisible);
+    case 47: case 1047: case 1049: return on(term.alt);
+    case 66: return on(term.modes.appKeypad);
+    case 67: return on(term.modes.backarrowBS);
+    case 1004: return on(term.modes.focus);
+    case 1039: return 3; // Alt sends ESC (keyToPty)
+    case 1046: return 3; // alt-screen switching allowed
+    case 1048: return on(term.modes.savedCursor);
+    case 2004: return on(term.modes.bracketedPaste);
+    default: return DEC_PERM_RESET.has(ps) ? 4 : 0;
+  }
+}
+// XTSAVE / XTRESTORE (CSI ? Pm s / r): one-level saved
+// values for the modes listed, restored through the same
+// applyDecMode path a DECSET/DECRST would take.
+function saveDecModes(term, params) {
+  for (const p of params) if (p != null) term.savedModes[p] = modeValue(term, true, p);
+}
+function restoreDecModes(term, params) {
+  for (const p of params) {
+    if (p == null || !(p in term.savedModes)) continue;
+    const v = term.savedModes[p];
+    if (v === 1 || v === 2) {
+      if (p === 1048) term.modes.savedCursor = v === 1;
+      else applyDecMode(term, [p], v === 1);
+    }
+  }
+}
+// Query sequences: queue a reply, never touch the screen,
+// cursor, wrap-pending or scroll state. Returns true when
+// the sequence was a query (answered or deliberately not).
+// Semantics follow xterm ctlseqs; capabilities claimed in
+// DA1 are only those actually implemented (ANSI color 22;
+// no printer/ReGIS/Sixel/UDK/locator/rectangular editing).
+function applyQuery(term, params, prefix, inter, final) {
+  const ps = params[0];
+  if (final === "n" && inter === "") {
+    if (prefix === "" && params.length === 1) {
+      if (ps === 5) reply(term, "\x1b[0n"); // ready, no faults
+      else if (ps === 6) { const c = cursorPos(term); reply(term, `\x1b[${c.row};${c.col}R`); }
+      return true;
+    }
+    if (prefix === "?" && (params.length === 1 || (ps === 63 && params.length === 2))) {
+      const c = cursorPos(term);
+      switch (ps) {
+        case 6: reply(term, `\x1b[?${c.row};${c.col}R`); break; // DECXCPR
+        case 15: reply(term, "\x1b[?11n"); break; // printer not ready (none)
+        case 25: reply(term, "\x1b[?20n"); break; // UDK unlocked (none defined)
+        case 26: reply(term, "\x1b[?27;1;0;0n"); break; // keyboard ready, North American
+        case 53: case 55: reply(term, "\x1b[?50n"); break; // no locator
+        case 56: reply(term, "\x1b[?57;0n"); break; // locator type unidentifiable
+        case 62: reply(term, "\x1b[0*{"); break; // macro space: none
+        case 63: { // memory checksum: no macros defined
+          const pid = params[1] == null ? 0 : params[1];
+          reply(term, `\x1bP${pid}!~0000\x1b\\`); break;
+        }
+        case 75: reply(term, "\x1b[?70n"); break; // data integrity: no errors
+        case 85: reply(term, "\x1b[?83n"); break; // not multi-session
+        default: break; // unknown DEC DSR: no reply, never invent one
+      }
+      return true;
+    }
+    return prefix === ">" || prefix === "?"; // >n disables modifiers
+  }
+  if (final === "c" && inter === "") {
+    const only0 = params.length === 0 || (params.length === 1 && (ps === 0 || ps === null));
+    if (only0 && prefix === "") reply(term, "\x1b[?62;22c"); // DA1 VT220 + ANSI color
+    else if (only0 && prefix === ">") reply(term, "\x1b[>1;0;0c"); // DA2 VT220 class
+    else if (only0 && prefix === "=") reply(term, "\x1bP!|00000000\x1b\\"); // DA3 unit id, zeros as xterm
+    return true; // ?c is a response form, never answered
+  }
+  if (final === "p" && inter === "$" && (prefix === "" || prefix === "?")) {
+    if (params.length === 1 && ps != null) {
+      reply(term, `\x1b[${prefix}${ps};${modeValue(term, prefix === "?", ps)}$y`);
+    }
+    return true;
+  }
+  if (final === "t" && inter === "" && prefix === "") {
+    // XTWINOPS reports. Pixel sizes only when the component
+    // measured a real cell size; window position, screen
+    // pixels and window-pixel size are not known here and
+    // are deliberately not answered.
+    if (params.length === 1) {
+      const cell = term.cellPx;
+      switch (ps) {
+        case 11: reply(term, "\x1b[1t"); break; // not iconified
+        case 14: if (cell) reply(term, `\x1b[4;${term.screenRows * cell.h};${term.cols * cell.w}t`); break;
+        case 16: if (cell) reply(term, `\x1b[6;${cell.h};${cell.w}t`); break;
+        case 18: reply(term, `\x1b[8;${term.screenRows};${term.cols}t`); break;
+        case 19: reply(term, `\x1b[9;${term.screenRows};${term.cols}t`); break;
+        case 20: reply(term, `\x1b]L${term.iconLabel}\x1b\\`); break;
+        case 21: reply(term, `\x1b]l${term.title}\x1b\\`); break;
+        default: break; // 13/15 and manipulations: no reply
+      }
+    }
+    return true;
+  }
+  if (final === "q" && inter === "" && prefix === ">") {
+    if (params.length === 0 || (params.length === 1 && (ps === 0 || ps === null))) {
+      reply(term, "\x1bP>|cxu-web-terminal\x1b\\"); // XTVERSION, no invented version
+    }
+    return true;
+  }
+  if (final === "x" && inter === "" && prefix === "") {
+    // DECREQTPARM: no parity, 8 bits, 38400 baud both ways.
+    if (params.length === 0 || (params.length === 1 && (ps === 0 || ps === 1 || ps === null))) {
+      reply(term, `\x1b[${(ps || 0) + 2};1;1;1;1;1;0x`);
+    }
+    return true;
+  }
+  return false;
+}
+function applyCsi(term, params, prefix, inter, final) {
+  const n = (i, d) => (params[i] == null || params[i] === 0 ? d : params[i]);
+  const priv = prefix === "?";
+  // Queries first: they must not clear wrap-pending or
+  // otherwise disturb the screen they are reporting on.
+  if (applyQuery(term, params, prefix, inter, final)) return;
+  if (prefix === ">" || prefix === "=" || prefix === "<" || prefix === "!") return;
+  if (inter !== "") {
+    if (inter === " " && final === "q" && !priv) { // DECSCUSR
+      const v = params[0] || 0;
+      if (v >= 0 && v <= 6) term.cursorStyle = v;
+    } else if (inter === "!" && final === "p" && !priv) { // DECSTR soft reset
+      term.style = blankStyle(); term.region = null;
+      term.wrapMode = true; term.insertMode = false; term.newlineMode = false;
+      term.modes.appCursor = false; term.modes.cursorVisible = true;
+      term.modes.bracketedPaste = false; term.reverseVideo = false;
+    }
+    return; // other intermediates (rect ops, protection...) unimplemented
+  }
+  if (final === "m") { if (!priv) applySgr(term, params); return; }
+  if (final === "h" || final === "l") {
+    if (priv) applyDecMode(term, params, final === "h");
+    else applyAnsiMode(term, params, final === "h");
+    return;
+  }
+  if (priv && final === "s") { saveDecModes(term, params); return; }
+  if (priv && final === "r") { restoreDecModes(term, params); return; }
+  if (priv && final !== "J" && final !== "K") return; // DECSED/DECSEL share erase
   term.wrapPending = false; term.joinNext = false;
   const line = curLine(term);
   const clampCol = () => { term.col = Math.max(0, Math.min(term.cols - 1, term.col)); };
@@ -485,8 +726,8 @@ function applyCsi(term, params, priv, final) {
     case "F": term.row -= n(0, 1); term.col = 0; clampRow(); break;
     case "G": case "`": term.col = n(0, 1) - 1; clampCol(); break;
     case "d": term.row = n(0, 1) - 1; clampRow(); break;
-    case "s": saveCursor(term); break;
-    case "u": restoreCursor(term); break;
+    case "s": if (params.length <= 1) saveCursor(term); break; // Pl;Pr s margins unimplemented
+    case "u": if (params.length === 0) restoreCursor(term); break; // Ps u is kitty pop
     case "X":
       for (let c = term.col; c < term.col + n(0, 1) && c < line.length; c++) blankCell(line, c);
       break;
@@ -523,7 +764,66 @@ function applyCsi(term, params, priv, final) {
       term.row = 0; term.col = 0;
       break;
     }
-    default: break; // DA/DSR replies, insert mode, etc.: ignored
+    default: break; // unimplemented finals ignored, queries handled above
+  }
+}
+
+// --- OSC queries ---
+// Color specs: "?" query, rgb:r/g/b (1-4 hex digits each),
+// #rgb/#rrggbb/#rrrgggbbb/#rrrrggggbbbb. Stored normalized
+// #rrggbb; replies use rgb:rrrr/gggg/bbbb as xterm does.
+function parseColorSpec(spec) {
+  let m = /^rgb:([0-9a-f]{1,4})\/([0-9a-f]{1,4})\/([0-9a-f]{1,4})$/i.exec(spec);
+  if (m) {
+    const ch = (h) => Math.round(parseInt(h, 16) * 255 / (16 ** h.length - 1));
+    return "#" + [m[1], m[2], m[3]].map((h) => ch(h).toString(16).padStart(2, "0")).join("");
+  }
+  m = /^#([0-9a-f]+)$/i.exec(spec);
+  if (m && [3, 6, 9, 12].includes(m[1].length)) {
+    const w = m[1].length / 3;
+    const ch = (h) => Math.round(parseInt(h, 16) * 255 / (16 ** w - 1));
+    return "#" + [0, 1, 2].map((k) => ch(m[1].slice(k * w, (k + 1) * w)).toString(16).padStart(2, "0")).join("");
+  }
+  return null;
+}
+const colorReply = (hex) => "rgb:" + [1, 3, 5]
+  .map((k) => hex.slice(k, k + 2).repeat(2)).join("/");
+// term is any object with fg/bg/cursorColor/palette/title;
+// replies queue on term. Unknown OSC codes (52 clipboard
+// query included: the browser clipboard cannot be read
+// synchronously) are deliberately not answered.
+function applyOsc(term, body, termSeq) {
+  const semi = body.indexOf(";");
+  const code = semi === -1 ? body : body.slice(0, semi);
+  const rest = semi === -1 ? "" : body.slice(semi + 1);
+  if (code === "0" || code === "2") term.title = rest;
+  if (code === "0" || code === "1") term.iconLabel = rest;
+  if (code === "4") {
+    const parts = rest.split(";");
+    for (let i = 0; i + 1 < parts.length; i += 2) {
+      const idx = parseInt(parts[i], 10);
+      if (!(idx >= 0 && idx <= 255)) continue;
+      if (parts[i + 1] === "?") {
+        const cur = parseColorSpec(paletteColor(term, idx).startsWith("rgb(")
+          ? "#" + paletteColor(term, idx).match(/\d+/g).map((v) => (+v).toString(16).padStart(2, "0")).join("")
+          : paletteColor(term, idx));
+        if (cur) reply(term, `\x1b]4;${idx};${colorReply(cur)}${termSeq}`);
+      } else {
+        const c = parseColorSpec(parts[i + 1]);
+        if (c) term.palette[idx] = c;
+      }
+    }
+    return;
+  }
+  const slot = code === "10" ? "fg" : code === "11" ? "bg" : code === "12" ? "cursorColor" : null;
+  if (slot) {
+    if (rest === "?") {
+      const cur = term[slot] || term.fg;
+      reply(term, `\x1b]${code};${colorReply(cur)}${termSeq}`);
+    } else {
+      const c = parseColorSpec(rest);
+      if (c) term[slot] = c;
+    }
   }
 }
 
@@ -541,11 +841,16 @@ export function feedTerm(term, chunk) {
       if (rest.length < 2) { term.pending = rest; break; }
       const kind = rest[1];
       if (kind === "[") {
-        const m = rest.match(/^\x1b\[([0-9;?]*)([ -/]*)([@-~])/);
-        if (!m) { if (rest.length < 32) { term.pending = rest; break; } i += 2; continue; }
-        const priv = m[1].startsWith("?");
-        const params = m[1].replace("?", "").split(";").map((x) => (x === "" ? null : parseInt(x, 10)));
-        applyCsi(term, params.length === 1 && params[0] === null ? [] : params, priv, m[3]);
+        const m = rest.match(/^\x1b\[([0-9;:?><=]*)([ -/]*)([@-~])/);
+        if (!m) { if (rest.length < 64) { term.pending = rest; break; } i += 2; continue; }
+        // Private prefix is a single leading ? > = < byte;
+        // anything else (repeated/misplaced) is malformed
+        // and must not be answered or applied.
+        let prefix = "", body = m[1];
+        if (/^[?><=]/.test(body)) { prefix = body[0]; body = body.slice(1); }
+        if (/[?><=]/.test(body)) prefix = "!";
+        const params = body.split(";").map((x) => (x === "" ? null : parseInt(x, 10)));
+        applyCsi(term, params.length === 1 && params[0] === null ? [] : params, prefix, m[2], m[3]);
         i += m[0].length; continue;
       }
       if (kind === "]" || kind === "P" || kind === "X" || kind === "^" || kind === "_") {
@@ -553,6 +858,11 @@ export function feedTerm(term, chunk) {
         // graphics payloads; ends BEL (OSC only) or ST.
         const end = kind === "]" ? rest.search(/\x07|\x1b\\/) : rest.search(/\x1b\\/);
         if (end === -1) { if (rest.length < 65536) { term.pending = rest; break; } i = s.length; continue; }
+        if (kind === "]") {
+          // OSC title/color/palette queries; reply uses the
+          // same terminator the query used (BEL or ST).
+          applyOsc(term, rest.slice(2, end), rest[end] === "\x07" ? "\x07" : "\x1b\\");
+        }
         i += end + (rest[end] === "\x07" ? 1 : 2); continue;
       }
       if (kind === "(" || kind === ")" || kind === "#" || kind === "%") {
@@ -564,14 +874,20 @@ export function feedTerm(term, chunk) {
       else if (kind === "D") lineFeed(term); // IND
       else if (kind === "E") { term.col = 0; lineFeed(term); } // NEL
       else if (kind === "M") reverseIndex(term); // RI
-      else if (kind === "c") { // RIS full reset, geometry kept
-        const { cols, screenRows } = term;
+      else if (kind === "Z") reply(term, "\x1b[?62;22c"); // DECID = DA1
+      else if (kind === "c") { // RIS full reset, geometry/replies kept
+        const { cols, screenRows, replies, cellPx } = term;
         Object.assign(term, createTerm(cols, screenRows));
+        term.replies = replies; term.cellPx = cellPx;
       }
       i += 2; continue;
     }
     if (ch === "\r") { term.col = 0; term.wrapPending = false; term.joinNext = false; }
-    else if (ch === "\n" || ch === "\x0b" || ch === "\x0c") { term.joinNext = false; lineFeed(term); }
+    else if (ch === "\n" || ch === "\x0b" || ch === "\x0c") {
+      term.joinNext = false;
+      if (term.newlineMode) term.col = 0; // ANSI 20 LNM
+      lineFeed(term);
+    }
     else if (ch === "\b" || ch === "\x7f") {
       term.col = Math.max(0, Math.min(term.col, term.cols) - 1);
       term.wrapPending = false; term.joinNext = false;
@@ -599,22 +915,38 @@ export function feedTerm(term, chunk) {
 // one cell + a continuation cell (skipped here); combining /
 // ZWJ-joined sequences live in the head cell's text.
 export function termLines(term) {
-  return term.rows.map((line) => {
+  // Cursor cell (mode 25 visible): marked on its span so
+  // the component can paint it; padded with blanks when it
+  // sits past the written text. Wide-char continuation
+  // maps back to the head cell.
+  let curRow = -1, curCol = -1;
+  if (term.modes && term.modes.cursorVisible) {
+    curRow = term.row;
+    curCol = Math.max(0, Math.min(term.cols - 1, term.col));
+    const line = term.rows[curRow];
+    if (line && isCont(line, curCol)) curCol--;
+  }
+  return term.rows.map((line, r) => {
     let end = line.length;
     while (end > 0 && (line[end - 1].ch === " " || line[end - 1].ch === "") && !line[end - 1].st?.bg) end--;
+    if (r === curRow) end = Math.max(end, curCol + 1);
     const spans = [];
     for (let c = 0; c < end; c++) {
-      const cell = line[c];
+      const cell = line[c] || { ch: " ", st: null };
       if (cell.ch === "") continue; // wide-char continuation
-      const key = cell.st ? JSON.stringify(cell.st) : "";
+      const cursor = r === curRow && c === curCol;
+      const key = (cell.st ? JSON.stringify(cell.st) : "") + (cursor ? "|cur" : "");
       const last = spans[spans.length - 1];
       if (last && last.key === key) last.text += cell.ch;
-      else spans.push({ text: cell.ch, style: cell.st, key });
+      else spans.push({ text: cell.ch, style: cell.st, key, cursor });
     }
-    return spans.map(({ text, style }) => ({ text, style }));
+    return spans.map(({ text, style, cursor }) => ({ text, style, cursor }));
   });
 }
-export const termText = (term) => termLines(term).map((l) => l.map((s) => s.text).join("")).join("\n");
+// Plain screen text; trailing blanks (incl. cursor padding)
+// are not text.
+export const termText = (term) => termLines(term)
+  .map((l) => l.map((s) => s.text).join("").replace(/ +$/, "")).join("\n");
 
 // KeyboardEvent-like -> raw PTY input, or null to let the
 // browser handle it (meta shortcuts, IME/dead keys).
@@ -627,10 +959,28 @@ const KEYMAP = {
   F5: "\x1b[15~", F6: "\x1b[17~", F7: "\x1b[18~", F8: "\x1b[19~",
   F9: "\x1b[20~", F10: "\x1b[21~", F11: "\x1b[23~", F12: "\x1b[24~",
 };
-export function keyToPty(e) {
+const APP_CURSOR_KEYS = {
+  ArrowUp: "\x1bOA", ArrowDown: "\x1bOB", ArrowRight: "\x1bOC", ArrowLeft: "\x1bOD",
+  Home: "\x1bOH", End: "\x1bOF",
+};
+const APP_KEYPAD = {
+  Numpad0: "\x1bOp", Numpad1: "\x1bOq", Numpad2: "\x1bOr", Numpad3: "\x1bOs",
+  Numpad4: "\x1bOt", Numpad5: "\x1bOu", Numpad6: "\x1bOv", Numpad7: "\x1bOw",
+  Numpad8: "\x1bOx", Numpad9: "\x1bOy", NumpadDecimal: "\x1bOn",
+  NumpadAdd: "\x1bOk", NumpadSubtract: "\x1bOm", NumpadMultiply: "\x1bOj",
+  NumpadDivide: "\x1bOo", NumpadEnter: "\x1bOM", NumpadEqual: "\x1bOX",
+};
+// term is optional; when given, DECSET 1/66/67 change the
+// sequences exactly as xterm: application cursor keys and
+// keypad send SS3 forms, backarrow sends BS instead of DEL.
+export function keyToPty(e, term) {
   if (!e || e.metaKey || e.isComposing) return null;
   const key = e.key;
+  const modes = term && term.modes;
+  if (modes && modes.appKeypad && e.code && APP_KEYPAD[e.code]) return APP_KEYPAD[e.code];
+  if (key === "Backspace" && modes && modes.backarrowBS) return "\b";
   if (key === "Tab" && e.shiftKey) return "\x1b[Z";
+  if (modes && modes.appCursor && APP_CURSOR_KEYS[key]) return APP_CURSOR_KEYS[key];
   if (KEYMAP[key]) return KEYMAP[key];
   if (e.ctrlKey && key.length === 1) {
     const up = key.toUpperCase();
@@ -640,6 +990,20 @@ export function keyToPty(e) {
   }
   if (key.length === 1) return (e.altKey ? "\x1b" : "") + key;
   return null;
+}
+
+// Paste input: wrapped in bracketed-paste markers only
+// when the program enabled DECSET 2004; embedded markers
+// are stripped so pasted text cannot end the paste early.
+export function pasteText(term, text) {
+  const s = String(text ?? "");
+  if (!term || !term.modes || !term.modes.bracketedPaste) return s;
+  return "\x1b[200~" + s.replace(/\x1b\[20[01]~/g, "") + "\x1b[201~";
+}
+// DECSET 1004 focus reporting; null when not enabled.
+export function focusEvent(term, focused) {
+  if (!term || !term.modes || !term.modes.focus) return null;
+  return focused ? "\x1b[I" : "\x1b[O";
 }
 
 // WS frame -> {kind:"output",text} | {kind:"meta",cursor}.
