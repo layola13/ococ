@@ -332,8 +332,8 @@ DCS unit-id、DECID；DECRQM/DECRPM 状态与真实模式一致
 （1049/1047/47 alt、25 光标显隐含真渲染、1 应用光标键、
 66 应用小键盘、67 退格、1004 focus 事件、2004 bracketed
 paste、5 反色、7 autowrap、ANSI 4 插入模式/20 LNM 均真
-实现并跟踪），已知未实现模式答 4 permanently reset
-（鼠标/origin/132 列/Tek/2026 等）、未知答 0、恒定生效答
+实现并跟踪，6 origin mode 见下），已知未实现模式答 4
+permanently reset（鼠标/132 列/Tek/2026 等）、未知答 0、恒定生效答
 3；XTWINOPS 11t/18t/19t/20t/21t（标题/图标真跟踪）、
 14t/16t 像素尺寸仅在组件实测 cell 像素后答、XTVERSION、
 DECREQTPARM、OSC 10/11/12 颜色与 OSC 4 调色板查询/设置
@@ -354,6 +354,17 @@ reflow（xterm 同），仍 pad/截断，alt 期间 resize 时其下主
 IL/DL/滚动区移行使续行前驱变化时清除 wrapped 标记（内容
 保留、变独立逻辑行）；多标签各自独立 reflow；1 列/超大
 尺寸钳制不崩。
+终端 origin mode（DECOM ?6）已补（2026-12-29，划掉残留
+「origin mode 未模拟」）：xterm 语义——置位/复位与 DECSTBM
+均 home 光标（置位到滚动区左上、复位到屏左上）；CUP/HVP/
+VPA 地址区相对、CUU/CUD/CNL/CPL 钳制不出区，CPR/DECXCPR
+区相对回报，DECRQM ?6 答真实状态（1/2，不再答 4）；
+主缓冲 LF/RI/IL/DL/SU/SD 在区内滚动（顶锚区滚动行进
+scrollback、区下行保屏位，子区滚出行丢弃同 xterm），alt
+同理走既有区滚动；DECSC/DECRC 保存恢复 origin+autowrap，
+main/alt 各自保存 origin 与区随切换恢复，DECSTR 清除，
+resize 钳制区与光标。左右边距（?69）未实现恒答 4，列
+原点恒为第 1 列。
 终端 PTY 同会话重连已补（2026-12-28，划掉连通性扫描残留
 「PTY 无同会话重连」）：后端 meta cursor 不再只回放后发一
 次——replay 前发 replay_start、每 replay/live chunk 后发
@@ -542,7 +553,8 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   已做（见 §7），终端主缓冲 resize reflow 已做（见 §7），
   终端 PTY 同会话重连已做（见 §7），终端图片粘贴/文件
   拖放已做（见 §7），但浏览器真机未验（粘贴/拖放手势、
-  上传状态条与插入渲染未亲验）；终端残留小项：origin mode 未模拟（DECRQM ?6 答 4）、
+  上传状态条与插入渲染未亲验）；终端 origin mode（DECOM
+  ?6）已做（见 §7），终端残留小项：左右边距（?69）未模拟、
   Ambiguous 宽度按 1 列；查询未答
   明列：XTWINOPS 13t 窗口位置/15t 屏幕像素/14;2t 窗口像素
   （浏览器内无真值，不编造）、OSC 52 剪贴板查询（浏览器

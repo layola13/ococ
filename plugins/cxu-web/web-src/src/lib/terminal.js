@@ -211,8 +211,11 @@ export function createTerm(cols, screenRows) {
     // here; the component drains them onto the same PTY
     // websocket that keyboard input uses, per tab.
     replies: "",
+    // Origin mode (DECOM ?6), per buffer like the scroll
+    // region: stashed/restored with main/alt on switch.
+    originMode: false,
     // Tracked modes, so DECRQM answers match real state:
-    // 1 app cursor keys, 25 cursor visible, 66 app keypad,
+    // 1 app cursor keys, 6 origin, 25 cursor visible, 66 app keypad,
     // 67 backarrow sends BS, 1004 focus events, 2004
     // bracketed paste; 5 reverse video; ANSI 4 insert,
     // 20 newline mode. 1048 flag = cursor saved via
@@ -248,6 +251,9 @@ function cursorPos(term) {
   if (!term.alt && term.rows.length > term.screenRows) {
     row -= term.rows.length - term.screenRows;
   }
+  // Origin mode: CPR/DECXCPR report relative to the
+  // scroll-region origin, mirroring CUP addressing.
+  if (term.originMode) row -= regionOf(term).top;
   row = Math.max(0, Math.min(term.screenRows - 1, row));
   const col = Math.max(0, Math.min(term.cols - 1, term.col));
   return { row: row + 1, col: col + 1 };
@@ -313,8 +319,73 @@ function scrollRegion(term, top, bottom, n, down) {
   term.rows.length = Math.min(term.rows.length, term.screenRows);
 }
 const regionOf = (term) => term.region || { top: 0, bottom: term.screenRows - 1 };
+// Origin mode (DECOM, DEC private mode 6): cursor
+// addressing is relative to the scroll region's top-left
+// (left/right margins are not implemented, ?69 reports
+// permanently reset, so the column origin is column 1)
+// and the cursor cannot move outside the region. Setting
+// or resetting the mode homes the cursor (region top-left
+// when set, screen top-left when reset), as does DECSTBM.
+// In the main buffer the region is screen-relative: the
+// visible screen is the last screenRows scrollback rows,
+// so bounds are offset by that window's top. Alt bounds
+// are the alt screen's own rows.
+const screenTop = (term) => term.alt ? 0
+  : Math.max(0, term.rows.length - term.screenRows);
+function originBounds(term) {
+  const { top, bottom } = regionOf(term);
+  const base = screenTop(term);
+  return { top: base + top, bottom: base + bottom };
+}
+function clampOrigin(term) {
+  if (!term.originMode) return;
+  const b = originBounds(term);
+  term.row = Math.max(b.top, Math.min(b.bottom, term.row));
+  term.col = Math.max(0, Math.min(term.cols - 1, term.col));
+  ensureRow(term, term.row);
+}
+function homeCursor(term) {
+  term.row = term.originMode ? originBounds(term).top : screenTop(term);
+  term.col = 0;
+  ensureRow(term, term.row);
+}
+// Scroll the main buffer's visible scroll region in place
+// (sub-region origin mode): lines above/below the region
+// stay put; the line scrolled out of a sub-region is
+// discarded, as in xterm (only top-anchored scrolling
+// saves lines to scrollback, handled in lineFeed).
+function scrollMainRegion(term, down) {
+  const b = originBounds(term);
+  ensureRow(term, b.bottom);
+  if (down) {
+    term.rows.splice(b.bottom, 1); term.rows.splice(b.top, 0, []);
+    clearWrapped(term.rows[b.top + 1]);
+  } else {
+    term.rows.splice(b.top, 1); term.rows.splice(b.bottom, 0, []);
+    clearWrapped(term.rows[b.top]);
+  }
+}
 function lineFeed(term) {
   term.wrapPending = false;
+  if (!term.alt && term.originMode) {
+    const b = originBounds(term);
+    if (term.row >= b.bottom) {
+      if (regionOf(term).top === 0) {
+        // Top-anchored region: insert the blank below the
+        // region instead of discarding its top line, so
+        // scrolled lines stay in scrollback and lines
+        // below the region keep their screen position.
+        ensureRow(term, b.bottom);
+        term.rows.splice(b.bottom + 1, 0, []);
+        term.row = b.bottom + 1;
+      } else {
+        scrollMainRegion(term, false);
+        term.row = b.bottom;
+      }
+    } else term.row++;
+    ensureRow(term, term.row);
+    return;
+  }
   if (!term.alt) { term.row++; ensureRow(term, term.row); return; }
   const { top, bottom } = regionOf(term);
   if (term.row === bottom) scrollRegion(term, top, bottom, 1, false);
@@ -323,6 +394,13 @@ function lineFeed(term) {
 }
 function reverseIndex(term) {
   term.wrapPending = false;
+  if (!term.alt && term.originMode) {
+    const b = originBounds(term);
+    if (term.row <= b.top) { scrollMainRegion(term, true); term.row = b.top; }
+    else term.row--;
+    ensureRow(term, term.row);
+    return;
+  }
   if (!term.alt) { term.row = Math.max(0, term.row - 1); return; }
   const { top, bottom } = regionOf(term);
   if (term.row === top) scrollRegion(term, top, bottom, 1, true);
@@ -393,8 +471,10 @@ function putChar(term, ch) {
   }
 }
 function saveCursor(term) {
+  // DECSC also saves origin mode and autowrap (VT/xterm).
   term.saved = { row: term.row, col: Math.min(term.col, term.cols - 1),
-    style: { ...term.style }, alt: term.alt };
+    style: { ...term.style }, alt: term.alt,
+    originMode: term.originMode, wrapMode: term.wrapMode };
 }
 function restoreCursor(term) {
   const s = term.saved;
@@ -402,8 +482,11 @@ function restoreCursor(term) {
   term.row = term.alt ? Math.min(s.row, term.screenRows - 1) : s.row;
   term.col = Math.min(s.col, term.cols - 1);
   term.style = { ...s.style };
+  if (s.originMode !== undefined) term.originMode = s.originMode;
+  if (s.wrapMode !== undefined) term.wrapMode = s.wrapMode;
   term.wrapPending = false; term.joinNext = false;
   ensureRow(term, term.row);
+  clampOrigin(term);
 }
 // DECSET 47/1047/1049 enter, DECRST leave, xterm semantics:
 // 47 = alt (contents kept between switches), 1047 = alt
@@ -417,28 +500,34 @@ function enterAlt(term, mode) {
   if (mode === 1049) saveCursor(term);
   term.main = { rows: term.rows, row: term.row, col: term.col,
     scrollTop: term.scrollTop, region: term.region,
+    originMode: term.originMode,
     wrapPending: term.wrapPending,
     altStartRow: Math.min(term.row, term.screenRows - 1) };
   term.alt = true;
   if (mode === 47 && term.altSaved) {
     term.rows = term.altSaved.rows; term.region = term.altSaved.region;
     term.scrollTop = term.altSaved.scrollTop;
+    term.originMode = !!term.altSaved.originMode;
     normalizeScreen(term, term.rows);
   } else {
     term.rows = blankScreen(term); term.region = null; term.scrollTop = null;
+    term.originMode = false;
   }
   term.row = term.main.altStartRow;
   term.col = Math.min(term.col, term.cols - 1);
   term.wrapPending = false; term.joinNext = false;
+  clampOrigin(term);
 }
 function exitAlt(term, mode) {
   if (!term.alt || !term.main) return;
   term.altSaved = mode === 1047 ? null
-    : { rows: term.rows, region: term.region, scrollTop: term.scrollTop };
+    : { rows: term.rows, region: term.region, scrollTop: term.scrollTop,
+        originMode: term.originMode };
   const main = term.main;
   term.alt = false; term.main = null;
   term.rows = main.rows; term.region = main.region;
   term.scrollTop = main.scrollTop;
+  term.originMode = !!main.originMode;
   if (mode === 1049) {
     if (term.saved && !term.saved.alt) restoreCursor(term);
     else { term.row = main.row; term.col = Math.min(main.col, term.cols - 1); }
@@ -452,6 +541,7 @@ function exitAlt(term, mode) {
   }
   term.joinNext = false;
   ensureRow(term, term.row);
+  clampOrigin(term);
 }
 function normalizeScreen(term, rows) {
   rows.length = Math.min(rows.length, term.screenRows);
@@ -601,18 +691,24 @@ export function resizeTerm(term, cols, screenRows) {
   const colsChanged = newCols !== term.cols;
   term.cols = newCols;
   term.screenRows = clampInt(screenRows, term.screenRows, 1, 500);
+  const clampRegion = (holder) => {
+    if (!holder || !holder.region) return;
+    holder.region.top = Math.max(0,
+      Math.min(holder.region.top, term.screenRows - 1));
+    holder.region.bottom = Math.min(holder.region.bottom,
+      term.screenRows - 1);
+    if (holder.region.top >= holder.region.bottom) holder.region = null;
+  };
   if (term.alt) {
     normalizeScreen(term, term.rows);
     term.row = Math.min(term.row, term.screenRows - 1);
-    if (term.region) {
-      term.region.bottom = Math.min(term.region.bottom, term.screenRows - 1);
-      if (term.region.top >= term.region.bottom) term.region = null;
-    }
     if (colsChanged && term.main) reflowMain(term, term.main, newCols);
   } else if (colsChanged) {
     reflowMain(term, term, newCols);
   }
+  clampRegion(term); clampRegion(term.main); clampRegion(term.altSaved);
   if (term.altSaved) normalizeScreen(term, term.altSaved.rows);
+  clampOrigin(term);
   if (term.saved && term.saved.col > term.cols - 1) {
     term.saved.col = term.cols - 1;
   }
@@ -662,13 +758,18 @@ function applyDecMode(term, params, set) {
       term.modes.savedCursor = set;
     } else if (p === 1) term.modes.appCursor = set; // DECCKM
     else if (p === 5) term.reverseVideo = set; // DECSCNM
+    else if (p === 6) { // DECOM origin mode; set/reset homes
+      term.originMode = set;
+      term.wrapPending = false; term.joinNext = false;
+      homeCursor(term);
+    }
     else if (p === 7) term.wrapMode = set; // DECAWM
     else if (p === 25) term.modes.cursorVisible = set; // DECTCEM
     else if (p === 66) term.modes.appKeypad = set; // DECNKM
     else if (p === 67) term.modes.backarrowBS = set; // DECBKM
     else if (p === 1004) term.modes.focus = set; // focus events
     else if (p === 2004) term.modes.bracketedPaste = set;
-    // Mouse modes, origin mode, 132-column, Tektronix etc.
+    // Mouse modes, 132-column, Tektronix etc.
     // are not implemented: setting them is a no-op and
     // DECRQM reports them permanently reset (see below).
   }
@@ -688,7 +789,7 @@ function applyAnsiMode(term, params, set) {
 // no local echo ANSI 12) report 3; anything else is not
 // recognized (0). Nothing is reported set that is not.
 const DEC_PERM_RESET = new Set([
-  3, 4, 6, 9, 12, 13, 14, 18, 19, 38, 40, 41, 42, 43, 44, 45, 46,
+  3, 4, 9, 12, 13, 14, 18, 19, 38, 40, 41, 42, 43, 44, 45, 46,
   69, 80, 95, 1000, 1001, 1002, 1003, 1005, 1006, 1007, 1010, 1011,
   1015, 1016, 1034, 1035, 1036, 1037, 1040, 1041, 1042, 1043, 1044,
   1045, 1050, 1051, 1052, 1053, 1060, 1061, 2026, 2027, 2031, 2048,
@@ -709,6 +810,7 @@ function modeValue(term, priv, ps) {
     case 1: return on(term.modes.appCursor);
     case 2: return 3; // DECANM: always ANSI, never VT52
     case 5: return on(term.reverseVideo);
+    case 6: return on(term.originMode);
     case 7: return on(term.wrapMode);
     case 8: return 3; // DECARM: browser key repeat
     case 25: return on(term.modes.cursorVisible);
@@ -835,7 +937,7 @@ function applyCsi(term, params, prefix, inter, final) {
       const v = params[0] || 0;
       if (v >= 0 && v <= 6) term.cursorStyle = v;
     } else if (inter === "!" && final === "p" && !priv) { // DECSTR soft reset
-      term.style = blankStyle(); term.region = null;
+      term.style = blankStyle(); term.region = null; term.originMode = false;
       term.wrapMode = true; term.insertMode = false; term.newlineMode = false;
       term.modes.appCursor = false; term.modes.cursorVisible = true;
       term.modes.bracketedPaste = false; term.reverseVideo = false;
@@ -896,15 +998,21 @@ function applyCsi(term, params, prefix, inter, final) {
       }
       break;
     }
-    case "H": case "f": term.row = n(0, 1) - 1; term.col = n(1, 1) - 1; clampRow(); clampCol(); break;
-    case "A": term.row -= n(0, 1); clampRow(); break;
-    case "B": term.row += n(0, 1); clampRow(); break;
+    case "H": case "f":
+      // CUP/HVP: region-relative and clamped under origin
+      // mode, absolute screen addressing otherwise.
+      term.row = (term.originMode ? originBounds(term).top : 0) + n(0, 1) - 1;
+      term.col = n(1, 1) - 1; clampOrigin(term); clampRow(); clampCol(); break;
+    case "A": term.row -= n(0, 1); clampOrigin(term); clampRow(); break;
+    case "B": term.row += n(0, 1); clampOrigin(term); clampRow(); break;
     case "C": case "a": term.col += n(0, 1); clampCol(); break;
     case "D": term.col -= n(0, 1); clampCol(); break;
-    case "E": term.row += n(0, 1); term.col = 0; clampRow(); break;
-    case "F": term.row -= n(0, 1); term.col = 0; clampRow(); break;
+    case "E": term.row += n(0, 1); term.col = 0; clampOrigin(term); clampRow(); break;
+    case "F": term.row -= n(0, 1); term.col = 0; clampOrigin(term); clampRow(); break;
     case "G": case "`": term.col = n(0, 1) - 1; clampCol(); break;
-    case "d": term.row = n(0, 1) - 1; clampRow(); break;
+    case "d": // VPA: line is region-relative under origin mode
+      term.row = (term.originMode ? originBounds(term).top : 0) + n(0, 1) - 1;
+      clampOrigin(term); clampRow(); break;
     case "s": if (params.length <= 1) saveCursor(term); break; // Pl;Pr s margins unimplemented
     case "u": if (params.length === 0) restoreCursor(term); break; // Ps u is kitty pop
     case "X": {
@@ -935,6 +1043,16 @@ function applyCsi(term, params, prefix, inter, final) {
           normalizeScreen(term, term.rows);
         }
         if (final === "M") clearWrapped(term.rows[term.row]);
+      } else if (term.originMode) {
+        const b = originBounds(term);
+        if (term.row >= b.top && term.row <= b.bottom) {
+          ensureRow(term, b.bottom);
+          for (let k = 0; k < count; k++) {
+            if (final === "L") { term.rows.splice(b.bottom, 1); term.rows.splice(term.row, 0, []); }
+            else { term.rows.splice(term.row, 1); term.rows.splice(b.bottom, 0, []); }
+          }
+        }
+        if (final === "M") clearWrapped(term.rows[term.row]);
       } else if (final === "L") {
         for (let k = 0; k < count; k++) term.rows.splice(term.row, 0, []);
       } else {
@@ -944,14 +1062,20 @@ function applyCsi(term, params, prefix, inter, final) {
       }
       break;
     }
-    case "S": if (term.alt) { const r = regionOf(term); scrollRegion(term, r.top, r.bottom, n(0, 1), false); } break;
-    case "T": if (term.alt) { const r = regionOf(term); scrollRegion(term, r.top, r.bottom, n(0, 1), true); } break;
+    case "S":
+      if (term.alt) { const r = regionOf(term); scrollRegion(term, r.top, r.bottom, n(0, 1), false); }
+      else if (term.originMode) for (let k = 0; k < n(0, 1); k++) scrollMainRegion(term, false);
+      break;
+    case "T":
+      if (term.alt) { const r = regionOf(term); scrollRegion(term, r.top, r.bottom, n(0, 1), true); }
+      else if (term.originMode) for (let k = 0; k < n(0, 1); k++) scrollMainRegion(term, true);
+      break;
     case "r": { // DECSTBM scroll region, cursor home
       const top = n(0, 1) - 1;
       const bottom = (params[1] == null || params[1] === 0 ? term.screenRows : params[1]) - 1;
       term.region = bottom > top && top >= 0 && bottom < term.screenRows
         ? { top, bottom } : null;
-      term.row = 0; term.col = 0;
+      homeCursor(term); // region top under origin, else screen top
       break;
     }
     default: break; // unimplemented finals ignored, queries handled above

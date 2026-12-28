@@ -329,7 +329,7 @@ ok(ask(qm, "\x1b[?2004$p\x1b[?1$p\x1b[?1004$p\x1b[?7$p") === "\x1b[?2004;2$y\x1b
 feedTerm(qm, "\x1b[?2004h\x1b[?1h\x1b[?1004h\x1b[?7l");
 ok(ask(qm, "\x1b[?2004$p\x1b[?1$p\x1b[?1004$p\x1b[?7$p") === "\x1b[?2004;1$y\x1b[?1;1$y\x1b[?1004;1$y\x1b[?7;2$y", "DECRQM after DECSET");
 ok(ask(qm, "\x1b[?9999$p") === "\x1b[?9999;0$y", "DECRQM unknown mode not recognized");
-ok(ask(qm, "\x1b[?1000$p\x1b[?6$p\x1b[?2026$p") === "\x1b[?1000;4$y\x1b[?6;4$y\x1b[?2026;4$y", "DECRQM unimplemented known modes permanently reset");
+ok(ask(qm, "\x1b[?1000$p\x1b[?2026$p") === "\x1b[?1000;4$y\x1b[?2026;4$y", "DECRQM unimplemented known modes permanently reset");
 ok(ask(qm, "\x1b[?2$p\x1b[?8$p") === "\x1b[?2;3$y\x1b[?8;3$y", "DECRQM permanently set modes");
 ok(ask(qm, "\x1b[4$p\x1b[20$p\x1b[2$p\x1b[12$p\x1b[999$p") === "\x1b[4;2$y\x1b[20;2$y\x1b[2;4$y\x1b[12;3$y\x1b[999;0$y", "DECRQM ANSI modes");
 ok(ask(qm, "\x1b[$p\x1b[>25$p") === "", "DECRQM malformed not answered");
@@ -689,4 +689,132 @@ ok(termDropFiles({ files: [fakeFile("a", 1), fakeFile("b", 2)] }).length === 2, 
   const r6 = await uploadTermFiles([fakeFile("a.png", 1)], async () => "");
   ok(r6.error && r6.insert === "", "upload: missing server path is an error, not inserted");
 }
+
+// --- origin mode DECOM ?6 (red probe first: DECRQM ?6
+// answered 4, CUP ignored the scroll-region origin) ---
+const om = createTerm(10, 6);
+ok(ask(om, "\x1b[?6$p") === "\x1b[?6;2$y", "DECOM: DECRQM ?6 reset by default");
+feedTerm(om, "\x1b[?1049h\x1b[Ha\r\nb\r\nc\r\nd\r\ne\r\nf\x1b[2;4r\x1b[?6h");
+ok(om.row === 1 && om.col === 0, "DECOM: set homes to region top-left");
+ok(ask(om, "\x1b[?6$p") === "\x1b[?6;1$y", "DECOM: DECRQM ?6 set after ?6h");
+feedTerm(om, "\x1b[2;3HX");
+ok(om.row === 2 && om.col === 3 && termText(om).split("\n")[2] === "c X",
+  "DECOM: CUP is region-relative");
+feedTerm(om, "\x1b[99;99H");
+ok(om.row === 3 && om.col === 9, "DECOM: CUP clamped inside region");
+feedTerm(om, "\x1b[1;1f");
+ok(om.row === 1 && om.col === 0, "DECOM: HVP is region-relative");
+feedTerm(om, "\x1b[3d");
+ok(om.row === 3, "DECOM: VPA is region-relative");
+feedTerm(om, "\x1b[99d\x1b[4G");
+ok(om.row === 3 && om.col === 3, "DECOM: VPA clamped to region bottom, CHA column");
+feedTerm(om, "\x1b[99A");
+ok(om.row === 1, "DECOM: CUU clamped at region top");
+feedTerm(om, "\x1b[99B");
+ok(om.row === 3, "DECOM: CUD clamped at region bottom");
+feedTerm(om, "\x1b[99F");
+ok(om.row === 1 && om.col === 0, "DECOM: CPL clamped at region top, col home");
+feedTerm(om, "\x1b[99E");
+ok(om.row === 3 && om.col === 0, "DECOM: CNL clamped at region bottom, col home");
+feedTerm(om, "\x1b[2;3H");
+ok(ask(om, "\x1b[6n") === "\x1b[2;3R", "DECOM: CPR reports region-relative position");
+ok(ask(om, "\x1b[?6n") === "\x1b[?2;3R", "DECOM: DECXCPR reports region-relative position");
+feedTerm(om, "\x1b[3;5r");
+ok(om.row === 2 && om.col === 0, "DECOM: DECSTBM homes to new region top");
+feedTerm(om, "\x1b[1;1H");
+ok(om.row === 2, "DECOM: origin follows scroll-region change");
+feedTerm(om, "\x1b[?6l");
+ok(om.row === 0 && om.col === 0, "DECOM: reset homes to screen top-left");
+ok(ask(om, "\x1b[?6$p") === "\x1b[?6;2$y", "DECOM: DECRQM ?6 reset after ?6l");
+feedTerm(om, "\x1b[6;1H");
+ok(om.row === 5, "DECOM: reset restores absolute addressing outside region");
+// LF / RI at region margins scroll the region only (alt)
+const osc = createTerm(10, 6);
+feedTerm(osc, "\x1b[?1049h\x1b[Ha\r\nb\r\nc\r\nd\r\ne\r\nf\x1b[2;4r\x1b[?6h\x1b[3;1H\n");
+ok(termText(osc) === "a\nc\nd\n\ne\nf" && osc.row === 3,
+  "DECOM: LF at region bottom scrolls region, cursor stays");
+feedTerm(osc, "\x1b[1;1H\x1bM");
+ok(termText(osc) === "a\n\nc\nd\ne\nf" && osc.row === 1,
+  "DECOM: RI at region top scrolls region down, cursor stays");
+// main buffer: origin addressing + content intact
+const omain = createTerm(10, 4);
+feedTerm(omain, "m1\r\nm2\r\nm3\r\nm4\x1b[2;3r\x1b[?6h");
+ok(omain.row === 1 && omain.col === 0, "DECOM main: set homes to region top");
+feedTerm(omain, "\x1b[2;2HX\x1b[99;1H");
+ok(omain.row === 2 && termText(omain).split("\n")[2] === "mX",
+  "DECOM main: CUP region-relative and clamped");
+feedTerm(omain, "\x1b[?6l\x1b[4;1H");
+ok(omain.row === 3 && termText(omain).startsWith("m1\nm2"),
+  "DECOM main: reset absolute, main content intact");
+// main scrollback: origin is the visible screen's region
+const osb = createTerm(10, 4);
+feedTerm(osb, "l1\r\nl2\r\nl3\r\nl4\r\nl5\r\nl6\x1b[2;3r\x1b[?6h");
+ok(osb.row === 3 && osb.col === 0, "DECOM scrollback: home is visible region top");
+feedTerm(osb, "\x1b[99;1H");
+ok(osb.row === 4, "DECOM scrollback: CUP clamped to visible region bottom");
+ok(ask(osb, "\x1b[6n") === "\x1b[2;1R", "DECOM scrollback: CPR region-relative");
+// alt isolation: main origin survives alt, alt origin does not leak
+const oalt = createTerm(10, 6);
+feedTerm(oalt, "main\x1b[2;3r\x1b[?6h\x1b[?1049h");
+ok(ask(oalt, "\x1b[?6$p") === "\x1b[?6;2$y", "DECOM alt: fresh alt origin reset");
+feedTerm(oalt, "\x1b[3;5r\x1b[?6h\x1b[1;1H");
+ok(oalt.row === 2, "DECOM alt: alt region origin applies in alt");
+feedTerm(oalt, "\x1b[?1049l");
+ok(ask(oalt, "\x1b[?6$p") === "\x1b[?6;1$y" && oalt.region.top === 1 && oalt.row === 1,
+  "DECOM alt: exit restores main origin+region+cursor, alt origin not leaked");
+// 47: alt origin preserved with alt contents/region
+const o47 = createTerm(10, 6);
+feedTerm(o47, "\x1b[?47h\x1b[2;4r\x1b[?6h\x1b[?47l");
+ok(ask(o47, "\x1b[?6$p") === "\x1b[?6;2$y", "DECOM 47: main origin untouched by alt");
+feedTerm(o47, "\x1b[?47h");
+ok(ask(o47, "\x1b[?6$p") === "\x1b[?6;1$y" && o47.region.top === 1,
+  "DECOM 47: re-enter restores alt origin+region");
+// DECSC/DECRC save and restore origin mode with the cursor
+const osc2 = createTerm(10, 6);
+feedTerm(osc2, "\x1b[2;4r\x1b[?6h\x1b[2;3H\x1b7\x1b[?6l\x1b8");
+ok(ask(osc2, "\x1b[?6$p") === "\x1b[?6;1$y" && osc2.row === 2 && osc2.col === 2,
+  "DECOM: DECRC restores origin mode and cursor");
+// XTSAVE/XTRESTORE ?6 and DECSTR soft reset
+const oxs = createTerm(10, 6);
+feedTerm(oxs, "\x1b[?6h\x1b[?6s\x1b[?6l\x1b[?6r");
+ok(ask(oxs, "\x1b[?6$p") === "\x1b[?6;1$y", "DECOM: XTRESTORE ?6 restores set origin");
+feedTerm(oxs, "\x1b[!p");
+ok(ask(oxs, "\x1b[?6$p") === "\x1b[?6;2$y" && oxs.region === null,
+  "DECOM: DECSTR soft reset clears origin and region");
+// resize: region clamped, origin kept, cursor inside region
+const orz = createTerm(10, 6);
+feedTerm(orz, "\x1b[?1049h\x1b[2;5r\x1b[?6h\x1b[4;1H");
+resizeTerm(orz, 8, 3);
+ok(ask(orz, "\x1b[?6$p") === "\x1b[?6;1$y" && orz.row <= 2 && orz.region.bottom <= 2,
+  "DECOM resize alt: origin kept, region+cursor clamped");
+const orf = createTerm(10, 4);
+feedTerm(orf, "0123456789ABCDE\r\ntail\x1b[2;3r\x1b[?6h");
+resizeTerm(orf, 5, 4);
+ok(ask(orf, "\x1b[?6$p") === "\x1b[?6;1$y" && termText(orf).includes("ABCDE"),
+  "DECOM resize main: origin kept across reflow, content intact");
+// malformed sequences: no crash, main buffer kept
+const omal = createTerm(10, 4);
+feedTerm(omal, "keep\x1b[?6;999h\x1b[999;999H\x1b[?6h\x1b[?0h\x1b[?6l");
+ok(termText(omal).startsWith("keep") && omal.row === 0,
+  "DECOM malformed: mixed/unknown/huge params safe, main kept");
+// per-tab isolation
+const otabs = createTermTabs();
+const otA = addTermTab(otabs, { cols: 10, rows: 4 });
+const otB = addTermTab(otabs, { cols: 10, rows: 4 });
+feedTab(otabs, otA.key, "\x1b[2;3r\x1b[?6h\x1b[?6$p");
+feedTab(otabs, otB.key, "\x1b[?6$p");
+ok(takeTermReplies(otA.term) === "\x1b[?6;1$y" && takeTermReplies(otB.term) === "\x1b[?6;2$y",
+  "DECOM: origin state per tab isolated");
+
+// main sub-region scroll under origin; wrap at region bottom (alt)
+const oms = createTerm(10, 6);
+feedTerm(oms, "a\r\nb\r\nc\r\nd\r\ne\r\nf\x1b[2;4r\x1b[?6h\x1b[3;1H\n");
+ok(termText(oms) === "a\nc\nd\n\ne\nf" && oms.row === 3,
+  "DECOM main: LF at region bottom scrolls region only");
+feedTerm(oms, "\x1b[1;1H\x1b[S");
+ok(termText(oms) === "a\nd\n\n\ne\nf", "DECOM main: SU scrolls region only");
+const owr = createTerm(5, 4);
+feedTerm(owr, "\x1b[?1049h\x1b[Ha\r\nb\r\nc\r\nd\x1b[2;3r\x1b[?6h\x1b[2;5Hxy");
+ok(termText(owr) === "a\nc   x\ny\nd" && owr.row === 2,
+  "DECOM alt: autowrap at region bottom scrolls region");
 console.log(`cxu-web web-src tests: ${n} passed`);
