@@ -721,9 +721,9 @@ let dpop_generate () =
       | Some d, Some point ->
           Ok
             {
-              d = Mcp_remote.base64url d;
-              x = Mcp_remote.base64url (String.sub point 1 32);
-              y = Mcp_remote.base64url (String.sub point 33 32);
+              d = Lite_stub.base64url d;
+              x = Lite_stub.base64url (String.sub point 1 32);
+              y = Lite_stub.base64url (String.sub point 33 32);
             }
       | _ -> Error "Couldn't create a device key")
   | _ -> Error "Couldn't create a device key"
@@ -789,9 +789,9 @@ let dpop_proof ~key ~url ~jti ~iat ~nonce =
         | None -> [])
   in
   let signing =
-    Mcp_remote.base64url (Json.to_string header)
+    Lite_stub.base64url (Json.to_string header)
     ^ "."
-    ^ Mcp_remote.base64url (Json.to_string claims)
+    ^ Lite_stub.base64url (Json.to_string claims)
   in
   let pem = pem_of_der "EC PRIVATE KEY" (ec_private_der key) in
   with_temp_file pem (fun path ->
@@ -802,7 +802,7 @@ let dpop_proof ~key ~url ~jti ~iat ~nonce =
       with
       | Unix.WEXITED 0, der -> (
           match der_to_raw_signature der with
-          | Some raw -> Ok (signing ^ "." ^ Mcp_remote.base64url raw)
+          | Some raw -> Ok (signing ^ "." ^ Lite_stub.base64url raw)
           | None -> Error "Couldn't sign the device proof")
       | _ -> Error "Couldn't sign the device proof")
 
@@ -1456,9 +1456,9 @@ let default_callback_error params state =
 
 let start_code_flow ~provider ~host ~port ~path ~in_use ~ignore_state_mismatch
     ~check_error ~is_cancelled =
-  let verifier = Mcp_remote.new_code_verifier () in
-  let challenge = Mcp_remote.code_challenge verifier in
-  let state = Mcp_remote.new_state () in
+  let verifier = Lite_stub.new_code_verifier () in
+  let challenge = Lite_stub.code_challenge verifier in
+  let state = Lite_stub.new_state () in
   match listen_loopback ~host ~port ~in_use with
   | Error _ as error -> error
   | Ok server ->
@@ -1912,9 +1912,9 @@ let snowflake_authorize env answer =
       trim (Option.value (answer_string answer "role") ~default:"")
     in
     (* pkce(48): 48-byte verifier. *)
-    let verifier = Mcp_remote.base64url (Mcp_remote.random_bytes 48) in
-    let challenge = Mcp_remote.code_challenge verifier in
-    let state = Mcp_remote.new_state () in
+    let verifier = Lite_stub.base64url (Lite_stub.random_bytes 48) in
+    let challenge = Lite_stub.code_challenge verifier in
+    let state = Lite_stub.new_state () in
     match listen_loopback ~host:"127.0.0.1" ~port:0 ~in_use:None with
     | Error _ as error -> error
     | Ok server ->
@@ -2059,7 +2059,7 @@ let chatgpt_authorize env =
     | Some (Json.String host_id) -> host_id
     | _ ->
         let uuid =
-          let bytes = Mcp_remote.random_bytes 16 in
+          let bytes = Lite_stub.random_bytes 16 in
           let hex =
             String.concat ""
               (List.init 16 (fun i ->
@@ -2074,10 +2074,10 @@ let chatgpt_authorize env =
           (Json.String host_id);
         host_id
   in
-  let verifier = Mcp_remote.new_code_verifier () in
-  let challenge = Mcp_remote.code_challenge verifier in
-  let state = Mcp_remote.new_state () in
-  let nonce = Mcp_remote.new_state () in
+  let verifier = Lite_stub.new_code_verifier () in
+  let challenge = Lite_stub.code_challenge verifier in
+  let state = Lite_stub.new_state () in
+  let nonce = Lite_stub.new_state () in
   let metadata = chatgpt_metadata (env.active_credential "openai") in
   let expired =
     match env.storage_get Provider_plugins.Chatgpt.expired_storage_key with
@@ -2409,9 +2409,9 @@ let chatgpt_authorize env =
 (* --- openai codex browser legacy (openai.ts) --- *)
 
 let openai_browser_authorize env =
-  let verifier = Mcp_remote.new_code_verifier () in
-  let challenge = Mcp_remote.code_challenge verifier in
-  let state = Mcp_remote.new_state () in
+  let verifier = Lite_stub.new_code_verifier () in
+  let challenge = Lite_stub.code_challenge verifier in
+  let state = Lite_stub.new_state () in
   (* listen(): 1455, cancel incumbent, retry, fallback 1457. *)
   let rec try_bind ports =
     match ports with
@@ -2673,7 +2673,7 @@ let google_refresh env value =
           in
           let attempt () =
             google_post env ~form ~key
-              ~jti:(Mcp_remote.base64url (Mcp_remote.random_bytes 24))
+              ~jti:(Lite_stub.base64url (Lite_stub.random_bytes 24))
               ~nonce:!nonce
               ~iat:
                 (Option.value !iat ~default:(env.now_ms () / 1000))
@@ -2768,7 +2768,7 @@ let google_callback_error params _state =
 
 let google_authorize env =
   let reconsent = env.storage_get google_reconsent_key = Some (Json.Bool true) in
-  let nonce = Mcp_remote.new_state () in
+  let nonce = Lite_stub.new_state () in
   match dpop_generate () with
   | Error _ as error -> error
   | Ok key -> (
@@ -2808,7 +2808,7 @@ let google_authorize env =
                   https://ai.google.dev/gemini-api/terms#unpaid-services"
                ~exchange:(fun code _params ->
                  let jti =
-                   Mcp_remote.base64url (Mcp_remote.sha256 code)
+                   Lite_stub.base64url (Lite_stub.sha256 code)
                  in
                  match
                    google_post env
@@ -3051,9 +3051,9 @@ let litellm_authorize env answer =
       match contract with
       | Error _ as error -> error
       | Ok contract -> (
-          let state = Mcp_remote.base64url (Mcp_remote.random_bytes 32) in
-          let verifier = Mcp_remote.new_code_verifier () in
-          let challenge = Mcp_remote.code_challenge verifier in
+          let state = Lite_stub.base64url (Lite_stub.random_bytes 32) in
+          let verifier = Lite_stub.new_code_verifier () in
+          let challenge = Lite_stub.code_challenge verifier in
           match listen_loopback ~host:"127.0.0.1" ~port:0 ~in_use:None with
           | Error _ as error -> error
           | Ok server ->
@@ -3347,7 +3347,7 @@ let litellm_authorize env answer =
 (* --- digitalocean implicit (digitalocean.ts) --- *)
 
 let digitalocean_authorize env =
-  let state = Mcp_remote.base64url (Mcp_remote.random_bytes 32) in
+  let state = Lite_stub.base64url (Lite_stub.random_bytes 32) in
   match
     listen_loopback ~host:"localhost" ~port:1456
       ~in_use:

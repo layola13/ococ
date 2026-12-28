@@ -5,7 +5,19 @@
   (language c)
   (names pty_stubs term_stubs mem_stubs spawn_stubs)
   (flags (:include c_flags.sexp)))
- (c_library_flags (:include c_library_flags.sexp)))
+ (c_library_flags (:include c_library_flags.sexp))
+ (ocamlopt_flags (:include ocamlopt_flags.sexp)))
+
+; Lite -compact via env (ocamlopt_flags.ml); dune tracks the env
+; var so toggling rebuilds the library instead of silently
+; keeping the old codegen.
+(rule
+ (targets ocamlopt_flags.sexp)
+ (deps ocamlopt_flags.ml (env_var OCC_LITE_COMPACT))
+ (action
+  (with-stdout-to
+   ocamlopt_flags.sexp
+   (run %{ocaml} %{dep:ocamlopt_flags.ml}))))
 
 ; OS/arch-conditional C flags via c_flags.ml (explicit -O2:
 ; foreign_stubs flags replace the profile c_flags, so stubs
