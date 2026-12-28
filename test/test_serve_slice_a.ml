@@ -353032,5 +353032,796 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r749 native=google={\"thoughtSignature\":\"rs749\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs749\"} | Tool_call c749 f {} native=google={\"thoughtSignature\":\"cs749\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D750 Ai_core eightieth deep boundary
+     remainder: rotation D747 Ai_core
+     seventy-ninth/D748 Provider_openai
+     seventy-ninth/D749 Provider_gemini
+     seventy-ninth, next Ai_core eightieth;
+     self-take continuation, D749 sent 103707,
+     muse 103710 routine催报 and muse 103712
+     D748 booked continue covered.
+     explore measured Ai_core 3060 lines with
+     seventy-nine prior faces still has a full
+     remainder (167/256 values differ from D747
+     after rotation numeric normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D750 with
+     750/1500 values (gen750 flips 190/190 gen572
+     pairs reverse b->a, opposite D747 direction,
+     same as D744; pair142 forward per D747
+     state, see gen750.py): token/visible
+     arithmetic edges, tool-result/is-value
+     shapes, sanitize surrogate/overlong, Allow
+     combos, repair, parse-partial and allow
+     cross gates, merge, cost-matches ops,
+     override/factor, estimate, facts/trim/encode/
+     valid-url/query/endpoint, normalize, fold,
+     secret/auth headers, media kind/detect/
+     data-url/base64/make/inline/source/asset,
+     gateway/cache resolve/select/manual/
+     breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A750 = Ai_core in
+   let module M750 = Ai_core.Media in
+   let module C750 = Ai_core.Cache_policy in
+   let js750 = Json.to_string in
+   let parse750 s750 =
+     match Json.parse s750 with Ok j750 -> j750 | Error _ -> failwith s750
+   in
+   let b750 = string_of_bool in
+   let mjs750 =
+     let rec go750 = function
+       | Message.Null -> "null"
+       | Message.Bool x750 -> string_of_bool x750
+       | Message.Int i750 -> string_of_int i750
+       | Message.Float f750 -> string_of_float f750
+       | Message.String s750 -> "\"" ^ s750 ^ "\""
+       | Message.Array xs750 ->
+           "[" ^ String.concat "," (List.map go750 xs750) ^ "]"
+       | Message.Object fs750 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k750, v750) -> "\"" ^ k750 ^ "\":" ^ go750 v750) fs750)
+           ^ "}"
+     in
+     go750
+   in
+   let fo750 = function None -> "None" | Some f750 -> string_of_float f750 in
+   let hex750 s750 =
+     String.concat ""
+       (List.init (String.length s750)
+          (fun i750 -> Printf.sprintf "%02x" (Char.code s750.[i750])))
+   in
+   let collected750 = ref [] in
+   let p750 _label750 v750 = collected750 := v750 :: !collected750 in
+  (
+  (* token *)
+  p750 "sub zero neg" (fo750 (A750.subtract_tokens (Some (-750.)) (Some 750.)));
+  p750 "sub inf neginf" (fo750 (A750.subtract_tokens (Some infinity) (Some infinity)));
+  p750 "sub nan" (fo750 (A750.subtract_tokens (Some 750.) (Some nan)));
+  p750 "sub tiny" (fo750 (A750.subtract_tokens (Some 750.5) (Some 1500.)));
+  p750 "sum frac pair" (fo750 (A750.sum_tokens [Some 0.750; Some 0.431; Some (-1.)]));
+  p750 "sum big" (fo750 (A750.sum_tokens [Some 1e308; Some (-1e308)]));
+  p750 "sum two none" (fo750 (A750.sum_tokens [None; Some 750.; None]));
+  p750 "sum cancel" (fo750 (A750.sum_tokens [Some (-750.); Some 750.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p750 "visible neg o" (string_of_float (A750.visible_output_tokens (usage (Some 2250.) (Some 750.))));
+  p750 "visible r half" (string_of_float (A750.visible_output_tokens (usage (Some 0.) (Some (-750.)))));
+  p750 "visible neg pos r" (string_of_float (A750.visible_output_tokens (usage None (Some 750.))));
+  p750 "visible none r" (string_of_float (A750.visible_output_tokens (usage (Some (-1500.)) (Some (-750.)))));
+  (* tool result *)
+  p750 "trv text type" (js750 (A750.tool_result_value ~result_type:"json" (Json.Array [])));
+  p750 "trv default type" (js750 (A750.tool_result_value (Json.Object [("a750", Json.Bool true)])));
+  p750 "trv empty type" (js750 (A750.tool_result_value ~result_type:"content" (Json.String "x750")));
+  p750 "trv caps error" (js750 (A750.tool_result_value ~result_type:"Error" (Json.Number "750")));
+  List.iter (fun s -> p750 ("is_trv2 "^s) (b750 (A750.is_tool_result_value (parse750 s))))
+    [{|{"type":"error","value":750}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"750"}|}; {|{"type":"content","value":[{"type":"file","id":"f750"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":750}]}|};
+     {|{"type":750,"value":"x"}|};
+     {|[]|}; {|"x750"|}; {|{"value":750}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p750 ("san2 "^l) (hex750 (A750.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y750\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p750 "sanjson str top" (js750 (A750.sanitize_json (Json.String "\xed\xa0\x80b750")));
+  p750 "sanjson key surrogate" (js750 (A750.sanitize_json (Json.Object [("\xed\xb0\x80k750",Json.Number "1500")])));
+  p750 "sanjson nested arr" (js750 (A750.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b750",Json.Array [Json.Object [("c750",Json.String "750\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p750 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A750.Allow.all land lnot A750.Allow.atom) (A750.Allow.atom land A750.Allow.collection) (A750.Allow.special lor A750.Allow.bool) 750 (A750.Allow.neg_infinity lor A750.Allow.infinity) (A750.Allow.obj land A750.Allow.arr) (A750.Allow.str land A750.Allow.bool) (A750.Allow.num lor A750.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p750 ("repair2 "^String.escaped s) (String.escaped (A750.repair_json s)))
+    [{|{"j":[750,],}|}; "{'k':1500}"; {|"\ud800\udc00"|}; {|"\u750x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js750 (match allow with None -> A750.parse_partial s | Some a -> A750.parse_partial ~allow:a s)
+    with A750.Partial_json m -> "Partial:"^m | A750.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p750 ("pp2 "^String.escaped s) (pp s))
+    ["0b750"; "[750,1500}"; {|{"a":750]|}; "\"x750\"y"; "[750;1500]"; "nul750"; "tru750"; "fals750";
+     "[750.]"; "-.750"; "750e-"; "750."; "\"s750"; "[750,1500,]"; {|{a:750}|};
+     "[750e-999]"; "\n [ 750 ] \n"];
+  p750 "pp allow num str2" (pp ~allow:A750.Allow.num "\"s750\"");
+  p750 "pp allow str num2" (pp ~allow:A750.Allow.str "750");
+  p750 "pp allow arr obj2" (pp ~allow:A750.Allow.arr "true");
+  p750 "pp allow obj arr2" (pp ~allow:A750.Allow.obj "[750]");
+  p750 "pp allow inf neg2" (pp ~allow:A750.Allow.infinity "Infinity");
+  p750 "pp allow neginf pos2" (pp ~allow:A750.Allow.neg_infinity "-Infinity");
+  p750 "pp allow zero arr2" (pp ~allow:0 "750");
+  p750 "pp allow atom arr2" (pp ~allow:A750.Allow.atom "[750]");
+  (* merge *)
+  p750 "merge patch scalar over obj" (js750 (A750.merge_json (parse750 {|{"a":{"b":750,"c":1500}}|}) (parse750 {|{"a":1500}|})));
+  p750 "merge arr over arr" (js750 (A750.merge_json (parse750 {|{"a":[750,1500]}|}) (parse750 {|{"a":[1500]}|})));
+  p750 "merge empty obj patch" (js750 (A750.merge_json (parse750 {|{"a":750,"b":1500}|}) (parse750 {|{"c":2250}|})));
+  p750 "merge null base" (js750 (A750.merge_json (Json.Array [Json.Number "750"]) (parse750 {|{"a":750}|})));
+  p750 "merge deep keep sibling" (js750 (A750.merge_json (parse750 {|{"a":{"b":{"d":750},"c":1500}}|}) (parse750 {|{"a":{"b":{"d":1500}}}|})));
+  p750 "merge when in patch only" (js750 (A750.merge_json (parse750 {|{"a":750}|}) (parse750 {|{"when":{"x":750},"a":1500}|})));
+  p750 "merge num base obj patch" (js750 (A750.merge_json (Json.Number "750") (parse750 {|{"a":750}|})));
+  (* cost_matches *)
+  let cm w facts = match A750.cost_matches (parse750 w) facts with None -> "None" | Some v -> b750 v in
+  p750 "cm any empty2" (cm {|{"all":[]}|} []);
+  p750 "cm all both true" (cm {|{"all":[{"x":{"equals":750}},{"y":{"equals":1500}}]}|} [("x",A750.Fact_number 750.);("y",A750.Fact_number 1500.)]);
+  p750 "cm any missing fact" (cm {|{"any":[{"x":{"equals":750}},{"y":{"equals":1500}}]}|} [("x",A750.Fact_number 750.)]);
+  p750 "cm not missing" (cm {|{"not":{"x":{"equals":750}}}|} []);
+  p750 "cm not scalar" (cm {|{"not":750}|} []);
+  p750 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A750.Fact_number 750.)]);
+  p750 "cm equals num vs str" (cm {|{"x":{"equals":"s750"}}|} [("x",A750.Fact_number 750.)]);
+  p750 "cm in nums" (cm {|{"x":{"in":["a750","b750"]}}|} [("x",A750.Fact_string "c750")]);
+  p750 "cm lt str bound" (cm {|{"x":{"lt":"1500"}}|} [("x",A750.Fact_number 750.)]);
+  p750 "cm gte eq bound" (cm {|{"x":{"gte":1500}}|} [("x",A750.Fact_number 1500.)]);
+  p750 "cm lte over" (cm {|{"x":{"lte":750}}|} [("x",A750.Fact_number 1500.)]);
+  p750 "cm unknown key cond" (cm {|{"x":{"between":750}}|} [("x",A750.Fact_number 1500.)]);
+  (* override/factor *)
+  p750 "override overrides null" (js750 (A750.cost_override (parse750 {|{"price":750,"overrides":"x750"}|}) []));
+  p750 "override string item" (js750 (A750.cost_override (parse750 {|{"price":750,"overrides":[750]}|}) []));
+  p750 "override no when match" (js750 (A750.cost_override (parse750 {|{"price":750,"overrides":[{"price":1500},{"when":{},"price":2250}]}|}) []));
+  p750 "override when missing fact" (js750 (A750.cost_override (parse750 {|{"price":750,"overrides":[{"when":{"x":{"equals":750}},"price":1500},{"price":2250}]}|}) [("x",A750.Fact_number 750.)]));
+  let cf f path = string_of_float (A750.cost_factor_at (parse750 f) path) in
+  p750 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p750 "cf deep num" (cf {|{"a":{"b":1500}}|} ["a";"b";"c"]);
+  p750 "cf scalar mid path" (cf {|{"a":[750]}|} ["a";"b"]);
+  p750 "cf numeric string" (cf {|{"a":"750.5x"}|} ["a"]);
+  p750 "cf empty path obj" (cf {|{"a":750}|} []);
+  p750 "cf arr leaf" (cf {|{"a":[750,1500]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A750.estimate_cost (parse750 cost) u facts) in
+  let u = A750.empty_cost_usage in
+  p750 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1500.; cache_read_input_tokens=Some 750.} []);
+  p750 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-750.)} []);
+  p750 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1500.; reasoning_tokens=Some 750.} []);
+  p750 "est websearch zero" (est {|{"webSearch":{"price":750}}|} {u with web_searches=Some 0.} []);
+  p750 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":750}]}|}
+    {u with input_tokens=Some 750.} [("x",A750.Fact_number 2.)]);
+  p750 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":750}}}|} {u with media=[("audio","input",[("minutes",1500.)])]} []);
+  p750 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1500000.; input_tokens=Some 1500.} []);
+  p750 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A750.Fact_string s->s|A750.Fact_number n->string_of_float n|A750.Fact_bool x->b750 x))
+    (A750.cost_facts ~usage:usg ~body:(parse750 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p750 "facts tier string" (facts {|{"service_tier":"priority750","speed":"slow750"}|} Turn.empty_usage None);
+  p750 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "750h"));
+  p750 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1500.; cacheReadInputTokens=Some 750.} None);
+  p750 "trim no slash" (String.escaped (A750.trim_base_url "http://h750/api"));
+  p750 "trim empty" (String.escaped (A750.trim_base_url ""));
+  p750 "encode reserved" (A750.encode_uri_component "a/b?c#d");
+  p750 "encode tilde bang" (A750.encode_uri_component "~750._-");
+  p750 "encode space pct" (A750.encode_uri_component "x y%z750");
+  List.iter (fun s -> p750 ("valid2 "^s) (b750 (A750.valid_url s)))
+    ["https://h750:443/x"; "ws://h/x750"; "http://h/%zz"; "http://-h750";
+     "https://h/p?750"; "http://[::1]:750"; "http://h:750x"; "http://h..750"];
+  p750 "query append second" (A750.apply_query "http://h/p?x=750#frag" [("z",[""])]);
+  p750 "query empty val" (A750.apply_query "http://h/p" [("b",["v750"])]);
+  p750 "query dup keys list" (A750.apply_query "http://h/p?a=0&a=1" [("a",["750"]);("b",["1500"])]);
+  p750 "query multi vals2" (A750.apply_query "http://h/p" [("a",["750";"1500"]);("b",[])]);
+  p750 "render slash path" (match A750.endpoint_render ~base_url:"http://h/api" ~path:"/v750" () with Ok s->s|Error e->e);
+  p750 "render query list" (match A750.endpoint_render ~base_url:"http://h" ~path:"/v750/" ~query:[("a",["750";"1500"])] () with Ok s->s|Error e->e);
+  p750 "render no base path" (match A750.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A750.history_message = { role; content } in
+  let call id name ns pe = A750.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A750.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A750.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A750.History_text t -> "text:"^t | A750.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A750.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js750 r.result | A750.History_file j -> "file:"^js750 j) m.content)^"]") msgs) in
+  let txt v = parse750 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p750 "norm call result same msg" (show (A750.normalize_tool_history [msg "user" [A750.History_text "first750"]; msg "assistant" [call "c750" "f750" None false];
+    msg "tool" [res "c750" "f750" None false (txt "ok750")]]));
+  p750 "norm pe call only" (show (A750.normalize_tool_history [msg "assistant" [call "750" "h750" None true]; msg "tool" [res "750" "h750" None true (txt "ok750")]]));
+  p750 "norm dup result" (show (A750.normalize_tool_history [msg "assistant" [call "750" "f" None false; call "1500" "g" None false];
+    msg "tool" [res "750" "f" None false (txt "a750"); res "1500" "g" None false (txt "dup750")]]));
+  p750 "norm system only" (show (A750.normalize_tool_history [msg "developer" [A750.History_text "dev750"]]));
+  p750 "norm file part" (show (A750.normalize_tool_history [msg "user" [A750.History_file (parse750 {|{"uri":"u750.pdf","mime":"application/pdf"}|})]]));
+  p750 "norm ns mismatch" (show (A750.normalize_tool_history [msg "assistant" [call "750" "f" (Some "a750") false];
+    msg "tool" [res "750" "f" (Some "b750") false (txt "x750")]]));
+  p750 "norm assistant mid" (show (A750.normalize_tool_history [msg "user" [A750.History_text "mid750"]; msg "tool" [res "750" "f" None false (txt "x750")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A750.Fold_text t -> "T:"^t.text | A750.Fold_reasoning r -> "R:"^r.text
+    | A750.Fold_tool_call c -> "C:"^c.id^":"^c.name | A750.Fold_tool_result r -> "Res:"^r.id
+    | A750.Fold_compaction c -> "Comp:"^c.provider) (A750.fold_content st)) in
+  let fold evs = let st = A750.fold_empty () in List.iter (fun e -> ignore (A750.fold_reduce st e)) evs; st in
+  p750 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="750";text="a750";native=None};
+    Turn.Reasoning_delta{id="750";text="r750";native=None}; Turn.Text_delta{id="750";text="b750";native=None}]));
+  p750 "fold complete stop" (match A750.fold_complete (fold [Turn.Text_delta{id="1";text="yo750";native=None};
+    Turn.Text_delta{id="2";text="more750";native=None}]) with Some _ -> "some" | None -> "none");
+  p750 "fold partial reasoning" (match A750.partial_of_fold (fold [Turn.Text_delta{id="750";text="part750";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p750 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t750a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t750a";name="g750";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A750.fold_tool_call) -> c.id) (A750.fold_tool_calls st)));
+  p750 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost750";native=None}]));
+  p750 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin750";native=None}; Turn.Text_delta{id="1";text="b750";native=None}]));
+  p750 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r750";native=None}]));
+  (* secret/auth *)
+  let module Au750 = A750.Auth in
+  p750 "secret placeholder2" (b750 (A750.Secret.is_placeholder (A750.Secret.make "changeme750")) ^ b750 (A750.Secret.is_placeholder (A750.Secret.make "750"))
+    ^ A750.Secret.to_string (A750.Secret.make "sk-real") ^ js750 (A750.Secret.to_json (A750.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au750.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p750 "auth get header exact" (match Au750.get_header [("X-A","750");("x-a","1500")] "X-A" with Some v -> v | None -> "none");
+  p750 "auth set replace dup" (hdrs (Au750.set_header [("X-A","750");("x-a","1500")] "X-C" "2250"));
+  p750 "auth remove exact" (hdrs (Au750.remove_header [("X-A","750");("X-B","1500")] "X-A"));
+  p750 "auth bearer value" (apply (Au750.bearer " ") []);
+  p750 "auth header empty name" (apply (Au750.header "" "v750") []);
+  p750 "auth api_key env first" (apply (Au750.from_authentication ~env:(fun n -> if n="K1" then Some "v750" else None) (Au750.api_key ["K1";"K2"]) None) []);
+  p750 "auth api_key env none" (apply (Au750.from_authentication ~env:(fun _ -> Some "env750") (Au750.api_key ["K750"]) (Some None)) []);
+  p750 "auth api_key explicit none" (apply (Au750.from_authentication ~env:(fun _ -> Some "env750") (Au750.api_key ["K"]) (Some (Some ""))) []);
+  p750 "auth custom error" (apply (Au750.custom (fun _ -> Error (Au750.missing ""))) [("a750","b750")]);
+  p750 "auth and_then both ok" (apply (Au750.and_then (Au750.header "a" "750") (Au750.header "b" "1500")) []);
+  p750 "auth or_else second" (apply (Au750.or_else (Au750.header "b" "750") (Au750.header "c" "1500")) []);
+  p750 "auth to_ai_error named" (let (t,m) = Au750.to_ai_error (Au750.missing "") in t^":"^m);
+  p750 "auth config env set" (apply (Au750.credential_bearer (Au750.config ~env:(fun _ -> None) "K750")) []);
+  (* media *)
+  p750 "kind forms4" (String.concat "," (List.map M750.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p750 ("detect2 "^l) (match M750.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf750","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p750 ("ext2 "^s) (match M750.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p750 "filetype upper ext" (match M750.file_media_type "junk750" "photo750.JPG" with Some t -> t | None -> "none");
+  p750 "filetype dotfile" (match M750.file_media_type "junk750" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M750.media_type ^ "|" ^ (match a.M750.source with M750.Bytes r -> "bytes:"^hex750 r.data | M750.Base64 r -> "b64:"^r.data | M750.Url r -> "url:"^r.url | M750.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M750.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p750 ("dataurl4 "^s) (tryasset (fun () -> M750.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/750"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi750"];
+  p750 "parse data url b64" (match M750.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p750 ("isb64d "^String.escaped s) (b750 (M750.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p750 ("decodeheadd "^String.escaped s) (hex750 (M750.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p750 "b64 encode3" (String.concat "," (List.map M750.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "750"]));
+  p750 "make string url" (tryasset (fun () -> M750.make (M750.String_input "https://h/x750.png")));
+  p750 "make bytes png" (tryasset (fun () -> M750.make (M750.Bytes_input "\x89PNG750")));
+  p750 "image data url" (tryasset (fun () -> M750.image (M750.String_input "https://h/x750.gif")));
+  p750 "inline bytes2" (match M750.inline (M750.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p750 "inline url" (match M750.inline (M750.url ~media_type:"image/png" "https://h/i750.png") with Some _ -> "some" | None -> "none");
+  p750 "is_image forms2" (String.concat "," (List.map (fun mt -> b750 (M750.is_image_asset (M750.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p750 "source b64 json" (js750 (M750.source_to_json (M750.Bytes {data="";media_type="image/png"})));
+  p750 "source ref json" (js750 (M750.source_to_json (M750.Url {url="https://h/y750.png";media_type=None;expires_at=None})));
+  p750 "source of json ref" (match M750.source_of_json (parse750 {|{"type":"ref","provider":"google","id":"f750"}|}) with Some s -> js750 (M750.source_to_json s) | None -> "none");
+  p750 "asset json plain" (js750 (M750.asset_to_json (M750.url ~media_type:"image/png" "https://h/a750.png")));
+  p750 "local https ok" (match M750.local_file_rejection (M750.url "https://h/x750.png") with Some m -> m | None -> "none");
+  p750 "expires set" (fo750 (M750.expires_at (M750.url "https://h/x")));
+  p750 "from tool file https" (asset (M750.from_tool_file ~uri:"https://h/t750.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C750.No_explicit -> "none" | C750.Explicit_all -> "all" | C750.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p750 ("gateway4 "^s) (expl (C750.gateway_cache s)))
+    ["anthropic/claude-750"; "openai/gpt-750"; "google/gemini-750"; "mistral/x750"; "groq/x750"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C750.r_tools r.C750.r_system
+    (match r.C750.r_messages with None -> "none" | Some C750.Latest_user_message -> "user" | Some C750.Latest_assistant -> "asst" | Some (C750.Tail n) -> "tail"^string_of_int n) in
+  p750 "resolve object tail" (resolved (C750.resolve (Some (C750.Object {tools=Some true;system=Some true;messages=Some (Some (C750.Tail 3));ttl=Some "5m"}))));
+  p750 "resolve object none-msg" (resolved (C750.resolve (Some (C750.Object {tools=Some true;system=Some true;messages=Some (Some C750.Latest_user_message);ttl=Some "1h"}))));
+  p750 "resolve absent" (resolved (C750.resolve (Some (C750.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p750 "select no-explicit auto" (resolved (C750.select_policy C750.Explicit_all None));
+  p750 "select targets auto2" (resolved (C750.select_policy (C750.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C750.part = { kind; cache } in
+  let hint ttl : C750.hint = { ttl } in
+  let req tools system messages cache explicit : C750.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p750:C750.part) = p750.kind^(match p750.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C750.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C750.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C750.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C750.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C750.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C750.messages)^"]" in
+  let msgc role kinds : C750.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p750 "cache auto tools sys" (showreq (C750.apply (req [C750.Namespace{name="ns750";tools=[C750.Tool{name="a750";cache=None}]};C750.Tool{name="b750";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C750.Auto) C750.Explicit_all)));
+  p750 "cache manual tool hint2" (showreq (C750.with_manual (req [C750.Tool{name="t750";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C750.Explicit_all)
+    {C750.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p750 "cache manual mixed oob" (showreq (C750.with_manual (req [] [] [] None C750.Explicit_all)
+    {C750.tool_hints=[(750,hint None)];system_hints=[(-1,hint None)];message_hints=[((750,0),hint None)]}));
+  p750 "breakpoints cap0" (let bp = C750.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C750.max_breakpoints);
+  p750 "cache control hint5m" (let bp = C750.new_breakpoints () in
+    match C750.cache_control bp (Some (hint None)) with Some j -> mjs750 j | None -> "none");
+  p750 "cache control drain" (let bp = C750.new_breakpoints ~cap:1 () in
+    let first = C750.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C750.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p750 "places none policy" (b750 (C750.places_markers (req [] [] [] (Some C750.Auto) C750.Explicit_all)));
+  p750 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs750 v) (C750.openai_ttl_fields C750.Explicit_all (Some (C750.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p750 "manual of applied2" (let r = C750.apply (req [C750.Tool{name="t750";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C750.Auto) C750.Explicit_all) in
+    let m = C750.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p750 "partial to json2" (js750 (A750.partial_to_json {A750.text="hi750"}));
+  p750 "partial of json text" (match A750.partial_of_json (parse750 {|{"text":"","extra":750}|}) with Some x -> x.text | None -> "none");
+  p750 "partial of json scalar" (match A750.partial_of_json (parse750 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p750 "with partial set" (let e = {A750.reason_tag="Y750";message="m750";partial=None} in
+    match (A750.with_partial e (Some {A750.text="new750"})).partial with Some x -> x.text | None -> "none");
+  p750 "with partial keep" (let e = {A750.reason_tag="Y750";message="m750";partial=Some {A750.text="old750"}} in
+    match (A750.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E750 = A750.Extraction in
+  p750 "ext consts2" (E750.provider ^ "|" ^ E750.route_name ^ "|" ^ string_of_int (List.length E750.answer_types));
+  p750 "ext endpoint plain" (E750.endpoint_path "a/b/c750" ^ "|" ^ E750.endpoint_path "/");
+  p750 "ext body plain" (js750 (E750.body ~model_id:"m750" ~input:"input750" ~fields:[("h750", parse750 {|{"type":"text"}|});("i750", parse750 {|{"type":"list"}|})] ()));
+  p750 "ext validate bogus" (match E750.validate_fields [("f750", parse750 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p750 "ext is answer3" (String.concat "," (List.map (fun t -> b750 (E750.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E750.decode_answer t (parse750 s) with Ok j -> js750 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p750 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x750"}|}); ("number",{|{"value":750.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[750]}|});
+     ("estimate",{|{"value":750}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E750.decode_response ~fields (parse750 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js750 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo750 u.inputTokens^"/"^fo750 u.outputTokens^"/"^fo750 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p750 "ext resp two fields" (resp [("f",parse750 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b750"}},"usage":{"inputTokens":750,"outputTokens":1500,"totalTokens":2250}}}|});
+  p750 "ext resp extra answer" (resp [("f",parse750 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x750"}}}}|});
+  p750 "ext resp empty env" (resp [("f",parse750 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp750 = A750.Compaction in
+  p750 "comp part full" (match Cp750.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q750");("id",Message.String "i750");("encrypted",Message.String "enc750")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p750 "comp part summary only2" (match Cp750.part_of_json (Message.Object [("provider",Message.String "p750")]) with
+    Some c -> c.provider | None -> "none");
+  p750 "comp part null" (match Cp750.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p750 "comp resp with usage" (match Cp750.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 1500)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b750 (u <> None) | None -> "none");
+  p750 "comp resp scalar" (match Cp750.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p750 "comp can forms2" (String.concat "," (List.map (fun m -> b750 (Cp750.can_compact ?mechanism:m Cp750.no_compact_api))
+    [Some "trigger"; Some "auto750"; None]));
+  p750 "comp unsupported trigger2" (match Cp750.unsupported_compaction ~provider:"p750" ~route:"r750" ~mechanism:"trigger750" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p750 "comp unsupported endpoint2" (match Cp750.unsupported_compaction ~provider:"p750" ~route:"r750" ~mechanism:"auto750" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re750 = A750.Request_encoding in
+  p750 "enc of valid2" (String.concat "," (List.map (fun s -> match Re750.of_string s with Some e -> Re750.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none750"]));
+  p750 "enc threshold2" (string_of_int (Re750.fast_gzip_threshold mod 750));
+  p750 "enc headers gzip" (let (hs, body) = Re750.headers ~encoding:Re750.Gzip "hi750" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p750 "enc compress small" (match Re750.compress "x750" (Some Re750.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p750 "enc compress none enc" (match Re750.compress "" (Some Re750.None_encoding) with Some _ -> "some" | None -> "none");
+  p750 "enc decompress plain" (match Re750.decompress Re750.Zstd "not-zstd750" with Some s -> s | None -> "none");
+  (* route *)
+  let module R750 = A750.Route_adapter in
+  let proto : (Json.t, string, int) R750.protocol = { id="p1500";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R750.http ~name:"n750" ~kind:"k750" ~protocol:proto ~path:"/v750/" in
+  let model = { R750.id="m750"; provider="prov750"; api } in
+  let reqh = R750.request ~model:{model with api=R750.with_base_url api "http://h"} ~prompt:"yo750" in
+  p750 "route compile slash" (match R750.compile reqh with Ok pr -> pr.url ^ " " ^ js750 pr.body | Error e -> e.message);
+  p750 "route terminal ok" (match R750.require_terminal ~route:"r750"
+      [Turn.Text_delta{id="1";text="only750";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p750 "route terminal no finish" (match R750.require_terminal ~route:"r750"
+      [Turn.Text_delta{id="1";text="hi750";native=None}; Turn.Text_delta{id="2";text="more750";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p750 "route stream empty" (match R750.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p750 "route generate finish2" (match R750.generate ~send:(fun ~url:_ ~body:_ -> "x750\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all750 = List.rev !collected750 in
+   let slice750 a750 b750 =
+     List.filteri (fun i750 _ -> i750 >= a750 && i750 < b750) all750
+   in
+   check "D750 1 token sub sum"
+     (slice750 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.181";
+        "0.";
+        "750.";
+        "0.5" ])
+   ;
+   check "D750 2 visible tool-result"
+     (slice750 8 16 =
+      [
+        "1500.";
+        "750.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a750\":true}}";
+        "{\"type\":\"content\",\"value\":\"x750\"}";
+        "{\"type\":\"Error\",\"value\":750}" ])
+   ;
+   check "D750 3 is-value sanitize"
+     (slice750 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D750 4 sanitize json allow repair"
+     (slice750 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D750 5 repair parse-partial"
+     (slice750 32 40 =
+      [
+        "79373530090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b750\"";
+        "{\"\239\191\189k750\":1500}";
+        "{\"a\":[{\"b750\":[{\"c750\":\"750\239\191\189\"}]}]}";
+        "12 0 496 750 384 0 0 10";
+        "{\\\"j\\\":[750,],}" ])
+   ;
+   check "D750 6 parse-partial shapes"
+     (slice750 40 48 =
+      [
+        "{'k':1500}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u750x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[750,1500]";
+        "{\"a\":750}" ])
+   ;
+   check "D750 7 parse-partial allow merge"
+     (slice750 48 56 =
+      [
+        "\"x750\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "750" ])
+   ;
+   check "D750 8 merge cost-matches"
+     (slice750 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s750\"";
+        "[750,1500]";
+        "{}";
+        "[750e-999]";
+        "[750]";
+        "\"s750\"";
+        "750" ])
+   ;
+   check "D750 9 cost-matches ops"
+     (slice750 64 72 =
+      [
+        "true";
+        "[750]";
+        "Infinity";
+        "-Infinity";
+        "750";
+        "[750]";
+        "{\"a\":1500}";
+        "{\"a\":[1500]}" ])
+   ;
+   check "D750 10 override factor"
+     (slice750 72 80 =
+      [
+        "{\"a\":750,\"b\":1500,\"c\":2250}";
+        "{\"a\":750}";
+        "{\"a\":{\"b\":{\"d\":1500},\"c\":1500}}";
+        "{\"a\":1500,\"when\":{\"x\":750}}";
+        "{\"a\":750}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D750 11 factor estimate"
+     (slice750 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D750 12 estimate facts trim encode"
+     (slice750 88 96 =
+      [
+        "false";
+        "{\"price\":750,\"overrides\":\"x750\"}";
+        "{\"price\":750,\"overrides\":[750]}";
+        "{\"price\":2250,\"overrides\":[{\"price\":1500},{\"when\":{},\"price\":2250}],\"when\":{}}";
+        "{\"price\":1500,\"overrides\":[{\"when\":{\"x\":{\"equals\":750}},\"price\":1500},{\"price\":2250}],\"when\":{\"x\":{\"equals\":750}}}";
+        "1.";
+        "1500.";
+        "1." ])
+   ;
+   check "D750 13 encode valid-url"
+     (slice750 96 104 =
+      [
+        "1.";
+        "750.";
+        "1.";
+        "750.";
+        "0.";
+        "1500.";
+        "0.";
+        "750." ])
+   ;
+   check "D750 14 valid-url query endpoint"
+     (slice750 104 112 =
+      [
+        "0.";
+        "1500.";
+        "nan";
+        "serviceTier=priority750,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=750h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1500.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h750/api";
+        "" ])
+   ;
+   check "D750 15 endpoint normalize"
+     (slice750 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~750._-";
+        "x%20y%25z750";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D750 16 normalize fold"
+     (slice750 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=750#frag&z=";
+        "http://h/p?b=v750";
+        "http://h/p?a=750&b=1500";
+        "http://h/p?a=750&a=1500";
+        "http://h/api/v750" ])
+   ;
+   check "D750 17 fold secret auth"
+     (slice750 128 136 =
+      [
+        "http://h/v750/?a=750&a=1500";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first750] | assistant:[call:c750/f750] | tool:[res:c750/f750={\"type\":\"text\",\"value\":\"ok750\"}]";
+        "assistant:[call:750/h750] | tool:[res:750/h750={\"type\":\"text\",\"value\":\"ok750\"}]";
+        "assistant:[call:750/f,call:1500/g] | tool:[res:750/f={\"type\":\"text\",\"value\":\"a750\"},res:1500/g={\"type\":\"text\",\"value\":\"dup750\"}]";
+        "developer:[text:dev750]";
+        "user:[file:{\"uri\":\"u750.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:750/f] | tool:[res:750/f={\"type\":\"text\",\"value\":\"x750\"}]" ])
+   ;
+   check "D750 18 auth headers api-key"
+     (slice750 136 144 =
+      [
+        "user:[text:mid750] | tool:[res:750/f={\"type\":\"text\",\"value\":\"x750\"}]";
+        "T:a750b750,R:r750";
+        "none";
+        "Some:part750";
+        "t750a,t750a";
+        "T:ghost750";
+        "T:fin750b750";
+        "R:r750" ])
+   ;
+   check "D750 19 auth custom media kind"
+     (slice750 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "750";
+        "X-A=750,x-a=1500,x-c=2250";
+        "X-B=1500";
+        "Ok authorization=Bearer  ";
+        "Ok =v750";
+        "Ok authorization=Bearer v750";
+        "Ok " ])
+   ;
+   check "D750 20 media detect extension"
+     (slice750 152 160 =
+      [
+        "Ok authorization=Bearer env750";
+        "Err :Missing auth credential: ";
+        "Ok a=750,b=1500";
+        "Ok b=750";
+        "Authentication:Missing auth credential: ";
+        "Err K750:K750 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D750 21 media data-url base64"
+     (slice750 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D750 22 base64 make inline"
+     (slice750 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/750";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D750 23 inline source asset"
+     (slice750 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D750 24 asset gateway resolve"
+     (slice750 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,NzUw";
+        "application/octet-stream|url:https://h/x750.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x750.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D750 25 resolve select cache"
+     (slice750 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y750.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f750\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a750.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t750.png";
+        "all" ])
+   ;
+   check "D750 26 cache manual breakpoints"
+     (slice750 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D750 27 breakpoints places partial"
+     (slice750 208 216 =
+      [
+        "true false none";
+        "tools[ns750(1),b750*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t750*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D750 28 partial extraction"
+     (slice750 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi750\"}";
+        "";
+        "none";
+        "new750";
+        "old750";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D750 29 extraction decode response"
+     (slice750 224 232 =
+      [
+        "/a/b/c750|//";
+        "{\"model\":\"m750\",\"state\":\"input750\",\"fields\":{\"h750\":{\"type\":\"text\"},\"i750\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x750\"}";
+        "{\"value\":750.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[750]}" ])
+   ;
+   check "D750 30 compaction encoding"
+     (slice750 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b750\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q750/i750";
+        "none";
+        "none" ])
+   ;
+   check "D750 31 encoding route"
+     (slice750 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger750";
+        "Unknown compaction mechanism: auto750";
+        "gzip,zstd,none,none";
+        "152";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D750 32 route terminal stream"
+     (slice750 248 256 =
+      [
+        "17";
+        "none";
+        "none";
+        "http://h/v750/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
