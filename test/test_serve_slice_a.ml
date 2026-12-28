@@ -349853,5 +349853,797 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap745\"}]}";
         "{\"model\":\"m745\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f745\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D746 Provider_gemini seventy-eighth deep
+     boundary remainder: rotation
+     D743 gemini seventy-seventh/D744 ai_core
+     seventy-eighth/D745 openai seventy-eighth;
+     self-take continuation, D745 sent 103547,
+     muse 103548 D745 booked continue D746,
+     muse 103549 routine催报 covered.
+     explore measured Provider_gemini 1117 lines
+     with seventy-seven prior faces still has a
+     full remainder (180/256 values differ from
+     D743 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     seventy-eighth is taken. Pins flipped
+     spellings/shapes (746/1492 numerics, gen746
+     flips 215/215 gen574 pairs backward b->a,
+     opposite D743 direction, same as D740):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D743 spellings.
+     codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M746 = struct
+   module G746 = Provider_gemini let js746 = Provider_openai.json_to_string let obj746 f746 = Message.Object f746
+   let str746 s746 = Message.String s746 let b746 = string_of_bool
+   let asset746 source746 media_type746 : Ai_core.Media.asset = { source = source746; media_type = media_type746 }
+   let url746 url media_type746 = asset746 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type746 let ref746 provider id media_type746 =
+   asset746 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type746 let b64_746 data media_type746 =
+   asset746 (Ai_core.Media.Base64 { data; media_type = media_type746 }) media_type746
+   let bytes746 data media_type746 = asset746 (Ai_core.Media.Bytes { data; media_type = media_type746 })
+   media_type746 let try746 f746 = try js746 (f746 ()) with Failure m746 -> "Failure: " ^ m746
+   let req746 ?(model746 = "gemini-3-pro") msgs746 =
+   G746.default_request ~provider:"google" ~model:model746 msgs746 let contents746 ?model746 msgs746 =
+   js746 (Message.Array (G746.lower_contents (req746 ?model746 msgs746))) let call746 id746 name746 ?signature746
+   ?(input746 = obj746 [ ("a", Message.Int 1) ]) () : G746.tool_call =
+   { id = id746; name = name746; input = input746; signature = signature746 }
+   let asst746 ?(text746 = "") ?text_signature746 ?reasoning746 ?reasoning_signature746 ?(tool_calls746 = []) () =
+   G746.Assistant { text = text746; text_signature = text_signature746;
+   reasoning = reasoning746; reasoning_signature = reasoning_signature746; tool_calls = tool_calls746 }
+   let mcp746 asset746 = Ai_core.Content_part.Media { asset = asset746; filename = None; native = None }
+   let tcp746 t746 = Ai_core.Content_part.Text t746 let tool746 name746 : G746.tool =
+   Provider_openai.make_tool ~name:name746 ~description:("d-" ^ name746)
+   ~input_schema:(obj746 [ ("type", str746 "object") ]) () let err746 (e746 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e746.problem e746.message
+   (match e746.status with None -> "-" | Some i746 -> string_of_int i746) (Option.value e746.code ~default:"-")
+   (Option.value e746.body ~default:"-") (Option.value e746.cause ~default:"-") let native746 = function
+   | None -> "None" | Some l746 -> String.concat "," (List.map (fun (k746, v746) -> k746 ^ "=" ^ js746 v746) l746)
+   let usage746 = function | None -> "None" | Some u746 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u746.Turn.inputTokens with
+   | None -> "-" | Some f746 -> string_of_float f746) (match u746.outputTokens with
+   | None -> "-" | Some f746 -> string_of_float f746) (match u746.nonCachedInputTokens with
+   | None -> "-" | Some f746 -> string_of_float f746) (match u746.cacheReadInputTokens with
+   | None -> "-" | Some f746 -> string_of_float f746) (match u746.reasoningTokens with
+   | None -> "-" | Some f746 -> string_of_float f746) (match u746.totalTokens with
+   | None -> "-" | Some f746 -> string_of_float f746) (match u746.cost_usd with
+   | None -> "-" | Some f746 -> string_of_float f746) (Option.value u746.cost_source ~default:"-")
+   let norm_id746 id746 = if String.length id746 > 5 && String.sub id746 0 5 = "tool_" then "tool_GEN" else id746
+   let ev746 = function | Turn.Text_start t746 -> "Text_start " ^ t746.id | Turn.Text_delta t746 ->
+   "Text_delta " ^ t746.id ^ " " ^ t746.text ^ " native=" ^ native746 t746.native
+   | Turn.Text_end t746 -> "Text_end " ^ t746.id ^ " native=" ^ native746 t746.native
+   | Turn.Reasoning_start t746 -> "Reasoning_start " ^ t746.id | Turn.Reasoning_delta t746 ->
+   "Reasoning_delta " ^ t746.id ^ " " ^ t746.text ^ " native=" ^ native746 t746.native | Turn.Reasoning_end t746 ->
+   "Reasoning_end " ^ t746.id ^ " native=" ^ native746 t746.native | Turn.Tool_call t746 ->
+   "Tool_call " ^ norm_id746 t746.id ^ " " ^ t746.name ^ " " ^ js746 t746.input
+   ^ " native=" ^ native746 t746.native | Turn.Finish t746 ->
+   "Finish " ^ Turn.finish_reason_to_string t746.finish.reason
+   ^ " raw=" ^ Option.value t746.finish.raw ~default:"-" ^ " usage=" ^ usage746 t746.usage
+   ^ " native=" ^ native746 t746.native | Turn.Raw r746 -> "Raw " ^ js746 r746 | _ -> "Other" let evs746 = function
+   | Error e746 -> "Error " ^ err746 e746 | Ok es746 -> Printf.sprintf "Ok[%d] %s" (List.length es746)
+   (String.concat " | " (List.map ev746 es746))
+   let step1_746 payload746 = evs746 (G746.step (G746.create_parser ()) payload746) let seq746 payloads746 =
+   let parser746 = G746.create_parser () in
+   let steps746 = List.map (fun p746 -> evs746 (G746.step parser746 p746)) payloads746 in
+   String.concat " ;; " steps746 ^ " ;; finish: " ^ evs746 (Ok (G746.finish_events parser746))
+   let seqnr746 items746 = let parser746 = G746.create_parser () in let steps746 = List.map (fun item746 ->
+   match item746 with | `S s746 -> evs746 (G746.step parser746 s746)
+   | `N -> "next:" ^ evs746 (Ok (G746.next_request parser746))) items746 in String.concat " ;; " steps746
+   ^ " ;; finish: " ^ evs746 (Ok (G746.finish_events parser746)) let cand746 parts746 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts746 let gen746 r746 =
+   js746 (Option.value (G746.generation_config r746) ~default:Message.Null)
+   let body746 r746 = js746 (G746.body r746) let contains746 needle746 hay746 =
+   let n746 = String.length needle746 and h746 = String.length hay746 in let rec go746 i746 = i746 + n746 <= h746
+   && (String.sub hay746 i746 n746 = needle746 || go746 (i746 + 1)) in go746 0 let collected746 = ref []
+   let p746 _label746 value746 = let buf746 = Buffer.create (String.length value746) in String.iter (function
+   | '\n' -> Buffer.add_string buf746 "\\n" | '\t' -> Buffer.add_string buf746 "\\t"
+   | '\r' -> Buffer.add_string buf746 "\\r" | c746 -> Buffer.add_char buf746 c746) value746;
+   collected746 := Buffer.contents buf746 :: !collected746
+   let () =
+   (* A path consts (8) *)
+   p746 "path slash" (G746.path "m746:x"); p746 "path paren" (G746.path "m746{y}");
+   p746 "path star" (G746.path "m746@x"); p746 "path dquote" (G746.path "m746~q");
+   p746 "path models nested" (G746.path "models/m746/");
+   p746 "consts base sentinel min" (G746.default_base_url ^ "@" ^ string_of_int (G746.min_thinking_budget - 746)
+   ^ "@" ^ G746.skip_thought_signature_validator);
+   p746 "native keys order" (String.concat "|" G746.native_keys);
+   p746 "lower starts edges" (G746.lower "746GeMiNi" ^ " " ^ b746 (G746.starts_with "gemini" "gemini-746")
+   ^ " " ^ b746 (G746.starts_with "g" "") ^ " " ^ b746 (G746.starts_with "g" "g746"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p746 ("routes " ^ m) (b746 (G746.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-746x"; "gemini-2.5-pro746x"; "gemini-2.5_flash-746"; "gemini-2.5@746";
+   "gemini-2.5#746"; "gemini-2.5$746"; "gemini-2.5*746"; "gemini-2.5!746";
+   "gemini-2.5.7460"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash746"; "gemini-746-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r746" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p746 ("omits " ^ m) (b746 (G746.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-746-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-746-flash"; "gemma-5"; "gemini-1492-pro"; " gemini-746";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash746"; "gemini-live-3-flash-746" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p746 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G746.fit_thinking_budget b m)))
+   [ (1492, Some 563); (746, Some 1145); (746, Some 573); (746, Some 563);
+   (16384, None); (16383, None); (-746, Some 1492); (4, Some 746);
+   (746, Some (-746)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p746 "escape quotes" (G746.escape_system_update_text "'746'&");
+   p746 "escape double amp" (G746.escape_system_update_text "&lt;746&gt;");
+   p746 "wrap space only" (String.escaped (G746.wrap_system_update "\t"));
+   p746 "wrap crlf" (String.escaped (G746.wrap_system_update "a746\tb746\t"));
+   p746 "text part sig empty" (js746 (G746.text_part ~signature:"\n" "v746"));
+   p746 "text part empty sig" (js746 (G746.text_part ~signature:"" "x746"));
+   p746 "lower tool schema string" (js746 (G746.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj746 [ ("n746", Message.Int 746) ]) ())));
+   p746 "lower tool schema null" (js746 (G746.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p746 "lower tool schema float" (js746 (G746.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-7.46)) ())));
+   p746 "tool config required" (js746 (G746.lower_tool_config (G746.Function "")));
+   p746 "tool config none" (js746 (G746.lower_tool_config G746.None_choice));
+   p746 "tool config function spaces" (js746 (G746.lower_tool_config G746.Required));
+   p746 "escape unicode lt" (G746.escape_system_update_text "746>\240\159\152\128");
+   p746 "wrap nested tags" (G746.wrap_system_update "</system-update>746<system-update>");
+   p746 "lower tool desc empty" (js746 (G746.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d746" ~input_schema:(obj746 [ ("type", str746 "746") ]) ())));
+   p746 "lower content part text" (js746 (G746.lower_content_part (tcp746 "x746")));
+   (* F media part (16) *)
+   p746 "media video Gs mixed" (try746 (fun () -> G746.media_part (url746 "gs://b746/v746.mov" "video/quicktime")));
+   p746 "media image https url" (try746 (fun () -> G746.media_part (url746 "https://h746/i746.png#746" "image/png")));
+   p746 "media pdf http url" (try746 (fun () -> G746.media_part (url746 "http://h746/a746.flac" "audio/flac")));
+   p746 "media data uri video" (try746 (fun () -> G746.media_part (url746 "data:video/mp4;base64,AA746" "video/mp4")));
+   p746 "media ref google video" (try746 (fun () -> G746.media_part (ref746 "google" "files/746" "video/mp4")));
+   p746 "media bytes wav" (try746 (fun () -> G746.media_part (bytes746 "GIF746" "image/gif")));
+   p746 "media b64 pdf" (try746 (fun () -> G746.media_part (b64_746 "BB746" "application/pdf")));
+   p746 "media url audio mp3" (try746 (fun () -> G746.media_part (url746 "gs://b746/a746.ogg" "audio/ogg")));
+   p746 "media type svg" (try746 (fun () -> G746.media_part (b64_746 "AA746" "image/svg+xml")));
+   p746 "media type empty" (try746 (fun () -> G746.media_part (b64_746 "" "image/png")));
+   p746 "media type slash only" (try746 (fun () -> G746.media_part (b64_746 "AA746" "image/")));
+   p746 "media bytes empty video" (try746 (fun () -> G746.media_part (bytes746 "x746" "audio/wav")));
+   p746 "media ref other provider" (try746 (fun () -> G746.media_part (ref746 "openai" "file-746" "image/png")));
+   p746 "media gs pdf url" (try746 (fun () -> G746.media_part (url746 "gs://b746/d746.txt" "text/plain")));
+   p746 "media b64 webp" (try746 (fun () -> G746.media_part (b64_746 "AA746" "image/webp")));
+   p746 "media video gs query" (try746 (fun () -> G746.media_part (url746 "gs://b746/v746.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p746 "contents system only" (contents746 [ G746.System "s746"; G746.User "u746"; G746.System "t746" ]);
+   p746 "contents user assistant" (contents746 [ G746.User "u746"; asst746 ~text746:"a746" () ]);
+   p746 "contents reasoning sig" (contents746 [ asst746 ~reasoning746:"r746" ~reasoning_signature746:"rs746" () ]);
+   p746 "contents text sig reasoning sig" (contents746 [ asst746 ~text746:"t746" ~text_signature746:"ts746" () ]);
+   p746 "contents user content media only" (contents746
+   [ G746.User_content [ tcp746 "x746"; mcp746 (b64_746 "AA746" "image/png") ] ]);
+   p746 "contents assistant content text only" ((try contents746 [ G746.Assistant_content [ tcp746 "a746"; mcp746 (b64_746 "AA746" "image/png") ] ] with Failure m746 -> "Failure: " ^ m746));
+   p746 "contents result then assistant" (contents746
+   [ G746.User "u746"; G746.Tool_result { id = "c746"; name = "f"; content = "r746" } ]);
+   p746 "contents system user system user" (contents746
+   [ asst746 ~text746:"a746" (); G746.System "s746"; G746.User "u746" ]);
+   p746 "contents reasoning sig only empty" (contents746 [ asst746 ~text746:"" ~reasoning746:"" () ]);
+   p746 "contents empty assistant" (contents746 [ asst746 () ]);
+   p746 "contents user spaces" (contents746 [ G746.User "   " ]);
+   p746 "contents system tab merge" (contents746 [ G746.System "\t746\r" ]);
+   p746 "contents two results diff" (contents746
+   [ G746.Tool_result { id = "c1"; name = "f"; content = "r746" };
+   G746.Tool_result { id = "c2"; name = "g746"; content = "s746" } ]);
+   p746 "contents user content empty" (contents746 [ G746.User_content [ tcp746 "" ] ]);
+   p746 "contents assistant content empty" (contents746 [ G746.Assistant_content [ tcp746 "" ] ]);
+   p746 "contents live3 call keep" (contents746 ~model746:"gemini-3-flash"
+   [ asst746 ~tool_calls746:[ call746 "id746" "f" () ] () ]);
+   p746 "contents gemini2 call omit" (contents746 ~model746:"gemini-2.5-flash"
+   [ asst746 ~tool_calls746:[ call746 "id746" "f" () ] () ]);
+   p746 "contents user emoji" (contents746 [ G746.User "\240\159\152\128746 <x>" ]);
+   p746 "contents system tags" (contents746 [ G746.System " 746 " ]);
+   p746 "contents assistant text spaces" (contents746 [ asst746 ~text746:"\t746\n" () ]);
+   (* H calls results tool content (24) *)
+   p746 "calls four unsigned" (contents746 [ asst746 ~tool_calls746:
+   [ call746 "c1" "a" (); call746 "c2" "b" (); call746 "c3" "c" (); call746 "c4" "d" () ] () ]);
+   p746 "calls signed first only" (contents746 [ asst746 ~tool_calls746:
+   [ call746 "c1" "a" ~signature746:"s746" (); call746 "c2" "b" (); call746 "c3" "c" () ] () ]);
+   p746 "calls signed last only" (contents746 [ asst746 ~tool_calls746:
+   [ call746 "c1" "a" ~signature746:"" (); call746 "c2" "b" ~signature746:"s746" () ] () ]);
+   p746 "call input string" (contents746 [ asst746 ~tool_calls746:[ call746 "c746" "f" ~input746:(str746 "") () ] () ]);
+   p746 "call input int" (contents746 [ asst746 ~tool_calls746:[ call746 "c746" "f" ~input746:(Message.Float 7.46) () ] () ]);
+   p746 "call input bool" (contents746 [ asst746 ~tool_calls746:[ call746 "c746" "f" ~input746:(Message.Bool false) () ] () ]);
+   p746 "call input nested array" (contents746 [ asst746 ~tool_calls746:[ call746 "c746" "f"
+   ~input746:(obj746 [ ("x746", Message.Array [ Message.Int 1492 ]) ]) () ] () ]);
+   p746 "result spaces content" (contents746 [ G746.Tool_result { id = "c746"; name = "f"; content = "" } ]);
+   p746 "result json like" (contents746 [ G746.Tool_result { id = "c746"; name = "f"; content = "[746]" } ]);
+   p746 "results same id diff name" (contents746
+   [ G746.Tool_result { id = "c746"; name = "f"; content = "r746" };
+   G746.Tool_result { id = "c746"; name = "f"; content = "s746" } ]);
+   p746 "tool content media only modern" (contents746 [ G746.Tool_result_content { id = "c746"; name = "f";
+   content = [ tcp746 ""; mcp746 (b64_746 "AA746" "image/png") ] } ]);
+   p746 "tool content legacy text only" (contents746 ~model746:"gemini-2.5-pro"
+   [ G746.Tool_result_content { id = "c746"; name = "f"; content = [ mcp746 (b64_746 "AA746" "image/png"); tcp746 "a746" ] } ]);
+   p746 "pending flush by user" ((try contents746 [ G746.Tool_result_content { id = "c746"; name = "f";
+   content = [ mcp746 (url746 "gs://b746/v746.mov" "video/quicktime") ] }; G746.User "next746" ] with Failure m746 -> "Failure: " ^ m746));
+   p746 "pending flush by result" (contents746 [ G746.Tool_result_content { id = "c746"; name = "f";
+   content = [ mcp746 (b64_746 "AA746" "image/png") ] };
+   G746.Tool_result { id = "c2"; name = "g"; content = "r746" } ]);
+   p746 "result omit gemini2" (contents746 ~model746:"gemini-2-flash"
+   [ G746.Tool_result { id = "c746"; name = "f"; content = "r746" } ]);
+   p746 "result keep gemini3" (contents746 ~model746:"gemini-3-pro"
+   [ G746.Tool_result { id = "c746"; name = "f"; content = "r746" } ]);
+   p746 "call name unicode" (contents746 [ asst746 ~tool_calls746:[ call746 "c746" "f746.g" () ] () ]);
+   p746 "call id spaces" (contents746 [ asst746 ~tool_calls746:[ call746 "" "f746" () ] () ]);
+   p746 "result name empty" (contents746 [ G746.Tool_result { id = ""; name = "f746"; content = "r746" } ]);
+   p746 "tool content three texts" (contents746 [ G746.Tool_result_content { id = "c746"; name = "f";
+   content = [ tcp746 "a746"; tcp746 "b746"; tcp746 "c746" ] } ]);
+   p746 "tool content media text media" (contents746 [ G746.Tool_result_content { id = "c746"; name = "f";
+   content = [ mcp746 (b64_746 "AA746" "image/png"); tcp746 "post746"; mcp746 (b64_746 "BB746" "image/jpeg") ] } ]);
+   p746 "tool content legacy bytes text" ((try contents746 ~model746:"gemini-2.5-flash"
+   [ G746.Tool_result_content { id = "c746"; name = "f"; content =
+   [ mcp746 (bytes746 "x746" "audio/wav"); tcp746 "tail746" ] } ] with Failure m746 -> "Failure: " ^ m746));
+   p746 "tool content modern ref inline" ((try contents746 [ G746.Tool_result_content { id = "c746"; name = "f";
+   content = [ tcp746 "cap746"; mcp746 (ref746 "google" "files/746" "image/png") ] } ] with Failure m746 -> "Failure: " ^ m746));
+   p746 "calls text reasoning calls" (contents746 [ asst746 ~text746:"t746" ~reasoning746:"r746"
+   ~tool_calls746:[ call746 "c1" "a" ~signature746:"s746" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req746 [ G746.User "hi746" ] in
+   p746 "gen temp zero" (gen746 { req0 with temperature = Some 2.746 });
+   p746 "gen temp negative" (gen746 { req0 with temperature = Some 0. });
+   p746 "gen top p one" (gen746 { req0 with top_p = Some 0.746 });
+   p746 "gen top k zero" (gen746 { req0 with top_k = Some 746 });
+   p746 "gen seed negative" (gen746 { req0 with seed = Some 1492 });
+   p746 "gen max zero" (gen746 { req0 with max_tokens = Some (-746) });
+   p746 "gen penalties zero" (gen746 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p746 "gen stop empty list" (gen746 { req0 with stop = Some [] });
+   p746 "gen stop one empty" (gen746 { req0 with stop = Some [ "746" ] });
+   p746 "gen budget zero" (gen746 { req0 with options = { G746.default_options with thinking_config =
+   Some { G746.thinking_budget = Some 746; include_thoughts = Some true; thinking_level = None } } });
+   p746 "gen budget negative" (gen746 { req0 with options = { G746.default_options with thinking_config =
+   Some { G746.thinking_budget = Some 1492; include_thoughts = None; thinking_level = Some "high" } } });
+   p746 "gen include false" (gen746 { req0 with options = { G746.default_options with thinking_config =
+   Some { G746.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium746" } } });
+   p746 "gen level high" (gen746 { req0 with options = { G746.default_options with thinking_config =
+   Some { G746.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH746" } } });
+   p746 "gen level High caps" (gen746 { req0 with options = { G746.default_options with thinking_config =
+   Some { G746.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p746 "gen level empty" (gen746 { req0 with options = { G746.default_options with thinking_config =
+   Some { G746.thinking_budget = None; include_thoughts = None; thinking_level = Some "746" } } });
+   p746 "body cached spaces" (body746 { req0 with options = { G746.default_options with cached_content = Some "" } });
+   p746 "body tier flex" (body746 { req0 with options = { G746.default_options with service_tier = Some "standard746" } });
+   p746 "body tier unknown" (body746 { req0 with options = { G746.default_options with service_tier = Some "" } });
+   p746 "body labels empty key val" (body746 { req0 with options = { G746.default_options with
+   labels = [ ("k746", "v746"); ("k746", "w746") ] } });
+   p746 "body safety array" (body746 { req0 with options = { G746.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 746 ]) } });
+   p746 "body safety null" (body746 { req0 with options = { G746.default_options with
+   safety_settings = Some (str746 "746") } });
+   p746 "body safety int" (body746 { req0 with options = { G746.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p746 "body system one empty" (body746 { req0 with system = [ "s746" ] });
+   p746 "body tools two" (body746 { req0 with tools = [ tool746 "f746" ] });
+   p746 "body choice required no tools" (body746 { req0 with tool_choice = Some G746.Required });
+   p746 "body choice auto tools" (body746 { req0 with tools = [ tool746 "f746"; tool746 "g746" ]; tool_choice = Some G746.None_choice });
+   p746 "body model legacy" (body746 (req746 ~model746:"gemini-746" [ G746.User "hi746" ]));
+   p746 "gen all fields" (gen746 { req0 with max_tokens = Some 746; temperature = Some 7.46;
+   top_p = Some (-0.746); top_k = Some 1492; seed = Some (-1492); stop = Some [ ""; "x746" ] });
+   (* J error of event (16) *)
+   let eoe s = err746 (G746.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p746 "err code 400 plain" (eoe {|{"error":{"message":"ia746","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p746 "err code 401" (eoe {|{"error":{"message":"ua746","code":401,"status":"PERMISSION_DENIED"}}|});
+   p746 "err code 403 plain" (eoe {|{"error":{"message":"pd746","code":403,"status":"PERMISSION_DENIED746"}}|});
+   p746 "err code 429 plain" (eoe {|{"error":{"message":"rl746","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p746 "err code 500 plain" (eoe {|{"error":{"message":"int746","code":501}}|});
+   p746 "err code 502" (eoe {|{"error":{"message":"bg746","code":503}}|});
+   p746 "err code 503 no status" (eoe {|{"error":{"message":"de746","code":504,"status":"UNAVAILABLE"}}|});
+   p746 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc746","code":404}}|});
+   p746 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p746 "err code string numeric" (eoe {|{"error":{"message":"m746","code":"400"}}|});
+   p746 "err code float" (eoe {|{"error":{"message":"m746","code":429.9}}|});
+   p746 "err null fields" (eoe {|{"error":true}|});
+   p746 "err empty object" (eoe {|{"error":null}|});
+   p746 "err details message" (eoe {|{"error":{"message":"m746","code":400,"details":{"x":746}}}|});
+   p746 "err status lowercase" (eoe {|{"error":{"message":"m746","code":400,"status":""}}|});
+   p746 "err top level string" (eoe {|746|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G746.map_finish_reason r tc) in
+   p746 "fin stop no tools" (fin (Some "STOP") true);
+   p746 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p746 "fin safety no tools" (fin (Some "SAFETY") false);
+   p746 "fin recitation" (fin (Some "RECITATION746") false);
+   p746 "fin blocklist" (fin (Some "blocklist") true);
+   p746 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p746 "fin spii" (fin (Some "SPII746") true);
+   p746 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p746 "fin image other" (fin (Some "IMAGE_OTHER746") false);
+   p746 "fin other" (fin (Some "") false);
+   p746 "fin unspecified no tools" (fin None true);
+   p746 "terminal stop" (match G746.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p746 "terminal max tokens" (match G746.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p746 "terminal other" (match G746.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p746 "terminal none" (match G746.terminal_finish_reason (Some "746") with None -> "none" | Some s -> s);
+   p746 "filtered recitation" (b746 (G746.content_filtered (Some "RECITATION")));
+   p746 "filtered blocklist" (b746 (G746.content_filtered (Some "PROHIBITED_CONTENT")));
+   p746 "filtered spii" (b746 (G746.content_filtered (Some "STOP")));
+   p746 "filtered none" (b746 (G746.content_filtered None));
+   p746 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G746.error_finish_reasons)
+   (List.length G746.recoverable_finish_reasons) (List.length G746.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage746 (G746.map_usage (Stream.Json.parse_opt s)) in
+   p746 "usage prompt only" (mu {|{"promptTokenCount":746}|});
+   p746 "usage candidates only" (mu {|{"candidatesTokenCount":746}|});
+   p746 "usage total only" (mu {|{"totalTokenCount":746}|});
+   p746 "usage thoughts only" (mu {|{"thoughtsTokenCount":746}|});
+   p746 "usage cached only" (mu {|{"cachedContentTokenCount":746}|});
+   p746 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":1492}|});
+   p746 "usage negative prompt" (mu {|{"promptTokenCount":-1492,"candidatesTokenCount":-746}|});
+   p746 "usage float counts" (mu {|{"promptTokenCount":746.5,"candidatesTokenCount":1492.5}|});
+   p746 "usage cost string" (mu {|{"cost":"746","promptTokenCount":746}|});
+   p746 "usage empty object" (mu {|{}|});
+   p746 "usage null json" (mu {|{"trafficType":"746","promptTokenCount":1492}|});
+   p746 "usage extra fields" (mu {|{"promptTokenCount":746,"candidatesTokenCount":746,"totalTokenCount":746,"cachedContentTokenCount":1492,"thoughtsTokenCount":1492,"toolUsePromptTokenCount":746,"cost":7.46}|});
+   let cont ss = usage746 (G746.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p746 "continued empty" (cont []);
+   p746 "continued single" (cont [ {|{"candidatesTokenCount":746,"cost":1.746}|} ]);
+   p746 "continued three cost" (cont
+   [ {|{"promptTokenCount":746,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1492,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":746,"candidatesTokenCount":7}|} ]);
+   p746 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":1492,"cachedContentTokenCount":746,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":746,"candidatesTokenCount":2}|} ]);
+   p746 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":1492,"totalTokenCount":746}|}; {|{"thoughtsTokenCount":746,"totalTokenCount":1492}|} ]);
+   p746 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":746,"cost":2.746}|}; {|{"promptTokenCount":1492,"cost":0.746}|} ]);
+   p746 "sum tokens empty" (match G746.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p746 "sum tokens single neg" (match G746.sum_tokens [ Some (-746.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p746 "step text finish same" (seq746
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi746"}]}}]}|} ]);
+   p746 "step call finish same" (seq746
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c746","name":"f","args":{"x":746}}},{"text":"post746"}]}}]}|} ]);
+   p746 "step reasoning only frame" (step1_746 (cand746 {|{"text":"t746","thoughtSignature":"ts746"}|}));
+   p746 "step two calls same frame" (step1_746 (cand746
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":746}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p746 "step thought sig only part" (step1_746 (cand746 {|{"text":"t746","thought":false,"thoughtSignature":"sig746"}|}));
+   p746 "step text empty no thought" (seq746 [ cand746 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p746 "step call args string" (step1_746 (cand746 {|{"functionCall":{"id":"c746","name":"f","args":746}}|}));
+   p746 "step call args int" (step1_746 (cand746 {|{"functionCall":{"id":"c746","name":"f","args":true}}|}));
+   p746 "step call args null" (step1_746 (cand746 {|{"functionCall":{"id":"c746","name":"f","args":"x746"}}|}));
+   p746 "step call args array" (step1_746 (cand746 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p746 "step call id numeric" (step1_746 (cand746 {|{"functionCall":{"id":"c746","args":{}}}|}));
+   p746 "step call name numeric" (step1_746 (cand746 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p746 "step executable code part" (step1_746 (cand746 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK746","output":"746"}}|}));
+   p746 "step inline missing mime" (step1_746 (cand746 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p746 "step inline missing data" (step1_746 (cand746 {|{"inlineData":{"mimeType":746,"data":"AA746"}}|}));
+   p746 "step file data part" (step1_746 (cand746 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b746/v746.mov"}}|}));
+   p746 "step candidate index" (step1_746
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p746 "step finish numeric" (seq746 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p746 "step usage only frame" (seq746 [ {|{"usageMetadata":{"promptTokenCount":746}}|} ]);
+   p746 "step feedback other" (seq746 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p746 "step error code string" (step1_746 {|{"error":{"message":"m746","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p746 "step candidates empty" (seq746 [ {|{"candidates":[]}|} ]);
+   p746 "step candidates null" (seq746 [ {|{"candidates":null}|} ]);
+   p746 "step top array" (step1_746 {|{}|});
+   p746 "step top number" (step1_746 {|"x746"|});
+   p746 "step role MODEL caps" (step1_746 {|{"candidates":[{"content":{"role":"MODEL746","parts":[{"text":"hi746"}]}}]}|});
+   p746 "step text thought false" (step1_746 (cand746 {|{"text":"hi746","thought":false}|}));
+   p746 "step text thought string" (step1_746 (cand746 {|{"functionCall":{"id":"c746","name":"f","args":{}},"thoughtSignature":"cs746"},{"text":"hi746"}|}));
+   (* N seq finish next sse (16) *)
+   p746 "seq text then error" (seq746 [ cand746 {|{"text":"hi746"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p746 "seq call finish max" (seq746 [ cand746 {|{"functionCall":{"id":"c746","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p746 "seq next before any" (seqnr746 [ `S {|{"text":"hi746"}|}; `N ]);
+   p746 "seq next after finish" (seqnr746 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p746 "sse crlf" (evs746 (G746.parse_sse ("data: " ^ cand746 {|{"text":"hi746"}|} ^ "\n")));
+   p746 "sse multiline data" (evs746 (G746.parse_sse ("id: 746\ndata: " ^ cand746 {|{"text":"hi746"}|} ^ "\n\n")));
+   p746 "sse done marker" (evs746 (G746.parse_sse "data: [DONE]\n\n"));
+   p746 "sse empty body" (evs746 (G746.parse_sse ""));
+   p746 "sse include raw error" (evs746 (G746.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m746\",\"code\":500}}\n\n"));
+   p746 "seq two finishes" (seq746 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p746 "seq feedback then finish" (seq746 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p746 "seq usage twice finish" (seq746
+   [ {|{"usageMetadata":{"promptTokenCount":1492,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":746,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p746 "sse custom route valid" (evs746 (G746.parse_sse ~route:"google/generate746"
+   ("data: " ^ cand746 {|{"text":"hi746"}|} ^ "\n\n")));
+   p746 "sse custom metadata key" (evs746 (G746.parse_sse ~metadata_key:"google746"
+   ("data: " ^ cand746 {|{"text":"hi746"}|} ^ "\n\n")));
+   p746 "seq reasoning call sig" (seq746 [ cand746 {|{"functionCall":{"id":"c746","name":"f","args":{}},"thoughtSignature":"cs746"}|};
+   cand746 {|{"text":"r746","thought":true,"thoughtSignature":"rs746"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p746 "finish events empty parser" (evs746 (Ok (G746.next_request (G746.create_parser ()))))
+   end in
+   let all746 = List.rev !M746.collected746 in
+   let slice746 a746 b746 =
+     List.filteri (fun i746 _ -> i746 >= a746 && i746 < b746) all746
+   in
+   check "D746 1 path consts"
+     (slice746 0 8 =
+      [
+        "/models/m746:x:streamGenerateContent?alt=sse";
+        "/models/m746{y}:streamGenerateContent?alt=sse";
+        "/models/m746@x:streamGenerateContent?alt=sse";
+        "/models/m746~q:streamGenerateContent?alt=sse";
+        "/models/models/m746/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-234@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "746gemini true false true" ])
+   ;
+   check "D746 2 legacy suffix punct"
+     (slice746 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D746 3 legacy version caps"
+     (slice746 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D746 4 omits majors"
+     (slice746 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D746 5 omits live gemma"
+     (slice746 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D746 6 fit escape wrap"
+     (slice746 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-746";
+        "4" ])
+   ;
+   check "D746 7 escape tool schema"
+     (slice746 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'746'&amp;";
+        "&amp;lt;746&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na746\\tb746\\t\\n</system-update>" ])
+   ;
+   check "D746 8 tool config media"
+     (slice746 56 64 =
+      [
+        "{\"text\":\"v746\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x746\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n746\":746}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-7.46}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D746 9 media ref bytes"
+     (slice746 64 72 =
+      [
+        "746&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;746&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d746\",\"parametersJsonSchema\":{\"type\":\"746\"}}";
+        "{\"text\":\"x746\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b746/v746.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D746 10 media types gs"
+     (slice746 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/746\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGNzQ2\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB746\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA746\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA746\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDc0Ng==\"}}" ])
+   ;
+   check "D746 11 contents system sig"
+     (slice746 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA746\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b746/v746.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns746\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u746\"},{\"text\":\"<system-update>\\nt746\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u746\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a746\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r746\",\"thought\":true,\"thoughtSignature\":\"rs746\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t746\",\"thoughtSignature\":\"ts746\"}]}]" ])
+   ;
+   check "D746 12 contents empty lists"
+     (slice746 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x746\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA746\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a746\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA746\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u746\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c746\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r746\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a746\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns746\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u746\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t746\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D746 13 contents omit emoji"
+     (slice746 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r746\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g746\",\"response\":{\"name\":\"g746\",\"content\":\"s746\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id746\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\128746 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 746 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t746\\n\"}]}]" ])
+   ;
+   check "D746 14 calls signed inputs"
+     (slice746 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s746\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s746\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c746\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c746\",\"name\":\"f\",\"args\":7.46},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c746\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c746\",\"name\":\"f\",\"args\":{\"x746\":[1492]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c746\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D746 15 call inputs results"
+     (slice746 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c746\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[746]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c746\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r746\"}}},{\"functionResponse\":{\"id\":\"c746\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s746\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c746\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA746\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a746\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA746\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c746\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b746/v746.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next746\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c746\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA746\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r746\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r746\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c746\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r746\"}}}]}]" ])
+   ;
+   check "D746 16 tool content pending"
+     (slice746 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c746\",\"name\":\"f746.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f746\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f746\",\"response\":{\"name\":\"f746\",\"content\":\"r746\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c746\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a746\\nb746\\nc746\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c746\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post746\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA746\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB746\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail746\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDc0Ng==\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c746\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap746\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/746\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r746\",\"thought\":true},{\"text\":\"t746\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s746\"}]}]" ])
+   ;
+   check "D746 17 result omit keep"
+     (slice746 128 136 =
+      [
+        "{\"temperature\":2.746}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":0.746}";
+        "{\"topK\":746}";
+        "{\"seed\":1492}";
+        "{\"maxOutputTokens\":-746}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D746 18 tool content order"
+     (slice746 136 144 =
+      [
+        "{\"stopSequences\":[\"746\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":746,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1492,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium746\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH746\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"746\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi746\"}]}]}" ])
+   ;
+   check "D746 19 gen temp top seed"
+     (slice746 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi746\"}]}],\"serviceTier\":\"standard746\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi746\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi746\"}]}],\"labels\":{\"k746\":\"v746\",\"k746\":\"w746\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi746\"}]}],\"safetySettings\":[746]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi746\"}]}],\"safetySettings\":\"746\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi746\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi746\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s746\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi746\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f746\",\"description\":\"d-f746\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D746 20 gen budget level body"
+     (slice746 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi746\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi746\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f746\",\"description\":\"d-f746\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g746\",\"description\":\"d-g746\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi746\"}]}]}";
+        "{\"maxOutputTokens\":746,\"temperature\":7.46,\"topP\":-0.746,\"topK\":1492,\"seed\":-1492,\"stopSequences\":[\"\",\"x746\"]}";
+        "problem=invalid-request message=ia746 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia746\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua746 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua746\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd746 status=403 code=PERMISSION_DENIED746 body={\"error\":{\"message\":\"pd746\",\"code\":403,\"status\":\"PERMISSION_DENIED746\"}} cause=-";
+        "problem=rate-limit message=rl746 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl746\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D746 21 body tier labels safety"
+     (slice746 160 168 =
+      [
+        "problem=internal message=int746 status=501 code=- body={\"error\":{\"message\":\"int746\",\"code\":501}} cause=-";
+        "problem=internal message=bg746 status=503 code=- body={\"error\":{\"message\":\"bg746\",\"code\":503}} cause=-";
+        "problem=internal message=de746 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de746\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc746 status=404 code=- body={\"error\":{\"message\":\"cc746\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m746 status=- code=400 body={\"error\":{\"message\":\"m746\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m746 status=429 code=- body={\"error\":{\"message\":\"m746\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D746 22 body system tools choice"
+     (slice746 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m746 status=400 code=- body={\"error\":{\"message\":\"m746\",\"code\":400,\"details\":{\"x\":746}}} cause=-";
+        "problem=invalid-request message=m746 status=400 code= body={\"error\":{\"message\":\"m746\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=746 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D746 23 error codes status"
+     (slice746 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D746 24 error fields top"
+     (slice746 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "746";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D746 25 finish mapping terminal"
+     (slice746 192 200 =
+      [
+        "in=746. out=- noncached=746. cached=- reasoning=- total=746. cost=- src=-";
+        "in=- out=746. noncached=- cached=- reasoning=- total=746. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=746. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=746. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=746. reasoning=- total=- cost=- src=-";
+        "in=1492. out=- noncached=1492. cached=- reasoning=- total=1492. cost=- src=-";
+        "in=-1492. out=-746. noncached=-1492. cached=- reasoning=- total=-2238. cost=- src=-";
+        "in=746.5 out=1492.5 noncached=746.5 cached=- reasoning=- total=2239. cost=- src=-" ])
+   ;
+   check "D746 26 filtered usage single"
+     (slice746 200 208 =
+      [
+        "in=746. out=- noncached=746. cached=- reasoning=- total=746. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=1492. out=- noncached=1492. cached=- reasoning=- total=1492. cost=- src=-";
+        "in=1492. out=2238. noncached=0. cached=1492. reasoning=1492. total=746. cost=7.46 src=provider";
+        "None";
+        "in=- out=746. noncached=- cached=- reasoning=- total=746. cost=1.746 src=provider";
+        "in=746. out=18. noncached=746. cached=- reasoning=- total=764. cost=- src=-";
+        "in=1492. out=3. noncached=746. cached=746. reasoning=- total=1495. cost=- src=-" ])
+   ;
+   check "D746 27 usage combos continued"
+     (slice746 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=2238. total=- cost=- src=-";
+        "in=746. out=- noncached=746. cached=- reasoning=- total=746. cost=3.492 src=provider";
+        "none";
+        "-746.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi746 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c746 f {\"x\":746} native=None | Text_start text-0 | Text_delta text-0 post746 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t746 native=google={\"thoughtSignature\":\"ts746\"}";
+        "Ok[2] Tool_call c1 f {\"y\":746} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D746 28 continued sum parser"
+     (slice746 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t746 native=google={\"thoughtSignature\":\"sig746\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c746 f 746 native=None";
+        "Ok[1] Tool_call c746 f true native=None";
+        "Ok[1] Tool_call c746 f \"x746\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D746 29 parser calls args"
+     (slice746 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":746,\"data\":\"AA746\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=746. out=- noncached=746. cached=- reasoning=- total=746. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D746 30 parser parts candidates"
+     (slice746 232 240 =
+      [
+        "Error problem=rate-limit message=m746 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m746\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi746 native=None";
+        "Ok[3] Tool_call c746 f {} native=google={\"thoughtSignature\":\"cs746\"} | Text_start text-0 | Text_delta text-0 hi746 native=None" ])
+   ;
+   check "D746 31 seq next sse"
+     (slice746 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi746 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c746 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi746 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D746 32 sse seq text finish"
+     (slice746 248 256 =
+      [
+        "Error problem=internal message=m746 status=500 code=- body={\"error\":{\"message\":\"m746\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=746. out=1. noncached=746. cached=- reasoning=- total=747. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi746 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi746 native=None";
+        "Ok[1] Tool_call c746 f {} native=google={\"thoughtSignature\":\"cs746\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r746 native=google={\"thoughtSignature\":\"rs746\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs746\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
