@@ -432672,5 +432672,814 @@ finish") reqh with
         "Provider:The provider response ended unexpectedly.";
         "ok parts=1" ]))
   ;
+  (* D850 Provider_openai hundred-thirteenth deep
+     boundary remainder: rotation D847 openai
+     hundred-twelfth/D848 gemini hundred-twelfth/
+     D849 ai_core hundred-thirteenth, next openai
+     hundred-thirteenth; self-take continuation,
+     D847-D849 delivered awaiting muse
+     booking, member msgs record-only,
+     watermark 105141, no new muse task.
+     explore measured Provider_openai 2004
+     lines with a hundred-twelfth prior faces still
+     has a full remainder (160/256 values
+     differ from D847 after rotation numeric
+     normalization, generic-numeric 137/256),
+     so Provider_openai hundred-thirteenth is taken.
+     Pins flipped spellings/shapes with
+     850/1700 values (255/255 gen573 shapes
+     flipped reverse b->a, same as D844
+     direction, opposite D847, no exceptions;
+     e literal measured clear of ren targets,
+     see gen850.py):
+     consts order and model body, json float,
+     message_of_json, json_of_message, opt/int
+     field, native header, audio, media,
+     lower_user_content, wrap, assistant,
+     tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body850.inc /
+     labels850.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P850 = Provider_openai in
+  let js850 = P850.json_to_string in
+  let obj850 f850 = Message.Object f850 in
+  let str850 s850 = Message.String s850 in
+  let so850 = function None -> "None" | Some s850 -> "Some " ^ s850 in
+  let fo850 = function
+    | None -> "None" | Some f850 -> "Some " ^ string_of_float f850 in
+  let io850 = function
+    | None -> "None" | Some i850 -> "Some " ^ string_of_int i850 in
+  let b850 = string_of_bool in
+  let req850 ?(provider850 = "openai") ?(base_url850 = "")
+      ?(model850 = "m850") msgs850 =
+    { (P850.default_request ~provider:provider850 ~model:model850 msgs850)
+      with P850.base_url = base_url850 } in
+  let err850 (e850 : P850.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e850.problem e850.message (io850 e850.status) (so850 e850.code)
+      (so850 e850.body)
+      (match e850.http with
+       | None -> "None"
+       | Some h850 ->
+           h850.Provider_error.url ^ "/" ^ string_of_int h850.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k850, v850) -> k850 ^ "=" ^ v850) h850.headers))
+      (io850 e850.retry_after_ms) (so850 e850.cause) in
+  let usage850 = function
+    | None -> "None"
+    | Some (u850 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo850 u850.inputTokens) (fo850 u850.outputTokens)
+          (fo850 u850.nonCachedInputTokens) (fo850 u850.cacheReadInputTokens)
+          (fo850 u850.cacheWriteInputTokens) (fo850 u850.reasoningTokens)
+          (fo850 u850.totalTokens) (fo850 u850.cost_usd)
+          (match u850.cost_source with None -> "-" | Some s850 -> s850) in
+  let ev850 = function
+    | Turn.Text_start t850 -> "Text_start " ^ t850.id
+    | Turn.Text_delta t850 -> "Text_delta " ^ t850.id ^ " " ^ t850.text
+    | Turn.Text_end t850 -> "Text_end " ^ t850.id
+    | Turn.Reasoning_start t850 -> "Reasoning_start " ^ t850.id
+    | Turn.Reasoning_delta t850 ->
+        "Reasoning_delta " ^ t850.id ^ " " ^ t850.text
+    | Turn.Reasoning_end t850 -> "Reasoning_end " ^ t850.id
+    | Turn.Tool_input_start t850 -> "Tool_input_start " ^ t850.id ^ " " ^ t850.name
+    | Turn.Tool_input_delta t850 ->
+        "Tool_input_delta " ^ t850.id ^ " " ^ t850.name ^ " " ^ t850.text
+    | Turn.Tool_input_end t850 -> "Tool_input_end " ^ t850.id ^ " " ^ t850.name
+    | Turn.Tool_input_error t850 ->
+        "Tool_input_error " ^ t850.id ^ " " ^ t850.name ^ " raw=" ^ t850.raw
+    | Turn.Tool_call t850 ->
+        "Tool_call " ^ t850.id ^ " " ^ t850.name ^ " " ^ js850 t850.input
+        ^ " pe=" ^ (match t850.providerExecuted with
+                    | None -> "-" | Some x850 -> b850 x850)
+        ^ " nat=" ^ (match t850.native with
+                     | None -> "-" | Some ns850 -> js850 (obj850 ns850))
+    | Turn.Finish t850 ->
+        "Finish " ^ Turn.finish_reason_to_string t850.finish.Turn.reason
+        ^ " raw=" ^ Option.value t850.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage850 t850.usage
+    | Turn.Raw r850 -> "Raw " ^ js850 r850
+    | _ -> "Other" in
+  let evs850 = function
+    | Ok es850 ->
+        "Ok[" ^ string_of_int (List.length es850) ^ "] "
+        ^ String.concat " | " (List.map ev850 es850)
+    | Error e850 -> "Error " ^ err850 e850 in
+  let seq850 ?(require850 = true) ?(raw850 = false) payloads850 =
+    let parser850 =
+      P850.create_parser ~require_finish_reason:require850
+        ~include_raw:raw850 () in
+    let steps850 =
+      List.map (fun p850 -> evs850 (P850.step parser850 p850)) payloads850 in
+    String.concat " ;; " steps850
+    ^ " ;; finish: " ^ evs850 (P850.finish_events parser850) in
+  let sse850 ?(require850 = true) ?(raw850 = false) body850 =
+    evs850
+      (P850.parse_sse ~require_finish_reason:require850 ~include_raw:raw850
+         body850) in
+  let expl850 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t850 ->
+        "targets[" ^ String.concat "," t850.targets ^ "]cap="
+        ^ io850 t850.max_breakpoints in
+  let asset850 source850 mt850 : Ai_core.Media.asset =
+    { source = source850; media_type = mt850 } in
+  let bytes850 mt850 data850 =
+    asset850 (Ai_core.Media.Bytes { data = data850; media_type = mt850 }) mt850 in
+  let b64_850 mt850 data850 =
+    asset850 (Ai_core.Media.Base64 { data = data850; media_type = mt850 }) mt850 in
+  let url850 mt850 u850 =
+    asset850
+      (Ai_core.Media.Url { url = u850; media_type = Some mt850; expires_at = None })
+      mt850 in
+  let ref850 mt850 =
+    asset850
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt850 })
+      mt850 in
+  let try850 f850 = try js850 (f850 ()) with Failure m850 -> "Failure:" ^ m850 in
+  let text850 t850 = Ai_core.Content_part.Text t850 in
+  let med850 ?filename850 a850 =
+    Ai_core.Content_part.Media { asset = a850; filename = filename850; native = None } in
+  let marker850 = Some (obj850 [ ("type", str850 "ephemeral") ]) in
+  let asst850 ?(text850 = "") ?reasoning850 ?(parts850 = []) ?(calls850 = []) () =
+    P850.Assistant
+      { text = text850; reasoning = reasoning850; reasoning_parts = parts850;
+        tool_calls = calls850 } in
+  let call850 id850 name850 input850 : P850.tool_call =
+    { id = id850; name = name850; input = input850; native = None } in
+  let tool850 name850 =
+    P850.make_tool ~name:name850 ~description:"d" ~input_schema:(obj850 []) () in
+  let body850 r850 = try850 (fun () -> P850.body r850) in
+  let schema850 =
+    obj850
+      [ ("type", str850 "object");
+        ("properties", obj850 [ ("input", obj850 [ ("type", str850 "string") ]) ]);
+        ("required", Message.Array [ str850 "input" ]) ] in
+  let ff850 name850 =
+    P850.make_tool ~name:name850 ~description:"d" ~input_schema:schema850
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl850 r850 = expl850 (P850.explicit_of_request r850) in
+  let fr850 r850 =
+    match P850.map_finish_reason r850 with
+    | Ok f850 -> Turn.finish_reason_to_string f850
+    | Error e850 -> "Error:" ^ e850.problem ^ ":" ^ e850.message in
+   let collected850 = ref [] in
+   let p850 _label850 value850 = collected850 := value850 :: !collected850 in
+  (
+  p850 "consts rev" (P850.adapter ^ "|" ^ P850.path ^ "|" ^ P850.default_base_url);
+  p850 "body empty model slash" (body850 (req850 ~model850:"850~Model?850&z=1700" []));
+  p850 "js float 0" (js850 (Message.Float (850.875)));
+  p850 "js float 1" (js850 (Message.Float (-850.850)));
+  p850 "js float 2" (js850 (Message.Float (-8.50e12)));
+  p850 "js float 3" (js850 (Message.Float (1.700e13)));
+  p850 "js float 4" (js850 (Message.Float (1700.850)));
+  p850 "js float 5" (js850 (Message.Float (3e-323)));
+  p850 "js float 6" (js850 (Message.Float (-8.50e-308)));
+  p850 "js float 7" (js850 (Message.Float (1.7976931348623157e308)));
+  p850 "mj '00'" (js850 (P850.message_of_json (Json.Number "00850")));
+  p850 "mj '-00'" (js850 (P850.message_of_json (Json.Number "-850.5")));
+  p850 "mj '+2'" (js850 (P850.message_of_json (Json.Number "850e-3")));
+  p850 "mj '007'" (js850 (P850.message_of_json (Json.Number "850__850")));
+  p850 "mj '2.'" (js850 (P850.message_of_json (Json.Number ".850e2")));
+  p850 "mj '.25'" (js850 (P850.message_of_json (Json.Number "+.850")));
+  p850 "mj '2e'" (js850 (P850.message_of_json (Json.Number "850E")));
+  p850 "mj '2e-'" (js850 (P850.message_of_json (Json.Number "850E-")));
+  p850 "mj '0x1f'" (js850 (P850.message_of_json (Json.Number "0o17")));
+  p850 "mj '2_000'" (js850 (P850.message_of_json (Json.Number "_850")));
+  p850 "jom 0.2" (Json.to_string (P850.json_of_message (Message.Float (-0.))));
+  p850 "jom 2e6" (Json.to_string (P850.json_of_message (Message.Float (8.50e6))));
+  p850 "jom 2e7" (Json.to_string (P850.json_of_message (Message.Float (-8.50e7))));
+  p850 "jom -2e-7" (Json.to_string (P850.json_of_message (Message.Float (3.141592653589793))));
+  p850 "jom 5.491234850890123" (Json.to_string (P850.json_of_message (Message.Float (-. nan))));
+  p850 "jom nan" (Json.to_string (P850.json_of_message (Message.Float (infinity))));
+  p850 "jom infinity" (Json.to_string (P850.json_of_message (Message.Float (850850.850))));
+  p850 "jom neg_infinity" (Json.to_string (P850.json_of_message (Message.Float (850850850850850850.))));
+  p850 "field shape" (js850 (obj850 (P850.opt_field "zz850" (Some (Message.Array [])) [("yy850", Message.Bool true)])));
+  p850 "field shape" (io850 (P850.int_field "mm850" (obj850 [("mm850", str850 "850")])));
+  p850 "native header" ((match P850.native_header (Some [("a", obj850 [("header", Message.Bool true)])]) with None -> "None" | Some j850 -> Json.to_string j850));
+  p850 "native header" ((match P850.native_header (Some [("a", Message.Int 850)]) with None -> "None" | Some j850 -> Json.to_string j850));
+  p850 "native header" ((match P850.native_header (Some [("a", obj850 [("header", Message.Float 8.50)]); ("b", obj850 [("header", Message.Array [str850 "h850"])])]) with None -> "None" | Some j850 -> Json.to_string j850));
+  p850 "native header" ((match P850.native_header (Some [("a", obj850 [("HEADER", str850 "cap850")])]) with None -> "None" | Some j850 -> Json.to_string j850));
+  p850 "native header" ((match P850.native_header (Some [("a", obj850 [("header", obj850 [("y850", Message.Int 1700)])])]) with None -> "None" | Some j850 -> Json.to_string j850));
+  p850 "native header" ((match P850.native_header (Some [("k850", obj850 [("header", obj850 [("header", str850 "1700")])])]) with None -> "None" | Some j850 -> Json.to_string j850));
+  p850 "native header" ((match P850.native_header (Some [("a", obj850 [("header", str850 "first850"); ("header", str850 "second850")])]) with None -> "None" | Some j850 -> Json.to_string j850));
+  p850 "native header" ((match P850.native_header (Some [("header", str850 "bare850")]) with None -> "None" | Some j850 -> Json.to_string j850));
+  p850 "audio audio/aac850" (P850.audio_format "audio/wav850");
+  p850 "audio audio/x-aac850" (P850.audio_format "audio/x-wav850");
+  p850 "audio audio/xx-aac850" (P850.audio_format "audio/vnd.wav850");
+  p850 "audio audio/X-AAC850" (P850.audio_format "Audio/Wav850");
+  p850 "audio aac" (P850.audio_format "wav");
+  p850 "audio x-flac" (P850.audio_format "x-wav");
+  p850 "audio audio/vnd.wave;codecs=850" (P850.audio_format "audio/webm;codecs=850");
+  p850 "audio audio/" (P850.audio_format "audio/850");
+  p850 "audio /" (P850.audio_format "/850");
+  p850 "audio " (P850.audio_format "");
+  p850 "media" (try850 (fun () -> P850.lower_media_part (bytes850 "image/avif850" "zz850") None));
+  p850 "media" (try850 (fun () -> P850.lower_media_part (b64_850 "image/tiff850" "SUkq") (Some "x850.tiff")));
+  p850 "media" (try850 (fun () -> P850.lower_media_part (url850 "video/mkv850" "http://v850") None));
+  p850 "media" (try850 (fun () -> P850.lower_media_part (bytes850 "video/avi850" "zz850") None));
+  p850 "media" (try850 (fun () -> P850.lower_media_part (ref850 "audio/wav850") None));
+  p850 "media" (try850 (fun () -> P850.lower_media_part (ref850 "image/png850") (Some "n850.png")));
+  p850 "media" (try850 (fun () -> P850.lower_media_part (bytes850 "text/md850" "#850") None));
+  p850 "media" (try850 (fun () -> P850.lower_media_part (url850 "audio/wav" "http://j850") None));
+  p850 "media" (try850 (fun () -> P850.lower_media_part (bytes850 "audio/flac850" "zz850") (Some "a850.flac")));
+  p850 "media" (try850 (fun () -> P850.lower_media_part (b64_850 "audio/aac850" "RklG") None));
+  p850 "luc" (try850 (fun () -> P850.lower_user_content None [text850 "c850"; text850 "d850"; text850 "e850"]));
+  p850 "luc" (try850 (fun () -> P850.lower_user_content marker850 [med850 (bytes850 "image/png" "zz"); text850 "m850"]));
+  p850 "luc" (try850 (fun () -> P850.lower_user_content None [med850 (url850 "image/jpeg" "http://j"); med850 (url850 "image/png" "http://i")]));
+  p850 "luc" (try850 (fun () -> P850.lower_user_content marker850 [med850 (url850 "image/gif" "http://g")]));
+  p850 "luc" (try850 (fun () -> P850.lower_user_content None [text850 " "]));
+  p850 "luc" (try850 (fun () -> P850.lower_user_content None [med850 (url850 "image/png" "http://i"); med850 (url850 "image/gif" "http://g"); text850 "after850"]));
+  p850 "luc" (try850 (fun () -> P850.lower_user_content marker850 [text850 "y850"; text850 "z850"]));
+  p850 "luc" (try850 (fun () -> P850.lower_user_content (Some (obj850 [("type", str850 "ephemeral"); ("ttl", Message.Int 850)])) [text850 "b850"]));
+  p850 "wrap lower" (P850.wrap_system_update "&amp;850;");
+  p850 "wrap lower" (P850.wrap_system_update "'850' & \"x\"");
+  p850 "wrap lower" (P850.wrap_system_update "&lt;850&gt;");
+  p850 "wrap lower" (try850 (fun () -> P850.lower_message (P850.System "\n850")));
+  p850 "wrap lower" (try850 (fun () -> P850.lower_message (P850.User "  u850  ")));
+  p850 "wrap lower" (try850 (fun () -> P850.lower_message (P850.System_update "\t")));
+  p850 "wrap lower" (try850 (fun () -> P850.lower_message ~groq:true (P850.System_update "")));
+  p850 "wrap lower" (try850 (fun () -> P850.lower_message (P850.User_content [text850 ""])));
+  p850 "wrap lower" (try850 (fun () -> P850.lower_message (P850.User_content [text850 "h850"])));
+  p850 "wrap lower" (try850 (fun () -> P850.lower_message ~custom:(P850.custom_tools [ff850 "g850"] ["text"]) (P850.User "u850")));
+  p850 "assistant" (try850 (fun () -> P850.lower_message (asst850 ~reasoning850:"r850" ~text850:"" ())));
+  p850 "assistant" (try850 (fun () -> P850.lower_message (asst850 ~text850:"" ())));
+  p850 "assistant" (try850 (fun () -> P850.lower_message ~groq:true (asst850 ~text850:"t850" ~reasoning850:"r850" ())));
+  p850 "assistant" (try850 (fun () -> P850.lower_message (asst850 ~calls850:[call850 "850" "f850" (Message.Array [])] ())));
+  p850 "assistant" (try850 (fun () -> P850.lower_message (asst850 ~text850:"t" ~calls850:[call850 "1" "f" (str850 "raw850")] ())));
+  p850 "assistant" (try850 (fun () -> P850.lower_message (asst850 ~calls850:[call850 "1" "f" (Message.Bool true); call850 "22" "g" (Message.Float (-8.50))] ())));
+  p850 "assistant" (try850 (fun () -> P850.lower_message ~custom:(P850.custom_tools [ff850 "f850"] ["text"]) (asst850 ~calls850:[call850 "1" "f" (obj850 [("input", str850 "")])] ())));
+  p850 "assistant" (try850 (fun () -> P850.lower_message ~custom:(P850.custom_tools [ff850 "f850"] ["text"]) (asst850 ~calls850:[call850 "1" "f" (obj850 [("input", Message.Int 850)])] ())));
+  p850 "assistant" (try850 (fun () -> P850.lower_message ~custom:(P850.custom_tools [ff850 "f850"] ["text"]) (asst850 ~calls850:[call850 "1" "g" (obj850 [("input", Message.Array [])])] ())));
+  p850 "assistant" (try850 (fun () -> P850.lower_message (asst850 ~parts850:[("q850", Some [("openai", obj850 [("k850", str850 "v850")])]); ("p850", None)] ~text850:"t850" ())));
+  p850 "toolcontent" (try850 (fun () -> P850.lower_message (P850.Tool_result {id="y850"; content="s850"})));
+  p850 "toolcontent" (try850 (fun () -> P850.lower_message (P850.Tool_result {id=""; content=""})));
+  p850 "toolcontent" (try850 (fun () -> P850.lower_message (P850.Tool_result_content {id="1"; content=[text850 "cap850 head"; med850 (url850 "image/png" "http://i")]})));
+  p850 "toolcontent" (try850 (fun () -> P850.lower_message (P850.Tool_result_content {id="1"; content=[text850 "only850"; text850 "more850"]})));
+  p850 "toolcontent" (try850 (fun () -> P850.lower_message (P850.Assistant_content [text850 ""])));
+  p850 "toolcontent" (try850 (fun () -> P850.lower_message (P850.Assistant_content [med850 (url850 "image/png" "http://i"); text850 "a850"])));
+  p850 "toolcontent" (try850 (fun () -> P850.lower_message (P850.Assistant_compaction {provider="r850"; id=Some "i850"; encrypted=None; text=Some "t850"})));
+  p850 "toolcontent" (try850 (fun () -> P850.lower_message (P850.Effort_update (Some "high850"))));
+  p850 "cached" (try850 (fun () -> P850.lower_message_cached None (P850.System "s850")));
+  p850 "cached" (try850 (fun () -> P850.lower_message_cached marker850 (P850.User_content [text850 "c850"])));
+  p850 "cached" (try850 (fun () -> P850.lower_message_cached None (P850.User "u850")));
+  p850 "cached" (try850 (fun () -> P850.lower_message_cached marker850 (P850.User_content [text850 "b850"; text850 "a850"])));
+  p850 "cached" (try850 (fun () -> P850.lower_message_cached None (asst850 ~text850:"t850" ~reasoning850:"r850" ())));
+  p850 "cached" (try850 (fun () -> P850.lower_message_cached None (P850.Tool_result {id="1"; content="r850"})));
+  p850 "cached" (js850 (Message.Array (P850.lower_messages_cached None (P850.User "u850"))));
+  p850 "cached" (js850 (Message.Array (P850.lower_messages_cached marker850 (P850.Tool_result_content {id="1"; content=[text850 "a850"; text850 "b850"]}))));
+  p850 "cached" (js850 (Message.Array (P850.lower_messages_cached marker850 (P850.User_content [med850 (url850 "image/png" "http://i")]))));
+  p850 "cached" (try850 (fun () -> P850.lower_message_cached None (P850.System_update "x850")));
+  p850 "has tool" (b850 (P850.has_tool_history [P850.User "u850"; P850.Tool_result {id="1"; content="r850"}]));
+  p850 "has tool" (b850 (P850.has_tool_history [asst850 ~text850:"t850" ()]));
+  p850 "has tool" (b850 (P850.has_tool_history [P850.System "s850"]));
+  p850 "has tool" (b850 (P850.has_tool_history [P850.Assistant_content [text850 "a850"]]));
+  p850 "has tool" (b850 (P850.has_tool_history [asst850 ~reasoning850:"r850" ()]));
+  p850 "has tool" (b850 (P850.has_tool_history [P850.Tool_result_content {id="1"; content=[text850 "r850"]}; P850.User "u850"]));
+  p850 "contains" (b850 (P850.contains_sub "8505" "05"));
+  p850 "contains" (b850 (P850.contains_sub "abc850" "c5"));
+  p850 "contains" (b850 (P850.contains_sub "850" ""));
+  p850 "detect" (P850.max_tokens_field (req850 ~provider850:"groq-850" ~base_url850:"" []) ^ "/" ^ b850 (P850.supports_store (req850 ~provider850:"groq850" ~base_url850:"" [])) ^ "/" ^ b850 (P850.supports_strict_mode (req850 ~provider850:"groq850" ~base_url850:"" [])));
+  p850 "detect" (P850.max_tokens_field (req850 ~provider850:"openrouter-850" ~base_url850:"" []) ^ "/" ^ b850 (P850.supports_store (req850 ~provider850:"openrouter850" ~base_url850:"" [])) ^ "/" ^ b850 (P850.supports_strict_mode (req850 ~provider850:"openrouter850" ~base_url850:"" [])));
+  p850 "detect" (P850.max_tokens_field (req850 ~provider850:"together-850" ~base_url850:"" []) ^ "/" ^ b850 (P850.supports_store (req850 ~provider850:"together850" ~base_url850:"" [])) ^ "/" ^ b850 (P850.supports_strict_mode (req850 ~provider850:"together850" ~base_url850:"" [])));
+  p850 "detect" (P850.max_tokens_field (req850 ~provider850:"fireworks-850" ~base_url850:"" []) ^ "/" ^ b850 (P850.supports_store (req850 ~provider850:"fireworks850" ~base_url850:"" [])) ^ "/" ^ b850 (P850.supports_strict_mode (req850 ~provider850:"fireworks850" ~base_url850:"" [])));
+  p850 "detect" (P850.max_tokens_field (req850 ~provider850:"cerebras-850" ~base_url850:"" []) ^ "/" ^ b850 (P850.supports_store (req850 ~provider850:"cerebras850" ~base_url850:"" [])) ^ "/" ^ b850 (P850.supports_strict_mode (req850 ~provider850:"cerebras850" ~base_url850:"" [])));
+  p850 "detect" (P850.max_tokens_field (req850 ~provider850:"xai-850" ~base_url850:"" []) ^ "/" ^ b850 (P850.supports_store (req850 ~provider850:"xai850" ~base_url850:"" [])) ^ "/" ^ b850 (P850.supports_strict_mode (req850 ~provider850:"xai850" ~base_url850:"" [])));
+  p850 "detect" (P850.max_tokens_field (req850 ~provider850:"perplexity-850" ~base_url850:"" []) ^ "/" ^ b850 (P850.supports_store (req850 ~provider850:"perplexity850" ~base_url850:"" [])) ^ "/" ^ b850 (P850.supports_strict_mode (req850 ~provider850:"perplexity850" ~base_url850:"" [])));
+  p850 "detect" (P850.max_tokens_field (req850 ~provider850:"x" ~base_url850:"https://api.deepseek.com/v1" []) ^ "/" ^ b850 (P850.supports_store (req850 ~provider850:"x" ~base_url850:"https://api.deepseek.com/v1" [])) ^ "/" ^ b850 (P850.supports_strict_mode (req850 ~provider850:"x" ~base_url850:"https://api.deepseek.com/v1" [])));
+  p850 "detect" (P850.max_tokens_field (req850 ~provider850:"x" ~base_url850:"https://api.moonshot.ai/v1" []) ^ "/" ^ b850 (P850.supports_store (req850 ~provider850:"x" ~base_url850:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b850 (P850.supports_strict_mode (req850 ~provider850:"x" ~base_url850:"https://api.z.ai/api/paas/v4" [])));
+  p850 "explicit" (show_expl850 (req850 ~provider850:"openai" ~base_url850:"" ~model850:"gpt-850-mini" []));
+  p850 "explicit" (show_expl850 (req850 ~provider850:"digitalocean" ~base_url850:"" ~model850:"claude-850" []));
+  p850 "explicit" (show_expl850 (req850 ~provider850:"openrouter" ~base_url850:"" ~model850:"anthropic/claude-850-sonnet" []));
+  p850 "explicit" (show_expl850 (req850 ~provider850:"openrouter" ~base_url850:"" ~model850:"openai/gpt-850" []));
+  p850 "explicit" (show_expl850 (req850 ~provider850:"alibaba" ~base_url850:"" ~model850:"qwen3-850" []));
+  p850 "explicit" (show_expl850 (req850 ~provider850:"alibaba" ~base_url850:"" ~model850:"qwq-850-max" []));
+  p850 "explicit" (show_expl850 (req850 ~provider850:"alibaba" ~base_url850:"" ~model850:"glm-850-air" []));
+  p850 "explicit" (show_expl850 (req850 ~provider850:"x" ~base_url850:"https://openrouter.ai/api/v1" ~model850:"google/gemini-850-pro" []));
+  p850 "explicit" (show_expl850 (req850 ~provider850:"x" ~base_url850:"https://inference.do-ai.run/v1" ~model850:"m850" []));
+  p850 "split" ((let (s850,o850,r850)=P850.split_system [P850.System "a850"; P850.System "b850"] in String.concat "+" s850 ^ "@" ^ string_of_int o850 ^ "/" ^ string_of_int (List.length r850)));
+  p850 "split" ((let (s850,o850,r850)=P850.split_system [P850.User "u"; P850.System "a850"; P850.System_update "x850"] in String.concat "+" s850 ^ "@" ^ string_of_int o850 ^ "/" ^ string_of_int (List.length r850)));
+  p850 "split" ((let (s850,o850,r850)=P850.split_system [P850.System_update "x850"; P850.User "u"] in String.concat "+" s850 ^ "@" ^ string_of_int o850 ^ "/" ^ string_of_int (List.length r850)));
+  p850 "split" ((let (s850,o850,r850)=P850.split_system [P850.System "d850"; P850.User "u"; P850.System ""] in String.concat "+" s850 ^ "@" ^ string_of_int o850 ^ "/" ^ string_of_int (List.length r850)));
+  p850 "abstract" ((let a850=P850.abstract_message (P850.System_update "s850") in a850.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt850 -> pt850.Ai_core.Cache_policy.kind) a850.content)));
+  p850 "abstract" ((let a850=P850.abstract_message (P850.User_content [text850 "u850"]) in a850.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt850 -> pt850.Ai_core.Cache_policy.kind) a850.content)));
+  p850 "abstract" ((let a850=P850.abstract_message (P850.Tool_result_content {id="1"; content=[text850 "r850"]}) in a850.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt850 -> pt850.Ai_core.Cache_policy.kind) a850.content)));
+  p850 "abstract" ((let a850=P850.abstract_message (asst850 ~text850:"a850" ()) in a850.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt850 -> pt850.Ai_core.Cache_policy.kind) a850.content)));
+  p850 "abstract" ((let a850=P850.abstract_message (P850.Effort_update (Some "low850")) in a850.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt850 -> pt850.Ai_core.Cache_policy.kind) a850.content)));
+  p850 "cache" ((let (mm850,tm850)=P850.cache_markers (req850 [P850.System "s850"; P850.User "u850"]) in string_of_int (List.length mm850) ^ "/" ^ string_of_int (List.length tm850)));
+  p850 "cache" ((let (mm850,tm850)=P850.cache_markers { (req850 ~provider850:"openrouter" [P850.User "u"; P850.System "s"]) with P850.tools=[tool850 "f850"; tool850 "g850"] } in String.concat "," (List.map (fun (i850,m850)->string_of_int i850 ^ "=" ^ (match m850 with None->"-"|Some v850->js850 v850)) mm850) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v850->js850 v850) tm850)));
+  p850 "cache" ((let p850=P850.cache_placement { (req850 ~provider850:"digitalocean" [P850.User "u"]) with P850.tools=[tool850 "f850"] } in string_of_int (List.length p850.system_hints) ^ "/" ^ string_of_int (List.length p850.message_hints) ^ "/" ^ string_of_int (List.length p850.tool_hints)));
+  p850 "cache" (body850 { (req850 ~provider850:"openrouter" [P850.User "u"]) with P850.tools=[tool850 "f850"; tool850 "g850"] });
+  p850 "cache" (body850 { (req850 [P850.System "s"; P850.User "u"]) with P850.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some false });
+  p850 "cache" (body850 { (req850 [P850.System "s"; P850.User "u"]) with P850.cache=None; cache_marker_writer=Some true });
+  p850 "body opts" (body850 { (req850 [P850.User "u"]) with P850.max_tokens=Some 0 });
+  p850 "body opts" (body850 { (req850 [P850.User "u"]) with P850.temperature=Some 1.850 });
+  p850 "body opts" (body850 { (req850 [P850.User "u"]) with P850.top_p=Some 1.850; frequency_penalty=Some (-0.850); presence_penalty=Some 0.850 });
+  p850 "body opts" (body850 { (req850 [P850.User "u"]) with P850.seed=Some (-850); stop=Some ["b850"; "c850"] });
+  p850 "body opts" (body850 { (req850 [P850.User "u"]) with P850.reasoning_effort=Some "high850" });
+  p850 "body opts" (body850 { (req850 [P850.User "u"]) with P850.store=Some false });
+  p850 "body opts" (body850 { (req850 [P850.User "u"]) with P850.parallel_tool_calls=Some true });
+  p850 "body opts" (body850 { (req850 [P850.User "u"]) with P850.metadata=Some []; safety_identifier=None; prompt_cache_key=None; service_tier=Some "flex850"; verbosity=Some "high850" });
+  p850 "body opts" (body850 { (req850 [P850.User "u"]) with P850.stream_usage=false });
+  p850 "body tools" (body850 { (req850 [P850.User "u"]) with P850.tools=[] });
+  p850 "body tools" (body850 { (req850 [P850.User "u"]) with P850.tools=[tool850 "g850"; tool850 "f850"]; tool_choice=Some P850.Required });
+  p850 "body tools" (body850 { (req850 [P850.User "u"]) with P850.tools=[tool850 "g850"]; tool_choice=Some P850.Auto });
+  p850 "body tools" (body850 { (req850 [P850.User "u"]) with P850.tools=[tool850 "f850"; tool850 "g850"]; tool_choice=Some P850.None_choice });
+  p850 "body tools" (body850 { (req850 [P850.User "u"]) with P850.tools=[tool850 "f850"]; tool_choice=Some (P850.Function "f850") });
+  p850 "body tools" (body850 { (req850 [P850.User "u"]) with P850.tool_choice=Some P850.Required });
+  p850 "body tools" (body850 { (req850 [P850.User "u"]) with P850.tool_choice=Some (P850.Function "z850") });
+  p850 "body tools" (body850 { (req850 [P850.User "u"]) with P850.tools=[P850.make_tool ~name:"n850" ~description:"d850" ~input_schema:(obj850 []) ()] });
+  p850 "body tools" (body850 { (req850 ~provider850:"groq" [P850.User "u"]) with P850.groq=false; tools=[tool850 "f850"] });
+  p850 "body msgs" (body850 (req850 [P850.User "u850"; asst850 ~text850:"a850" (); P850.System "s850"]));
+  p850 "body msgs" (body850 (req850 [P850.System_update "x850"; P850.User "u"]));
+  p850 "body msgs" (body850 (req850 [P850.System_update "x850"; P850.System "s850"; P850.User "u"]));
+  p850 "body msgs" (body850 (req850 [P850.System "s850"; P850.System ""; P850.User "u"]));
+  p850 "body msgs" (body850 { (req850 [P850.User "u"]) with P850.groq=true; reasoning_format=Some "parsed850"; include_reasoning=Some true; user=None });
+  p850 "body msgs" (body850 { (req850 ~model850:"gpt-oss-850" [P850.User "u"]) with P850.groq=true });
+  p850 "body msgs" (body850 { (req850 [asst850 ~reasoning850:"r850" ()]) with P850.groq=true });
+  p850 "body msgs" (body850 (req850 [P850.User "u850"; P850.Tool_result {id="1"; content="r850"}]));
+  p850 "classify" (err850 (P850.classify ~message:"" ()));
+  p850 "classify" (err850 (P850.classify ~message:"m850" ~status:0 ()));
+  p850 "classify" (err850 (P850.classify ~message:"rate_limit850" ~status:429 ()));
+  p850 "classify" (err850 (P850.classify ~message:"quota850" ~status:403 ()));
+  p850 "classify" (err850 (P850.classify ~message:"m" ~status:850 ~code:"invalid_api_key850" ()));
+  p850 "classify" (err850 (P850.classify ~message:"m" ~status:850 ~code:"model_not_found850" ()));
+  p850 "classify" (err850 (P850.classify ~message:"m" ~status:850 ~retry_after_ms:0 ()));
+  p850 "classify" (err850 (P850.classify ~message:"m" ~status:850 ~headers:[("Retry-After","850")] ~url:"https://api.openai.com/v850" ()));
+  p850 "classify" (err850 (P850.classify ~message:"context_length850" ~status:400 ()));
+  p850 "http ci" (err850 (P850.with_http (P850.classify ~message:"m850" ()) ~url:"https://c850/x" ~status:0 ~headers:[]));
+  p850 "http ci" (err850 (P850.with_http (P850.classify ~message:"m850b" ~status:850 ()) ~url:"https://d850" ~status:850 ~headers:[("Z850","w")]));
+  p850 "http ci" (b850 (P850.contains_ci "World850" "WOR"));
+  p850 "http ci" (b850 (P850.contains_ci "World850" "850x"));
+  p850 "http ci" (b850 (P850.contains_ci "a" "A"));
+  p850 "http ci" (b850 (P850.contains_ci "" ""));
+  p850 "finish stop" (fr850 "Stop");
+  p850 "finish length" (fr850 "LENGTH");
+  p850 "finish tool_calls" (fr850 "tool_calls850");
+  p850 "finish content_filter" (fr850 "content_filter850");
+  p850 "finish function_call" (fr850 "function_call850");
+  p850 "finish eos" (fr850 "eos");
+  p850 "finish end_turn" (fr850 "end_turn850");
+  p850 "finish max_tokens" (fr850 "max_tokens850");
+  p850 "finish refusal" (fr850 "refusal850");
+  p850 "usage" (fo850 (P850.sum_tokens [Some 8.50; Some 850.]));
+  p850 "usage" (fo850 (P850.sum_tokens [Some 850.; Some (-850.)]));
+  p850 "usage" (usage850 (P850.map_usage (Some (obj850 [("prompt_tokens",Message.Int 0)]))));
+  p850 "usage" (usage850 (P850.map_usage None));
+  p850 "usage" (usage850 (P850.map_usage (Some (obj850 [("prompt_tokens",Message.Int 1700);("completion_tokens",Message.Int 850);("total_tokens",Message.Int 850)]))));
+  p850 "usage" (usage850 (P850.map_usage (Some (obj850 [("prompt_tokens",Message.Int 850);("prompt_tokens_details",obj850 [("cached_tokens",Message.Int 1700)])]))));
+  p850 "usage" (usage850 (P850.map_usage (Some (obj850 [("completion_tokens",Message.Int 850);("completion_tokens_details",obj850 [("reasoning_tokens",Message.Int 0)])]))));
+  p850 "usage" (usage850 (P850.map_usage (Some (obj850 [("prompt_tokens",str850 "850");("completion_tokens",Message.Float 850.9)]))));
+  p850 "usage" (usage850 (P850.map_usage (Some (obj850 [("cost",Message.Float (-0.850))]))));
+  p850 "reasoning" ((match P850.reasoning_delta (obj850 [("reasoning_content",str850 "")]) with None->"None"|Some (k850,t850)->k850^"="^t850));
+  p850 "reasoning" ((match P850.reasoning_delta (obj850 [("reasoning_text",str850 "r850")]) with None->"None"|Some (k850,t850)->k850^"="^t850));
+  p850 "reasoning" ((match P850.reasoning_delta (obj850 [("reasoning",str850 "r850");("reasoning_text",str850 "r850b")]) with None->"None"|Some (k850,t850)->k850^"="^t850));
+  p850 "reasoning" ((match P850.reasoning_delta (obj850 [("reasoning",Message.Int 850)]) with None->"None"|Some (k850,t850)->k850^"="^t850));
+  p850 "reasoning" (so850 (P850.reasoning_detail_text (obj850 [("reasoning_details",Message.Array [obj850 [("type",str850 "reasoning.summary");("summary",str850 "S850")]])]) ~hide_summary:false));
+  p850 "reasoning" (so850 (P850.reasoning_detail_text (obj850 [("reasoning_details",Message.Array [obj850 [("type",str850 "reasoning.text");("text",str850 "T850")]])]) ~hide_summary:true));
+  p850 "reasoning" (so850 (P850.reasoning_detail_text (obj850 [("reasoning_details",Message.Array [])]) ~hide_summary:false));
+  p850 "reasoning" (so850 (P850.reasoning_detail_text (obj850 [("reasoning_details",Message.Array [obj850 [("type",str850 "reasoning.encrypted850")]])]) ~hide_summary:false));
+  p850 "step" (seq850 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c850\",\"function\":{\"name\":\"f850\",\"arguments\":\"{\\\"x\\\":850}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p850 "step" (seq850 ["{\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p850 "step" (seq850 ["{\"choices\":[{\"delta\":{\"refusal\":\"\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p850 "step" (seq850 ["{\"error\":{\"message\":\"boom850\",\"code\":850}}"]);
+  p850 "step" (seq850 ["850garbage"; "{\"choices\":[{\"delta\":{\"content\":\"a850\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p850 "step" (seq850 ["{\"choices\":[{\"delta\":{\"content\":true},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p850 "step" (seq850 ["{\"choices\":[]}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p850 "step" (seq850 ["{\"choices\":[{\"delta\":\"x850\",\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p850 "step" (seq850 ["{\"choices\":[{\"delta\":{\"reasoning_content\":\"r850\",\"content\":\"a850\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p850 "step usage" (seq850 ["{\"usage\":{\"completion_tokens\":850,\"completion_tokens_details\":{\"reasoning_tokens\":850}}}"; "[DONE]"]);
+  p850 "step usage" (seq850 ["{\"choices\":[{\"delta\":{\"content\":\"a850\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":850}}"; "[DONE]"]);
+  p850 "step usage" (seq850 ~raw850:false ["{\"choices\":[{\"delta\":{\"content\":\"a850\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p850 "step usage" (seq850 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r850\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p850 "step usage" (seq850 ["{\"choices\":[{\"delta\":{\"content\":\"x850\"},\"finish_reason\":\"stop850\"}]}"; "[DONE]"]);
+  p850 "step usage" (seq850 ["{\"choices\":[{\"delta\":{\"content\":\"a850\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":0.850}}"; "[DONE]"]);
+  p850 "step tools" (seq850 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":2,\"id\":\"d850\",\"function\":{\"name\":\"g850\",\"arguments\":\"{\\\"y\\\":850}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p850 "step tools" (seq850 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c850\",\"function\":{\"name\":\"f850\",\"arguments\":\"[850\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"850\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p850 "step tools" (seq850 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c850\",\"function\":{\"name\":\"f850\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c850\",\"function\":{\"name\":\"f850\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p850 "step tools" (seq850 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c850\",\"function\":{\"name\":\"\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p850 "step tools" (seq850 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":null,\"function\":{\"name\":\"f850\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p850 "step tools" (seq850 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c850\",\"function\":{\"name\":\"f850\",\"arguments\":\"[850\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p850 "sse" (sse850 "id:850\ndata: {\"choices\":[{\"delta\":{\"content\":\"a850\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p850 "sse" (sse850 "retry:850\ndata: {\"choices\":[{\"delta\":{\"content\":\"b850\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p850 "sse" (sse850 "data:[DONE]\n\n");
+  p850 "sse" (sse850 "\n\n");
+  p850 "sse" (sse850 ~require850:true "data: {\"choices\":[{\"delta\":{\"content\":\"a850\"},\"finish_reason\":\"length\"}]}\n\n");
+  p850 "sse" (sse850 "event:error850\ndata: {\"error\":{\"message\":\"boom850\"}}\n\n");
+  p850 "sse" (sse850 "data: {\"choices\":[{\"delta\":{\"content\":\"a850\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n");
+  p850 "sse" (sse850 "data: {\"choices\":[{\"delta\":{\"content\":\"a850\"}}]}\r\n\r\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p850 "custom" (String.concat "," (List.map fst (P850.custom_tools [ff850 "f850"] ["grammar850"; "text"])));
+  p850 "custom" (String.concat "," (List.map fst (P850.custom_tools [ff850 "g850"] ["text"; "grammar850"])));
+  p850 "custom" (String.concat "," (List.map fst (P850.custom_tools [] ["text"])));
+  p850 "custom" (body850 { (req850 [P850.User "u"]) with P850.tools=[ff850 "f850"]; freeform_formats=["text"; "grammar850"] });
+  p850 "custom" (body850 { (req850 [P850.User "u"]) with P850.tools=[ff850 "f850"; tool850 "g850"]; freeform_formats=["grammar850"] });
+  p850 "custom" (body850 { (req850 [P850.User "u"; asst850 ~calls850:[call850 "c1" "f850" (obj850 [("input",str850 "bye850")])] ()]) with P850.tools=[ff850 "f850"]; freeform_formats=["text"] });
+  p850 "tail" (body850 (req850 ~provider850:"openrouter" ~base_url850:"https://example.org" ~model850:"m850" [P850.User "u"]));
+  p850 "tail" (js850 (Message.Array [Message.Object [("a850", Message.Int 1700)]; str850 "y850"]));
+  p850 "tail" (seq850 ["{\"choices\":[{\"delta\":{\"content\":\"a850\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late1700\"}}"]);
+  p850 "tail" (usage850 (P850.map_usage (Some (obj850 [("cost",Message.Float 8.50);("completion_tokens",Message.Int 850)]))));
+  p850 "tail" (fr850 "stop850");
+  p850 "tail" (P850.audio_format "audio/ogg;codecs=opus");
+  p850 "tail" (try850 (fun () -> P850.lower_message (P850.User_content [text850 "cap850"; med850 (url850 "image/png" "http://i")])));
+  p850 "tail" (body850 { (req850 [P850.User "u"]) with P850.tools=[tool850 "f850"]; parallel_tool_calls=Some true; tool_choice=Some P850.Auto })
+   );
+   let all850 = List.rev !collected850 in
+   let slice850 a850 b850 =
+     List.filteri (fun i850 _ -> i850 >= a850 && i850 < b850) all850
+   in
+   check "D850 1 consts rev"
+     (slice850 0 8 =
+      [
+        "openai-chat|/chat/completions|https://api.openai.com/v1";
+        "{\"model\":\"850~Model?850&z=1700\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "850.875";
+        "-850.85";
+        "-8500000000000.0";
+        "17000000000000.0";
+        "1700.85";
+        "2.96439e-323" ])
+   ;
+   check "D850 2 js float 6"
+     (slice850 8 16 =
+      [
+        "-8.5e-308";
+        "179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368.0";
+        "850";
+        "-850.5";
+        "0.85";
+        "850850";
+        "85.0";
+        "0.85" ])
+   ;
+   check "D850 3 mj '2e'"
+     (slice850 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "15";
+        "850.0";
+        "-0";
+        "8.5e+06";
+        "-8.5e+07";
+        "3.14159" ])
+   ;
+   check "D850 4 jom 5.491234850890123"
+     (slice850 24 32 =
+      [
+        "-nan";
+        "inf";
+        "850851";
+        "8.50851e+17";
+        "{\"yy850\":true,\"zz850\":[]}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D850 5 native header"
+     (slice850 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"first850\"";
+        "None";
+        "wav850";
+        "wav850" ])
+   ;
+   check "D850 6 audio audio/xx-aac850"
+     (slice850 40 48 =
+      [
+        "vnd.wav850";
+        "Wav850";
+        "wav";
+        "wav";
+        "webm;codecs=850";
+        "850";
+        "850";
+        "" ])
+   ;
+   check "D850 7 media"
+     (slice850 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/avif850;base64,eno4NTA=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/tiff850;base64,SUkq\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v850\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/avi850;base64,eno4NTA=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/md850";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D850 8 media"
+     (slice850 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno4NTA=\",\"format\":\"flac850\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"RklG\",\"format\":\"aac850\"}}";
+        "\"c850d850e850\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}},{\"type\":\"text\",\"text\":\"m850\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}}]";
+        "\" \"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}},{\"type\":\"text\",\"text\":\"after850\"}]" ])
+   ;
+   check "D850 9 luc"
+     (slice850 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"y850\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"z850\"}]";
+        "[{\"type\":\"text\",\"text\":\"b850\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":850}}]";
+        "<system-update>\010&amp;amp;850;\010</system-update>";
+        "<system-update>\010'850' &amp; \"x\"\010</system-update>";
+        "<system-update>\010&amp;lt;850&amp;gt;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\n850\"}";
+        "{\"role\":\"user\",\"content\":\"  u850  \"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\t\\n</system-update>\"}" ])
+   ;
+   check "D850 10 wrap lower"
+     (slice850 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h850\"}";
+        "{\"role\":\"user\",\"content\":\"u850\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"r850\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"t850\",\"reasoning\":\"r850\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"850\",\"type\":\"function\",\"function\":{\"name\":\"f850\",\"arguments\":\"[]\"}}]}" ])
+   ;
+   check "D850 11 assistant"
+     (slice850 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"\\\"raw850\\\"\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"true\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"-8.5\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":850}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":[]}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t850\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"y850\",\"content\":\"s850\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"\",\"content\":\"\"}" ])
+   ;
+   check "D850 12 toolcontent"
+     (slice850 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap850 head\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only850\\nmore850\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":\"s850\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"c850\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D850 13 cached"
+     (slice850 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":\"u850\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"b850\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"a850\"}]}";
+        "{\"role\":\"assistant\",\"content\":\"t850\",\"reasoning_content\":\"r850\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r850\"}";
+        "[{\"role\":\"user\",\"content\":\"u850\"}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"a850\\nb850\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx850\\n</system-update>\"}" ])
+   ;
+   check "D850 14 has tool"
+     (slice850 104 112 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "true";
+        "false" ])
+   ;
+   check "D850 15 contains"
+     (slice850 112 120 =
+      [
+        "true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D850 16 detect"
+     (slice850 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D850 17 explicit"
+     (slice850 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a850+b850@2/0";
+        "@0/3";
+        "@0/2";
+        "d850@1/2";
+        "user:text" ])
+   ;
+   check "D850 18 abstract"
+     (slice850 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-,-";
+        "0/1/1";
+        "{\"model\":\"m850\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f850\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g850\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D850 19 cache"
+     (slice850 144 152 =
+      [
+        "{\"model\":\"m850\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m850\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m850\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":0,\"store\":false}";
+        "{\"model\":\"m850\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":1.85,\"store\":false}";
+        "{\"model\":\"m850\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":1.85,\"frequency_penalty\":-0.85,\"presence_penalty\":0.85,\"store\":false}";
+        "{\"model\":\"m850\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":-850,\"stop\":[\"b850\",\"c850\"],\"store\":false}";
+        "{\"model\":\"m850\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"high850\",\"store\":false}";
+        "{\"model\":\"m850\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D850 20 body opts"
+     (slice850 152 160 =
+      [
+        "{\"model\":\"m850\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m850\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"verbosity\":\"high850\",\"service_tier\":\"flex850\",\"metadata\":{}}";
+        "{\"model\":\"m850\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"store\":false}";
+        "{\"model\":\"m850\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m850\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g850\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"f850\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m850\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g850\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m850\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f850\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g850\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m850\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f850\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":{\"type\":\"function\",\"function\":{\"name\":\"f850\"}},\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D850 21 body tools"
+     (slice850 160 168 =
+      [
+        "{\"model\":\"m850\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"z850\", which is not one of the request's tools";
+        "{\"model\":\"m850\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"n850\",\"description\":\"d850\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m850\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f850\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "{\"model\":\"m850\",\"messages\":[{\"role\":\"user\",\"content\":\"u850\"},{\"role\":\"assistant\",\"content\":\"a850\"},{\"role\":\"system\",\"content\":\"s850\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m850\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx850\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m850\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx850\\n</system-update>\"},{\"role\":\"system\",\"content\":\"s850\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m850\",\"messages\":[{\"role\":\"system\",\"content\":\"s850\"},{\"role\":\"system\",\"content\":\"\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D850 22 body msgs"
+     (slice850 168 176 =
+      [
+        "{\"model\":\"m850\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed850\",\"include_reasoning\":true}";
+        "{\"model\":\"gpt-oss-850\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m850\",\"messages\":[{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r850\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m850\",\"messages\":[{\"role\":\"user\",\"content\":\"u850\"},{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r850\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg= status=None code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m850 status=Some 0 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=rate_limit850 status=Some 429 code=None body=None http=None retry=None cause=None";
+        "problem=auth msg=quota850 status=Some 403 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D850 23 classify"
+     (slice850 176 184 =
+      [
+        "problem=internal msg=m status=Some 850 code=Some invalid_api_key850 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 850 code=Some model_not_found850 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 850 code=None body=None http=None retry=Some 0 cause=None";
+        "problem=internal msg=m status=Some 850 code=None body=None http=https://api.openai.com/v850/850/retry-after=850 retry=None cause=None";
+        "problem=invalid-request msg=context_length850 status=Some 400 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m850 status=Some 0 code=None body=None http=https://c850/x/0/ retry=None cause=None";
+        "problem=internal msg=m850b status=Some 850 code=None body=None http=https://d850/850/z850=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D850 24 http ci"
+     (slice850 184 192 =
+      [
+        "false";
+        "true";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D850 25 finish eos"
+     (slice850 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 858.5";
+        "Some 0.";
+        "in=Some 0. out=None nonc=Some 0. cr=None cw=None rs=None tot=Some 0. cost=None src=-";
+        "None" ])
+   ;
+   check "D850 26 usage"
+     (slice850 200 208 =
+      [
+        "in=Some 1700. out=Some 850. nonc=Some 1700. cr=None cw=None rs=None tot=Some 850. cost=None src=-";
+        "in=Some 850. out=None nonc=Some 0. cr=Some 1700. cw=None rs=None tot=Some 850. cost=None src=-";
+        "in=None out=Some 850. nonc=None cr=None cw=None rs=Some 0. tot=Some 850. cost=None src=-";
+        "in=None out=Some 850.9 nonc=None cr=None cw=None rs=None tot=Some 850.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-";
+        "None";
+        "reasoning_text=r850";
+        "reasoning=r850" ])
+   ;
+   check "D850 27 reasoning"
+     (slice850 208 216 =
+      [
+        "None";
+        "Some S850";
+        "Some T850";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start c850 f850 | Tool_input_delta c850 f850 {\"x\":850} ;; Ok[3] Tool_input_end c850 f850 | Tool_call c850 f850 {\"x\":850} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D850 28 step"
+     (slice850 216 224 =
+      [
+        "Error problem=internal msg=boom850 status=Some 850 code=None body=Some {\"error\":{\"message\":\"boom850\",\"code\":850}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a850 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r850 | Text_start text-0 | Text_delta text-0 a850 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a850 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 850. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 850. cost=None src=-" ])
+   ;
+   check "D850 29 step usage"
+     (slice850 224 232 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 a850 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r850 ;; Ok[2] Reasoning_end reasoning-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x850 ;; Ok[2] Text_end text-0 | Finish unknown raw=stop850 usage=None ;; finish: Ok[1] Finish unknown raw=stop850 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a850 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.85 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.85 src=provider";
+        "Ok[2] Tool_input_start d850 g850 | Tool_input_delta d850 g850 {\"y\":850} ;; Ok[3] Tool_input_end d850 g850 | Tool_call d850 g850 {\"y\":850} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c850 f850 | Tool_input_delta c850 f850 {} | Tool_input_delta c850 f850 {} ;; Ok[3] Tool_input_end c850 f850 | Tool_input_error c850 f850 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D850 30 step tools"
+     (slice850 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c850 f850 | Tool_input_delta c850 f850 [850 ;; Ok[3] Tool_input_end c850 f850 | Tool_input_error c850 f850 raw=[850 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a850 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b850 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a850 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom850 status=None code=None body=Some {\"error\":{\"message\":\"boom850\"}} http=None retry=None cause=None" ])
+   ;
+   check "D850 31 sse"
+     (slice850 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a850 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a850 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f850";
+        "g850";
+        "";
+        "{\"model\":\"m850\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f850\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m850\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f850\",\"description\":\"d\",\"parameters\":{\"type\":\"object\",\"properties\":{\"input\":{\"type\":\"string\"}},\"required\":[\"input\"]},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g850\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m850\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f850\",\"input\":\"bye850\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f850\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D850 32 tail"
+     (slice850 248 256 =
+      [
+        "{\"model\":\"m850\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[{\"a850\":1700},\"y850\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a850 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late1700 status=None code=None body=Some {\"error\":{\"message\":\"late1700\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=None out=Some 850. nonc=None cr=None cw=None rs=None tot=Some 850. cost=Some 8.5 src=provider";
+        "unknown";
+        "ogg;codecs=opus";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap850\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
+        "{\"model\":\"m850\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f850\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
