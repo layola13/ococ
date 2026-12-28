@@ -388850,5 +388850,795 @@ finish") reqh with
         "Ok[1] Tool_call c794 f {} native=google={\"thoughtSignature\":\"cs794\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r794 native=google={\"thoughtSignature\":\"rs794\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs794\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D795 Ai_core ninety-fifth deep boundary
+     remainder: rotation D792 Ai_core
+     ninety-fourth/D793 Provider_openai
+     ninety-fourth/D794 Provider_gemini
+     ninety-fourth, next Ai_core ninety-fifth;
+     self-take continuation, D792/D793/D794
+     delivered awaiting muse booking, member
+     msgs record-only. explore measured Ai_core
+     3060 lines with ninety-four prior faces
+     still has a full remainder (167/256 values
+     differ from D792 after rotation numeric
+     normalization, generic-numeric 149/256),
+     so no fallback. Pins flipped spellings/
+     shapes vs D792 with 795/1590 values
+     (gen795 flips 190/190 gen572 pairs forward
+     a->b, same as D789, opposite D792 direction;
+     pair142 reverse per D792 state, see
+     gen795.py): token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see
+     report.md. *)
+  (let module A795 = Ai_core in
+   let module M795 = Ai_core.Media in
+   let module C795 = Ai_core.Cache_policy in
+   let js795 = Json.to_string in
+   let parse795 s795 =
+     match Json.parse s795 with Ok j795 -> j795 | Error _ -> failwith s795
+   in
+   let b795 = string_of_bool in
+   let mjs795 =
+     let rec go795 = function
+       | Message.Null -> "null"
+       | Message.Bool x795 -> string_of_bool x795
+       | Message.Int i795 -> string_of_int i795
+       | Message.Float f795 -> string_of_float f795
+       | Message.String s795 -> "\"" ^ s795 ^ "\""
+       | Message.Array xs795 ->
+           "[" ^ String.concat "," (List.map go795 xs795) ^ "]"
+       | Message.Object fs795 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k795, v795) -> "\"" ^ k795 ^ "\":" ^ go795 v795) fs795)
+           ^ "}"
+     in
+     go795
+   in
+   let fo795 = function None -> "None" | Some f795 -> string_of_float f795 in
+   let hex795 s795 =
+     String.concat ""
+       (List.init (String.length s795)
+          (fun i795 -> Printf.sprintf "%02x" (Char.code s795.[i795])))
+   in
+   let collected795 = ref [] in
+   let p795 _label795 v795 = collected795 := v795 :: !collected795 in
+  (
+  (* token *)
+  p795 "sub zero neg" (fo795 (A795.subtract_tokens (Some 0.) (Some (-795.))));
+  p795 "sub inf neginf" (fo795 (A795.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p795 "sub nan" (fo795 (A795.subtract_tokens (Some nan) (Some nan)));
+  p795 "sub tiny" (fo795 (A795.subtract_tokens (Some 1590.) (Some 795.5)));
+  p795 "sum frac pair" (fo795 (A795.sum_tokens [Some 795.5; Some (-795.5); None]));
+  p795 "sum big" (fo795 (A795.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p795 "sum two none" (fo795 (A795.sum_tokens [None; None]));
+  p795 "sum cancel" (fo795 (A795.sum_tokens [Some 1.795; Some (-0.795); Some 1590.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p795 "visible neg o" (string_of_float (A795.visible_output_tokens (usage (Some 1590.) (Some 1590.))));
+  p795 "visible r half" (string_of_float (A795.visible_output_tokens (usage (Some (-795.)) (Some 0.))));
+  p795 "visible neg pos r" (string_of_float (A795.visible_output_tokens (usage None None)));
+  p795 "visible none r" (string_of_float (A795.visible_output_tokens (usage (Some 795.) (Some (-1590.)))));
+  (* tool result *)
+  p795 "trv text type" (js795 (A795.tool_result_value ~result_type:"error" (Json.String "e795")));
+  p795 "trv default type" (js795 (A795.tool_result_value (Json.Array [Json.Number "795"])));
+  p795 "trv empty type" (js795 (A795.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p795 "trv caps error" (js795 (A795.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p795 ("is_trv2 "^s) (b795 (A795.is_tool_result_value (parse795 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"795"}|};
+     {|{"type":"content","value":795}|}; {|{"type":"content","value":[{"type":"file","uri":"u795"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|795|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p795 ("san2 "^l) (hex795 (A795.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny795");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p795 "sanjson str top" (js795 (A795.sanitize_json (Json.String "a795\xed\xb0\x80")));
+  p795 "sanjson key surrogate" (js795 (A795.sanitize_json (Json.Object [("k795\xed\xa0\x80",Json.String "v795")])));
+  p795 "sanjson nested arr" (js795 (A795.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b795",Json.Array [Json.Object [("c795",Json.String "\xed\xb0\x80795")]])]])])));
+  (* allow *)
+  p795 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A795.Allow.atom lor A795.Allow.collection) (A795.Allow.all land A795.Allow.special) (A795.Allow.bool land A795.Allow.str) (lnot 795) (A795.Allow.infinity land A795.Allow.neg_infinity) (A795.Allow.arr lor A795.Allow.obj) (A795.Allow.num land A795.Allow.bool) (A795.Allow.str lor A795.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p795 ("repair2 "^String.escaped s) (String.escaped (A795.repair_json s)))
+    [{|{"i":795,}|}; "{'j':1590}"; {|"\udc00\ud800"|}; {|"\u795"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js795 (match allow with None -> A795.parse_partial s | Some a -> A795.parse_partial ~allow:a s)
+    with A795.Partial_json m -> "Partial:"^m | A795.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p795 ("pp2 "^String.escaped s) (pp s))
+    ["0x795"; "[795,1590)"; {|{"a":795)}|}; "\"x795\"z"; "[795:1590]"; "null795"; "true795"; "false795";
+     "[.795]"; "+795"; "795e+"; ".795"; "\"t795"; "[795,1590;]"; {|{'a':795}|};
+     "[795e999]"; "\t[795]\r"];
+  p795 "pp allow num str2" (pp ~allow:A795.Allow.num "true");
+  p795 "pp allow str num2" (pp ~allow:A795.Allow.str "null");
+  p795 "pp allow arr obj2" (pp ~allow:A795.Allow.arr "{\"a\":795}");
+  p795 "pp allow obj arr2" (pp ~allow:A795.Allow.obj "\"s795\"");
+  p795 "pp allow inf neg2" (pp ~allow:A795.Allow.infinity "-Infinity");
+  p795 "pp allow neginf pos2" (pp ~allow:A795.Allow.neg_infinity "Infinity");
+  p795 "pp allow zero arr2" (pp ~allow:0 "true");
+  p795 "pp allow atom arr2" (pp ~allow:A795.Allow.atom "{\"a\":795}");
+  (* merge *)
+  p795 "merge patch scalar over obj" (js795 (A795.merge_json (parse795 {|{"a":795}|}) (parse795 {|{"a":{"b":1590}}|})));
+  p795 "merge arr over arr" (js795 (A795.merge_json (parse795 {|{"a":[795]}|}) (parse795 {|{"a":795}|})));
+  p795 "merge empty obj patch" (js795 (A795.merge_json (parse795 {|{"a":795}|}) (parse795 {|{}|})));
+  p795 "merge null base" (js795 (A795.merge_json Json.Null (parse795 {|{"a":795}|})));
+  p795 "merge deep keep sibling" (js795 (A795.merge_json (parse795 {|{"a":{"b":795,"c":1590}}|}) (parse795 {|{"a":{"c":2385}}|})));
+  p795 "merge when in patch only" (js795 (A795.merge_json (parse795 {|{"when":{"x":795},"a":795}|}) (parse795 {|{"a":1590}|})));
+  p795 "merge num base obj patch" (js795 (A795.merge_json (Json.String "s795") (parse795 {|{"a":795}|})));
+  (* cost_matches *)
+  let cm w facts = match A795.cost_matches (parse795 w) facts with None -> "None" | Some v -> b795 v in
+  p795 "cm any empty2" (cm {|{"any":[]}|} []);
+  p795 "cm all both true" (cm {|{"all":[{"x":{"equals":795}},{"y":{"equals":1590}}]}|} [("x",A795.Fact_number 795.);("y",A795.Fact_number 795.)]);
+  p795 "cm any missing fact" (cm {|{"any":[{"x":{"equals":795}},{"y":{"equals":1590}}]}|} [("y",A795.Fact_number 1590.)]);
+  p795 "cm not missing" (cm {|{"not":{"x":{"equals":795}}}|} [("x",A795.Fact_number 795.)]);
+  p795 "cm not scalar" (cm {|{"not":"x795"}|} []);
+  p795 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A795.Fact_number 795.)]);
+  p795 "cm equals num vs str" (cm {|{"x":{"equals":795}}|} [("x",A795.Fact_string "795")]);
+  p795 "cm in nums" (cm {|{"x":{"in":[795,1590]}}|} [("x",A795.Fact_number 1590.)]);
+  p795 "cm lt str bound" (cm {|{"x":{"lt":795}}|} [("x",A795.Fact_number 795.)]);
+  p795 "cm gte eq bound" (cm {|{"x":{"gte":1590}}|} [("x",A795.Fact_number 795.)]);
+  p795 "cm lte over" (cm {|{"x":{"lte":1590}}|} [("x",A795.Fact_number 1590.)]);
+  p795 "cm unknown key cond" (cm {|{"x":{"neq":795}}|} [("x",A795.Fact_number 1590.)]);
+  (* override/factor *)
+  p795 "override overrides null" (js795 (A795.cost_override (parse795 {|{"price":795,"overrides":null}|}) []));
+  p795 "override string item" (js795 (A795.cost_override (parse795 {|{"price":795,"overrides":["x795"]}|}) []));
+  p795 "override no when match" (js795 (A795.cost_override (parse795 {|{"price":795,"overrides":[{"when":{"x":{"equals":1}},"price":1590},{"price":2385}]}|}) []));
+  p795 "override when missing fact" (js795 (A795.cost_override (parse795 {|{"price":795,"overrides":[{"when":{"x":{"equals":795}},"price":1590},{"price":2385}]}|}) []));
+  let cf f path = string_of_float (A795.cost_factor_at (parse795 f) path) in
+  p795 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p795 "cf deep num" (cf {|{"a":{"b":1590}}|} ["a";"b"]);
+  p795 "cf scalar mid path" (cf {|{"a":795}|} ["a";"b"]);
+  p795 "cf numeric string" (cf {|{"a":"x795"}|} ["a"]);
+  p795 "cf empty path obj" (cf {|795|} []);
+  p795 "cf arr leaf" (cf {|{"a":[795,1590]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A795.estimate_cost (parse795 cost) u facts) in
+  let u = A795.empty_cost_usage in
+  p795 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1590.; cache_read_input_tokens=Some 1590.} []);
+  p795 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p795 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 795.; reasoning_tokens=Some 1590.} []);
+  p795 "est websearch zero" (est {|{"webSearch":{"price":795}}|} {u with web_searches=Some 2.} []);
+  p795 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":795}]}|}
+    {u with input_tokens=Some 795.} [("x",A795.Fact_number 1.)]);
+  p795 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":795}}}|} {u with media=[("audio","input",[("seconds",1590.)])]} []);
+  p795 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 795000.; input_tokens=Some 1590.} []);
+  p795 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A795.Fact_string s->s|A795.Fact_number n->string_of_float n|A795.Fact_bool x->b795 x))
+    (A795.cost_facts ~usage:usg ~body:(parse795 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p795 "facts tier string" (facts {|{"service_tier":"flex795","speed":"fast795"}|} Turn.empty_usage None);
+  p795 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p795 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1590.; cacheReadInputTokens=Some 1590.} None);
+  p795 "trim no slash" (String.escaped (A795.trim_base_url "http://h795/api/"));
+  p795 "trim empty" (String.escaped (A795.trim_base_url "/"));
+  p795 "encode reserved" (A795.encode_uri_component "a+b=c&d");
+  p795 "encode tilde bang" (A795.encode_uri_component "!795*()");
+  p795 "encode space pct" (A795.encode_uri_component "x@y:z795");
+  List.iter (fun s -> p795 ("valid2 "^s) (b795 (A795.valid_url s)))
+    ["http://h795:80/x"; "wss://h/x795"; "https://h/%2"; "http://h795-";
+     "https://h/p#795"; "http://[::1]"; "http://h:0"; "http://.h795"];
+  p795 "query append second" (A795.apply_query "http://h/p#frag" [("z",["795"])]);
+  p795 "query empty val" (A795.apply_query "http://h/p?b=0" [("b",[""])]);
+  p795 "query dup keys list" (A795.apply_query "http://h/p?a=0" [("a",["795";"1590"])]);
+  p795 "query multi vals2" (A795.apply_query "http://h/p" [("a",[]);("b",["795"])]);
+  p795 "render slash path" (match A795.endpoint_render ~base_url:"http://h/api/" ~path:"v795" () with Ok s->s|Error e->e);
+  p795 "render query list" (match A795.endpoint_render ~base_url:"http://h/" ~path:"/v795" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p795 "render no base path" (match A795.endpoint_render ~base_url:"" ~path:"/v795" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A795.history_message = { role; content } in
+  let call id name ns pe = A795.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A795.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A795.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A795.History_text t -> "text:"^t | A795.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A795.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js795 r.result | A795.History_file j -> "file:"^js795 j) m.content)^"]") msgs) in
+  let txt v = parse795 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p795 "norm call result same msg" (show (A795.normalize_tool_history [msg "assistant" [A795.History_text "first795"]; msg "assistant" [call "c795" "f795" None false];
+    msg "tool" [res "c795" "f795" None false (txt "ok795")]]));
+  p795 "norm pe call only" (show (A795.normalize_tool_history [msg "assistant" [call "795" "h795" (Some "ns795") true]; msg "tool" [res "795" "h795" (Some "ns795") true (txt "ok795")]]));
+  p795 "norm dup result" (show (A795.normalize_tool_history [msg "assistant" [call "795" "f" None false; call "1590" "g" None true];
+    msg "tool" [res "795" "f" None false (txt "a795"); res "1590" "g" None true (txt "dup795")]]));
+  p795 "norm system only" (show (A795.normalize_tool_history [msg "system" [A795.History_text "dev795"]]));
+  p795 "norm file part" (show (A795.normalize_tool_history [msg "user" [A795.History_file (parse795 {|{"uri":"u795.png","mime":"image/png"}|})]]));
+  p795 "norm ns mismatch" (show (A795.normalize_tool_history [msg "assistant" [call "795" "f" (Some "a795") false];
+    msg "tool" [res "795" "f" None false (txt "x795")]]));
+  p795 "norm assistant mid" (show (A795.normalize_tool_history [msg "assistant" [A795.History_text "mid795"]; msg "tool" [res "795" "f" None false (txt "x795")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A795.Fold_text t -> "T:"^t.text | A795.Fold_reasoning r -> "R:"^r.text
+    | A795.Fold_tool_call c -> "C:"^c.id^":"^c.name | A795.Fold_tool_result r -> "Res:"^r.id
+    | A795.Fold_compaction c -> "Comp:"^c.provider) (A795.fold_content st)) in
+  let fold evs = let st = A795.fold_empty () in List.iter (fun e -> ignore (A795.fold_reduce st e)) evs; st in
+  p795 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="795";text="a795";native=None};
+    Turn.Reasoning_delta{id="1590";text="r795";native=None}; Turn.Text_delta{id="795";text="b795";native=None}]));
+  p795 "fold complete stop" (match A795.fold_complete (fold [Turn.Text_delta{id="1";text="yo795";native=None};
+    Turn.Text_delta{id="1";text="more795";native=None}]) with Some _ -> "some" | None -> "none");
+  p795 "fold partial reasoning" (match A795.partial_of_fold (fold [Turn.Reasoning_delta{id="795";text="part795";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p795 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t795a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t795b";name="g795";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A795.fold_tool_call) -> c.id) (A795.fold_tool_calls st)));
+  p795 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p795 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b795";native=None}]));
+  p795 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au795 = A795.Auth in
+  p795 "secret placeholder2" (b795 (A795.Secret.is_placeholder (A795.Secret.make "placeholder795")) ^ b795 (A795.Secret.is_placeholder (A795.Secret.make ""))
+    ^ A795.Secret.to_string (A795.Secret.make "sk-795") ^ js795 (A795.Secret.to_json (A795.Secret.make "sk-795")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au795.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p795 "auth get header exact" (match Au795.get_header [("X-A","795");("x-a","1590")] "x-a" with Some v -> v | None -> "none");
+  p795 "auth set replace dup" (hdrs (Au795.set_header [("X-A","795");("x-a","1590")] "X-A" "2385"));
+  p795 "auth remove exact" (hdrs (Au795.remove_header [("X-A","795");("X-B","1590")] "x-b"));
+  p795 "auth bearer value" (apply (Au795.bearer "tok795") []);
+  p795 "auth header empty name" (apply (Au795.header "X-795" "") []);
+  p795 "auth api_key env first" (apply (Au795.from_authentication ~env:(fun n -> if n="K2" then Some "v795" else None) (Au795.api_key ["K1";"K2"]) None) []);
+  p795 "auth api_key env none" (apply (Au795.from_authentication ~env:(fun _ -> Some "env795") (Au795.api_key ["K795"]) None) []);
+  p795 "auth api_key explicit none" (apply (Au795.from_authentication ~env:(fun _ -> Some "env795") (Au795.api_key ["K"]) (Some (Some "tok795"))) []);
+  p795 "auth custom error" (apply (Au795.custom (fun hs -> Ok hs)) [("a795","b795")]);
+  p795 "auth and_then both ok" (apply (Au795.and_then (Au795.header "a" "795") (Au795.header "a" "1590")) []);
+  p795 "auth or_else second" (apply (Au795.or_else (Au795.custom (fun _ -> Error (Au795.missing "x795"))) (Au795.header "c" "1590")) []);
+  p795 "auth to_ai_error named" (let (t,m) = Au795.to_ai_error (Au795.missing "K795") in t^":"^m);
+  p795 "auth config env set" (apply (Au795.credential_bearer (Au795.config ~env:(fun _ -> Some "env795") "K795")) []);
+  (* media *)
+  p795 "kind forms4" (String.concat "," (List.map M795.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p795 ("detect2 "^l) (match M795.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf795","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p795 ("ext2 "^s) (match M795.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p795 "filetype upper ext" (match M795.file_media_type "junk795" "photo795.PNG" with Some t -> t | None -> "none");
+  p795 "filetype dotfile" (match M795.file_media_type "junk795" "noext795" with Some t -> t | None -> "none");
+  let asset a = a.M795.media_type ^ "|" ^ (match a.M795.source with M795.Bytes r -> "bytes:"^hex795 r.data | M795.Base64 r -> "b64:"^r.data | M795.Url r -> "url:"^r.url | M795.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M795.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p795 ("dataurl4 "^s) (tryasset (fun () -> M795.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p795 "parse data url b64" (match M795.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p795 ("isb64d "^String.escaped s) (b795 (M795.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p795 ("decodeheadd "^String.escaped s) (hex795 (M795.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p795 "b64 encode3" (String.concat "," (List.map M795.base64_encode [""; "a"; "ab"; "\x00\x01"; "1590"]));
+  p795 "make string url" (tryasset (fun () -> M795.make (M795.String_input "https://h/x795.jpg")));
+  p795 "make bytes png" (tryasset (fun () -> M795.make (M795.Bytes_input "GIF89a795")));
+  p795 "image data url" (tryasset (fun () -> M795.image (M795.String_input "https://h/x795.mp4")));
+  p795 "inline bytes2" (match M795.inline (M795.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p795 "inline url" (match M795.inline (M795.url ~media_type:"video/mp4" "https://h/i795.mp4") with Some _ -> "some" | None -> "none");
+  p795 "is_image forms2" (String.concat "," (List.map (fun mt -> b795 (M795.is_image_asset (M795.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p795 "source b64 json" (js795 (M795.source_to_json (M795.Base64 {data="QQ==";media_type="image/gif"})));
+  p795 "source ref json" (js795 (M795.source_to_json (M795.Ref {provider="openai";id="f795";media_type=Some "image/png"})));
+  p795 "source of json ref" (match M795.source_of_json (parse795 {|{"type":"url","url":"https://h/z795.png"}|}) with Some s -> js795 (M795.source_to_json s) | None -> "none");
+  p795 "asset json plain" (js795 (M795.asset_to_json (M795.bytes ~media_type:"image/gif" "GIF89a")));
+  p795 "local https ok" (match M795.local_file_rejection (M795.url "file:///tmp/x795.png") with Some m -> m | None -> "none");
+  p795 "expires set" (fo795 (M795.expires_at (M795.url ~expires_at:795. "https://h/x")));
+  p795 "from tool file https" (asset (M795.from_tool_file ~uri:"https://h/t795.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C795.No_explicit -> "none" | C795.Explicit_all -> "all" | C795.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p795 ("gateway4 "^s) (expl (C795.gateway_cache s)))
+    ["anthropic/claude-795"; "azure/gpt-795"; "vertex/gemini-795"; "cohere/x795"; "xai/x795"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C795.r_tools r.C795.r_system
+    (match r.C795.r_messages with None -> "none" | Some C795.Latest_user_message -> "user" | Some C795.Latest_assistant -> "asst" | Some (C795.Tail n) -> "tail"^string_of_int n) in
+  p795 "resolve object tail" (resolved (C795.resolve (Some (C795.Object {tools=Some true;system=Some true;messages=Some (Some (C795.Tail 0));ttl=Some "1h"}))));
+  p795 "resolve object none-msg" (resolved (C795.resolve (Some (C795.Object {tools=Some true;system=Some true;messages=Some (Some C795.Latest_assistant);ttl=Some "24h"}))));
+  p795 "resolve absent" (resolved (C795.resolve None));
+  p795 "select no-explicit auto" (resolved (C795.select_policy C795.No_explicit None));
+  p795 "select targets auto2" (resolved (C795.select_policy (C795.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C795.part = { kind; cache } in
+  let hint ttl : C795.hint = { ttl } in
+  let req tools system messages cache explicit : C795.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p795:C795.part) = p795.kind^(match p795.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C795.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C795.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C795.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C795.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C795.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C795.messages)^"]" in
+  let msgc role kinds : C795.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p795 "cache auto tools sys" (showreq (C795.apply (req [C795.Tool{name="b795";cache=None};C795.Namespace{name="ns795";tools=[C795.Tool{name="a795";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C795.Auto) C795.Explicit_all)));
+  p795 "cache manual tool hint2" (showreq (C795.with_manual (req [C795.Tool{name="t795";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C795.Explicit_all)
+    {C795.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p795 "cache manual mixed oob" (showreq (C795.with_manual (req [] [] [] None C795.Explicit_all)
+    {C795.tool_hints=[(-1,hint None)];system_hints=[(795,hint None)];message_hints=[((0,795),hint None)]}));
+  p795 "breakpoints cap0" (let bp = C795.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C795.max_breakpoints);
+  p795 "cache control hint5m" (let bp = C795.new_breakpoints () in
+    match C795.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs795 j | None -> "none");
+  p795 "cache control drain" (let bp = C795.new_breakpoints ~cap:2 () in
+    let first = C795.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C795.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p795 "places none policy" (b795 (C795.places_markers (req [] [] [] None C795.No_explicit)));
+  p795 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs795 v) (C795.openai_ttl_fields C795.Explicit_all (Some (C795.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p795 "manual of applied2" (let r = C795.apply (req [C795.Tool{name="t795";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C795.Auto) C795.Explicit_all) in
+    let m = C795.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p795 "partial to json2" (js795 (A795.partial_to_json {A795.text=""}));
+  p795 "partial of json text" (match A795.partial_of_json (parse795 {|{"text":"hi795"}|}) with Some x -> x.text | None -> "none");
+  p795 "partial of json scalar" (match A795.partial_of_json (parse795 {|{"text":795}|}) with Some x -> x.text | None -> "none");
+  p795 "with partial set" (let e = {A795.reason_tag="Y795";message="m795";partial=None} in
+    match (A795.with_partial e (Some {A795.text=""})).partial with Some x -> x.text | None -> "none");
+  p795 "with partial keep" (let e = {A795.reason_tag="Y795";message="m795";partial=Some {A795.text=""}} in
+    match (A795.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E795 = A795.Extraction in
+  p795 "ext consts2" (E795.provider ^ "|" ^ E795.route_name ^ "|" ^ string_of_int (List.length E795.answer_types));
+  p795 "ext endpoint plain" (E795.endpoint_path "/a/b795/" ^ "|" ^ E795.endpoint_path "");
+  p795 "ext body plain" (js795 (E795.body ~model_id:"m795" ~input:"" ~fields:[] ()));
+  p795 "ext validate bogus" (match E795.validate_fields [("f795", parse795 {|{"type":"bogus795"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p795 "ext is answer3" (String.concat "," (List.map (fun t -> b795 (E795.is_answer_type t)) ["boolean";"estimate";"bogus795";""]));
+  let dec t s = match E795.decode_answer t (parse795 s) with Ok j -> js795 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p795 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":795}|}); ("number",{|{"value":"795"}|});
+     ("date",{|{"value":795}|}); ("list",{|{"value":"x795"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E795.decode_response ~fields (parse795 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js795 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo795 u.inputTokens^"/"^fo795 u.outputTokens^"/"^fo795 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p795 "ext resp two fields" (resp [("f",parse795 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b795"}}}}|});
+  p795 "ext resp extra answer" (resp [("f",parse795 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":795}}}}|});
+  p795 "ext resp empty env" (resp [("f",parse795 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp795 = A795.Compaction in
+  p795 "comp part full" (match Cp795.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q795");("encrypted",Message.String "enc795")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p795 "comp part summary only2" (match Cp795.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p795")]) with
+    Some c -> c.provider | None -> "none");
+  p795 "comp part null" (match Cp795.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p795 "comp resp with usage" (match Cp795.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b795 (u <> None) | None -> "none");
+  p795 "comp resp scalar" (match Cp795.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p795 "comp can forms2" (String.concat "," (List.map (fun m -> b795 (Cp795.can_compact ?mechanism:m Cp795.no_compact_api))
+    [Some "endpoint"; Some "trigger795"; Some ""]));
+  p795 "comp unsupported trigger2" (match Cp795.unsupported_compaction ~provider:"p795" ~route:"r795" ~mechanism:"endpoint795" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p795 "comp unsupported endpoint2" (match Cp795.unsupported_compaction ~provider:"p795" ~route:"r795" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re795 = A795.Request_encoding in
+  p795 "enc of valid2" (String.concat "," (List.map (fun s -> match Re795.of_string s with Some e -> Re795.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p795 "enc threshold2" (string_of_int (Re795.fast_gzip_threshold / 795));
+  p795 "enc headers gzip" (let (hs, body) = Re795.headers ~encoding:Re795.Zstd "hi795" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p795 "enc compress small" (match Re795.compress "x795" (Some Re795.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p795 "enc compress none enc" (match Re795.compress "x795" (Some Re795.None_encoding) with Some _ -> "some" | None -> "none");
+  p795 "enc decompress plain" (match Re795.decompress Re795.Gzip "not-gzip795" with Some s -> s | None -> "none");
+  (* route *)
+  let module R795 = A795.Route_adapter in
+  let proto : (Json.t, string, int) R795.protocol = { id="p795";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R795.http ~name:"n795" ~kind:"k795" ~protocol:proto ~path:"v795" in
+  let model = { R795.id="m795"; provider="prov795"; api } in
+  let reqh = R795.request ~model:{model with api=R795.with_base_url api "http://h/base795/"} ~prompt:"hi795" in
+  p795 "route compile slash" (match R795.compile reqh with Ok pr -> pr.url ^ " " ^ js795 pr.body | Error e -> e.message);
+  p795 "route terminal ok" (match R795.require_terminal ~route:"r795"
+      [Turn.Text_delta{id="1";text="hi795";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p795 "route terminal no finish" (match R795.require_terminal ~route:"r795"
+      [Turn.Text_delta{id="1";text="hi795";native=None}; Turn.Text_delta{id="2";text="more795";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p795 "route stream empty" (match R795.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p795 "route generate finish2" (match R795.generate ~send:(fun ~url:_ ~body:_ -> "a795\nb795\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all795 = List.rev !collected795 in
+   let slice795 a795 b795 =
+     List.filteri (fun i795 _ -> i795 >= a795 && i795 < b795) all795
+   in
+   check "D795 1 token sub sum"
+     (slice795 0 8 =
+      [
+        "795.";
+        "0.";
+        "nan";
+        "794.5";
+        "0.";
+        "-inf";
+        "None";
+        "1591." ])
+   ;
+   check "D795 2 visible tool-result"
+     (slice795 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "2385.";
+        "{\"type\":\"error\",\"value\":\"e795\"}";
+        "{\"type\":\"json\",\"value\":[795]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D795 3 is-value sanitize"
+     (slice795 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D795 4 sanitize json allow repair"
+     (slice795 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D795 5 repair parse-partial"
+     (slice795 32 40 =
+      [
+        "780d0a79373935";
+        "0b1b";
+        "e29da4";
+        "\"a795\239\191\189\"";
+        "{\"k795\239\191\189\":\"v795\"}";
+        "{\"a\":[{\"b795\":[{\"c795\":\"\239\191\189795\"}]}]}";
+        "511 496 0 -796 0 12 0 13";
+        "{\\\"i\\\":795,}" ])
+   ;
+   check "D795 6 parse-partial shapes"
+     (slice795 40 48 =
+      [
+        "{'j':1590}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u795\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[795]";
+        "{}" ])
+   ;
+   check "D795 7 parse-partial allow merge"
+     (slice795 48 56 =
+      [
+        "\"x795\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "795" ])
+   ;
+   check "D795 8 merge cost-matches"
+     (slice795 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t795\"";
+        "[795]";
+        "{}";
+        "[795e999]";
+        "[795]";
+        "true";
+        "null" ])
+   ;
+   check "D795 9 cost-matches ops"
+     (slice795 64 72 =
+      [
+        "{\"a\":795}";
+        "\"s795\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":795}";
+        "{\"a\":{\"b\":1590}}";
+        "{\"a\":795}" ])
+   ;
+   check "D795 10 override factor"
+     (slice795 72 80 =
+      [
+        "{\"a\":795}";
+        "{\"a\":795}";
+        "{\"a\":{\"b\":795,\"c\":2385}}";
+        "{\"when\":{\"x\":795},\"a\":1590}";
+        "{\"a\":795}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D795 11 factor estimate"
+     (slice795 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D795 12 estimate facts trim encode"
+     (slice795 88 96 =
+      [
+        "false";
+        "{\"price\":795,\"overrides\":null}";
+        "{\"price\":795,\"overrides\":[\"x795\"]}";
+        "{\"price\":795,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1590},{\"price\":2385}]}";
+        "{\"price\":795,\"overrides\":[{\"when\":{\"x\":{\"equals\":795}},\"price\":1590},{\"price\":2385}]}";
+        "1.";
+        "1590.";
+        "795." ])
+   ;
+   check "D795 13 encode valid-url"
+     (slice795 96 104 =
+      [
+        "1.";
+        "795.";
+        "1.";
+        "0.";
+        "0.";
+        "1590.";
+        "1.59";
+        "1590." ])
+   ;
+   check "D795 14 valid-url query endpoint"
+     (slice795 104 112 =
+      [
+        "1264050.";
+        "795.";
+        "inf";
+        "serviceTier=flex795,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1590.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h795/api";
+        "" ])
+   ;
+   check "D795 15 endpoint normalize"
+     (slice795 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!795*()";
+        "x%40y%3Az795";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D795 16 normalize fold"
+     (slice795 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=795";
+        "http://h/p?b=";
+        "http://h/p?a=795&a=1590";
+        "http://h/p?b=795";
+        "http://h/apiv795" ])
+   ;
+   check "D795 17 fold secret auth"
+     (slice795 128 136 =
+      [
+        "http://h/v795?";
+        "InvalidRequest: Invalid request URL: /v795";
+        "assistant:[text:first795] | assistant:[call:c795/f795] | tool:[res:c795/f795={\"type\":\"text\",\"value\":\"ok795\"}]";
+        "assistant:[call:795/h795] | tool:[res:795/h795={\"type\":\"text\",\"value\":\"ok795\"}]";
+        "assistant:[call:795/f,call:1590/g] | tool:[res:795/f={\"type\":\"text\",\"value\":\"a795\"},res:1590/g={\"type\":\"text\",\"value\":\"dup795\"}]";
+        "system:[text:dev795]";
+        "user:[file:{\"uri\":\"u795.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:795/f] | tool:[res:795/f={\"type\":\"text\",\"value\":\"x795\"}]" ])
+   ;
+   check "D795 18 auth headers api-key"
+     (slice795 136 144 =
+      [
+        "assistant:[text:mid795] | tool:[res:795/f={\"type\":\"text\",\"value\":\"x795\"}]";
+        "T:a795b795,R:r795";
+        "none";
+        "None";
+        "t795a,t795b";
+        "";
+        "T:ab795";
+        "R:r" ])
+   ;
+   check "D795 19 auth custom media kind"
+     (slice795 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "795";
+        "x-a=2385";
+        "X-A=795";
+        "Ok authorization=Bearer tok795";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v795";
+        "Ok authorization=Bearer env795" ])
+   ;
+   check "D795 20 media detect extension"
+     (slice795 152 160 =
+      [
+        "Ok authorization=Bearer tok795";
+        "Ok a795=b795";
+        "Ok a=1590";
+        "Ok c=1590";
+        "Authentication:Missing auth credential: K795";
+        "Ok authorization=Bearer env795";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D795 21 media data-url base64"
+     (slice795 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D795 22 base64 make inline"
+     (slice795 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D795 23 inline source asset"
+     (slice795 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D795 24 asset gateway resolve"
+     (slice795 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTU5MA==";
+        "application/octet-stream|url:https://h/x795.jpg";
+        "image/gif|bytes:474946383961373935";
+        "application/octet-stream|url:https://h/x795.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D795 25 resolve select cache"
+     (slice795 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f795\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z795.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "795.";
+        "audio/mpeg|url:https://h/t795.mp3";
+        "all" ])
+   ;
+   check "D795 26 cache manual breakpoints"
+     (slice795 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D795 27 breakpoints places partial"
+     (slice795 208 216 =
+      [
+        "false true none";
+        "tools[b795,ns795(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t795] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D795 28 partial extraction"
+     (slice795 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi795";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D795 29 extraction decode response"
+     (slice795 224 232 =
+      [
+        "//a/b795/|/";
+        "{\"model\":\"m795\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D795 30 compaction encoding"
+     (slice795 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b795\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q795/-";
+        "none";
+        "none" ])
+   ;
+   check "D795 31 encoding route"
+     (slice795 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint795";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "2637";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D795 32 route terminal stream"
+     (slice795 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base795/v795 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
