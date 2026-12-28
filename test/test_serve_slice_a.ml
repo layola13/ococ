@@ -358603,5 +358603,812 @@ finish") reqh with
         "ok 1";
         "ok parts=1" ]))
   ;
+  (* D757 Provider_openai eighty-second deep
+     boundary remainder: rotation D754 openai
+     eighty-first/D755 gemini eighty-first/D756
+     ai_core eighty-second, next openai
+     eighty-second; self-take continuation,
+     D756 sent 103822 delivered awaiting
+     booking, muse 103823 routine covered,
+     member msgs record-only. explore measured
+     Provider_openai 2004 lines with eighty-one
+     prior faces still has a full remainder
+     (159/256 values differ from D754 after
+     rotation numeric normalization,
+     generic-numeric 136/256), so
+     Provider_openai eighty-second is taken.
+     Pins flipped spellings/shapes with
+     757/1514 values (255/255 gen573 shapes
+     flipped forward a->b, same as D751
+     direction, opposite D754): consts order
+     and model body, json float,
+     message_of_json, json_of_message, opt/int
+     field, native header, audio, media,
+     lower_user_content, wrap, assistant,
+     tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body757.inc /
+     labels757.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P757 = Provider_openai in
+  let js757 = P757.json_to_string in
+  let obj757 f757 = Message.Object f757 in
+  let str757 s757 = Message.String s757 in
+  let so757 = function None -> "None" | Some s757 -> "Some " ^ s757 in
+  let fo757 = function
+    | None -> "None" | Some f757 -> "Some " ^ string_of_float f757 in
+  let io757 = function
+    | None -> "None" | Some i757 -> "Some " ^ string_of_int i757 in
+  let b757 = string_of_bool in
+  let req757 ?(provider757 = "openai") ?(base_url757 = "")
+      ?(model757 = "m757") msgs757 =
+    { (P757.default_request ~provider:provider757 ~model:model757 msgs757)
+      with P757.base_url = base_url757 } in
+  let err757 (e757 : P757.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e757.problem e757.message (io757 e757.status) (so757 e757.code)
+      (so757 e757.body)
+      (match e757.http with
+       | None -> "None"
+       | Some h757 ->
+           h757.Provider_error.url ^ "/" ^ string_of_int h757.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k757, v757) -> k757 ^ "=" ^ v757) h757.headers))
+      (io757 e757.retry_after_ms) (so757 e757.cause) in
+  let usage757 = function
+    | None -> "None"
+    | Some (u757 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo757 u757.inputTokens) (fo757 u757.outputTokens)
+          (fo757 u757.nonCachedInputTokens) (fo757 u757.cacheReadInputTokens)
+          (fo757 u757.cacheWriteInputTokens) (fo757 u757.reasoningTokens)
+          (fo757 u757.totalTokens) (fo757 u757.cost_usd)
+          (match u757.cost_source with None -> "-" | Some s757 -> s757) in
+  let ev757 = function
+    | Turn.Text_start t757 -> "Text_start " ^ t757.id
+    | Turn.Text_delta t757 -> "Text_delta " ^ t757.id ^ " " ^ t757.text
+    | Turn.Text_end t757 -> "Text_end " ^ t757.id
+    | Turn.Reasoning_start t757 -> "Reasoning_start " ^ t757.id
+    | Turn.Reasoning_delta t757 ->
+        "Reasoning_delta " ^ t757.id ^ " " ^ t757.text
+    | Turn.Reasoning_end t757 -> "Reasoning_end " ^ t757.id
+    | Turn.Tool_input_start t757 -> "Tool_input_start " ^ t757.id ^ " " ^ t757.name
+    | Turn.Tool_input_delta t757 ->
+        "Tool_input_delta " ^ t757.id ^ " " ^ t757.name ^ " " ^ t757.text
+    | Turn.Tool_input_end t757 -> "Tool_input_end " ^ t757.id ^ " " ^ t757.name
+    | Turn.Tool_input_error t757 ->
+        "Tool_input_error " ^ t757.id ^ " " ^ t757.name ^ " raw=" ^ t757.raw
+    | Turn.Tool_call t757 ->
+        "Tool_call " ^ t757.id ^ " " ^ t757.name ^ " " ^ js757 t757.input
+        ^ " pe=" ^ (match t757.providerExecuted with
+                    | None -> "-" | Some x757 -> b757 x757)
+        ^ " nat=" ^ (match t757.native with
+                     | None -> "-" | Some ns757 -> js757 (obj757 ns757))
+    | Turn.Finish t757 ->
+        "Finish " ^ Turn.finish_reason_to_string t757.finish.Turn.reason
+        ^ " raw=" ^ Option.value t757.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage757 t757.usage
+    | Turn.Raw r757 -> "Raw " ^ js757 r757
+    | _ -> "Other" in
+  let evs757 = function
+    | Ok es757 ->
+        "Ok[" ^ string_of_int (List.length es757) ^ "] "
+        ^ String.concat " | " (List.map ev757 es757)
+    | Error e757 -> "Error " ^ err757 e757 in
+  let seq757 ?(require757 = true) ?(raw757 = false) payloads757 =
+    let parser757 =
+      P757.create_parser ~require_finish_reason:require757
+        ~include_raw:raw757 () in
+    let steps757 =
+      List.map (fun p757 -> evs757 (P757.step parser757 p757)) payloads757 in
+    String.concat " ;; " steps757
+    ^ " ;; finish: " ^ evs757 (P757.finish_events parser757) in
+  let sse757 ?(require757 = true) ?(raw757 = false) body757 =
+    evs757
+      (P757.parse_sse ~require_finish_reason:require757 ~include_raw:raw757
+         body757) in
+  let expl757 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t757 ->
+        "targets[" ^ String.concat "," t757.targets ^ "]cap="
+        ^ io757 t757.max_breakpoints in
+  let asset757 source757 mt757 : Ai_core.Media.asset =
+    { source = source757; media_type = mt757 } in
+  let bytes757 mt757 data757 =
+    asset757 (Ai_core.Media.Bytes { data = data757; media_type = mt757 }) mt757 in
+  let b64_757 mt757 data757 =
+    asset757 (Ai_core.Media.Base64 { data = data757; media_type = mt757 }) mt757 in
+  let url757 mt757 u757 =
+    asset757
+      (Ai_core.Media.Url { url = u757; media_type = Some mt757; expires_at = None })
+      mt757 in
+  let ref757 mt757 =
+    asset757
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt757 })
+      mt757 in
+  let try757 f757 = try js757 (f757 ()) with Failure m757 -> "Failure:" ^ m757 in
+  let text757 t757 = Ai_core.Content_part.Text t757 in
+  let med757 ?filename757 a757 =
+    Ai_core.Content_part.Media { asset = a757; filename = filename757; native = None } in
+  let marker757 = Some (obj757 [ ("type", str757 "ephemeral") ]) in
+  let asst757 ?(text757 = "") ?reasoning757 ?(parts757 = []) ?(calls757 = []) () =
+    P757.Assistant
+      { text = text757; reasoning = reasoning757; reasoning_parts = parts757;
+        tool_calls = calls757 } in
+  let call757 id757 name757 input757 : P757.tool_call =
+    { id = id757; name = name757; input = input757; native = None } in
+  let tool757 name757 =
+    P757.make_tool ~name:name757 ~description:"d" ~input_schema:(obj757 []) () in
+  let body757 r757 = try757 (fun () -> P757.body r757) in
+  let schema757 =
+    obj757
+      [ ("type", str757 "object");
+        ("properties", obj757 [ ("input", obj757 [ ("type", str757 "string") ]) ]);
+        ("required", Message.Array [ str757 "input" ]) ] in
+  let ff757 name757 =
+    P757.make_tool ~name:name757 ~description:"d" ~input_schema:schema757
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl757 r757 = expl757 (P757.explicit_of_request r757) in
+  let fr757 r757 =
+    match P757.map_finish_reason r757 with
+    | Ok f757 -> Turn.finish_reason_to_string f757
+    | Error e757 -> "Error:" ^ e757.problem ^ ":" ^ e757.message in
+   let collected757 = ref [] in
+   let p757 _label757 value757 = collected757 := value757 :: !collected757 in
+  (
+  p757 "consts rev" (P757.path ^ "|" ^ P757.default_base_url ^ "|" ^ P757.adapter);
+  p757 "body empty model slash" (body757 (req757 ~model757:"757@Model:757;z=1514" []));
+  p757 "js float 0" (js757 (Message.Float (757.375)));
+  p757 "js float 1" (js757 (Message.Float (-0.757)));
+  p757 "js float 2" (js757 (Message.Float (7.57e11)));
+  p757 "js float 3" (js757 (Message.Float (-1.514e14)));
+  p757 "js float 4" (js757 (Message.Float (757.1514)));
+  p757 "js float 5" (js757 (Message.Float (2e-323)));
+  p757 "js float 6" (js757 (Message.Float (7.57e-308)));
+  p757 "js float 7" (js757 (Message.Float (2.2250738585072014e-308)));
+  p757 "mj '00'" (js757 (P757.message_of_json (Json.Number "75700")));
+  p757 "mj '-00'" (js757 (P757.message_of_json (Json.Number "+757.5")));
+  p757 "mj '+2'" (js757 (P757.message_of_json (Json.Number "757E3")));
+  p757 "mj '007'" (js757 (P757.message_of_json (Json.Number "757_000_757")));
+  p757 "mj '2.'" (js757 (P757.message_of_json (Json.Number "757.e2")));
+  p757 "mj '.25'" (js757 (P757.message_of_json (Json.Number "-.757")));
+  p757 "mj '2e'" (js757 (P757.message_of_json (Json.Number "757e")));
+  p757 "mj '2e-'" (js757 (P757.message_of_json (Json.Number "757e+")));
+  p757 "mj '0x1f'" (js757 (P757.message_of_json (Json.Number "0b101")));
+  p757 "mj '2_000'" (js757 (P757.message_of_json (Json.Number "757_")));
+  p757 "jom 0.2" (Json.to_string (P757.json_of_message (Message.Float (0.))));
+  p757 "jom 2e6" (Json.to_string (P757.json_of_message (Message.Float (-7.57e5))));
+  p757 "jom 2e7" (Json.to_string (P757.json_of_message (Message.Float (7.57e-7))));
+  p757 "jom -2e-7" (Json.to_string (P757.json_of_message (Message.Float (2.718281828459045))));
+  p757 "jom 5.491234757890123" (Json.to_string (P757.json_of_message (Message.Float (nan))));
+  p757 "jom nan" (Json.to_string (P757.json_of_message (Message.Float (neg_infinity))));
+  p757 "jom infinity" (Json.to_string (P757.json_of_message (Message.Float (757.757))));
+  p757 "jom neg_infinity" (Json.to_string (P757.json_of_message (Message.Float (-757757757757757757.))));
+  p757 "field shape" (js757 (obj757 (P757.opt_field "aa757" (Some Message.Null) [("bb757", Message.Int 757)])));
+  p757 "field shape" (io757 (P757.int_field "nn757" (obj757 [("nn757", Message.Bool false)])));
+  p757 "native header" ((match P757.native_header (Some [("a", obj757 [("header", Message.Array [])])]) with None -> "None" | Some j757 -> Json.to_string j757));
+  p757 "native header" ((match P757.native_header (Some [("a", str757 "header")]) with None -> "None" | Some j757 -> Json.to_string j757));
+  p757 "native header" ((match P757.native_header (Some [("a", obj757 [("header", Message.Int 1514)]); ("b", obj757 [("header", Message.Array [str757 "h757"])])]) with None -> "None" | Some j757 -> Json.to_string j757));
+  p757 "native header" ((match P757.native_header (Some [("a", obj757 [("Header", str757 "cap757")])]) with None -> "None" | Some j757 -> Json.to_string j757));
+  p757 "native header" ((match P757.native_header (Some [("a", obj757 [("header", obj757 [("z757", str757 "nested757")])])]) with None -> "None" | Some j757 -> Json.to_string j757));
+  p757 "native header" ((match P757.native_header (Some [("k757", obj757 [("header", obj757 [])])]) with None -> "None" | Some j757 -> Json.to_string j757));
+  p757 "native header" ((match P757.native_header (Some [("a", obj757 [("header", Message.Null); ("header", str757 "second757")])]) with None -> "None" | Some j757 -> Json.to_string j757));
+  p757 "native header" ((match P757.native_header (Some [("header", obj757 [("header", str757 "deep757")])]) with None -> "None" | Some j757 -> Json.to_string j757));
+  p757 "audio audio/aac757" (P757.audio_format "audio/opus757");
+  p757 "audio audio/x-aac757" (P757.audio_format "audio/x-opus757");
+  p757 "audio audio/xx-aac757" (P757.audio_format "audio/vnd.opus757");
+  p757 "audio audio/X-AAC757" (P757.audio_format "Audio/Opus757");
+  p757 "audio aac" (P757.audio_format "opus");
+  p757 "audio x-flac" (P757.audio_format "x-opus");
+  p757 "audio audio/vnd.wave;codecs=757" (P757.audio_format "audio/ogg; codecs=757");
+  p757 "audio audio/" (P757.audio_format "audio757");
+  p757 "audio /" (P757.audio_format "757/");
+  p757 "audio " (P757.audio_format " ");
+  p757 "media" (try757 (fun () -> P757.lower_media_part (bytes757 "image/jxl757" "zz757") None));
+  p757 "media" (try757 (fun () -> P757.lower_media_part (b64_757 "image/bmp757" "Qk0=") (Some "x757.bmp")));
+  p757 "media" (try757 (fun () -> P757.lower_media_part (url757 "video/webm757" "http://v757") None));
+  p757 "media" (try757 (fun () -> P757.lower_media_part (bytes757 "video/mov757" "zz757") None));
+  p757 "media" (try757 (fun () -> P757.lower_media_part (ref757 "audio/mpeg757") None));
+  p757 "media" (try757 (fun () -> P757.lower_media_part (ref757 "image/gif757") (Some "n757.gif")));
+  p757 "media" (try757 (fun () -> P757.lower_media_part (bytes757 "text/csv757" "a,757") None));
+  p757 "media" (try757 (fun () -> P757.lower_media_part (url757 "audio/mpeg" "http://j757") None));
+  p757 "media" (try757 (fun () -> P757.lower_media_part (bytes757 "audio/aac757" "zz757") (Some "a757.aac")));
+  p757 "media" (try757 (fun () -> P757.lower_media_part (b64_757 "audio/opus757" "T2dn") None));
+  p757 "luc" (try757 (fun () -> P757.lower_user_content None [text757 "a757"; text757 "b757"]));
+  p757 "luc" (try757 (fun () -> P757.lower_user_content marker757 [text757 "m757"; med757 (bytes757 "image/png" "zz")]));
+  p757 "luc" (try757 (fun () -> P757.lower_user_content None [med757 (url757 "image/png" "http://i"); med757 (url757 "image/jpeg" "http://j")]));
+  p757 "luc" (try757 (fun () -> P757.lower_user_content marker757 []));
+  p757 "luc" (try757 (fun () -> P757.lower_user_content None [text757 ""]));
+  p757 "luc" (try757 (fun () -> P757.lower_user_content None [med757 (url757 "image/png" "http://i"); text757 "after757"]));
+  p757 "luc" (try757 (fun () -> P757.lower_user_content marker757 [text757 "x757"]));
+  p757 "luc" (try757 (fun () -> P757.lower_user_content (Some (obj757 [("type", str757 "ephemeral"); ("ttl", str757 "757")])) [text757 "b757"]));
+  p757 "wrap lower" (P757.wrap_system_update "&757;");
+  p757 "wrap lower" (P757.wrap_system_update "\"757\" & 'x'");
+  p757 "wrap lower" (P757.wrap_system_update "&quot;757&quot;");
+  p757 "wrap lower" (try757 (fun () -> P757.lower_message (P757.System "\r757")));
+  p757 "wrap lower" (try757 (fun () -> P757.lower_message (P757.User "\t u757 \n")));
+  p757 "wrap lower" (try757 (fun () -> P757.lower_message (P757.System_update "  ")));
+  p757 "wrap lower" (try757 (fun () -> P757.lower_message ~groq:true (P757.System_update "x757")));
+  p757 "wrap lower" (try757 (fun () -> P757.lower_message (P757.User_content [])));
+  p757 "wrap lower" (try757 (fun () -> P757.lower_message (P757.User_content [text757 "h757"; text757 "i757"])));
+  p757 "wrap lower" (try757 (fun () -> P757.lower_message ~custom:(P757.custom_tools [ff757 "f757"] ["grammar757"]) (P757.User "u757")));
+  p757 "assistant" (try757 (fun () -> P757.lower_message (asst757 ~text757:"a757" ~reasoning757:"r757" ())));
+  p757 "assistant" (try757 (fun () -> P757.lower_message (asst757 ~reasoning757:"" ())));
+  p757 "assistant" (try757 (fun () -> P757.lower_message ~groq:true (asst757 ~reasoning757:"r757" ())));
+  p757 "assistant" (try757 (fun () -> P757.lower_message (asst757 ~calls757:[call757 "757" "f757" (Message.Array [Message.Int 757])] ())));
+  p757 "assistant" (try757 (fun () -> P757.lower_message (asst757 ~text757:"t" ~calls757:[call757 "1" "f" (obj757 [("n757", str757 "v757")])] ())));
+  p757 "assistant" (try757 (fun () -> P757.lower_message (asst757 ~calls757:[call757 "1" "f" (Message.Float 7.57); call757 "22" "g" (Message.Bool false)] ())));
+  p757 "assistant" (try757 (fun () -> P757.lower_message ~custom:(P757.custom_tools [ff757 "f757"] ["text"]) (asst757 ~calls757:[call757 "1" "f" (obj757 [("input", str757 "hi757")])] ())));
+  p757 "assistant" (try757 (fun () -> P757.lower_message ~custom:(P757.custom_tools [ff757 "f757"] ["text"]) (asst757 ~calls757:[call757 "1" "f" (obj757 [("input", Message.Null)])] ())));
+  p757 "assistant" (try757 (fun () -> P757.lower_message ~custom:(P757.custom_tools [ff757 "f757"] ["text"]) (asst757 ~calls757:[call757 "1" "g" (obj757 [("input", obj757 [])])] ())));
+  p757 "assistant" (try757 (fun () -> P757.lower_message (asst757 ~parts757:[("p757", None); ("q757", Some [("openai", obj757 [("k757", str757 "v757")])])] ~text757:"t757" ())));
+  p757 "toolcontent" (try757 (fun () -> P757.lower_message (P757.Tool_result {id="x757"; content="r757"})));
+  p757 "toolcontent" (try757 (fun () -> P757.lower_message (P757.Tool_result {id=" "; content=" "})));
+  p757 "toolcontent" (try757 (fun () -> P757.lower_message (P757.Tool_result_content {id="1"; content=[med757 (url757 "image/png" "http://i"); text757 "cap757 tail"]})));
+  p757 "toolcontent" (try757 (fun () -> P757.lower_message (P757.Tool_result_content {id="1"; content=[text757 "only757"]})));
+  p757 "toolcontent" (try757 (fun () -> P757.lower_message (P757.Assistant_content [])));
+  p757 "toolcontent" (try757 (fun () -> P757.lower_message (P757.Assistant_content [text757 "a757"; med757 (url757 "image/png" "http://i")])));
+  p757 "toolcontent" (try757 (fun () -> P757.lower_message (P757.Assistant_compaction {provider="r757"; id=None; encrypted=Some "e757"; text=None})));
+  p757 "toolcontent" (try757 (fun () -> P757.lower_message (P757.Effort_update (Some "low757"))));
+  p757 "cached" (try757 (fun () -> P757.lower_message_cached marker757 (P757.System "s757")));
+  p757 "cached" (try757 (fun () -> P757.lower_message_cached None (P757.User_content [text757 "c757"])));
+  p757 "cached" (try757 (fun () -> P757.lower_message_cached marker757 (P757.User "u757")));
+  p757 "cached" (try757 (fun () -> P757.lower_message_cached marker757 (P757.User_content [text757 "a757"; text757 "b757"])));
+  p757 "cached" (try757 (fun () -> P757.lower_message_cached marker757 (asst757 ~text757:"t757" ~reasoning757:"r757" ())));
+  p757 "cached" (try757 (fun () -> P757.lower_message_cached marker757 (P757.Tool_result {id="1"; content="r757"})));
+  p757 "cached" (js757 (Message.Array (P757.lower_messages_cached marker757 (P757.User "u757"))));
+  p757 "cached" (js757 (Message.Array (P757.lower_messages_cached None (P757.Tool_result_content {id="1"; content=[text757 "a757"; text757 "b757"]}))));
+  p757 "cached" (js757 (Message.Array (P757.lower_messages_cached None (P757.User_content [med757 (url757 "image/png" "http://i")]))));
+  p757 "cached" (try757 (fun () -> P757.lower_message_cached marker757 (P757.System_update "x757")));
+  p757 "has tool" (b757 (P757.has_tool_history [P757.Tool_result {id="1"; content="r757"}]));
+  p757 "has tool" (b757 (P757.has_tool_history [asst757 ~calls757:[call757 "1" "f757" (obj757 [])] ()]));
+  p757 "has tool" (b757 (P757.has_tool_history [P757.System_update "x757"]));
+  p757 "has tool" (b757 (P757.has_tool_history [P757.Assistant_content [med757 (url757 "image/png" "http://i")]]));
+  p757 "has tool" (b757 (P757.has_tool_history [asst757 ~parts757:[("p757", None)] ()]));
+  p757 "has tool" (b757 (P757.has_tool_history [P757.User "u757"; P757.Tool_result_content {id="1"; content=[text757 "r757"]}]));
+  p757 "contains" (b757 (P757.contains_sub "7575" "55"));
+  p757 "contains" (b757 (P757.contains_sub "abc" "c757"));
+  p757 "contains" (b757 (P757.contains_sub "" "757"));
+  p757 "detect" (P757.max_tokens_field (req757 ~provider757:"groq757" ~base_url757:"" []) ^ "/" ^ b757 (P757.supports_store (req757 ~provider757:"groq757" ~base_url757:"" [])) ^ "/" ^ b757 (P757.supports_strict_mode (req757 ~provider757:"groq757" ~base_url757:"" [])));
+  p757 "detect" (P757.max_tokens_field (req757 ~provider757:"openrouter757" ~base_url757:"" []) ^ "/" ^ b757 (P757.supports_store (req757 ~provider757:"openrouter757" ~base_url757:"" [])) ^ "/" ^ b757 (P757.supports_strict_mode (req757 ~provider757:"openrouter757" ~base_url757:"" [])));
+  p757 "detect" (P757.max_tokens_field (req757 ~provider757:"together757" ~base_url757:"" []) ^ "/" ^ b757 (P757.supports_store (req757 ~provider757:"together757" ~base_url757:"" [])) ^ "/" ^ b757 (P757.supports_strict_mode (req757 ~provider757:"together757" ~base_url757:"" [])));
+  p757 "detect" (P757.max_tokens_field (req757 ~provider757:"fireworks757" ~base_url757:"" []) ^ "/" ^ b757 (P757.supports_store (req757 ~provider757:"fireworks757" ~base_url757:"" [])) ^ "/" ^ b757 (P757.supports_strict_mode (req757 ~provider757:"fireworks757" ~base_url757:"" [])));
+  p757 "detect" (P757.max_tokens_field (req757 ~provider757:"cerebras757" ~base_url757:"" []) ^ "/" ^ b757 (P757.supports_store (req757 ~provider757:"cerebras757" ~base_url757:"" [])) ^ "/" ^ b757 (P757.supports_strict_mode (req757 ~provider757:"cerebras757" ~base_url757:"" [])));
+  p757 "detect" (P757.max_tokens_field (req757 ~provider757:"xai757" ~base_url757:"" []) ^ "/" ^ b757 (P757.supports_store (req757 ~provider757:"xai757" ~base_url757:"" [])) ^ "/" ^ b757 (P757.supports_strict_mode (req757 ~provider757:"xai757" ~base_url757:"" [])));
+  p757 "detect" (P757.max_tokens_field (req757 ~provider757:"perplexity757" ~base_url757:"" []) ^ "/" ^ b757 (P757.supports_store (req757 ~provider757:"perplexity757" ~base_url757:"" [])) ^ "/" ^ b757 (P757.supports_strict_mode (req757 ~provider757:"perplexity757" ~base_url757:"" [])));
+  p757 "detect" (P757.max_tokens_field (req757 ~provider757:"x" ~base_url757:"https://api.z.ai/api/paas/v4" []) ^ "/" ^ b757 (P757.supports_store (req757 ~provider757:"x" ~base_url757:"https://api.deepseek.com/v1" [])) ^ "/" ^ b757 (P757.supports_strict_mode (req757 ~provider757:"x" ~base_url757:"https://api.deepseek.com/v1" [])));
+  p757 "detect" (P757.max_tokens_field (req757 ~provider757:"x" ~base_url757:"https://api.moonshot.cn/v1" []) ^ "/" ^ b757 (P757.supports_store (req757 ~provider757:"x" ~base_url757:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b757 (P757.supports_strict_mode (req757 ~provider757:"x" ~base_url757:"https://api.z.ai/api/paas/v4" [])));
+  p757 "explicit" (show_expl757 (req757 ~provider757:"openai" ~base_url757:"" ~model757:"gpt-757" []));
+  p757 "explicit" (show_expl757 (req757 ~provider757:"digitalocean" ~base_url757:"" ~model757:"m757" []));
+  p757 "explicit" (show_expl757 (req757 ~provider757:"openrouter" ~base_url757:"" ~model757:"anthropic/claude-757" []));
+  p757 "explicit" (show_expl757 (req757 ~provider757:"openrouter" ~base_url757:"" ~model757:"openai/gpt-757-mini" []));
+  p757 "explicit" (show_expl757 (req757 ~provider757:"alibaba" ~base_url757:"" ~model757:"qwen3-757-max" []));
+  p757 "explicit" (show_expl757 (req757 ~provider757:"alibaba" ~base_url757:"" ~model757:"qwq-757" []));
+  p757 "explicit" (show_expl757 (req757 ~provider757:"alibaba" ~base_url757:"" ~model757:"glm-757" []));
+  p757 "explicit" (show_expl757 (req757 ~provider757:"x" ~base_url757:"https://openrouter.ai/api/v1" ~model757:"google/gemini-757" []));
+  p757 "explicit" (show_expl757 (req757 ~provider757:"x" ~base_url757:"https://inference.do-ai.run/v1" ~model757:"claude757" []));
+  p757 "split" ((let (s757,o757,r757)=P757.split_system [P757.System "a757"] in String.concat "+" s757 ^ "@" ^ string_of_int o757 ^ "/" ^ string_of_int (List.length r757)));
+  p757 "split" ((let (s757,o757,r757)=P757.split_system [P757.System_update "x757"; P757.System "a757"; P757.User "u"] in String.concat "+" s757 ^ "@" ^ string_of_int o757 ^ "/" ^ string_of_int (List.length r757)));
+  p757 "split" ((let (s757,o757,r757)=P757.split_system [P757.User "u"; P757.System_update "x757"] in String.concat "+" s757 ^ "@" ^ string_of_int o757 ^ "/" ^ string_of_int (List.length r757)));
+  p757 "split" ((let (s757,o757,r757)=P757.split_system [P757.System ""; P757.User "u"; P757.System "d757"] in String.concat "+" s757 ^ "@" ^ string_of_int o757 ^ "/" ^ string_of_int (List.length r757)));
+  p757 "abstract" ((let a757=P757.abstract_message (P757.System "s757") in a757.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt757 -> pt757.Ai_core.Cache_policy.kind) a757.content)));
+  p757 "abstract" ((let a757=P757.abstract_message (P757.User "u757") in a757.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt757 -> pt757.Ai_core.Cache_policy.kind) a757.content)));
+  p757 "abstract" ((let a757=P757.abstract_message (P757.Tool_result {id="1"; content="r757"}) in a757.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt757 -> pt757.Ai_core.Cache_policy.kind) a757.content)));
+  p757 "abstract" ((let a757=P757.abstract_message (P757.Assistant_content [text757 "a757"]) in a757.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt757 -> pt757.Ai_core.Cache_policy.kind) a757.content)));
+  p757 "abstract" ((let a757=P757.abstract_message (P757.Effort_update None) in a757.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt757 -> pt757.Ai_core.Cache_policy.kind) a757.content)));
+  p757 "cache" ((let (mm757,tm757)=P757.cache_markers (req757 [P757.User "u757"]) in string_of_int (List.length mm757) ^ "/" ^ string_of_int (List.length tm757)));
+  p757 "cache" ((let (mm757,tm757)=P757.cache_markers { (req757 ~provider757:"openrouter" [P757.System "s"; P757.User "u"]) with P757.tools=[tool757 "f757"] } in String.concat "," (List.map (fun (i757,m757)->string_of_int i757 ^ "=" ^ (match m757 with None->"-"|Some v757->js757 v757)) mm757) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v757->js757 v757) tm757)));
+  p757 "cache" ((let p757=P757.cache_placement { (req757 ~provider757:"digitalocean" [P757.System "s"; P757.User "u"]) with P757.tools=[tool757 "f757"; tool757 "g757"] } in string_of_int (List.length p757.system_hints) ^ "/" ^ string_of_int (List.length p757.message_hints) ^ "/" ^ string_of_int (List.length p757.tool_hints)));
+  p757 "cache" (body757 { (req757 ~provider757:"openrouter" [P757.System "s"; P757.User "u"]) with P757.tools=[tool757 "f757"] });
+  p757 "cache" (body757 { (req757 [P757.System "s"; P757.User "u"]) with P757.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some true });
+  p757 "cache" (body757 { (req757 [P757.System "s"; P757.User "u"]) with P757.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=None });
+  p757 "body opts" (body757 { (req757 [P757.User "u"]) with P757.max_tokens=Some 757 });
+  p757 "body opts" (body757 { (req757 [P757.User "u"]) with P757.temperature=Some 0.757 });
+  p757 "body opts" (body757 { (req757 [P757.User "u"]) with P757.top_p=Some 0.757; frequency_penalty=Some 0.757; presence_penalty=Some (-0.757) });
+  p757 "body opts" (body757 { (req757 [P757.User "u"]) with P757.seed=Some 757; stop=Some ["b757"] });
+  p757 "body opts" (body757 { (req757 [P757.User "u"]) with P757.reasoning_effort=Some "low757" });
+  p757 "body opts" (body757 { (req757 [P757.User "u"]) with P757.store=Some true });
+  p757 "body opts" (body757 { (req757 [P757.User "u"]) with P757.parallel_tool_calls=Some false });
+  p757 "body opts" (body757 { (req757 [P757.User "u"]) with P757.metadata=Some [("k757","v757")]; safety_identifier=Some "s757"; prompt_cache_key=Some "k757"; service_tier=Some "default757"; verbosity=Some "low757" });
+  p757 "body opts" (body757 { (req757 [P757.User "u"]) with P757.stream_usage=true });
+  p757 "body tools" (body757 { (req757 [P757.User "u"]) with P757.tools=[tool757 "f757"] });
+  p757 "body tools" (body757 { (req757 [P757.User "u"]) with P757.tools=[tool757 "f757"; tool757 "g757"]; tool_choice=Some P757.Auto });
+  p757 "body tools" (body757 { (req757 [P757.User "u"]) with P757.tools=[tool757 "f757"; tool757 "g757"]; tool_choice=Some P757.Required });
+  p757 "body tools" (body757 { (req757 [P757.User "u"]) with P757.tools=[tool757 "f757"]; tool_choice=Some P757.None_choice });
+  p757 "body tools" (body757 { (req757 [P757.User "u"]) with P757.tools=[tool757 "f757"]; tool_choice=Some (P757.Function "g757") });
+  p757 "body tools" (body757 { (req757 [P757.User "u"]) with P757.tool_choice=Some P757.Auto });
+  p757 "body tools" (body757 { (req757 [P757.User "u"]) with P757.tool_choice=Some P757.None_choice });
+  p757 "body tools" (body757 { (req757 [P757.User "u"]) with P757.tools=[P757.make_tool ~name:"" ~description:"" ~input_schema:Message.Null ()] });
+  p757 "body tools" (body757 { (req757 ~provider757:"groq" [P757.User "u"]) with P757.groq=true; tools=[tool757 "f757"] });
+  p757 "body msgs" (body757 (req757 [P757.System "s757"; P757.User "u757"; asst757 ~text757:"a757" (); P757.User "v757"]));
+  p757 "body msgs" (body757 (req757 [P757.User "u"; P757.System_update "x757"; P757.User "v757"]));
+  p757 "body msgs" (body757 (req757 [P757.System "s757"; P757.System_update "x757"; P757.User "u"]));
+  p757 "body msgs" (body757 (req757 [P757.System ""; P757.System "s757"; P757.User "u"]));
+  p757 "body msgs" (body757 { (req757 [P757.User "u"]) with P757.groq=true; reasoning_format=Some "raw"; include_reasoning=Some false; user=Some "u757" });
+  p757 "body msgs" (body757 { (req757 ~model757:"gpt-oss-757b" [P757.User "u"]) with P757.groq=true });
+  p757 "body msgs" (body757 { (req757 [asst757 ~text757:"t757" ~reasoning757:"r757" ()]) with P757.groq=true });
+  p757 "body msgs" (body757 (req757 [P757.Tool_result {id="1"; content="r757"}; P757.User "u757"]));
+  p757 "classify" (err757 (P757.classify ~message:"m757" ()));
+  p757 "classify" (err757 (P757.classify ~message:"" ~status:757 ()));
+  p757 "classify" (err757 (P757.classify ~message:"Rate limit exceeded757" ()));
+  p757 "classify" (err757 (P757.classify ~message:"insufficient quota757" ~status:402 ()));
+  p757 "classify" (err757 (P757.classify ~message:"m" ~status:757 ~code:"invalid api key757" ()));
+  p757 "classify" (err757 (P757.classify ~message:"m" ~status:757 ~code:"model not found757" ()));
+  p757 "classify" (err757 (P757.classify ~message:"m" ~status:757 ~retry_after_ms:757 ()));
+  p757 "classify" (err757 (P757.classify ~message:"m" ~status:757 ~headers:[("retry-after","757")] ~url:"https://api.openai.com/v757" ()));
+  p757 "classify" (err757 (P757.classify ~message:"Context length exceeded757" ~status:757 ()));
+  p757 "http ci" (err757 (P757.with_http (P757.classify ~message:"m757" ()) ~url:"https://c757" ~status:757 ~headers:[]));
+  p757 "http ci" (err757 (P757.with_http (P757.classify ~message:"m757b" ~status:757 ()) ~url:"https://d757" ~status:(-757) ~headers:[("Z757","w")]));
+  p757 "http ci" (b757 (P757.contains_ci "World757" "ORL"));
+  p757 "http ci" (b757 (P757.contains_ci "World757" "orld757 "));
+  p757 "http ci" (b757 (P757.contains_ci "" "a"));
+  p757 "http ci" (b757 (P757.contains_ci "xyz757" ""));
+  p757 "finish stop" (fr757 "STOP");
+  p757 "finish length" (fr757 "Length");
+  p757 "finish tool_calls" (fr757 "tool-calls");
+  p757 "finish content_filter" (fr757 "content-filter");
+  p757 "finish function_call" (fr757 "function-call");
+  p757 "finish eos" (fr757 "EOS");
+  p757 "finish end_turn" (fr757 "end-turn");
+  p757 "finish max_tokens" (fr757 "max-tokens");
+  p757 "finish refusal" (fr757 "Refusal");
+  p757 "usage" (fo757 (P757.sum_tokens [Some 757.; Some 7.57]));
+  p757 "usage" (fo757 (P757.sum_tokens [Some (-757.); Some 757.]));
+  p757 "usage" (usage757 (P757.map_usage None));
+  p757 "usage" (usage757 (P757.map_usage (Some (obj757 []))));
+  p757 "usage" (usage757 (P757.map_usage (Some (obj757 [("prompt_tokens",Message.Int 757);("completion_tokens",Message.Int 757);("total_tokens",Message.Int 1514)]))));
+  p757 "usage" (usage757 (P757.map_usage (Some (obj757 [("prompt_tokens",Message.Int 757);("prompt_tokens_details",obj757 [("cached_tokens",Message.Int 757)])]))));
+  p757 "usage" (usage757 (P757.map_usage (Some (obj757 [("completion_tokens",Message.Int 757);("completion_tokens_details",obj757 [("reasoning_tokens",Message.Int 757)])]))));
+  p757 "usage" (usage757 (P757.map_usage (Some (obj757 [("prompt_tokens",Message.Float 757.9);("completion_tokens",str757 "757")]))));
+  p757 "usage" (usage757 (P757.map_usage (Some (obj757 [("cost",Message.Float 0.757)]))));
+  p757 "reasoning" ((match P757.reasoning_delta (obj757 [("reasoning_content",str757 "r757")]) with None->"None"|Some (k757,t757)->k757^"="^t757));
+  p757 "reasoning" ((match P757.reasoning_delta (obj757 [("reasoning",str757 "r757")]) with None->"None"|Some (k757,t757)->k757^"="^t757));
+  p757 "reasoning" ((match P757.reasoning_delta (obj757 [("reasoning_text",str757 "r757b");("reasoning",str757 "r757")]) with None->"None"|Some (k757,t757)->k757^"="^t757));
+  p757 "reasoning" ((match P757.reasoning_delta (obj757 []) with None->"None"|Some (k757,t757)->k757^"="^t757));
+  p757 "reasoning" (so757 (P757.reasoning_detail_text (obj757 [("reasoning_details",Message.Array [obj757 [("type",str757 "reasoning.text");("text",str757 "T757")]])]) ~hide_summary:false));
+  p757 "reasoning" (so757 (P757.reasoning_detail_text (obj757 [("reasoning_details",Message.Array [obj757 [("type",str757 "summary");("summary",str757 "S757")]])]) ~hide_summary:true));
+  p757 "reasoning" (so757 (P757.reasoning_detail_text (obj757 [("reasoning_details",str757 "x757")]) ~hide_summary:false));
+  p757 "reasoning" (so757 (P757.reasoning_detail_text (obj757 [("reasoning_details",Message.Array [obj757 [("type",str757 "other757")]])]) ~hide_summary:false));
+  p757 "step" (seq757 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"e757\",\"function\":{\"name\":\"g757\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p757 "step" (seq757 ["{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p757 "step" (seq757 ["{\"choices\":[{\"delta\":{\"refusal\":\"no757\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p757 "step" (seq757 ["{\"error\":{\"message\":\"boom757\",\"code\":\"c757\"}}"]);
+  p757 "step" (seq757 ["garbage757"; "{\"choices\":[{\"delta\":{\"content\":\"a757\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p757 "step" (seq757 ["{\"choices\":[{\"delta\":{\"content\":757},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p757 "step" (seq757 ["{\"choices\":null}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p757 "step" (seq757 ["{\"choices\":[{\"delta\":null,\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p757 "step" (seq757 ["{\"choices\":[{\"delta\":{\"content\":\"a757\",\"reasoning_content\":\"r757\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p757 "step usage" (seq757 ["{\"usage\":{\"prompt_tokens\":757,\"prompt_tokens_details\":{\"cached_tokens\":757}}}"; "[DONE]"]);
+  p757 "step usage" (seq757 ["{\"choices\":[{\"delta\":{\"content\":\"a757\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":1514}}"; "[DONE]"]);
+  p757 "step usage" (seq757 ~raw757:true ["{\"choices\":[{\"delta\":{\"content\":\"a757\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p757 "step usage" (seq757 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r757\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p757 "step usage" (seq757 ["{\"choices\":[{\"delta\":{\"content\":\"x757\"},\"finish_reason\":\"eos757\"}]}"; "[DONE]"]);
+  p757 "step usage" (seq757 ["{\"choices\":[{\"delta\":{\"content\":\"a757\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":7.57}}"; "[DONE]"]);
+  p757 "step tools" (seq757 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":1,\"id\":\"d757\",\"function\":{\"name\":\"g757\",\"arguments\":\"{\\\"y\\\":757}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p757 "step tools" (seq757 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c757\",\"function\":{\"name\":\"f757\",\"arguments\":\"{\\\"x757\\\":\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"757\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p757 "step tools" (seq757 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c757\",\"function\":{\"name\":\"f757\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c757\",\"function\":{\"name\":\"f757\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p757 "step tools" (seq757 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c757\",\"function\":{\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p757 "step tools" (seq757 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":757,\"function\":{\"name\":\"f757\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p757 "step tools" (seq757 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c757\",\"function\":{\"name\":\"f757\",\"arguments\":\"not json757\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p757 "sse" (sse757 "id: 757\ndata: {\"choices\":[{\"delta\":{\"content\":\"a757\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p757 "sse" (sse757 "retry: 757\ndata: {\"choices\":[{\"delta\":{\"content\":\"b757\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p757 "sse" (sse757 "data: [DONE] \n\n");
+  p757 "sse" (sse757 "");
+  p757 "sse" (sse757 ~require757:false "data: {\"choices\":[{\"delta\":{\"content\":\"a757\"},\"finish_reason\":\"length\"}]}\n\n");
+  p757 "sse" (sse757 "event: error757\ndata: {\"error\":{\"message\":\"boom757\"}}\n\n");
+  p757 "sse" (sse757 "data: {\"choices\":[{\"delta\":{\"content\":\"a757\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]");
+  p757 "sse" (sse757 "data: {\"choices\":[{\"delta\":{\"content\":\"a757\"}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p757 "custom" (String.concat "," (List.map fst (P757.custom_tools [ff757 "f757"] ["text"; "grammar757"])));
+  p757 "custom" (String.concat "," (List.map fst (P757.custom_tools [ff757 "f757"; ff757 "g757"] ["text"])));
+  p757 "custom" (String.concat "," (List.map fst (P757.custom_tools [ff757 "f757"] [])));
+  p757 "custom" (body757 { (req757 [P757.User "u"]) with P757.tools=[ff757 "f757"]; freeform_formats=["grammar757"; "text"] });
+  p757 "custom" (body757 { (req757 [P757.User "u"]) with P757.tools=[tool757 "g757"; ff757 "f757"]; freeform_formats=["text"] });
+  p757 "custom" (body757 { (req757 [P757.User "u"; asst757 ~calls757:[call757 "c1" "f757" (obj757 [("input",str757 "hi757")])] ()]) with P757.tools=[ff757 "f757"]; freeform_formats=["text"] });
+  p757 "tail" (body757 (req757 ~provider757:"openrouter" ~base_url757:"https://example.org/v757" ~model757:"org757/m757" [P757.User "u"]));
+  p757 "tail" (js757 (Message.Array [Message.Array [Message.Int 757]; Message.Null; str757 "y757"]));
+  p757 "tail" (seq757 ["{\"choices\":[{\"delta\":{\"content\":\"a757\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late757\"}}"]);
+  p757 "tail" (usage757 (P757.map_usage (Some (obj757 [("cost",Message.Float 0.757);("prompt_tokens",Message.Int 1514)]))));
+  p757 "tail" (fr757 "length757");
+  p757 "tail" (P757.audio_format "audio/ogg; codecs=opus757");
+  p757 "tail" (try757 (fun () -> P757.lower_message (P757.User_content [med757 (url757 "image/png" "http://i"); text757 "cap757"])));
+  p757 "tail" (body757 { (req757 [P757.User "u"]) with P757.tools=[tool757 "f757"]; parallel_tool_calls=Some false; tool_choice=Some P757.None_choice })
+   );
+   let all757 = List.rev !collected757 in
+   let slice757 a757 b757 =
+     List.filteri (fun i757 _ -> i757 >= a757 && i757 < b757) all757
+   in
+   check "D757 1 consts rev"
+     (slice757 0 8 =
+      [
+        "/chat/completions|https://api.openai.com/v1|openai-chat";
+        "{\"model\":\"757@Model:757;z=1514\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "757.375";
+        "-0.757";
+        "757000000000.0";
+        "-151400000000000.0";
+        "757.151";
+        "1.97626e-323" ])
+   ;
+   check "D757 2 js float 6"
+     (slice757 8 16 =
+      [
+        "7.57e-308";
+        "2.22507e-308";
+        "75700";
+        "757.5";
+        "757000.0";
+        "757000757";
+        "75700.0";
+        "-0.757" ])
+   ;
+   check "D757 3 mj '2e'"
+     (slice757 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "5";
+        "757";
+        "0";
+        "-757000";
+        "7.57e-07";
+        "2.71828" ])
+   ;
+   check "D757 4 jom 5.491234757890123"
+     (slice757 24 32 =
+      [
+        "nan";
+        "-inf";
+        "757.757";
+        "-7.57758e+17";
+        "{\"bb757\":757,\"aa757\":null}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D757 5 native header"
+     (slice757 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"deep757\"";
+        "opus757";
+        "opus757" ])
+   ;
+   check "D757 6 audio audio/xx-aac757"
+     (slice757 40 48 =
+      [
+        "vnd.opus757";
+        "Opus757";
+        "opus";
+        "opus";
+        "ogg; codecs=757";
+        "audio757";
+        "";
+        " " ])
+   ;
+   check "D757 7 media"
+     (slice757 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/jxl757;base64,eno3NTc=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/bmp757;base64,Qk0=\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v757\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/mov757;base64,eno3NTc=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/csv757";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D757 8 media"
+     (slice757 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno3NTc=\",\"format\":\"aac757\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"T2dn\",\"format\":\"opus757\"}}";
+        "\"a757b757\"";
+        "[{\"type\":\"text\",\"text\":\"m757\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}}]";
+        "[]";
+        "\"\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"after757\"}]" ])
+   ;
+   check "D757 9 luc"
+     (slice757 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"x757\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"text\",\"text\":\"b757\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"757\"}}]";
+        "<system-update>\010&amp;757;\010</system-update>";
+        "<system-update>\010\"757\" &amp; 'x'\010</system-update>";
+        "<system-update>\010&amp;quot;757&amp;quot;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\r757\"}";
+        "{\"role\":\"user\",\"content\":\"\\t u757 \\n\"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n  \\n</system-update>\"}" ])
+   ;
+   check "D757 10 wrap lower"
+     (slice757 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx757\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h757i757\"}";
+        "{\"role\":\"user\",\"content\":\"u757\"}";
+        "{\"role\":\"assistant\",\"content\":\"a757\",\"reasoning_content\":\"r757\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r757\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"757\",\"type\":\"function\",\"function\":{\"name\":\"f757\",\"arguments\":\"[757]\"}}]}" ])
+   ;
+   check "D757 11 assistant"
+     (slice757 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"n757\\\":\\\"v757\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"7.57\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"false\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"hi757\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":null}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":{}}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t757\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"x757\",\"content\":\"r757\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\" \",\"content\":\" \"}" ])
+   ;
+   check "D757 12 toolcontent"
+     (slice757 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap757 tail\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only757\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"s757\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":\"c757\"}" ])
+   ;
+   check "D757 13 cached"
+     (slice757 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u757\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"a757\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"b757\"}]}";
+        "{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"t757\",\"cache_control\":{\"type\":\"ephemeral\"}}],\"reasoning_content\":\"r757\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"r757\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u757\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"a757\\nb757\"}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"<system-update>\\nx757\\n</system-update>\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D757 14 has tool"
+     (slice757 104 112 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false" ])
+   ;
+   check "D757 15 contains"
+     (slice757 112 120 =
+      [
+        "false";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D757 16 detect"
+     (slice757 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_completion_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D757 17 explicit"
+     (slice757 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a757@1/0";
+        "@0/3";
+        "@0/2";
+        "@1/2";
+        "system:text" ])
+   ;
+   check "D757 18 abstract"
+     (slice757 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-";
+        "1/1/1";
+        "{\"model\":\"m757\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f757\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D757 19 cache"
+     (slice757 144 152 =
+      [
+        "{\"model\":\"m757\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m757\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m757\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":757,\"store\":false}";
+        "{\"model\":\"m757\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":0.757,\"store\":false}";
+        "{\"model\":\"m757\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":0.757,\"frequency_penalty\":0.757,\"presence_penalty\":-0.757,\"store\":false}";
+        "{\"model\":\"m757\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":757,\"stop\":[\"b757\"],\"store\":false}";
+        "{\"model\":\"m757\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"low757\",\"store\":false}";
+        "{\"model\":\"m757\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":true}" ])
+   ;
+   check "D757 20 body opts"
+     (slice757 152 160 =
+      [
+        "{\"model\":\"m757\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m757\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"prompt_cache_key\":\"k757\",\"verbosity\":\"low757\",\"service_tier\":\"default757\",\"metadata\":{\"k757\":\"v757\"},\"safety_identifier\":\"s757\"}";
+        "{\"model\":\"m757\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m757\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f757\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m757\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f757\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g757\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m757\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f757\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g757\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m757\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f757\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"g757\", which is not one of the request's tools" ])
+   ;
+   check "D757 21 body tools"
+     (slice757 160 168 =
+      [
+        "{\"model\":\"m757\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m757\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m757\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"\",\"description\":\"\",\"parameters\":null,\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m757\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f757\",\"description\":\"d\",\"parameters\":{}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m757\",\"messages\":[{\"role\":\"system\",\"content\":\"s757\"},{\"role\":\"user\",\"content\":\"u757\"},{\"role\":\"assistant\",\"content\":\"a757\"},{\"role\":\"user\",\"content\":\"v757\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m757\",\"messages\":[{\"role\":\"user\",\"content\":\"u\\n<system-update>\\nx757\\n</system-update>\"},{\"role\":\"user\",\"content\":\"v757\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m757\",\"messages\":[{\"role\":\"system\",\"content\":\"s757\"},{\"role\":\"user\",\"content\":\"<system-update>\\nx757\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m757\",\"messages\":[{\"role\":\"system\",\"content\":\"\"},{\"role\":\"system\",\"content\":\"s757\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D757 22 body msgs"
+     (slice757 168 176 =
+      [
+        "{\"model\":\"m757\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"raw\",\"include_reasoning\":false,\"user\":\"u757\"}";
+        "{\"model\":\"gpt-oss-757b\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m757\",\"messages\":[{\"role\":\"assistant\",\"content\":\"t757\",\"reasoning\":\"r757\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m757\",\"messages\":[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r757\"},{\"role\":\"user\",\"content\":\"u757\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg=m757 status=None code=None body=None http=None retry=None cause=None";
+        "problem=internal msg= status=Some 757 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=Rate limit exceeded757 status=None code=None body=None http=None retry=None cause=None";
+        "problem=quota msg=insufficient quota757 status=Some 402 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D757 23 classify"
+     (slice757 176 184 =
+      [
+        "problem=internal msg=m status=Some 757 code=Some invalid api key757 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 757 code=Some model not found757 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 757 code=None body=None http=None retry=Some 757 cause=None";
+        "problem=internal msg=m status=Some 757 code=None body=None http=https://api.openai.com/v757/757/retry-after=757 retry=None cause=None";
+        "problem=internal msg=Context length exceeded757 status=Some 757 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m757 status=Some 757 code=None body=None http=https://c757/757/ retry=None cause=None";
+        "problem=internal msg=m757b status=Some 757 code=None body=None http=https://d757/-757/z757=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D757 24 http ci"
+     (slice757 184 192 =
+      [
+        "false";
+        "false";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D757 25 finish eos"
+     (slice757 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 764.57";
+        "Some 0.";
+        "None";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-" ])
+   ;
+   check "D757 26 usage"
+     (slice757 200 208 =
+      [
+        "in=Some 757. out=Some 757. nonc=Some 757. cr=None cw=None rs=None tot=Some 1514. cost=None src=-";
+        "in=Some 757. out=None nonc=Some 0. cr=Some 757. cw=None rs=None tot=Some 757. cost=None src=-";
+        "in=None out=Some 757. nonc=None cr=None cw=None rs=Some 757. tot=Some 757. cost=None src=-";
+        "in=Some 757.9 out=None nonc=Some 757.9 cr=None cw=None rs=None tot=Some 757.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.757 src=provider";
+        "reasoning_content=r757";
+        "reasoning=r757";
+        "reasoning=r757" ])
+   ;
+   check "D757 27 reasoning"
+     (slice757 208 216 =
+      [
+        "None";
+        "Some T757";
+        "None";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start e757 g757 | Tool_input_delta e757 g757 {} ;; Ok[3] Tool_input_end e757 g757 | Tool_call e757 g757 {} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 no757 ;; Ok[2] Text_end text-0 | Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D757 28 step"
+     (slice757 216 224 =
+      [
+        "Error problem=unknown msg=boom757 status=None code=Some c757 body=Some {\"error\":{\"message\":\"boom757\",\"code\":\"c757\"}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a757 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r757 | Text_start text-0 | Text_delta text-0 a757 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a757 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1514. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1514. cost=None src=-" ])
+   ;
+   check "D757 29 step usage"
+     (slice757 224 232 =
+      [
+        "Ok[3] Raw {\"choices\":[{\"delta\":{\"content\":\"a757\"},\"finish_reason\":\"stop\"}]} | Text_start text-0 | Text_delta text-0 a757 ;; Ok[3] Raw \"[DONE]\" | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r757 ;; Ok[2] Reasoning_end reasoning-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x757 ;; Ok[2] Text_end text-0 | Finish unknown raw=eos757 usage=None ;; finish: Ok[1] Finish unknown raw=eos757 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a757 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 7.57 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 7.57 src=provider";
+        "Ok[2] Tool_input_start d757 g757 | Tool_input_delta d757 g757 {\"y\":757} ;; Ok[3] Tool_input_end d757 g757 | Tool_call d757 g757 {\"y\":757} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c757 f757 | Tool_input_delta c757 f757 {} | Tool_input_delta c757 f757 {} ;; Ok[3] Tool_input_end c757 f757 | Tool_input_error c757 f757 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D757 30 step tools"
+     (slice757 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c757 f757 | Tool_input_delta c757 f757 not json757 ;; Ok[3] Tool_input_end c757 f757 | Tool_input_error c757 f757 raw=not json757 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a757 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b757 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a757 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom757 status=None code=None body=Some {\"error\":{\"message\":\"boom757\"}} http=None retry=None cause=None" ])
+   ;
+   check "D757 31 sse"
+     (slice757 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a757 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a757 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f757";
+        "f757,g757";
+        "";
+        "{\"model\":\"m757\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f757\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m757\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g757\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"custom\",\"custom\":{\"name\":\"f757\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m757\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f757\",\"input\":\"hi757\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f757\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D757 32 tail"
+     (slice757 248 256 =
+      [
+        "{\"model\":\"org757/m757\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[[757],null,\"y757\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a757 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late757 status=None code=None body=Some {\"error\":{\"message\":\"late757\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=Some 1514. out=None nonc=Some 1514. cr=None cw=None rs=None tot=Some 1514. cost=Some 0.757 src=provider";
+        "unknown";
+        "ogg; codecs=opus757";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap757\"}]}";
+        "{\"model\":\"m757\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f757\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
