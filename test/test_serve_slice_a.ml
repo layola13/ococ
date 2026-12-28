@@ -320455,5 +320455,806 @@ finish") reqh with
         "ok 1";
         "ok parts=1" ]))
   ;
+  (* D709 Provider_openai sixty-sixth deep
+     boundary remainder: rotation D706 openai
+     sixty-fifth/D707 gemini sixty-fifth/D708
+     ai_core sixty-sixth, next openai sixty-sixth;
+     explore measured Provider_openai 2004 lines
+     with sixty-five prior faces still has a full
+     remainder (159/256 values differ from D706
+     after rotation numeric normalization,
+     generic-numeric 136/256), so Provider_openai
+     sixty-sixth is taken. Pins flipped
+     spellings/shapes with 709/1418 values
+     (255/255 gen573 shapes flipped forward a->b,
+     opposite D706 direction, same as D703): consts order and
+     model body, json float, message_of_json,
+     json_of_message, opt/int field, native header,
+     audio, media, lower_user_content, wrap,
+     assistant, tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body709.inc /
+     labels709.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P709 = Provider_openai in
+  let js709 = P709.json_to_string in
+  let obj709 f709 = Message.Object f709 in
+  let str709 s709 = Message.String s709 in
+  let so709 = function None -> "None" | Some s709 -> "Some " ^ s709 in
+  let fo709 = function
+    | None -> "None" | Some f709 -> "Some " ^ string_of_float f709 in
+  let io709 = function
+    | None -> "None" | Some i709 -> "Some " ^ string_of_int i709 in
+  let b709 = string_of_bool in
+  let req709 ?(provider709 = "openai") ?(base_url709 = "")
+      ?(model709 = "m709") msgs709 =
+    { (P709.default_request ~provider:provider709 ~model:model709 msgs709)
+      with P709.base_url = base_url709 } in
+  let err709 (e709 : P709.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e709.problem e709.message (io709 e709.status) (so709 e709.code)
+      (so709 e709.body)
+      (match e709.http with
+       | None -> "None"
+       | Some h709 ->
+           h709.Provider_error.url ^ "/" ^ string_of_int h709.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k709, v709) -> k709 ^ "=" ^ v709) h709.headers))
+      (io709 e709.retry_after_ms) (so709 e709.cause) in
+  let usage709 = function
+    | None -> "None"
+    | Some (u709 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo709 u709.inputTokens) (fo709 u709.outputTokens)
+          (fo709 u709.nonCachedInputTokens) (fo709 u709.cacheReadInputTokens)
+          (fo709 u709.cacheWriteInputTokens) (fo709 u709.reasoningTokens)
+          (fo709 u709.totalTokens) (fo709 u709.cost_usd)
+          (match u709.cost_source with None -> "-" | Some s709 -> s709) in
+  let ev709 = function
+    | Turn.Text_start t709 -> "Text_start " ^ t709.id
+    | Turn.Text_delta t709 -> "Text_delta " ^ t709.id ^ " " ^ t709.text
+    | Turn.Text_end t709 -> "Text_end " ^ t709.id
+    | Turn.Reasoning_start t709 -> "Reasoning_start " ^ t709.id
+    | Turn.Reasoning_delta t709 ->
+        "Reasoning_delta " ^ t709.id ^ " " ^ t709.text
+    | Turn.Reasoning_end t709 -> "Reasoning_end " ^ t709.id
+    | Turn.Tool_input_start t709 -> "Tool_input_start " ^ t709.id ^ " " ^ t709.name
+    | Turn.Tool_input_delta t709 ->
+        "Tool_input_delta " ^ t709.id ^ " " ^ t709.name ^ " " ^ t709.text
+    | Turn.Tool_input_end t709 -> "Tool_input_end " ^ t709.id ^ " " ^ t709.name
+    | Turn.Tool_input_error t709 ->
+        "Tool_input_error " ^ t709.id ^ " " ^ t709.name ^ " raw=" ^ t709.raw
+    | Turn.Tool_call t709 ->
+        "Tool_call " ^ t709.id ^ " " ^ t709.name ^ " " ^ js709 t709.input
+        ^ " pe=" ^ (match t709.providerExecuted with
+                    | None -> "-" | Some x709 -> b709 x709)
+        ^ " nat=" ^ (match t709.native with
+                     | None -> "-" | Some ns709 -> js709 (obj709 ns709))
+    | Turn.Finish t709 ->
+        "Finish " ^ Turn.finish_reason_to_string t709.finish.Turn.reason
+        ^ " raw=" ^ Option.value t709.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage709 t709.usage
+    | Turn.Raw r709 -> "Raw " ^ js709 r709
+    | _ -> "Other" in
+  let evs709 = function
+    | Ok es709 ->
+        "Ok[" ^ string_of_int (List.length es709) ^ "] "
+        ^ String.concat " | " (List.map ev709 es709)
+    | Error e709 -> "Error " ^ err709 e709 in
+  let seq709 ?(require709 = true) ?(raw709 = false) payloads709 =
+    let parser709 =
+      P709.create_parser ~require_finish_reason:require709
+        ~include_raw:raw709 () in
+    let steps709 =
+      List.map (fun p709 -> evs709 (P709.step parser709 p709)) payloads709 in
+    String.concat " ;; " steps709
+    ^ " ;; finish: " ^ evs709 (P709.finish_events parser709) in
+  let sse709 ?(require709 = true) ?(raw709 = false) body709 =
+    evs709
+      (P709.parse_sse ~require_finish_reason:require709 ~include_raw:raw709
+         body709) in
+  let expl709 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t709 ->
+        "targets[" ^ String.concat "," t709.targets ^ "]cap="
+        ^ io709 t709.max_breakpoints in
+  let asset709 source709 mt709 : Ai_core.Media.asset =
+    { source = source709; media_type = mt709 } in
+  let bytes709 mt709 data709 =
+    asset709 (Ai_core.Media.Bytes { data = data709; media_type = mt709 }) mt709 in
+  let b64_709 mt709 data709 =
+    asset709 (Ai_core.Media.Base64 { data = data709; media_type = mt709 }) mt709 in
+  let url709 mt709 u709 =
+    asset709
+      (Ai_core.Media.Url { url = u709; media_type = Some mt709; expires_at = None })
+      mt709 in
+  let ref709 mt709 =
+    asset709
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt709 })
+      mt709 in
+  let try709 f709 = try js709 (f709 ()) with Failure m709 -> "Failure:" ^ m709 in
+  let text709 t709 = Ai_core.Content_part.Text t709 in
+  let med709 ?filename709 a709 =
+    Ai_core.Content_part.Media { asset = a709; filename = filename709; native = None } in
+  let marker709 = Some (obj709 [ ("type", str709 "ephemeral") ]) in
+  let asst709 ?(text709 = "") ?reasoning709 ?(parts709 = []) ?(calls709 = []) () =
+    P709.Assistant
+      { text = text709; reasoning = reasoning709; reasoning_parts = parts709;
+        tool_calls = calls709 } in
+  let call709 id709 name709 input709 : P709.tool_call =
+    { id = id709; name = name709; input = input709; native = None } in
+  let tool709 name709 =
+    P709.make_tool ~name:name709 ~description:"d" ~input_schema:(obj709 []) () in
+  let body709 r709 = try709 (fun () -> P709.body r709) in
+  let schema709 =
+    obj709
+      [ ("type", str709 "object");
+        ("properties", obj709 [ ("input", obj709 [ ("type", str709 "string") ]) ]);
+        ("required", Message.Array [ str709 "input" ]) ] in
+  let ff709 name709 =
+    P709.make_tool ~name:name709 ~description:"d" ~input_schema:schema709
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl709 r709 = expl709 (P709.explicit_of_request r709) in
+  let fr709 r709 =
+    match P709.map_finish_reason r709 with
+    | Ok f709 -> Turn.finish_reason_to_string f709
+    | Error e709 -> "Error:" ^ e709.problem ^ ":" ^ e709.message in
+   let collected709 = ref [] in
+   let p709 _label709 value709 = collected709 := value709 :: !collected709 in
+  (
+  p709 "consts rev" (P709.path ^ "|" ^ P709.default_base_url ^ "|" ^ P709.adapter);
+  p709 "body empty model slash" (body709 (req709 ~model709:"709@Model:709;z=1418" []));
+  p709 "js float 0" (js709 (Message.Float (709.375)));
+  p709 "js float 1" (js709 (Message.Float (-0.709)));
+  p709 "js float 2" (js709 (Message.Float (7.09e11)));
+  p709 "js float 3" (js709 (Message.Float (-1.418e14)));
+  p709 "js float 4" (js709 (Message.Float (709.1418)));
+  p709 "js float 5" (js709 (Message.Float (2e-323)));
+  p709 "js float 6" (js709 (Message.Float (7.09e-308)));
+  p709 "js float 7" (js709 (Message.Float (2.2250738585072014e-308)));
+  p709 "mj '00'" (js709 (P709.message_of_json (Json.Number "70900")));
+  p709 "mj '-00'" (js709 (P709.message_of_json (Json.Number "+709.5")));
+  p709 "mj '+2'" (js709 (P709.message_of_json (Json.Number "709E3")));
+  p709 "mj '007'" (js709 (P709.message_of_json (Json.Number "709_000_709")));
+  p709 "mj '2.'" (js709 (P709.message_of_json (Json.Number "709.e2")));
+  p709 "mj '.25'" (js709 (P709.message_of_json (Json.Number "-.709")));
+  p709 "mj '2e'" (js709 (P709.message_of_json (Json.Number "709e")));
+  p709 "mj '2e-'" (js709 (P709.message_of_json (Json.Number "709e+")));
+  p709 "mj '0x1f'" (js709 (P709.message_of_json (Json.Number "0b101")));
+  p709 "mj '2_000'" (js709 (P709.message_of_json (Json.Number "709_")));
+  p709 "jom 0.2" (Json.to_string (P709.json_of_message (Message.Float (0.))));
+  p709 "jom 2e6" (Json.to_string (P709.json_of_message (Message.Float (-7.09e5))));
+  p709 "jom 2e7" (Json.to_string (P709.json_of_message (Message.Float (7.09e-7))));
+  p709 "jom -2e-7" (Json.to_string (P709.json_of_message (Message.Float (2.718281828459045))));
+  p709 "jom 5.491234709890123" (Json.to_string (P709.json_of_message (Message.Float (nan))));
+  p709 "jom nan" (Json.to_string (P709.json_of_message (Message.Float (neg_infinity))));
+  p709 "jom infinity" (Json.to_string (P709.json_of_message (Message.Float (709.709))));
+  p709 "jom neg_infinity" (Json.to_string (P709.json_of_message (Message.Float (-709709709709709709.))));
+  p709 "field shape" (js709 (obj709 (P709.opt_field "aa709" (Some Message.Null) [("bb709", Message.Int 709)])));
+  p709 "field shape" (io709 (P709.int_field "nn709" (obj709 [("nn709", Message.Bool false)])));
+  p709 "native header" ((match P709.native_header (Some [("a", obj709 [("header", Message.Array [])])]) with None -> "None" | Some j709 -> Json.to_string j709));
+  p709 "native header" ((match P709.native_header (Some [("a", str709 "header")]) with None -> "None" | Some j709 -> Json.to_string j709));
+  p709 "native header" ((match P709.native_header (Some [("a", obj709 [("header", Message.Int 1418)]); ("b", obj709 [("header", Message.Array [str709 "h709"])])]) with None -> "None" | Some j709 -> Json.to_string j709));
+  p709 "native header" ((match P709.native_header (Some [("a", obj709 [("Header", str709 "cap709")])]) with None -> "None" | Some j709 -> Json.to_string j709));
+  p709 "native header" ((match P709.native_header (Some [("a", obj709 [("header", obj709 [("z709", str709 "nested709")])])]) with None -> "None" | Some j709 -> Json.to_string j709));
+  p709 "native header" ((match P709.native_header (Some [("k709", obj709 [("header", obj709 [])])]) with None -> "None" | Some j709 -> Json.to_string j709));
+  p709 "native header" ((match P709.native_header (Some [("a", obj709 [("header", Message.Null); ("header", str709 "second709")])]) with None -> "None" | Some j709 -> Json.to_string j709));
+  p709 "native header" ((match P709.native_header (Some [("header", obj709 [("header", str709 "deep709")])]) with None -> "None" | Some j709 -> Json.to_string j709));
+  p709 "audio audio/aac709" (P709.audio_format "audio/opus709");
+  p709 "audio audio/x-aac709" (P709.audio_format "audio/x-opus709");
+  p709 "audio audio/xx-aac709" (P709.audio_format "audio/vnd.opus709");
+  p709 "audio audio/X-AAC709" (P709.audio_format "Audio/Opus709");
+  p709 "audio aac" (P709.audio_format "opus");
+  p709 "audio x-flac" (P709.audio_format "x-opus");
+  p709 "audio audio/vnd.wave;codecs=709" (P709.audio_format "audio/ogg; codecs=709");
+  p709 "audio audio/" (P709.audio_format "audio709");
+  p709 "audio /" (P709.audio_format "709/");
+  p709 "audio " (P709.audio_format " ");
+  p709 "media" (try709 (fun () -> P709.lower_media_part (bytes709 "image/jxl709" "zz709") None));
+  p709 "media" (try709 (fun () -> P709.lower_media_part (b64_709 "image/bmp709" "Qk0=") (Some "x709.bmp")));
+  p709 "media" (try709 (fun () -> P709.lower_media_part (url709 "video/webm709" "http://v709") None));
+  p709 "media" (try709 (fun () -> P709.lower_media_part (bytes709 "video/mov709" "zz709") None));
+  p709 "media" (try709 (fun () -> P709.lower_media_part (ref709 "audio/mpeg709") None));
+  p709 "media" (try709 (fun () -> P709.lower_media_part (ref709 "image/gif709") (Some "n709.gif")));
+  p709 "media" (try709 (fun () -> P709.lower_media_part (bytes709 "text/csv709" "a,709") None));
+  p709 "media" (try709 (fun () -> P709.lower_media_part (url709 "audio/mpeg" "http://j709") None));
+  p709 "media" (try709 (fun () -> P709.lower_media_part (bytes709 "audio/aac709" "zz709") (Some "a709.aac")));
+  p709 "media" (try709 (fun () -> P709.lower_media_part (b64_709 "audio/opus709" "T2dn") None));
+  p709 "luc" (try709 (fun () -> P709.lower_user_content None [text709 "a709"; text709 "b709"]));
+  p709 "luc" (try709 (fun () -> P709.lower_user_content marker709 [text709 "m709"; med709 (bytes709 "image/png" "zz")]));
+  p709 "luc" (try709 (fun () -> P709.lower_user_content None [med709 (url709 "image/png" "http://i"); med709 (url709 "image/jpeg" "http://j")]));
+  p709 "luc" (try709 (fun () -> P709.lower_user_content marker709 []));
+  p709 "luc" (try709 (fun () -> P709.lower_user_content None [text709 ""]));
+  p709 "luc" (try709 (fun () -> P709.lower_user_content None [med709 (url709 "image/png" "http://i"); text709 "after709"]));
+  p709 "luc" (try709 (fun () -> P709.lower_user_content marker709 [text709 "x709"]));
+  p709 "luc" (try709 (fun () -> P709.lower_user_content (Some (obj709 [("type", str709 "ephemeral"); ("ttl", str709 "709")])) [text709 "b709"]));
+  p709 "wrap lower" (P709.wrap_system_update "&709;");
+  p709 "wrap lower" (P709.wrap_system_update "\"709\" & 'x'");
+  p709 "wrap lower" (P709.wrap_system_update "&quot;709&quot;");
+  p709 "wrap lower" (try709 (fun () -> P709.lower_message (P709.System "\r709")));
+  p709 "wrap lower" (try709 (fun () -> P709.lower_message (P709.User "\t u709 \n")));
+  p709 "wrap lower" (try709 (fun () -> P709.lower_message (P709.System_update "  ")));
+  p709 "wrap lower" (try709 (fun () -> P709.lower_message ~groq:true (P709.System_update "x709")));
+  p709 "wrap lower" (try709 (fun () -> P709.lower_message (P709.User_content [])));
+  p709 "wrap lower" (try709 (fun () -> P709.lower_message (P709.User_content [text709 "h709"; text709 "i709"])));
+  p709 "wrap lower" (try709 (fun () -> P709.lower_message ~custom:(P709.custom_tools [ff709 "f709"] ["grammar709"]) (P709.User "u709")));
+  p709 "assistant" (try709 (fun () -> P709.lower_message (asst709 ~text709:"a709" ~reasoning709:"r709" ())));
+  p709 "assistant" (try709 (fun () -> P709.lower_message (asst709 ~reasoning709:"" ())));
+  p709 "assistant" (try709 (fun () -> P709.lower_message ~groq:true (asst709 ~reasoning709:"r709" ())));
+  p709 "assistant" (try709 (fun () -> P709.lower_message (asst709 ~calls709:[call709 "709" "f709" (Message.Array [Message.Int 709])] ())));
+  p709 "assistant" (try709 (fun () -> P709.lower_message (asst709 ~text709:"t" ~calls709:[call709 "1" "f" (obj709 [("n709", str709 "v709")])] ())));
+  p709 "assistant" (try709 (fun () -> P709.lower_message (asst709 ~calls709:[call709 "1" "f" (Message.Float 7.09); call709 "22" "g" (Message.Bool false)] ())));
+  p709 "assistant" (try709 (fun () -> P709.lower_message ~custom:(P709.custom_tools [ff709 "f709"] ["text"]) (asst709 ~calls709:[call709 "1" "f" (obj709 [("input", str709 "hi709")])] ())));
+  p709 "assistant" (try709 (fun () -> P709.lower_message ~custom:(P709.custom_tools [ff709 "f709"] ["text"]) (asst709 ~calls709:[call709 "1" "f" (obj709 [("input", Message.Null)])] ())));
+  p709 "assistant" (try709 (fun () -> P709.lower_message ~custom:(P709.custom_tools [ff709 "f709"] ["text"]) (asst709 ~calls709:[call709 "1" "g" (obj709 [("input", obj709 [])])] ())));
+  p709 "assistant" (try709 (fun () -> P709.lower_message (asst709 ~parts709:[("p709", None); ("q709", Some [("openai", obj709 [("k709", str709 "v709")])])] ~text709:"t709" ())));
+  p709 "toolcontent" (try709 (fun () -> P709.lower_message (P709.Tool_result {id="x709"; content="r709"})));
+  p709 "toolcontent" (try709 (fun () -> P709.lower_message (P709.Tool_result {id=" "; content=" "})));
+  p709 "toolcontent" (try709 (fun () -> P709.lower_message (P709.Tool_result_content {id="1"; content=[med709 (url709 "image/png" "http://i"); text709 "cap709 tail"]})));
+  p709 "toolcontent" (try709 (fun () -> P709.lower_message (P709.Tool_result_content {id="1"; content=[text709 "only709"]})));
+  p709 "toolcontent" (try709 (fun () -> P709.lower_message (P709.Assistant_content [])));
+  p709 "toolcontent" (try709 (fun () -> P709.lower_message (P709.Assistant_content [text709 "a709"; med709 (url709 "image/png" "http://i")])));
+  p709 "toolcontent" (try709 (fun () -> P709.lower_message (P709.Assistant_compaction {provider="r709"; id=None; encrypted=Some "e709"; text=None})));
+  p709 "toolcontent" (try709 (fun () -> P709.lower_message (P709.Effort_update (Some "low709"))));
+  p709 "cached" (try709 (fun () -> P709.lower_message_cached marker709 (P709.System "s709")));
+  p709 "cached" (try709 (fun () -> P709.lower_message_cached None (P709.User_content [text709 "c709"])));
+  p709 "cached" (try709 (fun () -> P709.lower_message_cached marker709 (P709.User "u709")));
+  p709 "cached" (try709 (fun () -> P709.lower_message_cached marker709 (P709.User_content [text709 "a709"; text709 "b709"])));
+  p709 "cached" (try709 (fun () -> P709.lower_message_cached marker709 (asst709 ~text709:"t709" ~reasoning709:"r709" ())));
+  p709 "cached" (try709 (fun () -> P709.lower_message_cached marker709 (P709.Tool_result {id="1"; content="r709"})));
+  p709 "cached" (js709 (Message.Array (P709.lower_messages_cached marker709 (P709.User "u709"))));
+  p709 "cached" (js709 (Message.Array (P709.lower_messages_cached None (P709.Tool_result_content {id="1"; content=[text709 "a709"; text709 "b709"]}))));
+  p709 "cached" (js709 (Message.Array (P709.lower_messages_cached None (P709.User_content [med709 (url709 "image/png" "http://i")]))));
+  p709 "cached" (try709 (fun () -> P709.lower_message_cached marker709 (P709.System_update "x709")));
+  p709 "has tool" (b709 (P709.has_tool_history [P709.Tool_result {id="1"; content="r709"}]));
+  p709 "has tool" (b709 (P709.has_tool_history [asst709 ~calls709:[call709 "1" "f709" (obj709 [])] ()]));
+  p709 "has tool" (b709 (P709.has_tool_history [P709.System_update "x709"]));
+  p709 "has tool" (b709 (P709.has_tool_history [P709.Assistant_content [med709 (url709 "image/png" "http://i")]]));
+  p709 "has tool" (b709 (P709.has_tool_history [asst709 ~parts709:[("p709", None)] ()]));
+  p709 "has tool" (b709 (P709.has_tool_history [P709.User "u709"; P709.Tool_result_content {id="1"; content=[text709 "r709"]}]));
+  p709 "contains" (b709 (P709.contains_sub "7095" "55"));
+  p709 "contains" (b709 (P709.contains_sub "abc" "c709"));
+  p709 "contains" (b709 (P709.contains_sub "" "709"));
+  p709 "detect" (P709.max_tokens_field (req709 ~provider709:"groq709" ~base_url709:"" []) ^ "/" ^ b709 (P709.supports_store (req709 ~provider709:"groq709" ~base_url709:"" [])) ^ "/" ^ b709 (P709.supports_strict_mode (req709 ~provider709:"groq709" ~base_url709:"" [])));
+  p709 "detect" (P709.max_tokens_field (req709 ~provider709:"openrouter709" ~base_url709:"" []) ^ "/" ^ b709 (P709.supports_store (req709 ~provider709:"openrouter709" ~base_url709:"" [])) ^ "/" ^ b709 (P709.supports_strict_mode (req709 ~provider709:"openrouter709" ~base_url709:"" [])));
+  p709 "detect" (P709.max_tokens_field (req709 ~provider709:"together709" ~base_url709:"" []) ^ "/" ^ b709 (P709.supports_store (req709 ~provider709:"together709" ~base_url709:"" [])) ^ "/" ^ b709 (P709.supports_strict_mode (req709 ~provider709:"together709" ~base_url709:"" [])));
+  p709 "detect" (P709.max_tokens_field (req709 ~provider709:"fireworks709" ~base_url709:"" []) ^ "/" ^ b709 (P709.supports_store (req709 ~provider709:"fireworks709" ~base_url709:"" [])) ^ "/" ^ b709 (P709.supports_strict_mode (req709 ~provider709:"fireworks709" ~base_url709:"" [])));
+  p709 "detect" (P709.max_tokens_field (req709 ~provider709:"cerebras709" ~base_url709:"" []) ^ "/" ^ b709 (P709.supports_store (req709 ~provider709:"cerebras709" ~base_url709:"" [])) ^ "/" ^ b709 (P709.supports_strict_mode (req709 ~provider709:"cerebras709" ~base_url709:"" [])));
+  p709 "detect" (P709.max_tokens_field (req709 ~provider709:"xai709" ~base_url709:"" []) ^ "/" ^ b709 (P709.supports_store (req709 ~provider709:"xai709" ~base_url709:"" [])) ^ "/" ^ b709 (P709.supports_strict_mode (req709 ~provider709:"xai709" ~base_url709:"" [])));
+  p709 "detect" (P709.max_tokens_field (req709 ~provider709:"perplexity709" ~base_url709:"" []) ^ "/" ^ b709 (P709.supports_store (req709 ~provider709:"perplexity709" ~base_url709:"" [])) ^ "/" ^ b709 (P709.supports_strict_mode (req709 ~provider709:"perplexity709" ~base_url709:"" [])));
+  p709 "detect" (P709.max_tokens_field (req709 ~provider709:"x" ~base_url709:"https://api.z.ai/api/paas/v4" []) ^ "/" ^ b709 (P709.supports_store (req709 ~provider709:"x" ~base_url709:"https://api.deepseek.com/v1" [])) ^ "/" ^ b709 (P709.supports_strict_mode (req709 ~provider709:"x" ~base_url709:"https://api.deepseek.com/v1" [])));
+  p709 "detect" (P709.max_tokens_field (req709 ~provider709:"x" ~base_url709:"https://api.moonshot.cn/v1" []) ^ "/" ^ b709 (P709.supports_store (req709 ~provider709:"x" ~base_url709:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b709 (P709.supports_strict_mode (req709 ~provider709:"x" ~base_url709:"https://api.z.ai/api/paas/v4" [])));
+  p709 "explicit" (show_expl709 (req709 ~provider709:"openai" ~base_url709:"" ~model709:"gpt-709" []));
+  p709 "explicit" (show_expl709 (req709 ~provider709:"digitalocean" ~base_url709:"" ~model709:"m709" []));
+  p709 "explicit" (show_expl709 (req709 ~provider709:"openrouter" ~base_url709:"" ~model709:"anthropic/claude-709" []));
+  p709 "explicit" (show_expl709 (req709 ~provider709:"openrouter" ~base_url709:"" ~model709:"openai/gpt-709-mini" []));
+  p709 "explicit" (show_expl709 (req709 ~provider709:"alibaba" ~base_url709:"" ~model709:"qwen3-709-max" []));
+  p709 "explicit" (show_expl709 (req709 ~provider709:"alibaba" ~base_url709:"" ~model709:"qwq-709" []));
+  p709 "explicit" (show_expl709 (req709 ~provider709:"alibaba" ~base_url709:"" ~model709:"glm-709" []));
+  p709 "explicit" (show_expl709 (req709 ~provider709:"x" ~base_url709:"https://openrouter.ai/api/v1" ~model709:"google/gemini-709" []));
+  p709 "explicit" (show_expl709 (req709 ~provider709:"x" ~base_url709:"https://inference.do-ai.run/v1" ~model709:"claude709" []));
+  p709 "split" ((let (s709,o709,r709)=P709.split_system [P709.System "a709"] in String.concat "+" s709 ^ "@" ^ string_of_int o709 ^ "/" ^ string_of_int (List.length r709)));
+  p709 "split" ((let (s709,o709,r709)=P709.split_system [P709.System_update "x709"; P709.System "a709"; P709.User "u"] in String.concat "+" s709 ^ "@" ^ string_of_int o709 ^ "/" ^ string_of_int (List.length r709)));
+  p709 "split" ((let (s709,o709,r709)=P709.split_system [P709.User "u"; P709.System_update "x709"] in String.concat "+" s709 ^ "@" ^ string_of_int o709 ^ "/" ^ string_of_int (List.length r709)));
+  p709 "split" ((let (s709,o709,r709)=P709.split_system [P709.System ""; P709.User "u"; P709.System "d709"] in String.concat "+" s709 ^ "@" ^ string_of_int o709 ^ "/" ^ string_of_int (List.length r709)));
+  p709 "abstract" ((let a709=P709.abstract_message (P709.System "s709") in a709.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt709 -> pt709.Ai_core.Cache_policy.kind) a709.content)));
+  p709 "abstract" ((let a709=P709.abstract_message (P709.User "u709") in a709.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt709 -> pt709.Ai_core.Cache_policy.kind) a709.content)));
+  p709 "abstract" ((let a709=P709.abstract_message (P709.Tool_result {id="1"; content="r709"}) in a709.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt709 -> pt709.Ai_core.Cache_policy.kind) a709.content)));
+  p709 "abstract" ((let a709=P709.abstract_message (P709.Assistant_content [text709 "a709"]) in a709.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt709 -> pt709.Ai_core.Cache_policy.kind) a709.content)));
+  p709 "abstract" ((let a709=P709.abstract_message (P709.Effort_update None) in a709.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt709 -> pt709.Ai_core.Cache_policy.kind) a709.content)));
+  p709 "cache" ((let (mm709,tm709)=P709.cache_markers (req709 [P709.User "u709"]) in string_of_int (List.length mm709) ^ "/" ^ string_of_int (List.length tm709)));
+  p709 "cache" ((let (mm709,tm709)=P709.cache_markers { (req709 ~provider709:"openrouter" [P709.System "s"; P709.User "u"]) with P709.tools=[tool709 "f709"] } in String.concat "," (List.map (fun (i709,m709)->string_of_int i709 ^ "=" ^ (match m709 with None->"-"|Some v709->js709 v709)) mm709) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v709->js709 v709) tm709)));
+  p709 "cache" ((let p709=P709.cache_placement { (req709 ~provider709:"digitalocean" [P709.System "s"; P709.User "u"]) with P709.tools=[tool709 "f709"; tool709 "g709"] } in string_of_int (List.length p709.system_hints) ^ "/" ^ string_of_int (List.length p709.message_hints) ^ "/" ^ string_of_int (List.length p709.tool_hints)));
+  p709 "cache" (body709 { (req709 ~provider709:"openrouter" [P709.System "s"; P709.User "u"]) with P709.tools=[tool709 "f709"] });
+  p709 "cache" (body709 { (req709 [P709.System "s"; P709.User "u"]) with P709.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some true });
+  p709 "cache" (body709 { (req709 [P709.System "s"; P709.User "u"]) with P709.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=None });
+  p709 "body opts" (body709 { (req709 [P709.User "u"]) with P709.max_tokens=Some 709 });
+  p709 "body opts" (body709 { (req709 [P709.User "u"]) with P709.temperature=Some 0.709 });
+  p709 "body opts" (body709 { (req709 [P709.User "u"]) with P709.top_p=Some 0.709; frequency_penalty=Some 0.709; presence_penalty=Some (-0.709) });
+  p709 "body opts" (body709 { (req709 [P709.User "u"]) with P709.seed=Some 709; stop=Some ["b709"] });
+  p709 "body opts" (body709 { (req709 [P709.User "u"]) with P709.reasoning_effort=Some "low709" });
+  p709 "body opts" (body709 { (req709 [P709.User "u"]) with P709.store=Some true });
+  p709 "body opts" (body709 { (req709 [P709.User "u"]) with P709.parallel_tool_calls=Some false });
+  p709 "body opts" (body709 { (req709 [P709.User "u"]) with P709.metadata=Some [("k709","v709")]; safety_identifier=Some "s709"; prompt_cache_key=Some "k709"; service_tier=Some "default709"; verbosity=Some "low709" });
+  p709 "body opts" (body709 { (req709 [P709.User "u"]) with P709.stream_usage=true });
+  p709 "body tools" (body709 { (req709 [P709.User "u"]) with P709.tools=[tool709 "f709"] });
+  p709 "body tools" (body709 { (req709 [P709.User "u"]) with P709.tools=[tool709 "f709"; tool709 "g709"]; tool_choice=Some P709.Auto });
+  p709 "body tools" (body709 { (req709 [P709.User "u"]) with P709.tools=[tool709 "f709"; tool709 "g709"]; tool_choice=Some P709.Required });
+  p709 "body tools" (body709 { (req709 [P709.User "u"]) with P709.tools=[tool709 "f709"]; tool_choice=Some P709.None_choice });
+  p709 "body tools" (body709 { (req709 [P709.User "u"]) with P709.tools=[tool709 "f709"]; tool_choice=Some (P709.Function "g709") });
+  p709 "body tools" (body709 { (req709 [P709.User "u"]) with P709.tool_choice=Some P709.Auto });
+  p709 "body tools" (body709 { (req709 [P709.User "u"]) with P709.tool_choice=Some P709.None_choice });
+  p709 "body tools" (body709 { (req709 [P709.User "u"]) with P709.tools=[P709.make_tool ~name:"" ~description:"" ~input_schema:Message.Null ()] });
+  p709 "body tools" (body709 { (req709 ~provider709:"groq" [P709.User "u"]) with P709.groq=true; tools=[tool709 "f709"] });
+  p709 "body msgs" (body709 (req709 [P709.System "s709"; P709.User "u709"; asst709 ~text709:"a709" (); P709.User "v709"]));
+  p709 "body msgs" (body709 (req709 [P709.User "u"; P709.System_update "x709"; P709.User "v709"]));
+  p709 "body msgs" (body709 (req709 [P709.System "s709"; P709.System_update "x709"; P709.User "u"]));
+  p709 "body msgs" (body709 (req709 [P709.System ""; P709.System "s709"; P709.User "u"]));
+  p709 "body msgs" (body709 { (req709 [P709.User "u"]) with P709.groq=true; reasoning_format=Some "raw"; include_reasoning=Some false; user=Some "u709" });
+  p709 "body msgs" (body709 { (req709 ~model709:"gpt-oss-709b" [P709.User "u"]) with P709.groq=true });
+  p709 "body msgs" (body709 { (req709 [asst709 ~text709:"t709" ~reasoning709:"r709" ()]) with P709.groq=true });
+  p709 "body msgs" (body709 (req709 [P709.Tool_result {id="1"; content="r709"}; P709.User "u709"]));
+  p709 "classify" (err709 (P709.classify ~message:"m709" ()));
+  p709 "classify" (err709 (P709.classify ~message:"" ~status:709 ()));
+  p709 "classify" (err709 (P709.classify ~message:"Rate limit exceeded709" ()));
+  p709 "classify" (err709 (P709.classify ~message:"insufficient quota709" ~status:402 ()));
+  p709 "classify" (err709 (P709.classify ~message:"m" ~status:709 ~code:"invalid api key709" ()));
+  p709 "classify" (err709 (P709.classify ~message:"m" ~status:709 ~code:"model not found709" ()));
+  p709 "classify" (err709 (P709.classify ~message:"m" ~status:709 ~retry_after_ms:709 ()));
+  p709 "classify" (err709 (P709.classify ~message:"m" ~status:709 ~headers:[("retry-after","709")] ~url:"https://api.openai.com/v709" ()));
+  p709 "classify" (err709 (P709.classify ~message:"Context length exceeded709" ~status:709 ()));
+  p709 "http ci" (err709 (P709.with_http (P709.classify ~message:"m709" ()) ~url:"https://c709" ~status:709 ~headers:[]));
+  p709 "http ci" (err709 (P709.with_http (P709.classify ~message:"m709b" ~status:709 ()) ~url:"https://d709" ~status:(-709) ~headers:[("Z709","w")]));
+  p709 "http ci" (b709 (P709.contains_ci "World709" "ORL"));
+  p709 "http ci" (b709 (P709.contains_ci "World709" "orld709 "));
+  p709 "http ci" (b709 (P709.contains_ci "" "a"));
+  p709 "http ci" (b709 (P709.contains_ci "xyz709" ""));
+  p709 "finish stop" (fr709 "STOP");
+  p709 "finish length" (fr709 "Length");
+  p709 "finish tool_calls" (fr709 "tool-calls");
+  p709 "finish content_filter" (fr709 "content-filter");
+  p709 "finish function_call" (fr709 "function-call");
+  p709 "finish eos" (fr709 "EOS");
+  p709 "finish end_turn" (fr709 "end-turn");
+  p709 "finish max_tokens" (fr709 "max-tokens");
+  p709 "finish refusal" (fr709 "Refusal");
+  p709 "usage" (fo709 (P709.sum_tokens [Some 709.; Some 7.09]));
+  p709 "usage" (fo709 (P709.sum_tokens [Some (-709.); Some 709.]));
+  p709 "usage" (usage709 (P709.map_usage None));
+  p709 "usage" (usage709 (P709.map_usage (Some (obj709 []))));
+  p709 "usage" (usage709 (P709.map_usage (Some (obj709 [("prompt_tokens",Message.Int 709);("completion_tokens",Message.Int 709);("total_tokens",Message.Int 1418)]))));
+  p709 "usage" (usage709 (P709.map_usage (Some (obj709 [("prompt_tokens",Message.Int 709);("prompt_tokens_details",obj709 [("cached_tokens",Message.Int 709)])]))));
+  p709 "usage" (usage709 (P709.map_usage (Some (obj709 [("completion_tokens",Message.Int 709);("completion_tokens_details",obj709 [("reasoning_tokens",Message.Int 709)])]))));
+  p709 "usage" (usage709 (P709.map_usage (Some (obj709 [("prompt_tokens",Message.Float 709.9);("completion_tokens",str709 "709")]))));
+  p709 "usage" (usage709 (P709.map_usage (Some (obj709 [("cost",Message.Float 0.709)]))));
+  p709 "reasoning" ((match P709.reasoning_delta (obj709 [("reasoning_content",str709 "r709")]) with None->"None"|Some (k709,t709)->k709^"="^t709));
+  p709 "reasoning" ((match P709.reasoning_delta (obj709 [("reasoning",str709 "r709")]) with None->"None"|Some (k709,t709)->k709^"="^t709));
+  p709 "reasoning" ((match P709.reasoning_delta (obj709 [("reasoning_text",str709 "r709b");("reasoning",str709 "r709")]) with None->"None"|Some (k709,t709)->k709^"="^t709));
+  p709 "reasoning" ((match P709.reasoning_delta (obj709 []) with None->"None"|Some (k709,t709)->k709^"="^t709));
+  p709 "reasoning" (so709 (P709.reasoning_detail_text (obj709 [("reasoning_details",Message.Array [obj709 [("type",str709 "reasoning.text");("text",str709 "T709")]])]) ~hide_summary:false));
+  p709 "reasoning" (so709 (P709.reasoning_detail_text (obj709 [("reasoning_details",Message.Array [obj709 [("type",str709 "summary");("summary",str709 "S709")]])]) ~hide_summary:true));
+  p709 "reasoning" (so709 (P709.reasoning_detail_text (obj709 [("reasoning_details",str709 "x709")]) ~hide_summary:false));
+  p709 "reasoning" (so709 (P709.reasoning_detail_text (obj709 [("reasoning_details",Message.Array [obj709 [("type",str709 "other709")]])]) ~hide_summary:false));
+  p709 "step" (seq709 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"e709\",\"function\":{\"name\":\"g709\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p709 "step" (seq709 ["{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p709 "step" (seq709 ["{\"choices\":[{\"delta\":{\"refusal\":\"no709\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p709 "step" (seq709 ["{\"error\":{\"message\":\"boom709\",\"code\":\"c709\"}}"]);
+  p709 "step" (seq709 ["garbage709"; "{\"choices\":[{\"delta\":{\"content\":\"a709\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p709 "step" (seq709 ["{\"choices\":[{\"delta\":{\"content\":709},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p709 "step" (seq709 ["{\"choices\":null}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p709 "step" (seq709 ["{\"choices\":[{\"delta\":null,\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p709 "step" (seq709 ["{\"choices\":[{\"delta\":{\"content\":\"a709\",\"reasoning_content\":\"r709\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p709 "step usage" (seq709 ["{\"usage\":{\"prompt_tokens\":709,\"prompt_tokens_details\":{\"cached_tokens\":709}}}"; "[DONE]"]);
+  p709 "step usage" (seq709 ["{\"choices\":[{\"delta\":{\"content\":\"a709\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":1418}}"; "[DONE]"]);
+  p709 "step usage" (seq709 ~raw709:true ["{\"choices\":[{\"delta\":{\"content\":\"a709\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p709 "step usage" (seq709 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r709\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p709 "step usage" (seq709 ["{\"choices\":[{\"delta\":{\"content\":\"x709\"},\"finish_reason\":\"eos709\"}]}"; "[DONE]"]);
+  p709 "step usage" (seq709 ["{\"choices\":[{\"delta\":{\"content\":\"a709\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":7.09}}"; "[DONE]"]);
+  p709 "step tools" (seq709 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":1,\"id\":\"d709\",\"function\":{\"name\":\"g709\",\"arguments\":\"{\\\"y\\\":709}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p709 "step tools" (seq709 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c709\",\"function\":{\"name\":\"f709\",\"arguments\":\"{\\\"x709\\\":\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"709\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p709 "step tools" (seq709 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c709\",\"function\":{\"name\":\"f709\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c709\",\"function\":{\"name\":\"f709\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p709 "step tools" (seq709 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c709\",\"function\":{\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p709 "step tools" (seq709 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":709,\"function\":{\"name\":\"f709\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p709 "step tools" (seq709 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c709\",\"function\":{\"name\":\"f709\",\"arguments\":\"not json709\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p709 "sse" (sse709 "id: 709\ndata: {\"choices\":[{\"delta\":{\"content\":\"a709\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p709 "sse" (sse709 "retry: 709\ndata: {\"choices\":[{\"delta\":{\"content\":\"b709\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p709 "sse" (sse709 "data: [DONE] \n\n");
+  p709 "sse" (sse709 "");
+  p709 "sse" (sse709 ~require709:false "data: {\"choices\":[{\"delta\":{\"content\":\"a709\"},\"finish_reason\":\"length\"}]}\n\n");
+  p709 "sse" (sse709 "event: error709\ndata: {\"error\":{\"message\":\"boom709\"}}\n\n");
+  p709 "sse" (sse709 "data: {\"choices\":[{\"delta\":{\"content\":\"a709\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]");
+  p709 "sse" (sse709 "data: {\"choices\":[{\"delta\":{\"content\":\"a709\"}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p709 "custom" (String.concat "," (List.map fst (P709.custom_tools [ff709 "f709"] ["text"; "grammar709"])));
+  p709 "custom" (String.concat "," (List.map fst (P709.custom_tools [ff709 "f709"; ff709 "g709"] ["text"])));
+  p709 "custom" (String.concat "," (List.map fst (P709.custom_tools [ff709 "f709"] [])));
+  p709 "custom" (body709 { (req709 [P709.User "u"]) with P709.tools=[ff709 "f709"]; freeform_formats=["grammar709"; "text"] });
+  p709 "custom" (body709 { (req709 [P709.User "u"]) with P709.tools=[tool709 "g709"; ff709 "f709"]; freeform_formats=["text"] });
+  p709 "custom" (body709 { (req709 [P709.User "u"; asst709 ~calls709:[call709 "c1" "f709" (obj709 [("input",str709 "hi709")])] ()]) with P709.tools=[ff709 "f709"]; freeform_formats=["text"] });
+  p709 "tail" (body709 (req709 ~provider709:"openrouter" ~base_url709:"https://example.org/v709" ~model709:"org709/m709" [P709.User "u"]));
+  p709 "tail" (js709 (Message.Array [Message.Array [Message.Int 709]; Message.Null; str709 "y709"]));
+  p709 "tail" (seq709 ["{\"choices\":[{\"delta\":{\"content\":\"a709\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late709\"}}"]);
+  p709 "tail" (usage709 (P709.map_usage (Some (obj709 [("cost",Message.Float 0.709);("prompt_tokens",Message.Int 1418)]))));
+  p709 "tail" (fr709 "length709");
+  p709 "tail" (P709.audio_format "audio/ogg; codecs=opus709");
+  p709 "tail" (try709 (fun () -> P709.lower_message (P709.User_content [med709 (url709 "image/png" "http://i"); text709 "cap709"])));
+  p709 "tail" (body709 { (req709 [P709.User "u"]) with P709.tools=[tool709 "f709"]; parallel_tool_calls=Some false; tool_choice=Some P709.None_choice })
+   );
+   let all709 = List.rev !collected709 in
+   let slice709 a709 b709 =
+     List.filteri (fun i709 _ -> i709 >= a709 && i709 < b709) all709
+   in
+   check "D709 1 consts rev"
+     (slice709 0 8 =
+      [
+        "/chat/completions|https://api.openai.com/v1|openai-chat";
+        "{\"model\":\"709@Model:709;z=1418\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "709.375";
+        "-0.709";
+        "709000000000.0";
+        "-141800000000000.0";
+        "709.142";
+        "1.97626e-323" ])
+   ;
+   check "D709 2 js float 6"
+     (slice709 8 16 =
+      [
+        "7.09e-308";
+        "2.22507e-308";
+        "70900";
+        "709.5";
+        "709000.0";
+        "709000709";
+        "70900.0";
+        "-0.709" ])
+   ;
+   check "D709 3 mj '2e'"
+     (slice709 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "5";
+        "709";
+        "0";
+        "-709000";
+        "7.09e-07";
+        "2.71828" ])
+   ;
+   check "D709 4 jom 5.491234709890123"
+     (slice709 24 32 =
+      [
+        "nan";
+        "-inf";
+        "709.709";
+        "-7.0971e+17";
+        "{\"bb709\":709,\"aa709\":null}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D709 5 native header"
+     (slice709 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"deep709\"";
+        "opus709";
+        "opus709" ])
+   ;
+   check "D709 6 audio audio/xx-aac709"
+     (slice709 40 48 =
+      [
+        "vnd.opus709";
+        "Opus709";
+        "opus";
+        "opus";
+        "ogg; codecs=709";
+        "audio709";
+        "";
+        " " ])
+   ;
+   check "D709 7 media"
+     (slice709 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/jxl709;base64,eno3MDk=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/bmp709;base64,Qk0=\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v709\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/mov709;base64,eno3MDk=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/csv709";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D709 8 media"
+     (slice709 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno3MDk=\",\"format\":\"aac709\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"T2dn\",\"format\":\"opus709\"}}";
+        "\"a709b709\"";
+        "[{\"type\":\"text\",\"text\":\"m709\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}}]";
+        "[]";
+        "\"\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"after709\"}]" ])
+   ;
+   check "D709 9 luc"
+     (slice709 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"x709\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"text\",\"text\":\"b709\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"709\"}}]";
+        "<system-update>\010&amp;709;\010</system-update>";
+        "<system-update>\010\"709\" &amp; 'x'\010</system-update>";
+        "<system-update>\010&amp;quot;709&amp;quot;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\r709\"}";
+        "{\"role\":\"user\",\"content\":\"\\t u709 \\n\"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n  \\n</system-update>\"}" ])
+   ;
+   check "D709 10 wrap lower"
+     (slice709 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx709\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h709i709\"}";
+        "{\"role\":\"user\",\"content\":\"u709\"}";
+        "{\"role\":\"assistant\",\"content\":\"a709\",\"reasoning_content\":\"r709\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r709\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"709\",\"type\":\"function\",\"function\":{\"name\":\"f709\",\"arguments\":\"[709]\"}}]}" ])
+   ;
+   check "D709 11 assistant"
+     (slice709 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"n709\\\":\\\"v709\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"7.09\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"false\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"hi709\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":null}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":{}}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t709\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"x709\",\"content\":\"r709\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\" \",\"content\":\" \"}" ])
+   ;
+   check "D709 12 toolcontent"
+     (slice709 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap709 tail\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only709\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"s709\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":\"c709\"}" ])
+   ;
+   check "D709 13 cached"
+     (slice709 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u709\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"a709\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"b709\"}]}";
+        "{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"t709\",\"cache_control\":{\"type\":\"ephemeral\"}}],\"reasoning_content\":\"r709\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"r709\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u709\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"a709\\nb709\"}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"<system-update>\\nx709\\n</system-update>\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D709 14 has tool"
+     (slice709 104 112 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false" ])
+   ;
+   check "D709 15 contains"
+     (slice709 112 120 =
+      [
+        "false";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D709 16 detect"
+     (slice709 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_completion_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D709 17 explicit"
+     (slice709 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a709@1/0";
+        "@0/3";
+        "@0/2";
+        "@1/2";
+        "system:text" ])
+   ;
+   check "D709 18 abstract"
+     (slice709 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-";
+        "1/1/1";
+        "{\"model\":\"m709\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f709\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D709 19 cache"
+     (slice709 144 152 =
+      [
+        "{\"model\":\"m709\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m709\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m709\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":709,\"store\":false}";
+        "{\"model\":\"m709\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":0.709,\"store\":false}";
+        "{\"model\":\"m709\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":0.709,\"frequency_penalty\":0.709,\"presence_penalty\":-0.709,\"store\":false}";
+        "{\"model\":\"m709\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":709,\"stop\":[\"b709\"],\"store\":false}";
+        "{\"model\":\"m709\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"low709\",\"store\":false}";
+        "{\"model\":\"m709\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":true}" ])
+   ;
+   check "D709 20 body opts"
+     (slice709 152 160 =
+      [
+        "{\"model\":\"m709\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m709\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"prompt_cache_key\":\"k709\",\"verbosity\":\"low709\",\"service_tier\":\"default709\",\"metadata\":{\"k709\":\"v709\"},\"safety_identifier\":\"s709\"}";
+        "{\"model\":\"m709\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m709\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f709\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m709\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f709\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g709\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m709\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f709\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g709\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m709\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f709\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"g709\", which is not one of the request's tools" ])
+   ;
+   check "D709 21 body tools"
+     (slice709 160 168 =
+      [
+        "{\"model\":\"m709\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m709\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m709\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"\",\"description\":\"\",\"parameters\":null,\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m709\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f709\",\"description\":\"d\",\"parameters\":{}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m709\",\"messages\":[{\"role\":\"system\",\"content\":\"s709\"},{\"role\":\"user\",\"content\":\"u709\"},{\"role\":\"assistant\",\"content\":\"a709\"},{\"role\":\"user\",\"content\":\"v709\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m709\",\"messages\":[{\"role\":\"user\",\"content\":\"u\\n<system-update>\\nx709\\n</system-update>\"},{\"role\":\"user\",\"content\":\"v709\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m709\",\"messages\":[{\"role\":\"system\",\"content\":\"s709\"},{\"role\":\"user\",\"content\":\"<system-update>\\nx709\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m709\",\"messages\":[{\"role\":\"system\",\"content\":\"\"},{\"role\":\"system\",\"content\":\"s709\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D709 22 body msgs"
+     (slice709 168 176 =
+      [
+        "{\"model\":\"m709\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"raw\",\"include_reasoning\":false,\"user\":\"u709\"}";
+        "{\"model\":\"gpt-oss-709b\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m709\",\"messages\":[{\"role\":\"assistant\",\"content\":\"t709\",\"reasoning\":\"r709\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m709\",\"messages\":[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r709\"},{\"role\":\"user\",\"content\":\"u709\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg=m709 status=None code=None body=None http=None retry=None cause=None";
+        "problem=internal msg= status=Some 709 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=Rate limit exceeded709 status=None code=None body=None http=None retry=None cause=None";
+        "problem=quota msg=insufficient quota709 status=Some 402 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D709 23 classify"
+     (slice709 176 184 =
+      [
+        "problem=internal msg=m status=Some 709 code=Some invalid api key709 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 709 code=Some model not found709 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 709 code=None body=None http=None retry=Some 709 cause=None";
+        "problem=internal msg=m status=Some 709 code=None body=None http=https://api.openai.com/v709/709/retry-after=709 retry=None cause=None";
+        "problem=internal msg=Context length exceeded709 status=Some 709 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m709 status=Some 709 code=None body=None http=https://c709/709/ retry=None cause=None";
+        "problem=internal msg=m709b status=Some 709 code=None body=None http=https://d709/-709/z709=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D709 24 http ci"
+     (slice709 184 192 =
+      [
+        "false";
+        "false";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D709 25 finish eos"
+     (slice709 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 716.09";
+        "Some 0.";
+        "None";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-" ])
+   ;
+   check "D709 26 usage"
+     (slice709 200 208 =
+      [
+        "in=Some 709. out=Some 709. nonc=Some 709. cr=None cw=None rs=None tot=Some 1418. cost=None src=-";
+        "in=Some 709. out=None nonc=Some 0. cr=Some 709. cw=None rs=None tot=Some 709. cost=None src=-";
+        "in=None out=Some 709. nonc=None cr=None cw=None rs=Some 709. tot=Some 709. cost=None src=-";
+        "in=Some 709.9 out=None nonc=Some 709.9 cr=None cw=None rs=None tot=Some 709.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.709 src=provider";
+        "reasoning_content=r709";
+        "reasoning=r709";
+        "reasoning=r709" ])
+   ;
+   check "D709 27 reasoning"
+     (slice709 208 216 =
+      [
+        "None";
+        "Some T709";
+        "None";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start e709 g709 | Tool_input_delta e709 g709 {} ;; Ok[3] Tool_input_end e709 g709 | Tool_call e709 g709 {} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 no709 ;; Ok[2] Text_end text-0 | Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D709 28 step"
+     (slice709 216 224 =
+      [
+        "Error problem=unknown msg=boom709 status=None code=Some c709 body=Some {\"error\":{\"message\":\"boom709\",\"code\":\"c709\"}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a709 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r709 | Text_start text-0 | Text_delta text-0 a709 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a709 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1418. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1418. cost=None src=-" ])
+   ;
+   check "D709 29 step usage"
+     (slice709 224 232 =
+      [
+        "Ok[3] Raw {\"choices\":[{\"delta\":{\"content\":\"a709\"},\"finish_reason\":\"stop\"}]} | Text_start text-0 | Text_delta text-0 a709 ;; Ok[3] Raw \"[DONE]\" | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r709 ;; Ok[2] Reasoning_end reasoning-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x709 ;; Ok[2] Text_end text-0 | Finish unknown raw=eos709 usage=None ;; finish: Ok[1] Finish unknown raw=eos709 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a709 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 7.09 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 7.09 src=provider";
+        "Ok[2] Tool_input_start d709 g709 | Tool_input_delta d709 g709 {\"y\":709} ;; Ok[3] Tool_input_end d709 g709 | Tool_call d709 g709 {\"y\":709} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c709 f709 | Tool_input_delta c709 f709 {} | Tool_input_delta c709 f709 {} ;; Ok[3] Tool_input_end c709 f709 | Tool_input_error c709 f709 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D709 30 step tools"
+     (slice709 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c709 f709 | Tool_input_delta c709 f709 not json709 ;; Ok[3] Tool_input_end c709 f709 | Tool_input_error c709 f709 raw=not json709 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a709 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b709 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a709 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom709 status=None code=None body=Some {\"error\":{\"message\":\"boom709\"}} http=None retry=None cause=None" ])
+   ;
+   check "D709 31 sse"
+     (slice709 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a709 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a709 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f709";
+        "f709,g709";
+        "";
+        "{\"model\":\"m709\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f709\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m709\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g709\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"custom\",\"custom\":{\"name\":\"f709\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m709\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f709\",\"input\":\"hi709\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f709\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D709 32 tail"
+     (slice709 248 256 =
+      [
+        "{\"model\":\"org709/m709\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[[709],null,\"y709\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a709 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late709 status=None code=None body=Some {\"error\":{\"message\":\"late709\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=Some 1418. out=None nonc=Some 1418. cr=None cw=None rs=None tot=Some 1418. cost=Some 0.709 src=provider";
+        "unknown";
+        "ogg; codecs=opus709";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap709\"}]}";
+        "{\"model\":\"m709\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f709\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
