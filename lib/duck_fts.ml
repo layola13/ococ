@@ -312,7 +312,12 @@ let sidecar_magic = "DUCKFTS6\n"
    mismatch by construction, so it re-diffs
    (remove+add under the new keys) instead of
    being trusted with MD5-era keys *)
-let tokenizer_version = "tok4-unicode61rd1-cjkbigram-lane128"
+(* phase 278: lenq4 -- doc lengths are quarter-token
+   units (see [doc_len_units]); the bump makes a
+   pre-278 sidecar's fingerprint mismatch so its
+   token-count lengths are rebuilt, never mixed
+   with quarter units in one avg_len *)
+let tokenizer_version = "tok5-unicode61rd1-cjkbigram-lane128-lenq4"
 let max_sidecar_bytes = 256 * 1024 * 1024
 
 let other message = Error (D.classified D.Other_error message)
@@ -1313,6 +1318,83 @@ let tokenize_with tokenizer text =
   tokenize_emit tokenizer text (fun token ->
       tokens := token :: !tokens);
   List.rev !tokens
+
+(* Phase 278: bm25 document length in quarter-token
+   units.  The CJK layer emits 2n-1 tokens for an
+   n-char run where sqlite unicode61 emits one, so
+   counting index tokens inflated mixed CJK/Latin
+   docs ~3x and flipped bm25 order against sqlite
+   on non-CJK queries (phase 277 corpus: doc17
+   "database <3 CJK> database <3 CJK>" len 12 vs
+   sqlite 4, order flipped).  Length now counts:
+   a word token = 4 units (one sqlite token); a
+   maximal CJK token segment (unigrams+bigrams,
+   bigrams auxiliary and uncounted) = 4 units,
+   the one token sqlite sees for the run however
+   long it is.  (A chars/4 long-run term was
+   measured first and rejected: it flipped
+   long-run mixed docs against sqlite on plain
+   Latin queries, phase-278 corpus docs 19/20.)
+   So doc length in units/4 equals sqlite's token
+   count for every doc, avg_len matches, and a
+   query with no CJK leaf scores and ranks
+   exactly as sqlite FTS5 unicode61 does, mixed
+   docs included; a corpus with no CJK is
+   bit-identical to before (uniform x4).
+   Adjacent CJK runs separated
+   only by a separator merge into one segment in
+   the token stream and count as one segment
+   (stated approximation).  Ascii/trigram indexes
+   keep uniform 4/token (sqlite counts their
+   tokens as-is).  CJK queries themselves remain a
+   superset deviation: sqlite unicode61 cannot
+   match inside a spaceless run at all. *)
+let cjk_len_applies tokenizer =
+  match tokenizer with
+  | Unicode61 | Porter | Unicode61_opts _ -> true
+  | Ascii | Trigram _ -> false
+
+(* [`Word] | [`Cjk_uni] | [`Cjk_bi] for one index
+   token of a unicode61-family tokenizer *)
+let token_len_class token =
+  let n = String.length token in
+  if n = 0 || Char.code token.[0] < 128 then `Word
+  else
+    let rec go i count =
+      if i >= n then count
+      else
+        let cp, len = Duck_tokenizer.fts_utf8_decode token i in
+        if cp < 0 || not (is_cjk cp) then -1
+        else go (i + len) (count + 1)
+    in
+    match go 0 0 with
+    | 1 -> `Cjk_uni
+    | 2 -> `Cjk_bi
+    | _ -> `Word
+
+let doc_len_units tokenizer tokens =
+  if not (cjk_len_applies tokenizer) then
+    4 * List.length tokens
+  else
+    let units = ref 0 in
+    let seg = ref 0 in
+    let flush () =
+      if !seg > 0 then begin
+        units := !units + 4;
+        seg := 0
+      end
+    in
+    List.iter
+      (fun token ->
+        match token_len_class token with
+        | `Word ->
+            flush ();
+            units := !units + 4
+        | `Cjk_uni -> incr seg
+        | `Cjk_bi -> ())
+      tokens;
+    flush ();
+    !units
 
 (* Phase 203 query grammar (FTS5 shape).  A [leaf]
    is a term, a prefix, or a phrase (optionally a
@@ -3316,7 +3398,30 @@ let add_doc_single_col idx did row col_idx =
          longer stored: positions derive from
          [build_tok_d] alone. *)
       let text = cell_text row col_idx in
+      (* phase 278: quarter-unit doc length,
+         accumulated as tokens stream in (the
+         distinct scratch does not retain the
+         token sequence on every path) *)
+      let len_units = ref 0 in
+      let len_seg = ref 0 in
+      let len_flush () =
+        if !len_seg > 0 then begin
+          len_units := !len_units + 4;
+          len_seg := 0
+        end
+      in
+      let len_word () =
+        len_flush ();
+        len_units := !len_units + 4
+      in
+      let len_cjk = cjk_len_applies idx.tokenizer in
       let emit_token token =
+        (if not len_cjk then len_units := !len_units + 4
+         else
+           match token_len_class token with
+           | `Word -> len_word ()
+           | `Cjk_uni -> incr len_seg
+           | `Cjk_bi -> ());
         if
           idx.build_nt >= Array.length idx.build_tok_d
           || idx.build_nd * 2
@@ -3332,6 +3437,7 @@ let add_doc_single_col idx did row col_idx =
              (hash land mask))
       in
       let emit_span text lo hi hash has_upper =
+        len_word ();
         if
           idx.build_nt >= Array.length idx.build_tok_d
           || idx.build_nd * 2
@@ -3402,6 +3508,9 @@ let add_doc_single_col idx did row col_idx =
              done;
              idx.build_nt <- scratch.(0);
              idx.build_nd <- nd;
+             (* phase 278: the grouped prefix is
+                ASCII word tokens only *)
+             len_units := 4 * scratch.(0);
              (* Phase 267: resolve each distinct to
                 its posting cell in this same pass
                 (canonical-token reuse and the cell
@@ -3665,7 +3774,8 @@ let add_doc_single_col idx did row col_idx =
           idx.build_dbuf.(d) <- [||]
         done;
       t269_mark 3;
-      (idx.build_nt, terms))
+      len_flush ();
+      (!len_units, terms))
       ()
   with
   | result ->
@@ -3748,7 +3858,7 @@ let add_doc idx key ord row col_idxs =
             cell.p_len <- base + size;
             cell.p_count <- cell.p_count + 1)
           !distinct;
-        (List.length tokens, terms)
+        (doc_len_units idx.tokenizer tokens, terms)
     | _ ->
         (* positions per (token, column) *)
         let positions = Hashtbl.create 16 in
@@ -3758,7 +3868,8 @@ let add_doc idx key ord row col_idxs =
             let tokens =
               tokenize_with idx.tokenizer (cell_text row col_idx)
             in
-            total := !total + List.length tokens;
+            total :=
+              !total + doc_len_units idx.tokenizer tokens;
             List.iteri
               (fun pos token ->
                 let per_col =
@@ -5939,7 +6050,7 @@ let persist mgr =
          in
          match
            Unix.openfile name
-             [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL ] 0o600
+             [ Unix.O_CLOEXEC; Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL ] 0o600
          with
          | fd -> (name, fd)
          | exception Unix.Unix_error (Unix.EEXIST, _, _) ->
@@ -7949,7 +8060,7 @@ let packed_create mgr name expect =
       when size > String.length sidecar_magic + 33
            && size <= max_sidecar_bytes -> (
         try
-          let fd = Unix.openfile path [ Unix.O_RDONLY ] 0 in
+          let fd = Unix.openfile path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
           let map =
             Fun.protect
               ~finally:(fun () -> Unix.close fd)

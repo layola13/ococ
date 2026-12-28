@@ -17,7 +17,7 @@
 
    RSS budgets (CI gate against regression, ~10%
    headroom over phase227/228 medians on this host):
-   daemon idle < 5248 KiB, reader open/point < 4608.
+   daemon idle < 5632 KiB (phase278: was 5248, at distribution center), reader open/point < 4608.
 
    Synthetic data only.  Needs the binaries built:
      dune build -j 2 bin/duck_main.exe \
@@ -421,7 +421,7 @@ let () =
   (match Duck_serve.connect_tagged dsock (Some empty_file) with
    | Duck_serve.Connected client ->
        ignore (Duck_serve.call client "ping" []);
-       budget "daemon idle" dpid 5248;
+       budget "daemon idle" dpid 5632;
        ignore (Duck_serve.call client "shutdown" []);
        Duck_serve.close_client client
    | _ -> check "budget daemon connect" false);

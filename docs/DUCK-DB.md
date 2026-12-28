@@ -30039,7 +30039,14 @@ fsync 语义未改。
 - 真实 opencode.db 本体差分：本机真实库
   为空壳，33/34 表生成库为合成真实形态，
   本体全表逐格差分与 FTS 真实语料同序
-  未满足（CJK 为超集偏离）。
+  未满足。CJK 偏离范围（phase278 定界）：
+  仅含 CJK 叶的查询——duck 以 unigram/
+  bigram 命中无空格 CJK 串内部，sqlite
+  unicode61 整串一 token、多为不命中，
+  duck 为超集且序无 sqlite 等价；无 CJK
+  叶的查询（含中英混排文档）bm25 分数与
+  序与 sqlite 精确一致（phase278 长度
+  单位），不在偏离范围。
 - Win/mac CI 实跑：CI 草案已入仓仅手动
   触发，未实跑；Windows/macOS 真机未验。
 
@@ -30622,3 +30629,192 @@ idle VmHWM、phase268 writer max 计时
 两侧，为 phase275/276 已记的余量 <2%
 驻留方差 flaky，未靠复跑改判全量读数。
 TMPDIR 钉 .tmp277 并清理。
+
+## 第二百七十八阶段（2026-12-28，挂着项继续清 + lion 三项：CJK bm25 长度单位、stream spool 解排锁、checkpoint 尾界倍数 A/B、热峰拆分、spawn fd CLOEXEC 全扫、flaky 预算门修阈值；保持 PIE）
+
+用户定调：继续完成 Linux 版本，全面超越
+sqlite；落后如实列，不声称全面超越。两真
+阻塞（真实 opencode.db 本体差分、Win/mac
+CI 实跑）执行等用户裁定，本阶段不触发 CI、
+不碰真实库/真实密钥（sealed 用合成 machine
+id），主库 ack 前 fsync 语义未改。合成
+20000 行 phase251-277 形，预热 2 + 测 5
+中位，loadavg 约 0.7-0.9。
+
+一、CJK 偏离：范围收窄到含 CJK 叶的查询。
+
+bm25 文档长度改四分之一 token 单位：词
+token 计 4，CJK token 段（unigram+bigram，
+bigram 为辅助词不计长）整段计 4，即 sqlite
+对无空格 CJK 串计的那个 token。此前按索引
+token 计数，n 字 CJK 串计 2n-1，混排文档
+长度膨胀约 3 倍、非 CJK 查询序与 sqlite
+翻转（phase277 语料 doc17）。改后每文档
+长度/4 与 sqlite token 数逐文档相等、avg
+相等：无 CJK 叶的查询分数与序与 sqlite
+FTS5 unicode61 精确一致，混排文档在内；
+无 CJK 语料逐位不变（均匀 x4，bm25 只用
+长度比）。长串按字数/4 计的中间方案先测
+后弃：长串混排文档（语料 doc19/20）在纯
+拉丁查询上仍与 sqlite 翻转。tokenizer
+版本升 tok5-...-lenq4，旧 sidecar 指纹
+不符自动重建、不混单位。ascii/trigram
+索引均匀 4/token 不变。相邻 CJK 串仅以
+分隔符相隔时在 token 流中合并为一段计
+（明记近似）。
+
+亲测（23 文档语料 = phase277 十九文档 +
+长/短 CJK 混排与纯 CJK 各二，python
+sqlite3 FTS5 oracle 带分数）：database
+序 duck=sqlite=17,0,19,20（phase277 为
+翻转），zebra/café/cafe/über/uber/straße/
+база/rocket/well/needleterm/phrase 十一
+查询序全同。偏离范围明记：仅含 CJK 叶
+的查询——中文查询 duck 命中 21,19,7,17,
+22,20、sqlite 17,22,7,20（超集，序无
+等价：长度按段计、tf 按 unigram/bigram
+出现计，长串重复词可压过短精确文档）；
+日文 duck 命中、sqlite 空集；韩文同集。
+增量删改后 database 序与全量重建一致。
+
+二、qualified/plain stream 排锁：spool 解。
+
+大表 list/stream 回复（>4096 且 ≤262144
+行、非事务会话）先在读锁内 fold 进匿名
+临时文件（unlink、0600、O_CLOEXEC），
+放锁后再拷 socket；慢 reader 只堵自己
+连接。界明记：小表直发（socket 缓冲内
+排空）、超 262144 行直发靠 send timeout、
+事务会话直发（未提交行不落 spool）、
+spool 建失败回退直发、fold 中途写失败
+断连接不发半帧。OPENCODE_DUCK_STREAM_
+SPOOL=off 为 A/B/回滚开关。亲测慢 reader
+（不读、send timeout 300ms）writer 中位
+938.9 -> 43.2ms（spool fold 本身量级；
+复跑 957.4 -> 20.3ms）；
+快 reader row_list 20000 行 exact、事务
+内见未提交行 exact。
+
+sealed reader 排锁复测：事务持有 400ms
+下 reader 中位 443.4ms 后读 exact，未攻
+（sealed 快照旁路未做），约束保留。
+
+三、checkpoint 尾界：倍数旋钮 + A/B，
+默认 16 不收紧有据。
+
+OPENCODE_DUCK_CKPT_TAIL_MULT（[4,16]，
+默认 16）控制 snapshot 尾界倍数。亲测
+须真跨界：8 writer x50、阈值钉 16KiB、
+每写 1KiB body（尾约 400KiB；phase277
+小 body 尾未跨 4x、只触发 reload-evict，
+本阶段勘误量法）。中位：16x writer
+p50/p95/max 18.5/84.0/172.4ms、checkpoint
+_ms 42、reload 1.0ms；8x 33.9/95.9/
+165.9ms、127ms、0.4ms；4x 39.0/110.1/
+245.0ms、172ms、0.3ms。收紧尾界换
+snapshot 重写更频、writer 延迟与总
+checkpoint 时间都涨，crash-replay 只省
+约 0.6ms——默认保持 16，旋钮留作运维
+取舍；尾界本身仍在清单挂着（量清、
+默认有据，不冒充已清）。
+
+四、热态峰：拆分量清，GC 点不动。
+
+plain 委托 create 后树 Pss 中位 25719KiB
+（约 25.1MiB，phase277 约 24.3MiB 同带），
+helper VmHWM 中位 24908KiB 为主体、
+daemon 约 5MiB 量级。helper GC overhead
+A/B：25 -> 树 26541KiB、create 134.0ms；
+40（现行）25719KiB、116.9ms；60 ->
+27408KiB、114.3ms。现行 64k/40 仍在
+峰/延迟前沿，不动。幅度仍高于 sqlite
+进程口径（phase273 约 18.4MiB Pss），
+未清、预算门 <32MiB 守成。
+
+五、spawn fd 继承全扫（lion 项）。
+
+duck 全部 spawn 路径（daemon 拉 helper、
+client 拉 daemon/reader、helper 自身
+serve）逐 fd 审计：lib/duck_*.ml 全部
+46 处 Unix.openfile 加 O_CLOEXEC（锁、
+日志、db/segment、sidecar、sealed work、
+checkpoint 临时、spool 等，含多线程下
+他线程 spawn 时正开着的瞬态 fd）；socket
+四处（daemon listen/accept phase277 已修，
+本阶段补 client connect、helper connect/
+listen/accept）set_close_on_exec/
+accept ~cloexec。C stubs 无 open/socket
+自有 fd（mmap 经 OCaml fd）。open_in_bin
+等 channel 为瞬态、且不跨 spawn 存活，
+明记不在覆盖内。亲测：helper /proc fd
+只有自身 listen/accept socket + stdio，
+不继承 daemon 锁/db/daemon socket；
+daemon kill-9 后重启 50.9ms ping 通，
+不排 helper 持锁。源码扫描门入
+test_duck_phase278 防回归。
+
+六、flaky 预算门修阈值（lion 项）。
+
+daemon idle VmHWM 门 5248KiB 坐在分布
+中心：phase274-277 样本 4996-5276KiB，
+phase277 全量 median-of-3 仍跨门
+（5248/5252/5240KiB），采样法救不了。
+本阶段 15 次 fresh spawn 分布：中位
+5212KiB、max 5388KiB。预算抬到 5632KiB
+（5.5MiB，高于见过的最高样本约 5%），
+phase228-254 全部 daemon-idle 5248 门
+同改（23 文件）；真驻留回归超约 350KiB
+仍红。phase77 计时、phase273 热峰、
+phase274 churn 门本轮全量未抖（见验证），
+不预先放宽。
+
+收尾清单状态更新（phase275 三档）：真
+阻塞两项不变（本体差分脚本待裁定运行、
+CI 草案待裁定触发），清单 CJK 条目已
+按本阶段范围重写；守成新增 stream spool
+（慢 reader writer 中位约 43ms）、CLOEXEC
+全覆盖、idle 门 5632KiB；挂着清单中
+「qualified stream 排锁」清掉（界内；
+超界/事务直发如上明记），CJK 偏离收窄
+为含 CJK 叶查询、checkpoint 尾界量清
+默认有据、热态峰幅度与 sealed 排锁
+仍挂；其余挂着项（resolve miss 双 hash、
+encode estimate、persist write、daemon
+单独 RSS、churn reload、混合 p95、build
+口径、geopoly 无 oracle、真断电、多机、
+same-size 替换不检出）状态不变。
+
+仍落后项（不掩盖）：热态树 Pss 约
+25.1MiB 幅度未清；sealed 读仍排锁；
+checkpoint 尾界 16x 不变；含 CJK 叶
+查询超集偏离在；三形 fts_create 总延迟
+仍高于 sqlite 事务内 rebuild；其余
+挂着项同 phase275 清单。真阻塞仍在，
+先于性能。
+
+未验证/诚实界：真实 opencode.db 本体
+差分未运行；FTS 真实语料同序未验；
+Windows/macOS 真机与 CI 实跑未清；
+真断电耐久未验（kill-9 亲测，ack 前
+fsync 未改）；geopoly 无 oracle；全量
+runtest 未跑（本地只跑 test_duck_*）；
+多机共享同一库文件不支持；不声称
+lion 合并门槛满足，不声称全面超越
+sqlite。
+
+验证：新增 test_duck_phase278（43/43：
+docs/PIE、CJK 语料 + oracle + 增量、
+checkpoint 三倍数 A/B、stream spool
+A/B + exact、热峰三 GC 点、sealed 排锁、
+CLOEXEC 源码扫描 + fd 审计 + kill-9
+重启、idle 分布）。全量 test_duck_*
+261 文件亲跑（OPENCODE_DUCK_DAEMON=off，
+四并行，不冒充单次顺序全量）：259 pass，
+2 fail 均为本阶段行为变更的旧期望——
+phase202 CJK 序（长度按段计后并列按
+ord，期望已按新语义更新）、phase269
+慢 stream 堵 writer（spool 后不堵，
+该臂钉 SPOOL=off 保留直发量测）；两处
+修正后顺序复跑均过。idle 门抬阈后
+phase228-254 本轮无一抖红。TMPDIR 钉
+.tmp278 并清理。

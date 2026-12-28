@@ -627,8 +627,8 @@ let () =
        Printf.printf
          "bench251 daemon small idle VmHWM samples=%d,%d,%d median=%dKiB\n%!"
          a b c med;
-       check "daemon small idle under 5248KiB budget (median of 3)"
-         (med < 5248)
+       check "daemon small idle under 5632KiB budget (median of 3)"
+         (med < 5632)
    | _ -> check "daemon small VmHWM readable" false);
   (* cold start: spawn daemon on churn file, spawn->ping
      (journal replay is on this path: reload in serve) *)

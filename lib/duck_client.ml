@@ -435,11 +435,11 @@ let spawn_default duck_file sock =
          docs/DUCK-DB.md phase 193 assumption list.) *)
       Unix.openfile
         (if Sys.win32 then "NUL" else "/dev/null")
-        [ Unix.O_RDONLY ] 0
+        [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0
     in
     let log =
       Unix.openfile (duck_file ^ ".daemon.log")
-        [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_APPEND ] 0o600
+        [ Unix.O_CLOEXEC; Unix.O_WRONLY; Unix.O_CREAT; Unix.O_APPEND ] 0o600
     in
     (* Phase 198: record the executable choice in the
        daemon log before exec -- in particular a
@@ -561,7 +561,7 @@ let ensure_auto db_path =
             try
               Some
                 (Unix.openfile lock_path
-                   [ Unix.O_RDWR; Unix.O_CREAT ] 0o600)
+                   [ Unix.O_CLOEXEC; Unix.O_RDWR; Unix.O_CREAT ] 0o600)
             with Unix.Unix_error _ -> None
           in
           match lock_fd with
@@ -841,7 +841,7 @@ let file_generation file =
   | Some st ->
       let digest =
         try
-          let fd = Unix.openfile file [ Unix.O_RDONLY ] 0 in
+          let fd = Unix.openfile file [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
           Fun.protect
             ~finally:(fun () -> Unix.close fd)
             (fun () ->
@@ -913,7 +913,7 @@ let record_reader_route file decision =
     (try
        let fd =
          Unix.openfile (file ^ ".reader.log")
-           [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_APPEND ] 0o600
+           [ Unix.O_CLOEXEC; Unix.O_WRONLY; Unix.O_CREAT; Unix.O_APPEND ] 0o600
        in
        let line =
          Printf.sprintf "duck reader route: %s\n" decision
@@ -957,7 +957,7 @@ let reader_worker_dead w =
 
 let file_is_sealed file =
   try
-    let fd = Unix.openfile file [ Unix.O_RDONLY ] 0 in
+    let fd = Unix.openfile file [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
     Fun.protect
       ~finally:(fun () -> Unix.close fd)
       (fun () ->
@@ -1072,11 +1072,11 @@ and ensure_reader_spawn_locked file generation = (
                         Unix.openfile
                           (if Sys.win32 then "NUL"
                            else "/dev/null")
-                          [ Unix.O_RDONLY ] 0
+                          [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0
                       in
                       let log =
                         Unix.openfile (file ^ ".reader.log")
-                          [ Unix.O_WRONLY; Unix.O_CREAT;
+                          [ Unix.O_CLOEXEC; Unix.O_WRONLY; Unix.O_CREAT;
                             Unix.O_APPEND ]
                           0o600
                       in

@@ -396,6 +396,9 @@ let fts_helper_call (srv : Duck_serve.server) op args =
         let sock = fts_helper_socket helper_db_path in
         let connect () =
           let fd = Unix.socket Unix.PF_UNIX Unix.SOCK_STREAM 0 in
+          (* phase 278: a respawned helper must not
+             inherit the previous helper connection *)
+          Unix.set_close_on_exec fd;
           match Unix.connect fd (Unix.ADDR_UNIX sock) with
           | () -> Some fd
           | exception Unix.Unix_error _ ->
@@ -863,6 +866,7 @@ let fts_serve ~db_path ~socket_path =
   in
   (try Unix.unlink socket_path with Unix.Unix_error _ -> ());
   let listen_fd = Unix.socket Unix.PF_UNIX Unix.SOCK_STREAM 0 in
+  Unix.set_close_on_exec listen_fd;
   Fun.protect
     ~finally:(fun () ->
       (try Unix.close listen_fd with Unix.Unix_error _ -> ());
@@ -873,7 +877,7 @@ let fts_serve ~db_path ~socket_path =
       let rec accept_loop () =
         if not (wait_readable listen_fd) then Ok ()
         else
-          match Unix.accept listen_fd with
+          match Unix.accept ~cloexec:true listen_fd with
           | exception Unix.Unix_error (Unix.EINTR, _, _) ->
               accept_loop ()
           | client_fd, _ ->

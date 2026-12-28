@@ -736,6 +736,24 @@ let checkpoint_threshold_bytes () =
       | _ -> 256 * 1024)
   | None -> 256 * 1024
 
+(* Phase 278: snapshot tail bound as a multiple of
+   the checkpoint threshold (phase 253: reload-evict
+   at 4x, snapshot rewrite at the bound; phase 255:
+   the rewrite runs in the background, writers block
+   only for the tail copy + fsyncs + reload, so the
+   bound now prices crash-replay work and overlay
+   residency against background snapshot frequency,
+   not ack latency directly).  Default 16 pending
+   the phase-278 A/B; OPENCODE_DUCK_CKPT_TAIL_MULT
+   overrides within [4, 16] for the sweep. *)
+let checkpoint_tail_mult () =
+  match Sys.getenv_opt "OPENCODE_DUCK_CKPT_TAIL_MULT" with
+  | Some s -> (
+      match int_of_string_opt (String.trim s) with
+      | Some n when n >= 4 && n <= 16 -> n
+      | _ -> 16)
+  | None -> 16
+
 (* Phase 256: delegation body lives in Duck_cli
    (cold text pages in the daemon; idle VmHWM
    budget) and registers here at module init.
@@ -3619,7 +3637,7 @@ let group_write srv op args =
                                             let src =
                                               Unix.openfile
                                                 srv.db_path
-                                                [ Unix.O_RDONLY ]
+                                                [ Unix.O_CLOEXEC; Unix.O_RDONLY ]
                                                 0
                                             in
                                             Fun.protect
@@ -3630,7 +3648,7 @@ let group_write srv op args =
                                                 let dst =
                                                   Unix.openfile
                                                     tmp
-                                                    [ Unix
+                                                    [ Unix.O_CLOEXEC; Unix
                                                       .O_WRONLY;
                                                       Unix
                                                       .O_APPEND ]
@@ -3712,7 +3730,7 @@ let group_write srv op args =
                                                let fd =
                                                  Unix.openfile
                                                    dir
-                                                   [ Unix
+                                                   [ Unix.O_CLOEXEC; Unix
                                                      .O_RDONLY ]
                                                    0
                                                in
@@ -3833,8 +3851,9 @@ let group_write srv op args =
                if tail_bytes < threshold then
                  (* already checkpointed elsewhere *)
                  ()
-               else if tail_bytes >= 16 * threshold then
-                 act ~snapshot:true threshold
+               else if
+                 tail_bytes >= checkpoint_tail_mult () * threshold
+               then act ~snapshot:true threshold
                else if tail_bytes >= 4 * threshold && grew
                then act ~snapshot:false threshold
                else if
@@ -4784,7 +4803,7 @@ let try_acquire db_path =
   else
     let lock_path = db_path ^ ".serve.lock" in
     match
-      Unix.openfile lock_path [ Unix.O_CREAT; Unix.O_RDWR ] 0o644
+      Unix.openfile lock_path [ Unix.O_CLOEXEC; Unix.O_CREAT; Unix.O_RDWR ] 0o644
     with
     | exception Unix.Unix_error (_, _, _) ->
         Mutex.lock registry_mutex;
@@ -4867,6 +4886,7 @@ let acquire ~db_path ~busy_timeout_ms =
    chunks are bounded so a reading client drains fast. *)
 
 let stream_chunk_rows = 512
+let stream_spool_counter = ref 0
 let stream_chunk_bytes = 256 * 1024
 
 let cell_field_len = function
@@ -5035,11 +5055,90 @@ let dispatch_list srv session fd id op args =
             | _ -> 5.0)
         | None -> 5.0
       in
-      let run () =
+      let run_to out_fd =
         if stream then
-          write_row_list_stream srv fd id qualified name
+          write_row_list_stream srv out_fd id qualified name
         else
-          ignore (write_row_list_frame srv fd id qualified name)
+          ignore
+            (write_row_list_frame srv out_fd id qualified name)
+      in
+      (* Phase 278: spool large list replies.  The
+         fold reads segment bytes by path offset, so
+         the read lock cannot simply drop mid-stream
+         (a checkpoint rename would fault the fold);
+         instead a large reply is folded under the
+         lock into an anonymous temp file (unlinked,
+         0600, O_CLOEXEC) and copied to the socket
+         after the lock releases, so a slow reader
+         stalls only its own connection, never
+         writers (phase 277: writer median 958ms
+         behind a non-reading qualified stream at a
+         300ms send timeout).  Bounds, stated: spool
+         only above 4096 rows (small replies drain
+         inside socket buffers) and at most 262144
+         rows (temp space stays bounded; larger
+         streams keep the direct path and its send
+         timeout); a transaction session keeps the
+         direct path (its lock is the session's, and
+         uncommitted rows must not spool).  A spool
+         create failure falls back to direct; a
+         mid-fold spool write failure drops the
+         connection with nothing sent, the same
+         honest failure as a pass-2 divergence.
+         OPENCODE_DUCK_STREAM_SPOOL=off is the A/B /
+         rollback arm. *)
+      let spool_rows =
+        if
+          session.txn <> None
+          || Sys.getenv_opt "OPENCODE_DUCK_STREAM_SPOOL"
+             = Some "off"
+        then None
+        else
+          let rows =
+            if qualified then
+              D.qualified_table_row_count srv.db name
+            else
+              match D.table_columns srv.db name with
+              | Some _ -> Some (D.table_row_count srv.db name)
+              | None -> None
+          in
+          match rows with
+          | Some n when n > 4096 && n <= 262144 -> Some n
+          | _ -> None
+      in
+      let run_spooled () =
+        let path =
+          Filename.concat (Filename.get_temp_dir_name ())
+            (incr stream_spool_counter;
+             Printf.sprintf "duck-stream-spool-%d-%d"
+               (Unix.getpid ()) !stream_spool_counter)
+        in
+        match
+          Unix.openfile path
+            [ Unix.O_CLOEXEC; Unix.O_RDWR; Unix.O_CREAT;
+              Unix.O_EXCL ]
+            0o600
+        with
+        | exception Unix.Unix_error _ ->
+            with_read srv.rw (fun () -> run_to fd)
+        | spool_fd ->
+            (try Unix.unlink path with Unix.Unix_error _ -> ());
+            Fun.protect
+              ~finally:(fun () ->
+                try Unix.close spool_fd
+                with Unix.Unix_error _ -> ())
+              (fun () ->
+                with_read srv.rw (fun () -> run_to spool_fd);
+                ignore (Unix.lseek spool_fd 0 Unix.SEEK_SET);
+                let buf = Bytes.create 262144 in
+                let rec copy () =
+                  match Unix.read spool_fd buf 0 (Bytes.length buf) with
+                  | 0 -> ()
+                  | r ->
+                      write_all fd (Bytes.sub_string buf 0 r);
+                      copy ()
+                in
+                copy ())
       in
       Fun.protect
         ~finally:(fun () ->
@@ -5053,8 +5152,11 @@ let dispatch_list srv session fd id op args =
                Unix.setsockopt_float fd Unix.SO_SNDTIMEO
                  timeout_s
              with Unix.Unix_error _ -> ());
-          if session.txn <> None then run ()
-          else with_read srv.rw run);
+          if session.txn <> None then run_to fd
+          else
+            match spool_rows with
+            | Some _ -> run_spooled ()
+            | None -> with_read srv.rw (fun () -> run_to fd));
       true
 
 (* ---- connection handling ---- *)
@@ -5092,7 +5194,7 @@ let handle_client srv fd =
           in
           let sfd =
             Unix.openfile path
-              [ Unix.O_RDWR; Unix.O_CREAT; Unix.O_EXCL ]
+              [ Unix.O_CLOEXEC; Unix.O_RDWR; Unix.O_CREAT; Unix.O_EXCL ]
               0o600
           in
           (try Unix.unlink path with Unix.Unix_error _ -> ());
@@ -5694,7 +5796,7 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
                       match wait_accept () with
                       | `Idle_exit -> Ok ()
                       | `Ready -> (
-                      match Unix.accept listen_fd with
+                      match Unix.accept ~cloexec:true listen_fd with
                       | exception
                           Unix.Unix_error (Unix.EINTR, _, _) ->
                           accept_loop ()
@@ -5749,6 +5851,9 @@ type client = { fd : Unix.file_descr; mutable next_id : int }
 
 let connect socket_path =
   let fd = Unix.socket Unix.PF_UNIX Unix.SOCK_STREAM 0 in
+  (* phase 278: clients spawn daemons/readers;
+     the connection fd is not theirs to inherit *)
+  Unix.set_close_on_exec fd;
   Unix.connect fd (Unix.ADDR_UNIX socket_path);
   { fd; next_id = 1 }
 

@@ -195,11 +195,15 @@ let () =
   q "søren hits" "søren" [ "c17" ];
   q "aether misses like sqlite (æ kept)" "aether" [];
   q "æther hits" "æther" [ "c17" ];
-  (* CJK widening (sqlite: exact-token only / empty) *)
-  q "CJK bigram substring" "搜索" [ "c09"; "c01" ];
-  q "CJK single char unigram" "中" [ "c10"; "c08"; "c01" ];
-  q "CJK substring 数据" "数据" [ "c08"; "c01"; "c02" ];
-  q "CJK 数据库" "数据库" [ "c08"; "c01"; "c02" ];
+  (* CJK widening (sqlite: exact-token only / empty).
+     Phase 278: bm25 length counts a CJK segment as
+     one sqlite token, so pure-CJK docs tie on length
+     and order by insertion ord; the mixed doc c08
+     (6 sqlite tokens) ranks after them. *)
+  q "CJK bigram substring" "搜索" [ "c01"; "c09" ];
+  q "CJK single char unigram" "中" [ "c01"; "c10"; "c08" ];
+  q "CJK substring 数据" "数据" [ "c01"; "c02"; "c08" ];
+  q "CJK 数据库" "数据库" [ "c01"; "c02"; "c08" ];
   q "CJK phrase 中文搜索" "\"中文搜索\"" [ "c01" ];
   q "CJK phrase 搜索数据库" "\"搜索数据库\"" [ "c01" ];
   q "CJK phrase non-adjacent misses" "\"中文 数据库\"" [];
@@ -211,7 +215,7 @@ let () =
   q "hangul single char 한" "한" [ "c06" ];
   q "mixed 中文 english" "中文 english" [ "c08" ];
   q "CJK 优化" "优化" [ "c02" ];
-  q "CJK prefix 搜*" "搜*" [ "c09"; "c01" ];
+  q "CJK prefix 搜*" "搜*" [ "c01"; "c09" ];
   q "CJK absent bigram 搜寻" "搜寻" [];
   q "CJK cross-boundary bigram 文数 absent" "文数" [];
   q "ascii english in mixed doc" "english" [ "c08" ];
@@ -264,7 +268,7 @@ let () =
      | Ok st -> st.Duck_fts.source = "build"
      | Error _ -> false);
   check "results correct after old sidecar rebuild"
-    (hit_ids db_path db "搜索" = [ "c09"; "c01" ]);
+    (hit_ids db_path db "搜索" = [ "c01"; "c09" ]);
   check "rebuilt sidecar loads (source=sidecar)"
     (match
        Duck_fts.stats_embedded ~db_path db "docs_fts"

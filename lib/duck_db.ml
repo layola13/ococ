@@ -2591,7 +2591,7 @@ let ov_open t =
         if st.st_path <> "" then (st.st_path, st.st_ino)
         else (t.ov_inserted.ov_ref_path, t.ov_inserted.ov_ref_ino)
       in
-      let fd = Unix.openfile path [ Unix.O_RDONLY ] 0 in
+      let fd = Unix.openfile path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
       (match ino with
        | Some ino ->
            let found = (Unix.fstat fd).Unix.st_ino in
@@ -3764,7 +3764,7 @@ let seg_chunk_table db seg =
                         with Unix.Unix_error _ -> ())
                    | _ -> ());
                   let fd =
-                    Unix.openfile path [ Unix.O_RDONLY ] 0
+                    Unix.openfile path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0
                   in
                   (match db.base_ino with
                    | Some ino ->
@@ -10414,7 +10414,7 @@ let materialize_impl t =
           Error (classified Corrupt_file ("corrupt db file: " ^ msg)))
   | Some st -> (
       try
-        let fd = Unix.openfile st.st_path [ Unix.O_RDONLY ] 0 in
+        let fd = Unix.openfile st.st_path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
         (match st.st_ino with
          | Some ino ->
              let found = (Unix.fstat fd).Unix.st_ino in
@@ -11579,7 +11579,7 @@ let refresh_snapshot_classified ?stat db path =
       else begin
         let start = db.base_len in
         let growth = st.Unix.st_size - start in
-        match Unix.openfile path [ Unix.O_RDONLY ] 0 with
+        match Unix.openfile path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 with
         | exception Unix.Unix_error (e, _, _) ->
             Error
               (classified Io_error
@@ -11842,7 +11842,7 @@ let base_fd db path =
          never read through it.  Close our copy and open
          our own below. *)
       after_fork db;
-      let fd = Unix.openfile path [ Unix.O_RDONLY ] 0 in
+      let fd = Unix.openfile path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
       (* Phase 82: a cached fd keeps reading the inode this
          db loaded even after a concurrent rename, which is
          correct; but a first open after such a rename would
@@ -15346,7 +15346,7 @@ let fold_table_rows_gen ~streaming t init f =
       ov_iter t (fun row -> acc := f !acc row);
       !acc
   | Some st ->
-      let fd = Unix.openfile st.st_path [ Unix.O_RDONLY ] 0 in
+      let fd = Unix.openfile st.st_path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
       (match st.st_ino with
        | Some ino ->
            let found = (Unix.fstat fd).Unix.st_ino in
@@ -15827,7 +15827,7 @@ let fold_matching_rows t col matcher init f =
           | _ -> ());
       !acc
   | Some st ->
-      let fd = Unix.openfile st.st_path [ Unix.O_RDONLY ] 0 in
+      let fd = Unix.openfile st.st_path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
       (match st.st_ino with
        | Some ino ->
            let found = (Unix.fstat fd).Unix.st_ino in
@@ -16048,7 +16048,7 @@ let rows_at_ordinals_classified db table ords =
            | Some st
              when st.st_format >= 4 && not (snap_is_fresh st) ->
                let fd =
-                 Unix.openfile st.st_path [ Unix.O_RDONLY ] 0
+                 Unix.openfile st.st_path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0
                in
                (match st.st_ino with
                 | Some ino ->
@@ -20033,7 +20033,7 @@ let open_unique_tmp path =
       try
         Ok
           (Unix.openfile tmp
-             [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL ] 0o600)
+             [ Unix.O_CLOEXEC; Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL ] 0o600)
       with Unix.Unix_error (Unix.EEXIST, _, _) -> Error ()
     with
     | Ok fd -> (tmp, fd)
@@ -20046,7 +20046,7 @@ let open_unique_tmp path =
    file bytes (phase 82). *)
 let fsync_dirname dir =
   try
-    let fd = Unix.openfile dir [ Unix.O_RDONLY ] 0 in
+    let fd = Unix.openfile dir [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
     Fun.protect
       ~finally:(fun () -> Unix.close fd)
       (fun () -> Unix.fsync fd)
@@ -20163,7 +20163,7 @@ let write_atomic_with path produce =
 let record_verified_base db path =
   db.verified_base <-
     (try
-       let fd = Unix.openfile path [ Unix.O_RDONLY ] 0 in
+       let fd = Unix.openfile path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
        Fun.protect
          ~finally:(fun () -> Unix.close fd)
          (fun () ->
@@ -20708,7 +20708,7 @@ let reuse_candidates db path =
     | Some ino -> (
         let fd_ref = ref None in
         try
-          let fd = Unix.openfile path [ Unix.O_RDONLY ] 0 in
+          let fd = Unix.openfile path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
           fd_ref := Some fd;
           let st = Unix.fstat fd in
           if
@@ -21190,7 +21190,7 @@ let txn_copy_atomic src dst =
   try
     let tmp_name, out_fd = open_unique_tmp dst in
     tmp := Some tmp_name;
-    let in_fd = Unix.openfile src [ Unix.O_RDONLY ] 0 in
+    let in_fd = Unix.openfile src [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
     Fun.protect
       ~finally:(fun () -> Unix.close in_fd)
       (fun () ->
@@ -21270,7 +21270,7 @@ let txn_restore_participant p =
   end
   else if p.tp_truncate then
     try
-      let fd = Unix.openfile p.tp_path [ Unix.O_WRONLY ] 0 in
+      let fd = Unix.openfile p.tp_path [ Unix.O_CLOEXEC; Unix.O_WRONLY ] 0 in
       Fun.protect
         ~finally:(fun () -> Unix.close fd)
         (fun () ->
@@ -22874,7 +22874,7 @@ let save_append_inner db path =
   in
   let frames_len = streamed + (12 * frame_count) in
   try
-    let fd = Unix.openfile path [ Unix.O_WRONLY ] 0o600 in
+    let fd = Unix.openfile path [ Unix.O_CLOEXEC; Unix.O_WRONLY ] 0o600 in
     (* Phase 82: re-verify the opened file is still the
        base this db loaded (inode + size) before writing
        at [base_len].  [appendable_base]'s stat-by-path
@@ -23652,7 +23652,7 @@ let migrate_file db path original_bytes =
 
 let load_classified_inner path =
   try
-    let fd = Unix.openfile path [ Unix.O_RDONLY ] 0 in
+    let fd = Unix.openfile path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
     let file_size = (Unix.fstat fd).Unix.st_size in
     let prefix =
       if file_size = 0 then ""
@@ -23896,7 +23896,7 @@ let integrity_check_file path =
       ir_issues = issues }
   in
   try
-    let fd = Unix.openfile path [ Unix.O_RDONLY ] 0 in
+    let fd = Unix.openfile path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
     Fun.protect
       ~finally:(fun () -> Unix.close fd)
       (fun () ->
@@ -24475,7 +24475,7 @@ let recover_file src dst =
                        ~finally:(fun () -> Unix.close out_fd)
                        (fun () ->
                          let in_fd =
-                           Unix.openfile src [ Unix.O_RDONLY ] 0
+                           Unix.openfile src [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0
                          in
                          Fun.protect
                            ~finally:(fun () -> Unix.close in_fd)
@@ -24563,7 +24563,7 @@ let recover_file src dst =
                  let journal_dropped = ref 0 in
                  let torn_bytes = ref 0 in
                  let salvage () =
-                   let fd = Unix.openfile src [ Unix.O_RDONLY ] 0 in
+                   let fd = Unix.openfile src [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
                    Fun.protect
                      ~finally:(fun () -> Unix.close fd)
                      (fun () ->
@@ -25191,7 +25191,7 @@ let dump_db db =
    being reconciled and persisted first. *)
 let load_no_migrate_inner path =
   try
-    let fd = Unix.openfile path [ Unix.O_RDONLY ] 0 in
+    let fd = Unix.openfile path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
     let file_size = (Unix.fstat fd).Unix.st_size in
     let prefix =
       if file_size = 0 then ""
@@ -26584,7 +26584,7 @@ let fk_violations_classified db only_table =
    an unreadable path is an [Error]. *)
 let quick_check_file path =
   try
-    let fd = Unix.openfile path [ Unix.O_RDONLY ] 0 in
+    let fd = Unix.openfile path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
     Fun.protect
       ~finally:(fun () -> Unix.close fd)
       (fun () ->

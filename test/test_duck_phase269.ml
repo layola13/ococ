@@ -790,11 +790,17 @@ let () =
     ignore (Unix.waitpid [] pid);
     (blocked, writer_ms)
   in
+  (* phase 278: large streams spool by default and
+     no longer stall writers (test_duck_phase278);
+     pin the direct arm here to keep measuring the
+     timeout-off stall this phase documented *)
   let slow_blocked, _slow_ms =
     stream_run "slow-off"
-      [ "OPENCODE_DUCK_STREAM_SEND_TIMEOUT_MS=0" ] true
+      [ "OPENCODE_DUCK_STREAM_SEND_TIMEOUT_MS=0";
+        "OPENCODE_DUCK_STREAM_SPOOL=off" ]
+      true
   in
-  check "slow stream stalls writer (timeout off, measured)"
+  check "slow stream stalls writer (timeout+spool off, measured)"
     slow_blocked;
   let _fast_blocked, fast_ms =
     stream_run "slow-on"

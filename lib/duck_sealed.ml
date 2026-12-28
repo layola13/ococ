@@ -1006,7 +1006,7 @@ let write_string_fd fd s =
 let unseal_stream ~passphrase ~machine_id ?pinned_mode
     ?declared_mode src_path out_fd =
   try
-    let fd = Unix.openfile src_path [ Unix.O_RDONLY ] 0 in
+    let fd = Unix.openfile src_path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
     Fun.protect
       ~finally:(fun () -> Unix.close fd)
       (fun () ->
@@ -1410,7 +1410,7 @@ let unseal_stream ~passphrase ~machine_id ?pinned_mode
 let seal_stream ~mode ~passphrase ~machine_id
     ?(iters = default_iters) src_path out_fd =
   try
-    let fd = Unix.openfile src_path [ Unix.O_RDONLY ] 0 in
+    let fd = Unix.openfile src_path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
     Fun.protect
       ~finally:(fun () -> Unix.close fd)
       (fun () ->
@@ -1686,7 +1686,7 @@ let seal_stream ~mode ~passphrase ~machine_id
    payloads skipped by offset arithmetic. *)
 let info_file path =
   try
-    let fd = Unix.openfile path [ Unix.O_RDONLY ] 0 in
+    let fd = Unix.openfile path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
     Fun.protect
       ~finally:(fun () -> Unix.close fd)
       (fun () ->
@@ -2032,7 +2032,7 @@ let write_work s plain =
   try
     let fd =
       Unix.openfile s.s_work_path
-        [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_TRUNC ]
+        [ Unix.O_CLOEXEC; Unix.O_WRONLY; Unix.O_CREAT; Unix.O_TRUNC ]
         0o600
     in
     Fun.protect
@@ -2057,7 +2057,7 @@ let unseal_to_work s ~passphrase ~machine_id ?pinned_mode
   try
     let fd =
       Unix.openfile tmp_path
-        [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_TRUNC ]
+        [ Unix.O_CLOEXEC; Unix.O_WRONLY; Unix.O_CREAT; Unix.O_TRUNC ]
         0o600
     in
     let result =
@@ -2092,7 +2092,7 @@ let unseal_to_work s ~passphrase ~machine_id ?pinned_mode
    after the torn bytes and corrupt the frame chain. *)
 let truncate_sealed db_path len =
   try
-    let fd = Unix.openfile db_path [ Unix.O_WRONLY ] 0o600 in
+    let fd = Unix.openfile db_path [ Unix.O_CLOEXEC; Unix.O_WRONLY ] 0o600 in
     Fun.protect
       ~finally:(fun () -> Unix.close fd)
       (fun () ->
@@ -2430,7 +2430,7 @@ let append_journal_frame s db_path delta =
       try
         let fd =
           Unix.openfile db_path
-            [ Unix.O_WRONLY; Unix.O_APPEND ] 0o600
+            [ Unix.O_CLOEXEC; Unix.O_WRONLY; Unix.O_APPEND ] 0o600
         in
         let result =
           try
@@ -2467,7 +2467,7 @@ let append_journal_frame s db_path delta =
         Error (D.classified D.Io_error (Unix.error_message e)))
 
 let read_work_range s offset len =
-  let fd = Unix.openfile s.s_work_path [ Unix.O_RDONLY ] 0 in
+  let fd = Unix.openfile s.s_work_path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
   Fun.protect
     ~finally:(fun () -> Unix.close fd)
     (fun () ->

@@ -1188,7 +1188,7 @@ let () =
   (match Duck_serve.connect_tagged dsock (Some empty_file) with
    | Duck_serve.Connected client ->
        ignore (Duck_serve.call client "ping" []);
-       budget "daemon idle" dpid 5248;
+       budget "daemon idle" dpid 5632;
        ignore (Duck_serve.call client "shutdown" []);
        Duck_serve.close_client client
    | _ -> check "budget daemon connect" false);

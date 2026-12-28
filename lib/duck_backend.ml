@@ -328,7 +328,7 @@ let take_lock lock_path fd =
 let with_file_lock path f =
   let lock_path = path ^ ".lock" in
   match
-    try Ok (Unix.openfile lock_path [ Unix.O_CREAT; Unix.O_RDWR ] 0o600)
+    try Ok (Unix.openfile lock_path [ Unix.O_CLOEXEC; Unix.O_CREAT; Unix.O_RDWR ] 0o600)
     with Unix.Unix_error (e, _, _) ->
       Error
         (Duck_db.classified Duck_db.Io_error
