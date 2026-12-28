@@ -552,6 +552,20 @@ type server = {
      wait op drains it before the refresh reply.
      Guarded by [fts_helper_m] like the fd. *)
   mutable fts_build_pending : int option;
+  (* Phase 269: indexes built in-process inside a
+     transaction/batch/idem frame since the last
+     commit.  Their sidecar persist carried no
+     trust stat (the registry row was not acked
+     file state), so the helper's first search
+     re-synced the whole index (measured helper
+     VmHWM ~49.7MiB on the 20k shape, two index
+     generations live) on top of the daemon's own
+     build peak.  [commit_gen] re-persists each
+     with the post-commit trust stat
+     ([Duck_fts.refresh], forced persist) after a
+     successful commit; rollback/reload clears
+     the list. *)
+  mutable fts_built_inprocess : string list;
 }
 
 let daemon_idle_timeout_s () =
@@ -617,6 +631,7 @@ let reload_core srv =
    error and the mount is dropped visibly, never
    recreated as an empty database. *)
 let reload_with srv core =
+  srv.fts_built_inprocess <- [];
   let mounts = D.attached_databases srv.db in
   (* phase 212: the old db value is discarded below;
      drop its mounts first so sealed mounts' private
@@ -861,6 +876,23 @@ let commit_gen srv ~defer_checkpoint =
                    srv.stat_checkpoints + 1;
                  compact_heap ()
              | _ -> ());
+      (* phase 269: indexes built in-process in a
+         txn/batch/idem frame re-persist with the
+         post-commit trust stat so the helper
+         trusts the sidecar instead of re-syncing
+         the whole index on first search.  Best
+         effort: the write is already durable and
+         a failed re-persist only costs the helper
+         its old re-sync. *)
+      (match srv.fts_built_inprocess with
+       | [] -> ()
+       | names ->
+           srv.fts_built_inprocess <- [];
+           List.iter
+             (fun name ->
+               ignore
+                 (Duck_fts.refresh srv.fts srv.db name))
+             names);
       (Ok (), !checkpoint_due)
   | Error _ as e ->
       ignore (reload srv);
@@ -2134,6 +2166,15 @@ let apply_op_db srv db op args =
          delegates the refresh, see [dispatch]) *)
       (match fts_create_apply srv db args ~refresh:true with
        | Ok _ ->
+           (match args with
+            | name :: _ ->
+                if
+                  not
+                    (List.mem name srv.fts_built_inprocess)
+                then
+                  srv.fts_built_inprocess <-
+                    name :: srv.fts_built_inprocess
+            | [] -> ());
            if (Gc.quick_stat ()).Gc.heap_words > 1_048_576
            then srv.compact_pending <- true;
            Ok []
@@ -3144,6 +3185,7 @@ let txn_rollback srv session =
           ignore (D.rollback_to_classified srv.db name);
           ignore (D.release_classified srv.db name);
           srv.dirty <- false;
+          srv.fts_built_inprocess <- [];
           Ok [])
 
 let session_cleanup srv session =
@@ -4754,14 +4796,56 @@ let dispatch_list srv session fd id op args =
   match shape with
   | None -> false
   | Some (stream, qualified, name) ->
+      (* Phase 269: stream/list replies run under
+         the read lock, so a reader that stops
+         draining stalls every writer for the
+         stream's duration (measured: writer
+         blocked past 1s behind a non-reading
+         20k-row stream, unbounded).  Bound each
+         socket write's idle time
+         (OPENCODE_DUCK_STREAM_SEND_TIMEOUT_MS,
+         default 5000, 0 disables): a progressing
+         reader never trips it (the timeout is
+         per write syscall, not per stream), a
+         dead one drops the connection -- the
+         same honest failure as a pass-2
+         divergence -- and the lock releases.
+         Restored after the reply so the
+         connection's other ops keep blocking
+         semantics. *)
+      let timeout_s =
+        match
+          Sys.getenv_opt
+            "OPENCODE_DUCK_STREAM_SEND_TIMEOUT_MS"
+        with
+        | Some raw -> (
+            match int_of_string_opt (String.trim raw) with
+            | Some ms when ms > 0 ->
+                float_of_int ms /. 1000.0
+            | Some 0 -> 0.0
+            | _ -> 5.0)
+        | None -> 5.0
+      in
       let run () =
         if stream then
           write_row_list_stream srv fd id qualified name
         else
           ignore (write_row_list_frame srv fd id qualified name)
       in
-      if session.txn <> None then run ()
-      else with_read srv.rw run;
+      Fun.protect
+        ~finally:(fun () ->
+          if timeout_s > 0.0 then
+            try
+              Unix.setsockopt_float fd Unix.SO_SNDTIMEO 0.0
+            with Unix.Unix_error _ -> ())
+        (fun () ->
+          if timeout_s > 0.0 then
+            (try
+               Unix.setsockopt_float fd Unix.SO_SNDTIMEO
+                 timeout_s
+             with Unix.Unix_error _ -> ());
+          if session.txn <> None then run ()
+          else with_read srv.rw run);
       true
 
 (* ---- connection handling ---- *)
@@ -5279,7 +5363,8 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
               fts_helper_m = Mutex.create ();
               fts_helper_fd = None; fts_helper_next_id = 1;
               fts_helper_prewarm_until = 0.0;
-              fts_build_pending = None }
+              fts_build_pending = None;
+              fts_built_inprocess = [] }
           in
           srv.fts.Duck_fts.drop_doc_rows <- true;
           match reload srv with

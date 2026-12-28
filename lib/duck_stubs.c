@@ -1484,6 +1484,147 @@ CAMLprim value ocaml_duck_sort_token_index(value tokens_v,
   CAMLreturn(Val_long(src == dst_v ? 1 : 0));
 }
 
+/* Phase 269: token sort for the sidecar encode
+   over a plain string array (the encode no
+   longer builds a (token, cell) tuple array).
+   [ocaml_duck_sort_token_index_str] is the
+   phase-268 index radix reading [tokens[idx]]
+   directly instead of through a tuple.
+   [ocaml_duck_sort_token_pack] packs each
+   token's first eight bytes big-endian (zero
+   padded) into a uint64 and radix-sorts
+   (pack, idx) pairs in malloc'd arrays -- eight
+   passes over flat pairs instead of max_len
+   passes chasing scattered token strings
+   (about 5ms of the ~11ms encode on the
+   20k-token shape).  Pack order is string order
+   except for tokens sharing an 8-byte prefix or
+   containing NUL bytes in the padded region, so
+   the result is verified by an adjacent
+   full-compare scan: return 1 when [order] is
+   exactly string-sorted, 0 when the caller must
+   fall back to the radix form (order contents
+   then unspecified).  Portable C99. */
+CAMLprim value ocaml_duck_sort_token_index_str(
+    value tokens_v, value src_v, value dst_v,
+    value max_len_v) {
+  CAMLparam4(tokens_v, src_v, dst_v, max_len_v);
+  long n = Wosize_val(tokens_v);
+  long max_len = Long_val(max_len_v);
+  value src = src_v;
+  value dst = dst_v;
+  long counts[257];
+  for (long i = 0; i < n; i++) Field(src, i) = Val_long(i);
+  for (long depth = max_len - 1; depth >= 0; depth--) {
+    for (int b = 0; b < 257; b++) counts[b] = 0;
+    for (long i = 0; i < n; i++) {
+      long idx = Long_val(Field(src, i));
+      value token = Field(tokens_v, idx);
+      long bucket =
+          depth < (long)caml_string_length(token)
+              ? (long)((const unsigned char *)Bytes_val(
+                    token))[depth] +
+                    1
+              : 0;
+      counts[bucket]++;
+    }
+    long offset = 0;
+    for (int b = 0; b < 257; b++) {
+      long c = counts[b];
+      counts[b] = offset;
+      offset += c;
+    }
+    for (long i = 0; i < n; i++) {
+      long idx = Long_val(Field(src, i));
+      value token = Field(tokens_v, idx);
+      long bucket =
+          depth < (long)caml_string_length(token)
+              ? (long)((const unsigned char *)Bytes_val(
+                    token))[depth] +
+                    1
+              : 0;
+      Field(dst, counts[bucket]) = Val_long(idx);
+      counts[bucket]++;
+    }
+    value tmp = src;
+    src = dst;
+    dst = tmp;
+  }
+  CAMLreturn(Val_long(src == dst_v ? 1 : 0));
+}
+
+struct duck_pack_pair {
+  uint64_t pack;
+  long idx;
+};
+
+CAMLprim value ocaml_duck_sort_token_pack(value tokens_v,
+                                          value order_v) {
+  CAMLparam2(tokens_v, order_v);
+  long n = Wosize_val(tokens_v);
+  if (n == 0) CAMLreturn(Val_long(1));
+  struct duck_pack_pair *src =
+      (struct duck_pack_pair *)malloc(
+          sizeof(struct duck_pack_pair) * (size_t)n);
+  struct duck_pack_pair *dst =
+      (struct duck_pack_pair *)malloc(
+          sizeof(struct duck_pack_pair) * (size_t)n);
+  if (src == NULL || dst == NULL) {
+    free(src);
+    free(dst);
+    CAMLreturn(Val_long(0));
+  }
+  for (long i = 0; i < n; i++) {
+    value token = Field(tokens_v, i);
+    const unsigned char *p =
+        (const unsigned char *)Bytes_val(token);
+    long len = caml_string_length(token);
+    long head = len < 8 ? len : 8;
+    uint64_t pack = 0;
+    for (long k = 0; k < head; k++)
+      pack = (pack << 8) | (uint64_t)p[k];
+    pack <<= 8 * (8 - head);
+    src[i].pack = pack;
+    src[i].idx = i;
+  }
+  long counts[256];
+  for (int pass = 0; pass < 8; pass++) {
+    for (int b = 0; b < 256; b++) counts[b] = 0;
+    for (long i = 0; i < n; i++)
+      counts[(src[i].pack >> (8 * pass)) & 255]++;
+    long offset = 0;
+    for (int b = 0; b < 256; b++) {
+      long c = counts[b];
+      counts[b] = offset;
+      offset += c;
+    }
+    for (long i = 0; i < n; i++) {
+      long bucket = (src[i].pack >> (8 * pass)) & 255;
+      dst[counts[bucket]++] = src[i];
+    }
+    struct duck_pack_pair *tmp = src;
+    src = dst;
+    dst = tmp;
+  }
+  for (long i = 0; i < n; i++)
+    Field(order_v, i) = Val_long(src[i].idx);
+  int exact = 1;
+  for (long i = 1; i < n && exact; i++) {
+    value a = Field(tokens_v, src[i - 1].idx);
+    value b = Field(tokens_v, src[i].idx);
+    long la = caml_string_length(a);
+    long lb = caml_string_length(b);
+    long m = la < lb ? la : lb;
+    int cmp = m > 0 ? memcmp(Bytes_val(a), Bytes_val(b),
+                             (size_t)m)
+                    : 0;
+    if (cmp > 0 || (cmp == 0 && la > lb)) exact = 0;
+  }
+  free(src);
+  free(dst);
+  CAMLreturn(Val_long(exact));
+}
+
 /* Phase 268: FTS row-key digest in C.  The OCaml
    form framed each row into a scratch (recursive
    list walk, decimal writers, body blit) and then

@@ -28767,3 +28767,197 @@ commit_stats 与 ryw 精确）。全量
 test_duck_* 亲跑读数见提交信息
 （OPENCODE_DUCK_DAEMON=off 口径）。
 TMPDIR 钉 .tmp268 并清理。
+
+## 第二百六十九阶段（2026-12-28，lion 排序：sealed/stream 排锁与事务内 fts_create 峰、进程树 PSS；build/churn/混合守成，保持 PIE）
+
+用户定调：继续完成 Linux 版本，全面超越
+sqlite。lion 排序并入本阶段：委托 build 已到
+中位附近守成、预算门盯中位，不为稳定反超
+继续抠；churn reload/混合 reader p95 守成
+写明。本阶段先量 sealed/stream 排锁与事务/
+batch/idem 内 fts_create 两条路径尾延迟与
+峰值、确认真实路径会不会踩，再决定委托或
+排锁公平/超时；进程树先量 PSS 再决定攻不
+攻；checkpoint 尾界先看有没有反映到写者
+max。逐项亲测对比 sqlite（WAL +
+synchronous=FULL，合成 20000 行
+phase251-268 形、id 索引、body FTS），主库
+ack 前 fsync 不改，落后如实列，不冒充全面
+超越。不触发 CI、不碰真实库。
+
+定层读数（改前本机亲测）：sealed 主库
+fts_create 中位约 214.6ms、daemon VmHWM
+10.5->28.8MiB、helpers=0（helper 拒绝
+sealed，build/search 全在 daemon 进程内）；
+真实路径：当前 ococ 默认不设 sealed env，
+明文路径不踩，但用户定调 OCOC 默认机器码
+加密，启用即全踩。事务/batch/idem 内
+fts_create 中位约 155.5/139.6/147.9ms，
+daemon VmHWM 5.1->25.2MiB、daemon Pss 约
+22.4MiB 常驻；且提交后 helper 首搜约
+191-265ms、helper VmHWM 约 49.7MiB（
+sidecar 无 trust stat，helper 全量 re-sync，
+两代索引同驻）。真实路径：CREATE VIRTUAL
+TABLE 在迁移事务/batch 内即踩。stream 排锁：
+不读的慢 reader 持读锁，写者 1s 后仍阻塞、
+排空后总计约 1088ms，无上界。进程树 PSS：
+稳态树 Pss 约 23.4MiB（daemon 约 2.8 +
+helper 约 20.6），峰值树 RSS 和约 30.4MiB
+（共享页重复计约 7MiB）；sqlite 进程
+VmHWM 约 23.9MiB、VmRSS 约 20.9MiB、Pss 约
+18.1MiB——PSS 口径 duck 树仍高约 5.3MiB，
+本阶段量清、不攻（helper 单体 Pss 已高于
+sqlite 全进程）。checkpoint：混合 4 读 2 写
+x3 commit_stats checkpoints=0、
+checkpoint_ms=0，写者 max 约 33-90ms 来自
+fsync/group commit，checkpoint 尾界未反映
+到写者 max，无痛点挂着。sqlite 同日亲测
+（python sqlite3 3.45.1、WAL、FULL、external
+content FTS5）：create+rebuild+提交中位约
+55-63ms（多轮），phrase+bm25 约 27.8ms，
+churn 后 reopen+count 约 0.7-0.8ms。当日
+duck 委托 create 中位约 116-151ms 多轮
+漂移，与 sqlite 当日中位差距如实列（昨日
+sqlite 中位约 129ms、区间 103-146ms，机器
+漂移大；预算门盯中位守成）。
+
+本阶段修复：
+- sealed helper 委托（lib/duck_cli.ml
+  fts_helper_call）：sealed 主库改在 session
+  work file 上委托 helper（daemon 自身 FTS
+  manager 本就在 work path，sidecar 落 0700
+  session 目录、永不落 sealed 文件旁）；
+  socket 在 work file 旁，旧 session 的残留
+  helper 不可达，cleanup 删目录后 helper
+  persist 失败回退进程内。spawn env 擦除
+  OPENCODE_DUCK_KEY*/SEALED_MODE，helper
+  不继承密钥、不重封 work file。attached
+  mounts 仍拒绝（helper 看不见挂载）。
+  改后 sealed create 中位约 108.6-124.2ms、
+  daemon VmHWM 10.3->10.5MiB 不涨、daemon
+  Pss 约 5.7MiB、首搜约 5.9ms；kill-9 后
+  重启搜索精确（新 session work file 上
+  helper 重建）测试钉死。
+- 事务/batch/idem 提交后 trust 重落盘
+  （lib/duck_serve.ml fts_built_inprocess +
+  commit_gen、lib/duck_fts.ml ensure
+  synced-current trust 升级、lib/duck_db.ml
+  db_file_stat 证明强化）：帧内进程内 build
+  的索引在提交成功后以 post-commit trust
+  stat 重落 sidecar；db_file_stat 证明改为
+  journal 空 + 无 overflow + 无 savepoints +
+  inode/长度匹配（每次 live mutation 必
+  journal、save 成功 fsync 后才清 journal
+  并推进 base_len），不再要求 mutation
+  stamp 为零（daemon 自身 registry 提交使
+  stamp 永不为零，旧条件使 daemon 建的
+  索引永远无 trust）。改后 helper 首搜约
+  35ms（事务）/约 50ms（batch/idem，含
+  helper spawn+load），helper VmHWM 约
+  49.7->18.3MiB。事务内 build 委托不做：
+  registry 未 ack、事务内 ryw 搜索靠进程内
+  索引，委托需 defer 到 commit 并处理事务
+  内搜索回退，峰值已量清（daemon +20MiB
+  瞬态、Pss 约 22.4MiB 至 compact），挂着
+  写明。
+- stream 排锁发送超时（lib/duck_serve.ml
+  dispatch_list）：list/stream 回复在读锁内
+  写 socket，每次 write 的空闲上界
+  OPENCODE_DUCK_STREAM_SEND_TIMEOUT_MS
+  （默认 5000，0 关）；推进中的 reader 永不
+  触发（per-syscall 非 per-stream），死
+  reader 断连接（与 pass-2 分歧同形诚实
+  失败）释放读锁，回复后恢复阻塞语义。
+  亲测：超时关写者阻塞 >1s、排空总计约
+  1112ms；超时 300ms 写者约 958ms 完成
+  （含 stream 起始偏移）、不排空。
+- encode pack sort（lib/duck_stubs.c
+  ocaml_duck_sort_token_pack/
+  sort_token_index_str、lib/duck_fts.ml
+  encode 并行数组 + estimate 合并一遍、
+  knob sort_pack_enabled）：token 前 8 字节
+  打包 uint64 radix 排序、相邻全比较验证、
+  不精确回退 index radix，blob 逐字节相同
+  （20k 形测试钉死）。encode 中位约
+  11.2->5.6-6.3ms（pack 交错 A/B 关约
+  7.7-10.7ms、开约 5.6-5.8ms），minor words
+  约 120k->100/轮。build 守成项。
+- 诊断计时（DUCK269_TIMING=1，stderr，
+  默认关）：sync/add_doc 分段、encode
+  tokens sort、journal checksum/feed、
+  batch verify/loop 累计，供后续定层；
+  不改变语义。
+
+逐项对比读数（亲测，中位数/多轮区间，合成
+数据，同机；当日漂移大）：
+- build 守成：委托 create 中位约
+  116-151ms 多轮，sqlite rebuild 当日中位
+  约 55-63ms，此项当日仍落后、预算门盯
+  中位不抠。embedded build+persist 约
+  105-109ms、sync fresh 约 75.6ms、encode
+  约 5.6-6.3ms。sealed create 约
+  108.6-124.2ms（改前约 214.6ms）；事务/
+  batch/idem create 约 139.6-176.0ms 多轮
+  （含提交后 trust 重落盘约 encode 一遍）。
+- churn reload 守成：约 15.7-16.8ms 多轮，
+  sqlite reopen 约 0.7-0.8ms 不同口径仍远
+  低，此项仍落后、守成写明。
+- 混合守成：reader p95 约 0.40-0.92ms、
+  writer p50 约 16.1-32.5ms、writer max 约
+  32.6-90.4ms，checkpoints=0/
+  checkpoint_ms=0；sqlite 线程口径 reader
+  p95 仍低于 duck IPC 口径。
+- 进程树 PSS：稳态树 Pss 约 23.4MiB、峰值
+  树 RSS 和约 30.4-30.6MiB；sqlite 进程
+  Pss 约 18.1MiB、VmHWM 约 23.9MiB。PSS
+  口径仍高约 5.3MiB，本阶段不攻。
+- 守成：embedded FTS 首次/repeat/ryw 与
+  phrase 口径见测试 bench 行，sqlite
+  phrase+bm25 约 27.8ms。
+
+仍落后项（不掩盖）：委托 build 当日中位
+高于 sqlite rebuild 当日中位；进程树 PSS
+约 23.4MiB 仍高于 sqlite 进程约 18.1MiB；
+churn reload 约 16ms 仍远高于 sqlite
+reopen；混合 reader p95 仍高于 sqlite
+进程内口径；事务/batch/idem 内 fts_create
+仍进程内 build（daemon 瞬态峰约 25.2MiB、
+Pss 约 22.4MiB 至 compact），委托挂着；
+attached mounts 的 FTS 仍进程内；qualified
+stream 与 sealed mount 仍排锁（stream 发送
+超时只界死 reader，慢推进 reader 仍持读锁
+至 stream 结束）；intent 待决不变；
+checkpoint 尾界 16x 不变（本阶段混合形未
+触发）；单写 fsync 界与 sqlite FULL 同级。
+真阻塞仍在：真实 opencode.db 本体差分、
+Win/mac CI 实跑未清，先于性能。
+
+未验证/诚实界：真实 opencode.db 本体差分
+未满足（合成数据，未跑模型，未碰真实库/
+真实密钥，sealed 用合成 machine id）；FTS
+真实语料同序未验、CJK 为超集偏离；
+Windows/macOS 真机未验（CI 草案未实跑，
+本阶段只验 Linux；SO_SNDTIMEO 与 C stub
+在 MSVC 形工具链未验）；真断电耐久未验
+（sealed kill-9 重启搜索本阶段测试钉死，
+主库 ack 前 fsync 语义未改，trust 重落盘
+在 commit 成功后、失败只丢 helper 信任）；
+geopoly 实验性无 oracle；全量 runtest 未
+跑（本地只跑 test_duck_*）；多机共享同一
+库文件不支持；不声称 lion 合并门槛满足，
+不声称全面超越 sqlite——build 当日中位、
+进程树 PSS、churn reload、混合 reader p95
+仍落后，sealed/stream/事务峰如上逐项。
+
+验证：新增 test_duck_phase269（docs/PIE、
+embedded build/sync/add_doc 分解、encode
+pack 交错 A/B 与 blob 逐字节等、first/
+repeat/ryw、churn reload 精确、委托
+create x5 含树 PSS、txn/batch/idem/sealed
+create x3 含 daemon VmHWM/Pss/helper 峰与
+首搜、sealed kill-9 重启搜索、stream
+慢 reader 超时关/开写者阻塞、mixed 4 读
+2 写 x3 含 commit_stats）。全量
+test_duck_* 亲跑读数见提交信息
+（OPENCODE_DUCK_DAEMON=off 口径）。
+TMPDIR 钉 .tmp269 并清理。

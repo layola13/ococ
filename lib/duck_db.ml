@@ -945,6 +945,33 @@ let timing268_flush () =
     Hashtbl.clear timing268_acc
   end
 
+(* Phase 269 diagnostic accumulators (DUCK269_TIMING=1,
+   stderr, default off), as timing268 above. *)
+let timing269_enabled =
+  match Sys.getenv_opt "DUCK269_TIMING" with
+  | Some "1" -> true
+  | _ -> false
+
+let timing269_labels = [| "journal-checksum"; "journal-feed"; "batch-verify"; "batch-loop" |]
+
+let timing269_acc = Array.make (Array.length timing269_labels) 0.0
+
+let timing269_add_id id dt =
+  if timing269_enabled then
+    timing269_acc.(id) <- timing269_acc.(id) +. dt
+
+let timing269_flush () =
+  if timing269_enabled then begin
+    Array.iteri
+      (fun id total ->
+        if total > 0.0 then
+          Printf.eprintf "timing269 %s %.2fms
+%!"
+            timing269_labels.(id) (total *. 1000.0))
+      timing269_acc;
+    Array.fill timing269_acc 0 (Array.length timing269_acc) 0.0
+  end
+
 
 (* Phase 25 lazy snapshot source: a table loaded from a
    DUCKDB3 file keeps its rows on disk as segments until first
@@ -10387,9 +10414,20 @@ let () = materialize_hook := materialize_impl
    as before.  Returns the sub-op count. *)
 let replay_batch_frame_streamed db fd offset payload_len
     verify_error =
+  let t269_0 =
+    if timing269_enabled then Unix.gettimeofday () else 0.0
+  in
   let head =
     try stream_verify_frame fd offset payload_len
     with Corrupt msg -> raise (Corrupt (verify_error msg))
+  in
+  let t269_1 =
+    if timing269_enabled then begin
+      let now = Unix.gettimeofday () in
+      timing269_add_id 2 (now -. t269_0);
+      now
+    end
+    else 0.0
   in
   (* [head] holds the first bytes of the payload; the
      caller routed here on a leading 'A' with at least
@@ -10472,6 +10510,8 @@ let replay_batch_frame_streamed db fd offset payload_len
           ~ref_offset:(Some sub_offset) payload base len
   done;
   replay_coalesce_flush db rc;
+  if timing269_enabled then
+    timing269_add_id 3 (Unix.gettimeofday () -. t269_1);
   if !pos <> payload_len then
     raise (Corrupt "trailing bytes in batch frame");
   db.load_journal_streamed_bytes <-
@@ -11253,6 +11293,10 @@ let deserialize_v34 format fd path file_size =
         else begin
           ensure !rel (4 + len + trailer);
           let base = !rel - !win_start in
+          let t269_0 =
+            if timing269_enabled then Unix.gettimeofday ()
+            else 0.0
+          in
           (* Phase 256: checksum and decode in place
              over the window slice; the per-frame
              [String.sub] payload copy is gone for
@@ -11274,6 +11318,14 @@ let deserialize_v34 format fd path file_size =
           end;
           db.load_journal_streamed_bytes <-
             db.load_journal_streamed_bytes + len;
+          let t269_1 =
+            if timing269_enabled then begin
+              let now = Unix.gettimeofday () in
+              timing269_add_id 0 (now -. t269_0);
+              now
+            end
+            else 0.0
+          in
           let applied =
             if len >= 1 && (!window).[base + 4] = 'A' then begin
               replay_coalesce_flush db rc;
@@ -11287,6 +11339,9 @@ let deserialize_v34 format fd path file_size =
                 ~ref_offset:(Some (snapshot_end + !rel + 4))
                 !window (base + 4) len
           in
+          if timing269_enabled then
+            timing269_add_id 1
+              (Unix.gettimeofday () -. t269_1);
           db.journal_base_frames <-
             db.journal_base_frames + applied;
           db.journal_base_real_frames <-
@@ -11529,11 +11584,25 @@ let refresh_snapshot_classified ?stat db path =
    journal, inode and length still match.  Callers
    combine it with a zero mutation stamp to prove
    in-memory rows are the file rows without
-   re-reading them (the FTS sidecar trust path). *)
+   re-reading them (the FTS sidecar trust path).
+   Phase 269: the proof now stands alone -- every
+   live row mutation journals (or sets
+   [journal_overflow]), savepoint staging keeps the
+   journal non-empty, and a successful save clears
+   the journal only after fsync while advancing
+   [base_len] to the new file size, so journal
+   empty + no overflow + no savepoints + inode/
+   length match proves in-memory rows are the file
+   rows even after this process's own commits
+   (whose registry mutations kept the stamp
+   non-zero forever, so a daemon-built index could
+   never carry a trust stat). *)
 let db_file_stat db path =
   match (db.base_path, db.base_ino, Unix.stat path) with
   | Some p, Some ino, st
     when p = path && db.journal = []
+         && not db.journal_overflow
+         && db.savepoints = []
          && ino = st.Unix.st_ino
          && db.base_len = st.Unix.st_size ->
       Some

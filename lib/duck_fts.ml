@@ -2504,6 +2504,39 @@ let timing_log label t0 =
     Printf.eprintf "timing268 %s %.2fms\n%!" label
       ((Unix.gettimeofday () -. t0) *. 1000.0)
 
+(* Phase 269 diagnostic accumulators (DUCK269_TIMING=1,
+   stderr, default off): sampled per-doc slices of the
+   build sync (per-doc stamps, only when enabled)
+   plus per-encode slices, for layering the delegated
+   build / churn reload / tree RSS work.  No semantic
+   effect. *)
+let timing269_enabled =
+  match Sys.getenv_opt "DUCK269_TIMING" with
+  | Some "1" -> true
+  | _ -> false
+
+let timing269_labels = [| "add-group-c"; "add-resolve"; "add-append"; "add-tail"; "sync-pre"; "sync-add"; "encode-tokens-build"; "encode-tokens-sort" |]
+
+let timing269_acc = Array.make (Array.length timing269_labels) 0.0
+
+let timing269_add_id id dt =
+  if timing269_enabled then
+    timing269_acc.(id) <- timing269_acc.(id) +. dt
+
+let timing269_flush () =
+  if timing269_enabled then begin
+    Array.iteri
+      (fun id total ->
+        if total > 0.0 then
+          Printf.eprintf "timing269 %s %.2fms
+%!"
+            timing269_labels.(id) (total *. 1000.0))
+      timing269_acc;
+    Array.fill timing269_acc 0 (Array.length timing269_acc) 0.0
+  end
+
+let timing269_doc_ctr_f = ref 0.0
+
 let sidecar_path db_path = db_path ^ sidecar_suffix
 
 (* Phase 258: exact-size Bytes assembly instead of
@@ -3040,6 +3073,17 @@ let build_record idx d =
 
 let add_doc_single_col idx did row col_idx =
   idx.build_busy <- true;
+  let t269 =
+    if timing269_enabled then ref (Unix.gettimeofday ())
+    else timing269_doc_ctr_f
+  in
+  let t269_mark id =
+    if timing269_enabled then begin
+      let now = Unix.gettimeofday () in
+      timing269_add_id id (now -. !t269);
+      t269 := now
+    end
+  in
   match
     (fun () ->
       if Array.length idx.build_toks = 0 then begin
@@ -3150,6 +3194,7 @@ let add_doc_single_col idx did row col_idx =
            end;
            let scratch = idx.build_span_scratch in
            ascii_group text scratch idx.build_tok_d;
+           t269_mark 0;
            if scratch.(1) = -2 then streaming ()
            else begin
              let nd = scratch.(2) in
@@ -3257,6 +3302,7 @@ let add_doc_single_col idx did row col_idx =
              end
            end
        | _ -> streaming ());
+      t269_mark 1;
       (* phase 260: a rows-lazy index discards
          terms below; do not allocate/fill the
          array at all on that shape *)
@@ -3305,6 +3351,7 @@ let add_doc_single_col idx did row col_idx =
         cell.p_len <- base + size;
         cell.p_count <- cell.p_count + 1
       done;
+      t269_mark 2;
       for i = 0 to idx.build_nt - 1 do
         let d = idx.build_tok_d.(i) in
         let at = idx.build_dcursor.(d) in
@@ -3326,6 +3373,7 @@ let add_doc_single_col idx did row col_idx =
       for d = 0 to idx.build_nd - 1 do
         idx.build_dbuf.(d) <- [||]
       done;
+      t269_mark 3;
       (idx.build_nt, terms))
       ()
   with
@@ -3828,6 +3876,10 @@ let sync_index_streaming ?(seen_hint = 64) idx db table
        The callback only digests/indexes the row
        and never folds re-entrantly. *)
     D.fold_rows_streaming_classified db table () (fun () row ->
+        let t269_0 =
+          if timing269_enabled then Unix.gettimeofday ()
+          else 0.0
+        in
         let digest = row_key_digest_gen key_scratch row in
         (* phase 261: the doc key builds in one
            allocation from the binary digest;
@@ -3851,6 +3903,14 @@ let sync_index_streaming ?(seen_hint = 64) idx db table
         Bytes.blit_string key 0 !fp_bytes (!fp_pos + 1)
           (String.length key);
         fp_pos := !fp_pos + 1 + String.length key;
+        let t269_1 =
+          if timing269_enabled then begin
+            let now = Unix.gettimeofday () in
+            timing269_add_id 4 (now -. t269_0);
+            now
+          end
+          else 0.0
+        in
         (match
            if idx.docs_lazy then None
            else
@@ -3864,6 +3924,9 @@ let sync_index_streaming ?(seen_hint = 64) idx db table
          | None ->
              incr added;
              mark_seen (add_doc idx key !count row col_idxs));
+        if timing269_enabled then
+          timing269_add_id 5
+            (Unix.gettimeofday () -. t269_1);
         incr count)
   with
   | Error _ as e -> e
@@ -4197,6 +4260,83 @@ external sort_token_index :
 
 let sort_index_enabled = ref true
 
+(* Phase 269: pack sort over a plain string array
+   (see duck_stubs.c); returns 1 when the order
+   is exactly string-sorted, 0 to fall back to
+   the index radix over the same array.  The
+   knob is the A/B / rollback switch. *)
+external sort_token_index_str :
+  string array -> int array -> int array -> int -> int
+  = "ocaml_duck_sort_token_index_str"
+
+external sort_token_pack :
+  string array -> int array -> int
+  = "ocaml_duck_sort_token_pack"
+
+let sort_pack_enabled = ref true
+
+(* Sorted order of [tokens] as an index array;
+   order is [String.compare] exactly on every
+   path (pack result is verified in C, radix is
+   the phase-268 sort, small/long shapes take
+   [Array.sort] on indices). *)
+let sort_token_order tokens =
+  let n = Array.length tokens in
+  let order = Array.make n 0 in
+  if n = 0 then order
+  else if !sort_pack_enabled && n >= 4096 then begin
+    if sort_token_pack tokens order = 1 then order
+    else begin
+      let max_len = ref 0 in
+      Array.iter
+        (fun token ->
+          if String.length token > !max_len then
+            max_len := String.length token)
+        tokens;
+      if !max_len > 32 then begin
+        for i = 0 to n - 1 do order.(i) <- i done;
+        Array.sort
+          (fun a b -> String.compare tokens.(a) tokens.(b))
+          order;
+        order
+      end
+      else begin
+        let dst = Array.make n 0 in
+        if sort_token_index_str tokens order dst !max_len = 1
+        then dst
+        else order
+      end
+    end
+  end
+  else if n < 4096 then begin
+    for i = 0 to n - 1 do order.(i) <- i done;
+    Array.sort
+      (fun a b -> String.compare tokens.(a) tokens.(b))
+      order;
+    order
+  end
+  else begin
+    let max_len = ref 0 in
+    Array.iter
+      (fun token ->
+        if String.length token > !max_len then
+          max_len := String.length token)
+      tokens;
+    if !max_len > 32 then begin
+      for i = 0 to n - 1 do order.(i) <- i done;
+      Array.sort
+        (fun a b -> String.compare tokens.(a) tokens.(b))
+        order;
+      order
+    end
+    else begin
+      let dst = Array.make n 0 in
+      if sort_token_index_str tokens order dst !max_len = 1
+      then dst
+      else order
+    end
+  end
+
 (* Phase 267: C doc-section encode (see
    duck_stubs.c); -1 falls back to the OCaml
    loop below, -2 grows and retries.  The knob
@@ -4259,29 +4399,47 @@ let encode_index_blob idx =
     | Some lz -> lazy_dir_entries lz
     | None -> []
   in
-  (* capacity estimate: header + per-doc key/len/
+  (* Phase 269: token parallel arrays built once,
+     with the capacity estimate accumulated in
+     the same hashtable walk (the estimate walk
+     and the token-array walk were two 20k-entry
+     iterations, and the array held a
+     (token, variant) tuple per token).  Estimate
+     formula unchanged: header + per-doc key/len/
      ord + per-token string + entry bytes bounded
-     by posting words (each word encodes to at
-     most a few varint bytes; the estimate uses
-     one byte per word plus per-entry slack and
-     [bw_ensure] grows if short) *)
+     by posting words (phase 261: packed headers
+     make entry bytes about [p_len + 4 * p_count]
+     on the 20k-doc shape; a loose estimate
+     inflates the helper heap peak).  Lazy slots
+     carry [tok_lazy_len >= 0] and a dummy cell
+     the write loop never touches. *)
+  let n_tokens =
+    Hashtbl.length idx.postings + List.length lazy_entries
+  in
+  let tok_str = Array.make n_tokens "" in
+  let tok_cell =
+    Array.make n_tokens (new_posting_cell "")
+  in
+  let tok_lazy_off = Array.make n_tokens 0 in
+  let tok_lazy_len = Array.make n_tokens (-1) in
   let estimate =
     let acc = ref (4096 + (22 * idx.next_did)) in
+    let at = ref 0 in
     Hashtbl.iter
       (fun token cell ->
-        (* phase 261: packed headers make entry
-           bytes about [p_len + 4 * p_count] on
-           the 20k-doc shape (did/ncols/col/npos
-           varints plus position deltas); a loose
-           estimate inflates the helper heap peak
-           (phase 259 measured +4MB RSS from a
-           3.1MB estimate for a 2.3MB blob) *)
+        tok_str.(!at) <- token;
+        tok_cell.(!at) <- cell;
+        incr at;
         acc :=
           !acc + String.length token + 4 + cell.p_len
           + (4 * cell.p_count))
       idx.postings;
     List.iter
-      (fun (token, _off, len) ->
+      (fun (token, off, len) ->
+        tok_str.(!at) <- token;
+        tok_lazy_off.(!at) <- off;
+        tok_lazy_len.(!at) <- len;
+        incr at;
         acc := !acc + String.length token + 16 + len)
       lazy_entries;
     !acc
@@ -4459,36 +4617,24 @@ let encode_index_blob idx =
      strings.  Layout and magic unchanged; a
      pre-255 unsorted directory still decodes (to
      the hashtable form). *)
-  let tokens =
-    let n =
-      Hashtbl.length idx.postings + List.length lazy_entries
+  let token_order =
+    let t269_0 =
+      if timing269_enabled then Unix.gettimeofday () else 0.0
     in
-    if n = 0 then [||]
-    else begin
-      let arr =
-        Array.make n ("", `Lazy (0, 0))
-      in
-      let at = ref 0 in
-      Hashtbl.iter
-        (fun token cell ->
-          arr.(!at) <- (token, `Cell cell);
-          incr at)
-        idx.postings;
-      List.iter
-        (fun (token, off, len) ->
-          arr.(!at) <- (token, `Lazy (off, len));
-          incr at)
-        lazy_entries;
-      sort_token_array arr
-    end
+    let order = sort_token_order tok_str in
+    if timing269_enabled then
+      timing269_add_id 7 (Unix.gettimeofday () -. t269_0);
+    order
   in
   timing_log "encode-pre-tokens" t_enc_all;
   ensure 8;
-  put_varint (Array.length tokens);
-  Array.iter
-    (fun (token, kind) ->
-      match kind with
-      | `Lazy (offset, len) ->
+  put_varint n_tokens;
+  for oi = 0 to n_tokens - 1 do
+    let ti = token_order.(oi) in
+    let token = tok_str.(ti) in
+    if tok_lazy_len.(ti) >= 0 then begin
+      let offset = tok_lazy_off.(ti) in
+      let len = tok_lazy_len.(ti) in
           ensure (String.length token + len + 16);
           put_varint (String.length token);
           Bytes.blit_string token 0 !bytes !pos
@@ -4503,7 +4649,9 @@ let encode_index_blob idx =
             (Option.get idx.lazy_postings).lz_blob.sb_raw
             offset !bytes !pos len;
           pos := !pos + len
-      | `Cell cell ->
+    end
+    else begin
+      let cell = tok_cell.(ti) in
           posting_trim cell;
           (* entries byte length first, so the lazy
              directory can skip a token's entries
@@ -4664,8 +4812,9 @@ let encode_index_blob idx =
           let saved = !pos in
           pos := len_at;
           put_varint entries_len;
-          pos := saved)
-    tokens;
+          pos := saved
+    end
+  done;
   w.bw_bytes <- !bytes;
   w.bw_pos <- !pos;
   (* phase 261: hand the writer buffer itself
@@ -5457,10 +5606,12 @@ let synced_same_db idx db =
    [D.db_file_stat] agreement), so a sidecar
    carrying it can be trusted by a later process
    whose file still stats identically. *)
-let trust_stat_for mgr db stamp =
-  if List.for_all (fun s -> s = 0) stamp then
-    D.db_file_stat db mgr.db_path
-  else None
+(* Phase 269: [D.db_file_stat] alone is the proof
+   (see its comment); the old zero-stamp condition
+   excluded every index a daemon built after its
+   own registry commit. *)
+let trust_stat_for mgr db _stamp =
+  D.db_file_stat db mgr.db_path
 
 (* Phase 255 trust path: doc rows stay lazy
    ([rows_lazy], set at decode); the trust check
@@ -5855,14 +6006,49 @@ let ensure_index_def mgr db name table columns tokenizer =
                           idx.source = "sync"
                           || idx.source = "build"
                         then idx.source <- "cache";
+                        (* Phase 269: an index built
+                           in-process inside a
+                           txn/batch/idem frame persisted
+                           with no trust stat (registry
+                           unacked then); the post-commit
+                           refresh lands here
+                           (synced-current, force-persist
+                           excludes the incremental
+                           delta-0 upgrade above), so
+                           upgrade the trust stat to the
+                           committed file and re-persist
+                           once -- otherwise the helper's
+                           first search re-syncs the whole
+                           index (measured helper VmHWM
+                           ~49.7MiB on the 20k shape).
+                           Fingerprint exactness is
+                           synced-current's; trust proof
+                           is [trust_stat_for]'s. *)
+                        let trust_upgraded =
+                          match trust_stat_for mgr db stamp with
+                          | Some _ as trust
+                            when idx.trust_stat <> trust ->
+                              idx.trust_stat <- trust;
+                              true
+                          | _ -> false
+                        in
                         (* Phase 251: a cached manager
                            must still self-heal a deleted
                            sidecar (phase195 pin); one
-                           stat per search. *)
+                           stat per search.  Phase 269:
+                           a trust upgrade must not defeat
+                           deferred persist (phase259:
+                           small delta, sidecar untouched,
+                           [persisted] honestly false) --
+                           only re-persist when the index
+                           is not in deferred state; the
+                           in-memory trust stat rides the
+                           next real persist. *)
                         if
-                          not
-                            (Sys.file_exists
-                               (sidecar_path mgr.db_path))
+                          (trust_upgraded && mgr.persisted)
+                          || not
+                               (Sys.file_exists
+                                  (sidecar_path mgr.db_path))
                         then persist mgr;
                         if mgr.drop_doc_rows && not idx.rows_lazy
                         then begin

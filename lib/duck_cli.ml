@@ -317,10 +317,33 @@ let fts_helper_call (srv : Duck_serve.server) op args =
      the overlap (A/B / rollback). *)
   let build_begin = op = "fts_build_begin" in
   let build_wait = op = "fts_build_wait" in
+  (* Phase 269: a sealed main delegates like a
+     plain one, on the session work file: the
+     daemon's own FTS manager already lives there
+     (sidecar beside the work file inside the
+     0700 session dir, never beside the sealed
+     file), the helper reloads on work-file stat
+     moves exactly as on a plain file, and the
+     socket beside the work file keeps a stale
+     helper from a previous session unreachable
+     (each session's work dir is unique; cleanup
+     unlinks socket and sidecar, and a helper
+     persist into the removed dir fails back to
+     the in-process path).  Before this, sealed
+     fts_create/search built in-process in the
+     daemon (measured 20k shape: create median
+     ~215ms vs ~118ms delegated plain, daemon
+     VmHWM 10.5 -> 28.8MiB, no helper).  Attached
+     mounts still refuse: the helper on the main
+     file cannot see them. *)
+  let helper_db_path =
+    match srv.sealed with
+    | Some session -> Duck_sealed.session_work_path session
+    | None -> srv.db_path
+  in
   if build_wait && srv.fts_build_pending = None then None
   else if
     (not (fts_helper_enabled ()))
-    || srv.sealed <> None
     || ((not prewarm) && (not build_begin)
         && (not build_wait) && srv.dirty)
     || D.attached_databases srv.db <> []
@@ -350,7 +373,7 @@ let fts_helper_call (srv : Duck_serve.server) op args =
         if not !keep_locked then
           Mutex.unlock srv.fts_helper_m)
       (fun () ->
-        let sock = fts_helper_socket srv.db_path in
+        let sock = fts_helper_socket helper_db_path in
         let connect () =
           let fd = Unix.socket Unix.PF_UNIX Unix.SOCK_STREAM 0 in
           match Unix.connect fd (Unix.ADDR_UNIX sock) with
@@ -363,13 +386,30 @@ let fts_helper_call (srv : Duck_serve.server) op args =
           match fts_helper_exe () with
           | None -> None
           | Some exe -> (
+              (* phase 269: the helper serves a
+                 plaintext file (plain main or sealed
+                 work file) and never needs seal
+                 factors; scrub them so a sealed
+                 daemon's helper cannot inherit a key
+                 or re-seal the work file *)
               let env =
-                Array.append (Unix.environment ())
+                Array.append
+                  (Unix.environment ()
+                   |> Array.to_list
+                   |> List.filter (fun kv ->
+                          not
+                            (String.length kv >= 17
+                             && String.sub kv 0 17
+                                = "OPENCODE_DUCK_KEY"
+                             || String.length kv >= 25
+                                && String.sub kv 0 25
+                                   = "OPENCODE_DUCK_SEALED_MODE"))
+                   |> Array.of_list)
                   [| "OPENCODE_DUCK_FTS_HELPER=off" |]
               in
               match
                 Unix.create_process_env exe
-                  [| exe; "fts-serve"; srv.db_path; sock |]
+                  [| exe; "fts-serve"; helper_db_path; sock |]
                   env Unix.stdin Unix.stdout Unix.stderr
               with
               | pid ->
