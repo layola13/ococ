@@ -4233,7 +4233,15 @@ let rebind_identical_base db path st =
    [maybe_rebind_for_table] so a bulk loop pays the
    stat only while the table is still lazy-cold, not
    per row after materialization.  Each pays the same
-   one stat; the hash runs only on an inode move. *)
+   one stat; the hash runs only on an inode move.
+   Phase 291 wires fk_violations_classified (pragma
+   integrity_check / foreign_key_check materialize
+   child+parent directly; probe-pinned refusal) and
+   index_cache_classified's snap_stale materialize
+   (sync_rows/reindex after an overlay write reach it
+   without an entry rebind; those probes were already
+   exact via an earlier base_fd, this closes the
+   no-cached-fd shape). *)
 let maybe_rebind_base db =
   match db.base_path with
   | Some path -> (
@@ -14198,10 +14206,12 @@ let index_cache_classified db ki t col =
           | Some None -> ()
           | None -> add key entry
         in
-        if t.snap_stale && t.snap <> None then
+        if t.snap_stale && t.snap <> None then begin
+          maybe_rebind_for_table db t;
           (match materialize_classified t with
            | Ok () -> ()
-           | Error e -> raise (Classified_error e));
+           | Error e -> raise (Classified_error e))
+        end;
         (match (ki.ki_snap, db.base_path) with
          | Some (offset, len), Some path when not t.snap_stale ->
              let fd = base_fd db path in
@@ -27242,6 +27252,7 @@ let fk_violations_classified db only_table =
                            = None ->
                         Ok lines
                     | parent_opt ->
+                        maybe_rebind_for_table db child;
                         Result.bind
                           (materialize_classified child)
                           (fun () ->
@@ -27255,6 +27266,8 @@ let fk_violations_classified db only_table =
                                   with
                                   | None -> Ok []
                                   | Some pi ->
+                                      maybe_rebind_for_table db
+                                        parent;
                                       Result.map
                                         (fun () ->
                                           List.filter_map
