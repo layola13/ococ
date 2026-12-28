@@ -386462,5 +386462,795 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r791 native=google={\"thoughtSignature\":\"rs791\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs791\"} | Tool_call c791 f {} native=google={\"thoughtSignature\":\"cs791\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D792 Ai_core ninety-fourth deep boundary
+     remainder: rotation D789 Ai_core
+     ninety-third/D790 Provider_openai
+     ninety-third/D791 Provider_gemini
+     ninety-third, next Ai_core ninety-fourth;
+     self-take continuation, muse routine ping
+     104468 folded in, member msgs record-only.
+     explore measured Ai_core 3060 lines with
+     ninety-three prior faces still has a full
+     remainder (167/256 values differ from D789
+     after rotation numeric normalization,
+     generic-numeric 145/256), so no fallback.
+     Pins flipped spellings/shapes vs D789 with
+     792/1584 values (gen792 flips 190/190 gen572
+     pairs reverse b->a, same as D786, opposite
+     D789 direction; pair142 forward per D789
+     state, see gen792.py): token/visible
+     arithmetic edges, tool-result/is-value
+     shapes, sanitize surrogate/overlong, Allow
+     combos, repair, parse-partial and allow
+     cross gates, merge, cost-matches ops,
+     override/factor, estimate, facts/trim/encode/
+     valid-url/query/endpoint, normalize, fold,
+     secret/auth headers, media kind/detect/
+     data-url/base64/make/inline/source/asset,
+     gateway/cache resolve/select/manual/
+     breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A792 = Ai_core in
+   let module M792 = Ai_core.Media in
+   let module C792 = Ai_core.Cache_policy in
+   let js792 = Json.to_string in
+   let parse792 s792 =
+     match Json.parse s792 with Ok j792 -> j792 | Error _ -> failwith s792
+   in
+   let b792 = string_of_bool in
+   let mjs792 =
+     let rec go792 = function
+       | Message.Null -> "null"
+       | Message.Bool x792 -> string_of_bool x792
+       | Message.Int i792 -> string_of_int i792
+       | Message.Float f792 -> string_of_float f792
+       | Message.String s792 -> "\"" ^ s792 ^ "\""
+       | Message.Array xs792 ->
+           "[" ^ String.concat "," (List.map go792 xs792) ^ "]"
+       | Message.Object fs792 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k792, v792) -> "\"" ^ k792 ^ "\":" ^ go792 v792) fs792)
+           ^ "}"
+     in
+     go792
+   in
+   let fo792 = function None -> "None" | Some f792 -> string_of_float f792 in
+   let hex792 s792 =
+     String.concat ""
+       (List.init (String.length s792)
+          (fun i792 -> Printf.sprintf "%02x" (Char.code s792.[i792])))
+   in
+   let collected792 = ref [] in
+   let p792 _label792 v792 = collected792 := v792 :: !collected792 in
+  (
+  (* token *)
+  p792 "sub zero neg" (fo792 (A792.subtract_tokens (Some (-792.)) (Some 792.)));
+  p792 "sub inf neginf" (fo792 (A792.subtract_tokens (Some infinity) (Some infinity)));
+  p792 "sub nan" (fo792 (A792.subtract_tokens (Some 792.) (Some nan)));
+  p792 "sub tiny" (fo792 (A792.subtract_tokens (Some 792.5) (Some 1584.)));
+  p792 "sum frac pair" (fo792 (A792.sum_tokens [Some 0.792; Some 0.431; Some (-1.)]));
+  p792 "sum big" (fo792 (A792.sum_tokens [Some 1e308; Some (-1e308)]));
+  p792 "sum two none" (fo792 (A792.sum_tokens [None; Some 792.; None]));
+  p792 "sum cancel" (fo792 (A792.sum_tokens [Some (-792.); Some 792.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p792 "visible neg o" (string_of_float (A792.visible_output_tokens (usage (Some 2376.) (Some 792.))));
+  p792 "visible r half" (string_of_float (A792.visible_output_tokens (usage (Some 0.) (Some (-792.)))));
+  p792 "visible neg pos r" (string_of_float (A792.visible_output_tokens (usage None (Some 792.))));
+  p792 "visible none r" (string_of_float (A792.visible_output_tokens (usage (Some (-1584.)) (Some (-792.)))));
+  (* tool result *)
+  p792 "trv text type" (js792 (A792.tool_result_value ~result_type:"json" (Json.Array [])));
+  p792 "trv default type" (js792 (A792.tool_result_value (Json.Object [("a792", Json.Bool true)])));
+  p792 "trv empty type" (js792 (A792.tool_result_value ~result_type:"content" (Json.String "x792")));
+  p792 "trv caps error" (js792 (A792.tool_result_value ~result_type:"Error" (Json.Number "792")));
+  List.iter (fun s -> p792 ("is_trv2 "^s) (b792 (A792.is_tool_result_value (parse792 s))))
+    [{|{"type":"error","value":792}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"792"}|}; {|{"type":"content","value":[{"type":"file","id":"f792"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":792}]}|};
+     {|{"type":792,"value":"x"}|};
+     {|[]|}; {|"x792"|}; {|{"value":792}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p792 ("san2 "^l) (hex792 (A792.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y792\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p792 "sanjson str top" (js792 (A792.sanitize_json (Json.String "\xed\xa0\x80b792")));
+  p792 "sanjson key surrogate" (js792 (A792.sanitize_json (Json.Object [("\xed\xb0\x80k792",Json.Number "1584")])));
+  p792 "sanjson nested arr" (js792 (A792.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b792",Json.Array [Json.Object [("c792",Json.String "792\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p792 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A792.Allow.all land lnot A792.Allow.atom) (A792.Allow.atom land A792.Allow.collection) (A792.Allow.special lor A792.Allow.bool) 792 (A792.Allow.neg_infinity lor A792.Allow.infinity) (A792.Allow.obj land A792.Allow.arr) (A792.Allow.str land A792.Allow.bool) (A792.Allow.num lor A792.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p792 ("repair2 "^String.escaped s) (String.escaped (A792.repair_json s)))
+    [{|{"j":[792,],}|}; "{'k':1584}"; {|"\ud800\udc00"|}; {|"\u792x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js792 (match allow with None -> A792.parse_partial s | Some a -> A792.parse_partial ~allow:a s)
+    with A792.Partial_json m -> "Partial:"^m | A792.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p792 ("pp2 "^String.escaped s) (pp s))
+    ["0b792"; "[792,1584}"; {|{"a":792]|}; "\"x792\"y"; "[792;1584]"; "nul792"; "tru792"; "fals792";
+     "[792.]"; "-.792"; "792e-"; "792."; "\"s792"; "[792,1584,]"; {|{a:792}|};
+     "[792e-999]"; "\n [ 792 ] \n"];
+  p792 "pp allow num str2" (pp ~allow:A792.Allow.num "\"s792\"");
+  p792 "pp allow str num2" (pp ~allow:A792.Allow.str "792");
+  p792 "pp allow arr obj2" (pp ~allow:A792.Allow.arr "true");
+  p792 "pp allow obj arr2" (pp ~allow:A792.Allow.obj "[792]");
+  p792 "pp allow inf neg2" (pp ~allow:A792.Allow.infinity "Infinity");
+  p792 "pp allow neginf pos2" (pp ~allow:A792.Allow.neg_infinity "-Infinity");
+  p792 "pp allow zero arr2" (pp ~allow:0 "792");
+  p792 "pp allow atom arr2" (pp ~allow:A792.Allow.atom "[792]");
+  (* merge *)
+  p792 "merge patch scalar over obj" (js792 (A792.merge_json (parse792 {|{"a":{"b":792,"c":1584}}|}) (parse792 {|{"a":1584}|})));
+  p792 "merge arr over arr" (js792 (A792.merge_json (parse792 {|{"a":[792,1584]}|}) (parse792 {|{"a":[1584]}|})));
+  p792 "merge empty obj patch" (js792 (A792.merge_json (parse792 {|{"a":792,"b":1584}|}) (parse792 {|{"c":2376}|})));
+  p792 "merge null base" (js792 (A792.merge_json (Json.Array [Json.Number "792"]) (parse792 {|{"a":792}|})));
+  p792 "merge deep keep sibling" (js792 (A792.merge_json (parse792 {|{"a":{"b":{"d":792},"c":1584}}|}) (parse792 {|{"a":{"b":{"d":1584}}}|})));
+  p792 "merge when in patch only" (js792 (A792.merge_json (parse792 {|{"a":792}|}) (parse792 {|{"when":{"x":792},"a":1584}|})));
+  p792 "merge num base obj patch" (js792 (A792.merge_json (Json.Number "792") (parse792 {|{"a":792}|})));
+  (* cost_matches *)
+  let cm w facts = match A792.cost_matches (parse792 w) facts with None -> "None" | Some v -> b792 v in
+  p792 "cm any empty2" (cm {|{"all":[]}|} []);
+  p792 "cm all both true" (cm {|{"all":[{"x":{"equals":792}},{"y":{"equals":1584}}]}|} [("x",A792.Fact_number 792.);("y",A792.Fact_number 1584.)]);
+  p792 "cm any missing fact" (cm {|{"any":[{"x":{"equals":792}},{"y":{"equals":1584}}]}|} [("x",A792.Fact_number 792.)]);
+  p792 "cm not missing" (cm {|{"not":{"x":{"equals":792}}}|} []);
+  p792 "cm not scalar" (cm {|{"not":792}|} []);
+  p792 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A792.Fact_number 792.)]);
+  p792 "cm equals num vs str" (cm {|{"x":{"equals":"s792"}}|} [("x",A792.Fact_number 792.)]);
+  p792 "cm in nums" (cm {|{"x":{"in":["a792","b792"]}}|} [("x",A792.Fact_string "c792")]);
+  p792 "cm lt str bound" (cm {|{"x":{"lt":"1584"}}|} [("x",A792.Fact_number 792.)]);
+  p792 "cm gte eq bound" (cm {|{"x":{"gte":1584}}|} [("x",A792.Fact_number 1584.)]);
+  p792 "cm lte over" (cm {|{"x":{"lte":792}}|} [("x",A792.Fact_number 1584.)]);
+  p792 "cm unknown key cond" (cm {|{"x":{"between":792}}|} [("x",A792.Fact_number 1584.)]);
+  (* override/factor *)
+  p792 "override overrides null" (js792 (A792.cost_override (parse792 {|{"price":792,"overrides":"x792"}|}) []));
+  p792 "override string item" (js792 (A792.cost_override (parse792 {|{"price":792,"overrides":[792]}|}) []));
+  p792 "override no when match" (js792 (A792.cost_override (parse792 {|{"price":792,"overrides":[{"price":1584},{"when":{},"price":2376}]}|}) []));
+  p792 "override when missing fact" (js792 (A792.cost_override (parse792 {|{"price":792,"overrides":[{"when":{"x":{"equals":792}},"price":1584},{"price":2376}]}|}) [("x",A792.Fact_number 792.)]));
+  let cf f path = string_of_float (A792.cost_factor_at (parse792 f) path) in
+  p792 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p792 "cf deep num" (cf {|{"a":{"b":1584}}|} ["a";"b";"c"]);
+  p792 "cf scalar mid path" (cf {|{"a":[792]}|} ["a";"b"]);
+  p792 "cf numeric string" (cf {|{"a":"792.5x"}|} ["a"]);
+  p792 "cf empty path obj" (cf {|{"a":792}|} []);
+  p792 "cf arr leaf" (cf {|{"a":[792,1584]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A792.estimate_cost (parse792 cost) u facts) in
+  let u = A792.empty_cost_usage in
+  p792 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1584.; cache_read_input_tokens=Some 792.} []);
+  p792 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-792.)} []);
+  p792 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1584.; reasoning_tokens=Some 792.} []);
+  p792 "est websearch zero" (est {|{"webSearch":{"price":792}}|} {u with web_searches=Some 0.} []);
+  p792 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":792}]}|}
+    {u with input_tokens=Some 792.} [("x",A792.Fact_number 2.)]);
+  p792 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":792}}}|} {u with media=[("audio","input",[("minutes",1584.)])]} []);
+  p792 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1584000.; input_tokens=Some 1584.} []);
+  p792 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A792.Fact_string s->s|A792.Fact_number n->string_of_float n|A792.Fact_bool x->b792 x))
+    (A792.cost_facts ~usage:usg ~body:(parse792 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p792 "facts tier string" (facts {|{"service_tier":"priority792","speed":"slow792"}|} Turn.empty_usage None);
+  p792 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "792h"));
+  p792 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1584.; cacheReadInputTokens=Some 792.} None);
+  p792 "trim no slash" (String.escaped (A792.trim_base_url "http://h792/api"));
+  p792 "trim empty" (String.escaped (A792.trim_base_url ""));
+  p792 "encode reserved" (A792.encode_uri_component "a/b?c#d");
+  p792 "encode tilde bang" (A792.encode_uri_component "~792._-");
+  p792 "encode space pct" (A792.encode_uri_component "x y%z792");
+  List.iter (fun s -> p792 ("valid2 "^s) (b792 (A792.valid_url s)))
+    ["https://h792:443/x"; "ws://h/x792"; "http://h/%zz"; "http://-h792";
+     "https://h/p?792"; "http://[::1]:792"; "http://h:792x"; "http://h..792"];
+  p792 "query append second" (A792.apply_query "http://h/p?x=792#frag" [("z",[""])]);
+  p792 "query empty val" (A792.apply_query "http://h/p" [("b",["v792"])]);
+  p792 "query dup keys list" (A792.apply_query "http://h/p?a=0&a=1" [("a",["792"]);("b",["1584"])]);
+  p792 "query multi vals2" (A792.apply_query "http://h/p" [("a",["792";"1584"]);("b",[])]);
+  p792 "render slash path" (match A792.endpoint_render ~base_url:"http://h/api" ~path:"/v792" () with Ok s->s|Error e->e);
+  p792 "render query list" (match A792.endpoint_render ~base_url:"http://h" ~path:"/v792/" ~query:[("a",["792";"1584"])] () with Ok s->s|Error e->e);
+  p792 "render no base path" (match A792.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A792.history_message = { role; content } in
+  let call id name ns pe = A792.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A792.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A792.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A792.History_text t -> "text:"^t | A792.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A792.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js792 r.result | A792.History_file j -> "file:"^js792 j) m.content)^"]") msgs) in
+  let txt v = parse792 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p792 "norm call result same msg" (show (A792.normalize_tool_history [msg "user" [A792.History_text "first792"]; msg "assistant" [call "c792" "f792" None false];
+    msg "tool" [res "c792" "f792" None false (txt "ok792")]]));
+  p792 "norm pe call only" (show (A792.normalize_tool_history [msg "assistant" [call "792" "h792" None true]; msg "tool" [res "792" "h792" None true (txt "ok792")]]));
+  p792 "norm dup result" (show (A792.normalize_tool_history [msg "assistant" [call "792" "f" None false; call "1584" "g" None false];
+    msg "tool" [res "792" "f" None false (txt "a792"); res "1584" "g" None false (txt "dup792")]]));
+  p792 "norm system only" (show (A792.normalize_tool_history [msg "developer" [A792.History_text "dev792"]]));
+  p792 "norm file part" (show (A792.normalize_tool_history [msg "user" [A792.History_file (parse792 {|{"uri":"u792.pdf","mime":"application/pdf"}|})]]));
+  p792 "norm ns mismatch" (show (A792.normalize_tool_history [msg "assistant" [call "792" "f" (Some "a792") false];
+    msg "tool" [res "792" "f" (Some "b792") false (txt "x792")]]));
+  p792 "norm assistant mid" (show (A792.normalize_tool_history [msg "user" [A792.History_text "mid792"]; msg "tool" [res "792" "f" None false (txt "x792")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A792.Fold_text t -> "T:"^t.text | A792.Fold_reasoning r -> "R:"^r.text
+    | A792.Fold_tool_call c -> "C:"^c.id^":"^c.name | A792.Fold_tool_result r -> "Res:"^r.id
+    | A792.Fold_compaction c -> "Comp:"^c.provider) (A792.fold_content st)) in
+  let fold evs = let st = A792.fold_empty () in List.iter (fun e -> ignore (A792.fold_reduce st e)) evs; st in
+  p792 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="792";text="a792";native=None};
+    Turn.Reasoning_delta{id="792";text="r792";native=None}; Turn.Text_delta{id="792";text="b792";native=None}]));
+  p792 "fold complete stop" (match A792.fold_complete (fold [Turn.Text_delta{id="1";text="yo792";native=None};
+    Turn.Text_delta{id="2";text="more792";native=None}]) with Some _ -> "some" | None -> "none");
+  p792 "fold partial reasoning" (match A792.partial_of_fold (fold [Turn.Text_delta{id="792";text="part792";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p792 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t792a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t792a";name="g792";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A792.fold_tool_call) -> c.id) (A792.fold_tool_calls st)));
+  p792 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost792";native=None}]));
+  p792 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin792";native=None}; Turn.Text_delta{id="1";text="b792";native=None}]));
+  p792 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r792";native=None}]));
+  (* secret/auth *)
+  let module Au792 = A792.Auth in
+  p792 "secret placeholder2" (b792 (A792.Secret.is_placeholder (A792.Secret.make "changeme792")) ^ b792 (A792.Secret.is_placeholder (A792.Secret.make "792"))
+    ^ A792.Secret.to_string (A792.Secret.make "sk-real") ^ js792 (A792.Secret.to_json (A792.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au792.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p792 "auth get header exact" (match Au792.get_header [("X-A","792");("x-a","1584")] "X-A" with Some v -> v | None -> "none");
+  p792 "auth set replace dup" (hdrs (Au792.set_header [("X-A","792");("x-a","1584")] "X-C" "2376"));
+  p792 "auth remove exact" (hdrs (Au792.remove_header [("X-A","792");("X-B","1584")] "X-A"));
+  p792 "auth bearer value" (apply (Au792.bearer " ") []);
+  p792 "auth header empty name" (apply (Au792.header "" "v792") []);
+  p792 "auth api_key env first" (apply (Au792.from_authentication ~env:(fun n -> if n="K1" then Some "v792" else None) (Au792.api_key ["K1";"K2"]) None) []);
+  p792 "auth api_key env none" (apply (Au792.from_authentication ~env:(fun _ -> Some "env792") (Au792.api_key ["K792"]) (Some None)) []);
+  p792 "auth api_key explicit none" (apply (Au792.from_authentication ~env:(fun _ -> Some "env792") (Au792.api_key ["K"]) (Some (Some ""))) []);
+  p792 "auth custom error" (apply (Au792.custom (fun _ -> Error (Au792.missing ""))) [("a792","b792")]);
+  p792 "auth and_then both ok" (apply (Au792.and_then (Au792.header "a" "792") (Au792.header "b" "1584")) []);
+  p792 "auth or_else second" (apply (Au792.or_else (Au792.header "b" "792") (Au792.header "c" "1584")) []);
+  p792 "auth to_ai_error named" (let (t,m) = Au792.to_ai_error (Au792.missing "") in t^":"^m);
+  p792 "auth config env set" (apply (Au792.credential_bearer (Au792.config ~env:(fun _ -> None) "K792")) []);
+  (* media *)
+  p792 "kind forms4" (String.concat "," (List.map M792.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p792 ("detect2 "^l) (match M792.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf792","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p792 ("ext2 "^s) (match M792.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p792 "filetype upper ext" (match M792.file_media_type "junk792" "photo792.JPG" with Some t -> t | None -> "none");
+  p792 "filetype dotfile" (match M792.file_media_type "junk792" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M792.media_type ^ "|" ^ (match a.M792.source with M792.Bytes r -> "bytes:"^hex792 r.data | M792.Base64 r -> "b64:"^r.data | M792.Url r -> "url:"^r.url | M792.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M792.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p792 ("dataurl4 "^s) (tryasset (fun () -> M792.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/792"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi792"];
+  p792 "parse data url b64" (match M792.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p792 ("isb64d "^String.escaped s) (b792 (M792.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p792 ("decodeheadd "^String.escaped s) (hex792 (M792.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p792 "b64 encode3" (String.concat "," (List.map M792.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "792"]));
+  p792 "make string url" (tryasset (fun () -> M792.make (M792.String_input "https://h/x792.png")));
+  p792 "make bytes png" (tryasset (fun () -> M792.make (M792.Bytes_input "\x89PNG792")));
+  p792 "image data url" (tryasset (fun () -> M792.image (M792.String_input "https://h/x792.gif")));
+  p792 "inline bytes2" (match M792.inline (M792.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p792 "inline url" (match M792.inline (M792.url ~media_type:"image/png" "https://h/i792.png") with Some _ -> "some" | None -> "none");
+  p792 "is_image forms2" (String.concat "," (List.map (fun mt -> b792 (M792.is_image_asset (M792.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p792 "source b64 json" (js792 (M792.source_to_json (M792.Bytes {data="";media_type="image/png"})));
+  p792 "source ref json" (js792 (M792.source_to_json (M792.Url {url="https://h/y792.png";media_type=None;expires_at=None})));
+  p792 "source of json ref" (match M792.source_of_json (parse792 {|{"type":"ref","provider":"google","id":"f792"}|}) with Some s -> js792 (M792.source_to_json s) | None -> "none");
+  p792 "asset json plain" (js792 (M792.asset_to_json (M792.url ~media_type:"image/png" "https://h/a792.png")));
+  p792 "local https ok" (match M792.local_file_rejection (M792.url "https://h/x792.png") with Some m -> m | None -> "none");
+  p792 "expires set" (fo792 (M792.expires_at (M792.url "https://h/x")));
+  p792 "from tool file https" (asset (M792.from_tool_file ~uri:"https://h/t792.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C792.No_explicit -> "none" | C792.Explicit_all -> "all" | C792.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p792 ("gateway4 "^s) (expl (C792.gateway_cache s)))
+    ["anthropic/claude-792"; "openai/gpt-792"; "google/gemini-792"; "mistral/x792"; "groq/x792"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C792.r_tools r.C792.r_system
+    (match r.C792.r_messages with None -> "none" | Some C792.Latest_user_message -> "user" | Some C792.Latest_assistant -> "asst" | Some (C792.Tail n) -> "tail"^string_of_int n) in
+  p792 "resolve object tail" (resolved (C792.resolve (Some (C792.Object {tools=Some true;system=Some true;messages=Some (Some (C792.Tail 3));ttl=Some "5m"}))));
+  p792 "resolve object none-msg" (resolved (C792.resolve (Some (C792.Object {tools=Some true;system=Some true;messages=Some (Some C792.Latest_user_message);ttl=Some "1h"}))));
+  p792 "resolve absent" (resolved (C792.resolve (Some (C792.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p792 "select no-explicit auto" (resolved (C792.select_policy C792.Explicit_all None));
+  p792 "select targets auto2" (resolved (C792.select_policy (C792.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C792.part = { kind; cache } in
+  let hint ttl : C792.hint = { ttl } in
+  let req tools system messages cache explicit : C792.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p792:C792.part) = p792.kind^(match p792.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C792.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C792.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C792.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C792.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C792.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C792.messages)^"]" in
+  let msgc role kinds : C792.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p792 "cache auto tools sys" (showreq (C792.apply (req [C792.Namespace{name="ns792";tools=[C792.Tool{name="a792";cache=None}]};C792.Tool{name="b792";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C792.Auto) C792.Explicit_all)));
+  p792 "cache manual tool hint2" (showreq (C792.with_manual (req [C792.Tool{name="t792";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C792.Explicit_all)
+    {C792.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p792 "cache manual mixed oob" (showreq (C792.with_manual (req [] [] [] None C792.Explicit_all)
+    {C792.tool_hints=[(792,hint None)];system_hints=[(-1,hint None)];message_hints=[((792,0),hint None)]}));
+  p792 "breakpoints cap0" (let bp = C792.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C792.max_breakpoints);
+  p792 "cache control hint5m" (let bp = C792.new_breakpoints () in
+    match C792.cache_control bp (Some (hint None)) with Some j -> mjs792 j | None -> "none");
+  p792 "cache control drain" (let bp = C792.new_breakpoints ~cap:1 () in
+    let first = C792.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C792.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p792 "places none policy" (b792 (C792.places_markers (req [] [] [] (Some C792.Auto) C792.Explicit_all)));
+  p792 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs792 v) (C792.openai_ttl_fields C792.Explicit_all (Some (C792.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p792 "manual of applied2" (let r = C792.apply (req [C792.Tool{name="t792";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C792.Auto) C792.Explicit_all) in
+    let m = C792.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p792 "partial to json2" (js792 (A792.partial_to_json {A792.text="hi792"}));
+  p792 "partial of json text" (match A792.partial_of_json (parse792 {|{"text":"","extra":792}|}) with Some x -> x.text | None -> "none");
+  p792 "partial of json scalar" (match A792.partial_of_json (parse792 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p792 "with partial set" (let e = {A792.reason_tag="Y792";message="m792";partial=None} in
+    match (A792.with_partial e (Some {A792.text="new792"})).partial with Some x -> x.text | None -> "none");
+  p792 "with partial keep" (let e = {A792.reason_tag="Y792";message="m792";partial=Some {A792.text="old792"}} in
+    match (A792.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E792 = A792.Extraction in
+  p792 "ext consts2" (E792.provider ^ "|" ^ E792.route_name ^ "|" ^ string_of_int (List.length E792.answer_types));
+  p792 "ext endpoint plain" (E792.endpoint_path "a/b/c792" ^ "|" ^ E792.endpoint_path "/");
+  p792 "ext body plain" (js792 (E792.body ~model_id:"m792" ~input:"input792" ~fields:[("h792", parse792 {|{"type":"text"}|});("i792", parse792 {|{"type":"list"}|})] ()));
+  p792 "ext validate bogus" (match E792.validate_fields [("f792", parse792 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p792 "ext is answer3" (String.concat "," (List.map (fun t -> b792 (E792.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E792.decode_answer t (parse792 s) with Ok j -> js792 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p792 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x792"}|}); ("number",{|{"value":792.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[792]}|});
+     ("estimate",{|{"value":792}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E792.decode_response ~fields (parse792 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js792 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo792 u.inputTokens^"/"^fo792 u.outputTokens^"/"^fo792 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p792 "ext resp two fields" (resp [("f",parse792 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b792"}},"usage":{"inputTokens":792,"outputTokens":1584,"totalTokens":2376}}}|});
+  p792 "ext resp extra answer" (resp [("f",parse792 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x792"}}}}|});
+  p792 "ext resp empty env" (resp [("f",parse792 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp792 = A792.Compaction in
+  p792 "comp part full" (match Cp792.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q792");("id",Message.String "i792");("encrypted",Message.String "enc792")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p792 "comp part summary only2" (match Cp792.part_of_json (Message.Object [("provider",Message.String "p792")]) with
+    Some c -> c.provider | None -> "none");
+  p792 "comp part null" (match Cp792.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p792 "comp resp with usage" (match Cp792.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 1584)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b792 (u <> None) | None -> "none");
+  p792 "comp resp scalar" (match Cp792.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p792 "comp can forms2" (String.concat "," (List.map (fun m -> b792 (Cp792.can_compact ?mechanism:m Cp792.no_compact_api))
+    [Some "trigger"; Some "auto792"; None]));
+  p792 "comp unsupported trigger2" (match Cp792.unsupported_compaction ~provider:"p792" ~route:"r792" ~mechanism:"trigger792" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p792 "comp unsupported endpoint2" (match Cp792.unsupported_compaction ~provider:"p792" ~route:"r792" ~mechanism:"auto792" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re792 = A792.Request_encoding in
+  p792 "enc of valid2" (String.concat "," (List.map (fun s -> match Re792.of_string s with Some e -> Re792.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none792"]));
+  p792 "enc threshold2" (string_of_int (Re792.fast_gzip_threshold mod 792));
+  p792 "enc headers gzip" (let (hs, body) = Re792.headers ~encoding:Re792.Gzip "hi792" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p792 "enc compress small" (match Re792.compress "x792" (Some Re792.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p792 "enc compress none enc" (match Re792.compress "" (Some Re792.None_encoding) with Some _ -> "some" | None -> "none");
+  p792 "enc decompress plain" (match Re792.decompress Re792.Zstd "not-zstd792" with Some s -> s | None -> "none");
+  (* route *)
+  let module R792 = A792.Route_adapter in
+  let proto : (Json.t, string, int) R792.protocol = { id="p1584";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R792.http ~name:"n792" ~kind:"k792" ~protocol:proto ~path:"/v792/" in
+  let model = { R792.id="m792"; provider="prov792"; api } in
+  let reqh = R792.request ~model:{model with api=R792.with_base_url api "http://h"} ~prompt:"yo792" in
+  p792 "route compile slash" (match R792.compile reqh with Ok pr -> pr.url ^ " " ^ js792 pr.body | Error e -> e.message);
+  p792 "route terminal ok" (match R792.require_terminal ~route:"r792"
+      [Turn.Text_delta{id="1";text="only792";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p792 "route terminal no finish" (match R792.require_terminal ~route:"r792"
+      [Turn.Text_delta{id="1";text="hi792";native=None}; Turn.Text_delta{id="2";text="more792";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p792 "route stream empty" (match R792.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p792 "route generate finish2" (match R792.generate ~send:(fun ~url:_ ~body:_ -> "x792\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all792 = List.rev !collected792 in
+   let slice792 a792 b792 =
+     List.filteri (fun i792 _ -> i792 >= a792 && i792 < b792) all792
+   in
+   check "D792 1 token sub sum"
+     (slice792 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.223";
+        "0.";
+        "792.";
+        "0.5" ])
+   ;
+   check "D792 2 visible tool-result"
+     (slice792 8 16 =
+      [
+        "1584.";
+        "792.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a792\":true}}";
+        "{\"type\":\"content\",\"value\":\"x792\"}";
+        "{\"type\":\"Error\",\"value\":792}" ])
+   ;
+   check "D792 3 is-value sanitize"
+     (slice792 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D792 4 sanitize json allow repair"
+     (slice792 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D792 5 repair parse-partial"
+     (slice792 32 40 =
+      [
+        "79373932090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b792\"";
+        "{\"\239\191\189k792\":1584}";
+        "{\"a\":[{\"b792\":[{\"c792\":\"792\239\191\189\"}]}]}";
+        "12 0 496 792 384 0 0 10";
+        "{\\\"j\\\":[792,],}" ])
+   ;
+   check "D792 6 parse-partial shapes"
+     (slice792 40 48 =
+      [
+        "{'k':1584}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u792x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[792,1584]";
+        "{\"a\":792}" ])
+   ;
+   check "D792 7 parse-partial allow merge"
+     (slice792 48 56 =
+      [
+        "\"x792\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "792" ])
+   ;
+   check "D792 8 merge cost-matches"
+     (slice792 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s792\"";
+        "[792,1584]";
+        "{}";
+        "[792e-999]";
+        "[792]";
+        "\"s792\"";
+        "792" ])
+   ;
+   check "D792 9 cost-matches ops"
+     (slice792 64 72 =
+      [
+        "true";
+        "[792]";
+        "Infinity";
+        "-Infinity";
+        "792";
+        "[792]";
+        "{\"a\":1584}";
+        "{\"a\":[1584]}" ])
+   ;
+   check "D792 10 override factor"
+     (slice792 72 80 =
+      [
+        "{\"a\":792,\"b\":1584,\"c\":2376}";
+        "{\"a\":792}";
+        "{\"a\":{\"b\":{\"d\":1584},\"c\":1584}}";
+        "{\"a\":1584,\"when\":{\"x\":792}}";
+        "{\"a\":792}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D792 11 factor estimate"
+     (slice792 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D792 12 estimate facts trim encode"
+     (slice792 88 96 =
+      [
+        "false";
+        "{\"price\":792,\"overrides\":\"x792\"}";
+        "{\"price\":792,\"overrides\":[792]}";
+        "{\"price\":2376,\"overrides\":[{\"price\":1584},{\"when\":{},\"price\":2376}],\"when\":{}}";
+        "{\"price\":1584,\"overrides\":[{\"when\":{\"x\":{\"equals\":792}},\"price\":1584},{\"price\":2376}],\"when\":{\"x\":{\"equals\":792}}}";
+        "1.";
+        "1584.";
+        "1." ])
+   ;
+   check "D792 13 encode valid-url"
+     (slice792 96 104 =
+      [
+        "1.";
+        "792.";
+        "1.";
+        "792.";
+        "0.";
+        "1584.";
+        "0.";
+        "792." ])
+   ;
+   check "D792 14 valid-url query endpoint"
+     (slice792 104 112 =
+      [
+        "0.";
+        "1584.";
+        "nan";
+        "serviceTier=priority792,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=792h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1584.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h792/api";
+        "" ])
+   ;
+   check "D792 15 endpoint normalize"
+     (slice792 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~792._-";
+        "x%20y%25z792";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D792 16 normalize fold"
+     (slice792 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=792#frag&z=";
+        "http://h/p?b=v792";
+        "http://h/p?a=792&b=1584";
+        "http://h/p?a=792&a=1584";
+        "http://h/api/v792" ])
+   ;
+   check "D792 17 fold secret auth"
+     (slice792 128 136 =
+      [
+        "http://h/v792/?a=792&a=1584";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first792] | assistant:[call:c792/f792] | tool:[res:c792/f792={\"type\":\"text\",\"value\":\"ok792\"}]";
+        "assistant:[call:792/h792] | tool:[res:792/h792={\"type\":\"text\",\"value\":\"ok792\"}]";
+        "assistant:[call:792/f,call:1584/g] | tool:[res:792/f={\"type\":\"text\",\"value\":\"a792\"},res:1584/g={\"type\":\"text\",\"value\":\"dup792\"}]";
+        "developer:[text:dev792]";
+        "user:[file:{\"uri\":\"u792.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:792/f] | tool:[res:792/f={\"type\":\"text\",\"value\":\"x792\"}]" ])
+   ;
+   check "D792 18 auth headers api-key"
+     (slice792 136 144 =
+      [
+        "user:[text:mid792] | tool:[res:792/f={\"type\":\"text\",\"value\":\"x792\"}]";
+        "T:a792b792,R:r792";
+        "none";
+        "Some:part792";
+        "t792a,t792a";
+        "T:ghost792";
+        "T:fin792b792";
+        "R:r792" ])
+   ;
+   check "D792 19 auth custom media kind"
+     (slice792 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "792";
+        "X-A=792,x-a=1584,x-c=2376";
+        "X-B=1584";
+        "Ok authorization=Bearer  ";
+        "Ok =v792";
+        "Ok authorization=Bearer v792";
+        "Ok " ])
+   ;
+   check "D792 20 media detect extension"
+     (slice792 152 160 =
+      [
+        "Ok authorization=Bearer env792";
+        "Err :Missing auth credential: ";
+        "Ok a=792,b=1584";
+        "Ok b=792";
+        "Authentication:Missing auth credential: ";
+        "Err K792:K792 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D792 21 media data-url base64"
+     (slice792 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D792 22 base64 make inline"
+     (slice792 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/792";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D792 23 inline source asset"
+     (slice792 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D792 24 asset gateway resolve"
+     (slice792 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,Nzky";
+        "application/octet-stream|url:https://h/x792.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x792.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D792 25 resolve select cache"
+     (slice792 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y792.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f792\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a792.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t792.png";
+        "all" ])
+   ;
+   check "D792 26 cache manual breakpoints"
+     (slice792 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D792 27 breakpoints places partial"
+     (slice792 208 216 =
+      [
+        "true false none";
+        "tools[ns792(1),b792*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t792*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D792 28 partial extraction"
+     (slice792 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi792\"}";
+        "";
+        "none";
+        "new792";
+        "old792";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D792 29 extraction decode response"
+     (slice792 224 232 =
+      [
+        "/a/b/c792|//";
+        "{\"model\":\"m792\",\"state\":\"input792\",\"fields\":{\"h792\":{\"type\":\"text\"},\"i792\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x792\"}";
+        "{\"value\":792.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[792]}" ])
+   ;
+   check "D792 30 compaction encoding"
+     (slice792 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b792\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q792/i792";
+        "none";
+        "none" ])
+   ;
+   check "D792 31 encoding route"
+     (slice792 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger792";
+        "Unknown compaction mechanism: auto792";
+        "gzip,zstd,none,none";
+        "728";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D792 32 route terminal stream"
+     (slice792 248 256 =
+      [
+        "17";
+        "none";
+        "none";
+        "http://h/v792/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
