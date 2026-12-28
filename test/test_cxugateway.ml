@@ -202,6 +202,9 @@ class H(http.server.BaseHTTPRequestHandler):
             ts_probe='tool-search-probe' in raw.decode('utf-8','ignore')
             adv_block={'type':'advisor_tool_result','tool_use_id':'srvtoolu_16','content':{'type':'advisor_result','text':'advise: split the work','stop_reason':'end_turn'}}
             adv_probe='advisor-probe' in raw.decode('utf-8','ignore')
+            vr_block={'type':'video_read_call','id':'vr1','call_id':'call_vr1','status':'completed','execution':'client','video_id':'checkout','start_seconds':1,'end_seconds':3,'modalities':['frames','audio'],'frames':{'fps':2,'size':{'width':768,'height':432},'crop':{'x':0,'y':0,'width':1280,'height':720}},'compression':0.8}
+            vr_out_block={'type':'video_read_call_output','id':'vro1','call_id':'call_vr1','execution':'client','status':'completed','output':{'frames':[{'timestamp_seconds':1.5,'image_url':'data:image/jpeg;base64,AAAA'}],'audio':{'start_seconds':1,'audio_url':'data:audio/wav;base64,BBBB'}}}
+            vr_probe='video-read-probe' in raw.decode('utf-8','ignore')
             open(%S,'w').write(json.dumps({'path':self.path,'req':req,'xkey':self.headers.get('x-api-key')}))
             if self.path.endswith('/messages'):
                 self.reply(200,json.dumps({'id':'msg_c','type':'message','role':'assistant','model':req.get('model'),'content':[{'type':'text','text':'native claude'}],'stop_reason':'end_turn','usage':{'input_tokens':3,'output_tokens':2}}).encode())
@@ -222,6 +225,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 if ce_probe: evs.insert(5,{'type':'response.output_item.done','output_index':2,'item':ce_block})
                 if ts_probe: evs.insert(5,{'type':'response.output_item.done','output_index':2,'item':ts_block})
                 if adv_probe: evs.insert(5,{'type':'response.output_item.done','output_index':2,'item':adv_block})
+                if vr_probe: evs[5:5]=[{'type':'response.output_item.added','output_index':2,'item':dict(vr_block,status='in_progress')},{'type':'response.output_item.done','output_index':2,'item':vr_block},{'type':'response.output_item.done','output_index':3,'item':vr_out_block}]
                 body=(''.join('data: '+json.dumps(e)+'\n\n' for e in evs)+'data: [DONE]\n\n').encode()
                 self.send_response(200); self.send_header('Content-Type','text/event-stream'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
             else:
@@ -238,6 +242,8 @@ class H(http.server.BaseHTTPRequestHandler):
                     d=json.loads(body); d['output'][1]['content'].append(ts_block); body=json.dumps(d).encode()
                 if adv_probe:
                     d=json.loads(body); d['output'][1]['content'].append(adv_block); body=json.dumps(d).encode()
+                if vr_probe:
+                    d=json.loads(body); d['output'][1:1]=[vr_block,vr_out_block]; body=json.dumps(d).encode()
                 self.reply(200,body)
         elif self.path.startswith('/xpant'):
             req=json.loads(raw or b'{}')
@@ -271,6 +277,9 @@ class H(http.server.BaseHTTPRequestHandler):
             bash_probe='bash-result-probe' in raw.decode('utf-8','ignore')
             editor_probe='editor-result-probe' in raw.decode('utf-8','ignore')
             comp_probe='computer-result-probe' in raw.decode('utf-8','ignore')
+            vr_block={'type':'video_read_call','id':'vr1','call_id':'call_vr1','status':'completed','execution':'client','video_id':'checkout','start_seconds':1,'end_seconds':3,'modalities':['frames','audio'],'frames':{'fps':2,'size':{'width':768,'height':432},'crop':{'x':0,'y':0,'width':1280,'height':720}},'compression':0.8}
+            vr_out_block={'type':'video_read_call_output','id':'vro1','call_id':'call_vr1','execution':'client','status':'completed','output':{'frames':[{'timestamp_seconds':1.5,'image_url':'data:image/jpeg;base64,AAAA'}],'audio':{'start_seconds':1,'audio_url':'data:audio/wav;base64,BBBB'}}}
+            vr_probe='video-read-probe' in raw.decode('utf-8','ignore')
             if req.get('stream'):
                 evs=[('message_start',{'type':'message_start','message':{'id':'msg_a','model':'ant-model','usage':{'input_tokens':30,'output_tokens':0}}}),
                  ('content_block_delta',{'type':'content_block_delta','index':0,'delta':{'type':'thinking_delta','thinking':'ant think'}}),
@@ -292,6 +301,8 @@ class H(http.server.BaseHTTPRequestHandler):
                     evs.insert(5,('content_block_start',{'type':'content_block_start','index':3,'content_block':ts_block}))
                 if adv_probe:
                     evs.insert(5,('content_block_start',{'type':'content_block_start','index':3,'content_block':adv_block}))
+                if vr_probe:
+                    evs.insert(5,('content_block_start',{'type':'content_block_start','index':3,'content_block':vr_block}))
                 if mem_probe:
                     evs[4]=('content_block_start',{'type':'content_block_start','index':2,'content_block':{'type':'tool_use','id':'toolu_mem1','name':'memory','input':{}}})
                     evs[5]=('content_block_delta',{'type':'content_block_delta','index':2,'delta':{'type':'input_json_delta','partial_json':'{"command":"view","path":"/memor'}})
@@ -325,6 +336,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 if ts_probe: content.insert(2,ts_block)
                 if ts_err_probe: content.insert(2,ts_err_block)
                 if adv_probe: content.insert(2,adv_block)
+                if vr_probe: content.insert(2,vr_block)
                 if adv_err_probe: content.insert(2,adv_err_block)
                 if mem_probe: content[2]={'type':'tool_use','id':'toolu_mem1','name':'memory','input':{'command':'view','path':'/memories'}}
                 if bash_probe: content[2]={'type':'tool_use','id':'toolu_bash1','name':'bash','input':{'command':'ls -la'}}
@@ -338,8 +350,10 @@ class H(http.server.BaseHTTPRequestHandler):
             gem_src={'startIndex':0,'endIndex':9,'uri':'https://example.test/gem-spec','title':'Gem Spec','license':'CC-BY','publicationDate':{'year':2024,'month':5,'day':6}}
             gem_src2={'startIndex':10,'endIndex':14,'uri':'https://example.test/gem-two','title':'Gem Two'}
             raw_text=raw.decode('utf-8','ignore')
+            vr_block={'type':'video_read_call','id':'vr1','call_id':'call_vr1','status':'completed','execution':'client','video_id':'checkout','start_seconds':1,'end_seconds':3,'modalities':['frames','audio'],'frames':{'fps':2,'size':{'width':768,'height':432}},'compression':0.8}
+            vr_probe='video-read-probe' in raw_text
             if 'streamGenerateContent' in self.path:
-                cand1={'content':{'parts':[{'text':'gem think','thought':True},{'text':'gem hello'}]}}
+                cand1={'content':{'parts':[{'text':'gem think','thought':True},{'text':'gem hello'}]+([vr_block] if vr_probe else [])}}
                 cand2={'content':{'parts':[{'functionCall':{'id':'call_g','name':'read','args':{'path':'g.txt'}}}]},'finishReason':'STOP'}
                 if 'cite-probe' in raw_text:
                     cand1['citationMetadata']={'citationSources':[gem_src]}
@@ -351,7 +365,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 body=(''.join('data: '+json.dumps(c)+'\n\n' for c in chunks)).encode()
                 self.send_response(200); self.send_header('Content-Type','text/event-stream'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
             else:
-                cand={'content':{'parts':[{'text':'gem think','thought':True},{'text':'gem hello'},{'functionCall':{'id':'call_g','name':'read','args':{'path':'g.txt'}}}]},'finishReason':'STOP'}
+                cand={'content':{'parts':[{'text':'gem think','thought':True},{'text':'gem hello'}]+([vr_block] if vr_probe else [])+[{'functionCall':{'id':'call_g','name':'read','args':{'path':'g.txt'}}}]},'finishReason':'STOP'}
                 if 'cite-probe' in raw_text:
                     cand['citationMetadata']={'citationSources':[gem_src,gem_src2]}
                 elif 'cite-empty' in raw_text:
@@ -381,10 +395,13 @@ class H(http.server.BaseHTTPRequestHandler):
             ts_probe='tool-search-probe' in raw.decode('utf-8','ignore')
             adv_block={'type':'advisor_tool_result','tool_use_id':'srvtoolu_16','content':{'type':'advisor_result','text':'advise: split the work','stop_reason':'end_turn'}}
             adv_probe='advisor-probe' in raw.decode('utf-8','ignore')
+            vr_block={'type':'video_read_call','id':'vr1','call_id':'call_vr1','status':'completed','execution':'client','video_id':'checkout','start_seconds':1,'end_seconds':3,'modalities':['frames','audio'],'frames':{'fps':2,'size':{'width':768,'height':432},'crop':{'x':0,'y':0,'width':1280,'height':720}},'compression':0.8}
+            vr_out_block={'type':'video_read_call_output','id':'vro1','call_id':'call_vr1','execution':'client','status':'completed','output':{'frames':[{'timestamp_seconds':1.5,'image_url':'data:image/jpeg;base64,AAAA'}],'audio':{'start_seconds':1,'audio_url':'data:audio/wav;base64,BBBB'}}}
+            vr_probe='video-read-probe' in raw.decode('utf-8','ignore')
             if req.get('stream'):
                 chunks=[
                  {'model':'chat-model','choices':[{'index':0,'delta':{'content':'cite hello'},'finish_reason':None}]},
-                 {'model':'chat-model','choices':[{'index':0,'delta':({'content':[st_block]} if st_probe else ({'content':[adv_block]} if adv_probe else ({'content':[ts_block]} if ts_probe else ({'content':[ce_block]} if ce_probe else ({'content':[wf_block]} if wf_probe else ({'content':[ws_block]} if ws_probe else ({'content':[sr_block]} if sr_probe else {'annotations':cite}))))))),'finish_reason':'stop'}]},
+                 {'model':'chat-model','choices':[{'index':0,'delta':({'content':[vr_block]} if vr_probe else ({'content':[st_block]} if st_probe else ({'content':[adv_block]} if adv_probe else ({'content':[ts_block]} if ts_probe else ({'content':[ce_block]} if ce_probe else ({'content':[wf_block]} if wf_probe else ({'content':[ws_block]} if ws_probe else ({'content':[sr_block]} if sr_probe else {'annotations':cite})))))))),'finish_reason':'stop'}]},
                  {'model':'chat-model','choices':[],'usage':{'prompt_tokens':10,'completion_tokens':3}}]
                 body=(''.join('data: '+json.dumps(c)+'\n\n' for c in chunks)+'data: [DONE]\n\n').encode()
                 self.send_response(200)
@@ -393,7 +410,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(body); self.wfile.flush()
             else:
-                message={'role':'assistant','content':([{'type':'text','text':'cite hello'},st_block] if st_probe else ([{'type':'text','text':'cite hello'},adv_block] if adv_probe else ([{'type':'text','text':'cite hello'},ts_block] if ts_probe else ([{'type':'text','text':'cite hello'},ce_block] if ce_probe else ([{'type':'text','text':'cite hello'},wf_block] if wf_probe else ([{'type':'text','text':'cite hello'},ws_block] if ws_probe else ([{'type':'text','text':'cite hello'},sr_block] if sr_probe else 'cite hello'))))))),'annotations':([] if (sr_probe or ws_probe or st_probe or wf_probe or ce_probe or ts_probe or adv_probe) else cite)}
+                message={'role':'assistant','content':([{'type':'text','text':'cite hello'},vr_block] if vr_probe else ([{'type':'text','text':'cite hello'},st_block] if st_probe else ([{'type':'text','text':'cite hello'},adv_block] if adv_probe else ([{'type':'text','text':'cite hello'},ts_block] if ts_probe else ([{'type':'text','text':'cite hello'},ce_block] if ce_probe else ([{'type':'text','text':'cite hello'},wf_block] if wf_probe else ([{'type':'text','text':'cite hello'},ws_block] if ws_probe else ([{'type':'text','text':'cite hello'},sr_block] if sr_probe else 'cite hello')))))))),'annotations':([] if (sr_probe or ws_probe or st_probe or wf_probe or ce_probe or ts_probe or adv_probe or vr_probe) else cite)}
                 body=json.dumps({'id':'chatc','model':'chat-model','choices':[{'index':0,'message':message,'finish_reason':'stop'}],'usage':{'prompt_tokens':10,'completion_tokens':3}}).encode()
                 self.reply(200,body)
         elif self.path.startswith('/a2cchat'):
@@ -5756,6 +5773,318 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
     let reply = post_messages "ant1" anthropic_web_search in
     check "xp web search anthropic passthrough verbatim"
       (reply = anthropic_web_search);
+
+    (* OpenAI Responses video understanding: the
+       video_read tool {type:video_read,
+       execution:client|server} (no name) reads
+       input_video_reference blocks in user messages
+       ({type, execution, file_id for server / video_id
+       for client, prompt_cache_breakpoint}); the model
+       answers with video_metadata_call / video_read_call
+       items and *_call_output items carry metadata or
+       timestamped frames/audio back. Cross-protocol the
+       definition rides as a synthesised function
+       declaration (execution as definition
+       configuration, the read request as call input),
+       the reference and call/output items ride verbatim
+       (Chat annotation, Anthropic/Gemini visible), and
+       the Responses emit restores all of them natively.
+       A custom tool merely named video_read, a near-miss
+       schema, and a sourceless reference are never
+       rewritten/carried *)
+    let vr_schema execution =
+      {|{"type":"object","properties":{"execution":{"type":"string","description":"Video read execution mode (OpenAI Responses video_read); definition configuration, not call input","enum":["|}
+      ^ execution
+      ^ {|"]},"file_id":{"type":"string","description":"Uploaded video file ID (server execution)"},"video_id":{"type":"string","description":"Local video identifier (client execution)"},"start_seconds":{"type":"number","description":"Interval start in seconds"},"end_seconds":{"type":"number","description":"Interval end in seconds (exclusive)"},"modalities":{"type":"array","description":"Modalities to return: frames and/or audio","items":{"type":"string","enum":["frames","audio"]}},"frames":{"type":"object","description":"Frame sampling, resizing, and crop options","properties":{"fps":{"type":"number","description":"Frame sampling rate in frames per second"},"size":{"type":"object","description":"Output frame dimensions in pixels after cropping","properties":{"width":{"type":"integer","description":"Width in pixels"},"height":{"type":"integer","description":"Height in pixels"}}},"crop":{"type":"object","description":"Crop rectangle in source pixels from the top-left corner, applied before resizing","properties":{"x":{"type":"integer","description":"Crop left in source pixels"},"y":{"type":"integer","description":"Crop top in source pixels"},"width":{"type":"integer","description":"Crop width in source pixels"},"height":{"type":"integer","description":"Crop height in source pixels"}}}}},"compression":{"type":"number","description":"Frame compression"}}}|}
+    in
+    let vr_reference =
+      {|{"type":"input_video_reference","execution":"client","video_id":"checkout","prompt_cache_breakpoint":{"mode":"explicit","ttl":"30m"}}|}
+    in
+    let vr_items =
+      {|{"type":"video_metadata_call","id":"vm1","call_id":"call_vm1","execution":"client","video_id":"checkout"},{"type":"video_metadata_call_output","id":"vmo1","call_id":"call_vm1","execution":"client","output":{"duration_seconds":12.5,"has_audio":true,"height":720,"width":1280,"source_fps":30}},{"type":"video_read_call","id":"vr0","call_id":"call_vr0","status":"completed","execution":"client","video_id":"checkout","start_seconds":1,"end_seconds":3,"modalities":["frames","audio"],"frames":{"fps":2,"size":{"width":768,"height":432},"crop":{"x":0,"y":0,"width":1280,"height":720}},"compression":0.8},{"type":"video_read_call_output","id":"vro0","call_id":"call_vr0","execution":"client","status":"completed","output":{"frames":[{"timestamp_seconds":1.5,"image_url":"data:image/jpeg;base64,AAAA"}],"audio":{"start_seconds":1,"audio_url":"data:audio/wav;base64,BBBB"}}}|}
+    in
+    let vr_responses_request =
+      {|{"model":"m1","tools":[{"type":"video_read","execution":"client"}],"input":[{"role":"user","content":[|}
+      ^ vr_reference
+      ^ {|,{"type":"input_text","text":"what happens?"}]},|}
+      ^ vr_items ^ {|]}|}
+    in
+    (* responses inbound -> chat: function declaration,
+       reference/call/output as visible line + verbatim
+       annotation *)
+    let reply =
+      post_path "a2c1" "/v1/responses" vr_responses_request
+    in
+    check "xp video_read responses -> chat declaration+items"
+      (contains (a2c_capture ()) {|"name": "video_read"|}
+       && contains (a2c_capture ())
+            "Video read execution mode (OpenAI Responses video_read)"
+       && contains (a2c_capture ()) {|"enum": [|}
+       && contains (a2c_capture ()) {|"client"|}
+       && contains (a2c_capture ())
+            "[Video reference: checkout (client)]"
+       && contains (a2c_capture ())
+            {|"type": "input_video_reference"|}
+       && contains (a2c_capture ())
+            {|"prompt_cache_breakpoint"|}
+       && contains (a2c_capture ()) "[Video metadata call:"
+       && contains (a2c_capture ())
+            {|"type": "video_metadata_call_output"|}
+       && contains (a2c_capture ()) {|"duration_seconds"|}
+       && contains (a2c_capture ()) "[Video read call:"
+       && contains (a2c_capture ())
+            {|"type": "video_read_call_output"|}
+       && contains (a2c_capture ()) {|"timestamp_seconds"|}
+       && contains reply "hello text");
+    (* responses inbound -> anthropic: function
+       declaration (never the Responses definition),
+       visible lines with every field shown *)
+    let reply =
+      post_path "xpant1" "/v1/responses" vr_responses_request
+    in
+    check "xp video_read responses -> anthropic visible"
+      (contains (xp_capture ()) {|"name": "video_read"|}
+       && contains (xp_capture ()) {|"input_schema"|}
+       && not
+            (contains (xp_capture ())
+               {|"type": "video_read", "execution"|})
+       && contains (xp_capture ())
+            "[Video reference: checkout (client)]"
+       && contains (xp_capture ()) "prompt_cache_breakpoint"
+       && contains (xp_capture ()) "video_metadata_call"
+       && contains (xp_capture ()) "duration_seconds"
+       && contains (xp_capture ()) "video_read_call_output"
+       && contains (xp_capture ()) "timestamp_seconds"
+       && contains reply "ant hello");
+    (* responses inbound -> gemini: function declaration,
+       visible text parts *)
+    let reply =
+      post_path "xpgem1" "/v1/responses" vr_responses_request
+    in
+    check "xp video_read responses -> gemini visible"
+      (contains (xp_capture ()) {|"functionDeclarations"|}
+       && contains (xp_capture ()) {|"name": "video_read"|}
+       && contains (xp_capture ())
+            "[Video reference: checkout (client)]"
+       && contains (xp_capture ()) "prompt_cache_breakpoint"
+       && contains (xp_capture ()) "video_read_call"
+       && contains (xp_capture ()) "timestamp_seconds"
+       && contains reply "gem hello");
+    (* chat inbound function form -> responses: native
+       definition restored, reference and call/output
+       items restored as native block/items *)
+    let reply =
+      post_path "xpchatresp" "/v1/chat/completions"
+        ({|{"model":"m1","tools":[{"type":"function","function":{"name":"video_read","description":"Video read tool","parameters":|}
+        ^ vr_schema "server"
+        ^ {|}}],"messages":[{"role":"user","content":[|}
+        ^ {|{"type":"input_video_reference","execution":"server","file_id":"file-abc123","prompt_cache_breakpoint":{"mode":"explicit","ttl":"12h"}},{"type":"text","text":"what happens?"}]}]}|})
+    in
+    check "xp video_read chat fn -> responses native restore"
+      (contains (xp_capture ()) {|"type": "video_read"|}
+       && contains (xp_capture ()) {|"execution": "server"|}
+       && not (contains (xp_capture ()) {|"parameters"|})
+       && contains (xp_capture ())
+            {|"type": "input_video_reference"|}
+       && contains (xp_capture ()) {|"file_id": "file-abc123"|}
+       && contains (xp_capture ())
+            {|"prompt_cache_breakpoint"|}
+       && contains reply "resp hello");
+    (* anthropic inbound tolerated definition + blocks
+       -> responses native; call/output content blocks
+       restore as top-level items in order *)
+    let reply =
+      post_path "xpresp1" "/v1/messages"
+        ({|{"model":"m1","max_tokens":64,"tools":[{"type":"video_read","execution":"client"}],"messages":[{"role":"user","content":[|}
+        ^ vr_reference
+        ^ {|,{"type":"text","text":"what happens?"}]},{"role":"assistant","content":[{"type":"video_read_call","id":"vr0","call_id":"call_vr0","status":"completed","execution":"client","video_id":"checkout","start_seconds":1,"end_seconds":3,"modalities":["frames"]}]},{"role":"user","content":[{"type":"video_read_call_output","id":"vro0","call_id":"call_vr0","execution":"client","status":"completed","output":{"frames":[{"timestamp_seconds":1.5,"image_url":"data:image/jpeg;base64,AAAA"}]}}]}]}|})
+    in
+    check "xp video_read anthropic -> responses native items"
+      (contains (xp_capture ()) {|"type": "video_read"|}
+       && contains (xp_capture ()) {|"execution": "client"|}
+       && contains (xp_capture ())
+            {|"type": "input_video_reference"|}
+       && contains (xp_capture ())
+            {|"type": "video_read_call", "id": "vr0"|}
+       && contains (xp_capture ())
+            {|"type": "video_read_call_output", "id": "vro0"|}
+       && contains (xp_capture ()) {|"timestamp_seconds"|}
+       && contains reply "resp hello");
+    (* anthropic inbound -> chat (a2c path): declaration
+       plus annotation-carried reference *)
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        ({|{"model":"m1","max_tokens":64,"tools":[{"type":"video_read","execution":"server"}],"messages":[{"role":"user","content":[{"type":"input_video_reference","execution":"server","file_id":"file-abc123"},{"type":"text","text":"what happens?"}]}]}|})
+    in
+    check "xp video_read anthropic -> chat declaration"
+      (contains (a2c_capture ()) {|"name": "video_read"|}
+       && contains (a2c_capture ()) {|"server"|}
+       && contains (a2c_capture ())
+            "[Video reference: file-abc123 (server)]"
+       && contains (a2c_capture ())
+            {|"type": "input_video_reference"|}
+       && contains reply "hello text");
+    (* tool-result nested reference/read output: chat
+       follow-up carries the annotation, responses tool
+       output carries the native blocks, anthropic
+       tool_result carries visible text *)
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        ({|{"model":"m1","max_tokens":64,"tools":[{"name":"read","description":"Read","input_schema":{"type":"object"}}],"messages":[{"role":"assistant","content":[{"type":"tool_use","id":"toolu_vr","name":"read","input":{}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_vr","content":[|}
+        ^ vr_reference
+        ^ {|,{"type":"video_read_call_output","id":"vro0","call_id":"call_vr0","execution":"client","status":"completed","output":"diagnostic: no frames"}]}]}]}|})
+    in
+    check "xp video reference tool-result -> chat follow-up"
+      (contains (a2c_capture ())
+            "[Video reference: checkout (client)]"
+       && contains (a2c_capture ())
+            {|"type": "input_video_reference"|}
+       && contains (a2c_capture ())
+            "diagnostic: no frames"
+       && contains reply "hello text");
+    let reply =
+      post_path "xpresp1" "/v1/messages"
+        ({|{"model":"m1","max_tokens":64,"tools":[{"name":"read","description":"Read","input_schema":{"type":"object"}}],"messages":[{"role":"assistant","content":[{"type":"tool_use","id":"toolu_vr","name":"read","input":{}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_vr","content":[|}
+        ^ vr_reference ^ {|]}]}]}|})
+    in
+    check "xp video reference tool-result -> responses output"
+      (contains (xp_capture ())
+            {|"type": "function_call_output"|}
+       && contains (xp_capture ())
+            {|"type": "input_video_reference"|}
+       && contains (xp_capture ()) {|"video_id": "checkout"|}
+       && contains reply "resp hello");
+    (* custom tool merely named video_read stays custom
+       on the responses wire *)
+    let reply =
+      post_path "xpchatresp" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"function","function":{"name":"video_read","description":"custom reader","parameters":{"type":"object","properties":{"path":{"type":"string"}}}}}],"messages":[{"role":"user","content":"read it"}]}|}
+    in
+    check "xp custom video_read tool -> responses custom"
+      (contains (xp_capture ()) {|"type": "function"|}
+       && contains (xp_capture ()) "custom reader"
+       && contains (xp_capture ()) {|"parameters"|}
+       && not (contains (xp_capture ()) {|"execution"|})
+       && contains reply "resp hello");
+    (* near-miss schema (synthesised shape plus an extra
+       property) is not recognised *)
+    let reply =
+      post_path "xpchatresp" "/v1/chat/completions"
+        ({|{"model":"m1","tools":[{"type":"function","function":{"name":"video_read","description":"Video read tool","parameters":|}
+        ^ {|{"type":"object","properties":{"execution":{"type":"string","description":"Video read execution mode (OpenAI Responses video_read); definition configuration, not call input","enum":["client"]},"limit":{"type":"integer"}}}|}
+        ^ {|}}],"messages":[{"role":"user","content":"read it"}]}|})
+    in
+    check "xp near-miss video_read schema -> custom"
+      (contains (xp_capture ()) {|"type": "function"|}
+       && contains (xp_capture ()) {|"parameters"|}
+       && contains reply "resp hello");
+    (* definition with an execution that is neither
+       client nor server is not synthesised *)
+    let reply =
+      post_path "a2c1" "/v1/responses"
+        {|{"model":"m1","tools":[{"type":"video_read","execution":"bogus"}],"input":"read it"}|}
+    in
+    check "xp video_read bogus execution -> not synthesised"
+      (not (contains (a2c_capture ()) "video_read")
+       && contains reply "hello text");
+    (* sourceless reference is not the documented shape
+       and is not carried *)
+    let reply =
+      post_path "a2c1" "/v1/responses"
+        {|{"model":"m1","input":[{"role":"user","content":[{"type":"input_video_reference","execution":"client"},{"type":"input_text","text":"what happens?"}]}]}|}
+    in
+    check "xp sourceless video reference -> not carried"
+      (not
+         (contains (a2c_capture ())
+            "input_video_reference")
+       && contains (a2c_capture ()) "what happens?"
+       && contains reply "hello text");
+    (* same-protocol responses passthrough is verbatim *)
+    let reply =
+      post_path "xpchatresp" "/v1/responses"
+        vr_responses_request
+    in
+    check "xp video_read responses passthrough verbatim"
+      (contains (xp_capture ())
+         {|"type": "input_video_reference"|}
+       && contains (xp_capture ()) {|"type": "video_read"|}
+       && contains reply "resp hello");
+    (* result path: upstream video_read_call/output
+       items surface as plain line + verbatim annotation
+       (chat/responses) or visible (anthropic) *)
+    let reply =
+      post_path "xpchatresp" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":"video-read-probe"}]}|}
+    in
+    check "xp responses result video_read -> chat annotations"
+      (contains reply "[Video read call:"
+       && contains reply "[Video read call output:"
+       && contains reply {|"type":"video_read_call"|}
+       && contains reply {|"type":"video_read_call_output"|}
+       && contains reply {|"timestamp_seconds"|}
+       && contains reply "resp hello");
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":"video-read-probe"}]}|}
+    in
+    check "xp anthropic result video_read -> chat annotations"
+      (contains reply "[Video read call:"
+       && contains reply {|"type":"video_read_call"|}
+       && contains reply {|"call_id":"call_vr1"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "a2ccite1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"messages":[{"role":"user","content":"video-read-probe"}]}|}
+    in
+    check "xp chat result video_read -> anthropic visible"
+      (contains reply "[Video read call:"
+       && contains reply "video_read_call"
+       && contains reply "cite hello");
+    let reply =
+      post_path "xpgem1" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":"video-read-probe"}]}|}
+    in
+    check "xp gemini result video_read -> chat annotations"
+      (contains reply "[Video read call:"
+       && contains reply {|"type":"video_read_call"|}
+       && contains reply "gem hello");
+    (* stream path: responses output_item.done only
+       (added does not duplicate), anthropic
+       content_block_start, chat delta part, gemini part *)
+    let reply =
+      post_path "xpchatresp" "/v1/chat/completions"
+        {|{"model":"m1","stream":true,"messages":[{"role":"user","content":"video-read-probe"}]}|}
+    in
+    check "xp responses stream video_read -> chat annotations"
+      (contains reply "[Video read call:"
+       && contains reply {|"type":"video_read_call"|}
+       && contains reply {|"type":"video_read_call_output"|}
+       && contains reply {|"content":"Hel"|});
+    let reply =
+      post_path "xpant1" "/v1/responses"
+        {|{"model":"m1","stream":true,"input":"video-read-probe"}|}
+    in
+    check "xp anthropic stream video_read -> responses ann."
+      (contains reply "response.output_text.annotation.added"
+       && contains reply {|"type":"video_read_call"|}
+       && contains reply "[Video read call:"
+       && contains reply "ant hello");
+    let reply =
+      post_path "a2ccite1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"stream":true,"messages":[{"role":"user","content":"video-read-probe"}]}|}
+    in
+    check "xp chat stream video_read -> anthropic visible"
+      (contains reply "[Video read call:"
+       && contains reply "video_read_call"
+       && contains reply "cite hello");
+    let reply =
+      post_path "xpgem1" "/v1/chat/completions"
+        {|{"model":"m1","stream":true,"messages":[{"role":"user","content":"video-read-probe"}]}|}
+    in
+    check "xp gemini stream video_read -> chat annotations"
+      (contains reply "[Video read call:"
+       && contains reply {|"type":"video_read_call"|}
+       && contains reply "gem hello");
 
     (* Anthropic text editor tool: client-side, schema-less
        definitions {type:text_editor_<date>, name:...}. The
