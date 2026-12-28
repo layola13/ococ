@@ -7888,6 +7888,24 @@ type a2c_part =
      are not carried yet *)
   | A2c_advisor_result of
       string option * Json.t option * Json.t option
+  (* container upload: file_id, cache_control. Officially
+     not a tool definition and not a server tool: it is a
+     content block {type:container_upload, file_id,
+     cache_control?} referencing a Files API upload for
+     the code execution container's input directory, used
+     alongside the code_execution tool; no beta header is
+     required now that the Files API is GA (the legacy
+     files-api-2025-04-14 header remains a valid opt-in),
+     and there is no server_tool_use / result block for
+     it. The Anthropic emit restores it natively,
+     Chat/Responses flatten it to a visible line carrying
+     the block verbatim as an annotation (an annotation
+     with a file_id restores natively on Anthropic
+     re-entry), Gemini and plain-text wires read it out
+     visibly. A block without a file_id is not the
+     documented shape and is never carried. The top-level
+     container request parameter is not carried here *)
+  | A2c_container_upload of string * Json.t option
   (* server tool use: id, name, cache_control, input
      verbatim (nested object untouched). Anthropic spells
      it {type:server_tool_use, id, name, input} before the
@@ -8846,6 +8864,115 @@ let a2c_advisor_result_visible_text content =
           | _ -> a2c_advisor_result_plain_text content)
       | _ -> a2c_advisor_result_plain_text content)
 
+(* container_upload helpers over the canonical
+   file_id/cache_control *)
+
+let a2c_container_upload_plain_text file_id =
+  "[Container upload: " ^ file_id ^ "]"
+
+(* the block verbatim as a canonical annotation:
+   type/file_id/cache_control untouched, so an Anthropic
+   re-entry can restore it natively *)
+let a2c_container_upload_annotation file_id cache =
+  Json.Object
+    ([ ( "type", Json.String "container_upload" );
+       ("file_id", Json.String file_id) ]
+    @
+    match cache with
+    | Some cache -> [ ("cache_control", cache) ]
+    | None -> [])
+
+(* Anthropic wire container_upload block: file_id and
+   cache_control restore verbatim *)
+let a2c_anthropic_container_upload_block file_id cache =
+  a2c_container_upload_annotation file_id cache
+
+(* parse an Anthropic container_upload block (also nested
+   in tool_result content, and tolerated on
+   Chat/Responses parts/items): a nonempty file_id is
+   the documented shape; without one it is not carried *)
+let a2c_container_upload_of_json item cache =
+  match get_string "file_id" item with
+  | Some file_id when file_id <> "" ->
+      let cache =
+        match cache with
+        | Some _ as cache -> cache
+        | None -> get "cache_control" item
+      in
+      Some (A2c_container_upload (file_id, cache))
+  | _ -> None
+
+(* wires without a container_upload spelling (Chat /
+   Responses) carry it expanded: one visible A2c_text
+   with the block verbatim as its annotation,
+   cache_control on the text part *)
+let a2c_expand_container_uploads messages =
+  List.map
+    (fun message ->
+      { message with
+        a2c_parts =
+          List.map
+            (function
+              | A2c_container_upload (file_id, cache) ->
+                  A2c_text
+                    ( a2c_container_upload_plain_text file_id,
+                      cache,
+                      [ a2c_container_upload_annotation
+                          file_id cache ] )
+              | part -> part)
+            message.a2c_parts })
+    messages
+
+(* Anthropic re-entry: a text part carrying a
+   container_upload annotation with a file_id restores
+   the native block (cache_control from the annotation),
+   the remaining text/annotations stay a text part; an
+   annotation without a file_id is left as-is *)
+let a2c_restore_container_upload_annotations messages =
+  List.map
+    (fun message ->
+      { message with
+        a2c_parts =
+          List.concat_map
+            (function
+              | A2c_text (text, cache, annotations) ->
+                  let uploads, rest =
+                    List.partition
+                      (fun annotation ->
+                        get_string "type" annotation
+                        = Some "container_upload"
+                        && a2c_container_upload_of_json
+                             annotation None
+                           <> None)
+                      annotations
+                  in
+                  if uploads = [] then
+                    [ A2c_text (text, cache, annotations) ]
+                  else
+                    List.filter_map
+                      (fun annotation ->
+                        a2c_container_upload_of_json annotation
+                          None)
+                      uploads
+                    @ [ A2c_text (text, cache, rest) ]
+              | part -> [ part ])
+            message.a2c_parts })
+    messages
+
+(* Responses wire block for a canonical container_upload,
+   mirroring the advisor_tool_result annotations rule *)
+let a2c_container_upload_responses_blocks text_type file_id
+    cache =
+  [ Json.Object
+      ([ ( "type", Json.String text_type );
+         ( "text",
+           Json.String
+             (a2c_container_upload_plain_text file_id) ) ]
+      @ [ ( "annotations",
+            Json.Array
+              [ a2c_container_upload_annotation file_id
+                  cache ] ) ]) ]
+
 (* server_tool_use helpers over the verbatim canonical
    id/name/input *)
 
@@ -9137,6 +9264,10 @@ let rec a2c_annotations_of_item item =
         (get "content" item)
   | Some "advisor_tool_result" ->
       a2c_advisor_result_annotations (get "content" item)
+  | Some "container_upload" -> (
+      match a2c_container_upload_of_json item None with
+      | Some _ -> [ item ]
+      | None -> [])
   | Some "server_tool_use" -> [ item ]
   | Some "input_video_reference" -> (
       match a2c_video_reference_of_json item None with
@@ -9307,6 +9438,11 @@ let a2c_annotation_citation annotation =
       | None ->
           "[Tool reference: " ^ Json.to_string annotation
           ^ "]")
+  | Some "container_upload" -> (
+      match get_string "file_id" annotation with
+      | Some file_id when file_id <> "" ->
+          a2c_container_upload_plain_text file_id
+      | _ -> a2c_annotation_citation_base annotation)
   | Some "server_tool_use" ->
       a2c_server_tool_use_visible_text
         (get_string "id" annotation)
@@ -10197,6 +10333,8 @@ let a2c_content_text parts =
              a2c_tool_search_result_visible_text content
          | A2c_advisor_result (_, _, content) ->
              a2c_advisor_result_visible_text content
+         | A2c_container_upload (file_id, _) ->
+             a2c_container_upload_plain_text file_id
          | A2c_server_tool_use (id, name, _, input) ->
              a2c_server_tool_use_visible_text id name input
          | A2c_video_reference (item, _) ->
@@ -10257,6 +10395,13 @@ let rec a2c_content_value_text = function
              | Some "advisor_tool_result" ->
                  a2c_advisor_result_plain_text
                    (get "content" item)
+             | Some "container_upload" -> (
+                 match
+                   a2c_container_upload_of_json item None
+                 with
+                 | Some (A2c_container_upload (file_id, _)) ->
+                     a2c_container_upload_plain_text file_id
+                 | _ -> "")
              | Some "server_tool_use" ->
                  a2c_server_tool_use_plain_text
                    (get_string "id" item)
@@ -10783,6 +10928,8 @@ let a2c_parse_content value =
                 a2c_tool_search_result_of_json item cache
               else if kind = Some "advisor_tool_result" then
                 a2c_advisor_result_of_json item cache
+              else if kind = Some "container_upload" then
+                a2c_container_upload_of_json item cache
               else if kind = Some "server_tool_use" then
                 a2c_server_tool_use_of_json item cache
               else if kind = Some "input_video_reference" then
@@ -13837,7 +13984,7 @@ let a2c_translate_request body model =
                   | "bash_code_execution_tool_result"
                   | "text_editor_code_execution_tool_result"
                   | "tool_search_tool_result"
-                  | "advisor_tool_result"
+                  | "advisor_tool_result" | "container_upload"
                   | "server_tool_use"
                   | "input_video_reference"
                   | "video_metadata_call" | "video_read_call"
@@ -13909,8 +14056,9 @@ let a2c_translate_request body model =
       in
       let messages =
         a2c_expand_video_read_parts
-          (a2c_expand_server_tool_uses
-             (a2c_expand_advisor_results
+          (a2c_expand_container_uploads
+             (a2c_expand_server_tool_uses
+                (a2c_expand_advisor_results
                 (a2c_expand_tool_search_results
                    (a2c_expand_code_execution_results
                       (a2c_expand_web_fetch_results
@@ -13918,7 +14066,7 @@ let a2c_translate_request body model =
                             (a2c_expand_search_results
                                (a2c_expand_document_context
                                   (a2c_repair_tool_pairs
-                                     messages)))))))))
+                                     messages))))))))))
       in
       let tools =
         match get "tools" record with
@@ -14050,6 +14198,7 @@ let a2c_translate_request body model =
                   | A2c_code_execution_result _
                   | A2c_tool_search_result _
                   | A2c_advisor_result _
+                  | A2c_container_upload _
                   | A2c_server_tool_use _ -> None)
                 message.a2c_parts
             in
@@ -14075,6 +14224,7 @@ let a2c_translate_request body model =
                   | A2c_code_execution_result _
                   | A2c_tool_search_result _
                   | A2c_advisor_result _
+                  | A2c_container_upload _
                   | A2c_server_tool_use _
                   | A2c_video_reference _
                   | A2c_video_read_item _ -> true)
@@ -14149,6 +14299,13 @@ let a2c_translate_request body model =
                              cache
                              (a2c_advisor_result_annotations
                                 content)
+                       | A2c_container_upload (file_id, cache) ->
+                           a2c_chat_text_block
+                             (a2c_container_upload_plain_text
+                                file_id)
+                             cache
+                             [ a2c_container_upload_annotation
+                                 file_id cache ]
                        | A2c_server_tool_use
                            (id, name, cache, input) ->
                            a2c_chat_text_block
@@ -15340,7 +15497,7 @@ let xp_parse_anthropic record model =
               | "bash_code_execution_tool_result"
               | "text_editor_code_execution_tool_result"
               | "tool_search_tool_result"
-              | "advisor_tool_result"
+              | "advisor_tool_result" | "container_upload"
               | "server_tool_use"
               | "input_video_reference"
               | "video_metadata_call" | "video_read_call"
@@ -15618,15 +15775,16 @@ let xp_emit_chat req =
     { req with
       xp_messages =
         a2c_expand_video_read_parts
-          (a2c_expand_server_tool_uses
-             (a2c_expand_advisor_results
+          (a2c_expand_container_uploads
+             (a2c_expand_server_tool_uses
+                (a2c_expand_advisor_results
                 (a2c_expand_tool_search_results
                    (a2c_expand_code_execution_results
                       (a2c_expand_web_fetch_results
                          (a2c_expand_web_search_results
                             (a2c_expand_search_results
                                (a2c_expand_document_context
-                                  req.xp_messages)))))))) }
+                                  req.xp_messages)))))))) ) }
   in
   let messages = ref [] in
   (match req.xp_instructions with
@@ -15684,6 +15842,7 @@ let xp_emit_chat req =
               | A2c_code_execution_result _
               | A2c_tool_search_result _
               | A2c_advisor_result _
+              | A2c_container_upload _
               | A2c_server_tool_use _ -> None)
             message.a2c_parts
         in
@@ -15707,6 +15866,7 @@ let xp_emit_chat req =
               | A2c_code_execution_result _
               | A2c_tool_search_result _
               | A2c_advisor_result _
+              | A2c_container_upload _
               | A2c_server_tool_use _
               | A2c_video_reference _
               | A2c_video_read_item _ -> true)
@@ -15773,6 +15933,13 @@ let xp_emit_chat req =
                          (a2c_advisor_result_plain_text content)
                          None
                          (a2c_advisor_result_annotations content)
+                   | A2c_container_upload (file_id, cache) ->
+                       a2c_chat_text_block
+                         (a2c_container_upload_plain_text
+                            file_id)
+                         None
+                         [ a2c_container_upload_annotation
+                             file_id cache ]
                    | A2c_server_tool_use (id, name, _, input) ->
                        a2c_chat_text_block
                          (a2c_server_tool_use_plain_text id name
@@ -15899,15 +16066,16 @@ let xp_emit_responses req =
   let req =
     { req with
       xp_messages =
-        a2c_expand_server_tool_uses
-          (a2c_expand_advisor_results
+        a2c_expand_container_uploads
+          (a2c_expand_server_tool_uses
+             (a2c_expand_advisor_results
              (a2c_expand_tool_search_results
                 (a2c_expand_code_execution_results
                    (a2c_expand_web_fetch_results
                       (a2c_expand_web_search_results
                          (a2c_expand_search_results
                             (a2c_expand_document_context
-                               req.xp_messages))))))) }
+                               req.xp_messages))))))) ) }
   in
   (* video metadata/read call and output parts are
      top-level Responses items, not message content:
@@ -15982,6 +16150,7 @@ let xp_emit_responses req =
               | A2c_code_execution_result _
               | A2c_tool_search_result _
               | A2c_advisor_result _
+              | A2c_container_upload _
               | A2c_server_tool_use _ -> None)
             message.a2c_parts
         in
@@ -16003,6 +16172,7 @@ let xp_emit_responses req =
                   a2c_tool_search_result_annotations content <> []
               | A2c_advisor_result (_, _, content) ->
                   a2c_advisor_result_annotations content <> []
+              | A2c_container_upload _ -> true
               | A2c_server_tool_use _
               | A2c_video_reference _
               | A2c_video_read_item _ -> true
@@ -16047,6 +16217,9 @@ let xp_emit_responses req =
                    | A2c_advisor_result (_, _, content) ->
                        a2c_advisor_result_responses_blocks
                          "input_text" content
+                   | A2c_container_upload (file_id, cache) ->
+                       a2c_container_upload_responses_blocks
+                         "input_text" file_id cache
                    | A2c_server_tool_use (id, name, _, input) ->
                        a2c_server_tool_use_responses_blocks
                          "input_text" id name input
@@ -16270,6 +16443,17 @@ let xp_emit_responses req =
                                | annotations ->
                                    [ ( "annotations",
                                        Json.Array annotations ) ])
+                         | A2c_container_upload (file_id, cache) ->
+                             Json.Object
+                               [ ("type", Json.String text_type);
+                                 ( "text",
+                                   Json.String
+                                     (a2c_container_upload_plain_text
+                                        file_id) );
+                                 ( "annotations",
+                                   Json.Array
+                                     [ a2c_container_upload_annotation
+                                         file_id cache ] ) ]
                          | A2c_server_tool_use (id, name, _, input) ->
                              Json.Object
                                [ ("type", Json.String text_type);
@@ -16448,6 +16632,12 @@ let xp_anthropic_document_block url filename cache context
       @ title)
 
 let xp_emit_anthropic req =
+  let req =
+    { req with
+      xp_messages =
+        a2c_restore_container_upload_annotations
+          req.xp_messages }
+  in
   (* computer toolset member results must echo
      toolset_name; the canonical call they answer is
      the computer_toolset call with the same id *)
@@ -16484,6 +16674,7 @@ let xp_emit_anthropic req =
                 | A2c_code_execution_result _
                 | A2c_tool_search_result _
                 | A2c_advisor_result _
+                | A2c_container_upload _
                 | A2c_server_tool_use _
                 | A2c_video_reference _
                 | A2c_video_read_item _ -> true
@@ -16544,6 +16735,9 @@ let xp_emit_anthropic req =
                        (tool_use_id, cache, content) ->
                        a2c_anthropic_advisor_result_block
                          tool_use_id cache content
+                   | A2c_container_upload (file_id, cache) ->
+                       a2c_anthropic_container_upload_block
+                         file_id cache
                    | A2c_server_tool_use (id, name, cache, input) ->
                        a2c_anthropic_server_tool_use_block id name
                          cache input
@@ -16576,6 +16770,7 @@ let xp_emit_anthropic req =
                   | A2c_code_execution_result _
                   | A2c_tool_search_result _
                   | A2c_advisor_result _
+                  | A2c_container_upload _
                   | A2c_server_tool_use _
                   | A2c_video_reference _
                   | A2c_video_read_item _ -> None)
@@ -16666,6 +16861,9 @@ let xp_emit_anthropic req =
                   (tool_use_id, cache, content) ->
                   a2c_anthropic_advisor_result_block
                     tool_use_id cache content
+              | A2c_container_upload (file_id, cache) ->
+                  a2c_anthropic_container_upload_block file_id
+                    cache
               | A2c_server_tool_use (id, name, cache, input) ->
                   a2c_anthropic_server_tool_use_block id name cache
                     input
@@ -16937,6 +17135,7 @@ let xp_emit_gemini req =
               | A2c_code_execution_result _
               | A2c_tool_search_result _
               | A2c_advisor_result _
+              | A2c_container_upload _
               | A2c_server_tool_use _
               | A2c_video_reference _
               | A2c_video_read_item _ -> None)
@@ -17053,6 +17252,13 @@ let xp_emit_gemini req =
                   else
                     Some
                       (Json.Object [ ("text", Json.String text) ])
+              | A2c_container_upload (file_id, _) ->
+                  Some
+                    (Json.Object
+                       [ ( "text",
+                           Json.String
+                             (a2c_container_upload_plain_text
+                                file_id) ) ])
               | A2c_server_tool_use (id, name, _, input) ->
                   let text =
                     a2c_server_tool_use_visible_text id name input
@@ -17305,6 +17511,7 @@ let xp_result_of_responses record fallback tool_names =
                                 "text_editor_code_execution_tool_result";
                               Some "tool_search_tool_result";
                               Some "advisor_tool_result";
+                              Some "container_upload";
                               Some "server_tool_use";
                               Some "input_video_reference";
                               Some "video_metadata_call";
@@ -17328,7 +17535,7 @@ let xp_result_of_responses record fallback tool_names =
                | "bash_code_execution_tool_result"
                | "text_editor_code_execution_tool_result"
                | "tool_search_tool_result"
-               | "advisor_tool_result"
+               | "advisor_tool_result" | "container_upload"
                | "server_tool_use"
                | "input_video_reference"
                | "video_metadata_call" | "video_read_call"
@@ -17438,7 +17645,7 @@ let xp_result_of_anthropic record fallback tool_names =
                | "bash_code_execution_tool_result"
                | "text_editor_code_execution_tool_result"
                | "tool_search_tool_result"
-               | "advisor_tool_result"
+               | "advisor_tool_result" | "container_upload"
                | "server_tool_use"
                | "input_video_reference"
                | "video_metadata_call" | "video_read_call"
@@ -17904,7 +18111,7 @@ let xp_events_of_chunk target record tool_names next_tool
                 | "bash_code_execution_tool_result"
                 | "text_editor_code_execution_tool_result"
                 | "tool_search_tool_result"
-                | "advisor_tool_result"
+                | "advisor_tool_result" | "container_upload"
                 | "server_tool_use"
                 | "input_video_reference"
                 | "video_metadata_call" | "video_read_call"
@@ -17953,6 +18160,7 @@ let xp_events_of_chunk target record tool_names next_tool
                                 "text_editor_code_execution_tool_result";
                               Some "tool_search_tool_result";
                               Some "advisor_tool_result";
+                              Some "container_upload";
                               Some "server_tool_use";
                               Some "input_video_reference";
                               Some "video_metadata_call";
@@ -18060,7 +18268,7 @@ let xp_events_of_chunk target record tool_names next_tool
                 | "bash_code_execution_tool_result"
                 | "text_editor_code_execution_tool_result"
                 | "tool_search_tool_result"
-                | "advisor_tool_result"
+                | "advisor_tool_result" | "container_upload"
                 | "input_video_reference"
                 | "video_metadata_call" | "video_read_call"
                 | "video_metadata_call_output"
