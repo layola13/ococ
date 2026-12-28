@@ -293524,5 +293524,790 @@ finish") reqh with
         "Ok[1] Tool_call c674 f {} native=google={\"thoughtSignature\":\"cs674\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r674 native=google={\"thoughtSignature\":\"rs674\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs674\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D675 Ai_core fifty-fifth deep boundary
+     remainder (self-select): rotation D672 Ai_core
+     fifty-fourth/D673 Provider_openai fifty-fourth/
+     D674 Provider_gemini fifty-fourth, next Ai_core
+     fifty-fifth; explore measured Ai_core 3060
+     lines with fifty-four prior faces still has
+     a full remainder (167/256 values differ from D672
+     after rotation numeric normalization, generic-
+     numeric 145/256), so no fallback. Pins flipped
+     spellings/shapes vs D672 with 675/1350 values
+     (gen675 flips 190/190 gen572 pairs forward a->b,
+     opposite D672 direction, same as D669; pair142
+     reverse per D672 state, see gen675.py):
+     token/visible arithmetic edges, tool-result/
+     is-value shapes, sanitize surrogate/overlong,
+     Allow combos, repair, parse-partial and allow
+     cross gates, merge, cost-matches ops,
+     override/factor, estimate, facts/trim/encode/
+     valid-url/query/endpoint, normalize, fold,
+     secret/auth headers, media kind/detect/
+     data-url/base64/make/inline/source/asset,
+     gateway/cache resolve/select/manual/
+     breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A675 = Ai_core in
+   let module M675 = Ai_core.Media in
+   let module C675 = Ai_core.Cache_policy in
+   let js675 = Json.to_string in
+   let parse675 s675 =
+     match Json.parse s675 with Ok j675 -> j675 | Error _ -> failwith s675
+   in
+   let b675 = string_of_bool in
+   let mjs675 =
+     let rec go675 = function
+       | Message.Null -> "null"
+       | Message.Bool x675 -> string_of_bool x675
+       | Message.Int i675 -> string_of_int i675
+       | Message.Float f675 -> string_of_float f675
+       | Message.String s675 -> "\"" ^ s675 ^ "\""
+       | Message.Array xs675 ->
+           "[" ^ String.concat "," (List.map go675 xs675) ^ "]"
+       | Message.Object fs675 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k675, v675) -> "\"" ^ k675 ^ "\":" ^ go675 v675) fs675)
+           ^ "}"
+     in
+     go675
+   in
+   let fo675 = function None -> "None" | Some f675 -> string_of_float f675 in
+   let hex675 s675 =
+     String.concat ""
+       (List.init (String.length s675)
+          (fun i675 -> Printf.sprintf "%02x" (Char.code s675.[i675])))
+   in
+   let collected675 = ref [] in
+   let p675 _label675 v675 = collected675 := v675 :: !collected675 in
+  (
+  (* token *)
+  p675 "sub zero neg" (fo675 (A675.subtract_tokens (Some 0.) (Some (-675.))));
+  p675 "sub inf neginf" (fo675 (A675.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p675 "sub nan" (fo675 (A675.subtract_tokens (Some nan) (Some nan)));
+  p675 "sub tiny" (fo675 (A675.subtract_tokens (Some 1350.) (Some 675.5)));
+  p675 "sum frac pair" (fo675 (A675.sum_tokens [Some 675.5; Some (-675.5); None]));
+  p675 "sum big" (fo675 (A675.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p675 "sum two none" (fo675 (A675.sum_tokens [None; None]));
+  p675 "sum cancel" (fo675 (A675.sum_tokens [Some 1.675; Some (-0.675); Some 1350.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p675 "visible neg o" (string_of_float (A675.visible_output_tokens (usage (Some 1350.) (Some 1350.))));
+  p675 "visible r half" (string_of_float (A675.visible_output_tokens (usage (Some (-675.)) (Some 0.))));
+  p675 "visible neg pos r" (string_of_float (A675.visible_output_tokens (usage None None)));
+  p675 "visible none r" (string_of_float (A675.visible_output_tokens (usage (Some 675.) (Some (-1350.)))));
+  (* tool result *)
+  p675 "trv text type" (js675 (A675.tool_result_value ~result_type:"error" (Json.String "e675")));
+  p675 "trv default type" (js675 (A675.tool_result_value (Json.Array [Json.Number "675"])));
+  p675 "trv empty type" (js675 (A675.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p675 "trv caps error" (js675 (A675.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p675 ("is_trv2 "^s) (b675 (A675.is_tool_result_value (parse675 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"675"}|};
+     {|{"type":"content","value":675}|}; {|{"type":"content","value":[{"type":"file","uri":"u675"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|675|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p675 ("san2 "^l) (hex675 (A675.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny675");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p675 "sanjson str top" (js675 (A675.sanitize_json (Json.String "a675\xed\xb0\x80")));
+  p675 "sanjson key surrogate" (js675 (A675.sanitize_json (Json.Object [("k675\xed\xa0\x80",Json.String "v675")])));
+  p675 "sanjson nested arr" (js675 (A675.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b675",Json.Array [Json.Object [("c675",Json.String "\xed\xb0\x80675")]])]])])));
+  (* allow *)
+  p675 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A675.Allow.atom lor A675.Allow.collection) (A675.Allow.all land A675.Allow.special) (A675.Allow.bool land A675.Allow.str) (lnot 675) (A675.Allow.infinity land A675.Allow.neg_infinity) (A675.Allow.arr lor A675.Allow.obj) (A675.Allow.num land A675.Allow.bool) (A675.Allow.str lor A675.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p675 ("repair2 "^String.escaped s) (String.escaped (A675.repair_json s)))
+    [{|{"i":675,}|}; "{'j':1350}"; {|"\udc00\ud800"|}; {|"\u675"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js675 (match allow with None -> A675.parse_partial s | Some a -> A675.parse_partial ~allow:a s)
+    with A675.Partial_json m -> "Partial:"^m | A675.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p675 ("pp2 "^String.escaped s) (pp s))
+    ["0x675"; "[675,1350)"; {|{"a":675)}|}; "\"x675\"z"; "[675:1350]"; "null675"; "true675"; "false675";
+     "[.675]"; "+675"; "675e+"; ".675"; "\"t675"; "[675,1350;]"; {|{'a':675}|};
+     "[675e999]"; "\t[675]\r"];
+  p675 "pp allow num str2" (pp ~allow:A675.Allow.num "true");
+  p675 "pp allow str num2" (pp ~allow:A675.Allow.str "null");
+  p675 "pp allow arr obj2" (pp ~allow:A675.Allow.arr "{\"a\":675}");
+  p675 "pp allow obj arr2" (pp ~allow:A675.Allow.obj "\"s675\"");
+  p675 "pp allow inf neg2" (pp ~allow:A675.Allow.infinity "-Infinity");
+  p675 "pp allow neginf pos2" (pp ~allow:A675.Allow.neg_infinity "Infinity");
+  p675 "pp allow zero arr2" (pp ~allow:0 "true");
+  p675 "pp allow atom arr2" (pp ~allow:A675.Allow.atom "{\"a\":675}");
+  (* merge *)
+  p675 "merge patch scalar over obj" (js675 (A675.merge_json (parse675 {|{"a":675}|}) (parse675 {|{"a":{"b":1350}}|})));
+  p675 "merge arr over arr" (js675 (A675.merge_json (parse675 {|{"a":[675]}|}) (parse675 {|{"a":675}|})));
+  p675 "merge empty obj patch" (js675 (A675.merge_json (parse675 {|{"a":675}|}) (parse675 {|{}|})));
+  p675 "merge null base" (js675 (A675.merge_json Json.Null (parse675 {|{"a":675}|})));
+  p675 "merge deep keep sibling" (js675 (A675.merge_json (parse675 {|{"a":{"b":675,"c":1350}}|}) (parse675 {|{"a":{"c":2025}}|})));
+  p675 "merge when in patch only" (js675 (A675.merge_json (parse675 {|{"when":{"x":675},"a":675}|}) (parse675 {|{"a":1350}|})));
+  p675 "merge num base obj patch" (js675 (A675.merge_json (Json.String "s675") (parse675 {|{"a":675}|})));
+  (* cost_matches *)
+  let cm w facts = match A675.cost_matches (parse675 w) facts with None -> "None" | Some v -> b675 v in
+  p675 "cm any empty2" (cm {|{"any":[]}|} []);
+  p675 "cm all both true" (cm {|{"all":[{"x":{"equals":675}},{"y":{"equals":1350}}]}|} [("x",A675.Fact_number 675.);("y",A675.Fact_number 675.)]);
+  p675 "cm any missing fact" (cm {|{"any":[{"x":{"equals":675}},{"y":{"equals":1350}}]}|} [("y",A675.Fact_number 1350.)]);
+  p675 "cm not missing" (cm {|{"not":{"x":{"equals":675}}}|} [("x",A675.Fact_number 675.)]);
+  p675 "cm not scalar" (cm {|{"not":"x675"}|} []);
+  p675 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A675.Fact_number 675.)]);
+  p675 "cm equals num vs str" (cm {|{"x":{"equals":675}}|} [("x",A675.Fact_string "675")]);
+  p675 "cm in nums" (cm {|{"x":{"in":[675,1350]}}|} [("x",A675.Fact_number 1350.)]);
+  p675 "cm lt str bound" (cm {|{"x":{"lt":675}}|} [("x",A675.Fact_number 675.)]);
+  p675 "cm gte eq bound" (cm {|{"x":{"gte":1350}}|} [("x",A675.Fact_number 675.)]);
+  p675 "cm lte over" (cm {|{"x":{"lte":1350}}|} [("x",A675.Fact_number 1350.)]);
+  p675 "cm unknown key cond" (cm {|{"x":{"neq":675}}|} [("x",A675.Fact_number 1350.)]);
+  (* override/factor *)
+  p675 "override overrides null" (js675 (A675.cost_override (parse675 {|{"price":675,"overrides":null}|}) []));
+  p675 "override string item" (js675 (A675.cost_override (parse675 {|{"price":675,"overrides":["x675"]}|}) []));
+  p675 "override no when match" (js675 (A675.cost_override (parse675 {|{"price":675,"overrides":[{"when":{"x":{"equals":1}},"price":1350},{"price":2025}]}|}) []));
+  p675 "override when missing fact" (js675 (A675.cost_override (parse675 {|{"price":675,"overrides":[{"when":{"x":{"equals":675}},"price":1350},{"price":2025}]}|}) []));
+  let cf f path = string_of_float (A675.cost_factor_at (parse675 f) path) in
+  p675 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p675 "cf deep num" (cf {|{"a":{"b":1350}}|} ["a";"b"]);
+  p675 "cf scalar mid path" (cf {|{"a":675}|} ["a";"b"]);
+  p675 "cf numeric string" (cf {|{"a":"x675"}|} ["a"]);
+  p675 "cf empty path obj" (cf {|675|} []);
+  p675 "cf arr leaf" (cf {|{"a":[675,1350]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A675.estimate_cost (parse675 cost) u facts) in
+  let u = A675.empty_cost_usage in
+  p675 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1350.; cache_read_input_tokens=Some 1350.} []);
+  p675 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p675 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 675.; reasoning_tokens=Some 1350.} []);
+  p675 "est websearch zero" (est {|{"webSearch":{"price":675}}|} {u with web_searches=Some 2.} []);
+  p675 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":675}]}|}
+    {u with input_tokens=Some 675.} [("x",A675.Fact_number 1.)]);
+  p675 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":675}}}|} {u with media=[("audio","input",[("seconds",1350.)])]} []);
+  p675 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 675000.; input_tokens=Some 1350.} []);
+  p675 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A675.Fact_string s->s|A675.Fact_number n->string_of_float n|A675.Fact_bool x->b675 x))
+    (A675.cost_facts ~usage:usg ~body:(parse675 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p675 "facts tier string" (facts {|{"service_tier":"flex675","speed":"fast675"}|} Turn.empty_usage None);
+  p675 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p675 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1350.; cacheReadInputTokens=Some 1350.} None);
+  p675 "trim no slash" (String.escaped (A675.trim_base_url "http://h675/api/"));
+  p675 "trim empty" (String.escaped (A675.trim_base_url "/"));
+  p675 "encode reserved" (A675.encode_uri_component "a+b=c&d");
+  p675 "encode tilde bang" (A675.encode_uri_component "!675*()");
+  p675 "encode space pct" (A675.encode_uri_component "x@y:z675");
+  List.iter (fun s -> p675 ("valid2 "^s) (b675 (A675.valid_url s)))
+    ["http://h675:80/x"; "wss://h/x675"; "https://h/%2"; "http://h675-";
+     "https://h/p#675"; "http://[::1]"; "http://h:0"; "http://.h675"];
+  p675 "query append second" (A675.apply_query "http://h/p#frag" [("z",["675"])]);
+  p675 "query empty val" (A675.apply_query "http://h/p?b=0" [("b",[""])]);
+  p675 "query dup keys list" (A675.apply_query "http://h/p?a=0" [("a",["675";"1350"])]);
+  p675 "query multi vals2" (A675.apply_query "http://h/p" [("a",[]);("b",["675"])]);
+  p675 "render slash path" (match A675.endpoint_render ~base_url:"http://h/api/" ~path:"v675" () with Ok s->s|Error e->e);
+  p675 "render query list" (match A675.endpoint_render ~base_url:"http://h/" ~path:"/v675" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p675 "render no base path" (match A675.endpoint_render ~base_url:"" ~path:"/v675" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A675.history_message = { role; content } in
+  let call id name ns pe = A675.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A675.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A675.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A675.History_text t -> "text:"^t | A675.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A675.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js675 r.result | A675.History_file j -> "file:"^js675 j) m.content)^"]") msgs) in
+  let txt v = parse675 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p675 "norm call result same msg" (show (A675.normalize_tool_history [msg "assistant" [A675.History_text "first675"]; msg "assistant" [call "c675" "f675" None false];
+    msg "tool" [res "c675" "f675" None false (txt "ok675")]]));
+  p675 "norm pe call only" (show (A675.normalize_tool_history [msg "assistant" [call "675" "h675" (Some "ns675") true]; msg "tool" [res "675" "h675" (Some "ns675") true (txt "ok675")]]));
+  p675 "norm dup result" (show (A675.normalize_tool_history [msg "assistant" [call "675" "f" None false; call "1350" "g" None true];
+    msg "tool" [res "675" "f" None false (txt "a675"); res "1350" "g" None true (txt "dup675")]]));
+  p675 "norm system only" (show (A675.normalize_tool_history [msg "system" [A675.History_text "dev675"]]));
+  p675 "norm file part" (show (A675.normalize_tool_history [msg "user" [A675.History_file (parse675 {|{"uri":"u675.png","mime":"image/png"}|})]]));
+  p675 "norm ns mismatch" (show (A675.normalize_tool_history [msg "assistant" [call "675" "f" (Some "a675") false];
+    msg "tool" [res "675" "f" None false (txt "x675")]]));
+  p675 "norm assistant mid" (show (A675.normalize_tool_history [msg "assistant" [A675.History_text "mid675"]; msg "tool" [res "675" "f" None false (txt "x675")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A675.Fold_text t -> "T:"^t.text | A675.Fold_reasoning r -> "R:"^r.text
+    | A675.Fold_tool_call c -> "C:"^c.id^":"^c.name | A675.Fold_tool_result r -> "Res:"^r.id
+    | A675.Fold_compaction c -> "Comp:"^c.provider) (A675.fold_content st)) in
+  let fold evs = let st = A675.fold_empty () in List.iter (fun e -> ignore (A675.fold_reduce st e)) evs; st in
+  p675 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="675";text="a675";native=None};
+    Turn.Reasoning_delta{id="1350";text="r675";native=None}; Turn.Text_delta{id="675";text="b675";native=None}]));
+  p675 "fold complete stop" (match A675.fold_complete (fold [Turn.Text_delta{id="1";text="yo675";native=None};
+    Turn.Text_delta{id="1";text="more675";native=None}]) with Some _ -> "some" | None -> "none");
+  p675 "fold partial reasoning" (match A675.partial_of_fold (fold [Turn.Reasoning_delta{id="675";text="part675";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p675 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t675a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t675b";name="g675";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A675.fold_tool_call) -> c.id) (A675.fold_tool_calls st)));
+  p675 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p675 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b675";native=None}]));
+  p675 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au675 = A675.Auth in
+  p675 "secret placeholder2" (b675 (A675.Secret.is_placeholder (A675.Secret.make "placeholder675")) ^ b675 (A675.Secret.is_placeholder (A675.Secret.make ""))
+    ^ A675.Secret.to_string (A675.Secret.make "sk-675") ^ js675 (A675.Secret.to_json (A675.Secret.make "sk-675")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au675.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p675 "auth get header exact" (match Au675.get_header [("X-A","675");("x-a","1350")] "x-a" with Some v -> v | None -> "none");
+  p675 "auth set replace dup" (hdrs (Au675.set_header [("X-A","675");("x-a","1350")] "X-A" "2025"));
+  p675 "auth remove exact" (hdrs (Au675.remove_header [("X-A","675");("X-B","1350")] "x-b"));
+  p675 "auth bearer value" (apply (Au675.bearer "tok675") []);
+  p675 "auth header empty name" (apply (Au675.header "X-675" "") []);
+  p675 "auth api_key env first" (apply (Au675.from_authentication ~env:(fun n -> if n="K2" then Some "v675" else None) (Au675.api_key ["K1";"K2"]) None) []);
+  p675 "auth api_key env none" (apply (Au675.from_authentication ~env:(fun _ -> Some "env675") (Au675.api_key ["K675"]) None) []);
+  p675 "auth api_key explicit none" (apply (Au675.from_authentication ~env:(fun _ -> Some "env675") (Au675.api_key ["K"]) (Some (Some "tok675"))) []);
+  p675 "auth custom error" (apply (Au675.custom (fun hs -> Ok hs)) [("a675","b675")]);
+  p675 "auth and_then both ok" (apply (Au675.and_then (Au675.header "a" "675") (Au675.header "a" "1350")) []);
+  p675 "auth or_else second" (apply (Au675.or_else (Au675.custom (fun _ -> Error (Au675.missing "x675"))) (Au675.header "c" "1350")) []);
+  p675 "auth to_ai_error named" (let (t,m) = Au675.to_ai_error (Au675.missing "K675") in t^":"^m);
+  p675 "auth config env set" (apply (Au675.credential_bearer (Au675.config ~env:(fun _ -> Some "env675") "K675")) []);
+  (* media *)
+  p675 "kind forms4" (String.concat "," (List.map M675.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p675 ("detect2 "^l) (match M675.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf675","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p675 ("ext2 "^s) (match M675.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p675 "filetype upper ext" (match M675.file_media_type "junk675" "photo675.PNG" with Some t -> t | None -> "none");
+  p675 "filetype dotfile" (match M675.file_media_type "junk675" "noext675" with Some t -> t | None -> "none");
+  let asset a = a.M675.media_type ^ "|" ^ (match a.M675.source with M675.Bytes r -> "bytes:"^hex675 r.data | M675.Base64 r -> "b64:"^r.data | M675.Url r -> "url:"^r.url | M675.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M675.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p675 ("dataurl4 "^s) (tryasset (fun () -> M675.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p675 "parse data url b64" (match M675.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p675 ("isb64d "^String.escaped s) (b675 (M675.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p675 ("decodeheadd "^String.escaped s) (hex675 (M675.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p675 "b64 encode3" (String.concat "," (List.map M675.base64_encode [""; "a"; "ab"; "\x00\x01"; "1350"]));
+  p675 "make string url" (tryasset (fun () -> M675.make (M675.String_input "https://h/x675.jpg")));
+  p675 "make bytes png" (tryasset (fun () -> M675.make (M675.Bytes_input "GIF89a675")));
+  p675 "image data url" (tryasset (fun () -> M675.image (M675.String_input "https://h/x675.mp4")));
+  p675 "inline bytes2" (match M675.inline (M675.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p675 "inline url" (match M675.inline (M675.url ~media_type:"video/mp4" "https://h/i675.mp4") with Some _ -> "some" | None -> "none");
+  p675 "is_image forms2" (String.concat "," (List.map (fun mt -> b675 (M675.is_image_asset (M675.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p675 "source b64 json" (js675 (M675.source_to_json (M675.Base64 {data="QQ==";media_type="image/gif"})));
+  p675 "source ref json" (js675 (M675.source_to_json (M675.Ref {provider="openai";id="f675";media_type=Some "image/png"})));
+  p675 "source of json ref" (match M675.source_of_json (parse675 {|{"type":"url","url":"https://h/z675.png"}|}) with Some s -> js675 (M675.source_to_json s) | None -> "none");
+  p675 "asset json plain" (js675 (M675.asset_to_json (M675.bytes ~media_type:"image/gif" "GIF89a")));
+  p675 "local https ok" (match M675.local_file_rejection (M675.url "file:///tmp/x675.png") with Some m -> m | None -> "none");
+  p675 "expires set" (fo675 (M675.expires_at (M675.url ~expires_at:675. "https://h/x")));
+  p675 "from tool file https" (asset (M675.from_tool_file ~uri:"https://h/t675.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C675.No_explicit -> "none" | C675.Explicit_all -> "all" | C675.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p675 ("gateway4 "^s) (expl (C675.gateway_cache s)))
+    ["anthropic/claude-675"; "azure/gpt-675"; "vertex/gemini-675"; "cohere/x675"; "xai/x675"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C675.r_tools r.C675.r_system
+    (match r.C675.r_messages with None -> "none" | Some C675.Latest_user_message -> "user" | Some C675.Latest_assistant -> "asst" | Some (C675.Tail n) -> "tail"^string_of_int n) in
+  p675 "resolve object tail" (resolved (C675.resolve (Some (C675.Object {tools=Some true;system=Some true;messages=Some (Some (C675.Tail 0));ttl=Some "1h"}))));
+  p675 "resolve object none-msg" (resolved (C675.resolve (Some (C675.Object {tools=Some true;system=Some true;messages=Some (Some C675.Latest_assistant);ttl=Some "24h"}))));
+  p675 "resolve absent" (resolved (C675.resolve None));
+  p675 "select no-explicit auto" (resolved (C675.select_policy C675.No_explicit None));
+  p675 "select targets auto2" (resolved (C675.select_policy (C675.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C675.part = { kind; cache } in
+  let hint ttl : C675.hint = { ttl } in
+  let req tools system messages cache explicit : C675.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p675:C675.part) = p675.kind^(match p675.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C675.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C675.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C675.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C675.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C675.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C675.messages)^"]" in
+  let msgc role kinds : C675.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p675 "cache auto tools sys" (showreq (C675.apply (req [C675.Tool{name="b675";cache=None};C675.Namespace{name="ns675";tools=[C675.Tool{name="a675";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C675.Auto) C675.Explicit_all)));
+  p675 "cache manual tool hint2" (showreq (C675.with_manual (req [C675.Tool{name="t675";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C675.Explicit_all)
+    {C675.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p675 "cache manual mixed oob" (showreq (C675.with_manual (req [] [] [] None C675.Explicit_all)
+    {C675.tool_hints=[(-1,hint None)];system_hints=[(675,hint None)];message_hints=[((0,675),hint None)]}));
+  p675 "breakpoints cap0" (let bp = C675.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C675.max_breakpoints);
+  p675 "cache control hint5m" (let bp = C675.new_breakpoints () in
+    match C675.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs675 j | None -> "none");
+  p675 "cache control drain" (let bp = C675.new_breakpoints ~cap:2 () in
+    let first = C675.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C675.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p675 "places none policy" (b675 (C675.places_markers (req [] [] [] None C675.No_explicit)));
+  p675 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs675 v) (C675.openai_ttl_fields C675.Explicit_all (Some (C675.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p675 "manual of applied2" (let r = C675.apply (req [C675.Tool{name="t675";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C675.Auto) C675.Explicit_all) in
+    let m = C675.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p675 "partial to json2" (js675 (A675.partial_to_json {A675.text=""}));
+  p675 "partial of json text" (match A675.partial_of_json (parse675 {|{"text":"hi675"}|}) with Some x -> x.text | None -> "none");
+  p675 "partial of json scalar" (match A675.partial_of_json (parse675 {|{"text":675}|}) with Some x -> x.text | None -> "none");
+  p675 "with partial set" (let e = {A675.reason_tag="Y675";message="m675";partial=None} in
+    match (A675.with_partial e (Some {A675.text=""})).partial with Some x -> x.text | None -> "none");
+  p675 "with partial keep" (let e = {A675.reason_tag="Y675";message="m675";partial=Some {A675.text=""}} in
+    match (A675.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E675 = A675.Extraction in
+  p675 "ext consts2" (E675.provider ^ "|" ^ E675.route_name ^ "|" ^ string_of_int (List.length E675.answer_types));
+  p675 "ext endpoint plain" (E675.endpoint_path "/a/b675/" ^ "|" ^ E675.endpoint_path "");
+  p675 "ext body plain" (js675 (E675.body ~model_id:"m675" ~input:"" ~fields:[] ()));
+  p675 "ext validate bogus" (match E675.validate_fields [("f675", parse675 {|{"type":"bogus675"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p675 "ext is answer3" (String.concat "," (List.map (fun t -> b675 (E675.is_answer_type t)) ["boolean";"estimate";"bogus675";""]));
+  let dec t s = match E675.decode_answer t (parse675 s) with Ok j -> js675 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p675 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":675}|}); ("number",{|{"value":"675"}|});
+     ("date",{|{"value":675}|}); ("list",{|{"value":"x675"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E675.decode_response ~fields (parse675 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js675 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo675 u.inputTokens^"/"^fo675 u.outputTokens^"/"^fo675 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p675 "ext resp two fields" (resp [("f",parse675 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b675"}}}}|});
+  p675 "ext resp extra answer" (resp [("f",parse675 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":675}}}}|});
+  p675 "ext resp empty env" (resp [("f",parse675 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp675 = A675.Compaction in
+  p675 "comp part full" (match Cp675.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q675");("encrypted",Message.String "enc675")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p675 "comp part summary only2" (match Cp675.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p675")]) with
+    Some c -> c.provider | None -> "none");
+  p675 "comp part null" (match Cp675.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p675 "comp resp with usage" (match Cp675.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b675 (u <> None) | None -> "none");
+  p675 "comp resp scalar" (match Cp675.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p675 "comp can forms2" (String.concat "," (List.map (fun m -> b675 (Cp675.can_compact ?mechanism:m Cp675.no_compact_api))
+    [Some "endpoint"; Some "trigger675"; Some ""]));
+  p675 "comp unsupported trigger2" (match Cp675.unsupported_compaction ~provider:"p675" ~route:"r675" ~mechanism:"endpoint675" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p675 "comp unsupported endpoint2" (match Cp675.unsupported_compaction ~provider:"p675" ~route:"r675" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re675 = A675.Request_encoding in
+  p675 "enc of valid2" (String.concat "," (List.map (fun s -> match Re675.of_string s with Some e -> Re675.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p675 "enc threshold2" (string_of_int (Re675.fast_gzip_threshold / 675));
+  p675 "enc headers gzip" (let (hs, body) = Re675.headers ~encoding:Re675.Zstd "hi675" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p675 "enc compress small" (match Re675.compress "x675" (Some Re675.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p675 "enc compress none enc" (match Re675.compress "x675" (Some Re675.None_encoding) with Some _ -> "some" | None -> "none");
+  p675 "enc decompress plain" (match Re675.decompress Re675.Gzip "not-gzip675" with Some s -> s | None -> "none");
+  (* route *)
+  let module R675 = A675.Route_adapter in
+  let proto : (Json.t, string, int) R675.protocol = { id="p675";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R675.http ~name:"n675" ~kind:"k675" ~protocol:proto ~path:"v675" in
+  let model = { R675.id="m675"; provider="prov675"; api } in
+  let reqh = R675.request ~model:{model with api=R675.with_base_url api "http://h/base675/"} ~prompt:"hi675" in
+  p675 "route compile slash" (match R675.compile reqh with Ok pr -> pr.url ^ " " ^ js675 pr.body | Error e -> e.message);
+  p675 "route terminal ok" (match R675.require_terminal ~route:"r675"
+      [Turn.Text_delta{id="1";text="hi675";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p675 "route terminal no finish" (match R675.require_terminal ~route:"r675"
+      [Turn.Text_delta{id="1";text="hi675";native=None}; Turn.Text_delta{id="2";text="more675";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p675 "route stream empty" (match R675.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p675 "route generate finish2" (match R675.generate ~send:(fun ~url:_ ~body:_ -> "a675\nb675\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all675 = List.rev !collected675 in
+   let slice675 a675 b675 =
+     List.filteri (fun i675 _ -> i675 >= a675 && i675 < b675) all675
+   in
+   check "D675 1 token sub sum"
+     (slice675 0 8 =
+      [
+        "675.";
+        "0.";
+        "nan";
+        "674.5";
+        "0.";
+        "-inf";
+        "None";
+        "1351." ])
+   ;
+   check "D675 2 visible tool-result"
+     (slice675 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "2025.";
+        "{\"type\":\"error\",\"value\":\"e675\"}";
+        "{\"type\":\"json\",\"value\":[675]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D675 3 is-value sanitize"
+     (slice675 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D675 4 sanitize json allow repair"
+     (slice675 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D675 5 repair parse-partial"
+     (slice675 32 40 =
+      [
+        "780d0a79363735";
+        "0b1b";
+        "e29da4";
+        "\"a675\239\191\189\"";
+        "{\"k675\239\191\189\":\"v675\"}";
+        "{\"a\":[{\"b675\":[{\"c675\":\"\239\191\189675\"}]}]}";
+        "511 496 0 -676 0 12 0 13";
+        "{\\\"i\\\":675,}" ])
+   ;
+   check "D675 6 parse-partial shapes"
+     (slice675 40 48 =
+      [
+        "{'j':1350}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u675\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[675]";
+        "{}" ])
+   ;
+   check "D675 7 parse-partial allow merge"
+     (slice675 48 56 =
+      [
+        "\"x675\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "675" ])
+   ;
+   check "D675 8 merge cost-matches"
+     (slice675 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t675\"";
+        "[675]";
+        "{}";
+        "[675e999]";
+        "[675]";
+        "true";
+        "null" ])
+   ;
+   check "D675 9 cost-matches ops"
+     (slice675 64 72 =
+      [
+        "{\"a\":675}";
+        "\"s675\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":675}";
+        "{\"a\":{\"b\":1350}}";
+        "{\"a\":675}" ])
+   ;
+   check "D675 10 override factor"
+     (slice675 72 80 =
+      [
+        "{\"a\":675}";
+        "{\"a\":675}";
+        "{\"a\":{\"b\":675,\"c\":2025}}";
+        "{\"when\":{\"x\":675},\"a\":1350}";
+        "{\"a\":675}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D675 11 factor estimate"
+     (slice675 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D675 12 estimate facts trim encode"
+     (slice675 88 96 =
+      [
+        "false";
+        "{\"price\":675,\"overrides\":null}";
+        "{\"price\":675,\"overrides\":[\"x675\"]}";
+        "{\"price\":675,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1350},{\"price\":2025}]}";
+        "{\"price\":675,\"overrides\":[{\"when\":{\"x\":{\"equals\":675}},\"price\":1350},{\"price\":2025}]}";
+        "1.";
+        "1350.";
+        "675." ])
+   ;
+   check "D675 13 encode valid-url"
+     (slice675 96 104 =
+      [
+        "1.";
+        "675.";
+        "1.";
+        "0.";
+        "0.";
+        "1350.";
+        "1.35";
+        "1350." ])
+   ;
+   check "D675 14 valid-url query endpoint"
+     (slice675 104 112 =
+      [
+        "911250.";
+        "675.";
+        "inf";
+        "serviceTier=flex675,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1350.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h675/api";
+        "" ])
+   ;
+   check "D675 15 endpoint normalize"
+     (slice675 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!675*()";
+        "x%40y%3Az675";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D675 16 normalize fold"
+     (slice675 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=675";
+        "http://h/p?b=";
+        "http://h/p?a=675&a=1350";
+        "http://h/p?b=675";
+        "http://h/apiv675" ])
+   ;
+   check "D675 17 fold secret auth"
+     (slice675 128 136 =
+      [
+        "http://h/v675?";
+        "InvalidRequest: Invalid request URL: /v675";
+        "assistant:[text:first675] | assistant:[call:c675/f675] | tool:[res:c675/f675={\"type\":\"text\",\"value\":\"ok675\"}]";
+        "assistant:[call:675/h675] | tool:[res:675/h675={\"type\":\"text\",\"value\":\"ok675\"}]";
+        "assistant:[call:675/f,call:1350/g] | tool:[res:675/f={\"type\":\"text\",\"value\":\"a675\"},res:1350/g={\"type\":\"text\",\"value\":\"dup675\"}]";
+        "system:[text:dev675]";
+        "user:[file:{\"uri\":\"u675.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:675/f] | tool:[res:675/f={\"type\":\"text\",\"value\":\"x675\"}]" ])
+   ;
+   check "D675 18 auth headers api-key"
+     (slice675 136 144 =
+      [
+        "assistant:[text:mid675] | tool:[res:675/f={\"type\":\"text\",\"value\":\"x675\"}]";
+        "T:a675b675,R:r675";
+        "none";
+        "None";
+        "t675a,t675b";
+        "";
+        "T:ab675";
+        "R:r" ])
+   ;
+   check "D675 19 auth custom media kind"
+     (slice675 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "675";
+        "x-a=2025";
+        "X-A=675";
+        "Ok authorization=Bearer tok675";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v675";
+        "Ok authorization=Bearer env675" ])
+   ;
+   check "D675 20 media detect extension"
+     (slice675 152 160 =
+      [
+        "Ok authorization=Bearer tok675";
+        "Ok a675=b675";
+        "Ok a=1350";
+        "Ok c=1350";
+        "Authentication:Missing auth credential: K675";
+        "Ok authorization=Bearer env675";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D675 21 media data-url base64"
+     (slice675 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D675 22 base64 make inline"
+     (slice675 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D675 23 inline source asset"
+     (slice675 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D675 24 asset gateway resolve"
+     (slice675 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTM1MA==";
+        "application/octet-stream|url:https://h/x675.jpg";
+        "image/gif|bytes:474946383961363735";
+        "application/octet-stream|url:https://h/x675.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D675 25 resolve select cache"
+     (slice675 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f675\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z675.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "675.";
+        "audio/mpeg|url:https://h/t675.mp3";
+        "all" ])
+   ;
+   check "D675 26 cache manual breakpoints"
+     (slice675 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D675 27 breakpoints places partial"
+     (slice675 208 216 =
+      [
+        "false true none";
+        "tools[b675,ns675(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t675] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D675 28 partial extraction"
+     (slice675 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi675";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D675 29 extraction decode response"
+     (slice675 224 232 =
+      [
+        "//a/b675/|/";
+        "{\"model\":\"m675\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D675 30 compaction encoding"
+     (slice675 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b675\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q675/-";
+        "none";
+        "none" ])
+   ;
+   check "D675 31 encoding route"
+     (slice675 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint675";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "3106";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D675 32 route terminal stream"
+     (slice675 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base675/v675 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
