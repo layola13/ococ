@@ -199,7 +199,8 @@ function SettingsTab({ t, theme, themes, setTheme, lang, setLang, split, setSpli
       </div>
       <div className="card"><h4>{t("serverInfo")}</h4>
         <div className="kv">{[info && info.version ? "version " + info.version : "",
-          info && pick(info, "directory", "cwd") ? t("directory") + " " + pick(info, "directory", "cwd") : ""]
+          info && (pick(info, "directory", "cwd") || (Array.isArray(info.urls) && info.urls[0]))
+            ? t("directory") + " " + (pick(info, "directory", "cwd") || info.urls[0]) : ""]
           .filter(Boolean).join(" · ") || "—"}</div></div>
       {cfg.error ? <ErrBox t={t} error={cfg.error} retry={cfg.refresh} />
         : cfg.data ? <div className="card"><h4>{t("config")}</h4><Raw data={cfg.data} /></div>

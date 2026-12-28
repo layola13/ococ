@@ -74,7 +74,7 @@ export default function App() {
 
   const loadSessions = useCallback(async (quiet) => {
     try {
-      const data = await api("/api/session");
+      const data = await api("/api/session?limit=200&parentID=null");
       const list = asArray(data, ["sessions"]).map(normSession).filter((s) => s.id)
         .sort((a, b) => (b.updated || 0) - (a.updated || 0));
       setSessions(list); setSessError(null);
@@ -133,7 +133,14 @@ export default function App() {
       if (!sessionId) sessionId = await createSession(pane);
       const cur = panesRef.current[pane.idx];
       const files = [...cur.attachments.map((a) => ({ uri: a.uri, name: a.name })),
-        ...cur.mentioned.map((p) => ({ uri: "file:" + p, name: p, mention: { path: p } }))];
+        ...cur.mentioned.map((p) => {
+          // Backend Prompt.Mention requires {start,end,text}.
+          const tag = "@" + p;
+          const at = text.indexOf(tag);
+          const start = at >= 0 ? at : text.length;
+          return { uri: "file:" + p, name: p,
+            mention: { start, end: start + tag.length, text: tag } };
+        })];
       const sentAttachments = cur.attachments;
       updatePane(pane.idx, (p) => ({ ...p, sessionId, running: true, liveText: "", liveReasoning: "", liveTools: {},
         attachments: [], mentioned: [],
@@ -325,10 +332,16 @@ export default function App() {
     } catch (e) { toast(t("error") + ": " + errText(e), "error"); }
     try {
       const list = asArray(await api("/api/agent"), ["agents"])
-        .map((a) => (typeof a === "string" ? { name: a } : { name: String(pick(a, "name", "id") || ""), desc: pick(a, "description", "desc") || "" }))
-        .filter((a) => a.name);
+        // Value must be the agent id (build/plan), not the
+        // display name (Build/Plan); hidden/subagent agents
+        // are not user-selectable.
+        .filter((a) => typeof a === "string" || (!a.hidden && a.mode !== "subagent"))
+        .map((a) => (typeof a === "string" ? { name: a, id: a }
+          : { name: String(pick(a, "name", "id") || ""), id: String(pick(a, "id", "name") || ""),
+              desc: pick(a, "description", "desc") || "" }))
+        .filter((a) => a.id);
       setAgents(list);
-      if (list[0]) setAgentSel(list[0].name);
+      if (list[0]) setAgentSel(list[0].id);
     } catch (e) { toast(t("error") + ": " + errText(e), "error"); }
     const list = await loadSessions();
     if (list && !panesRef.current[0].sessionId) {

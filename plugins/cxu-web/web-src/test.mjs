@@ -27,6 +27,10 @@ ok(normModels([{ providerID: "p", id: "m" }, { providerID: "p", id: "m" }]).leng
 const relay = normRelay({ providers: [{ name: "r", groups: [{ name: "g", models: ["a"], hasKey: true }] }] });
 ok(relay[0].groups[0].hasKey && relay[0].groups[0].models[0] === "a", "normRelay");
 ok(msgParts({ parts: "hi" })[0].text === "hi", "msgParts string");
+ok(normRelay({ providers: [{ name: "r", groups: [{ name: "g", responseProtocol: "anthropic", hasKey: true, models: [] }] }] })[0].groups[0].protocol === "anthropic", "normRelay responseProtocol");
+ok(toolSummary({ name: "bash", state: { status: "completed", content: [{ type: "text", text: "out42" }] } }, "tool").detail.includes("out42"), "toolSummary state.content");
+ok(msgParts({ type: "user", text: "hi", files: [{ uri: "data:image/png;base64,x", name: "a.png", mime: "image/png" }] }).length === 2, "msgParts user files");
+
 ok(toolSummary({ tool: "bash", state: { status: "completed", output: "ok" } }, "tool").cls === "ok", "toolSummary");
 ok(classifyEvent(JSON.stringify({ type: "session.text.delta", properties: { sessionID: "s", delta: "x" } })).kind === "text", "sse text");
 ok(classifyEvent(JSON.stringify({ type: "session.reasoning.delta", properties: { delta: "y" } })).kind === "reasoning", "sse reasoning");

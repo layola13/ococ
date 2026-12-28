@@ -9,7 +9,7 @@ import { isImagePart, msgInfo, msgParts, partText, toolSummary } from "../lib/no
 // model/agent selects, attachments, @file mention, send/stop.
 function Message({ t, m, onImage }) {
   const info = msgInfo(m);
-  const role = String(pick(info, "role") || pick(m, "role") || "assistant");
+  const role = String(pick(info, "role") || pick(m, "role") || pick(m, "type") || "assistant");
   const label = role === "user" ? t("you") : role === "system" ? t("system") : t("assistant");
   const model = (info.model && (info.model.id || info.model.modelID)) || pick(info, "modelID", "modelId");
   const parts = msgParts(m);
@@ -260,7 +260,7 @@ export default function ChatPane({ t, pane, sessions, models, agents, modelSel, 
                   )) : <option value="">{t("noModels")}</option>}
                 </select>
                 <select title={t("agent")} aria-label={t("agent")} value={agentSel} onChange={(e) => setAgentSel(e.target.value)}>
-                  {agents.length ? agents.map((a) => <option key={a.name} value={a.name} title={a.desc}>{a.name}</option>)
+                  {agents.length ? agents.map((a) => <option key={a.id || a.name} value={a.id || a.name} title={a.desc}>{a.name}</option>)
                     : <option value="">{t("noAgents")}</option>}
                 </select>
               </>

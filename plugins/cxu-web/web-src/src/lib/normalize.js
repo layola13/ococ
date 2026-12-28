@@ -8,8 +8,13 @@ export function msgParts(m) {
   let parts = m.parts || info.parts || m.content || info.content;
   if (typeof parts === "string") return [{ type: "text", text: parts }];
   if (!Array.isArray(parts)) {
+    const out = [];
     const txt = pick(m, "text", "body") || pick(info, "text", "body");
-    return txt ? [{ type: "text", text: String(txt) }] : [];
+    if (txt) out.push({ type: "text", text: String(txt) });
+    for (const f of asArray(m.files || info.files || []))
+      out.push({ type: "file", url: pick(f, "url", "uri", "src") || "",
+        filename: pick(f, "filename", "name") || "", mime: pick(f, "mime", "mimeType") || "" });
+    return out;
   }
   return parts.map((p) => (typeof p === "string" ? { type: "text", text: p } : p));
 }
@@ -26,7 +31,11 @@ export function toolSummary(p, toolLabel) {
   const cls = /error|fail/i.test(status) ? "bad" : /complete|done|success/i.test(status) ? "ok" : "";
   const bits = [name, title, status].filter(Boolean).join(" · ");
   let detail = "";
-  const input = pick(st, "input") ?? p.input, output = pick(st, "output", "result") ?? pick(p, "output", "result"), error = pick(st, "error") ?? p.error;
+  const input = pick(st, "input") ?? p.input;
+  let output = pick(st, "output", "result") ?? pick(p, "output", "result");
+  if (output == null && Array.isArray(st.content))
+    output = st.content.map((c) => (typeof c === "string" ? c : String(pick(c, "text") || ""))).filter(Boolean).join("\n");
+  const error = pick(st, "error") ?? p.error;
   const show = (v) => (typeof v === "string" ? v : JSON.stringify(v, null, 2));
   if (input != null && input !== "") detail += "▸ input\n" + show(input) + "\n";
   if (output != null && output !== "") detail += "▸ output\n" + show(output) + "\n";
@@ -57,7 +66,7 @@ export function normRelay(data) {
   const root = unwrap(data);
   const groupOf = (g) => ({
     name: String(pick(g, "name", "id", "group") || "—"),
-    protocol: pick(g, "protocol", "type", "apiType") || "",
+    protocol: pick(g, "responseProtocol", "protocol", "type", "apiType") || "",
     status: pick(g, "status", "state"),
     active: !!(g.active || g.current || g.selected),
     baseUrl: pick(g, "baseUrl", "baseURL", "url") || "",

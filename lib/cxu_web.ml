@@ -70,8 +70,18 @@ let asset_path () =
    store leaves the process. *)
 let rec sanitize = function
   | Json.Object fields ->
+      let has_key =
+        List.exists
+          (fun (name, value) ->
+            List.mem (String.lowercase_ascii name)
+              [ "apikey"; "api_key"; "key"; "keys" ]
+            && value <> Json.Null && value <> Json.String ""
+            && value <> Json.Array [])
+          fields
+      in
       Json.Object
-        (List.filter_map
+        ((if has_key then [ ("hasKey", Json.Bool true) ] else [])
+        @ List.filter_map
            (fun (name, value) ->
              let lower = String.lowercase_ascii name in
              if
@@ -125,8 +135,27 @@ let git_json () =
     run_capture
       [| "git"; "log"; "--oneline"; "-20" |]
   in
+  let lines = String.split_on_char '\n' status in
+  let branch, files =
+    List.fold_left
+      (fun (branch, files) line ->
+        if String.length line >= 3 && String.sub line 0 3 = "## " then
+          (String.sub line 3 (String.length line - 3), files)
+        else if String.length line >= 4 then
+          ( branch,
+            Json.Object
+              [ ("status", Json.String (String.sub line 0 2));
+                ( "path",
+                  Json.String
+                    (String.sub line 3 (String.length line - 3)) ) ]
+            :: files )
+        else (branch, files))
+      ("", []) lines
+  in
   Json.Object
     [ ("status", Json.String status);
+      ("branch", Json.String branch);
+      ("files", Json.Array (List.rev files));
       ("diffStat", Json.String diff_stat);
       ("log", Json.String log);
       ("cwd", Json.String (Sys.getcwd ())) ]
