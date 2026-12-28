@@ -892,7 +892,19 @@ let commit_gen srv ~defer_checkpoint =
              (fun name ->
                ignore
                  (Duck_fts.refresh srv.fts srv.db name))
-             names);
+             names;
+           (* phase 270: the daemon's materialized
+              copy demotes to the lazy sidecar
+              form now that the trust re-persist
+              landed; searches delegate to the
+              helper, and an in-process fallback
+              re-decodes lazily instead of
+              retaining the build peak (daemon
+              Pss ~22.4MiB on the 20k shape).
+              Compact at the handler loop head,
+              where the index is unreachable. *)
+           if Duck_fts.demote_materialized srv.fts then
+             srv.compact_pending <- true);
       (Ok (), !checkpoint_due)
   | Error _ as e ->
       ignore (reload srv);
@@ -4303,11 +4315,14 @@ let snapshot_read srv op args =
    generation, WAL-like, where the locked path
    queued behind the writer).  Delegation is
    refused -- in-process path unchanged -- for
-   sealed mains, attached schemas (the attach
-   registry lives on the live db value), a dirty
-   (unacked) daemon state, transaction sessions
-   and batch frames (dispatch never routes those
-   here), and when OPENCODE_DUCK_FTS_HELPER=off.
+   a dirty (unacked) daemon state, transaction
+   sessions and batch frames (dispatch never
+   routes those here), and when
+   OPENCODE_DUCK_FTS_HELPER=off.  (Sealed mains
+   delegate on the session work file since
+   phase 269; attached schemas delegate since
+   phase 270, the FTS registry/source being
+   main-schema only.)
    Any helper spawn/connect/protocol failure
    falls back to the in-process path for that
    op; the helper never writes the db file (the
@@ -4518,6 +4533,14 @@ let dispatch srv session op args =
                             Duck_fts.refresh srv.fts srv.db
                               name
                           in
+                          (* phase 270: helper refused;
+                             demote the in-process build
+                             to lazy form (next search
+                             re-decodes) instead of
+                             retaining it in the daemon *)
+                          ignore
+                            (Duck_fts.demote_materialized
+                               srv.fts);
                           if
                             (Gc.quick_stat ()).Gc.heap_words
                             > 1_048_576

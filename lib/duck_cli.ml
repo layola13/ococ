@@ -333,9 +333,21 @@ let fts_helper_call (srv : Duck_serve.server) op args =
      fts_create/search built in-process in the
      daemon (measured 20k shape: create median
      ~215ms vs ~118ms delegated plain, daemon
-     VmHWM 10.5 -> 28.8MiB, no helper).  Attached
-     mounts still refuse: the helper on the main
-     file cannot see them. *)
+     VmHWM 10.5 -> 28.8MiB, no helper).
+     Phase 270: attached mounts delegate too.
+     The FTS registry and source table are
+     main-schema only ([Duck_fts.defs] /
+     [create_gen] resolve unqualified names on
+     the main db value; there is no qualified
+     FTS shape), so a mount cannot change what
+     the helper builds or searches on the main
+     (or sealed work) file.  The refusals that
+     remain are the semantic ones: dirty
+     (unacked) state, and transaction/batch/
+     idem frames never route here.  Before
+     this, any attach forced the build into
+     the daemon (20k shape daemon VmHWM
+     ~5.1 -> ~25MiB, Pss ~22.4MiB retained). *)
   let helper_db_path =
     match srv.sealed with
     | Some session -> Duck_sealed.session_work_path session
@@ -346,7 +358,6 @@ let fts_helper_call (srv : Duck_serve.server) op args =
     (not (fts_helper_enabled ()))
     || ((not prewarm) && (not build_begin)
         && (not build_wait) && srv.dirty)
-    || D.attached_databases srv.db <> []
     || (build_begin
         && Sys.getenv_opt "OPENCODE_DUCK_FTS_BUILD_OVERLAP"
            = Some "off")
@@ -690,11 +701,47 @@ let fts_serve ~db_path ~socket_path =
      is served first; compaction happens in the
      first idle slice after it. *)
   let last_compact_heap = ref 0 in
+  let last_activity = ref (Unix.gettimeofday ()) in
+  (* Phase 270: lazy-form demotion bound.  The
+     materialized build demotes at the first
+     idle slice; the lazy decoded form (still
+     ~14.6MiB helper Pss on the 20k shape)
+     demotes only after this longer idle, so
+     burst searches keep the decoded index and
+     only a genuinely idle helper falls to the
+     empty-manager floor.  0/invalid disables
+     the lazy demotion. *)
+  let demote_lazy_idle_s =
+    match
+      Sys.getenv_opt "OPENCODE_DUCK_FTS_DEMOTE_IDLE_MS"
+    with
+    | Some raw -> (
+        match int_of_string_opt (String.trim raw) with
+        | Some ms when ms > 0 ->
+            Some (float_of_int ms /. 1000.0)
+        | _ -> None)
+    | None -> Some 2.0
+  in
   let maybe_compact () =
+    (* Phase 270: idle demotion first -- a built
+       index demotes to its lazy sidecar form
+       (see [Duck_fts.demote_idle]), then
+       compaction returns the materialized
+       pages.  Runs only in an idle slice, so a
+       search queued right behind the build ack
+       still hits the materialized index. *)
+    let lazy_ok =
+      match demote_lazy_idle_s with
+      | Some bound ->
+          Unix.gettimeofday () -. !last_activity >= bound
+      | None -> false
+    in
+    let demoted = Duck_fts.demote_idle mgr ~lazy_ok in
     let heap = (Gc.quick_stat ()).Gc.heap_words in
     if
-      heap > 1_048_576
-      && heap > !last_compact_heap * 5 / 4 + 262_144
+      demoted
+      || (heap > 1_048_576
+          && heap > !last_compact_heap * 5 / 4 + 262_144)
     then begin
       Gc.compact ();
       ignore (D.malloc_trim ());
@@ -761,7 +808,6 @@ let fts_serve ~db_path ~socket_path =
             | Error _ as e -> e))
   in
   let idle_s = fts_helper_idle_s () in
-  let last_activity = ref (Unix.gettimeofday ()) in
   let idle_due () =
     match idle_s with
     | None -> false

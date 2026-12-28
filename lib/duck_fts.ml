@@ -7849,6 +7849,71 @@ let forget mgr name =
       Hashtbl.remove mgr.saved name;
       persist mgr)
 
+(* Phase 270: demote materialized indexes back
+   to the lazy sidecar form.  A build leaves
+   every posting cell, the docs map and the
+   build scratch resident (helper Pss ~20.6MiB
+   on the 20k-doc shape), while the same index
+   decoded from its sidecar keeps only the blob
+   plus directory and decodes touched tokens on
+   demand (helper Pss ~14.6MiB load-only, same
+   shape) -- the ~6MiB gap is the largest slice
+   of the process-tree Pss excess over sqlite.
+   Demotion drops the in-memory indexes and
+   forces the next [ensure_index] to re-decode
+   lazily from the persisted sidecar; it is
+   only taken when that sidecar provably
+   carries the current indexes ([persisted],
+   no suppressed/deferred persist owed), so
+   the reload is a decode, never a rebuild --
+   and even if the file moved meanwhile, the
+   ordinary trust/fingerprint checks re-diff
+   to exact, so demotion cannot stale a
+   search.  Callers run it at idle points
+   (helper idle slice, daemon post-commit) so
+   a read-your-writes search right after the
+   build still hits the materialized index;
+   the first search after an idle demotion
+   pays the sidecar decode (~31ms end to end
+   on the 20k shape), then stays lazy.
+   The lazy form itself still retains the
+   decoded docs/blob/directory (~14.6MiB
+   helper Pss), so [demote_idle ~lazy_ok:true]
+   -- taken by the helper only after a longer
+   idle bound -- drops that too (helper Pss
+   ~3.3MiB, the empty-manager floor); spaced
+   searches past that bound pay the decode
+   again, the disclosed trade for the steady
+   tree.  OPENCODE_DUCK_FTS_DEMOTE=off
+   disables (A/B / rollback). *)
+let demote_idle mgr ~lazy_ok =
+  if Sys.getenv_opt "OPENCODE_DUCK_FTS_DEMOTE" = Some "off"
+  then false
+  else
+    with_manager mgr (fun () ->
+        if
+          mgr.persisted
+          && not mgr.suppress_persist
+          && Hashtbl.length mgr.indexes > 0
+          && Hashtbl.fold
+               (fun _ idx acc ->
+                 acc && idx.pending_persist = 0)
+               mgr.indexes true
+          && (lazy_ok
+              || Hashtbl.fold
+                   (fun _ idx acc ->
+                     acc || idx.lazy_postings = None)
+                   mgr.indexes false)
+        then begin
+          Hashtbl.clear mgr.indexes;
+          Hashtbl.clear mgr.saved;
+          mgr.sidecar_loaded <- false;
+          true
+        end
+        else false)
+
+let demote_materialized mgr = demote_idle mgr ~lazy_ok:false
+
 (* ---- registry create/drop (shared daemon/embedded) ---- *)
 
 (* Returns [Ok changed]: false when the same

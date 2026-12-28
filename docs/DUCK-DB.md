@@ -28961,3 +28961,171 @@ create x3 含 daemon VmHWM/Pss/helper 峰与
 test_duck_* 亲跑读数见提交信息
 （OPENCODE_DUCK_DAEMON=off 口径）。
 TMPDIR 钉 .tmp269 并清理。
+
+## 第二百七十阶段（2026-12-28，lion 排序：每进程 PSS 拆分先行、attached FTS 量峰、build harness 钉死；事务内峰守成，保持 PIE）
+
+用户定调：继续完成 Linux 版本，全面超越
+sqlite。lion 排序：先做每进程 PSS 拆分
+（ococ 本体/reader/daemon/helper 各多少、
+heap/文件页各多少）再定招，没拆分不攻；
+事务内峰挂着守成、不动 ack 语义；attached
+FTS 先量峰再定；build harness 先钉（预热
+轮次固定、多次取中位、loadavg 记录）否则
+中位不可比。逐项亲测对比 sqlite（WAL +
+synchronous=FULL，合成 20000 行
+phase251-269 形、id 索引、body FTS），主库
+ack 前 fsync 不改，落后如实列，不冒充全面
+超越。不触发 CI、不碰真实库。
+
+PSS 拆分定层（改前/改后同形亲测，
+smaps_rollup + smaps 按映射聚合 anon/file
+Pss；共享文本页的 PSS 随同驻进程数浮动，
+给区间）：ococ 本体（acp 空闲、合成
+HOME）Pss 约 51-64MiB、VmHWM 约 88.7MiB、
+Anonymous 约 42-46MiB、file_Pss 约
+26.1MiB——本体大头不在 duck 树内。
+reader（row_get 后）Pss 约 2.6MiB（anon
+约 0.6 + file 约 2.0）、VmHWM 约 4.3MiB。
+daemon 空闲 Pss 约 2.2-2.5MiB（anon 约
+0.9 + file 约 1.3-1.6）、VmHWM 约
+5.1-5.5MiB。helper build 后热态 Pss 约
+21.9-22.2MiB（anon 约 20.6 + file 约
+1.3-1.5、Private_Dirty 约 21.6MiB），是
+进程树 PSS 差距的全部来源：materialized
+索引（posting cells + docs 图 + build
+scratch）常驻。同一索引 sidecar lazy
+解码形 helper Pss 约 14.3-15.2MiB（anon
+约 13.0-13.6）；空 manager 地板约
+3.2-3.6MiB（anon 约 1.9 + file 约 1.4）。
+sqlite 同日同 harness（python sqlite3
+3.45.1、WAL、FULL、external content
+FTS5、预热 2 + 测 5 中位）：rebuild 中位
+约 95.3ms、phrase+bm25 约 25.8ms、点查
+约 0.005ms、reopen+count 约 0.88ms；
+进程（含 python 解释器）Pss 约 17.4MiB、
+VmHWM 约 23.6MiB、Anonymous 约 12.0MiB。
+build harness 钉死：委托 create 预热 2
+轮丢弃 + 测 5 轮取中位、loadavg 记录
+（本阶段两轮 loadavg 约 1.0-1.7），中位
+约 112.3/122.4ms，仍高于 sqlite rebuild
+当日中位约 95.3ms，此项仍落后、守成。
+
+attached FTS 量峰（A/B 同形）：helper 关
+（旧进程内路径）create 约 237.5ms、
+daemon VmHWM 约 5.1->23.5MiB、空闲后
+daemon Pss 约 16.7MiB；委托后 rw/ro
+create 约 109.5-159.5ms 多轮、daemon
+VmHWM 涨幅约 0.3MiB、树地板 Pss 约
+5.7-6.0MiB。FTS 注册表与源表皆主
+schema（无 qualified FTS 形），挂载不
+改变 helper 在主文件/sealed work file
+上构建与搜索的内容，dirty 与事务/
+batch/idem 拒绝不变。
+
+本阶段修复：
+- idle demote（lib/duck_fts.ml
+  demote_idle/demote_materialized、
+  lib/duck_cli.ml helper 空闲片、
+  lib/duck_serve.ml 提交后）：materialized
+  索引在 helper 首个空闲片（0.25s 切片）
+  demote 回 sidecar lazy 形并 compact，
+  只在 sidecar 已 persist 且无
+  suppress/deferred persist 欠账时；
+  lazy 形再空闲满
+  OPENCODE_DUCK_FTS_DEMOTE_IDLE_MS
+  （默认 2000，0 关）后 demote 到空
+  manager 地板。daemon 事务/batch/idem
+  提交后 trust 重落盘后同样 demote
+  （daemon Pss 约 22.4->约 6.0MiB，余下
+  为常驻 db 行与 heap 松弛），plain
+  create 回退进程内 refresh 后亦 demote。
+  OPENCODE_DUCK_FTS_DEMOTE=off 关
+  （A/B/回滚）。代价明列：空闲 demote
+  后首搜付 sidecar decode 约
+  30.3-33.7ms（中位约 31.1ms），repeat
+  约 3.0ms，热搜约 5.3-6.7ms；间隔超过
+  2s 的搜索每次付 decode，sqlite phrase
+  约 25.8ms 每次付——此形 duck 略慢。
+- attached FTS 委托（lib/duck_cli.ml
+  fts_helper_call 去掉 attached 拒绝）：
+  rw/ro 挂载 create/search/ryw/detach
+  精确，kill-9 后重启重挂搜索精确
+  （测试钉死）。
+
+逐项对比读数（亲测，中位数/多轮区间，
+合成数据，同机）：
+- 进程树 PSS：热态（build+search 后）
+  约 24.4-24.9MiB 仍高于 sqlite 进程约
+  17.4MiB；空闲 demote 后地板中位约
+  5.8MiB（daemon 约 2.5 + helper 约
+  3.3）；decode 搜索后 lazy 常驻树约
+  17.0-17.9MiB，与 sqlite 约 17.4MiB
+  同级；长空闲（>2s）回地板约
+  5.7-6.5MiB，helper 空闲退出（默认
+  10s）后只剩 daemon 约 2.5MiB。热态峰
+  仍落后，稳态/空闲已反超，不混报。
+- build 守成：委托 create 中位约
+  112.3/122.4ms（钉死 harness 两轮），
+  sqlite rebuild 约 95.3ms，仍落后。
+- 搜索：热约 5.3-6.7ms、repeat 约
+  3.0ms 反超 sqlite phrase 约 25.8ms；
+  空闲后首搜 decode 约 31.1ms 略落后。
+- attached：委托 create 约
+  109.5-159.5ms、daemon 平；旧进程内
+  约 237.5ms、daemon 峰约 23.5MiB。
+- 事务内峰守成（不动 ack 语义）：txn
+  create 中位约 179.0-292.3ms 多轮漂移、
+  daemon VmHWM 约 24.9-25.2MiB 瞬态峰
+  不变；提交后 daemon demote，树（搜
+  后 lazy helper）约 20.4MiB。
+- churn reload/混合守成：沿 phase269
+  同形读数（reload 约 16.2ms 对 sqlite
+  reopen 约 0.88ms 当日、reader p95 约
+  0.63-0.92ms），本阶段未重测、仍落后。
+
+仍落后项（不掩盖）：build 中位仍高于
+sqlite rebuild 当日中位；进程树热态 PSS
+约 24.4-24.9MiB 仍高于 sqlite 约
+17.4MiB（空闲地板与 lazy 常驻已同级/
+反超，峰未清）；空闲后首搜 decode 约
+31.1ms 略高于 sqlite phrase；churn
+reload 仍远高于 sqlite reopen；混合
+reader p95 仍高于 sqlite 进程内口径；
+事务/batch/idem 内 fts_create 仍进程内
+build（daemon 瞬态峰约 25.2MiB，委托
+挂着）；qualified stream 与 sealed
+mount 仍排锁（stream 发送超时只界死
+reader）；intent 待决不变；checkpoint
+尾界 16x 不变；单写 fsync 界与 sqlite
+FULL 同级。真阻塞仍在：真实
+opencode.db 本体差分、Win/mac CI 实跑
+未清，先于性能。
+
+未验证/诚实界：真实 opencode.db 本体
+差分未满足（合成数据，未跑模型，未碰
+真实库/真实密钥）；FTS 真实语料同序未
+验、CJK 为超集偏离；Windows/macOS
+真机未验（CI 草案未实跑，本阶段只验
+Linux）；真断电耐久未验（attached
+委托 kill-9 重启搜索本阶段测试钉死，
+主库 ack 前 fsync 语义未改，demote 只
+丢内存副本、sidecar 已 persist 才
+demote）；geopoly 实验性无 oracle；
+全量 runtest 未跑（本地只跑
+test_duck_*）；多机共享同一库文件不
+支持；不声称 lion 合并门槛满足，不
+声称全面超越 sqlite——build 中位、树
+热态 PSS、空闲后首搜、churn reload、
+混合 reader p95 仍落后，PSS 拆分与
+attached/txn 峰如上逐项。
+
+验证：新增 test_duck_phase270（docs/
+PIE、demote 单元、reader/daemon/helper/
+ococ 本体 PSS 拆分、钉死 harness 预热
+2+测 5 中位含 loadavg、load-only、
+attached rw/ro 委托 + helper 关 A/B +
+kill-9 重启、空闲周期 hot/demoted/
+lazy/lazy-demoted、txn 峰守成）。全量
+test_duck_* 亲跑读数见提交信息
+（OPENCODE_DUCK_DAEMON=off 口径）。
+TMPDIR 钉 .tmp270 并清理。
