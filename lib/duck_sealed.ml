@@ -1952,6 +1952,14 @@ type session = {
   mutable s_committed_len : int;
   mutable s_work_ino : int option;
   mutable s_sealed_len : int;
+  (* Phase 286: inode of the sealed file at the last
+     verified / written state.  [s_sealed_len] alone
+     guarded only the journal-append path; a whole
+     reseal renamed over whatever another writer had
+     acked in between (append or reseal), silently
+     losing it.  [commit_work] now refuses when the
+     sealed file's inode or size moved. *)
+  mutable s_sealed_ino : int option;
   mutable s_journal_frames : int;
   mutable s_journal_bytes : int;
   mutable s_max_journal_frames : int;
@@ -1987,6 +1995,7 @@ let fresh_session ~mode ~passphrase ~machine_id ~tmp_dir =
     s_key = None; s_iters = default_iters;
     s_has_base = false; s_committed_len = 0;
     s_work_ino = None; s_sealed_len = 0;
+    s_sealed_ino = None;
     s_journal_frames = 0; s_journal_bytes = 0;
     s_max_journal_frames = default_journal_max_frames;
     s_max_journal_bytes = default_journal_max_bytes }
@@ -2106,7 +2115,10 @@ let truncate_sealed db_path len =
    iters, journal statistics, committed plaintext
    length, sealed size (torn tail excluded), and the
    work file's inode. *)
-let adopt_unsealed s ~key ~iters ~meta ~sealed_len =
+let adopt_unsealed s db_path ~key ~iters ~meta ~sealed_len =
+  s.s_sealed_ino <-
+    (try Some (Unix.stat db_path).Unix.st_ino
+     with Unix.Unix_error _ -> None);
   s.s_key <- key;
   s.s_iters <- iters;
   s.s_has_base <- true;
@@ -2253,7 +2265,7 @@ let open_session_with factors ~read_only db_path =
                            ~machine_id:cfg.cfg_machine_id
                            ~tmp_dir
                        in
-                       adopt_unsealed s ~key
+                       adopt_unsealed s db_path ~key
                          ~iters:hdr.h_iters ~meta ~sealed_len;
                        Ok (Some s))
                | Ok (_, _, None, _) ->
@@ -2312,7 +2324,7 @@ let reload_work s db_path =
       match recovered with
       | Error _ as e -> e
       | Ok () ->
-          adopt_unsealed s ~key
+          adopt_unsealed s db_path ~key
             ~iters:
               (match hdr with
                | Some h -> h.h_iters
@@ -2353,6 +2365,9 @@ let reseal_work s db_path =
           s.s_sealed_len <- sealed_len;
           s.s_journal_frames <- 0;
           s.s_journal_bytes <- 0;
+          s.s_sealed_ino <-
+            (try Some (Unix.stat db_path).Unix.st_ino
+             with Unix.Unix_error _ -> None);
           s.s_work_ino <-
             (try
                Some (Unix.stat s.s_work_path).Unix.st_ino
@@ -2435,7 +2450,12 @@ let append_journal_frame s db_path delta =
         let result =
           try
             let st = Unix.fstat fd in
-            if st.Unix.st_size <> s.s_sealed_len then
+            if
+              st.Unix.st_size <> s.s_sealed_len
+              || (match s.s_sealed_ino with
+                  | Some ino -> st.Unix.st_ino <> ino
+                  | None -> false)
+            then
               other
                 "sealed file changed under us; reload and \
                  retry"
@@ -2492,7 +2512,42 @@ let read_work_range s offset len =
    and resets the journal.  A zero-growth commit
    writes nothing.  Either way the ack waits for the
    fsync that lands the sealed bytes. *)
+(* Phase 286: refuse to commit over a sealed file
+   another writer moved since this session last
+   verified or wrote it -- an external append (size
+   moved), an external reseal (inode moved, size may
+   coincide), or a file created where the session
+   opened none.  Before this, only the journal-append
+   path compared sizes; the whole-reseal path renamed
+   over the external acked state silently, and a
+   zero-growth commit acked over it.  A missing file
+   under an established session still reseals (the
+   work file carries the full state; recreating is
+   the recovery), and an empty placeholder where no
+   base was opened is overwritten as before.  A
+   same-size in-place flip keeps inode and size and
+   is not detected here; it is tampering the next
+   unseal's authentication refuses, stated as the
+   bound (the plaintext digest has no sealed twin
+   without hashing the envelope per commit). *)
+let sealed_stale s db_path =
+  match
+    try Some (Unix.stat db_path)
+    with Unix.Unix_error _ -> None
+  with
+  | None -> false
+  | Some st ->
+      if not s.s_has_base then st.Unix.st_size > 0
+      else
+        st.Unix.st_size <> s.s_sealed_len
+        || (match s.s_sealed_ino with
+            | Some ino -> st.Unix.st_ino <> ino
+            | None -> false)
+
 let commit_work s db_path =
+  if sealed_stale s db_path then
+    other "sealed file changed under us; reload and retry"
+  else
   try
     let st = Unix.stat s.s_work_path in
     let size = st.Unix.st_size in

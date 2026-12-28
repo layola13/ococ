@@ -23575,6 +23575,30 @@ let stale_base db path =
             && st.Unix.st_size > db.base_len))
         && base_digest_matches db path st)
 
+(* Phase 286: does the file at [path] still carry the
+   exact base region [0, base_len) this db value was
+   loaded from, whatever journal tail now follows it?
+   The daemon background-checkpoint swap copies the
+   tail past [base_len] onto its snapshot and renames
+   over the file; inode + size alone let a same-size
+   in-place flip inside the base region be silently
+   overwritten by that rename (the phase-281..285
+   class, on the one write path that never went
+   through [stale_base]).  The retained segmented
+   digest answers for the prefix; a missing file or
+   a short prefix does not match. *)
+let base_prefix_matches db path =
+  db.base_path = Some path && db.base_format >= 3
+  &&
+  match
+    try Some (Unix.stat path)
+    with Unix.Unix_error _ -> None
+  with
+  | Some st ->
+      st.Unix.st_size >= db.base_len
+      && base_digest_matches db path st
+  | None -> false
+
 let save_classified db path =
   match validate_write_path ~headroom:40 path with
   | Error _ as e -> e
@@ -24024,6 +24048,38 @@ let migrate_file db path original_bytes =
             ^ "; original file left untouched"
         }
   | Ok () -> (
+      (* Phase 286: the file may have been replaced or
+         appended by another writer between the load
+         read that produced [original_bytes] and this
+         persist; rewriting from the stale in-memory
+         state would silently clobber that acked
+         change (and the rollback copy would hold the
+         pre-change bytes, so it would not even be
+         recoverable from [.bak-v<old>]).  Re-read and
+         refuse, original untouched, when the bytes
+         moved; identical bytes proceed.  Migration
+         is a once-per-file path, so the extra read
+         costs nothing on any hot path. *)
+      let current_bytes =
+        try
+          let ic = open_in_bin path in
+          Some
+            (Fun.protect
+               ~finally:(fun () -> close_in_noerr ic)
+               (fun () -> In_channel.input_all ic))
+        with Sys_error _ -> None
+      in
+      if current_bytes <> Some original_bytes then
+        Error
+          (classified Other_error
+             ("schema migration v"
+              ^ string_of_int from_version ^ "->v"
+              ^ string_of_int current_schema_version
+              ^ " failed: base file replaced under us \
+                 (concurrent writer changed it); \
+                 original file left untouched, reload \
+                 and retry"))
+      else begin
       db.schema_version <- current_schema_version;
       clear_journal db;
       let backup = path ^ ".bak-v" ^ string_of_int from_version in
@@ -24050,7 +24106,8 @@ let migrate_file db path original_bytes =
                     ^ " failed: " ^ e.message
                     ^ "; original file left untouched, rollback \
                        copy at " ^ backup
-                }))
+                })
+      end)
 
 
 let load_classified_inner path =
@@ -26725,6 +26782,19 @@ let vacuum_file path =
       vacuum_db db path)
 
 let checkpoint_db db path mode =
+  (* Phase 286: the no-fold return below (passive /
+     full with nothing owed) used to report a clean
+     checkpoint over a base another writer had
+     already replaced -- no bytes were written, but
+     the caller was told the checkpoint landed on
+     current state.  Same guard and verb prefix as
+     the fold path through [compact_classified]. *)
+  if stale_base db path then
+    Error
+      (vacuum_reverb "checkpoint"
+         (classified Other_error
+            "save: base file replaced under us (concurrent writer changed it); journal retained, reload and retry"))
+  else
   let bytes_before = vacuum_file_size path in
   let frames_before, journal_bytes_before = journal_totals db in
   let fold_owed =
@@ -30010,16 +30080,41 @@ let clear_journal db =
   with_db_lock db (fun () -> clear_journal db)
 
 
+(* Phase 286: these three are exported (no .mli
+   hides them), so a direct caller reached the
+   snapshot rewrite / journal append without
+   [save_classified]'s [stale_base] guard -- the
+   phase-285 compact hole, one level down.  The
+   public wrappers refuse replaced-under-us exactly
+   as [save] does; internal callers (already guarded,
+   or writing a temp / fresh destination whose path
+   is not the base) keep the inner functions, so no
+   hot path pays a second digest compare. *)
+let stale_refused () =
+  Error
+    (classified Other_error
+       "save: base file replaced under us (concurrent writer changed it); journal retained, reload and retry")
+
 let save_snapshot db a1 =
-  with_db_lock db (fun () -> save_snapshot db a1)
+  with_db_lock db (fun () ->
+      if stale_base db a1 then stale_refused ()
+      else save_snapshot db a1)
 
 
 let save_append_inner db a1 =
-  with_db_lock db (fun () -> save_append_inner db a1)
+  with_db_lock db (fun () ->
+      if stale_base db a1 then stale_refused ()
+      else save_append_inner db a1)
 
 
 let save_append db a1 =
-  with_db_lock db (fun () -> save_append db a1)
+  with_db_lock db (fun () ->
+      if stale_base db a1 then stale_refused ()
+      else save_append db a1)
+
+
+let base_prefix_matches db a1 =
+  with_db_lock db (fun () -> base_prefix_matches db a1)
 
 
 let journal_stats db =

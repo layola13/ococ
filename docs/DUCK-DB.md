@@ -30108,7 +30108,13 @@ fsync 语义未改。
   compact 系入口 phase285 起与 save 同
   stale 守卫（翻转 replaced-under-us 拒绝、
   文件不动、恢复重试落地；phase284 文档
-  声称已补而代码未落，本阶段补齐并勘误）。
+  声称已补而代码未落，本阶段补齐并勘误）；
+  phase286 写入口全扫再补五洞（sealed
+  commit reseal/零增长、daemon bg checkpoint
+  swap 前缀摘要、checkpoint no-fold、公开
+  save_snapshot/save_append 包装、migrate
+  落盘前重读比对），sealed 同尺寸原地翻转
+  靠 unseal 认证拒绝、为明列界。
 
 ### 正确性维度（本阶段亲测）
 
@@ -31832,3 +31838,170 @@ corrupt-then-compact 旧期望（新守卫下
 10/10、12/12、16/16 全绿。最终二进制为
 全量 + 隔离复跑组合证据，不冒充单次
 全量全过。TMPDIR 钉 .tmp285 并清理。
+
+## 第二百八十六阶段（2026-12-29，挂着项继续清：写入口 base 校验全扫——sealed reseal/bg checkpoint swap/checkpoint no-fold/公开 save_snapshot/migrate 五洞补齐；热峰/checkpoint/CJK/fts_create/大 base load/identical lazy 复测守成；保持 PIE）
+
+用户定调：继续完成 Linux 版本，全面超越
+sqlite；落后如实列，不声称全面超越。两真
+阻塞（真实 opencode.db 本体差分、Win/mac
+CI 实跑）执行等用户裁定，本阶段不触发 CI、
+不碰真实库/真实密钥，主库 ack 前 fsync
+语义未改。合成小形 20000 行与大形，预热
+2 + 测 5 中位。
+
+一、写入口 base 校验全扫（phase285 同类）。
+
+phase285 发现 phase284 文档声称 compact 守卫
+已落地而代码未落。本阶段按同类全扫：近阶段
+（276-285）文档声称逐项对代码（spawn CLOEXEC
+全扫、verified_base 年轻指纹、list 界绑
+max_rows、txn 内 fts_create 延期委托、sealed/
+row_list 快照旁路、分段摘要、年轻指纹信任）
+均在代码中核实存在，未再发现声称未落地；
+写入口逐条核 base 校验（save/compact/vacuum/
+checkpoint fold/evict 两入口/import_rows_batched/
+attached save_schema/detach/save_all 两阶段/
+daemon commit 与 checkpoint/sealed mount flush/
+reader 写拒绝/FTS helper re-sync/recover 与
+import_dump 不覆盖/backup 与 export 与 seal/
+unseal 转换的调用方指定 dst 覆盖语义/convert/
+pragma_file user_version 经 save/FTS sidecar
+派生缓存指纹重建/txn 恢复族），发现五洞补齐：
+
+- sealed commit_work：此前只有 journal append
+  路径比 sealed 尺寸，whole reseal（压缩阈值/
+  快照重写/首提交）直接 rename 覆盖外部 writer
+  已 ack 的 sealed 状态，零增长 commit 也在其上
+  ack。现 session 记 sealed inode，commit 入口
+  统一守卫：外部 append（尺寸动）/外部 reseal
+  （inode 动、尺寸可同）/无 base 时文件被外部
+  创建（非空）全 changed-under-us 拒绝、文件
+  不动，恢复/reload 后重试落地；已建 session
+  文件缺失仍 reseal 重建（work 文件携全态，
+  恢复语义），空占位文件照旧覆盖。同尺寸原地
+  翻转 inode/尺寸不动、本守卫不检出——下次
+  unseal 认证拒绝，明列为界（明文摘要无 sealed
+  对应物，除非每 commit 哈希信封）。
+- daemon background checkpoint swap：此前只查
+  inode + size>=base_len 后复制尾部 rename，
+  捕获 base 区内同尺寸原地翻转被静默覆盖。
+  现 swap 前（写锁内）以保留分段摘要核
+  base 前缀未变（新增 base_prefix_matches，
+  尾部增长不影响前缀判定、照旧复制），翻转
+  则放弃 swap 走锁定快照回退。代价：bg
+  checkpoint 时写锁内多一遍前缀摘要比对
+  （指纹可信且尺寸未动时免读；尾部已增长时
+  O(base) 约 0.75ms/4MiB 量级），bg checkpoint
+  本为 16x 尾界低频路径。
+- checkpoint_db no-fold 早退：passive/full 无
+  fold 欠账时此前在已替换 base 上报干净
+  checkpoint（未写字节但误报落地）。现与 fold
+  路径同守卫、checkpoint: 动词前缀拒绝。
+- 公开 save_snapshot/save_append/save_append_inner
+  包装：无 .mli 隐藏、直调绕过 stale_base，
+  即 phase285 compact 洞的下一层。现公开包装
+  同 save 拒绝 replaced-under-us；内部调用
+  （已守卫或写 temp/新 dst、路径非 base）走
+  内层，热路径不多付摘要比对。
+- migrate_file：load 读与迁移落盘之间文件被
+  外部改动时，此前以陈旧内存态重写并把改动前
+  字节作 .bak-v<old>，外部 ack 改动静默丢失且
+  回滚副本亦无。现落盘前重读与 original_bytes
+  比对，不等拒绝、原文件不动、不写回滚副本；
+  相同字节照旧迁移。迁移为每文件一次路径，
+  多一遍读无热路径代价。
+
+亲测：direct save_snapshot/save_append 翻转全
+拒绝、文件不动、恢复重试 base 与异路径双落；
+checkpoint passive/full no-fold 翻转拒绝带
+checkpoint: 前缀；base_prefix_matches 干净/
+尾增长 true、区内翻转 false、恢复 true；
+migrate 陈旧 original 拒绝不动无 .bak、相同
+字节 exact；sealed 外部 append 与外部 reseal
+rename（零增长）全 changed-under-us 拒绝不动，
+恢复后 commit 落地、reload 采纳外部后 commit
+exact。bg swap 与 sealed 守卫接线有源码钉。
+
+二、其余挂着项复测守成（只量不攻）。
+
+热态树 Pss 中位 31108KiB（约 30.4MiB），
+create 中位 134.4ms、first 约 5.4ms，幅度
+仍高于 sqlite 进程口径，未清，守成门
+<40MiB 粗回归界。
+fts_create 委托中位 134.4ms 对 sqlite
+external-content FTS5 rebuild 中位 105.9ms
+（WAL+synchronous=FULL 含 commit fsync，
+预热 2+测 5）：本轮落后，历轮波动大、不报
+反超，口径差异明记，挂着不摘。
+checkpoint 尾界默认倍数单 rep：8x50 写
+p50/p95/max 18.4/41.8/144.1ms、checkpoints
+13、file 4497354B、reload 2.3ms，默认 16
+不变（phase278 A/B 有据）。
+CJK 小样本同 phase279-285：含 CJK 叶查询
+duck 21,7,19,22,17,20 为 sqlite 22,17,7,20
+超集，database 序两侧一致，偏离未清
+（CJK 子串层为 phase202 有意设计，清掉
+即删功能，维护模式不动）。
+大 base load 全区哈希：load 中位 off
+0.32ms / on 5.47ms（20MiB 一次性约
++5.2ms），append save off 52.63 / on
+59.22ms（增量记录、fsync 方差内）；小形
+load off 0.28 / on 1.11ms，append save
+off 47.95 / on 53.16ms。指纹失配比对
+O(base) 界不变。identical rename resident
+compact exact、lazy 大 base compact 仍
+inode 守卫分类拒绝、reload 落地（挂着
+不变）。
+
+收尾清单状态更新（phase275 三档，清单
+正文同步更新）：真阻塞两项不变（本体
+差分脚本待裁定运行、CI 草案待裁定
+触发）；挂着清单多机项下补 phase286 写
+入口全扫五洞补齐与 sealed 同尺寸翻转界；
+热态峰幅度、checkpoint 16x、含 CJK 叶
+查询超集、fts_create/build 口径仍挂；
+其余挂着项（resolve miss 双 hash、
+encode estimate、persist write、daemon
+单独 RSS、churn reload、混合 p95、
+geopoly 无 oracle、真断电、多机）状态
+不变。
+
+仍落后项（不掩盖）：热态树 Pss 幅度未清
+（本轮约 30.4MiB）；checkpoint 尾界 16x
+不变；含 CJK 叶查询超集偏离在；
+fts_create/build 口径未摘挂（本轮 134.4
+对 105.9ms 落后、历轮波动不报反超）；
+大 base load 全区哈希约 +5.2ms/20MiB、
+指纹失配比对 O(base)；粗粒度 fs 年轻
+base 每 save 一遍比对、亚毫秒同 tick 与
+未 msync mmap 翻转、sealed 同尺寸原地
+翻转（unseal 认证拒绝）为明列界；
+identical rename over lazy-loaded base
+分类拒绝须 reload；其余挂着项同 phase275
+清单。真阻塞仍在，先于性能。
+
+未验证/诚实界：真实 opencode.db 本体
+差分未运行；FTS 真实语料同序未验；
+Windows/macOS 真机与 CI 实跑未清；
+粗粒度时间戳 fs 真机未验（本机 ns 时间戳）；
+真断电耐久未验（kill-9 亲测，ack 前
+fsync 未改）；geopoly 无 oracle；全量
+runtest 未跑（本地只跑 test_duck_*）；
+多机共享同一库文件不支持；bg checkpoint
+swap 翻转拒绝经 base_prefix_matches 单元
+钉 + 接线源码钉，未做 daemon 竞态时序
+亲测；不声称 lion 合并门槛满足，不声称
+全面超越 sqlite。
+
+验证：新增 test_duck_phase286 76/76
+（docs/PIE、phase285 compact/年轻指纹/
+分段摘要复钉、direct save_snapshot/append、
+checkpoint no-fold、base_prefix_matches、
+migrate、sealed 外部 append/reseal、
+热峰/fts_create 对照/checkpoint/CJK
+守成）；相关 phase285 63/63、201 30/30、
+212 64/64、214 40/40 全绿。全量
+test_duck_* 269 文件亲跑 269/269 pass、
+0 fail（OPENCODE_DUCK_DAEMON=off，四并行
+披露，不冒充单次顺序全量）。TMPDIR 钉
+.tmp286 并清理。

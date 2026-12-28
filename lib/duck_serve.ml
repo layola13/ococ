@@ -3638,6 +3638,26 @@ let group_write srv op args =
                                                && st.Unix
                                                     .st_size
                                                   >= base_len
+                                               (* phase 286:
+                                                  inode+size
+                                                  alone let a
+                                                  same-size
+                                                  flip inside
+                                                  the captured
+                                                  base region
+                                                  be renamed
+                                                  over; the
+                                                  retained
+                                                  prefix digest
+                                                  must still
+                                                  match (tail
+                                                  past base_len
+                                                  is copied
+                                                  below, as
+                                                  before) *)
+                                               && D.base_prefix_matches
+                                                    gen
+                                                    srv.db_path
                                           ->
                                             (* copy tail
                                                [base_len, size)
