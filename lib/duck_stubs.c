@@ -424,12 +424,8 @@ CAMLprim value ocaml_duck_lane64(value buf, value pos,
    bytes, big-endian per half, so the hex key and
    compact sidecar key shapes are unchanged.
    Portable C99, endian-explicit loads. */
-CAMLprim value ocaml_duck_lane128(value buf, value pos,
-                                  value len) {
-  CAMLparam3(buf, pos, len);
-  const unsigned char *p =
-      (const unsigned char *)Bytes_val(buf) + Long_val(pos);
-  long n = Long_val(len);
+static void duck_lane128(const unsigned char *p, long n,
+                         unsigned char *o) {
   const uint64_t prime = 0x100000001b3ULL;
   const uint64_t prime2 = 0xff51afd7ed558ccdULL;
   uint64_t h0 = 0xcbf29ce484222325ULL;
@@ -475,12 +471,19 @@ CAMLprim value ocaml_duck_lane128(value buf, value pos,
   g = (g ^ g2) * prime2;
   g = (g ^ g3) * prime2;
   g = g ^ ((uint64_t)n * prime);
-  value out = caml_alloc_string(16);
-  unsigned char *o = (unsigned char *)Bytes_val(out);
   for (int k = 0; k < 8; k++) {
     o[k] = (unsigned char)(h >> (56 - 8 * k));
     o[8 + k] = (unsigned char)(g >> (56 - 8 * k));
   }
+}
+
+CAMLprim value ocaml_duck_lane128(value buf, value pos,
+                                  value len) {
+  CAMLparam3(buf, pos, len);
+  value out = caml_alloc_string(16);
+  duck_lane128(
+      (const unsigned char *)Bytes_val(buf) + Long_val(pos),
+      Long_val(len), (unsigned char *)Bytes_val(out));
   CAMLreturn(out);
 }
 
@@ -1415,4 +1418,344 @@ CAMLprim value ocaml_duck_sort_token_radix(value src_v,
     dst = tmp;
   }
   CAMLreturn(Val_long(src == dst_v ? 1 : 0));
+}
+
+/* Phase 268: index form of the radix token sort.
+   The tuple form above moves heap entries between
+   two arrays on every pass, paying [caml_modify]
+   (write barrier + remembered-set insert for young
+   entries) n * max_len times -- about 11ms of the
+   ~22ms helper encode on the 20k-token shape.
+   Here only int indices move: an OCaml int array
+   is a flat block of immediates, so a direct field
+   store needs no barrier.  [src_idx] is filled
+   with 0..n-1, passes ping-pong between the two
+   index arrays reading token bytes through
+   [tokens], and the return says which array holds
+   the sorted order (0 = src_idx, 1 = dst_idx).
+   Bucket/order/stability are the tuple form's
+   exactly.  Portable C99. */
+CAMLprim value ocaml_duck_sort_token_index(value tokens_v,
+                                           value src_v,
+                                           value dst_v,
+                                           value max_len_v) {
+  CAMLparam4(tokens_v, src_v, dst_v, max_len_v);
+  long n = Wosize_val(tokens_v);
+  long max_len = Long_val(max_len_v);
+  value src = src_v;
+  value dst = dst_v;
+  long counts[257];
+  for (long i = 0; i < n; i++) Field(src, i) = Val_long(i);
+  for (long depth = max_len - 1; depth >= 0; depth--) {
+    for (int b = 0; b < 257; b++) counts[b] = 0;
+    for (long i = 0; i < n; i++) {
+      long idx = Long_val(Field(src, i));
+      value token = Field(Field(tokens_v, idx), 0);
+      long bucket =
+          depth < (long)caml_string_length(token)
+              ? (long)((const unsigned char *)Bytes_val(
+                    token))[depth] +
+                    1
+              : 0;
+      counts[bucket]++;
+    }
+    long offset = 0;
+    for (int b = 0; b < 257; b++) {
+      long c = counts[b];
+      counts[b] = offset;
+      offset += c;
+    }
+    for (long i = 0; i < n; i++) {
+      long idx = Long_val(Field(src, i));
+      value token = Field(Field(tokens_v, idx), 0);
+      long bucket =
+          depth < (long)caml_string_length(token)
+              ? (long)((const unsigned char *)Bytes_val(
+                    token))[depth] +
+                    1
+              : 0;
+      Field(dst, counts[bucket]) = Val_long(idx);
+      counts[bucket]++;
+    }
+    value tmp = src;
+    src = dst;
+    dst = tmp;
+  }
+  CAMLreturn(Val_long(src == dst_v ? 1 : 0));
+}
+
+/* Phase 268: FTS row-key digest in C.  The OCaml
+   form framed each row into a scratch (recursive
+   list walk, decimal writers, body blit) and then
+   called lane128 -- about 5ms of the 20k-doc sync
+   on top of the fold.  This walks the cell list
+   once in C, writes the identical framing bytes
+   (Null "N;", Int "I<decimal>;", Text
+   "T<len>:<bytes>;") into the caller scratch and
+   digests in place.  Returns the 16-byte digest,
+   or the empty string when the scratch is too
+   small (caller grows it and retries through the
+   OCaml form, so framing bytes and keys are
+   unchanged either way).  Cell variant layout:
+   Null is a constant, Int (tag 0) holds an int64,
+   Text (tag 1) holds a string.  Portable C99. */
+CAMLprim value ocaml_duck_row_digest(value row_v,
+                                     value scratch_v) {
+  CAMLparam2(row_v, scratch_v);
+  unsigned char *buf = (unsigned char *)Bytes_val(scratch_v);
+  long cap = caml_string_length(scratch_v);
+  long pos = 0;
+  value cell_list = row_v;
+  while (Is_block(cell_list)) {
+    value cell = Field(cell_list, 0);
+    cell_list = Field(cell_list, 1);
+    if (!Is_block(cell)) {
+      /* Null */
+      if (pos + 2 > cap) CAMLreturn(caml_alloc_string(0));
+      buf[pos++] = 'N';
+      buf[pos++] = ';';
+    } else if (Tag_val(cell) == 0) {
+      /* Int of int64 */
+      int64_t v = Int64_val(Field(cell, 0));
+      char digits[24];
+      int nd = 0;
+      uint64_t u =
+          v < 0 ? (uint64_t)(-(v + 1)) + 1 : (uint64_t)v;
+      do {
+        digits[nd++] = (char)('0' + (u % 10));
+        u /= 10;
+      } while (u > 0);
+      long need = 2 + nd + (v < 0 ? 1 : 0);
+      if (pos + need > cap) CAMLreturn(caml_alloc_string(0));
+      buf[pos++] = 'I';
+      if (v < 0) buf[pos++] = '-';
+      while (nd > 0) buf[pos++] = (unsigned char)digits[--nd];
+      buf[pos++] = ';';
+    } else {
+      /* Text of string */
+      value s = Field(cell, 0);
+      long len = caml_string_length(s);
+      char digits[24];
+      int nd = 0;
+      long u = len;
+      do {
+        digits[nd++] = (char)('0' + (u % 10));
+        u /= 10;
+      } while (u > 0);
+      long need = 3 + nd + len;
+      if (pos + need > cap) CAMLreturn(caml_alloc_string(0));
+      buf[pos++] = 'T';
+      while (nd > 0) buf[pos++] = (unsigned char)digits[--nd];
+      buf[pos++] = ':';
+      memcpy(buf + pos, Bytes_val(s), (size_t)len);
+      pos += len;
+      buf[pos++] = ';';
+    }
+  }
+  value out = caml_alloc_string(16);
+  duck_lane128(buf, pos, (unsigned char *)Bytes_val(out));
+  CAMLreturn(out);
+}
+
+/* Phase 268: doc key hex form in C (the OCaml
+   16-iteration hex loop ran per row per sync).
+   Bytes are [key_of_digest]'s exactly:
+   hex(digest) ^ "#" ^ decimal(occ). */
+CAMLprim value ocaml_duck_key_of_digest(value digest_v,
+                                        value occ_v) {
+  CAMLparam2(digest_v, occ_v);
+  static const char hex[] = "0123456789abcdef";
+  const unsigned char *d =
+      (const unsigned char *)Bytes_val(digest_v);
+  long occ = Long_val(occ_v);
+  char digits[24];
+  int nd = 0;
+  long u = occ;
+  do {
+    digits[nd++] = (char)('0' + (u % 10));
+    u /= 10;
+  } while (u > 0);
+  value out = caml_alloc_string(33 + nd);
+  unsigned char *o = (unsigned char *)Bytes_val(out);
+  for (int i = 0; i < 16; i++) {
+    o[2 * i] = (unsigned char)hex[d[i] >> 4];
+    o[2 * i + 1] = (unsigned char)hex[d[i] & 15];
+  }
+  o[32] = '#';
+  int at = 33;
+  while (nd > 0) o[at++] = (unsigned char)digits[--nd];
+  CAMLreturn(out);
+}
+
+#include <stdlib.h>
+
+/* Phase 268: batch form of the replay overlay
+   delete verification.  The OCaml merge walk in
+   [ov_batch_delete_refs_sorted] verified each
+   targeted row's FNV checksum serially -- the
+   byte chain is latency-bound (about 2ms of the
+   churn reload for 4000 deletes).  This stub
+   performs the identical merge walk over the
+   sorted actions and the ref chunks (20-byte
+   big-endian offset/len/checksum records, 8192
+   per chunk; both constants passed in), encoding
+   each matched row's cells into a scratch buffer
+   and running four rows' FNV chains interleaved
+   for instruction-level parallelism.  Return
+   [false] on exactly the OCaml walk's failure
+   shapes (action offset with no matching ref,
+   duplicate targeted offset, length or checksum
+   mismatch, unmatched actions left over); the
+   caller then takes the sequential path with
+   nothing mutated.  Portable C99. */
+static long duck_be63(const unsigned char *p, int nbytes) {
+  uint64_t v = 0;
+  for (int k = 0; k < nbytes; k++) v = (v << 8) | p[k];
+  /* OCaml int is 63-bit; the OCaml assembly wraps
+     the same way */
+  v &= 0x7fffffffffffffffULL;
+  return (long)v;
+}
+
+CAMLprim value ocaml_duck_ov_verify_batch(value h_v,
+                                          value actions_v,
+                                          value chunks_v,
+                                          value ref_count_v,
+                                          value per_chunk_v,
+                                          value ref_bytes_v,
+                                          value name_len_v) {
+  CAMLparam5(h_v, actions_v, chunks_v, ref_count_v,
+             per_chunk_v);
+  CAMLxparam2(ref_bytes_v, name_len_v);
+  const uint64_t mask = 0x7fffffffffffffffULL;
+  const uint64_t prime = 0x100000001b3ULL;
+  uint64_t h_header = (uint64_t)Long_val(h_v) & mask;
+  long n = Wosize_val(actions_v);
+  long ref_count = Long_val(ref_count_v);
+  long per_chunk = Long_val(per_chunk_v);
+  long ref_bytes = Long_val(ref_bytes_v);
+  long name_len = Long_val(name_len_v);
+  /* matched rows pending verification, in groups
+     of four for the interleaved FNV */
+  value rows[4];
+  long lens[4];
+  uint64_t checksums[4];
+  int group = 0;
+  unsigned char *bufs[4] = {NULL, NULL, NULL, NULL};
+  long buf_caps[4] = {0, 0, 0, 0};
+  int ok = 1;
+  long p = 0;
+  long prev_targeted = -1;
+  for (long i = 0; ok && i < ref_count; i++) {
+    value chunk = Field(chunks_v, i / per_chunk);
+    const unsigned char *rec =
+        (const unsigned char *)Bytes_val(chunk) +
+        (i % per_chunk) * ref_bytes;
+    long offset = duck_be63(rec, 8);
+    if (p < n && Long_val(Field(Field(actions_v, p), 0)) < offset) {
+      ok = 0;
+      break;
+    }
+    if (p < n && Long_val(Field(Field(actions_v, p), 0)) == offset) {
+      if (offset == prev_targeted) {
+        ok = 0;
+        break;
+      }
+      prev_targeted = offset;
+      rows[group] = Field(Field(actions_v, p), 1);
+      lens[group] = duck_be63(rec + 8, 4);
+      checksums[group] =
+          (uint64_t)duck_be63(rec + 12, 8) & mask;
+      group++;
+      p++;
+      if (group == 4 || p == n) {
+        /* encode each row's cells and verify */
+        long cells_len[4];
+        for (int g = 0; g < group && ok; g++) {
+          long need = 0;
+          value cl = rows[g];
+          while (Is_block(cl)) {
+            value cell = Field(cl, 0);
+            cl = Field(cl, 1);
+            if (!Is_block(cell))
+              need += 1;
+            else if (Tag_val(cell) == 0)
+              need += 9;
+            else
+              need += 5 + caml_string_length(Field(cell, 0));
+          }
+          cells_len[g] = need;
+          if (lens[g] != 9 + name_len + need) {
+            ok = 0;
+            break;
+          }
+          if (buf_caps[g] < need) {
+            free(bufs[g]);
+            bufs[g] = (unsigned char *)malloc(
+                need > 0 ? (size_t)need : 1);
+            if (bufs[g] == NULL) {
+              buf_caps[g] = 0;
+              ok = 0;
+              break;
+            }
+            buf_caps[g] = need;
+          }
+          long pos = 0;
+          cl = rows[g];
+          while (Is_block(cl)) {
+            value cell = Field(cl, 0);
+            cl = Field(cl, 1);
+            if (!Is_block(cell)) {
+              bufs[g][pos++] = 0;
+            } else if (Tag_val(cell) == 0) {
+              int64_t v = Int64_val(Field(cell, 0));
+              bufs[g][pos++] = 1;
+              for (int k = 7; k >= 0; k--)
+                bufs[g][pos++] =
+                    (unsigned char)((v >> (8 * k)) & 255);
+            } else {
+              value s = Field(cell, 0);
+              long len = caml_string_length(s);
+              bufs[g][pos++] = 2;
+              for (int k = 3; k >= 0; k--)
+                bufs[g][pos++] =
+                    (unsigned char)((len >> (8 * k)) & 255);
+              memcpy(bufs[g] + pos, Bytes_val(s),
+                     (size_t)len);
+              pos += len;
+            }
+          }
+        }
+        if (ok) {
+          uint64_t hs[4];
+          long max_len = 0;
+          for (int g = 0; g < group; g++) {
+            hs[g] = h_header;
+            if (cells_len[g] > max_len) max_len = cells_len[g];
+          }
+          for (long j = 0; j < max_len; j++) {
+            for (int g = 0; g < group; g++) {
+              if (j < cells_len[g])
+                hs[g] = ((hs[g] ^ bufs[g][j]) * prime) & mask;
+            }
+          }
+          for (int g = 0; g < group; g++) {
+            if (hs[g] != checksums[g]) ok = 0;
+          }
+        }
+        group = 0;
+      }
+    }
+  }
+  for (int g = 0; g < 4; g++) free(bufs[g]);
+  if (p != n) ok = 0;
+  CAMLreturn(Val_bool(ok));
+}
+
+CAMLprim value ocaml_duck_ov_verify_batch_bc(value *argv,
+                                             int argc) {
+  (void)argc;
+  return ocaml_duck_ov_verify_batch(argv[0], argv[1], argv[2],
+                                    argv[3], argv[4], argv[5],
+                                    argv[6]);
 }

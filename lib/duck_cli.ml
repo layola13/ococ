@@ -297,16 +297,58 @@ let fts_helper_call (srv : Duck_serve.server) op args =
      path after the commit, and a prewarm failure
      is indistinguishable from no prewarm. *)
   let prewarm = op = "fts_prewarm" in
-  if
+  (* Phase 268: overlapped build.  [fts_build_begin]
+     writes the explicit-definition build frame and
+     returns without reading the reply, keeping
+     [fts_helper_m] locked across the daemon's
+     registry commit (other helper ops block
+     exactly as they did while the refresh frame
+     held the mutex); [fts_build_wait] -- called
+     on the same dispatch thread after the commit,
+     success or failure -- writes the deferred
+     refresh frame, drains both replies and
+     unlocks.  The refresh reply is authoritative:
+     a build error (e.g. the helper raced the
+     journal append) is retried by the refresh
+     against the committed file.  Any transport
+     failure returns [None] and the caller falls
+     back to the pre-268 commit-then-refresh path.
+     OPENCODE_DUCK_FTS_BUILD_OVERLAP=off disables
+     the overlap (A/B / rollback). *)
+  let build_begin = op = "fts_build_begin" in
+  let build_wait = op = "fts_build_wait" in
+  if build_wait && srv.fts_build_pending = None then None
+  else if
     (not (fts_helper_enabled ()))
     || srv.sealed <> None
-    || ((not prewarm) && srv.dirty)
+    || ((not prewarm) && (not build_begin)
+        && (not build_wait) && srv.dirty)
     || D.attached_databases srv.db <> []
-  then None
+    || (build_begin
+        && Sys.getenv_opt "OPENCODE_DUCK_FTS_BUILD_OVERLAP"
+           = Some "off")
+  then begin
+    (* a refused wait must still release the mutex
+       the begin held and drop the connection whose
+       reply will never be drained *)
+    if build_wait then begin
+      srv.fts_build_pending <- None;
+      (match srv.fts_helper_fd with
+       | Some fd ->
+           srv.fts_helper_fd <- None;
+           (try Unix.close fd with Unix.Unix_error _ -> ())
+       | None -> ());
+      Mutex.unlock srv.fts_helper_m
+    end;
+    None
+  end
   else begin
-    Mutex.lock srv.fts_helper_m;
+    if not build_wait then Mutex.lock srv.fts_helper_m;
+    let keep_locked = ref false in
     Fun.protect
-      ~finally:(fun () -> Mutex.unlock srv.fts_helper_m)
+      ~finally:(fun () ->
+        if not !keep_locked then
+          Mutex.unlock srv.fts_helper_m)
       (fun () ->
         let sock = fts_helper_socket srv.db_path in
         let connect () =
@@ -419,37 +461,81 @@ let fts_helper_call (srv : Duck_serve.server) op args =
             srv.fts_helper_next_id <- srv.fts_helper_next_id + 1;
             let drop () =
               srv.fts_helper_fd <- None;
+              srv.fts_build_pending <- None;
               try Unix.close fd with Unix.Unix_error _ -> ()
             in
+            let wire_op =
+              if build_begin then "fts_build"
+              else if build_wait then "fts_refresh_deferred"
+              else op
+            in
+            let read_reply want_id =
+              match Duck_serve.read_frame fd with
+              | Ok (Some (rid :: "ok" :: payload))
+                when rid = want_id ->
+                  Some (Ok payload)
+              | Ok
+                  (Some (rid :: "err" :: kind :: message :: _))
+                when rid = want_id ->
+                  Some
+                    (Duck_serve.err
+                       (match kind with
+                        | "corrupt" -> D.Corrupt_file
+                        | "incomplete-tail" ->
+                            D.Incomplete_tail
+                        | "lock-timeout" -> D.Lock_timeout
+                        | "io" -> D.Io_error
+                        | "unsupported" -> D.Unsupported_file
+                        | _ -> D.Other_error)
+                       message)
+              | _ -> None
+            in
             (match
-               (try Ok (Duck_serve.write_frame fd (id :: op :: args))
+               (try
+                  Ok
+                    (Duck_serve.write_frame fd
+                       (id :: wire_op :: args))
                 with Unix.Unix_error _ -> Error ())
              with
              | Error () ->
                  drop ();
                  None
-             | Ok () -> (
-                 match Duck_serve.read_frame fd with
-                 | Ok (Some (rid :: "ok" :: payload))
-                   when rid = id ->
-                     Some (Ok payload)
-                 | Ok
-                     (Some (rid :: "err" :: kind :: message :: _))
-                   when rid = id ->
-                     Some
-                       (Duck_serve.err
-                          (match kind with
-                           | "corrupt" -> D.Corrupt_file
-                           | "incomplete-tail" ->
-                               D.Incomplete_tail
-                           | "lock-timeout" -> D.Lock_timeout
-                           | "io" -> D.Io_error
-                           | "unsupported" -> D.Unsupported_file
-                           | _ -> D.Other_error)
-                          message)
-                 | _ ->
-                     drop ();
-                     None))
+             | Ok () ->
+                 if build_begin then begin
+                   srv.fts_build_pending <-
+                     Some (int_of_string id);
+                   keep_locked := true;
+                   Some (Ok [])
+                 end
+                 else if build_wait then begin
+                   let pending =
+                     Option.value srv.fts_build_pending
+                       ~default:(-1)
+                   in
+                   srv.fts_build_pending <- None;
+                   (* drain the build reply (ignored:
+                      the refresh reply below is
+                      authoritative), then the refresh
+                      reply *)
+                   match
+                     read_reply (string_of_int pending)
+                   with
+                   | None ->
+                       drop ();
+                       None
+                   | Some _ -> (
+                       match read_reply id with
+                       | Some result -> Some result
+                       | None ->
+                           drop ();
+                           None)
+                 end
+                 else
+                   match read_reply id with
+                   | Some result -> Some result
+                   | None ->
+                       drop ();
+                       None)
             end)
   end
 
@@ -524,6 +610,20 @@ let fts_apply_mgr mgr db op args =
          in the helper, after the daemon saved the
          registry row *)
       Result.map (fun () -> []) (Duck_fts.refresh mgr db name)
+  | "fts_build", [ name; table; column; tokenizer ] ->
+      (* phase 268: overlapped build from the
+         explicit definition while the daemon's
+         registry commit fsync is in flight;
+         persist is suppressed until the deferred
+         refresh after the commit *)
+      Result.map
+        (fun () -> [])
+        (Duck_fts.build_explicit mgr db name table column
+           tokenizer)
+  | "fts_refresh_deferred", [ name ] ->
+      Result.map
+        (fun () -> [])
+        (Duck_fts.refresh_deferred mgr db name)
   | _ -> Duck_serve.other ("unknown op: " ^ op)
 
 (* The helper process body ([duck fts-serve <db>

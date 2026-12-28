@@ -28587,3 +28587,183 @@ commit_stats 与 ryw 精确）。全量
 test_duck_* 亲跑读数见提交信息
 （OPENCODE_DUCK_DAEMON=off 口径）。
 TMPDIR 钉 .tmp267 并清理。
+
+## 第二百六十八阶段（2026-12-28，攻 build 委托与 churn reload；其余守成，保持 PIE）
+
+用户定调：继续完成 Linux 版本，全面超越
+sqlite。本阶段攻 phase267 后仍落后的
+fts_create 委托 build 与 churn reload，其余
+守成，逐项亲测对比 sqlite（WAL +
+synchronous=FULL 同耐久口径，合成 20000 行
+phase251-267 形、id 索引、body FTS），主库
+ack 前 fsync 不改（kill-9 存活测试钉死），
+落后如实列，不冒充全面超越。不触发 CI、
+不碰真实库。
+
+定层读数（改前本机亲测）：委托 create 中位
+约 163ms，helper refresh 中位约 125ms
+（ensure-sync 约 91-96ms、persist-encode
+约 22-24ms，其中 token 排序段约 11ms），
+daemon 单写 row_put ack 约 24-30ms（commit
+fsync 本机约 23-27ms，串行在 build 之前）。
+churn reload 约 17.3-17.9ms；flush 占约
+9.3ms/轮（keyed run 约 7.5ms，其中 overlay
+删除 checksum 验证约 5ms/轮计时口径、跳过
+验证探针约省 2.1ms），帧解码+校验约 8ms。
+sqlite 同机亲测（python sqlite3 3.45.1、WAL、
+synchronous=FULL）：FTS5 create+rebuild+提交
+7 轮中位约 129ms（区间约 103-146ms，当日
+漂移大；phase267 同日中位约 151ms），
+phrase+bm25 约 25.9ms，churn 后
+reopen+count 约 0.63ms，进程 VmHWM 约
+26.2MiB。
+
+本阶段修复：
+- build/commit 重叠（lib/duck_serve.ml
+  dispatch、lib/duck_cli.ml fts_helper_call、
+  lib/duck_fts.ml build_explicit/
+  refresh_deferred/ensure_index_def）：新建
+  索引（changed）时 daemon 先把显式定义
+  build 帧发给 helper，再做 registry commit，
+  build（约 115ms）与 commit fsync（约
+  25ms）重叠；helper 从已 ack 的源行 sync、
+  sidecar persist 抑制（registry 未落盘前
+  不落 sidecar），commit 后 deferred refresh
+  以 post-commit trust stat persist（delta-0
+  incremental 分支升级 trust_stat，fingerprint
+  精确、trust 重新证明 db=文件）。ack 仍等
+  fsync 与 build+persist 两者，耐久与失败
+  回滚 registry 的 all-or-nothing 不变；
+  build 帧错误由 post-commit refresh 对已
+  提交文件重试并以其回复为准；begin 拒绝/
+  失败（helper 关、sealed、attached、spawn
+  失败）回退 phase266 prewarm +
+  commit-then-refresh，wait 传输失败回退
+  进程内 refresh。changed=false（已存在
+  索引）走原路径。helper mutex 跨 commit
+  持有，其他 helper op 阻塞形态与原 refresh
+  持锁一致。OPENCODE_DUCK_FTS_BUILD_OVERLAP=off
+  为 A/B/回滚开关。重启后首搜约 2.8ms
+  （trust 命中）与精确性、幂等重建、坏列
+  错误后重建均测试钉死。
+- encode token 排序 index 化（lib/
+  duck_stubs.c ocaml_duck_sort_token_index、
+  lib/duck_fts.ml sort_token_array，knob
+  sort_index_enabled）：radix pass 只移动
+  int 索引（flat 立即数数组、直写无写屏障），
+  不再逐 pass 对 tuple 条目 caml_modify；
+  排序后一次 permute。blob 与旧形逐字节
+  相同（20k 形测试钉死）。
+- row digest/key C 化（lib/duck_stubs.c
+  ocaml_duck_row_digest/ocaml_duck_key_of_digest、
+  lib/duck_fts.ml，knob digest_c_enabled）：
+  framing+lane128 一遍 C 完成、hex key C
+  生成；framing 字节、digest、key 与 OCaml
+  形逐字节相同（null/int/负数/min-int/长
+  文本/空行形状测试钉死，scratch 不足时
+  扩容重试）。sync minor 分配约 -100k
+  words/轮，时间收益在噪声内（如实列）。
+- churn overlay 删除验证 C batch 化（lib/
+  duck_stubs.c ocaml_duck_ov_verify_batch、
+  lib/duck_db.ml ov_batch_delete_refs_sorted，
+  knob ov_verify_c_enabled）：merge walk 与
+  失败形状（无匹配 offset、重复 targeted、
+  长度/checksum 不符、剩余未匹配）与 OCaml
+  walk 逐项相同，matched 行 cell 编码入
+  scratch 后四路 FNV 链交错跑 ILP；失败仍
+  回退 sequential 路径、零 mutation。
+- 诊断计时（DUCK268_TIMING=1，stderr，
+  默认关）：ensure-sync/encode 分段/persist/
+  replay flush/keyed apply 分段累计，供后续
+  阶段定层；不改变语义。
+
+逐项对比读数（亲测，中位数/多轮区间，合成
+数据，同机；当日漂移大）：
+- build：委托 create 交错 A/B overlap 开
+  中位约 135.2ms、关约 163.9ms；定稿轮
+  中位约 121.8-128.4ms。sqlite rebuild+提交
+  同日中位约 129ms（区间约 103-146ms）：
+  委托形已到 sqlite 中位附近、区间重叠，
+  不声称稳定反超。helper refresh 中位约
+  116.9-120.1ms，embedded build+persist 约
+  104.4ms、sync fresh 约 72.4ms、encode 约
+  11.8ms（sortIdx 交错 A/B 关约
+  12.0-12.5ms、开约 11.6-11.9ms；helper 内
+  encode 约 22 -> 约 19.4-20.0ms）、persist
+  约 16.5ms。row_put ack 约 24-30ms 不变
+  （fsync 地板，sqlite FULL 同级）。
+- churn reload：约 15.9-16.4ms 多轮（改前
+  约 17.3-17.9ms）；ovVerify 交错 A/B 关约
+  16.9-17.3ms、开约 15.9-16.0ms。变体
+  insert-tail 约 7.0ms、无索引约 4.0ms、
+  delete-tail 约 9.2ms。sqlite reopen 约
+  0.63ms 不同口径（checkpoint 后开库 vs
+  journal 尾重放）仍远低，此项仍落后。
+- 进程树 RSS：稳态树约 30.0-30.4MB、峰值
+  树约 31.0-31.5MB（overlap 开略高约
+  0.3-0.5MB）；sqlite 进程 VmHWM 约
+  26.2MiB 不同口径，峰值树仍高于它，
+  此项仍落后。
+- 守成：embedded FTS 首次约 19.7ms、
+  repeat 约 1.72ms，sqlite phrase+bm25 约
+  25.9ms，继续反超该口径；ryw embedded 约
+  0.48ms，daemon 形 ryw 精确（kill-9 后
+  acked create 与 ryw 行可搜，测试钉死）。
+  混合长尾 reader p95 约 0.45-0.90ms、
+  writer p50 约 33.8-37.2ms、writer max 约
+  79-99ms；sqlite 线程口径 reader p95 仍
+  低于 duck IPC 口径。sealed/stream 排锁
+  未攻，守成。
+
+仍落后项（不掩盖）：委托 build 多轮中位约
+0.12-0.14s 与 sqlite rebuild 同日中位约
+0.13s 区间重叠，未稳定反超；峰值树 RSS 约
+31.0-31.5MB、稳态树约 30.0-30.4MB 仍高于
+sqlite 进程约 26.2MiB 口径；churn reload 约
+16ms 仍远高于 sqlite reopen；混合 reader
+p95 仍高于 sqlite 进程内口径（writer max
+低于其 checkpoint 长尾）；ryw 搜索 daemon
+形仍高于 sqlite 进程内增量口径；sealed
+mount / intent 待决 / qualified stream 仍
+排锁；事务/batch/idem 内 fts_create 仍
+进程内 build 峰且不重叠；checkpoint 尾界
+16x 不变；单写 fsync 界与 sqlite FULL
+同级、弱耐久 NORMAL 口径远快于 duck。
+真阻塞仍在：真实 opencode.db 本体差分、
+Win/mac CI 实跑未清，先于性能。
+
+未验证/诚实界：真实 opencode.db 本体差分
+未满足（合成数据，未跑模型，未碰真实库/
+真实密钥）；FTS 真实语料同序未验、CJK 为
+超集偏离；Windows/macOS 真机未验（CI 草案
+未实跑，本阶段只验 Linux；overlap 的
+socket/mutex 语义与 C stub 在 MSVC 形工具链
+未验）；真断电耐久未验（kill-9 存活本阶段
+测试钉死，主库 ack 前 fsync 语义未改，
+overlap 不提前 ack、sidecar 在 registry
+落盘前抑制 persist）；geopoly 实验性无
+oracle；全量 runtest 未跑（本地只跑
+test_duck_*）；多机共享同一库文件不支持；
+不声称 lion 合并门槛满足，不声称全面超越
+sqlite——委托 build 未稳定反超、峰值树
+RSS、churn reload、混合 reader p95 仍落后，
+overlap 与 batch verify 等如上逐项。
+overlap 只对新建索引的 plain write 路径
+启用，changed=false 与事务/batch/idem 形
+走原路径。
+
+验证：新增 test_duck_phase268（docs/PIE、
+fold/digest/sync/encode 分解、digest/key/
+sortIdx C 开/关逐字节等、embedded build/
+首次/repeat/ryw、churn 与 insert/delete-tail
+变体 reload 及精确性、ovVerify 交错 A/B、
+双表交替 churn reload、helper bind/ping/
+refresh 分解、fts_create 委托 x5 含 helper
+VmHWM/峰值树、overlap 交错 A/B
+（DUCK268_OVERLAP_AB=1）、kill-9 后 acked
+create 与 ryw 行可搜、重启后首搜精确/
+幂等重建/坏列恢复、mixed 4 读 2 写 x3 含
+commit_stats 与 ryw 精确）。全量
+test_duck_* 亲跑读数见提交信息
+（OPENCODE_DUCK_DAEMON=off 口径）。
+TMPDIR 钉 .tmp268 并清理。

@@ -2476,6 +2476,13 @@ type manager = {
      sidecar persist that a small sync would
      otherwise defer. *)
   mutable force_persist : bool;
+  (* Phase 268: during an overlapped explicit
+     build (registry commit still in flight) the
+     sidecar persist is suppressed -- the registry
+     row is not durable yet, so no sidecar for the
+     new index may land; the post-commit refresh
+     persists with the post-commit trust stat. *)
+  mutable suppress_persist : bool;
   mutex : Mutex.t;
 }
 
@@ -2483,7 +2490,19 @@ let create_manager db_path =
   { db_path; indexes = Hashtbl.create 4; saved = Hashtbl.create 4;
     sidecar_loaded = false; persisted = false;
     drop_doc_rows = false; force_persist = false;
+    suppress_persist = false;
     mutex = Mutex.create () }
+
+
+let timing_enabled =
+  match Sys.getenv_opt "DUCK268_TIMING" with
+  | Some "1" -> true
+  | _ -> false
+
+let timing_log label t0 =
+  if timing_enabled then
+    Printf.eprintf "timing268 %s %.2fms\n%!" label
+      ((Unix.gettimeofday () -. t0) *. 1000.0)
 
 let sidecar_path db_path = db_path ^ sidecar_suffix
 
@@ -2611,16 +2630,42 @@ let rec row_key_framing_write bytes at = function
       Bytes.unsafe_set bytes at ';';
       row_key_framing_write bytes (at + 1) rest
 
+(* Phase 268: C framing+digest and C hex key (see
+   duck_stubs.c); the knob is the A/B / rollback
+   switch, as [encode_docs_c_enabled].  Framing
+   bytes, digests and keys are the OCaml forms'
+   exactly (pinned in the phase-268 test over
+   null/int/text/negative/min-int shapes). *)
+external row_digest_c : D.cell list -> Bytes.t -> string
+  = "ocaml_duck_row_digest"
+
+external key_of_digest_c : string -> int -> string
+  = "ocaml_duck_key_of_digest"
+
+let digest_c_enabled = ref true
+
 let row_key_digest_gen scratch row =
-  let size = row_key_framing_size 0 row in
-  if Bytes.length !scratch < size then
-    scratch :=
-      Bytes.create (max size (2 * Bytes.length !scratch));
-  let bytes = !scratch in
-  ignore (row_key_framing_write bytes 0 row);
-  (* phase 264: lane128 over the same framing
-     bytes (was MD5; see duck_stubs.c) *)
-  D.lane128_sub (Bytes.unsafe_to_string bytes) 0 size
+  if !digest_c_enabled then begin
+    let digest = row_digest_c row !scratch in
+    if digest <> "" then digest
+    else begin
+      let size = row_key_framing_size 0 row in
+      scratch :=
+        Bytes.create (max size (2 * Bytes.length !scratch));
+      row_digest_c row !scratch
+    end
+  end
+  else begin
+    let size = row_key_framing_size 0 row in
+    if Bytes.length !scratch < size then
+      scratch :=
+        Bytes.create (max size (2 * Bytes.length !scratch));
+    let bytes = !scratch in
+    ignore (row_key_framing_write bytes 0 row);
+    (* phase 264: lane128 over the same framing
+       bytes (was MD5; see duck_stubs.c) *)
+    D.lane128_sub (Bytes.unsafe_to_string bytes) 0 size
+  end
 
 let row_key_base_gen scratch row =
   Digest.to_hex (row_key_digest_gen scratch row)
@@ -2635,6 +2680,8 @@ let row_key_base row = row_key_base_gen (ref Bytes.empty) row
    pair per row).  Key bytes are exactly the
    old [base ^ "#" ^ string_of_int occ]. *)
 let key_of_digest digest occ =
+  if !digest_c_enabled then key_of_digest_c digest occ
+  else
   let hex = "0123456789abcdef" in
   let occ_digits =
     let rec go n acc =
@@ -4139,6 +4186,17 @@ external sort_token_radix :
   (string * 'a) array -> (string * 'a) array -> int -> int
   = "ocaml_duck_sort_token_radix"
 
+(* Phase 268: index form (see duck_stubs.c): only
+   int indices move between passes, so no
+   [caml_modify] per entry per pass; the caller
+   permutes once.  The knob is the A/B / rollback
+   switch, as [encode_docs_c_enabled]. *)
+external sort_token_index :
+  (string * 'a) array -> int array -> int array -> int -> int
+  = "ocaml_duck_sort_token_index"
+
+let sort_index_enabled = ref true
+
 (* Phase 267: C doc-section encode (see
    duck_stubs.c); -1 falls back to the OCaml
    loop below, -2 grows and retries.  The knob
@@ -4164,6 +4222,16 @@ let sort_token_array tokens =
       tokens;
     tokens
   end
+  else if !sort_index_enabled then begin
+    let src_idx = Array.make n 0 in
+    let dst_idx = Array.make n 0 in
+    let order =
+      if sort_token_index tokens src_idx dst_idx !max_len = 1
+      then dst_idx
+      else src_idx
+    in
+    Array.init n (fun i -> tokens.(order.(i)))
+  end
   else begin
     let dst = Array.make n tokens.(0) in
     if sort_token_radix tokens dst !max_len = 1 then dst
@@ -4185,6 +4253,7 @@ let sort_tokens tokens =
   else Array.to_list (sort_token_array (Array.of_list tokens))
 
 let encode_index_blob idx =
+  let t_enc_all = Unix.gettimeofday () in
   let lazy_entries =
     match idx.lazy_postings with
     | Some lz -> lazy_dir_entries lz
@@ -4217,6 +4286,7 @@ let encode_index_blob idx =
       lazy_entries;
     !acc
   in
+  timing_log "encode-estimate" t_enc_all;
   let w =
     { bw_bytes = Bytes.create (max 65536 estimate);
       bw_pos = 0 }
@@ -4381,6 +4451,7 @@ let encode_index_blob idx =
         put_varint doc.len;
         put_varint doc.ord
   done;
+  timing_log "encode-docs" t_enc_all;
   (* Phase 255: tokens are written in sorted order
      so the decoder can keep the lazy directory as
      sorted slices and binary-search it instead of
@@ -4411,6 +4482,7 @@ let encode_index_blob idx =
       sort_token_array arr
     end
   in
+  timing_log "encode-pre-tokens" t_enc_all;
   ensure 8;
   put_varint (Array.length tokens);
   Array.iter
@@ -4603,6 +4675,7 @@ let encode_index_blob idx =
      the encode transient in the helper.  The
      estimate slack past [sb_len] is never
      written, checksummed or decoded. *)
+  timing_log "encode-total" t_enc_all;
   { sb_raw = Bytes.unsafe_to_string w.bw_bytes;
     sb_off = 0; sb_len = w.bw_pos }
 
@@ -5183,14 +5256,19 @@ let load_sidecar mgr =
   end
 
 let persist mgr =
+  if mgr.suppress_persist then mgr.persisted <- false
+  else begin
+  let t_persist = Unix.gettimeofday () in
   load_sidecar mgr;
   Hashtbl.iter
     (fun _ idx -> idx.pending_persist <- 0)
     mgr.indexes;
   Hashtbl.iter
     (fun name idx ->
+      let t_enc = Unix.gettimeofday () in
       Hashtbl.replace mgr.saved name
-        (encode_index_blob idx))
+        (encode_index_blob idx);
+      timing_log "persist-encode" t_enc)
     mgr.indexes;
   (* Phase 259: the payload is written in pieces
      (directory header fragments + index blobs)
@@ -5322,9 +5400,11 @@ let persist mgr =
      Dropped on write failure too -- the index
      itself is the in-memory truth and the next
      persist re-encodes it. *)
+  timing_log "persist-total" t_persist;
   Hashtbl.iter
     (fun name _ -> Hashtbl.remove mgr.saved name)
     mgr.indexes
+  end
 
 (* ---- ensure / search / stats ---- *)
 
@@ -5619,19 +5699,15 @@ let sync_index_incremental idx db table col_idxs row_count =
         end)
 
 (* Caller holds mgr.mutex. *)
-let ensure_index mgr db name =
-  match defs db with
-  | Error _ as e -> e
-  | Ok all -> (
-      match List.find_opt (fun (n, _, _) -> n = name) all with
-      | None -> other ("unknown fts index: " ^ name)
-      | Some (_, table, column_spec) -> (
-          match tokenizer_of db name with
-          | Error _ as e -> e
-          | Ok tokenizer -> (
-          match columns_of_string column_spec with
-          | Error _ as e -> e
-          | Ok columns -> (
+(* Phase 268: definition-explicit core of
+   [ensure_index], so the FTS helper can build a
+   just-created index from the daemon-supplied
+   definition while the registry commit fsync is
+   still in flight (the registry row is not in the
+   file the helper loads yet).  [ensure_index]
+   resolves the definition from the registry and
+   calls this; semantics are otherwise identical. *)
+let ensure_index_def mgr db name table columns tokenizer =
               match D.table_columns db table with
               | None -> other ("no such table: " ^ table)
               | Some table_columns -> (
@@ -5712,6 +5788,29 @@ let ensure_index mgr db name =
                                 else mgr.persisted <- false
                               end
                               else begin
+                                (* Phase 268: delta-0
+                                   incremental (the
+                                   overlapped-build
+                                   shape: only the
+                                   registry moved since
+                                   the build) upgrades
+                                   the trust stat to the
+                                   current file before
+                                   any persist, so the
+                                   sidecar carries the
+                                   post-commit stat.
+                                   The fingerprint is
+                                   exact (no source
+                                   change) and
+                                   [trust_stat_for]
+                                   re-proves db = file. *)
+                                (match
+                                   trust_stat_for mgr db
+                                     stamp
+                                 with
+                                 | Some _ as trust ->
+                                     idx.trust_stat <- trust
+                                 | None -> ());
                                 if
                                   idx.source = "sync"
                                   || idx.source = "build"
@@ -5904,6 +6003,7 @@ let ensure_index mgr db name =
                                   | None -> ())
                                 idx.docs_by_id
                             end;
+                            let t_sync = Unix.gettimeofday () in
                             (match
                                sync_index_streaming
                                  ~seen_hint:row_count idx db
@@ -5911,6 +6011,8 @@ let ensure_index mgr db name =
                              with
                              | Error _ as e -> e
                              | Ok (changed, count) ->
+                                 timing_log "ensure-sync" t_sync;
+                                 let t_post = Unix.gettimeofday () in
                                  let trust_upgraded =
                                    trust <> None
                                    && idx.trust_stat <> trust
@@ -6072,11 +6174,28 @@ let ensure_index mgr db name =
                                       else
                                         mgr.persisted <-
                                           true);
+                                 timing_log "ensure-post-sync" t_post;
                                  note_synced idx db stamp
                                    count;
                                  idx.synced_columns <-
                                    table_columns;
-                                 Ok (idx, table_columns)))))))))
+                                 Ok (idx, table_columns)))))
+
+let ensure_index mgr db name =
+  match defs db with
+  | Error _ as e -> e
+  | Ok all -> (
+      match List.find_opt (fun (n, _, _) -> n = name) all with
+      | None -> other ("unknown fts index: " ^ name)
+      | Some (_, table, column_spec) -> (
+          match tokenizer_of db name with
+          | Error _ as e -> e
+          | Ok tokenizer -> (
+              match columns_of_string column_spec with
+              | Error _ as e -> e
+              | Ok columns ->
+                  ensure_index_def mgr db name table columns
+                    tokenizer)))
 (* ---- leaf evaluation ---- *)
 
 (* Phase 250: leaf evaluation over integer doc
@@ -7492,6 +7611,50 @@ let refresh mgr db name =
               if not mgr.persisted then persist mgr;
               Ok ()
           | Error _ as e -> e))
+
+(* Phase 268: overlapped build for a just-created
+   index whose registry commit is still in flight
+   in the daemon: sync from the explicit
+   definition with the sidecar persist suppressed
+   (see [suppress_persist]); the daemon's
+   post-commit [refresh_deferred] persists.  The
+   source rows are the acked file state -- the
+   registry commit does not touch the source
+   table -- so the built index and fingerprint
+   are the post-commit ones; only the trust stat
+   is pre-commit, and the deferred refresh
+   upgrades it before persisting. *)
+let build_explicit mgr db name table column_spec
+    tokenizer_spec =
+  match columns_of_string column_spec with
+  | Error _ as e -> e
+  | Ok columns -> (
+      match tokenizer_of_string tokenizer_spec with
+      | Error _ as e -> e
+      | Ok tokenizer ->
+          with_manager mgr (fun () ->
+              mgr.suppress_persist <- true;
+              Fun.protect
+                ~finally:(fun () ->
+                  mgr.suppress_persist <- false)
+                (fun () ->
+                  Result.map
+                    (fun _ -> ())
+                    (ensure_index_def mgr db name table
+                       columns tokenizer))))
+
+(* Phase 268: post-commit half of the overlapped
+   build: ensure without forcing the full sync
+   (the incremental delta-0 path proves the
+   overlapped build current), then persist if the
+   suppressed build still owes it. *)
+let refresh_deferred mgr db name =
+  with_manager mgr (fun () ->
+      match ensure_index mgr db name with
+      | Ok _ ->
+          if not mgr.persisted then persist mgr;
+          Ok ()
+      | Error _ as e -> e)
 
 let forget mgr name =
   with_manager mgr (fun () ->

@@ -545,6 +545,13 @@ type server = {
      delegated op polls for its bind instead of
      spawning a second helper. *)
   mutable fts_helper_prewarm_until : float;
+  (* Phase 268: frame id of an overlapped
+     [fts_build] sent to the helper whose reply
+     has not been read yet (the registry commit
+     runs while the helper builds); the matching
+     wait op drains it before the refresh reply.
+     Guarded by [fts_helper_m] like the fd. *)
+  mutable fts_build_pending : int option;
 }
 
 let daemon_idle_timeout_s () =
@@ -4403,23 +4410,63 @@ let dispatch srv session op args =
             with
             | Error _ as e -> write_op srv e
             | Ok (changed, name) -> (
-                (* Phase 266: spawn/connect the FTS
-                   helper before the registry commit
-                   so exec+bind overlaps the fsync;
-                   no frame is sent until the refresh
-                   below, after the ack point.  A
-                   refused/failed prewarm changes
-                   nothing (the refresh spawns as
-                   before, or falls back in-process). *)
-                ignore (!fts_helper_hook srv "fts_prewarm" []);
-                match
-                  if srv.dirty then commit srv else Ok ()
-                with
-                | Error _ as e -> e
+                (* Phase 268: overlapped build.  For a
+                   newly created index, send the helper
+                   the explicit-definition build frame
+                   before the registry commit so the
+                   build (~115ms) overlaps the commit
+                   fsync (~25ms); the helper syncs from
+                   the acked source rows with the
+                   sidecar persist suppressed, and the
+                   post-commit deferred refresh
+                   persists with the post-commit trust
+                   stat.  The ack still waits for both
+                   the fsync and the build+persist, so
+                   durability and the all-or-nothing
+                   rollback below are unchanged; a
+                   refused/failed begin falls back to
+                   the phase-266 prewarm +
+                   commit-then-refresh shape. *)
+                let begun =
+                  changed
+                  &&
+                  match args with
+                  | [ _; table; column ] ->
+                      !fts_helper_hook srv "fts_build_begin"
+                        [ name; table; column; "unicode61" ]
+                      = Some (Ok [])
+                  | [ _; table; column; tokenizer ] ->
+                      !fts_helper_hook srv "fts_build_begin"
+                        [ name; table; column; tokenizer ]
+                      = Some (Ok [])
+                  | _ -> false
+                in
+                if not begun then
+                  ignore
+                    (!fts_helper_hook srv "fts_prewarm" []);
+                let commit_result =
+                  try
+                    if srv.dirty then commit srv else Ok ()
+                  with exn ->
+                    if begun then
+                      ignore
+                        (!fts_helper_hook srv
+                           "fts_build_wait" [ name ]);
+                    raise exn
+                in
+                match commit_result with
+                | Error _ as e ->
+                    if begun then
+                      ignore
+                        (!fts_helper_hook srv
+                           "fts_build_wait" [ name ]);
+                    e
                 | Ok () -> (
                     let refreshed =
                       match
-                        !fts_helper_hook srv "fts_refresh"
+                        !fts_helper_hook srv
+                          (if begun then "fts_build_wait"
+                           else "fts_refresh")
                           [ name ]
                       with
                       | Some (Ok _) -> Ok ()
@@ -5231,7 +5278,8 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
               mounts_m = Mutex.create (); mounts = [];
               fts_helper_m = Mutex.create ();
               fts_helper_fd = None; fts_helper_next_id = 1;
-              fts_helper_prewarm_until = 0.0 }
+              fts_helper_prewarm_until = 0.0;
+              fts_build_pending = None }
           in
           srv.fts.Duck_fts.drop_doc_rows <- true;
           match reload srv with

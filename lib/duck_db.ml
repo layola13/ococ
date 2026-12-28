@@ -919,6 +919,33 @@
 
 type cell = Null | Int of int64 | Text of string
 
+let timing268_enabled =
+  match Sys.getenv_opt "DUCK268_TIMING" with
+  | Some "1" -> true
+  | _ -> false
+
+let timing268_acc = Hashtbl.create 16
+
+let timing268_add label dt =
+  if timing268_enabled then begin
+    let prev =
+      Option.value ~default:0.0
+        (Hashtbl.find_opt timing268_acc label)
+    in
+    Hashtbl.replace timing268_acc label (prev +. dt)
+  end
+
+let timing268_flush () =
+  if timing268_enabled then begin
+    Hashtbl.iter
+      (fun label total ->
+        Printf.eprintf "timing268 %s %.2fms\n%!" label
+          (total *. 1000.0))
+      timing268_acc;
+    Hashtbl.clear timing268_acc
+  end
+
+
 (* Phase 25 lazy snapshot source: a table loaded from a
    DUCKDB3 file keeps its rows on disk as segments until first
    touch.  Invariant: [snap = Some _] implies [rows = []] and
@@ -2354,6 +2381,23 @@ let ov_checksum_insert_header scratch t =
   in
   ov_checksum_feed_u32 scratch h t.n_columns
 
+(* Phase 268: C form of the batch-delete row
+   verification (see duck_stubs.c); the knob is
+   the A/B / rollback switch. *)
+let ov_verify_c_enabled = ref true
+
+external ov_verify_batch_c :
+  int ->
+  (int * cell list) array ->
+  Bytes.t array ->
+  int ->
+  int ->
+  int ->
+  int ->
+  bool
+  = "ocaml_duck_ov_verify_batch_bc"
+    "ocaml_duck_ov_verify_batch"
+
 let ov_checksum_insert_cells scratch h old =
   List.fold_left
     (fun h -> function
@@ -3106,6 +3150,7 @@ let ov_update_by_stable_id ?fd t (is_ref, id) old replacement =
    general path; packed actions and live deletes
    keep the general path. *)
 let ov_batch_delete_refs_sorted t actions =
+  let t_rds0 = Unix.gettimeofday () in
   let arr = Array.of_list actions in
   let n = Array.length arr in
   (* phase 265: replay deletes usually arrive in
@@ -3127,30 +3172,47 @@ let ov_batch_delete_refs_sorted t actions =
     let scratch = Bytes.create 16 in
     let h_header = ov_checksum_insert_header scratch t in
     let name_len = String.length t.name in
-    let p = ref 0 in
-    let ok = ref true in
-    let prev_targeted = ref (-1) in
-    let i = ref 0 in
-    while !ok && !i < ov.ov_ref_count do
-      let offset, len, checksum = ov_ref_at ov !i in
-      if !p < n && fst arr.(!p) < offset then ok := false
-      else if !p < n && fst arr.(!p) = offset then begin
-        if offset = !prev_targeted then ok := false
-        else begin
-          prev_targeted := offset;
-          let old = snd arr.(!p) in
-          if
-            len
-            <> 9 + name_len + (ov_row_encoded_len old - 4)
-            || ov_checksum_insert_cells scratch h_header old
-               <> checksum
-          then ok := false;
-          incr p
-        end
-      end;
-      incr i
-    done;
-    if not !ok || !p <> n then false
+    let verified =
+      if !ov_verify_c_enabled then
+        (* phase 268: C merge walk + interleaved
+           FNV (see duck_stubs.c); failure shapes
+           are the OCaml walk's exactly *)
+        ov_verify_batch_c h_header arr ov.ov_ref_chunks
+          ov.ov_ref_count ov_refs_per_chunk ov_ref_bytes
+          name_len
+      else begin
+        let p = ref 0 in
+        let ok = ref true in
+        let prev_targeted = ref (-1) in
+        let i = ref 0 in
+        while !ok && !i < ov.ov_ref_count do
+          let offset, len, checksum = ov_ref_at ov !i in
+          if !p < n && fst arr.(!p) < offset then
+            ok := false
+          else if !p < n && fst arr.(!p) = offset then begin
+            if offset = !prev_targeted then ok := false
+            else begin
+              prev_targeted := offset;
+              let old = snd arr.(!p) in
+              if
+                len
+                <> 9 + name_len
+                   + (ov_row_encoded_len old - 4)
+                || ov_checksum_insert_cells scratch
+                     h_header old
+                   <> checksum
+              then ok := false;
+              incr p
+            end
+          end;
+          incr i
+        done;
+        !ok && !p = n
+      end
+    in
+    timing268_add "refs-verify"
+      (Unix.gettimeofday () -. t_rds0);
+    if not verified then false
     else begin
       if n > 0 then begin
         let count = ov.ov_ref_count in
@@ -3225,8 +3287,15 @@ let ov_batch_delete_stable ?(trust_ref_checksum = false) t actions =
          (fun ((is_ref, id), _) -> is_ref && id >= 0)
          actions
   then
-    ov_batch_delete_refs_sorted t
-      (List.map (fun ((_, id), old) -> (id, old)) actions)
+    let t_rds = Unix.gettimeofday () in
+    let r =
+      ov_batch_delete_refs_sorted t
+        (List.map (fun ((_, id), old) -> (id, old)) actions)
+    in
+    timing268_add
+      (if r then "refs-sorted-ok" else "refs-sorted-fail")
+      (Unix.gettimeofday () -. t_rds);
+    r
   else
   let ov = t.ov_inserted in
   let ref_targets = Hashtbl.create 64 in
@@ -8684,6 +8753,7 @@ type replay_delete_run = {
    are skipped undecoded ([ri_skip_rows]) and the
    ref alone is retained, exactly what the
    sequential arm retained. *)
+
 type replay_insert_run = {
   ri_table : string;
   ri_skip_rows : bool;
@@ -8763,8 +8833,15 @@ let replay_insert_skip_rows db t =
           db.indexes)
 
 let replay_coalesce_flush db rc =
+  let t_flush = Unix.gettimeofday () in
+  Fun.protect
+    ~finally:(fun () ->
+      timing268_add "replay-flush"
+        (Unix.gettimeofday () -. t_flush))
+    (fun () ->
   rc.rc_table_cache <- None;
   rc.rc_key_cache <- None;
+  let t_irun = Unix.gettimeofday () in
   (match rc.rc_irun with
    | None -> ()
    | Some run ->
@@ -8904,6 +8981,9 @@ let replay_coalesce_flush db rc =
            apply_rows
        end;
        if overflow then raise (Corrupt "too many rows"));
+  timing268_add "replay-flush-irun"
+    (Unix.gettimeofday () -. t_irun);
+  let t_drun = Unix.gettimeofday () in
   (match rc.rc_drun with
    | None -> ()
    | Some run ->
@@ -8965,6 +9045,9 @@ let replay_coalesce_flush db rc =
            record_change_gen ~replay:true db run.rd_table
              (Some row) None)
          (List.rev run.rd_rows_rev));
+  timing268_add "replay-flush-drun"
+    (Unix.gettimeofday () -. t_drun);
+  let t_krun = Unix.gettimeofday () in
   match rc.rc_run with
   | None -> ()
   | Some run ->
@@ -8975,7 +9058,9 @@ let replay_coalesce_flush db rc =
            (List.rev run.rk_entries_rev)
        with
        | Ok () -> ()
-       | Error e -> raise (Classified_error e))
+       | Error e -> raise (Classified_error e));
+  timing268_add "replay-flush-krun"
+    (Unix.gettimeofday () -. t_krun))
 
 (* Decode a 'B'/'E' sub-record to its entries, or
    [None] for any other op.  Raises exactly as the
@@ -17496,7 +17581,10 @@ let keyed_apply db t col prepared =
                          end)))
            prepared;
          if !stale then db.sm_index <- None);
-  keyed_maintain_caches db t pre_stamp prepared
+  let t_maint = Unix.gettimeofday () in
+  keyed_maintain_caches db t pre_stamp prepared;
+  timing268_add "keyed-maintain"
+    (Unix.gettimeofday () -. t_maint)
 
 (* Phase 254: de-materialize before a keyed batch.
    A materialized table's single-key update/delete
@@ -17809,7 +17897,10 @@ let keyed_batch_classified ?(deduped = false) db table
                   (fun kp -> kp.kp_new <> Some kp.kp_old)
                   prepared
               in
+              let t_apply = Unix.gettimeofday () in
               keyed_apply db t col changed;
+              timing268_add "keyed-apply"
+                (Unix.gettimeofday () -. t_apply);
               (* phase 260: replay ([journal_it] false)
                  still records watched tables, so a
                  generation advance feeds the same
