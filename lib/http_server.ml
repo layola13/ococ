@@ -1213,6 +1213,25 @@ let web_ui_response request =
     || normalized = "/api" || starts "/api/" || starts "/auth/"
     || normalized = "/openapi.json"
   then None
+  else if starts "/image-preview/" then
+    (* Web-container image gallery on the same serve port
+       (Image_web_preview); token-gated, registered files only. *)
+    let query =
+      request.query
+      |> List.map (fun (k, v) -> k ^ "=" ^ v)
+      |> String.concat "&"
+    in
+    match Image_web_preview.handle ~path:normalized ~query with
+    | Some (status, content_type, body) ->
+        Some
+          {
+            status;
+            headers =
+              [ ("content-type", content_type);
+                ("cache-control", "no-store") ];
+            body;
+          }
+    | None -> Some { status = 404; headers = []; body = "" }
   else
     let key =
       String.sub normalized 1 (String.length normalized - 1)

@@ -1224,6 +1224,8 @@ let image_preview_graphics ?protocol ~width ~height ~failed ~index
                           samples;
                         Tui_graphics.sixel_encode ~width:cols
                           ~height:(rows * 2) (Bytes.to_string sampled)
+                    | Tui_graphics.Iterm2 ->
+                        Tui_graphics.iterm2_encode ~cols ~rows bytes
                     | Tui_graphics.Blocks -> ""
                   in
                   if escape = "" then None

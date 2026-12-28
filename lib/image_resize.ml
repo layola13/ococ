@@ -366,8 +366,13 @@ let run_ffmpeg args input =
         | _ -> None
       with Unix.Unix_error _ -> None)
 
-(* Decode to raw RGBA pixels (first frame). *)
+(* Decode to raw RGBA pixels (first frame). Pure-OCaml PNG/BMP
+   first (no subprocess, works without ffmpeg -- Cloud Shell and
+   lite installs); ffmpeg covers JPEG/GIF/WebP and the rest. *)
 let decode_rgba bytes =
+  match Image_decode.decode_rgba bytes with
+  | Some (_, _, pixels) -> Some pixels
+  | None ->
   run_ffmpeg
     [
       "-i";
