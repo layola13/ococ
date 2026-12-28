@@ -410360,5 +410360,797 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r821 native=google={\"thoughtSignature\":\"rs821\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs821\"} | Tool_call c821 f {} native=google={\"thoughtSignature\":\"cs821\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D822 Ai_core hundred-fourth deep
+     boundary remainder: rotation D819 Ai_core
+     hundred-third/D820 Provider_openai
+     hundred-third/D821 Provider_gemini
+     hundred-third, next Ai_core
+     hundred-fourth; self-take continuation,
+     D819-D821 delivered awaiting muse booking,
+     member msgs record-only. explore measured
+     Ai_core 3060 lines with one hundred three
+     prior faces still has a full remainder
+     (167/256 values differ from D819 after
+     rotation numeric normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D819 with
+     822/1644 values (gen822 flips 190/190
+     gen572 pairs reverse b->a, same as D816,
+     opposite D819 direction; pair142 forward
+     per D819 state, see gen822.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see
+     report.md. *)
+  (let module A822 = Ai_core in
+   let module M822 = Ai_core.Media in
+   let module C822 = Ai_core.Cache_policy in
+   let js822 = Json.to_string in
+   let parse822 s822 =
+     match Json.parse s822 with Ok j822 -> j822 | Error _ -> failwith s822
+   in
+   let b822 = string_of_bool in
+   let mjs822 =
+     let rec go822 = function
+       | Message.Null -> "null"
+       | Message.Bool x822 -> string_of_bool x822
+       | Message.Int i822 -> string_of_int i822
+       | Message.Float f822 -> string_of_float f822
+       | Message.String s822 -> "\"" ^ s822 ^ "\""
+       | Message.Array xs822 ->
+           "[" ^ String.concat "," (List.map go822 xs822) ^ "]"
+       | Message.Object fs822 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k822, v822) -> "\"" ^ k822 ^ "\":" ^ go822 v822) fs822)
+           ^ "}"
+     in
+     go822
+   in
+   let fo822 = function None -> "None" | Some f822 -> string_of_float f822 in
+   let hex822 s822 =
+     String.concat ""
+       (List.init (String.length s822)
+          (fun i822 -> Printf.sprintf "%02x" (Char.code s822.[i822])))
+   in
+   let collected822 = ref [] in
+   let p822 _label822 v822 = collected822 := v822 :: !collected822 in
+  (
+  (* token *)
+  p822 "sub zero neg" (fo822 (A822.subtract_tokens (Some (-822.)) (Some 822.)));
+  p822 "sub inf neginf" (fo822 (A822.subtract_tokens (Some infinity) (Some infinity)));
+  p822 "sub nan" (fo822 (A822.subtract_tokens (Some 822.) (Some nan)));
+  p822 "sub tiny" (fo822 (A822.subtract_tokens (Some 822.5) (Some 1644.)));
+  p822 "sum frac pair" (fo822 (A822.sum_tokens [Some 0.822; Some 0.431; Some (-1.)]));
+  p822 "sum big" (fo822 (A822.sum_tokens [Some 1e308; Some (-1e308)]));
+  p822 "sum two none" (fo822 (A822.sum_tokens [None; Some 822.; None]));
+  p822 "sum cancel" (fo822 (A822.sum_tokens [Some (-822.); Some 822.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p822 "visible neg o" (string_of_float (A822.visible_output_tokens (usage (Some 2466.) (Some 822.))));
+  p822 "visible r half" (string_of_float (A822.visible_output_tokens (usage (Some 0.) (Some (-822.)))));
+  p822 "visible neg pos r" (string_of_float (A822.visible_output_tokens (usage None (Some 822.))));
+  p822 "visible none r" (string_of_float (A822.visible_output_tokens (usage (Some (-1644.)) (Some (-822.)))));
+  (* tool result *)
+  p822 "trv text type" (js822 (A822.tool_result_value ~result_type:"json" (Json.Array [])));
+  p822 "trv default type" (js822 (A822.tool_result_value (Json.Object [("a822", Json.Bool true)])));
+  p822 "trv empty type" (js822 (A822.tool_result_value ~result_type:"content" (Json.String "x822")));
+  p822 "trv caps error" (js822 (A822.tool_result_value ~result_type:"Error" (Json.Number "822")));
+  List.iter (fun s -> p822 ("is_trv2 "^s) (b822 (A822.is_tool_result_value (parse822 s))))
+    [{|{"type":"error","value":822}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"822"}|}; {|{"type":"content","value":[{"type":"file","id":"f822"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":822}]}|};
+     {|{"type":822,"value":"x"}|};
+     {|[]|}; {|"x822"|}; {|{"value":822}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p822 ("san2 "^l) (hex822 (A822.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y822\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p822 "sanjson str top" (js822 (A822.sanitize_json (Json.String "\xed\xa0\x80b822")));
+  p822 "sanjson key surrogate" (js822 (A822.sanitize_json (Json.Object [("\xed\xb0\x80k822",Json.Number "1644")])));
+  p822 "sanjson nested arr" (js822 (A822.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b822",Json.Array [Json.Object [("c822",Json.String "822\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p822 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A822.Allow.all land lnot A822.Allow.atom) (A822.Allow.atom land A822.Allow.collection) (A822.Allow.special lor A822.Allow.bool) 822 (A822.Allow.neg_infinity lor A822.Allow.infinity) (A822.Allow.obj land A822.Allow.arr) (A822.Allow.str land A822.Allow.bool) (A822.Allow.num lor A822.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p822 ("repair2 "^String.escaped s) (String.escaped (A822.repair_json s)))
+    [{|{"j":[822,],}|}; "{'k':1644}"; {|"\ud800\udc00"|}; {|"\u822x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js822 (match allow with None -> A822.parse_partial s | Some a -> A822.parse_partial ~allow:a s)
+    with A822.Partial_json m -> "Partial:"^m | A822.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p822 ("pp2 "^String.escaped s) (pp s))
+    ["0b822"; "[822,1644}"; {|{"a":822]|}; "\"x822\"y"; "[822;1644]"; "nul822"; "tru822"; "fals822";
+     "[822.]"; "-.822"; "822e-"; "822."; "\"s822"; "[822,1644,]"; {|{a:822}|};
+     "[822e-999]"; "\n [ 822 ] \n"];
+  p822 "pp allow num str2" (pp ~allow:A822.Allow.num "\"s822\"");
+  p822 "pp allow str num2" (pp ~allow:A822.Allow.str "822");
+  p822 "pp allow arr obj2" (pp ~allow:A822.Allow.arr "true");
+  p822 "pp allow obj arr2" (pp ~allow:A822.Allow.obj "[822]");
+  p822 "pp allow inf neg2" (pp ~allow:A822.Allow.infinity "Infinity");
+  p822 "pp allow neginf pos2" (pp ~allow:A822.Allow.neg_infinity "-Infinity");
+  p822 "pp allow zero arr2" (pp ~allow:0 "822");
+  p822 "pp allow atom arr2" (pp ~allow:A822.Allow.atom "[822]");
+  (* merge *)
+  p822 "merge patch scalar over obj" (js822 (A822.merge_json (parse822 {|{"a":{"b":822,"c":1644}}|}) (parse822 {|{"a":1644}|})));
+  p822 "merge arr over arr" (js822 (A822.merge_json (parse822 {|{"a":[822,1644]}|}) (parse822 {|{"a":[1644]}|})));
+  p822 "merge empty obj patch" (js822 (A822.merge_json (parse822 {|{"a":822,"b":1644}|}) (parse822 {|{"c":2466}|})));
+  p822 "merge null base" (js822 (A822.merge_json (Json.Array [Json.Number "822"]) (parse822 {|{"a":822}|})));
+  p822 "merge deep keep sibling" (js822 (A822.merge_json (parse822 {|{"a":{"b":{"d":822},"c":1644}}|}) (parse822 {|{"a":{"b":{"d":1644}}}|})));
+  p822 "merge when in patch only" (js822 (A822.merge_json (parse822 {|{"a":822}|}) (parse822 {|{"when":{"x":822},"a":1644}|})));
+  p822 "merge num base obj patch" (js822 (A822.merge_json (Json.Number "822") (parse822 {|{"a":822}|})));
+  (* cost_matches *)
+  let cm w facts = match A822.cost_matches (parse822 w) facts with None -> "None" | Some v -> b822 v in
+  p822 "cm any empty2" (cm {|{"all":[]}|} []);
+  p822 "cm all both true" (cm {|{"all":[{"x":{"equals":822}},{"y":{"equals":1644}}]}|} [("x",A822.Fact_number 822.);("y",A822.Fact_number 1644.)]);
+  p822 "cm any missing fact" (cm {|{"any":[{"x":{"equals":822}},{"y":{"equals":1644}}]}|} [("x",A822.Fact_number 822.)]);
+  p822 "cm not missing" (cm {|{"not":{"x":{"equals":822}}}|} []);
+  p822 "cm not scalar" (cm {|{"not":822}|} []);
+  p822 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A822.Fact_number 822.)]);
+  p822 "cm equals num vs str" (cm {|{"x":{"equals":"s822"}}|} [("x",A822.Fact_number 822.)]);
+  p822 "cm in nums" (cm {|{"x":{"in":["a822","b822"]}}|} [("x",A822.Fact_string "c822")]);
+  p822 "cm lt str bound" (cm {|{"x":{"lt":"1644"}}|} [("x",A822.Fact_number 822.)]);
+  p822 "cm gte eq bound" (cm {|{"x":{"gte":1644}}|} [("x",A822.Fact_number 1644.)]);
+  p822 "cm lte over" (cm {|{"x":{"lte":822}}|} [("x",A822.Fact_number 1644.)]);
+  p822 "cm unknown key cond" (cm {|{"x":{"between":822}}|} [("x",A822.Fact_number 1644.)]);
+  (* override/factor *)
+  p822 "override overrides null" (js822 (A822.cost_override (parse822 {|{"price":822,"overrides":"x822"}|}) []));
+  p822 "override string item" (js822 (A822.cost_override (parse822 {|{"price":822,"overrides":[822]}|}) []));
+  p822 "override no when match" (js822 (A822.cost_override (parse822 {|{"price":822,"overrides":[{"price":1644},{"when":{},"price":2466}]}|}) []));
+  p822 "override when missing fact" (js822 (A822.cost_override (parse822 {|{"price":822,"overrides":[{"when":{"x":{"equals":822}},"price":1644},{"price":2466}]}|}) [("x",A822.Fact_number 822.)]));
+  let cf f path = string_of_float (A822.cost_factor_at (parse822 f) path) in
+  p822 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p822 "cf deep num" (cf {|{"a":{"b":1644}}|} ["a";"b";"c"]);
+  p822 "cf scalar mid path" (cf {|{"a":[822]}|} ["a";"b"]);
+  p822 "cf numeric string" (cf {|{"a":"822.5x"}|} ["a"]);
+  p822 "cf empty path obj" (cf {|{"a":822}|} []);
+  p822 "cf arr leaf" (cf {|{"a":[822,1644]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A822.estimate_cost (parse822 cost) u facts) in
+  let u = A822.empty_cost_usage in
+  p822 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1644.; cache_read_input_tokens=Some 822.} []);
+  p822 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-822.)} []);
+  p822 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1644.; reasoning_tokens=Some 822.} []);
+  p822 "est websearch zero" (est {|{"webSearch":{"price":822}}|} {u with web_searches=Some 0.} []);
+  p822 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":822}]}|}
+    {u with input_tokens=Some 822.} [("x",A822.Fact_number 2.)]);
+  p822 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":822}}}|} {u with media=[("audio","input",[("minutes",1644.)])]} []);
+  p822 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1644000.; input_tokens=Some 1644.} []);
+  p822 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A822.Fact_string s->s|A822.Fact_number n->string_of_float n|A822.Fact_bool x->b822 x))
+    (A822.cost_facts ~usage:usg ~body:(parse822 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p822 "facts tier string" (facts {|{"service_tier":"priority822","speed":"slow822"}|} Turn.empty_usage None);
+  p822 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "822h"));
+  p822 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1644.; cacheReadInputTokens=Some 822.} None);
+  p822 "trim no slash" (String.escaped (A822.trim_base_url "http://h822/api"));
+  p822 "trim empty" (String.escaped (A822.trim_base_url ""));
+  p822 "encode reserved" (A822.encode_uri_component "a/b?c#d");
+  p822 "encode tilde bang" (A822.encode_uri_component "~822._-");
+  p822 "encode space pct" (A822.encode_uri_component "x y%z822");
+  List.iter (fun s -> p822 ("valid2 "^s) (b822 (A822.valid_url s)))
+    ["https://h822:443/x"; "ws://h/x822"; "http://h/%zz"; "http://-h822";
+     "https://h/p?822"; "http://[::1]:822"; "http://h:822x"; "http://h..822"];
+  p822 "query append second" (A822.apply_query "http://h/p?x=822#frag" [("z",[""])]);
+  p822 "query empty val" (A822.apply_query "http://h/p" [("b",["v822"])]);
+  p822 "query dup keys list" (A822.apply_query "http://h/p?a=0&a=1" [("a",["822"]);("b",["1644"])]);
+  p822 "query multi vals2" (A822.apply_query "http://h/p" [("a",["822";"1644"]);("b",[])]);
+  p822 "render slash path" (match A822.endpoint_render ~base_url:"http://h/api" ~path:"/v822" () with Ok s->s|Error e->e);
+  p822 "render query list" (match A822.endpoint_render ~base_url:"http://h" ~path:"/v822/" ~query:[("a",["822";"1644"])] () with Ok s->s|Error e->e);
+  p822 "render no base path" (match A822.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A822.history_message = { role; content } in
+  let call id name ns pe = A822.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A822.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A822.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A822.History_text t -> "text:"^t | A822.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A822.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js822 r.result | A822.History_file j -> "file:"^js822 j) m.content)^"]") msgs) in
+  let txt v = parse822 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p822 "norm call result same msg" (show (A822.normalize_tool_history [msg "user" [A822.History_text "first822"]; msg "assistant" [call "c822" "f822" None false];
+    msg "tool" [res "c822" "f822" None false (txt "ok822")]]));
+  p822 "norm pe call only" (show (A822.normalize_tool_history [msg "assistant" [call "822" "h822" None true]; msg "tool" [res "822" "h822" None true (txt "ok822")]]));
+  p822 "norm dup result" (show (A822.normalize_tool_history [msg "assistant" [call "822" "f" None false; call "1644" "g" None false];
+    msg "tool" [res "822" "f" None false (txt "a822"); res "1644" "g" None false (txt "dup822")]]));
+  p822 "norm system only" (show (A822.normalize_tool_history [msg "developer" [A822.History_text "dev822"]]));
+  p822 "norm file part" (show (A822.normalize_tool_history [msg "user" [A822.History_file (parse822 {|{"uri":"u822.pdf","mime":"application/pdf"}|})]]));
+  p822 "norm ns mismatch" (show (A822.normalize_tool_history [msg "assistant" [call "822" "f" (Some "a822") false];
+    msg "tool" [res "822" "f" (Some "b822") false (txt "x822")]]));
+  p822 "norm assistant mid" (show (A822.normalize_tool_history [msg "user" [A822.History_text "mid822"]; msg "tool" [res "822" "f" None false (txt "x822")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A822.Fold_text t -> "T:"^t.text | A822.Fold_reasoning r -> "R:"^r.text
+    | A822.Fold_tool_call c -> "C:"^c.id^":"^c.name | A822.Fold_tool_result r -> "Res:"^r.id
+    | A822.Fold_compaction c -> "Comp:"^c.provider) (A822.fold_content st)) in
+  let fold evs = let st = A822.fold_empty () in List.iter (fun e -> ignore (A822.fold_reduce st e)) evs; st in
+  p822 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="822";text="a822";native=None};
+    Turn.Reasoning_delta{id="822";text="r822";native=None}; Turn.Text_delta{id="822";text="b822";native=None}]));
+  p822 "fold complete stop" (match A822.fold_complete (fold [Turn.Text_delta{id="1";text="yo822";native=None};
+    Turn.Text_delta{id="2";text="more822";native=None}]) with Some _ -> "some" | None -> "none");
+  p822 "fold partial reasoning" (match A822.partial_of_fold (fold [Turn.Text_delta{id="822";text="part822";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p822 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t822a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t822a";name="g822";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A822.fold_tool_call) -> c.id) (A822.fold_tool_calls st)));
+  p822 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost822";native=None}]));
+  p822 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin822";native=None}; Turn.Text_delta{id="1";text="b822";native=None}]));
+  p822 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r822";native=None}]));
+  (* secret/auth *)
+  let module Au822 = A822.Auth in
+  p822 "secret placeholder2" (b822 (A822.Secret.is_placeholder (A822.Secret.make "changeme822")) ^ b822 (A822.Secret.is_placeholder (A822.Secret.make "822"))
+    ^ A822.Secret.to_string (A822.Secret.make "sk-real") ^ js822 (A822.Secret.to_json (A822.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au822.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p822 "auth get header exact" (match Au822.get_header [("X-A","822");("x-a","1644")] "X-A" with Some v -> v | None -> "none");
+  p822 "auth set replace dup" (hdrs (Au822.set_header [("X-A","822");("x-a","1644")] "X-C" "2466"));
+  p822 "auth remove exact" (hdrs (Au822.remove_header [("X-A","822");("X-B","1644")] "X-A"));
+  p822 "auth bearer value" (apply (Au822.bearer " ") []);
+  p822 "auth header empty name" (apply (Au822.header "" "v822") []);
+  p822 "auth api_key env first" (apply (Au822.from_authentication ~env:(fun n -> if n="K1" then Some "v822" else None) (Au822.api_key ["K1";"K2"]) None) []);
+  p822 "auth api_key env none" (apply (Au822.from_authentication ~env:(fun _ -> Some "env822") (Au822.api_key ["K822"]) (Some None)) []);
+  p822 "auth api_key explicit none" (apply (Au822.from_authentication ~env:(fun _ -> Some "env822") (Au822.api_key ["K"]) (Some (Some ""))) []);
+  p822 "auth custom error" (apply (Au822.custom (fun _ -> Error (Au822.missing ""))) [("a822","b822")]);
+  p822 "auth and_then both ok" (apply (Au822.and_then (Au822.header "a" "822") (Au822.header "b" "1644")) []);
+  p822 "auth or_else second" (apply (Au822.or_else (Au822.header "b" "822") (Au822.header "c" "1644")) []);
+  p822 "auth to_ai_error named" (let (t,m) = Au822.to_ai_error (Au822.missing "") in t^":"^m);
+  p822 "auth config env set" (apply (Au822.credential_bearer (Au822.config ~env:(fun _ -> None) "K822")) []);
+  (* media *)
+  p822 "kind forms4" (String.concat "," (List.map M822.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p822 ("detect2 "^l) (match M822.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf822","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p822 ("ext2 "^s) (match M822.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p822 "filetype upper ext" (match M822.file_media_type "junk822" "photo822.JPG" with Some t -> t | None -> "none");
+  p822 "filetype dotfile" (match M822.file_media_type "junk822" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M822.media_type ^ "|" ^ (match a.M822.source with M822.Bytes r -> "bytes:"^hex822 r.data | M822.Base64 r -> "b64:"^r.data | M822.Url r -> "url:"^r.url | M822.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M822.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p822 ("dataurl4 "^s) (tryasset (fun () -> M822.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/822"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi822"];
+  p822 "parse data url b64" (match M822.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p822 ("isb64d "^String.escaped s) (b822 (M822.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p822 ("decodeheadd "^String.escaped s) (hex822 (M822.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p822 "b64 encode3" (String.concat "," (List.map M822.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "822"]));
+  p822 "make string url" (tryasset (fun () -> M822.make (M822.String_input "https://h/x822.png")));
+  p822 "make bytes png" (tryasset (fun () -> M822.make (M822.Bytes_input "\x89PNG822")));
+  p822 "image data url" (tryasset (fun () -> M822.image (M822.String_input "https://h/x822.gif")));
+  p822 "inline bytes2" (match M822.inline (M822.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p822 "inline url" (match M822.inline (M822.url ~media_type:"image/png" "https://h/i822.png") with Some _ -> "some" | None -> "none");
+  p822 "is_image forms2" (String.concat "," (List.map (fun mt -> b822 (M822.is_image_asset (M822.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p822 "source b64 json" (js822 (M822.source_to_json (M822.Bytes {data="";media_type="image/png"})));
+  p822 "source ref json" (js822 (M822.source_to_json (M822.Url {url="https://h/y822.png";media_type=None;expires_at=None})));
+  p822 "source of json ref" (match M822.source_of_json (parse822 {|{"type":"ref","provider":"google","id":"f822"}|}) with Some s -> js822 (M822.source_to_json s) | None -> "none");
+  p822 "asset json plain" (js822 (M822.asset_to_json (M822.url ~media_type:"image/png" "https://h/a822.png")));
+  p822 "local https ok" (match M822.local_file_rejection (M822.url "https://h/x822.png") with Some m -> m | None -> "none");
+  p822 "expires set" (fo822 (M822.expires_at (M822.url "https://h/x")));
+  p822 "from tool file https" (asset (M822.from_tool_file ~uri:"https://h/t822.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C822.No_explicit -> "none" | C822.Explicit_all -> "all" | C822.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p822 ("gateway4 "^s) (expl (C822.gateway_cache s)))
+    ["anthropic/claude-822"; "openai/gpt-822"; "google/gemini-822"; "mistral/x822"; "groq/x822"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C822.r_tools r.C822.r_system
+    (match r.C822.r_messages with None -> "none" | Some C822.Latest_user_message -> "user" | Some C822.Latest_assistant -> "asst" | Some (C822.Tail n) -> "tail"^string_of_int n) in
+  p822 "resolve object tail" (resolved (C822.resolve (Some (C822.Object {tools=Some true;system=Some true;messages=Some (Some (C822.Tail 3));ttl=Some "5m"}))));
+  p822 "resolve object none-msg" (resolved (C822.resolve (Some (C822.Object {tools=Some true;system=Some true;messages=Some (Some C822.Latest_user_message);ttl=Some "1h"}))));
+  p822 "resolve absent" (resolved (C822.resolve (Some (C822.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p822 "select no-explicit auto" (resolved (C822.select_policy C822.Explicit_all None));
+  p822 "select targets auto2" (resolved (C822.select_policy (C822.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C822.part = { kind; cache } in
+  let hint ttl : C822.hint = { ttl } in
+  let req tools system messages cache explicit : C822.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p822:C822.part) = p822.kind^(match p822.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C822.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C822.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C822.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C822.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C822.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C822.messages)^"]" in
+  let msgc role kinds : C822.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p822 "cache auto tools sys" (showreq (C822.apply (req [C822.Namespace{name="ns822";tools=[C822.Tool{name="a822";cache=None}]};C822.Tool{name="b822";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C822.Auto) C822.Explicit_all)));
+  p822 "cache manual tool hint2" (showreq (C822.with_manual (req [C822.Tool{name="t822";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C822.Explicit_all)
+    {C822.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p822 "cache manual mixed oob" (showreq (C822.with_manual (req [] [] [] None C822.Explicit_all)
+    {C822.tool_hints=[(822,hint None)];system_hints=[(-1,hint None)];message_hints=[((822,0),hint None)]}));
+  p822 "breakpoints cap0" (let bp = C822.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C822.max_breakpoints);
+  p822 "cache control hint5m" (let bp = C822.new_breakpoints () in
+    match C822.cache_control bp (Some (hint None)) with Some j -> mjs822 j | None -> "none");
+  p822 "cache control drain" (let bp = C822.new_breakpoints ~cap:1 () in
+    let first = C822.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C822.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p822 "places none policy" (b822 (C822.places_markers (req [] [] [] (Some C822.Auto) C822.Explicit_all)));
+  p822 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs822 v) (C822.openai_ttl_fields C822.Explicit_all (Some (C822.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p822 "manual of applied2" (let r = C822.apply (req [C822.Tool{name="t822";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C822.Auto) C822.Explicit_all) in
+    let m = C822.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p822 "partial to json2" (js822 (A822.partial_to_json {A822.text="hi822"}));
+  p822 "partial of json text" (match A822.partial_of_json (parse822 {|{"text":"","extra":822}|}) with Some x -> x.text | None -> "none");
+  p822 "partial of json scalar" (match A822.partial_of_json (parse822 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p822 "with partial set" (let e = {A822.reason_tag="Y822";message="m822";partial=None} in
+    match (A822.with_partial e (Some {A822.text="new822"})).partial with Some x -> x.text | None -> "none");
+  p822 "with partial keep" (let e = {A822.reason_tag="Y822";message="m822";partial=Some {A822.text="old822"}} in
+    match (A822.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E822 = A822.Extraction in
+  p822 "ext consts2" (E822.provider ^ "|" ^ E822.route_name ^ "|" ^ string_of_int (List.length E822.answer_types));
+  p822 "ext endpoint plain" (E822.endpoint_path "a/b/c822" ^ "|" ^ E822.endpoint_path "/");
+  p822 "ext body plain" (js822 (E822.body ~model_id:"m822" ~input:"input822" ~fields:[("h822", parse822 {|{"type":"text"}|});("i822", parse822 {|{"type":"list"}|})] ()));
+  p822 "ext validate bogus" (match E822.validate_fields [("f822", parse822 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p822 "ext is answer3" (String.concat "," (List.map (fun t -> b822 (E822.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E822.decode_answer t (parse822 s) with Ok j -> js822 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p822 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x822"}|}); ("number",{|{"value":822.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[822]}|});
+     ("estimate",{|{"value":822}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E822.decode_response ~fields (parse822 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js822 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo822 u.inputTokens^"/"^fo822 u.outputTokens^"/"^fo822 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p822 "ext resp two fields" (resp [("f",parse822 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b822"}},"usage":{"inputTokens":822,"outputTokens":1644,"totalTokens":2466}}}|});
+  p822 "ext resp extra answer" (resp [("f",parse822 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x822"}}}}|});
+  p822 "ext resp empty env" (resp [("f",parse822 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp822 = A822.Compaction in
+  p822 "comp part full" (match Cp822.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q822");("id",Message.String "i822");("encrypted",Message.String "enc822")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p822 "comp part summary only2" (match Cp822.part_of_json (Message.Object [("provider",Message.String "p822")]) with
+    Some c -> c.provider | None -> "none");
+  p822 "comp part null" (match Cp822.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p822 "comp resp with usage" (match Cp822.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 1644)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b822 (u <> None) | None -> "none");
+  p822 "comp resp scalar" (match Cp822.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p822 "comp can forms2" (String.concat "," (List.map (fun m -> b822 (Cp822.can_compact ?mechanism:m Cp822.no_compact_api))
+    [Some "trigger"; Some "auto822"; None]));
+  p822 "comp unsupported trigger2" (match Cp822.unsupported_compaction ~provider:"p822" ~route:"r822" ~mechanism:"trigger822" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p822 "comp unsupported endpoint2" (match Cp822.unsupported_compaction ~provider:"p822" ~route:"r822" ~mechanism:"auto822" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re822 = A822.Request_encoding in
+  p822 "enc of valid2" (String.concat "," (List.map (fun s -> match Re822.of_string s with Some e -> Re822.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none822"]));
+  p822 "enc threshold2" (string_of_int (Re822.fast_gzip_threshold mod 822));
+  p822 "enc headers gzip" (let (hs, body) = Re822.headers ~encoding:Re822.Gzip "hi822" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p822 "enc compress small" (match Re822.compress "x822" (Some Re822.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p822 "enc compress none enc" (match Re822.compress "" (Some Re822.None_encoding) with Some _ -> "some" | None -> "none");
+  p822 "enc decompress plain" (match Re822.decompress Re822.Zstd "not-zstd822" with Some s -> s | None -> "none");
+  (* route *)
+  let module R822 = A822.Route_adapter in
+  let proto : (Json.t, string, int) R822.protocol = { id="p1644";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R822.http ~name:"n822" ~kind:"k822" ~protocol:proto ~path:"/v822/" in
+  let model = { R822.id="m822"; provider="prov822"; api } in
+  let reqh = R822.request ~model:{model with api=R822.with_base_url api "http://h"} ~prompt:"yo822" in
+  p822 "route compile slash" (match R822.compile reqh with Ok pr -> pr.url ^ " " ^ js822 pr.body | Error e -> e.message);
+  p822 "route terminal ok" (match R822.require_terminal ~route:"r822"
+      [Turn.Text_delta{id="1";text="only822";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p822 "route terminal no finish" (match R822.require_terminal ~route:"r822"
+      [Turn.Text_delta{id="1";text="hi822";native=None}; Turn.Text_delta{id="2";text="more822";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p822 "route stream empty" (match R822.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p822 "route generate finish2" (match R822.generate ~send:(fun ~url:_ ~body:_ -> "x822\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all822 = List.rev !collected822 in
+   let slice822 a822 b822 =
+     List.filteri (fun i822 _ -> i822 >= a822 && i822 < b822) all822
+   in
+   check "D822 1 token sub sum"
+     (slice822 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.253";
+        "0.";
+        "822.";
+        "0.5" ])
+   ;
+   check "D822 2 visible tool-result"
+     (slice822 8 16 =
+      [
+        "1644.";
+        "822.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a822\":true}}";
+        "{\"type\":\"content\",\"value\":\"x822\"}";
+        "{\"type\":\"Error\",\"value\":822}" ])
+   ;
+   check "D822 3 is-value sanitize"
+     (slice822 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D822 4 sanitize json allow repair"
+     (slice822 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D822 5 repair parse-partial"
+     (slice822 32 40 =
+      [
+        "79383232090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b822\"";
+        "{\"\239\191\189k822\":1644}";
+        "{\"a\":[{\"b822\":[{\"c822\":\"822\239\191\189\"}]}]}";
+        "12 0 496 822 384 0 0 10";
+        "{\\\"j\\\":[822,],}" ])
+   ;
+   check "D822 6 parse-partial shapes"
+     (slice822 40 48 =
+      [
+        "{'k':1644}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u822x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[822,1644]";
+        "{\"a\":822}" ])
+   ;
+   check "D822 7 parse-partial allow merge"
+     (slice822 48 56 =
+      [
+        "\"x822\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "822" ])
+   ;
+   check "D822 8 merge cost-matches"
+     (slice822 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s822\"";
+        "[822,1644]";
+        "{}";
+        "[822e-999]";
+        "[822]";
+        "\"s822\"";
+        "822" ])
+   ;
+   check "D822 9 cost-matches ops"
+     (slice822 64 72 =
+      [
+        "true";
+        "[822]";
+        "Infinity";
+        "-Infinity";
+        "822";
+        "[822]";
+        "{\"a\":1644}";
+        "{\"a\":[1644]}" ])
+   ;
+   check "D822 10 override factor"
+     (slice822 72 80 =
+      [
+        "{\"a\":822,\"b\":1644,\"c\":2466}";
+        "{\"a\":822}";
+        "{\"a\":{\"b\":{\"d\":1644},\"c\":1644}}";
+        "{\"a\":1644,\"when\":{\"x\":822}}";
+        "{\"a\":822}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D822 11 factor estimate"
+     (slice822 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D822 12 estimate facts trim encode"
+     (slice822 88 96 =
+      [
+        "false";
+        "{\"price\":822,\"overrides\":\"x822\"}";
+        "{\"price\":822,\"overrides\":[822]}";
+        "{\"price\":2466,\"overrides\":[{\"price\":1644},{\"when\":{},\"price\":2466}],\"when\":{}}";
+        "{\"price\":1644,\"overrides\":[{\"when\":{\"x\":{\"equals\":822}},\"price\":1644},{\"price\":2466}],\"when\":{\"x\":{\"equals\":822}}}";
+        "1.";
+        "1644.";
+        "1." ])
+   ;
+   check "D822 13 encode valid-url"
+     (slice822 96 104 =
+      [
+        "1.";
+        "822.";
+        "1.";
+        "822.";
+        "0.";
+        "1644.";
+        "0.";
+        "822." ])
+   ;
+   check "D822 14 valid-url query endpoint"
+     (slice822 104 112 =
+      [
+        "0.";
+        "1644.";
+        "nan";
+        "serviceTier=priority822,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=822h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1644.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h822/api";
+        "" ])
+   ;
+   check "D822 15 endpoint normalize"
+     (slice822 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~822._-";
+        "x%20y%25z822";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D822 16 normalize fold"
+     (slice822 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=822#frag&z=";
+        "http://h/p?b=v822";
+        "http://h/p?a=822&b=1644";
+        "http://h/p?a=822&a=1644";
+        "http://h/api/v822" ])
+   ;
+   check "D822 17 fold secret auth"
+     (slice822 128 136 =
+      [
+        "http://h/v822/?a=822&a=1644";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first822] | assistant:[call:c822/f822] | tool:[res:c822/f822={\"type\":\"text\",\"value\":\"ok822\"}]";
+        "assistant:[call:822/h822] | tool:[res:822/h822={\"type\":\"text\",\"value\":\"ok822\"}]";
+        "assistant:[call:822/f,call:1644/g] | tool:[res:822/f={\"type\":\"text\",\"value\":\"a822\"},res:1644/g={\"type\":\"text\",\"value\":\"dup822\"}]";
+        "developer:[text:dev822]";
+        "user:[file:{\"uri\":\"u822.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:822/f] | tool:[res:822/f={\"type\":\"text\",\"value\":\"x822\"}]" ])
+   ;
+   check "D822 18 auth headers api-key"
+     (slice822 136 144 =
+      [
+        "user:[text:mid822] | tool:[res:822/f={\"type\":\"text\",\"value\":\"x822\"}]";
+        "T:a822b822,R:r822";
+        "none";
+        "Some:part822";
+        "t822a,t822a";
+        "T:ghost822";
+        "T:fin822b822";
+        "R:r822" ])
+   ;
+   check "D822 19 auth custom media kind"
+     (slice822 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "822";
+        "X-A=822,x-a=1644,x-c=2466";
+        "X-B=1644";
+        "Ok authorization=Bearer  ";
+        "Ok =v822";
+        "Ok authorization=Bearer v822";
+        "Ok " ])
+   ;
+   check "D822 20 media detect extension"
+     (slice822 152 160 =
+      [
+        "Ok authorization=Bearer env822";
+        "Err :Missing auth credential: ";
+        "Ok a=822,b=1644";
+        "Ok b=822";
+        "Authentication:Missing auth credential: ";
+        "Err K822:K822 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D822 21 media data-url base64"
+     (slice822 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D822 22 base64 make inline"
+     (slice822 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/822";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D822 23 inline source asset"
+     (slice822 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D822 24 asset gateway resolve"
+     (slice822 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,ODIy";
+        "application/octet-stream|url:https://h/x822.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x822.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D822 25 resolve select cache"
+     (slice822 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y822.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f822\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a822.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t822.png";
+        "all" ])
+   ;
+   check "D822 26 cache manual breakpoints"
+     (slice822 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D822 27 breakpoints places partial"
+     (slice822 208 216 =
+      [
+        "true false none";
+        "tools[ns822(1),b822*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t822*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D822 28 partial extraction"
+     (slice822 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi822\"}";
+        "";
+        "none";
+        "new822";
+        "old822";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D822 29 extraction decode response"
+     (slice822 224 232 =
+      [
+        "/a/b/c822|//";
+        "{\"model\":\"m822\",\"state\":\"input822\",\"fields\":{\"h822\":{\"type\":\"text\"},\"i822\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x822\"}";
+        "{\"value\":822.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[822]}" ])
+   ;
+   check "D822 30 compaction encoding"
+     (slice822 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b822\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q822/i822";
+        "none";
+        "none" ])
+   ;
+   check "D822 31 encoding route"
+     (slice822 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger822";
+        "Unknown compaction mechanism: auto822";
+        "gzip,zstd,none,none";
+        "230";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D822 32 route terminal stream"
+     (slice822 248 256 =
+      [
+        "17";
+        "none";
+        "none";
+        "http://h/v822/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
